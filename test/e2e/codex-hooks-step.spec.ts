@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -189,7 +189,15 @@ test('"Codex: approve hooks" is the line under the Harness line in the version p
       },
     }),
   )
-  const launched = await launchApp({ env: { ...env, WORFY_DATA_DIR: dataDir, WORFY_CODEX_SCRIPT: 'account-plus', WORFY_CODEX_SCRIPTS: join(repoRoot, 'test', 'fixtures', 'codex-scripts') } })
+  // Codex's windows with their resets ahead: the fixture's times are fixed ones, and a window past its reset shows no
+  // share (worfy-polish ticket 534).
+  const fixture = readFileSync(join(repoRoot, 'test', 'fixtures', 'codex-scripts', 'account-plus.jsonl'), 'utf8')
+  const ahead = fixture.replace('"resetsAt":1793003600', `"resetsAt":${inHours(2)}`).replace('"resetsAt":1793400000', `"resetsAt":${inHours(72)}`)
+  if (/"resetsAt":1793/u.test(ahead) || ahead === fixture) throw new Error('the account-plus fixture no longer has its two reset times')
+  const scripts = join(scratch, 'codex-scripts')
+  mkdirSync(scripts)
+  writeFileSync(join(scripts, 'account-plus.jsonl'), ahead)
+  const launched = await launchApp({ env: { ...env, WORFY_DATA_DIR: dataDir, WORFY_CODEX_SCRIPT: 'account-plus', WORFY_CODEX_SCRIPTS: scripts } })
   try {
     const { app, window } = launched
     await expect(window.getByTestId('app-shell')).toBeVisible()

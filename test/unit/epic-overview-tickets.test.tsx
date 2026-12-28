@@ -13,6 +13,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { EpicRead } from '../../src/shared/ipc/epic'
 import { epicOverview, type OverviewTicketFacts, type TicketFile } from '../../src/shared/workflow/epic-overview'
 import type { Ticket } from '../../src/shared/workflow/types'
+import { inZone } from '../zone'
 import { axeViolations } from './jsdom-axe'
 
 const state = vi.hoisted(() => ({ repoUrl: 'https://github.com/example/shop' as string | null, rowDraws: new Map<number, number>(), path: '/repos/shop', clones: null as { name: string; path: string }[] | null }))
@@ -171,6 +172,17 @@ describe('the Tickets by wave', () => {
     expect(within(row(2)).getByTestId('epic-overview-ticket-state').textContent).toBe('in work')
     expect(within(row(2)).getByTestId('epic-overview-ticket-result').textContent).toBe('No result yet')
     expect(within(row(3)).queryByTestId('epic-overview-ticket-pr')).toBeNull()
+  })
+
+  // worfy-polish ticket 534: main gives the moment in UTC; half past midnight in Kyiv was shown as the day before.
+  it('the day of a result is the local one, in the Overview and on the Tickets tab', () => {
+    inZone('Europe/Kyiv', () => {
+      const read = readOf(undefined, [{ ...FILES[0]!, committedAt: '2026-12-05T22:30:00Z' }])
+      render(<EpicOverviewView projectId={PROJECT} read={read} onBack={() => {}} />)
+      expect(screen.getByTestId('epic-overview-result').textContent).toContain('done 2026-12-06')
+      fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }))
+      expect(within(row(1)).getByTestId('epic-overview-ticket-result-at').textContent).toBe('2026-12-06')
+    })
   })
 
   it('the PR of the `PR:` line is a link to its page on GitHub, opened outside; without the page of the repository it is its number alone', async () => {

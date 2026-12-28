@@ -1,4 +1,8 @@
 import type { ContextPartId, ContextUsage } from '../../shared/agent/events'
+import { tokensFine as formatTokens } from '../../shared/usage/tokens-text'
+
+/** 950, 84.2K, 200K, 1M, 1.2M. */
+export { formatTokens }
 
 // The numbers and colours of the Context Map (ContextMap.tsx, worfy-agent-activity ticket 08), and the
 // token figures the context meter (composer/ContextMeter.tsx) shares with it.
@@ -16,14 +20,6 @@ export const PART_COLOURS: Readonly<Record<ContextPartId, string>> = {
   skills: 'var(--context-skills)',
   custom_agents: 'var(--context-custom-agents)',
   other: 'var(--text-muted)',
-}
-
-/** 950, 84.2K, 200K, 1M, 1.2M. */
-export function formatTokens(count: number): string {
-  const short = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`
-  if (count >= 1_000_000) return short(count / 1_000_000, 'M')
-  if (count >= 1_000) return short(count / 1_000, 'K')
-  return String(Math.round(count))
 }
 
 /** The autocompact threshold when Claude Code compacts at a known one; else null. */

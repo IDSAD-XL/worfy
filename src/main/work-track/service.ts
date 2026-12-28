@@ -49,7 +49,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { journalFacts as parseJournal, runGoesOn, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { WorkTrackSlowSource, WorkTrackView } from '../../shared/ipc/work-track'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource, WorkTrackInput } from '../../shared/work-track/facts'
-import { periodBounds } from '../../shared/work-track/lanes'
+import { periodBounds, periodKey } from '../../shared/work-track/lanes'
 import { summarize } from '../../shared/work-track/summary'
 import { readSessionStates, sessionStatesFolder, type SessionStateLine } from '../agent/session-states'
 import { listRuns } from '../autopilot/journal'
@@ -267,7 +267,7 @@ export class WorkTrackService {
    * subscriber's following of another period of the Project ends here: a window shows one.
    */
   async watch(projectId: string, period: Period, subscriber: WorkTrackSubscriber): Promise<{ view: WorkTrackView; live: boolean }> {
-    const key = `${projectId}\n${period.kind}\n${period.start}`
+    const key = `${projectId}\n${periodKey(period)}`
     this.leave(projectId, subscriber.id, key)
     const signals = this.options.signals
     if (signals === undefined || !this.holdsNow(period)) return { view: await this.read(projectId, period), live: false }
@@ -452,7 +452,7 @@ export class WorkTrackService {
     /** A source that failed: a gap of the period up to now, with the reason. */
     const failed = (source: WorkSource, what: string) => (error: unknown): Part => ({ facts: [], gaps: [{ source, ...whole, why: `${what}: ${messageOf(error)}` }] })
 
-    const key = `${period.kind}\n${period.start}`
+    const key = periodKey(period)
     let slow = this.slow.get(projectId)
     // A read whose answers came in long ago and no answer took (its window went away) is not given again.
     const stale = slow !== undefined && Object.values(slow.sources).every((pending) => pending.part !== null) && this.now() - slow.at >= GITHUB_READ_INTERVAL_MS

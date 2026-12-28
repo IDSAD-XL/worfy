@@ -109,11 +109,16 @@ export interface SourceGap {
 
 /**
  * The period shown: a local Day, a Week of 7 local days, or a calendar Month (that the screen starts
- * on the 1st). `start` is a local midnight.
+ * on the 1st). `start` is a midnight of `timeZone`.
  */
 export interface Period {
   kind: PeriodKind
   start: Iso
+  /**
+   * The IANA zone of the window that shows the period: its end and its days are counted there, on whatever Machine
+   * reads it (worfy-polish ticket 534). Absent (a window of an older build) or not known here: this Machine's own zone.
+   */
+  timeZone?: string
 }
 
 /** Everything a Work track is built from. */

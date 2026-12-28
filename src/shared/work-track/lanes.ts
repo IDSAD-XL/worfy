@@ -19,7 +19,9 @@
 // Every span is cut to the period; a fact with no end lasts until `now`. The Epic of a fact with
 // none is the Epic of its parent chain (a Subagent inside a Wave takes the Wave's); with none there
 // either it is «—», never a guess (spec, risk 3).
+import { knownTimeZone } from '../assistant/schedule/work-hours'
 import { intervalUnionLength } from '../flight-recorder/summary'
+import { momentOfWall, offsetAt } from '../schedules/recurrence'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkFactKind, WorkSource, WorkTrackInput } from './facts'
 
 /** The name of the missing Epic. */
@@ -102,26 +104,36 @@ export interface LaneOptions {
 
 // ── the period ───────────────────────────────────────────────────────────────
 
-/** A local midnight `days` after the one of `time`, through daylight saving changes. */
-function addDays(time: number, days: number): number {
-  const date = new Date(time)
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime()
+/** The zone the period is counted in; undefined: this Machine's own, for a period that names none or one unknown here. */
+const zoneOf = ({ timeZone }: Period): string | undefined => (timeZone !== undefined && knownTimeZone(timeZone) ? timeZone : undefined)
+
+/** The midnight of `zone` that is `months` and `days` after the day of `time`, through daylight saving changes. */
+function midnightAfter(time: number, { months = 0, days = 0 }: { months?: number; days?: number }, zone: string | undefined): number {
+  if (zone === undefined) {
+    const date = new Date(time)
+    return new Date(date.getFullYear(), date.getMonth() + months, date.getDate() + days).getTime()
+  }
+  // The wall clock of the zone, written as if it were UTC.
+  const wall = new Date(time + offsetAt(zone, time))
+  return momentOfWall(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + months, wall.getUTCDate() + days), zone)
 }
 
 /** The start and the end (exclusive) of the period, in milliseconds. */
 export function periodBounds(period: Period): { start: number; end: number } {
   const start = Date.parse(period.start)
-  if (period.kind === 'day') return { start, end: addDays(start, 1) }
-  if (period.kind === 'week') return { start, end: addDays(start, 7) }
-  const date = new Date(start)
-  return { start, end: new Date(date.getFullYear(), date.getMonth() + 1, date.getDate()).getTime() }
+  const length = period.kind === 'day' ? { days: 1 } : period.kind === 'week' ? { days: 7 } : { months: 1 }
+  return { start, end: midnightAfter(start, length, zoneOf(period)) }
 }
 
-/** The local midnights the days of the period start at. */
+/** What tells one period from another, for what is kept by period: two windows in different zones may start a Day at one moment and end it at two. */
+export const periodKey = ({ kind, start, timeZone }: Period): string => [kind, start, timeZone ?? ''].join('\n')
+
+/** The midnights of the period's zone its days start at. */
 export function periodDays(period: Period): number[] {
   const { start, end } = periodBounds(period)
+  const zone = zoneOf(period)
   const days: number[] = []
-  for (let day = start; day < end; day = addDays(day, 1)) days.push(day)
+  for (let day = start; day < end; day = midnightAfter(day, { days: 1 }, zone)) days.push(day)
   return days
 }
 

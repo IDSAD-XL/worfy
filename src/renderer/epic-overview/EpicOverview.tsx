@@ -20,6 +20,7 @@ import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import { KindIcon } from '../canvas/kind-icons'
 import { invoke, subscribe } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
+import { localDate } from '../session/format'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
@@ -194,7 +195,7 @@ function OverviewTab({ projectId, read, onTab }: { projectId: string; read: Epic
                   <span className="w-mono w-eo__muted">{nn(ticket.num)}</span> {titleOf(ticket)}
                 </h3>
                 <p className="w-eo__result-meta">
-                  {ticket.result!.at === null ? 'done' : `done ${ticket.result!.at.slice(0, 10)}`}
+                  {ticket.result!.at === null ? 'done' : `done ${localDate(ticket.result!.at)}`}
                   {' · '}
                   {ticket.prs.length === 0 ? 'no PR' : ticket.prs.map((pr) => `${pr.repo === null ? '' : pr.repo}#${pr.number}`).join(', ')}
                 </p>

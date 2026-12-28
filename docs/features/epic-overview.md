@@ -46,7 +46,7 @@ Under it: the Epic's stage by the rule of `epic-status` (`/to-spec`, `/wayfinder
   and state in the tooltip, and `done/total`. A Ticket the table does not name stands under `Outside the plan`, last.
   Without a Waves table that reads, the waves are the levels of `Blocked by`, and a line says so.
 - **Next**: `Next: NN <title>`, the first open Ticket whose blockers are all done, or `No Ticket is ready to start.`
-- **Latest results**: the five newest results, each with its Ticket, its date (`done <date>`), its PRs (`no PR`) and the
+- **Latest results**: the five newest results, each with its Ticket, its local date (`done <date>`), its PRs (`no PR`) and the
   first paragraph of its result. With none: `No Ticket has a result yet.`
 - On the right, three summaries, each with a link to its tab: the spec (accepted when, its lines and `##` sections, or
   `No spec.md`), the materials (how many of each kind and how many are not found, or `No materials`) and the work (pull

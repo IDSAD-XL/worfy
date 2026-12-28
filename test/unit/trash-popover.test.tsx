@@ -121,3 +121,18 @@ describe('a list not read is not called empty (worfy-polish ticket 542)', () => 
     expect(screen.getAllByTestId('trash-entry')).toHaveLength(1)
   })
 })
+
+// worfy-polish ticket 534: the unit counts what has passed, as a Result's tile does; 90 minutes read `2 h ago`.
+it.each([
+  [90, '1 h ago'],
+  [36 * 60, '1 d ago'],
+])('a Node deleted %i minutes ago says %s', async (minutes, words) => {
+  entries = [{ ...entry('card', 'Plan'), trashedAt: Date.now() - minutes * 60_000 }]
+  render(
+    <ReactFlowProvider>
+      <TrashPopover />
+    </ReactFlowProvider>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Trash1' }))
+  expect((await screen.findByTestId('trash-entry')).querySelector('.w-trash__time')?.textContent).toBe(words)
+})

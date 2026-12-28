@@ -323,8 +323,14 @@ describe('the Assistant section', () => {
   it('the line of usage shows the tokens and marks the share of Limits as an estimate', () => {
     render(<AssistantPanel view={view()} />)
     const usage = screen.getByTestId('assistant-usage')
-    expect(usage.textContent).toMatch(/1[.,]?2\s?k|1,?200/)
+    expect(usage.textContent).toContain('Today 1.2K tokens')
     expect(usage.textContent?.toLowerCase()).toContain('estimate')
+  })
+
+  // worfy-polish ticket 534: it had no unit above a thousand.
+  it('the line of usage writes millions of tokens as millions', () => {
+    render(<AssistantPanel view={view({ usage: { today: 1_500_000, week: 5_400_000, fiveHour: 0.02, sevenDay: 0.01, estimate: true } })} />)
+    expect(screen.getByTestId('assistant-usage').textContent).toContain('Today 1.5M tokens')
   })
 
   it("the week's share says where it comes from: the Limits ledger once it has an estimate, else the Assistant's own cost (worfy-limits-ledger 10, Q8 (a))", () => {
