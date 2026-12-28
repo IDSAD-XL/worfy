@@ -478,7 +478,8 @@ export class WakePlanner {
       return { next: back, stuck: null }
     }
     const again = { ...state.again }
-    let { broke, said } = state.trouble ?? { broke: 0, said: false }
+    const said = state.trouble?.said ?? false
+    let broke = state.trouble?.broke ?? 0
     let stuck: WakeStuck | null = null
     if (end.cause === 'outside') for (const id of ids) again[id] ??= { tries: 0, at: null, most: null }
     else {

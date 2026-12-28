@@ -10,58 +10,60 @@ Kind: pr · Epic: worfy-polish · Ticket: 519 · PR: - · Language: ru
 
 ## 2. Session сломалась: на каком пункте
 
-Code: `src/main/assistant/wake/planner.ts:445-458` · key lines: 449
+Code: `src/main/assistant/wake/planner.ts:487-500` · key lines: 497
 
 ```ts
-      const culprit = ids.length === 1 && wake.reason !== 'user' ? ids[0]! : null
-      if (culprit !== null) for (const [id, { tries }] of Object.entries(again)) if (tries === 0) again[id] = { tries, alone: false }
+      const alone = ids.length === 1 && wake.reason !== 'user'
+      // One known to break them says nothing of the others: they wait no longer for it.
+      if (alone && (again[ids[0]!]?.tries ?? 0) >= WAKE_TRIES_MAX) {
+        again[ids[0]!] = { ...again[ids[0]!]!, at: now }
+        say(', that one for a day')
+        return { next: { ...back, again, ...(state.trouble === undefined ? {} : { trouble: { ...state.trouble, outside: false } }) }, stuck: null }
+      }
+      broke += 1
       for (const id of ids) {
-        broke.add(id)
-        again[id] = { tries: (again[id]?.tries ?? 0) + (id === culprit ? 1 : 0), alone: true }
+        const { tries, at } = again[id] ?? { tries: 0, at: null }
+        again[id] = { tries: tries + (alone ? 1 : 0), at: alone ? now : at, most: Math.ceil(ids.length / 2) }
       }
-      if (culprit !== null && again[culprit]!.tries >= WAKE_TRIES_MAX) {
-        if (![...broke].some((id) => id !== culprit && again[id] !== undefined)) {
-          say(`its item is given up after ${WAKE_TRIES_MAX} tries`)
-          // For the file it is told. The morning wake it may have been did not come: another item may still ask for it.
-          return { ...this.told(wake), morningDay: state.morningDay }
-        }
-        cause = 'outside'
-      }
+      if (alone && again[ids[0]!]!.tries === WAKE_TRIES_MAX) stuck = { itemId: ids[0]! }
+      else if (broke > WAKE_TRIES_MAX) stuck = { itemId: null }
 ```
 
-- Что делает: разбирает пробуждение, чья Session сломалась не по внешней причине. Все его пункты дальше идут по одному; попытка записывается только пункту, который шёл один. Нашёлся такой — остальные снова идут вместе. После третьей попытки пункт брошен, если с последнего ответа Session-ы ломал он один; если и другие, причина считается внешней.
-- Почему здесь: ticket называет planner и требует вернуть пункты при любом исходе, кроме ответа, и дать предел повторов. Разделение пунктов и правило о причине, которая ломает всех подряд, записаны в «Итог» после review.
-- Без него: один плохой пункт утянул бы за собой здоровые: через три пробуждения все они считались бы рассказанными.
+- Что делает: разбирает пробуждение, чья Session сломалась не по внешней причине. Все его пункты дальше идут группами вдвое меньше (`most`), а попытка записывается только пункту, который шёл один. После трёх таких пункт идёт раз в сутки, и человеку об этом говорят один раз.
+- Почему здесь: ticket называет planner и требует вернуть пункты при любом исходе, кроме ответа, и дать предел повторов. Половины и один раз в сутки вместо отказа от пункта — решения review, записаны в «Итог».
+- Без него: один плохой пункт либо утянул бы за собой здоровые, либо заставил бы рассказывать 20 пунктов двадцатью Session-ами.
 - Требование: [Что делаем](../issues/519-assistant-loses-no-events.md#что-делаем)
-- Риски и пробелы test-ов: когда остались только два пункта и ломают оба, никто не брошен: worfy пробует их раз в час, пока Session не ответит по другому поводу. Сообщение человека пункту попытку не записывает: сломать могли и его слова.
+- Риски и пробелы test-ов: пункт, который ломает всё, стоит одну Session в сутки, пока он в списке. Сообщение человека пункту попытку не записывает: сломать могли и его слова.
 
 ## 3. Попытка после внешней причины
 
-Code: `src/main/assistant/wake/planner.ts:217-218` · key lines: 217
+Code: `src/main/assistant/wake/planner.ts:239-240` · key lines: 239
 
 ```ts
     const uncounted = this.state.trouble?.outside === true && !this.paused(now) && !this.underWay.some((wake) => wake.uncounted)
-    const verdict = assistantWakeGate({ limits: this.options.limits(), urgent, wakesToday: uncounted ? 0 : this.options.ledger.automaticWakesToday(), limit: this.options.dailyWakeLimit?.(), now })
+    const verdict = assistantWakeGate({ limits: this.options.limits(), urgent, wakesToday: uncounted ? 0 : this.options.ledger.automaticWakesToday(), limit: this.dailyLimit(), now })
 ```
 
-- Что делает: первое пробуждение после паузы, которую начала внешняя причина, — попытка. Дневной предел её не держит, и в журнал расхода она попадает, только если Session ответила или сломалась.
+- Что делает: первое пробуждение после паузы, которую начала внешняя причина, — попытка. Дневной предел её не держит, а считает её то, чем кончилась её Session: не считается только та, которую снова кончила внешняя причина.
 - Почему здесь: ticket требует повторять не раньше сброса Limits, иначе через `BATCH_SPACING_MS`; одна попытка в час на всё, что ждёт, и мимо предела — решение review, записано в «Итог».
 - Без него: ночь без сети с тремя срочными пунктами съедала бы 20 пробуждений дня, и утреннее не пришло бы.
 - Требование: [Что делаем](../issues/519-assistant-loses-no-events.md#что-делаем)
-- Риски и пробелы test-ов: новый срочный пункт уходит сразу и считается: в минуту, когда он пришёл, сеть могла вернуться.
+- Риски и пробелы test-ов: Claude Code, который не стартовал, отнесён к внешним причинам: он пробуется раз в час и не считается, потому что Session не было.
 
 ## 4. Перезапуск посреди пробуждения
 
-Code: `src/main/assistant/wake/planner.ts:188-191` · key lines: 190
+Code: `src/main/assistant/wake/planner.ts:208-213` · key lines: 210
 
 ```ts
     for (const wake of this.underWay) {
       this.unwritten = true
-      this.state = this.takenBack(wake, { why: 'worfy ended during it', cause: 'worfy', until: null }, options.now())
+      this.state = this.takenBack(wake, { why: 'worfy ended during it', cause: 'worfy', until: null }, options.now()).next
+      // Its Session may have run.
+      if (wake.uncounted) this.note(wake.id, wake.reason === 'urgent')
     }
 ```
 
-- Что делает: при создании planner-а возвращает в ждущие пункты пробуждений, которые лежат в `wake.json` без ответа. Это не неудача: ни попытки, ни паузы.
+- Что делает: при создании planner-а возвращает в ждущие пункты пробуждений, которые лежат в `wake.json` без ответа. Это не неудача: ни паузы, ни половин. Попытка мимо дневного предела при этом считается: её Session могла поработать.
 - Почему здесь: ticket называет перезапуск тем же случаем и требует метку на диске.
 - Без него: пункты пробуждения, оборванного выходом из worfy, не уходили бы ни с одним другим: они остались бы «в пути» навсегда.
 - Требование: [Что делаем](../issues/519-assistant-loses-no-events.md#что-делаем)
@@ -69,7 +71,7 @@ Code: `src/main/assistant/wake/planner.ts:188-191` · key lines: 190
 
 ## 5. Сообщение человека уходит при любом состоянии диска
 
-Code: `src/main/assistant/wake/planner.ts:297-313` · key lines: 311
+Code: `src/main/assistant/wake/planner.ts:343-356` · key lines: 354
 
 ```ts
   userMessage(): AssistantWake {
@@ -78,10 +80,7 @@ Code: `src/main/assistant/wake/planner.ts:297-313` · key lines: 311
     let carried: AttentionItem[] = []
     try {
       items = this.options.items()
-      carried = this.pending(items).filter((item) => {
-        const { tries = 0, alone = false } = this.state.again?.[item.id] ?? {}
-        return tries === 0 && !alone
-      })
+      carried = this.pending(items).filter((item) => this.mostWith(item.id) === Number.POSITIVE_INFINITY)
     } catch (error) {
       this.log('[assistant] a message of the user goes without the items that wait: they could not be read', error)
     }
@@ -95,7 +94,7 @@ Code: `src/main/assistant/wake/planner.ts:297-313` · key lines: 311
 - Почему здесь: ticket называет `userMessage` и требует, чтобы сбой записи не останавливал сообщение, как у `noteWake`.
 - Без него: ошибка записи обрывала бы сообщение после того, как Chat показал три точки, и они остались бы навсегда.
 - Требование: [Что делаем](../issues/519-assistant-loses-no-events.md#что-делаем)
-- Риски и пробелы test-ов: пункт, на котором Session уже ломалась, с сообщением не идёт: иначе ломался бы и ответ человеку. О таком пункте в Chat не сказано ничего, он виден в списке.
+- Риски и пробелы test-ов: пункт, на котором Session уже ломалась, с сообщением не идёт: иначе ломался бы и ответ человеку. О таком пункте Chat говорит один раз, после трёх Session-ов, сломанных в одиночку.
 
 ## 6. Отказ Limits доходит до worfy
 
@@ -188,19 +187,19 @@ export function memoryKnown(view: MemoryView, told: Readonly<Record<string, stri
 
 ## 11. Как проверено
 
-87 файлов test-ов тронутых модулей и guard-ов, exit 0; `pnpm lint`, exit 0; проверка типов, exit 0. 32 mutant-а за два круга, среди них прежнее поведение каждого пункта: test-ы красные на каждом. Настоящий Claude Code и окно worfy не запускались.
+87 файлов test-ов тронутых модулей и guard-ов, exit 0; `pnpm lint`, exit 0; проверка типов, exit 0. 48 mutant-ов за три круга, среди них прежнее поведение каждого пункта: test-ы красные на каждом. Настоящий Claude Code и окно worfy не запускались.
 
 - Требование: [Что делаем](../issues/519-assistant-loses-no-events.md#что-делаем)
 
 ## Проверить себя
 
 ### 1. Пробуждение несло четыре пункта, и Session сломалась. Сколько попыток записано каждому?
-Ответ: Ни одной: неизвестно, на каком она сломалась. Дальше пункты идут по одному, и попытка записывается только тому, кто шёл один.
-Строки: `src/main/assistant/wake/planner.ts:445-449`
+Ответ: Ни одной: неизвестно, на каком она сломалась. Дальше они идут по два, и попытка записывается только тому, кто шёл один.
+Строки: `src/main/assistant/wake/planner.ts:487-497`
 
 ### 2. Session ответила, и сразу после этого worfy закрыли, не успев записать файл. Что сделает следующий запуск?
 Ответ: Найдёт пробуждение без ответа, вернёт пункты в ждущие и расскажет о них ещё раз: повтор лучше потери.
-Строки: `src/main/assistant/wake/planner.ts:188-191`
+Строки: `src/main/assistant/wake/planner.ts:208-213`
 
 ### 3. Почему чтение нечитаемого Project-а отвечает `null`, а не пустым списком?
 Ответ: Пустой список значил бы, что пунктов больше нет, и отметки о рассказанном стёрлись бы. После починки файла Assistant рассказал бы всё заново.
