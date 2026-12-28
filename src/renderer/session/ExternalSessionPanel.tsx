@@ -20,6 +20,7 @@ import { StatusChip, type Status } from '../theme/primitives'
 import { useFork } from './fork'
 import { SUBAGENT_CHIPS } from './format'
 import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession, type OpenedTurn } from './navigation'
+import { sessionDirOf } from './session-dir'
 import { isRunning, useSessionNodeView, useSessionNodeViews } from './node-sessions'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
@@ -324,6 +325,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 onFork={forks ? fork : undefined}
                 attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
                 masking={masking}
+                onMasking={find.setMasking}
+                sessionDir={sessionDirOf(cwd, root)}
                 jump={modes.jump}
                 onJump={modes.onJump}
               />

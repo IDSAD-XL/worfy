@@ -226,6 +226,13 @@ describe('transcript parsing of records it does not know', () => {
     expect(synthetic?.event).toMatchObject({ type: 'text', synthetic: true })
   })
 
+  it('gives the summary of a compaction the kind a live Session gives it, and leaves a command run with `!` the person\'s (worfy-polish ticket 524)', () => {
+    const kinds = (record: object) => parseTranscriptLine(JSON.stringify({ type: 'user', ...record })).map(({ event }) => (event.type === 'notice' ? event.kind : event.type))
+    expect(kinds({ isCompactSummary: true, message: { role: 'user', content: 'This session is being continued' } })).toEqual(['synthetic'])
+    expect(kinds({ isCompactSummary: false, message: { role: 'user', content: 'This session is being continued' } })).toEqual(['user'])
+    expect(kinds({ message: { role: 'user', content: '<bash-input>ls</bash-input>' } })).toEqual(['user'])
+  })
+
   it.each([
     ['a line that is not JSON', '{"type":"user", "message":', 'line:unparsable'],
     ['a JSON value that is not an object', '[1,2,3]', 'record:invalid'],

@@ -140,7 +140,7 @@ export const NEWER_MESSAGE_MS = TOUCH_MS + 5_000
  */
 export function personWroteSince({ entries, since }: SessionTranscript, lastEventAt: number): boolean {
   const starts = entries.filter((entry) => !entry.sidechain && startsTurn(entry.event))
-  const message = starts.findLast((entry) => entry.compactSummary !== true)
+  const message = starts.at(-1)
   // The start of a turn longer than what was read of it is not among the entries.
   const at = starts.length === 0 ? (since ?? Number.NaN) : Date.parse(message?.timestamp ?? '')
   return at > lastEventAt + NEWER_MESSAGE_MS

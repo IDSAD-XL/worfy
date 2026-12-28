@@ -27,6 +27,7 @@ import { lstat, readdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
+import type { MaskedValues } from '../../shared/masking/shown'
 import { OwnWordsLost } from '../../shared/masking/unreadable'
 import { PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
@@ -129,6 +130,11 @@ function lostWords(file: string, damaged: string, setAside: string): Record<stri
   return Object.fromEntries(lost.map((key) => [key, JSON.stringify({ lost: setAside })]))
 }
 
+/** The Sessions values() keeps the map of: the texts read with one are kept by it, up to 8 MB (visible-text.ts). */
+export const SHOWN_SESSIONS = 4
+
+const sameValues = (one: MaskedValues, other: MaskedValues): boolean => one.size === other.size && [...one].every(([placeholder, value]) => other.get(placeholder) === value)
+
 /** For this long after the disk refused the held tables no read of one tries again. */
 const RETRY_MS = 5_000
 
@@ -148,6 +154,8 @@ export class MaskingStore {
   private readonly now: () => number
   /** The entries of tables the disk refused, by key (holdTable), and the last Sessions of Nodes that wait with one or were refused too (noteNode): they are written after any other write (set). */
   private readonly held = new Map<string, string>()
+  /** What values() answered for the Sessions asked last, by key, with the entry each was read from. */
+  private readonly shown = new Map<string, { entry: string; values: MaskedValues }>()
   /** performance.now() of the last write of `held` that failed. */
   private refusedAt = 0
 
@@ -175,6 +183,33 @@ export class MaskingStore {
     if (this.held.has(tableKey(session))) this.saveHeld(RETRY_MS)
     const saved = parsed(this.entry(tableKey(session)), tableSchema)
     return saved === undefined ? new PlaceholderTable() : PlaceholderTable.restore(saved)
+  }
+
+  /**
+   * The real value of each placeholder in the table of `session`, to read alone. The same map while the values are the same,
+   * for what is kept by the map: the texts of a transcript read with it, on each letter of a find (worfy-polish ticket 524).
+   */
+  values(session: MaskedSession): MaskedValues {
+    const key = tableKey(session)
+    const entry = this.entry(key)
+    if (entry === undefined) {
+      this.shown.delete(key)
+      return new Map()
+    }
+    const known = this.shown.get(key)
+    let values = known?.values
+    // An entry is written anew with each message; its values are mostly the ones it had.
+    if (known?.entry !== entry) {
+      const read = new Map(Object.entries(this.table(session).snapshot().values))
+      if (values === undefined || !sameValues(values, read)) values = read
+    }
+    this.shown.delete(key)
+    this.shown.set(key, { entry, values: values as MaskedValues })
+    for (const oldest of this.shown.keys()) {
+      if (this.shown.size <= SHOWN_SESSIONS) break
+      this.shown.delete(oldest)
+    }
+    return values as MaskedValues
   }
 
   /**
@@ -240,6 +275,7 @@ export class MaskingStore {
   /** Removes the entry `key`, a held one too. */
   private remove(key: string): void {
     this.held.delete(key)
+    this.shown.delete(key)
     this.secrets.delete(key)
     this.saveHeld(RETRY_MS)
   }

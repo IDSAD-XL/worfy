@@ -43,7 +43,7 @@ import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentS
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
 import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
-import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
+import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef, type MaskingView } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
 // folded away, tool calls one line each with ✓ or the error, hooks that said something, subagents
@@ -129,6 +129,10 @@ export interface TranscriptProps {
    * a transcript of no known Session — keeps the placeholders.
    */
   masking?: MaskedSessionRef | null | undefined
+  /** Gets what the rows show of Masking — the real values or the placeholders — and each change of it: find counts in the same text (worfy-polish ticket 524). */
+  onMasking?: ((view: MaskingView) => void) | undefined
+  /** The folder the Session runs in, when it is not the Project root: its relative links are files of that folder (Markdown.tsx). */
+  sessionDir?: string | undefined
   /**
    * The Session is the Project's Orchestrator (worfy-epic-overview ticket 13): in its answers the name of an Epic of the
    * Project, and `<epic>/<NN>`, is a link that opens the Epic overview (markdown/epic-links.ts). Off for any other Session.
@@ -940,7 +944,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+          <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
         </div>
       </Message>
     )
@@ -970,7 +974,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
+            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
           {asking ? <DontAskAgain projectId={props.projectId} question={trailingQuestion(item.text) ?? ''} context={beforeQuestion(item.text)} /> : null}
@@ -1156,6 +1160,10 @@ export function Transcript(props: TranscriptProps) {
   const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
   const [modelView, setModelView] = useState(false)
   const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
+  const { onMasking } = props
+  useEffect(() => {
+    onMasking?.(masking)
+  }, [onMasking, masking])
   // The names of the Project's Epics as links in the Orchestrator's answers (worfy-epic-overview ticket 13).
   const [epicLinks, setEpicLinks] = useState<EpicLinks | undefined>(undefined)
   const epicsOf = props.epicLinks === true ? props.projectId : undefined

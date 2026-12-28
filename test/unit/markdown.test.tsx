@@ -249,6 +249,77 @@ describe('Markdown: links', () => {
     expect(asked).toEqual([])
   })
 
+  // worfy-polish ticket 524: agents name a place in a file as path:line.
+  it('opens the file of a link with a line, a bare name and a Windows path too', () => {
+    render(<Markdown text={'[a](src/store.ts:42) [b](store.ts:42:7) [c](C:\\x\\y.ts:42) [d](F%20SPEC.md:3-9) [e](.env:3)'} projectId="alpha" />)
+    for (const link of screen.getAllByRole('link')) expect(fireEvent.click(link)).toBe(false)
+    expect(asked.map((each) => each.input)).toEqual(['src/store.ts', 'store.ts', 'C:\\x\\y.ts', 'F SPEC.md', '.env'].map((path) => ({ projectId: 'alpha', path })))
+  })
+
+  it.each(['javascript:1', 'javascript:alert(1)', 'javascript:x.y:42', 'JavaScript:42', 'vbscript:42', 'data:42', 'data:text/html,x.y:42', 'file:42', 'file:///etc/passwd:42', 'mailto:42', 'tel:42', 'ms-msdt:42', 'search-ms:42', 'x.y:42:7:9', 'x.y:evil', 'x.y:42/evil', 'localhost:5173', 'c:42'])(
+    'keeps %s forbidden: no link, no address on the page',
+    (href) => {
+      const { container } = render(<Markdown text={`[x](${href})`} projectId="alpha" />)
+      expect(container.querySelector('a')).toBeNull()
+      expect(classifyLink(href)).toEqual({ kind: 'none' })
+      fireEvent.click(screen.getByText('x'))
+      expect(asked).toEqual([])
+    },
+  )
+
+  it('keeps an address of digits with a port blanked', () => {
+    const { container } = render(<Markdown text={'[x](127.0.0.1:8080)'} projectId="alpha" />)
+    expect(container.querySelector('a')).toBeNull()
+  })
+
+  /** A bridge whose main has the files `there` alone. */
+  const mainWith = (there: readonly string[], refusal = 'does not exist') => {
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string, input: { path?: string; url?: string }) => {
+        asked.push({ channel, input })
+        const path = input.path ?? input.url ?? ''
+        return Promise.resolve(there.includes(path) ? { ok: true, value: { path, outcome: 'opened' } } : { ok: false, error: `${path} ${refusal}` })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+  }
+
+  it('says next to the link why it did not open, and drops the reason when it opens', async () => {
+    const there: string[] = []
+    mainWith(there)
+    render(<Markdown text={'[gone](src/gone.ts:4) and [web](https://example.com/)'} projectId="alpha" />)
+    fireEvent.click(screen.getByRole('link', { name: 'gone' }))
+    const note = await screen.findByRole('status')
+    expect(note.textContent).toBe('src/gone.ts does not exist')
+    expect(note.previousElementSibling?.textContent).toBe('gone')
+    there.push('src/gone.ts')
+    fireEvent.click(screen.getByRole('link', { name: 'gone' }))
+    await vi.waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    fireEvent.click(screen.getByRole('link', { name: 'web' }))
+    expect((await screen.findByRole('status')).textContent).toBe('https://example.com/ does not exist')
+  })
+
+  it('reads a relative link from the folder of the Session, and from the Project root when that folder has no such file', async () => {
+    mainWith(['/repo/wt/src/new.ts', 'docs/a.md'])
+    render(<Markdown text={'[new](src/new.ts:4) [old](docs/a.md) [none](x.md) [abs](/repo/y.md)'} projectId="alpha" sessionDir="/repo/wt" />)
+    const click = async (name: string) => {
+      asked.length = 0
+      fireEvent.click(screen.getByRole('link', { name }))
+      await new Promise((done) => setTimeout(done, 0))
+      return asked.map((each) => (each.input as { path: string }).path)
+    }
+    expect(await click('new')).toEqual(['/repo/wt/src/new.ts'])
+    expect(await click('old')).toEqual(['/repo/wt/docs/a.md', 'docs/a.md'])
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(await click('none')).toEqual(['/repo/wt/x.md', 'x.md'])
+    expect((await screen.findByRole('status')).textContent).toBe('x.md does not exist')
+    expect(await click('abs')).toEqual(['/repo/y.md'])
+    // Refused for another reason than a missing file: the root is not tried.
+    mainWith([], 'is outside the Project and its worktrees')
+    expect(await click('new')).toEqual(['/repo/wt/src/new.ts'])
+  })
+
   it('opens an http:// link in the browser too, never in the window (worfy-polish ticket 101)', () => {
     render(<Markdown text={'The dev server: [local](http://localhost:5173/a).'} projectId="alpha" />)
     expect(fireEvent.click(screen.getByRole('link', { name: 'local' }))).toBe(false)
@@ -312,6 +383,9 @@ describe('classifyLink', () => {
     // Review round 4: the two separators come only after `.` and `..` are resolved.
     '/./\\server\\share\\a.md',
     '/x/../\\server\\share\\a.md',
+    // With a line (worfy-polish ticket 524).
+    '\\\\server\\share\\a.md:42',
+    '%5C%5Cserver.x:42',
     '%2F.%2F%5Cserver%5Cshare%5Ca.md',
   ])('%s, a UNC or device path, opens nothing', (href) => {
     expect(classifyLink(href, 'docs')).toEqual({ kind: 'none' })

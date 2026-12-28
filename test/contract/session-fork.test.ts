@@ -205,8 +205,10 @@ describe("the Claude driver's fork of a transcript, over the SDK's forkSession",
     expect(said(earlier)).toEqual(UP_TO_6)
     expect(linesOf(earlier).join('\n')).not.toContain('compact_boundary')
     const later = await fork(id(12))
-    expect(said(later).slice(-3)).toEqual(['the summary of the talk', 'fourth question', 'fourth answer'])
+    // The copy keeps the summary, which is no one's message.
+    expect(said(later).slice(-3)).toEqual(['third answer', 'fourth question', 'fourth answer'])
     expect(linesOf(later).join('\n')).toContain('compact_boundary')
+    expect(linesOf(later).join('\n')).toContain('the summary of the talk')
     await expect(fork(id(10))).rejects.toThrow(FORK_REFUSALS.message)
   })
 

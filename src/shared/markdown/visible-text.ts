@@ -8,10 +8,15 @@
 // HTML as its text (react-markdown shows it, never runs it), no blank text inside a table (React
 // drops it there), an image as its alt text or «image» (Markdown.tsx draws it so). React itself is
 // not used: main imports this too. test/unit/session-find.test.tsx compares it with the page.
+//
+// With the values of Masking the text has the real ones where the chat puts them (rehypeMaskedValues of
+// src/renderer/session/transcript-view.ts): in prose and code, not in a link, in raw HTML nor in an image's words.
+// test/unit/session-find-masked.test.tsx compares that with the page.
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
+import { mayHoldMasked, unmask, withBoth, type MaskedValues } from '../masking/shown'
 import { remarkSoftBreaks } from './soft-breaks'
 
 interface HastNode {
@@ -28,9 +33,10 @@ const processor = unified().use(remarkParse).use(remarkGfm).use(remarkSoftBreaks
 const TABLE = new Set(['table', 'tbody', 'thead', 'tfoot', 'tr'])
 const BLANK = /^[ \t\n\f\r]*$/
 
-function walk(node: HastNode, out: string[]): void {
+function walk(node: HastNode, out: string[], values?: MaskedValues): void {
   if (node.type === 'text' || node.type === 'raw') {
-    out.push(node.value ?? '')
+    const text = node.value ?? ''
+    out.push(node.type === 'text' ? unmask(text, values) : text)
     return
   }
   if (node.type !== 'root' && node.type !== 'element') return
@@ -42,7 +48,7 @@ function walk(node: HastNode, out: string[]): void {
   const table = node.tagName !== undefined && TABLE.has(node.tagName)
   for (const child of node.children ?? []) {
     if (table && (child.type === 'text' || child.type === 'raw') && BLANK.test(child.value ?? '')) continue
-    walk(child, out)
+    walk(child, out, node.tagName === 'a' ? undefined : values)
   }
 }
 
@@ -94,23 +100,31 @@ const cache = textCache(CACHED_CHARS)
 /** Characters the cache behind markdownText holds now, keys and values; read only, for tests. */
 export const markdownCacheChars = (): number => cache.chars()
 
-function read(markdown: string): string {
+function read(markdown: string, values?: MaskedValues): string {
   const out: string[] = []
-  walk(processor.runSync(processor.parse(markdown)) as HastNode, out)
+  walk(processor.runSync(processor.parse(markdown)) as HastNode, out, values)
   return out.join('')
 }
 
-/** The text `markdown` shows in the transcript (Markdown with `breaks`). */
-export function markdownText(markdown: string): string {
-  return cache.get(markdown, read)
+/** The texts with real values in them, by the table they are of: they go with it. */
+const maskedCaches = new WeakMap<MaskedValues, TextCache>()
+
+/** The text `markdown` shows in the transcript (Markdown with `breaks`), with the real values of Masking when `values` are given. */
+export function markdownText(markdown: string, values?: MaskedValues): string {
+  if (!mayHoldMasked(markdown, values)) return cache.get(markdown, read)
+  let masked = maskedCaches.get(values)
+  if (masked === undefined) maskedCaches.set(values, (masked = textCache(CACHED_CHARS)))
+  return masked.get(markdown, (text) => read(text, values))
 }
 
 /**
  * False when `markdown` cannot show `needle` (lower case): the letters of what is shown are the
  * letters of the source, in order, less the markup. An entity (`&#65;`), an image (its «image») and
  * a footnote (its number and «Footnotes») show letters the source may not have: always true then.
+ * With `values`, those of a placeholder's real value count too.
  */
-export function mayShow(markdown: string, needle: string): boolean {
+export function mayShow(text: string, needle: string, values?: MaskedValues): boolean {
+  const markdown = withBoth(text, values)
   if (markdown.includes('&') || markdown.includes('![') || markdown.includes('[^')) return true
   const source = markdown.toLowerCase()
   let at = 0

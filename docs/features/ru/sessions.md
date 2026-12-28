@@ -255,7 +255,9 @@ this Session is still running, and a Restart would end it. Try again once it fin
 прерывает тихий turn само. На экране только для чтения обе кнопки видны и ничего не делают.
 
 **Отправка.** Return отправляет, Shift+Return начинает новую строку. ↑ и ↓ в пустом поле ходят по истории отправленных
-сообщений. Поле растёт до 200 пикселей. Пустое сообщение без вложений отклоняется. Неудачная отправка возвращает в поле
+сообщений, в том числе отправленных до перезапуска worfy, — насколько загружен чат. Значение, с которым сообщение ушло как есть,
+возвращается своим placeholder-ом. Команда, запущенная в терминале через `!`, её вывод и summary, которое агент пишет при сжатии контекста, — не сообщения, ↑ их
+пропускает. Ходить по истории можно, когда worfy прочитал таблицу Masking этой Session. Поле растёт до 200 пикселей. Пустое сообщение без вложений отклоняется. Неудачная отправка возвращает в поле
 текст и chip-ы вложений и ставит их перед тем, что тем временем набрали и приложили: два текста разделяет пустая строка, а в
 однострочном поле Session Node на Canvas — пробел. Два отклонённых сообщения возвращаются в том порядке, в каком их
 отправили, пока первое стоит в поле таким, каким вернулось; если его уже правили, второе встаёт перед ним. Сообщение,
@@ -690,6 +692,10 @@ read.» Строка уходит, когда файл на месте или о
 изображение, скопированное со страницы, HTML которого — картинка без слов; или один адрес и ничего больше, когда в clipboard
 нет HTML. Комментарии к цитатам и к строкам принимают вставку по тому же правилу.
 
+Строки, скопированные в Windows, входят с концами строк самого поля, поэтому каретка и следующая вставка стоят там, где
+должны; то же верно для любого другого текста, который попадает в поле. ⌘Z (Ctrl+Z в Windows) отменяет вставку, кроме вставки
+длиннее 20 000 символов и вставки из листа проверки.
+
 - Изображения: PNG, JPEG, GIF и WebP, до 3.75 MB каждое.
 - Файлы, выбранные через «+» внутри Project-а, идут по пути, любого размера.
 - Файлы, выбранные вне Project-а, и каждый брошенный файл копируются в папку данных Project-а, до 20 MB каждый.
@@ -1000,7 +1006,9 @@ Session ([Product Session](product-session.md)). Каждая — «Claude Code 
 **Context compacted.** Когда агент сжимает свой контекст, transcript показывает на этом месте среди событий turn-а строку
 `Context compacted (auto) · 812K → 41K`. Слово в скобках — триггер, `auto` или `manual` (`/compact`); числа — токены до и
 после, записанные так же, как их пишет Context meter. Claude Code не всегда сообщает токены после, и тогда строка кончается
-первым числом. Session на Codex показывает только `Context compacted`: Codex не называет ни триггер, ни токены. Что сохраняет
+первым числом. Session на Codex показывает только `Context compacted`: Codex не называет ни триггер, ни токены. Само
+summary Claude Code — свёрнутая строка «Added by Claude Code», и в живом чате, и в прочитанном из файла: это не сообщение
+человека, turn с него не начинается, и названием Session оно не становится. Что сохраняет
 summary, решает Harness: его правила сжатия идут в Claude Code через hook, а в Codex — как `compact_prompt` thread-а, который
 для thread-ов, запущенных worfy, заменяет `compact_prompt` из собственного конфига Codex пользователя.
 
@@ -1198,7 +1206,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work в Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | Вкладка Context: Instructions, которые main перечисляет и открывает, Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
+| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | Неотправленное сообщение, которое ждёт рядом со своим полем | `src/renderer/session/ApartMessage.tsx` |
 | Строки перед потерей cache: правила, строка над полем, hook-и cache, что даёт ledger | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
@@ -1288,6 +1296,7 @@ Session, которая закрылась или остановилась с о
 - `test/unit/finished-sessions.test.tsx`: группа «Finished» в sidebar и новая Session, которая сразу открывается.
 - `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: ряд вкладок, что
   из него сохраняется, его клавиши и «All Sessions».
+- `test/unit/message-paste.test.tsx`: концы строк вставки и черновика, вставка как набранный текст, ↑ и значения Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`:

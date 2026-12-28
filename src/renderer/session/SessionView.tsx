@@ -31,6 +31,7 @@ import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './M
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
 import { REQUEST_UNREAD, useWaitingRequests } from './open-requests'
+import { sessionDirOf } from './session-dir'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
@@ -248,7 +249,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // Rows are keyed by position (store.ts, SessionLog.first): counted back from the live events, so
   // a live event keeps its row as the turns before it grow or shrink.
   const firstIndex = log.first - (events.length - live.length)
-  const history = useMemo(() => promptHistory(live), [live])
+  // Of the whole chat, not of this run of worfy alone: ↑ brings back a message sent before a restart too (worfy-polish ticket 524).
+  const history = useMemo(() => promptHistory(events), [events])
   const state = view?.state ?? 'starting'
   // A window that opened or reloaded after a request went out asks main for the open ones, so their cards
   // stand in the transcript, a Product Session's chat too (worfy-product-session ticket 30).
@@ -461,6 +463,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         onFork={readOnly === null && !product && conversationVendor === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={vendor !== UNNAMED_VENDOR}
         masking={masking}
+        onMasking={find.setMasking}
+        sessionDir={sessionDirOf(nodeSession?.cwd, root)}
         epicLinks={orchestratorNode || orchestrator !== undefined}
       />
       </div>

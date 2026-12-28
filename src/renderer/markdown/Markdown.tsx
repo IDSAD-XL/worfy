@@ -8,8 +8,9 @@ import { remarkAutolinkEdges } from './autolink-edges'
 import { CodeBlock } from './CodeBlock'
 import { epicLinkOf, remarkEpicLinks } from './epic-links'
 import { remarkGithub, textOf, type GithubOptions } from './github'
-import { classifyLink, isWindowsPathLink, linkHost } from './links'
+import { classifyLink, isFileLink, linkHost, type LinkTarget } from './links'
 import { SnippetMessageContext } from './snippet-run'
+import { FILE_MISSING } from '../../shared/ipc/shell'
 import { remarkSoftBreaks } from '../../shared/markdown/soft-breaks'
 import './markdown.css'
 
@@ -29,7 +30,7 @@ import './markdown.css'
 // instead (machines/useFileElsewhere.ts), and an http(s):// link opens on this Machine. A link to a
 // file that is not a document (`.command`, `.term`, `.app`, `.exe`…) is not opened unasked: main asks
 // "Open", "Show in Finder" or "Cancel", and when it was shown the reason appears next to the link
-// (toast/revealed.ts, worfy-polish ticket 35).
+// (toast/revealed.ts, worfy-polish ticket 35). So does the reason of a link that did not open (ticket 524).
 //
 // A code block has a Copy button (CodeBlock.tsx, worfy-polish ticket 207); the special blocks below have none. With the
 // opt-in prop `runId`, in a Session's chat, a block that is a command also has Run (ticket 208, snippet-run.ts).
@@ -52,6 +53,12 @@ export interface MarkdownProps {
   projectId?: string | undefined
   /** Directory of the document relative to the Project root; relative links resolve against it. */
   baseDir?: string | undefined
+  /**
+   * The folder the Session of the text runs in, absolute, when it is not the Project root (a worktree): a relative link
+   * is a file of that folder, and of the Project root when the folder has none (worfy-polish ticket 524: the worktree may
+   * be gone since). In place of `baseDir`.
+   */
+  sessionDir?: string | undefined
   /** Keep single newlines as line breaks, as chat text means them (soft-breaks.ts). */
   breaks?: boolean
   /** Read the text as a GitHub comment of a PR in this repository (github.ts); off by default. */
@@ -100,24 +107,24 @@ const PLUGINS = [remarkGfm, remarkAutolinkEdges]
 const PLUGINS_WITH_BREAKS = [remarkGfm, remarkSoftBreaks, remarkAutolinkEdges]
 
 /**
- * react-markdown's own sanitising of a link or image address, except for an absolute Windows path
- * (`C:\…`, worfy-windows ticket 08), which it would blank as an unknown `c:` scheme. classifyLink
- * decides what such a path opens.
+ * react-markdown's own sanitising of a link or image address, except for the names of files it would blank as an unknown
+ * scheme (isFileLink): an absolute Windows path (`C:\…`, worfy-windows ticket 08) and a file with a place in it
+ * (`store.ts:42`, worfy-polish ticket 524). classifyLink decides what they open.
  */
-const keepWindowsPaths = (url: string): string => (isWindowsPathLink(url) ? url : defaultUrlTransform(url))
+const keepFileLinks = (url: string): string => (isFileLink(url) ? url : defaultUrlTransform(url))
 
-function open(href: string | undefined, projectId: string | undefined, baseDir: string | undefined, note: (text: string) => void, path?: string): void {
-  const classified = classifyLink(href, baseDir)
-  const target = path !== undefined && classified.kind === 'file' ? { kind: 'file' as const, path } : classified
+/** Opens `target`; `note` gets what the link says next to itself. `otherwise`: the path to try when there is no file at the target's. */
+function open(target: LinkTarget, projectId: string | undefined, note: (text: string) => void, otherwise?: string): void {
   // An http(s):// address opens on the Machine where it was clicked: `shell.openExternal` is `local`,
   // so a window on a Linked machine calls its own main (worfy-link ticket 12).
   if (target.kind === 'external') {
     void invoke('shell.openExternal', { url: target.url }).then((result) => {
-      if (!result.ok) console.error('shell.openExternal failed:', result.error)
+      if (!result.ok) note(result.error)
     })
   } else if (target.kind === 'file' && projectId !== undefined) {
     void invoke('shell.openInEditor', { projectId, path: target.path }).then((result) => {
-      if (!result.ok) console.error('shell.openInEditor failed:', result.error)
+      if (!result.ok && otherwise !== undefined && result.error.endsWith(FILE_MISSING)) open({ kind: 'file', path: otherwise }, projectId, note)
+      else if (!result.ok) note(result.error)
       else if (result.value.revealedIn !== undefined) note(revealedNote(result.value.revealedIn))
     })
   }
@@ -128,6 +135,7 @@ function Link({
   children,
   projectId,
   baseDir,
+  sessionDir,
   className,
   text,
   showHost,
@@ -137,13 +145,14 @@ function Link({
   children: ReactNode
   projectId: string | undefined
   baseDir: string | undefined
+  sessionDir: string | undefined
   className?: string | undefined
   /** The link's visible text, for showHost. */
   text: string
   showHost: boolean
   fileLink: ((href: string) => string | null) | undefined
 }) {
-  const target = classifyLink(href, baseDir)
+  const target = classifyLink(href, sessionDir ?? baseDir)
   const file = useFileElsewhere()
   const [note, setNote] = useState<string | null>(null)
   const inert = className === undefined ? 'w-md__inert-link' : `w-md__inert-link ${className}`
@@ -173,7 +182,13 @@ function Link({
     event.preventDefault()
     // A Project file lies on the window's Linked machine: the toast instead of its editor.
     if (target.kind === 'file' && projectId !== undefined && file.elsewhere) file.show()
-    else open(href, projectId, baseDir, setNote, known)
+    else {
+      setNote(null)
+      const inProject = sessionDir === undefined ? target : classifyLink(href)
+      const otherwise = target.kind === 'file' && inProject.kind === 'file' && inProject.path !== target.path ? inProject.path : undefined
+      if (known === undefined) open(target, projectId, setNote, otherwise)
+      else open({ kind: 'file', path: known }, projectId, setNote)
+    }
   }
   return (
     <>
@@ -334,7 +349,7 @@ function EpicLink({ epic, ticket, className, children, open }: { epic: string; t
   )
 }
 
-export function Markdown({ text, projectId, baseDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink, epicLinks }: MarkdownProps) {
+export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink, epicLinks }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
   const epics = epicLinks?.epics
   const openEpic = epicLinks?.open
@@ -356,7 +371,7 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
           )
         }
         return (
-          <Link href={href} projectId={projectId} baseDir={baseDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost} fileLink={fileLink}>
+          <Link href={href} projectId={projectId} baseDir={baseDir} sessionDir={sessionDir} className={className} text={textOf(node as HastChild | undefined)} showHost={showLinkHost} fileLink={fileLink}>
             {children}
           </Link>
         )
@@ -392,13 +407,13 @@ export function Markdown({ text, projectId, baseDir, breaks = false, github, sto
             },
           }),
     }),
-    [projectId, baseDir, githubRepo, story, showLinkHost, fileLink, openEpic],
+    [projectId, baseDir, sessionDir, githubRepo, story, showLinkHost, fileLink, openEpic],
   )
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>
       <StoryLines.Provider value={storyLines}>
         <SnippetMessageContext.Provider value={runId ?? null}>
-          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={keepWindowsPaths}>
+          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={keepFileLinks}>
             {text}
           </ReactMarkdown>
         </SnippetMessageContext.Provider>
