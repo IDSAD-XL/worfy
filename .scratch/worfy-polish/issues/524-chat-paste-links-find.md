@@ -25,10 +25,33 @@ Source: поиск ошибок 2026-12-28, область «chat», head `17d05
 ## Готово, когда
 
 - [ ] Пункты 1, 2, 3, 5, 6: test, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-paste.test.tsx test/unit/markdown.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-find.test.ts test/unit/masking-session-views.test.tsx test/unit/session-view.test.tsx test/contract/masking-link.test.ts` exit 0 · mac - · 29d03672ddb35b3dc9d44f6906c368fd7c3510cc
 - [ ] Набор запрещённых схем адреса проверен test-ом после правки пункта 2.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown.test.tsx` exit 0 · mac - · 29d03672ddb35b3dc9d44f6906c368fd7c3510cc
 - [ ] Ручной пункт (вручную): ⌘Z в окне отменяет вставку.
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/session/`, `src/renderer/markdown/`, `src/shared/transcript/find.ts`
+
+## Итог
+
+- **1. Концы строк.** `\r\n` и `\r` становятся `\n` в одном месте, `drafts.ts` (`keepDraft`, `putAt`, возврат сообщения, чтение сохранённого черновика), а вставка — ещё до Masking.
+- **2. Ссылки.** `src/store.ts:42`, `store.ts:42:7`, `C:\x\y.ts:42-50` открывают файл. Место отрезается и никуда не передаётся: открытие отдаёт файл приложению системы, а оно
+  номера строки не принимает. Голое имя — ссылка, только если у него есть расширение с буквы, поэтому `javascript:1`, `tel:42` и `localhost:5173` остались запрещёнными. Отказ открыть
+  файл или адрес виден рядом со ссылкой.
+- **3. Find и Masking.** Счёт идёт в том тексте, который показывает строка; с «As the model saw it» — в placeholder-ах. Незагруженную часть main считает по своей таблице Session: окно
+  значений не передаёт, Linked machine их не получает. На 3000 сообщений markdown каждого разбирается один раз за пять запросов.
+- **4. ⌘Z.** Вставка до 20 000 символов идёт как набранный текст. Проверить в окне — ручной пункт. Вставка из листа проверки не отменяется.
+- **5. ↑.** История берётся из всего загруженного чата. Значение, отправленное через «Send as is», возвращается placeholder-ом: в transcript-е агента оно лежит открытым.
+- **6. Команда** называется первой строкой, на которой есть слова.
+- **7. Подозрение подтвердилось:** ссылка Session из worktree читалась от корня Project-а. Теперь — от папки Session, а если файла там нет, от корня: worktree мог быть удалён.
+
+Mutant-ы: 33 правила, все красные (`message-paste`, `markdown`, `session-find-masked`, `transcript-find`, `masking-session-views`, `session-view`, `masking-link`). Новые test-ы прошли по
+десять раз.
+
+Вне списка «Где в коде»: `src/main/ipc/claude-home.ts`, `src/main/claude-home/transcript-find.ts`, `src/shared/ipc/claude-home.ts`, `src/shared/markdown/visible-text.ts`,
+`src/shared/masking/shown.ts`, `src/renderer/polls/Poll.tsx` — без них Find не посчитал бы незагруженную часть, а ссылка внутри poll-а не знала бы папки Session.
+
+Не сделано: материалы Epic overview не понимают `notes.md:42` (`src/renderer/epic-overview/spec-text.ts`). Сообщение с комментариями к цитатам показывает placeholder-ы и ищется по ним.
