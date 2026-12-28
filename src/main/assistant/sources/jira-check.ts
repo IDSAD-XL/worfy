@@ -9,7 +9,8 @@
 //   tool answered, never the words of the model.
 // - A call is told one site and may ask no other (siteGuard); an entry that links to another host is refused.
 // - A site the call did not read is not checked, whatever the model answered: when the list heard in the call lacks the site,
-//   or no search of it succeeded, its mark stays and Settings say why.
+//   or the search for the user's issues did not succeed, its mark stays and Settings say why. A site one connector lost is asked
+//   through another that gives it, in the same run.
 // - A site two connectors give is asked through each in turn, so the list of either is read again.
 // - Each site has a fair part of the time a run has, so a call that hangs leaves the others theirs.
 // - A site that keeps failing is asked less often while others can be read: the whole check then backs off for none of
@@ -19,7 +20,7 @@ import { backedOffInterval, BACKOFF_AFTER_FAILURES, CHECK_RUN_TIMEOUT_MS, CheckF
 import { errorKind } from '../schedule/error-kind'
 import { readToolsOf, statusText, type Connector } from '../../vendors/claude/connector-check'
 import { checkFails, CONNECT_IT, listedConnectors, paidCall, readSource, type SourceCheckDeps } from './connector-check'
-import { isJiraConnector, JIRA_SEARCH_TOOL, JIRA_SITES_TOOL, jiraRecipe, jiraSitesIn, siteName, type JiraSiteInfo } from './jira'
+import { isJiraConnector, isMainSearch, JIRA_SITES_TOOL, jiraRecipe, jiraSitesIn, siteName, type JiraSiteInfo } from './jira'
 import { SITE_NOT_GIVEN, type JiraSites } from './jira-sites'
 
 /** How long all calls of one run may take: it ends before the scheduler gives it up. */
@@ -63,10 +64,12 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
     const { listed, own } = await listedConnectors(isJiraConnector, deps, fails)
     if (own.length === 0) return fails.fail(`Claude Code listed no claude.ai connector for it: check the network, or ${CONNECT_IT}`)
     const usable = own.filter((each) => each.status !== 'disabled')
-    sites.begin(usable, since)
     const connected = own.filter((each) => each.status === 'connected')
     const names = connected.map((each) => each.name).sort((a, b) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0))
     const notConnected = (each: Connector): string => `its connector ${own.length > 1 ? `${each.name} ` : ''}is ${statusText(each.status)}: ${CONNECT_IT}`
+    // Of connectors that are all turned off nothing is written: the file begins with the first usable one, and takes the mark over then.
+    if (usable.length === 0 && sites.connectors().length === 0) return fails.fail(notConnected(own[0]!))
+    sites.begin(usable, since)
     for (const each of own) sites.noteConnector(each.name, each.status === 'connected' ? null : notConnected(each))
     for (const name of sites.connectors()) if (!own.some((each) => each.name === name)) sites.gone(name, `Claude Code did not list its connector ${name}: check the network, or ${CONNECT_IT}`)
 
@@ -113,8 +116,11 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
     }
 
     const done = new Set<string>()
+    /** The connectors whose list, heard in this run, lacks a site: `<site> <connector>`. */
+    const lost = new Set<string>()
+    const given = () => sites.targets(names, (connector, id) => lost.has(`${id} ${connector}`))
     // Asked again before each call: the person may turn a site off meanwhile, and a call may find a new one.
-    const left = () => sites.targets(names).filter((each) => !done.has(each.id) && (allWait || !waits(each)))
+    const left = () => given().filter((each) => !done.has(each.id) && (allWait || !waits(each)))
     for (let next = left(); next[0] !== undefined && !ended && !holds() && Date.now() < until; next = left()) {
       const [site] = next
       done.add(site.id)
@@ -124,18 +130,18 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
         siteName(site),
         next.length,
         async (signal) => {
-          let given: JiraSiteInfo[] | null = null
+          let list: JiraSiteInfo[] | null = null
           let searched = false
           /** Why the answer says nothing of the site; null when it was read. */
-          const unread = (): string | null => (given?.some((each) => each.id === site.id) === false ? SITE_NOT_GIVEN : searched ? null : 'no search of the site succeeded')
+          const unread = (): string | null => (list?.some((each) => each.id === site.id) === false ? SITE_NOT_GIVEN : searched ? null : 'the search for your issues did not succeed')
           const recipe = { ...jiraRecipe(site), keeps: () => sites.isOn(site.id) && unread() === null }
           const log = (line: string): void => deps.log(`${line} (${siteName(site)})`)
-          const heard = (tool: string, text: string): void => {
-            searched ||= tool === JIRA_SEARCH_TOOL
+          const heard = (tool: string, text: string, input: Record<string, unknown>): void => {
+            searched ||= isMainSearch(tool, input)
             if (tool !== JIRA_SITES_TOOL) return
-            given = jiraSitesIn(text) ?? given
+            list = jiraSitesIn(text) ?? list
             try {
-              sites.found(connector.name, given ?? [])
+              sites.found(connector.name, list ?? [])
             } catch (error) {
               // The answer of the call is worth more than its list, which the next call reads again.
               log(`[assistant] the jira check: the list of the sites was not kept: ${error instanceof Error ? error.message : String(error)}`)
@@ -145,6 +151,11 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
           // Turned off while it was read: its items were left out, so its mark stays.
           if (sites.isOn(site.id)) {
             const why = unread()
+            if (why === SITE_NOT_GIVEN) {
+              lost.add(`${site.id} ${connector.name}`)
+              // Another connector gives it: that one is asked next, and nothing failed.
+              if (given().some((each) => each.id === site.id)) return void done.delete(site.id)
+            }
             if (why !== null) fails.fail(why)
             sites.checked(site.id, Math.min(now, answer?.coveredUntil ?? now))
           }

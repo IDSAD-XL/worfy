@@ -62,7 +62,7 @@ export interface JiraTarget extends JiraSiteInfo, Tries {
   succeededAt: number
 }
 
-/** Why a site that is on is not asked: the last list of every connector lacks it, as after another account signed in. */
+/** Why a site is not asked, though it be on: the last list of every connector lacks it, as after another account signed in. */
 export const SITE_NOT_GIVEN = 'no connector gives this site now: check its sign-in in claude.ai → Settings → Connectors'
 
 export class JiraSites {
@@ -153,14 +153,14 @@ export class JiraSites {
     })
   }
 
-  /** The sites that are on and one of `connected` gives, the one checked longest ago first. */
-  targets(connected: readonly string[]): JiraTarget[] {
+  /** The sites that are on and one of `connected` gives, the one checked longest ago first. `lost`: `connector` turned out not to give the site `id`. */
+  targets(connected: readonly string[], lost: (connector: string, id: string) => boolean = () => false): JiraTarget[] {
     const { connectors, sites } = this.read()
     const out: JiraTarget[] = []
     for (const connector of connected) {
       for (const id of connectors[connector]?.sites ?? []) {
         const site = sites[id]
-        if (site?.on !== true || out.some((each) => each.id === id)) continue
+        if (site?.on !== true || lost(connector, id) || out.some((each) => each.id === id)) continue
         const { url, succeededAt, triedAt, failures, reason } = site
         out.push({ id, url, connector, succeededAt, triedAt, failures, reason })
       }
@@ -251,10 +251,10 @@ export class JiraSites {
   /** What Settings → Assistant shows. */
   view(): JiraSitesView {
     const { connectors } = this.read()
-    // A site that is on and that no connector gives any more stays: what comes there is not read, and Settings say so.
-    const sites = Object.entries(this.read().sites).flatMap(([id, site]) => {
+    // A site that no connector gives any more stays with its switch: on, it is not read, and off, the Chat is still held by it.
+    const sites = Object.entries(this.read().sites).map(([id, site]) => {
       const own = Object.values(connectors).filter((each) => each.sites?.includes(id) === true)
-      if (own.length === 0) return site.on ? [{ id, name: siteName(site), on: true, reason: SITE_NOT_GIVEN }] : []
+      if (own.length === 0) return { id, name: siteName(site), on: site.on, reason: SITE_NOT_GIVEN }
       const held = own.every((each) => each.reason !== undefined) ? own[0]?.reason : undefined
       return { id, name: siteName(site), on: site.on, reason: site.on ? (held ?? site.reason ?? null) : null }
     })

@@ -260,6 +260,81 @@ describe('a Project that reaches several Jira sites (worfy-polish ticket 564)', 
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(''))
     expect(searches()).toBe(1)
   })
+
+  const AT_ACME = { source: 'i-acme 1' }
+  /** The person searched before anything said whose Jira it is, and typed on. */
+  const searchedAt = async (first: Partial<JiraScreen>) => {
+    answers['jira.list'] = answer(first)
+    answers['jira.openEpics'] = NO_OPEN
+    answers['jira.sites'] = { places: [ACME, BIRCH] }
+    await view()
+    type('Orders of Acme')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
+    const searches = () => sent('jira.openEpics').filter((input) => JSON.stringify(input).includes('Orders of Acme'))
+    await waitFor(() => expect(searches()).toHaveLength(1))
+    type('" = "')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    return searches
+  }
+  const nothingTyped = (): void => {
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('region', { name: /Orders of Acme/u })).toBeNull()
+  }
+
+  it('words typed while the Project had one Jira are gone with the question whose Jira it is, and not asked of the one chosen', async () => {
+    const searches = await searchedAt({})
+    answers['jira.list'] = WANTED
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect(radios()).toHaveLength(2))
+    nothingTyped()
+    answers['jira.chooseSite'] = chosen()
+    fireEvent.click(screen.getByRole('radio', { name: /birch/u }))
+    await press('Use this site')
+    await waitFor(() => expect(screen.queryByRole('radio')).toBeNull())
+    nothingTyped()
+    expect(searches()).toHaveLength(1)
+  })
+
+  it.each([
+    { title: 'the Integration of the kept site is off, another one is on', before: { site: { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' }, place: { ...AT_ACME, siteId: 'c-acme' } }, after: { place: { source: 'i-birch 1' } } },
+    { title: 'the same, and main does not say which', before: { site: { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' } }, after: {} },
+    { title: 'one Integration in place of the other, no site kept', before: { place: AT_ACME }, after: { place: { source: 'i-birch 1' } } },
+    { title: 'the site chosen elsewhere, the question not seen here', before: { place: AT_ACME }, after: { ...chosen(), place: { source: 'i-birch 1', siteId: 'c-birch' } } },
+    { title: 'the Integration is off', before: { place: AT_ACME }, after: { state: { kind: 'no-integration' as const } } },
+  ])('words are cleared: $title', async ({ before, after }) => {
+    const searches = await searchedAt(before)
+    answers['jira.list'] = answer(after)
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => nothingTyped())
+    expect(searches()).toHaveLength(1)
+  })
+
+  it('a search main refuses, for the Jira is another one now: the view asks main again, and the words are gone', async () => {
+    answers['jira.list'] = answer({ place: AT_ACME })
+    answers['jira.openEpics'] = NO_OPEN
+    await view()
+    answers['jira.list'] = answer({ place: { source: 'i-birch 1' } })
+    let searches = 0
+    answers['jira.openEpics'] = () => (searches++ === 0 ? { ...NO_OPEN, state: { kind: 'failed', message: 'This Project works with another Jira now.' } } : NO_OPEN)
+    type('Orders of Acme')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
+    await waitFor(() => nothingTyped())
+  })
+
+  it('words stay while it is the same Jira: a list read again, and the first Start work, which says its site', async () => {
+    const searches = await searchedAt({ place: AT_ACME })
+    expect(searches()[0]).toMatchObject({ list: { kind: 'found', words: 'Orders of Acme', place: AT_ACME } })
+    for (const next of [{ place: AT_ACME }, { place: { ...AT_ACME, siteId: 'c-acme' }, site: { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' } }]) {
+      answers['jira.list'] = answer(next)
+      const asked = sent('jira.list').length
+      await act(async () => emit('jira.changed', { projectId: SHOP }))
+      await waitFor(() => expect(sent('jira.list').length).toBeGreaterThan(asked))
+      expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('" = "')
+      expect(screen.getByRole('region', { name: /Orders of Acme/u })).toBeTruthy()
+    }
+  })
 })
 
 describe('an epic by its key', () => {

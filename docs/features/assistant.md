@@ -761,9 +761,10 @@ checks them all, one after another.
   most: what came during the pause is not told. When every site of a connector is off the connector is not asked at all,
   so a site added to it later is not found until one of them is on.
 - **Each site has its own mark** of what was read. When one fails, the others are checked, the row under the switch has
-  the reason, and the next check of that site covers the time it missed. A site counts as read only when a search of it
-  succeeded and its sign-in still gives it: an empty answer without that is a failure. A site that is on and that no
-  connector gives any more stays in the list with the reason until it is back or turned off. After 3 failures in a row that site alone waits longer. The check of Jira counts
+  the reason, and the next check of that site covers the time it missed. A site counts as read only when the search
+  for your issues succeeded and its sign-in still gives it: an empty answer without that is a failure. When another
+  connector gives the site too, that one is asked at once. A site that no connector gives any more stays in the list with
+  its switch and the reason. After 3 failures in a row that site alone waits longer. The check of Jira counts
   as failed when no site could be read. Check now asks each site that is on.
 - **The time and the tokens.** A site is one call with its own limits; the sites share the 9 minutes of one check, the
   one not read for longest first. What is not reached goes first the next time. The daily limit is one for all.
@@ -774,7 +775,9 @@ checks them all, one after another.
   they are and are not told again.
 - **In the Chat** a question that names no site is about every site that is on, and the answer names the site of each
   issue. Before it creates or changes an issue the Assistant asks which site is meant, unless the user's words say it. While a site is off, worfy refuses a call of a Jira connector
-  that names it, and one that does not name a site that is on; the Assistant is told which those are. Slack, Confluence and
+  that names it, and one that does not name a site that is on; the Assistant is told which those are. The same holds for an
+  MCP server of your own with `jira` or `atlassian` in its name: when its tools take no site, all of them wait until every
+  site is on again. worfy does not look at a server with another name, even when it reaches a Jira. Slack, Confluence and
   worfy's own Jira view are not held by these switches.
 
 The switches belong to the Machine: when one Assistant serves two Machines and moves to the other one, that Machine finds

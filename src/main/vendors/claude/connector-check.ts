@@ -153,8 +153,11 @@ export interface ConnectorCallSpec {
    * for). A hook asks it before every call: Claude Code does not ask canUseTool about an allowed tool.
    */
   guard?: ((tool: string, input: Record<string, unknown>) => string | null) | undefined
-  /** Told of each result of the connector's tools as Claude Code got it: the source's own text, not the model's words. */
-  heard?: ((tool: string, text: string) => void) | undefined
+  /**
+   * Told of each result of the connector's tools as Claude Code got it, with the input of its call: the source's own text, not
+   * the model's words. A call that failed has none.
+   */
+  heard?: ((tool: string, text: string, input: Record<string, unknown>) => void) | undefined
   /** Ends the call: Claude Code is closed. */
   signal?: AbortSignal | undefined
 }
@@ -446,18 +449,18 @@ function heldMessage(text: string, released: Promise<boolean>): AsyncIterable<SD
 }
 
 /** Tells `heard` of the results of the tools of `connector` in the messages it is given, one by one. */
-function resultsOf(connector: Connector, heard: (tool: string, text: string) => void): (message: Record<string, unknown>) => void {
+function resultsOf(connector: Connector, heard: NonNullable<ConnectorCallSpec['heard']>): (message: Record<string, unknown>) => void {
   const names = new Map(connector.tools.map((tool) => [mcpToolName(connector.name, tool.name), tool.name]))
-  const asked = new Map<unknown, string>()
+  const asked = new Map<unknown, { name: string; input: Record<string, unknown> }>()
   return ({ type, message }) => {
     const content = isRecord(message) && Array.isArray(message.content) ? message.content.filter(isRecord) : []
     for (const block of content) {
       const name = type === 'assistant' && block.type === 'tool_use' ? names.get(String(block.name)) : undefined
-      if (name !== undefined) asked.set(block.id, name)
-      const tool = type === 'user' && block.type === 'tool_result' && block.is_error !== true ? asked.get(block.tool_use_id) : undefined
-      if (tool === undefined) continue
+      if (name !== undefined) asked.set(block.id, { name, input: isRecord(block.input) ? block.input : {} })
+      const call = type === 'user' && block.type === 'tool_result' && block.is_error !== true ? asked.get(block.tool_use_id) : undefined
+      if (call === undefined) continue
       const parts = Array.isArray(block.content) ? block.content.filter(isRecord).map((part) => part.text) : [block.content]
-      heard(tool, parts.filter((part) => typeof part === 'string').join('\n'))
+      heard(call.name, parts.filter((part) => typeof part === 'string').join('\n'), call.input)
     }
   }
 }

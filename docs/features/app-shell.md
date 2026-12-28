@@ -362,7 +362,9 @@ two Integrations are not asked for anything but their sites.
 The choice is kept with the Project. It stands in Project settings → Integrations as the line **Jira site**, where
 **Change the site** opens the same question. While an epic is In work only its own site is taken: worfy says to unlink the
 epics first. After a change the lists and the epic of the site before leave the window, a read that was going on ends, and
-the words in the field and the search for them are cleared: they were for the other site.
+the words in the field and the search for them are cleared: they were for the other site. The same when another Integration
+or another sign-in takes the place of the one before, though no site was chosen yet, and when worfy asks whose Jira it is. A
+search goes only to the Jira its words were typed for.
 
 The address of an issue names its site, so with one Integration that reaches several sites an issue also opens by its
 address, and its Start work makes that site the Project's. When the chosen Integration is turned off or

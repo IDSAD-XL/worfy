@@ -27,7 +27,7 @@ export function appJiraSiteOf(item: AttentionItem): string | null {
 }
 
 /**
- * Why the Chat may not make a call of a Jira connector: it is for a site the person turned off, or does not say that it is
+ * Why the Chat may not make a call of a Jira connector, or of a Jira server of the person's own: it is for a site the person turned off, or does not say that it is
  * for one that is on. Calls of anything else are not looked at.
  */
 export function appOffJiraSite(tool: string, input: unknown): string | null {

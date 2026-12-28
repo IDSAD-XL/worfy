@@ -117,6 +117,36 @@ it('one Integration alone is not asked about, and is not held to by a later one'
   expect((await call('jira.list')).state).toEqual({ kind: 'choose-site' })
 })
 
+it('words typed for one Jira never go to the other one, though the window has not heard of the change', async () => {
+  on = [ACME]
+  const find = (place: JiraScreen['place'], after: OpenEpics['next'] = null): Promise<OpenEpics> => call<OpenEpics>('jira.openEpics', { list: { kind: 'found', words: 'epic', place }, after })
+  const at = (await call('jira.list')).place
+  expect(at?.siteId).toBeUndefined()
+  expect((await find(at)).state).toEqual({ kind: 'ready' })
+  // The site alone became known: it is the same Jira.
+  await startWork(`${SITE.url}/browse/ST-1`)
+  expect((await call('jira.list')).place).toEqual({ source: at!.source, siteId: SITE.cloudId })
+  expect((await find(at)).state).toEqual({ kind: 'ready' })
+  await call('jira.unlink', { id: '10056' })
+
+  const changed = { state: { kind: 'failed', message: 'This Project works with another Jira now, or with another sign-in. Search again.' }, first: false, rows: [], next: null }
+  on = [BIRCH]
+  expect(await find(at)).toEqual(changed)
+  expect(await find((await call('jira.list')).place)).toMatchObject({ state: { kind: 'ready' } })
+  const asked = birch.calls.length
+  // The other way about: turned over while Jira answers, the words are not asked again of the one it is now.
+  on = [ACME]
+  const back = (await call('jira.list')).place
+  acme.answer = (tool) => {
+    if (tool === 'searchJiraIssuesUsingJql') on = [BIRCH]
+    return undefined
+  }
+  expect(await find(back)).toEqual(changed)
+  expect(birch.calls).toHaveLength(asked)
+  on = [ACME, BIRCH]
+  expect((await call('jira.list')).place).toBeDefined()
+})
+
 it('one Integration with several sites: known when Jira is first asked; an address names its site as before', async () => {
   on = [ACME]
   acme.sites = [SITE, OTHER_SITE]

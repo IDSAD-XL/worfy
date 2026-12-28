@@ -60,8 +60,14 @@ export function isJiraConnector(name: string): boolean {
 /** The read tool that names the sites of a sign-in. */
 export const JIRA_SITES_TOOL = 'getAccessibleAtlassianResources'
 
-/** The read tool that searches a site: a check without one that succeeded read nothing. */
+/** The read tool that searches a site. */
 export const JIRA_SEARCH_TOOL = 'searchJiraIssuesUsingJql'
+
+/**
+ * Whether a call is the search for the issues of the user, as jiraTask asks for it: a check where it did not succeed read
+ * nothing. The other search, for comments that mention the user, may fail.
+ */
+export const isMainSearch = (tool: string, { jql }: Record<string, unknown>): boolean => tool === JIRA_SEARCH_TOOL && typeof jql === 'string' && /\bassignee\s*=\s*currentUser\(\)/iu.test(jql)
 
 /** A Jira site a connector gives: its cloud id, which every tool takes, and its address. */
 export interface JiraSiteInfo {
@@ -112,12 +118,13 @@ export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<stri
 const SITELESS_TOOLS: ReadonlySet<string> = new Set(['atlassianUserInfo', JIRA_SITES_TOOL, 'discover'])
 
 /**
- * Whether `tool`, as the model calls it, asks a Jira site: a tool of a claude.ai connector of Jira that takes one. The same
- * connectors give Confluence, which the switches of the Jira sites say nothing of.
+ * Whether `tool`, as the model calls it, asks a Jira site: a tool that takes one, of a claude.ai connector or a server of the
+ * person's own with Jira or Atlassian in its name; what another server reaches nobody knows. The same servers give
+ * Confluence, which the switches of the Jira sites say nothing of.
  */
 export function asksJiraSite(tool: string): boolean {
-  const [, key, name] = /^mcp__claude_ai_(.+?)__(.+)$/u.exec(tool) ?? []
-  return key !== undefined && name !== undefined && isJiraConnector(`claude.ai ${key.replaceAll('_', ' ')}`) && !SITELESS_TOOLS.has(name) && !/confluence/iu.test(name)
+  const [, server, name] = /^mcp__(.+)__(.+)$/u.exec(tool) ?? []
+  return server !== undefined && name !== undefined && /atlassian|jira/iu.test(server) && !SITELESS_TOOLS.has(name) && !/confluence/iu.test(name)
 }
 
 /** Every string in the input of a call, one in a JSON string too; `site`: it stands in a field for the site. */

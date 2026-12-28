@@ -24,7 +24,7 @@ import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIn
 import type { JiraScreen, JiraSitePlace } from '../../shared/ipc/jira'
 import type { JiraReading } from '../../shared/jira/context'
 import type { OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../shared/jira/open-epics'
-import type { JiraAccess, JiraState } from '../../shared/jira/state'
+import { samePlace, type JiraAccess, type JiraPlaceNow, type JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
@@ -428,11 +428,16 @@ export class JiraLinks {
    *
    * What counts is a change during the read. The site kept may differ from the one read for good: nothing is In work, and
    * the sign-in does not reach the site of before.
+   *
+   * The words of a search are for the Jira they were typed for: no other one is asked for them, and such a read is not begun anew.
    */
   async openEpics(projectId: string, list: OpenEpicsList, after: OpenEpicsNext | null): Promise<OpenEpics> {
     let from = after
+    const another = (now: JiraPlaceNow | null): boolean => list.kind === 'found' && list.place !== undefined && now !== null && !samePlace(list.place, now)
+    const refused: OpenEpics = { state: { kind: 'failed', message: 'This Project works with another Jira now, or with another sign-in. Search again.' }, first: false, rows: [], next: null }
     for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
       const before = this.whereNow(projectId)
+      if (another(before)) return refused
       const read = await this.readOpenEpics(projectId, list, from)
       const now = this.whereNow(projectId)
       const left = now !== null && (now.source !== before?.source || (now.siteId !== before.siteId && now.siteId !== read.siteId))
@@ -470,10 +475,11 @@ export class JiraLinks {
   }
 
   /** The Integration with its sign-in, and the site, the view reads now; null when there is none. No site is kept until the first Start work, or the first field turned on or off. */
-  private whereNow(projectId: string): { source: string; siteId: string | undefined } | null {
+  private whereNow(projectId: string): JiraPlaceNow | null {
     try {
       const { integration, store } = this.source(projectId)
-      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, siteId: store.settings()?.site.id }
+      const siteId = store.settings()?.site.id
+      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, ...(siteId === undefined ? {} : { siteId }) }
     } catch {
       return null
     }
@@ -736,6 +742,7 @@ export class JiraLinks {
     const access = this.access(projectId)
     const { kind, site } = this.siteNow(projectId)
     const shown: JiraState = state ?? { kind }
-    return { ...(site === undefined ? {} : { site }), state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
+    const place = kind === 'ready' ? this.whereNow(projectId) : null
+    return { ...(site === undefined ? {} : { site }), ...(place === null ? {} : { place }), state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
   }
 }

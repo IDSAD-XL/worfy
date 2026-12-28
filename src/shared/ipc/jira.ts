@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
 import { openEpicsListSchema, openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
 import { planChangeSchema, seenSchema } from '../jira/plan-state'
-import { jiraStateSchema } from '../jira/state'
+import { jiraPlaceSchema, jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
 import { eventChannel, invokeChannel } from './channels'
@@ -27,6 +27,8 @@ const screen = z.object({
   epic: jiraEpicSchema.nullable(),
   /** The Jira site of the Project, by its host, and the Integration it is read through; absent while none is chosen, or that Integration is off. */
   site: z.object({ integrationId: z.string(), id: z.string(), name: z.string() }).optional(),
+  /** Which Jira answers now, also before its site is known; absent while there is none, or the person has to choose. */
+  place: jiraPlaceSchema.optional(),
 })
 export type JiraScreen = z.output<typeof screen>
 

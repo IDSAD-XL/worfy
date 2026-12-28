@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 564 · PR: - · Language: ru
 
 ## 2. Чужой сайт в вызове отклоняется
 
-Code: `src/main/assistant/sources/jira.ts:100-109` · key lines: 104, 106
+Code: `src/main/assistant/sources/jira.ts:106-115` · key lines: 110, 112
 
 ```ts
 export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<string, unknown>) => string | null {
@@ -75,7 +75,7 @@ Code: `src/main/assistant/core/attention-core.ts:256-262` · key lines: 260, 261
 
 ## 5. Project не берёт первую Integration сам
 
-Code: `src/main/jira/link.ts:534-538` · key lines: 535, 537
+Code: `src/main/jira/link.ts:540-544` · key lines: 541, 543
 
 ```ts
   private severalOn(store: JiraStore, on: readonly Integration[]): boolean {
@@ -125,17 +125,22 @@ Code: `src/main/jira/link.ts:399-417` · key lines: 404, 408, 410
 
 ## 7. Пустой ответ не считается проверкой
 
-Code: `src/main/assistant/sources/jira-check.ts:146-150` · key lines: 148, 149
+Code: `src/main/assistant/sources/jira-check.ts:152-161` · key lines: 153, 157, 159
 
 ```ts
           if (sites.isOn(site.id)) {
             const why = unread()
+            if (why === SITE_NOT_GIVEN) {
+              lost.add(`${site.id} ${connector.name}`)
+              // Another connector gives it: that one is asked next, and nothing failed.
+              if (given().some((each) => each.id === site.id)) return void done.delete(site.id)
+            }
             if (why !== null) fails.fail(why)
             sites.checked(site.id, Math.min(now, answer?.coveredUntil ?? now))
           }
 ```
 
-- Что делает: двигает отметку сайта, только когда вход ещё ведёт на него и хотя бы один поиск удался. Иначе проверка сайта — неудача с причиной.
+- Что делает: двигает отметку сайта, только когда вход ещё ведёт на него и поиск задач человека удался. Если сайт отдаёт другой connector, спрашивается он. Иначе это неудача с причиной.
 - Почему здесь: Ticket требует, чтобы сбой одного сайта ничего не терял. Модель при таком сбое может ответить только пустым списком, а по форме он верный.
 - Без него: отметка ушла бы на «сейчас», Settings не показали бы ошибки, а пропущенное не пришло бы никогда.
 - Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
@@ -143,7 +148,7 @@ Code: `src/main/assistant/sources/jira-check.ts:146-150` · key lines: 148, 149
 
 ## 8. Чат не обращается к выключенному сайту
 
-Code: `src/main/assistant/sources/jira.ts:150-160` · key lines: 155, 159
+Code: `src/main/assistant/sources/jira.ts:157-167` · key lines: 162, 166
 
 ```ts
 export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraSiteInfo[]; off: readonly JiraSiteInfo[] }): { named: string | null } | null {
@@ -160,16 +165,34 @@ export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraS
 ```
 
 - Что делает: ищет id и адрес выключенного сайта в любой строке вызова. Пока какой-то сайт выключен, вызов должен назвать включённый, иначе он отклоняется.
-- Почему здесь: выключенный сайт не спрашивается, а в чате вызовы делает модель. Смотрит только на tool-ы connector-ов Jira: Slack, Confluence и вид Jira в worfy выключатель не держит.
+- Почему здесь: выключенный сайт не спрашивается, а в чате вызовы делает модель. Смотрит на tool-ы connector-ов Jira и собственных server-ов человека с `jira` или `atlassian` в имени: Slack, Confluence и вид Jira в worfy выключатель не держит.
 - Без него: чат прочитал бы сайт, который человек выключил, назвав его в ARI, в JSON-строке или не назвав никак.
 - Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
-- Риски и пробелы test-ов: имя сайта в обычном тексте задачи тоже отклоняет вызов.
+- Риски и пробелы test-ов: имя сайта в обычном тексте задачи тоже отклоняет вызов. На собственный server с другим именем worfy не смотрит.
 
-## 9. Что сознательно не меняли
+## 9. Слова поиска не уходят в другую Jira
+
+Code: `src/main/jira/link.ts:436-440` · key lines: 436, 440
+
+```ts
+    const another = (now: JiraPlaceNow | null): boolean => list.kind === 'found' && list.place !== undefined && now !== null && !samePlace(list.place, now)
+    const refused: OpenEpics = { state: { kind: 'failed', message: 'This Project works with another Jira now, or with another sign-in. Search again.' }, first: false, rows: [], next: null }
+    for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
+      const before = this.whereNow(projectId)
+      if (another(before)) return refused
+```
+
+- Что делает: сравнивает Jira, для которой набраны слова, с той, что у Project-а сейчас. Если она другая, поиск отклоняется до первого вызова.
+- Почему здесь: окно стирает слова, когда узнаёт о смене, но может перечитать список раньше. Main знает текущую Integration, её вход и сайт в момент вызова.
+- Без него: название из одной компании ушло бы поиском в Jira другой, пока окно ещё не знает о смене.
+- Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
+- Риски и пробелы test-ов: у Integration с token-ом вместо входа замена token-а на token другой компании не видна.
+
+## 10. Что сознательно не меняли
 
 Проверка Slack, общий дневной лимит и правило `checkSite` остались прежними. Сайт Project-а и выключатели Assistant-а не связаны: у одного сайта может быть Project, а проверка его — выключена.
 
-## 10. Как проверено
+## 11. Как проверено
 
 - Test-ы, которые называют изменённые файлы, через `node scripts/vitest-electron.mjs`; types, eslint, `check-feature-docs`: exit 0.
 - Новые и изменённые test-ы отдельно, по десять повторов.
@@ -189,4 +212,4 @@ export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraS
 
 ### 3. Почему Project с epic-ами In work не спрашивает о сайте, хотя его Integration выключена, а включены две другие?
 Ответ: вопрос возможен, только пока In work ничего нет. Дальше чужой сайт отклоняет прежнее правило.
-Строки: `src/main/jira/link.ts:534-538`
+Строки: `src/main/jira/link.ts:540-544`

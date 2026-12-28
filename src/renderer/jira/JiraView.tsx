@@ -11,6 +11,7 @@ import type { IpcResult } from '../../shared/ipc/channels'
 import type { JiraScreen } from '../../shared/ipc/jira'
 import type { ProjectView } from '../../shared/ipc/projects'
 import { searchWords, siteOf } from '../../shared/jira/open-epics'
+import { samePlace } from '../../shared/jira/state'
 import { isJiraClosed, parseJiraRef, type JiraEpic, type JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { useNow } from '../limits/useLimits'
@@ -99,6 +100,12 @@ function searchProblem(text: string, state: JiraScreen['state']['kind'] | undefi
 const ofSite = (epic: JiraEpic | null, before: JiraScreen, { site, inWork }: JiraScreen): JiraEpic | null =>
   epic === null || site === undefined || site.id === before.site?.id || inWork.some(({ id }) => id === epic.id) || new URL(siteOf(epic)).host === site.name ? epic : null
 
+/** Which Jira a screen is of: the place, or that there is none to ask, or that nothing says which. */
+type At = NonNullable<JiraScreen['place']> | 'none' | 'unknown'
+const atOf = ({ state, site, place }: JiraScreen): At =>
+  state.kind === 'choose-site' || state.kind === 'no-integration' ? 'none' : (place ?? (site === undefined ? 'unknown' : { source: site.integrationId, siteId: site.id }))
+const sameAt = (before: At, now: At): boolean => (typeof before === 'string' || typeof now === 'string' ? before === now : samePlace(before, now))
+
 function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView; shown: boolean; whose: Whose; onWhose: (whose: Whose) => void }) {
   const projectId = project.id
   const [screen, setScreen] = useState<Shown>()
@@ -110,12 +117,15 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
   /** How many times the person closed the settings the view opened: the Integration or its sign-in may be another. */
   const [round, setRound] = useState(0)
-  /** The Jira site of the Project, and how many times it became another one: the lists of the one before and the words typed for it go. */
-  const [place, setPlace] = useState<{ id: string | undefined; moves: number }>({ id: undefined, moves: 0 })
-  const siteId = screen?.site?.id
-  if (siteId !== undefined && siteId !== place.id) {
-    const moved = place.id !== undefined
-    setPlace({ id: siteId, moves: moved ? place.moves + 1 : place.moves })
+  /**
+   * The Jira of the Project, null before the first answer, and how many times it became another one: the lists of the one
+   * before and the words typed for it go. In doubt they go too: words typed again cost less than words told to another company.
+   */
+  const [place, setPlace] = useState<{ at: At | null; moves: number }>({ at: null, moves: 0 })
+  const at = screen === undefined ? null : atOf(screen)
+  if (at !== null && JSON.stringify(at) !== JSON.stringify(place.at)) {
+    const moved = place.at !== null && !sameAt(place.at, at)
+    setPlace({ at, moves: moved ? place.moves + 1 : place.moves })
     if (moved) {
       setSearch(null)
       setText('')
@@ -234,7 +244,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
     if (named !== null) return void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
     const problem = searchProblem(ref, screen?.state.kind)
     setTypo(problem)
-    if (problem === null) setSearch({ words: ref })
+    if (problem === null) setSearch({ words: ref, place: screen?.place })
   }
   /** Back to the list of before the search. What the person typed since stays. */
   const clear = (): void => {
@@ -328,8 +338,9 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
             onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
             onSettings={toSettings}
             onEnded={(state) => {
-              // That read may have ended the pause, and a failure with a cause may have started one. The others are about the list alone.
-              if (paused.current || state.kind === 'no-integration' || state.kind === 'choose-site' || (state.kind === 'failed' && state.cause !== undefined)) void refresh()
+              // That read may have ended the pause, and a failure with a cause may have started one. Of a search, it may be of a
+              // Project that works with another Jira now. The others are about the list alone.
+              if (paused.current || state.kind === 'no-integration' || state.kind === 'choose-site' || (state.kind === 'failed' && (state.cause !== undefined || search !== null))) void refresh()
             }}
           />
         )}

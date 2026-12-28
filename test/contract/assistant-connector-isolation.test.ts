@@ -136,7 +136,7 @@ describe('two connectors of Jira', () => {
     sites.found('claude.ai Jira', [{ id: 'c2', url: 'https://second.atlassian.net' }])
     let call = 0
     // The fake answers without a tool: that each search was made is said to the check beside it.
-    await jiraCheckRun({ ...depsOf((spec, text) => (spec.heard?.(JIRA_SEARCH_TOOL, '{}'), askConnector(fakes[call++]!.start, spec, text, { settleMs: 0, pollMs: 0 })), [], servers), sites, tellSites: () => undefined })({ kind: 'jira', since: null, now: NOW })
+    await jiraCheckRun({ ...depsOf((spec, text) => (spec.heard?.(JIRA_SEARCH_TOOL, '{}', { jql: 'assignee = currentUser()' }), askConnector(fakes[call++]!.start, spec, text, { settleMs: 0, pollMs: 0 })), [], servers), sites, tellSites: () => undefined })({ kind: 'jira', since: null, now: NOW })
     const others = ['claude.ai Slack', 'claude.ai Acme Metrics', 'claude.ai Acme Flags']
     expect(fakes.map((fake) => fake.denied)).toEqual([
       [...others, 'claude.ai Jira'],

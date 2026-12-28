@@ -132,6 +132,9 @@ it.each([
   { tool: 'mcp__claude_ai_Atlassian__getAccessibleAtlassianResources', input: {} },
   { tool: 'mcp__claude_ai_Atlassian__atlassianUserInfo', input: {} },
   { tool: 'mcp__claude_ai_Atlassian__discover', input: { query: 'edit a jira issue' } },
+  { tool: 'mcp__atlassian__confluence_search', input: { query: 'birch.atlassian.net' } },
+  // A server says its company by its name alone: another name is not known to be Jira.
+  { tool: 'mcp__tracker__getJiraIssue', input: { cloudId: 'cloud-b' } },
   { tool: 'mcp__claude_ai_Atlassian__getConfluencePage', input: { cloudId: 'cloud-b', pageId: '7' } },
   { tool: 'mcp__claude_ai_Slack__slack_send_message', input: { text: 'https://birch.atlassian.net/browse/ST-1 is done' } },
   { tool: 'mcp__worfy-functions__worfy_call', input: { channel: 'jira.open', input: { projectId: 'p', ref: 'https://birch.atlassian.net/browse/ST-1' } } },
@@ -141,6 +144,16 @@ it.each([
   app.appJiraSites().found('claude.ai Atlassian', [A, B])
   app.appJiraSites().setOn(B.id, false)
   expect(app.appOffJiraSite(tool, input)).toBeNull()
+})
+
+it.each(['mcp__atlassian__getJiraIssue', 'mcp__my_jira__getJiraIssue', 'mcp__Jira-Birch__getJiraIssue', 'mcp__work__jira__getJiraIssue'])('a server of the person’s own is held too: %s', async (tool) => {
+  const app = await fresh()
+  app.appJiraSites().found('claude.ai Atlassian', [A, B])
+  expect(app.appOffJiraSite(tool, { cloudId: 'cloud-b' })).toBeNull()
+  app.appJiraSites().setOn(B.id, false)
+  expect(app.appOffJiraSite(tool, { cloudId: 'cloud-b' })).toContain('birch.atlassian.net off')
+  expect(app.appOffJiraSite(tool, { issue_key: 'ST-1' })).toContain('does not name a site that is on')
+  expect(app.appOffJiraSite(tool, { cloudId: 'cloud-a' })).toBeNull()
 })
 
 it('while the switches cannot be read no call goes to Jira, and every other one does', async () => {

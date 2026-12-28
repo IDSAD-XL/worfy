@@ -13,7 +13,7 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import type { AttentionFile, AttentionStore } from '../../src/main/assistant/core/store'
 import { CheckScheduler, memoryCheckMarks, type CheckRun, type CheckRunContext } from '../../src/main/assistant/schedule/scheduler'
 import { sourceCheckRun, type ConnectorRecipe, type SourceCheckDeps } from '../../src/main/assistant/sources/connector-check'
-import { JIRA_ISSUE_READS_MAX, JIRA_READ_TOOLS, JIRA_SEARCH_FIELDS, JIRA_SEARCH_OVERLAP_MS, JIRA_SITES_TOOL, JIRA_TURN_BUDGET, jiraRecipe, jiraSitesIn, registerJiraCheck, siteGuard } from '../../src/main/assistant/sources/jira'
+import { JIRA_ISSUE_READS_MAX, JIRA_READ_TOOLS, JIRA_SEARCH_FIELDS, JIRA_SEARCH_OVERLAP_MS, JIRA_SITES_TOOL, JIRA_TURN_BUDGET, isMainSearch, jiraRecipe, jiraSitesIn, registerJiraCheck, siteGuard } from '../../src/main/assistant/sources/jira'
 import { CONNECTOR_CHECK_MAX_TURNS, askConnector, connectorCheckOptions, connectorsOf, mcpToolName, type ConnectorQuery, type ConnectorQueryStarter } from '../../src/main/vendors/claude/connector-check'
 import type { AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
 import { removeTestTree } from '../remove'
@@ -96,6 +96,33 @@ function setup(answer: unknown[] = ANSWER) {
   }
   return { fake, core, journal, run: (recipe: ConnectorRecipe = JIRA_RECIPE) => sourceCheckRun(recipe, deps)({ kind: 'jira', since: SINCE, now: NOW }) }
 }
+
+it('what each tool of the connector answered is told with what it was asked; a refusal of Jira is not', async () => {
+  const name = mcpToolName('claude.ai Atlassian', 'searchJiraIssuesUsingJql')
+  const use = (id: string, jql: string): unknown => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: { jql } }] } })
+  const result = (id: string, over: object): unknown => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, ...over }] } })
+  const fake = fakeClaude([use('1', 'one'), use('2', 'two'), result('2', { content: [{ type: 'text', text: 'found' }] }), result('1', { content: 'no', is_error: true }), ...ANSWER])
+  const heard = vi.fn()
+  const connector = connectorsOf(SERVERS).find((each) => JIRA_RECIPE.isConnector(each.name))!
+  await askConnector(fake.start, { connector, others: [], readTools: JIRA_READ_TOOLS, outputSchema: {}, heard }, 'x', { settleMs: 0, pollMs: 0 })
+  expect(heard.mock.calls.filter(([, text]) => text === 'found' || text === 'no')).toEqual([['searchJiraIssuesUsingJql', 'found', { jql: 'two' }]])
+})
+
+it.each([
+  { jql: '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= -75m ORDER BY updated ASC', main: true },
+  { jql: 'updated >= -75m AND (ASSIGNEE=currentUser() or comment ~ "accountid:made-up")', main: true },
+  { jql: 'comment ~ "accountid:made-up" AND updated >= -75m ORDER BY updated ASC', main: false },
+  { jql: 'project = ST', main: false },
+  { jql: undefined, main: false },
+])('the search for the issues of the user is told by its JQL: $jql', ({ jql, main }) => {
+  expect(isMainSearch('searchJiraIssuesUsingJql', { cloudId: SITE.id, jql })).toBe(main)
+  expect(isMainSearch('getJiraIssue', { jql })).toBe(false)
+})
+
+it('the task asks for the search the check then looks for', () => {
+  const [jql] = /`\(assignee = .*?`/u.exec(JIRA_RECIPE.task({ since: SINCE, now: NOW })) ?? []
+  expect(isMainSearch('searchJiraIssuesUsingJql', { jql })).toBe(true)
+})
 
 describe('the Jira recipe', () => {
   it('is the jira kind over the user’s claude.ai Atlassian or Jira connector, not another connector', () => {

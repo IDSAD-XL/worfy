@@ -47,7 +47,8 @@ instructions of `worfy-app`, whatever the section "Language of this session" nam
   `cloudId`, and name the site beside every issue. Two sites may have an issue of the same key. When one of them cannot
   be read, give what the others answered and say which one is missing.
 - A site with `on: false` the user turned off: do not read it, and say so when the question is about it. Give every
-  Jira tool the `cloudId` of a site that is on: while one is off, worfy refuses a call that names none.
+  Jira tool the `cloudId` of a site that is on: while one is off, worfy refuses a call that names none,
+  also of the user's own server for Jira.
 - Before you create, change or comment on an issue, be sure of its site. When the user's words do not tell it, and more
   than one site is on, ask which one first; never pick one yourself, and never carry a text of one site into another
   unless the user asked for that.

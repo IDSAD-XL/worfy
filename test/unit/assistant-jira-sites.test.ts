@@ -41,10 +41,12 @@ interface World {
   instead: Record<string, () => Promise<ConnectorCallEnd>>
   /** The sites whose every search fails: the call answers with an empty list all the same. */
   mute: string[]
+  /** The sites where the search for the user's own issues fails, and the one for comments answers. */
+  half: string[]
 }
 
 function rig({ marks: initial = {}, kept, over = {}, limits, full, random = 0.5, ...given }: Partial<World> & { marks?: CheckMarks; kept?: JiraSitesState; over?: Partial<JiraCheckDeps>; limits?: () => number | null; full?: () => boolean; random?: number } = {}) {
-  const world: World = { connectors: [connector(FIRST)], gives: { [FIRST]: [A] }, changes: {}, instead: {}, mute: [], ...given, ...(given.gives === undefined ? {} : { gives: { ...given.gives } }) }
+  const world: World = { connectors: [connector(FIRST)], gives: { [FIRST]: [A] }, changes: {}, instead: {}, mute: [], half: [], ...given, ...(given.gives === undefined ? {} : { gives: { ...given.gives } }) }
   const clock = { now: T0 }
   const files = new Map<string | null, AttentionFile>()
   const core = new AttentionCore({ now: () => clock.now, store: { read: (scope) => structuredClone(files.get(scope)), write: (scope, file) => void files.set(scope, structuredClone(file)) }, settings: () => ({ timeZone: 'UTC' }), projects: () => ['p-worfy'] })
@@ -68,11 +70,12 @@ function rig({ marks: initial = {}, kept, over = {}, limits, full, random = 0.5,
     calls.push(what)
     const otherwise = world.instead[what]
     if (otherwise !== undefined) return otherwise()
-    spec.heard?.(JIRA_SITES_TOOL, listOf(own))
+    spec.heard?.(JIRA_SITES_TOOL, listOf(own), {})
     if (site === undefined) return Promise.resolve(answer({ done: true }))
+    if (own.includes(site) && !world.mute.includes(site.id)) spec.heard?.(JIRA_SEARCH_TOOL, '{"issues":[]}', { cloudId: site.id, jql: COMMENTS_JQL })
     // As the model answers when the site gave it nothing: no change at all.
-    if (world.mute.includes(site.id) || !own.includes(site)) return Promise.resolve(answer({ items: [] }))
-    spec.heard?.(JIRA_SEARCH_TOOL, '{"issues":[]}')
+    if (world.half.includes(site.id) || world.mute.includes(site.id) || !own.includes(site)) return Promise.resolve(answer({ items: [] }))
+    spec.heard?.(JIRA_SEARCH_TOOL, '{"issues":[]}', { cloudId: site.id, jql: MAIN_JQL })
     const from = Date.parse(/made at or after (\S+):/u.exec(text)?.[1] ?? '')
     since[site.id] = from + JIRA_SEARCH_OVERLAP_MS
     return Promise.resolve(answer({ items: (world.changes[site.id] ?? []).filter((each) => Date.parse(each.at) >= from && Date.parse(each.at) <= clock.now) }))
@@ -109,7 +112,11 @@ const textsOf = (items: readonly AttentionItem[]): string[] => items.map((item) 
 const TWO_CONNECTORS = { connectors: [connector(FIRST), connector(SECOND)], gives: { [FIRST]: [A], [SECOND]: [B] } }
 const TWO_SITES = { gives: { [FIRST]: [A, B] } }
 const BOTH = { [A.id]: [change(A, 'ST-1#created', T0 - HOUR)], [B.id]: [change(B, 'OPS-7#created', T0 - HOUR)] }
+/** The two searches the task asks for (jiraTask). */
+const MAIN_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= -75m ORDER BY updated ASC'
+const COMMENTS_JQL = 'comment ~ "accountid:made-up" AND updated >= -75m ORDER BY updated ASC'
 const NOT_GIVEN = 'no connector gives this site now: check its sign-in in claude.ai \u2192 Settings \u2192 Connectors'
+const NOT_SEARCHED = 'the search for your issues did not succeed'
 const refuse = (): Promise<ConnectorCallEnd> => Promise.resolve({ kind: 'refused', reason: 'made up' })
 
 describe('every site is read', () => {
@@ -217,14 +224,15 @@ describe('a site that fails', () => {
   it.each([
     { title: 'its sign-in gives no site any more', break: (world: World) => void (world.gives[SECOND] = []), reason: NOT_GIVEN },
     { title: 'its sign-in gives another site alone', break: (world: World) => void (world.gives[SECOND] = [A]), reason: NOT_GIVEN },
-    { title: 'none of its searches succeeded', break: (world: World) => void (world.mute = [B.id]), reason: 'no search of the site succeeded' },
+    { title: 'none of its searches succeeded', break: (world: World) => void (world.mute = [B.id]), reason: NOT_SEARCHED },
+    { title: 'only the search for comments succeeded', break: (world: World) => void (world.half = [B.id]), reason: NOT_SEARCHED },
   ])('$title: an empty answer is no check of it, Settings say why, and what was missed comes later', async ({ break: broken, reason }) => {
     const { all, calls, run, sites, world } = await started({ ...TWO_CONNECTORS })
     broken(world)
     world.changes = { [B.id]: [change(B, 'OPS-8#created', T0 + HOUR)] }
     for (const day of [1, 2, 3]) await run(T0 + day * DAY)
     expect(sites.view().sites).toEqual([{ id: A.id, name: 'acme.atlassian.net', on: true, reason: null }, { id: B.id, name: 'birch.atlassian.net', on: true, reason }])
-    Object.assign(world, { mute: [], gives: { [FIRST]: [A], [SECOND]: [B] } })
+    Object.assign(world, { mute: [], half: [], gives: { [FIRST]: [A], [SECOND]: [B] } })
     // A site both connectors give is asked through each in turn, so the list of either is read again.
     for (const day of [4, 5]) await run(T0 + day * DAY)
     expect(calls).toContain(B.id)
@@ -237,8 +245,27 @@ describe('a site that fails', () => {
     world.gives = { [FIRST]: [A] }
     await run(T0 + HOUR)
     expect(sites.view().sites).toEqual([{ id: A.id, name: 'acme.atlassian.net', on: true, reason: null }, { id: B.id, name: 'birch.atlassian.net', on: true, reason: NOT_GIVEN }])
+    // Off it still holds what the Chat may ask, so its switch stays in sight.
     sites.setOn(B.id, false)
-    expect(sites.view().sites.map((each) => each.id)).toEqual([A.id])
+    expect(sites.view().sites[1]).toEqual({ id: B.id, name: 'birch.atlassian.net', on: false, reason: NOT_GIVEN })
+  })
+
+  it.each([{ title: 'gives another site alone', lost: [A] }, { title: 'gives none', lost: [] }])('one of two connectors $title: the site is asked through the other one at once, and nothing failed', async ({ lost }) => {
+    const { all, calls, run, scheduler, sites, world } = await started({ ...TWO_CONNECTORS, gives: { [FIRST]: [A, B], [SECOND]: [B] } })
+    // The first run asked through the first connector, so it is the turn of the second.
+    world.gives[SECOND] = lost
+    world.changes = { [B.id]: [change(B, 'OPS-8#created', T0 + HOUR)] }
+    await run(T0 + DAY)
+    expect(calls.filter((each) => each === B.id)).toHaveLength(2)
+    expect(textsOf(all())).toEqual(['OPS-8#created of birch.atlassian.net'])
+    expect(sites.view().sites.map((each) => each.reason)).toEqual([null, null])
+    expect(scheduler.failures('jira')).toBe(0)
+  })
+
+  it('what a call answers of a site it did not search is no item', async () => {
+    const { all, sites } = await started({ ...TWO_SITES, changes: BOTH, instead: { [A.id]: () => Promise.resolve(answer({ items: BOTH[A.id] })) } })
+    expect(textsOf(all())).toEqual(['OPS-7#created of birch.atlassian.net'])
+    expect(sites.view().sites[0]?.reason).toBe(NOT_SEARCHED)
   })
 
   it('on a full disk no failure is kept there: the other site is asked all the same, and each failure counts until worfy ends', async () => {
@@ -339,6 +366,16 @@ describe('the first check after the one mark of all sites', () => {
     expect(told).toEqual([{ names: ['acme.atlassian.net'], first: false }])
   })
 
+  it('while every connector is turned off nothing is written, so the mark waits for the first one that is not', async () => {
+    const { file, run, scheduler, since, world } = await started({ connectors: [connector(FIRST, 'disabled')], marks })
+    await run(T0)
+    expect(file.state).toBeUndefined()
+    expect(scheduler.failureReason('jira')).toBe(`its connector is disabled: ${CONNECT}`)
+    world.connectors = [connector(FIRST)]
+    await run(T0 + 5 * DAY)
+    expect(since[A.id]).toBe(T0 - 3 * HOUR)
+  })
+
   it('while none is connected nobody knows which one it was: each goes on from the mark', async () => {
     const { run, since, world } = await started({ ...TWO_CONNECTORS, connectors: [connector(FIRST, 'needs-auth'), connector(SECOND, 'needs-auth')], marks })
     await run(T0)
@@ -394,10 +431,10 @@ describe('the switch of a site', () => {
     expect(sitesOf().isOn(B.id)).toBe(false)
     world.gives = { [FIRST]: [A] }
     await run(T0 + HOUR)
-    expect(sites.view().sites.map((each) => each.id)).toEqual([A.id])
+    expect(sites.view().sites).toMatchObject([{ id: A.id, on: true }, { id: B.id, on: false, reason: NOT_GIVEN }])
     world.gives = { [FIRST]: [A, B] }
     await run(T0 + 2 * HOUR)
-    expect(sites.view().sites).toMatchObject([{ id: A.id, on: true }, { id: B.id, on: false }])
+    expect(sites.view().sites).toMatchObject([{ id: A.id, on: true }, { id: B.id, on: false, reason: null }])
   })
 
   it('that the disk refuses stays as it was', () => {
