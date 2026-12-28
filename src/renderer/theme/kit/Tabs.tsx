@@ -7,7 +7,7 @@
  * classes; this file adds none.
  */
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactElement, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactElement, ReactNode, Ref } from 'react'
 
 export interface TabsProps<T extends string> extends Omit<HTMLAttributes<HTMLElement>, 'onChange' | 'defaultValue' | 'children'> {
   value: T
@@ -49,6 +49,7 @@ export function Tab({ value, ...rest }: TabProps) {
 export interface TabPanelProps extends HTMLAttributes<HTMLDivElement> {
   value: string
   children: ReactNode
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The panel of the tab with the same value, named by that tab (`aria-labelledby`). */

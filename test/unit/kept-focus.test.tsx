@@ -1,0 +1,140 @@
+// Where the keyboard focus goes when its control goes away with what it did (src/renderer/theme/kept-focus.ts;
+// worfy-polish ticket 530): the same control of the row that took the place, the last row, the fallback; and when it is
+// left alone — the person is somewhere else, went on, or pressed with the mouse. Each place that uses it has a test of
+// its own beside the tests of its view. That Chromium drops the focus to the page, also from a button turned inactive,
+// was seen in its headless shell; jsdom keeps it on the inactive button.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useKeptFocus } from '../../src/renderer/theme/kept-focus'
+
+let show: (rows: string[], inactive?: boolean) => void = () => undefined
+let nowhere = false
+
+function List({ start }: { start: string[] }) {
+  const [{ rows, inactive }, set] = useState({ rows: start, inactive: false })
+  show = (next, off = false) => act(() => set({ rows: next, inactive: off }))
+  useKeptFocus({ in: '.place', rows: '.row', or: () => (nowhere ? null : screen.getByRole('button', { name: 'Fallback' })) })
+  return (
+    <>
+      <div className="place">
+        {rows.map((name) => (
+          <div key={name} className="row" data-testid={name}>
+            <button type="button">Open</button>
+            {name.startsWith('plain') ? null : <button type="button">Dismiss</button>}
+          </div>
+        ))}
+        <button type="button" disabled={inactive}>
+          Clear
+        </button>
+      </div>
+      <button type="button">Fallback</button>
+      <input aria-label="Elsewhere" />
+    </>
+  )
+}
+
+const dismiss = (row: string): HTMLElement => within(screen.getByTestId(row)).getByRole('button', { name: 'Dismiss' })
+const where = (): string => {
+  const active = document.activeElement
+  if (active === null || active === document.body) return 'the page'
+  const row = active.closest<HTMLElement>('.row')?.dataset.testid
+  return [row, active.getAttribute('aria-label') ?? active.textContent].filter((each) => each !== undefined).join(' ')
+}
+const start = (...rows: string[]): void => {
+  nowhere = false
+  render(<List start={rows} />)
+}
+const focus = (element: HTMLElement): void => act(() => element.focus())
+
+afterEach(cleanup)
+
+describe('the focus of a control that goes away', () => {
+  it('goes to the same control of the row that took the place', () => {
+    start('a', 'b', 'c')
+    focus(dismiss('b'))
+    show(['a', 'c'])
+    expect(where()).toBe('c Dismiss')
+  })
+
+  it('counts the place as the list last stood, not as it stood when the control took the focus', () => {
+    start('a', 'b', 'c', 'd', 'e')
+    focus(dismiss('c'))
+    show(['b', 'c', 'd', 'e'])
+    expect(where()).toBe('c Dismiss')
+    show(['b', 'd', 'e'])
+    expect(where()).toBe('d Dismiss')
+  })
+
+  it('goes to the last row when the last one went, and to its first control when it has none of that name', () => {
+    start('plain', 'b')
+    focus(dismiss('b'))
+    show(['plain'])
+    expect(where()).toBe('plain Open')
+  })
+
+  it('goes to the fallback with no row left, and from a control outside the rows', () => {
+    start('a')
+    focus(dismiss('a'))
+    show([])
+    expect(where()).toBe('Fallback')
+  })
+
+  it('leaves a button that turned inactive under its press', () => {
+    start('a')
+    focus(screen.getByRole('button', { name: 'Clear' }))
+    show(['a'], true)
+    expect(where()).toBe('Fallback')
+  })
+
+  it('is left nowhere when the place says so', () => {
+    start('a')
+    nowhere = true
+    focus(dismiss('a'))
+    show([])
+    expect(where()).toBe('the page')
+  })
+})
+
+describe('the focus is not taken from the person', () => {
+  it('who went to another control before the answer came', () => {
+    start('a', 'b')
+    focus(dismiss('a'))
+    focus(screen.getByRole('textbox', { name: 'Elsewhere' }))
+    show(['b'])
+    expect(where()).toBe('Elsewhere')
+  })
+
+  it('who left the control for the page before the answer came', async () => {
+    start('a', 'b')
+    focus(dismiss('a'))
+    act(() => dismiss('a').blur())
+    await act(async () => undefined)
+    show(['b'])
+    expect(where()).toBe('the page')
+  })
+
+  it('who pressed with the mouse; a key pressed on the same control after it counts as the keyboard', () => {
+    start('a', 'b', 'c')
+    fireEvent.pointerDown(dismiss('a'))
+    focus(dismiss('a'))
+    show(['b', 'c'])
+    expect(where()).toBe('the page')
+    fireEvent.pointerDown(dismiss('b'))
+    focus(dismiss('b'))
+    fireEvent.keyDown(dismiss('b'), { key: 'Enter' })
+    show(['c'])
+    expect(where()).toBe('c Dismiss')
+  })
+
+  it('who went on after it was lost behind the back of the place', () => {
+    start('a', 'b')
+    const lost = dismiss('a')
+    focus(lost)
+    // Taken out with no render of the component that looks after it.
+    act(() => lost.parentElement!.removeChild(lost))
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+    show(['b', 'c'])
+    expect(where()).toBe('the page')
+  })
+})
