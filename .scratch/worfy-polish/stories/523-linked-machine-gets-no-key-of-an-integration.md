@@ -35,7 +35,7 @@ export function integrationForLinked(integration: Integration): Integration {
 
 ## 3. Какие части считаются ключом в тексте ошибки
 
-Code: `src/main/integrations/private-parts.ts:90-100` · key lines: 93, 96, 99
+Code: `src/main/integrations/private-parts.ts:127-137` · key lines: 130, 133, 136
 
 ```ts
 export function keysOf(transport: IntegrationTransport): string[] {
@@ -43,8 +43,8 @@ export function keysOf(transport: IntegrationTransport): string[] {
     transport.kind === 'http'
       ? keysOfAddress(new URL(transport.url))
       : [
-          // `--token <value>`: the option before names the argument.
-          ...transport.args.flatMap((arg, at) => keysIn(arg, !arg.startsWith('-') && transport.args[at - 1]?.startsWith('-') === true ? transport.args[at - 1]! : '')),
+          // `--token <value>`: the option before names the argument, unless it has its value: `--token=<value>`.
+          ...transport.args.flatMap((arg, at) => keysIn(arg, !arg.startsWith('-') && /^-[^=]*$/u.test(transport.args[at - 1] ?? '') ? transport.args[at - 1]! : '')),
           ...Object.entries(transport.env).flatMap(([name, value]) => keysIn(value, name)),
         ]
   return [...new Set(keys)].sort((a, b) => b.length - a.length)
@@ -59,14 +59,17 @@ export function keysOf(transport: IntegrationTransport): string[] {
 
 ## 4. Ключ, который похож на пару
 
-Code: `src/main/integrations/private-parts.ts:55-66` · key lines: 59, 61, 65
+Code: `src/main/integrations/private-parts.ts:87-101` · key lines: 92, 96, 100
 
 ```ts
 function keysIn(value: string, name: string, depth = 0): string[] {
   const bare = value.trim().replace(/^["']|["']$/gu, '')
   if (depth < DEPTH && /^[a-z][a-z0-9+.-]*:\/\//iu.test(bare) && URL.canParse(bare)) return keysOfAddress(new URL(bare), depth + 1)
-  // The value of a name that says so, and what stands after a first word: `Bearer <key>`.
-  const named = KEY_NAME.test(name) && bare.length >= NAMED_MIN ? [bare, ...bare.split(/\s+/u).slice(1).filter((word) => word.length >= NAMED_MIN)] : []
+  // The value of a name that says so, and under any name what stands after `Bearer`.
+  const signIn = /^(?:bearer|basic|token|apikey)\s+(\S+)$/iu.exec(bare)
+  const named = [...(KEY_NAME.test(name) ? [bare] : []), ...(signIn === null ? [] : [signIn[1]!])].filter(namedKey)
+  const leaves = depth < DEPTH ? leavesOf(bare, name) : null
+  if (leaves !== null) return [...named, ...leaves.flatMap(([under, each]) => keysIn(each, under, depth + 1))]
   const at = bare.search(/[=:]/u)
   const pair = depth < DEPTH && at > 0 && NAME.test(bare.slice(0, at))
   const found = [...named, ...(pair ? keysIn(bare.slice(at + 1), bare.slice(0, at), depth + 1) : [])]
@@ -76,11 +79,11 @@ function keysIn(value: string, name: string, depth = 0): string[] {
 }
 ```
 
-- Что делает: значение под именем вроде `token` прячет целиком и заглядывает внутрь пар `имя=значение` и `имя: значение`. Ключ base64 с `==` на конце тоже выглядит парой; его берут целиком, потому что после имени одни `=`.
+- Что делает: значение под именем вроде `token` прячет целиком и заглядывает внутрь пар `имя=значение` и `имя: значение`. Значение в JSON разбирает по именам внутри него. Ключ base64 с `==` на конце тоже выглядит парой; его берут целиком, потому что после имени одни `=`.
 - Почему здесь: ticket просит проверить ключ в тексте ошибки; случай с `==` нашёл review PR-а.
 - Без него: ключ, который кончается на `==`, читается как имя с пустым значением и остаётся в тексте ошибки.
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
-- Риски и пробелы test-ов: пара без «ключевого» имени и с обычным значением, например `--transport=http2`, целиком не прячется.
+- Риски и пробелы test-ов: пара без «ключевого» имени и с обычным значением, например `--transport=http2`, целиком не прячется. Слово короче шести букв ключом не считается, даже если это слабый пароль. Ключ, закодированный в адресе, прячут в обеих формах функции рядом, `inForms` и `keysOfAddress`.
 
 ## 5. Адрес при отказе записи
 
@@ -215,7 +218,7 @@ Code: `src/main/actions/launch.ts:560-578` · key lines: 563, 565, 573
 ## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs` на test-ах затронутых модулей: exit 0, больше трёх тысяч test-ов; единственный красный (mock без `windowMachine`) исправлен и повторён.
-- 53 mutant-а в новых правилах: каждый делает test-ы красными.
+- 66 mutant-ов в новых правилах: каждый делает test-ы красными.
 - Проверка типов четырёх проектов и eslint всего репозитория: exit 0.
 - Не запускались gate fast, e2e, две настоящие Machine и Windows.
 

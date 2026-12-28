@@ -306,7 +306,9 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
   connection too. So does, in an error and in the answer of a tool that failed, a key that stands in the address, the
   arguments or the environment of a custom server: a password, the value of `api_key=…`, `--token …`, `x-api-key: …` or
-  the like, and a long mix of letters and digits, also one that ends with `=`. An
+  the like, what stands after `Bearer`, and a long mix of letters and digits, also one that ends with `=`; as the address
+  has it (`%3D`) and decoded, and inside a value in JSON. A word such as `true`, `none` or `local` is no key under any
+  name. An
   argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
 - **A call that fails fails alone.** An HTTP error of the service — 403, 429, 500 — ends the call it answers, and the next

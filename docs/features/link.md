@@ -196,7 +196,8 @@ no answer is shown in the window as a refusal, and the address and the open conn
 
 **Remove** always asks first, and the focus starts on Cancel. It forgets the Machine here at once, including its
 access level and tokens. When the disk refuses to write the list, Remove says so and the Machine stays in it, with its
-access off; Remove again takes it out. The other side loses the link at once when connected, otherwise on its next connection, when
+access off; Remove again takes it out. When it refuses the settings of the link as well (`settings.json`), the access
+stays as it was too. The other side loses the link at once when connected, otherwise on its next connection, when
 it gets a refusal and forgets this Machine too. After the last Linked machine is removed the server stays open for under
 two minutes, only to give that refusal; quitting worfy does not wait for it. A Machine that is off or away for longer
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.

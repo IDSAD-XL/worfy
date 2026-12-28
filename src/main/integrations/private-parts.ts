@@ -26,14 +26,19 @@ export function integrationForLinked(integration: Integration): Integration {
   }
 }
 
-/** A name — of an option, a variable, a part of a query — whose value is a key. */
-const KEY_NAME = /key|token|secret|passw|pwd|auth|credential/iu
+/** A name — of an option, a variable, a part of a query — whose value is a key; not `keyspace` or `author`. */
+const KEY_NAME = /key(?!space|board|word|cloak)|token|secret|passw|pwd|auth(?!or(?!iz))|credential/iu
 /** The fewest characters a value under such a name has to be hidden: a shorter one is a word the text has anyway. */
 const NAMED_MIN = 4
+/** What such a name has beside a key: a short word (`true`, `none`, `main`) or one of these. */
+const ORDINARY = /^(?:[A-Za-z]{1,5}|bearer|digest|default|disabled|enabled|optional|required|undefined)$/iu
 /** A value with no such name is taken for a key by its look: as long as this, of letters and digits together. */
 const LOOKS_MIN = 12
+/** What a key by its look is made of; base64 has a `/` too, and a path is told from it by the `=` at its end. */
+const KEY_LETTERS = /^(?:[\w.~+=-]+|[A-Za-z\d+/]+={1,2})$/u
 
-const looksLikeKey = (value: string): boolean => value.length >= LOOKS_MIN && /^[\w.~+=-]+$/u.test(value) && /\d/u.test(value) && /[A-Za-z]/u.test(value)
+const namedKey = (value: string): boolean => value.length >= NAMED_MIN && !ORDINARY.test(value)
+const looksLikeKey = (value: string): boolean => value.length >= LOOKS_MIN && KEY_LETTERS.test(value) && /\d/u.test(value) && /[A-Za-z]/u.test(value)
 
 /** How deep a value is looked into: `--header=X-Key: …` is two pairs, an address in the query of an address one more. */
 const DEPTH = 3
@@ -51,12 +56,42 @@ function forms(value: string): string[] {
   }
 }
 
-/** The keys in `value`, which stands under `name`; an address, `name=value` and `name: value` are looked into. */
+/**
+ * The keys `find` sees in `written`, a part of an address, as it stands and decoded. An encoded part that is a key once
+ * decoded goes as it stands too: a service quotes the address as it got it.
+ */
+function inForms(written: string, find: (value: string) => string[]): string[] {
+  const found = forms(written).flatMap(find)
+  return found.length > 0 && written.includes('%') ? [written, ...found] : found
+}
+
+/** The texts and numbers in a value of JSON, each with the name it stands under (`name` in a list of its own); null — not one. */
+function leavesOf(value: string, name: string): [name: string, value: string][] | null {
+  if (!/^[[{]/u.test(value)) return null
+  const leaves: [string, string][] = []
+  try {
+    const left: [string, unknown][] = [[name, JSON.parse(value)]]
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [under, item] = next
+      if (Array.isArray(item)) for (const each of item) left.push([under, each])
+      else if (typeof item === 'object' && item !== null) left.push(...Object.entries(item))
+      else if (typeof item === 'string' || typeof item === 'number') leaves.push([under, String(item)])
+    }
+  } catch {
+    return null
+  }
+  return leaves
+}
+
+/** The keys in `value`, which stands under `name`; an address, JSON, `name=value` and `name: value` are looked into. */
 function keysIn(value: string, name: string, depth = 0): string[] {
   const bare = value.trim().replace(/^["']|["']$/gu, '')
   if (depth < DEPTH && /^[a-z][a-z0-9+.-]*:\/\//iu.test(bare) && URL.canParse(bare)) return keysOfAddress(new URL(bare), depth + 1)
-  // The value of a name that says so, and what stands after a first word: `Bearer <key>`.
-  const named = KEY_NAME.test(name) && bare.length >= NAMED_MIN ? [bare, ...bare.split(/\s+/u).slice(1).filter((word) => word.length >= NAMED_MIN)] : []
+  // The value of a name that says so, and under any name what stands after `Bearer`.
+  const signIn = /^(?:bearer|basic|token|apikey)\s+(\S+)$/iu.exec(bare)
+  const named = [...(KEY_NAME.test(name) ? [bare] : []), ...(signIn === null ? [] : [signIn[1]!])].filter(namedKey)
+  const leaves = depth < DEPTH ? leavesOf(bare, name) : null
+  if (leaves !== null) return [...named, ...leaves.flatMap(([under, each]) => keysIn(each, under, depth + 1))]
   const at = bare.search(/[=:]/u)
   const pair = depth < DEPTH && at > 0 && NAME.test(bare.slice(0, at))
   const found = [...named, ...(pair ? keysIn(bare.slice(at + 1), bare.slice(0, at), depth + 1) : [])]
@@ -66,18 +101,19 @@ function keysIn(value: string, name: string, depth = 0): string[] {
 }
 
 function keysOfAddress(url: URL, depth = 0): string[] {
+  const byLook = (written: string): string[] => inForms(written, (value) => value.split(':').filter(looksLikeKey))
   const query = [...url.search.slice(1).split('&'), ...url.hash.slice(1).split('&')].flatMap((part) => {
     const at = part.indexOf('=')
     // `?<key>` with no name, and `?<key>==`: the whole part.
     if (at === -1) return part.length >= LOOKS_MIN ? forms(part) : []
-    if (PADDING.test(part.slice(at))) return forms(part).filter(looksLikeKey)
-    return forms(part.slice(at + 1)).flatMap((value) => keysIn(value, part.slice(0, at), depth))
+    if (PADDING.test(part.slice(at))) return byLook(part)
+    return inForms(part.slice(at + 1), (value) => keysIn(value, part.slice(0, at), depth))
   })
   // `https://<key>@host` has no password: the name is the key then.
-  const user = url.password === '' ? url.username : looksLikeKey(url.username) ? url.username : ''
-  const signIn = [url.password, user].filter((part) => part.length >= NAMED_MIN).flatMap(forms)
-  const path = url.pathname.split('/').flatMap(forms).flatMap((part) => part.split(':'))
-  return [...signIn, ...query, ...path.filter(looksLikeKey)]
+  const user = url.password === '' ? (url.username.length >= NAMED_MIN ? forms(url.username) : []) : byLook(url.username)
+  const password = url.password.length >= NAMED_MIN ? forms(url.password) : []
+  // A part of the path with a colon, `bot<number>:<key>`: each side of it.
+  return [...password, ...user, ...query, ...url.pathname.split(/[/:]/u).flatMap(byLook)]
 }
 
 /**
@@ -85,15 +121,16 @@ function keysOfAddress(url: URL, depth = 0): string[] {
  * another goes whole.
  *
  * shortcut: a key that is an argument alone — no option before it that says so — is known by its look, so one of letters
- * only is not; hide every argument when a service is met that quotes such a one.
+ * only is not, nor is one of base64 with a `/` and no `=` at its end; hide every argument when a service is met that
+ * quotes such a one.
  */
 export function keysOf(transport: IntegrationTransport): string[] {
   const keys =
     transport.kind === 'http'
       ? keysOfAddress(new URL(transport.url))
       : [
-          // `--token <value>`: the option before names the argument.
-          ...transport.args.flatMap((arg, at) => keysIn(arg, !arg.startsWith('-') && transport.args[at - 1]?.startsWith('-') === true ? transport.args[at - 1]! : '')),
+          // `--token <value>`: the option before names the argument, unless it has its value: `--token=<value>`.
+          ...transport.args.flatMap((arg, at) => keysIn(arg, !arg.startsWith('-') && /^-[^=]*$/u.test(transport.args[at - 1] ?? '') ? transport.args[at - 1]! : '')),
           ...Object.entries(transport.env).flatMap(([name, value]) => keysIn(value, name)),
         ]
   return [...new Set(keys)].sort((a, b) => b.length - a.length)

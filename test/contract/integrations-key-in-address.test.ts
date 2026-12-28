@@ -27,7 +27,9 @@ const PROJECT = 'alpha-0000000a'
 /** Made up. */
 const IN_PATH = 'NzA1ZTFhOTk2ZDAy'
 const IN_QUERY = 'q3f1a9c77d2a84e60'
-const leaked = (heard: unknown): string[] => [IN_PATH, IN_QUERY].filter((key) => JSON.stringify(heard).includes(key))
+/** Of base64: it stands encoded in the address, under a name that says nothing. */
+const IN_CODE = 'Zm9vYmFyMTIzNDU2'
+const leaked = (heard: unknown): string[] => [IN_PATH, IN_QUERY, IN_CODE].filter((key) => JSON.stringify(heard).includes(key))
 
 let root: string
 let server: Server
@@ -92,7 +94,7 @@ function answerMcp(): void {
 
 const add = (auth: 'none' | 'bearer' | 'oauth'): string => {
   const { port } = server.address() as AddressInfo
-  const { id } = store.add({ service: 'custom', label: 'Search', auth, transport: { kind: 'http', url: `http://127.0.0.1:${port}/s/${IN_PATH}/mcp?apiKey=${IN_QUERY}` } })
+  const { id } = store.add({ service: 'custom', label: 'Search', auth, transport: { kind: 'http', url: `http://127.0.0.1:${port}/s/${IN_PATH}/mcp?apiKey=${IN_QUERY}&code=${IN_CODE}%3D%3D` } })
   writeProjectIntegrations(join(root, 'projects', PROJECT), [newProjectIntegration(id)])
   return id
 }
@@ -102,7 +104,7 @@ describe('a service that quotes the address with the key', () => {
     const id = add('none')
     for (const ask of [calls.there, calls.here]) {
       const answer = await ask('integrations.tools', { projectId: PROJECT, id })
-      expect(answer).toMatchObject({ status: { state: 'error', message: expect.stringContaining('Cannot POST /s/[redacted]/mcp?apiKey=[redacted]') as unknown } })
+      expect(answer).toMatchObject({ status: { state: 'error', message: expect.stringContaining('Cannot POST /s/[redacted]/mcp?apiKey=[redacted]&code=[redacted]') as unknown } })
       expect(leaked(answer)).toEqual([])
     }
     expect(rows).not.toEqual([])
@@ -117,8 +119,8 @@ describe('a service that quotes the address with the key', () => {
     answerMcp()
     const id = add('none')
     const failed = await proxy.request(id, 'quote', {}, ms(10_000))
-    expect(failed).toMatchObject({ ok: true, result: { isError: true, content: [{ text: 'no access to /s/[redacted]/mcp?apiKey=[redacted]' }] } })
-    expect(await proxy.request(id, 'echo', {}, ms(10_000))).toMatchObject({ ok: true, result: { content: [{ text: `no access to /s/${IN_PATH}/mcp?apiKey=${IN_QUERY}` }] } })
+    expect(failed).toMatchObject({ ok: true, result: { isError: true, content: [{ text: 'no access to /s/[redacted]/mcp?apiKey=[redacted]&code=[redacted]' }] } })
+    expect(await proxy.request(id, 'echo', {}, ms(10_000))).toMatchObject({ ok: true, result: { content: [{ text: `no access to /s/${IN_PATH}/mcp?apiKey=${IN_QUERY}&code=${IN_CODE}%3D%3D` }] } })
   })
 
   it('the check of a token says so without the key, and the status a Linked machine reads after it', async () => {

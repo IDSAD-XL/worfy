@@ -23,6 +23,18 @@ it.each<[string, string[]]>([
   ['https://mcp.example.com/mcp?NzA1ZTFhOTk2ZDAy=', ['NzA1ZTFhOTk2ZDAy=']],
   ['https://mcp.example.com/mcp?token=NzA1ZTFhOTk2ZDAy%3D%3D', ['NzA1ZTFhOTk2ZDAy%3D%3D', 'NzA1ZTFhOTk2ZDAy==']],
   ['https://mcp.example.com/s/NzA1ZTFhOTk2ZDAy==/mcp', ['NzA1ZTFhOTk2ZDAy==']],
+  // Under a name that says nothing, and in the path: as the address has it, which is what a service quotes, and decoded.
+  ['https://mcp.example.com/mcp?code=NzA1ZTFhOTk2ZDAy%3D%3D', ['NzA1ZTFhOTk2ZDAy%3D%3D', 'NzA1ZTFhOTk2ZDAy==']],
+  ['https://mcp.example.com/mcp?code=NzA1ZTFh%2BOTk2ZDAy', ['NzA1ZTFh%2BOTk2ZDAy', 'NzA1ZTFh+OTk2ZDAy']],
+  ['https://mcp.example.com/mcp?code=NzA1%2FZTFhOTk2ZDAy%3D%3D', ['NzA1%2FZTFhOTk2ZDAy%3D%3D', 'NzA1/ZTFhOTk2ZDAy==']],
+  ['https://mcp.example.com/mcp?NzA1ZTFh%2BOTk2ZDAy==', ['NzA1ZTFh%2BOTk2ZDAy==', 'NzA1ZTFh+OTk2ZDAy==']],
+  ['https://mcp.example.com/s/NzA1ZTFhOTk2ZDAy%3D%3D/mcp', ['NzA1ZTFhOTk2ZDAy%3D%3D', 'NzA1ZTFhOTk2ZDAy==']],
+  ['https://mcp.example.com/s/NzA1ZTFh%2bOTk2ZDAy/mcp', ['NzA1ZTFh%2bOTk2ZDAy', 'NzA1ZTFh+OTk2ZDAy']],
+  ['https://mcp.example.com/bot51907:AAc40bd1177e93x%3D/mcp', ['AAc40bd1177e93x%3D', 'AAc40bd1177e93x=']],
+  ['https://51c0e7b2a9ff%3D:open-sesame@mcp.example.com/mcp', ['51c0e7b2a9ff%3D', '51c0e7b2a9ff=', 'open-sesame']],
+  // Words under a name that only sounds like a key's, and an encoded path.
+  ['https://mcp.example.com/mcp?oauth=true&keyspace=production&author=somebody&token=none&auth=bearer', []],
+  ['https://mcp.example.com/mcp?dir=%2Fsrv%2Fdata%2F2024-reports', []],
   // A part of the path with a colon: the key is what looks like one.
   ['https://mcp.example.com/bot51907:AAc40bd1177e93x/mcp', ['AAc40bd1177e93x']],
   // Nothing of an ordinary address: its text would lose words.
@@ -52,11 +64,24 @@ it('a key that ends with «=» or has one inside, in the arguments and the varia
 it('a header given as one argument: its value, and what stands after «Bearer»; the word stays', () => {
   for (const args of [['--header', 'x-api-key:onlyletters'], ['--header', 'X-Api-Key: onlyletters'], ['--header=x-api-key: "onlyletters"']]) expect(stdio(args)).toEqual(['onlyletters'])
   expect(stdio(['-H', 'Authorization: Bearer onlyletters'])).toEqual(['Bearer onlyletters', 'onlyletters'])
+  expect(stdio(['--header', 'X-Forward: Bearer onlyletters'])).toEqual(['onlyletters'])
   expect(stdio(['--image', 'node:20', '--listen', 'localhost:8080'])).toEqual([])
 })
 
 it('the keys of the variables, by their names and by their look', () => {
-  expect(stdio([], { LOG_LEVEL: 'debug', DB_PASSWORD: 'open', HOST: 'db.example.com', LICENCE: 'c40bd1177e93' })).toEqual(['c40bd1177e93', 'open'])
+  expect(stdio([], { LOG_LEVEL: 'debug', DB_PASSWORD: 'opened', HOST: 'db.example.com', LICENCE: 'c40bd1177e93' })).toEqual(['c40bd1177e93', 'opened'])
+})
+
+it('a word of the settings is no key under any name, and an option that has its value names no other argument', () => {
+  expect(stdio([], { TOKEN_CHECK: 'true', AUTH: 'none', AUTH_SCHEME: 'Bearer', KEY_MODE: 'local' })).toEqual([])
+  expect(stdio(['--token-file=/etc/app/tok', 'streamable'])).toEqual(['/etc/app/tok'])
+  expect(stdio(['--token', 'streamable'])).toEqual(['streamable'])
+})
+
+it('the keys of a value in JSON, by the names inside it', () => {
+  expect(stdio([], { HEADERS: '{"Accept":"application/json","headers":{"Authorization":"Bearer onlyletters"},"list":[{"apiKey":"alsoletters"},"c40bd1177e93"]}' }).sort()).toEqual(['Bearer onlyletters', 'alsoletters', 'c40bd1177e93', 'onlyletters'])
+  expect(stdio(['--config', '{"mode":"streamable","pin":1}'])).toEqual([])
+  expect(stdio([], { SETTINGS: '{"broken":' })).toEqual([])
 })
 
 it('the longest key first: one that holds another is hidden whole', () => {
@@ -65,6 +90,6 @@ it('the longest key first: one that holds another is hidden whole', () => {
 
 it('an argument of 100 000 characters, equal or with an address in an address, is read at once', () => {
   const started = performance.now()
-  for (const text of ['a', '1', '"', '=', '/', '-', '%', ':', ' ', 'a=', 'a:', 'https://a/?a=', 'https://a/?a%3D=']) stdio([text.repeat(100_000 / text.length)], { KEY: text.repeat(100_000 / text.length) })
+  for (const text of ['a', '1', '"', '=', '/', '-', '%', ':', ' ', 'a=', 'a:', '[', '{"a":', 'bearer ', 'https://a/?a=', 'https://a/?a%3D=']) stdio([text.repeat(100_000 / text.length)], { KEY: text.repeat(100_000 / text.length) })
   expect(performance.now() - started).toBeLessThan(5_000)
 })
