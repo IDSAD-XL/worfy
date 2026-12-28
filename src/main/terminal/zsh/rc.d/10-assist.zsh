@@ -366,16 +366,25 @@ _worfy_assist_guard_enter() {
   # refusal of Command request still takes its note away.
   builtin local -i asked=$__worfy_assist_asked closed=0
   builtin local fd=$__worfy_assist_fd inbox
+  builtin local -a lines
   __worfy_assist_guard_reopen=1 __worfy_assist_guard_ask=$__worfy_assist_waiting __worfy_assist_guard_cancel=0
   # A `zle -F` handler without -w is no widget: it has no line ($BUFFER is empty there), and zle
   # still answers 0 in it.
   __worfy_assist_guard_widget=${+WIDGET}
-  __worfy_assist_guard_line=$BUFFER __worfy_assist_guard_lined=${+WIDGET}
   # What main sent before it read the bye (an insert of Fix or of the ⌘I panel) is read to the end
   # of the connection, which main closes on bye, and handled once the link is open again. Only
   # after that end may the next hello go: main refuses one while the old connection is alive.
   _worfy_assist_send bye && _worfy_assist_drain $fd && closed=1
   inbox=$__worfy_assist_inbox
+  # A `fix` not read yet and said before the `config` was pressed while the wrapped function before this one ran: it
+  # stays about the line that one found.
+  (( __worfy_assist_guard_lined )) && [[ $'\n'${inbox%%config$'\t'*} == *$'\n'fix$'\t'* ]] ||
+    __worfy_assist_guard_line=$BUFFER __worfy_assist_guard_lined=${+WIDGET}
+  # That `config` goes: main sends the settings after the next hello again, and read then, before what main says of
+  # the time the link was gone, it would end __worfy_assist_guard_line too early.
+  lines=("${(@f)inbox}")
+  lines=("${(@)lines:#config$'\t'*}")
+  inbox=${(F)lines}
   _worfy_assist_disconnect
   __worfy_assist_asked=$asked __worfy_assist_inbox=$inbox
   # main did not close it within a second (its event loop stalls): the link stays shut until the
