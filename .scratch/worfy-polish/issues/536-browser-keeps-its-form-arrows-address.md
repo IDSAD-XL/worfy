@@ -27,9 +27,39 @@ Source: поиск ошибок 2026-12-28, область «canvas», head `17d
 
 - [ ] Пункт 1: test на каждый путь ухода с несохранённой формой и без неё, на молчащую страницу; e2e с настоящей страницей.
 - [ ] Пункты 2–5: test, красный без исправления.
+  - evidence: test-run pass · `vitest arrow-nudge browser-node-life browser-layer canvas-tools browser-tools archive-popover` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
+  - evidence: test-run pass · `vitest trash canvas canvas-menu palette-new-browser session-node-product` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/canvas/`, `src/main/browser/`, `src/main/mcp/canvas-server.ts`, `src/main/mcp/browser-server.ts`
+
+## Итог
+
+Все пять пунктов подтвердились. Из трёх подозрений два подтверждены и исправлены, третье совпадает с описанным поведением и ждёт решения владельца.
+
+1. **Смена Project-а.** Окно спрашивает main, какие открытые страницы что-то потеряют (`browser.leaving`), и показывает «Leave with unsaved changes?» с
+   именем профиля и адресом каждого такого Browser-а. «Stay» и Esc оставляют Project на экране. «Несохранённое» здесь то же, что для сна: у страницы есть
+   обработчик `beforeunload`. Вопрос стоит в `openProject`, через который идут sidebar, switcher, Command palette, notification, ссылка на Session или
+   Ticket, и отдельно перед удалением Project-а, удалением и созданием demo, переездом окна на другую Machine. «Add project» при несохранённой странице
+   добавляет Project, не делая его активным: его открывает окно и спрашивает. Без Live Browser-а main не спрашивают, и смена идёт в той же task, что и click.
+   - **Страница, которая не отвечает:** ждём её 0,5 с (сон ждёт 3 с), потом вопрос называет её со словами «the page did not answer, so worfy does not know».
+     Молча закрыть её нельзя: в ней может быть форма. Упавшая страница не спрашивается и ничего не держит.
+   - Не спрашивают: закрытие окна, выход из worfy, View ▸ Reload. Это другие пути, в Ticket-е их нет.
+2. **Стрелки.** Серия нажатий — один записанный `move`: через 0,7 с после последнего, по другой клавише, нажатию мыши, уходу окна или смене Project-а.
+   Node встаёт без наложения. Закреплённый и запертый Node стоят; Orchestrator заперт, поэтому стрелки его не двигают, хотя мышь двигает. Стрелки в
+   поле или кнопке внутри Node-а больше не двигают сам Node.
+3. **Адресная строка.** Отправленный адрес виден, пока не изменился адрес Node-а или не ответил main. Отказ загрузки (204, скачивание, «остаться» на странице) и
+   redirect показывают адрес открытой страницы. Набранное и не отправленное переживает переход страницы и уход окна; Esc и click мимо строки его убирают, как раньше.
+4. **Закреплённый Node** — не якорь для нового Node-а агента ни в Canvas, ни в Browser tools; `list_nodes` ставит ему `pinned: true`.
+5. **Один Session в Archive:** подсказка «Restore the Session archived today», без числа.
+6. Подозрения:
+   - **⌘Z после «New terminal»:** подтверждено, ⌘Z убирает Node, и shell завершается вместе с командой без вопроса. Не исправлено: так описано в
+     `docs/features/terminal.md` («worfy does not ask before it closes a Terminal», и то же для любого другого пути), кнопка Close делает то же. **Вопрос владельцу:**
+     спрашивать ли, когда в Terminal-е работает команда, при Close и при ⌘Z вместе.
+   - **Отказ main без причины:** подтверждено шире, чем в Ticket-е: Note по двойному click-у, все «New …» меню Canvas и Command palette, Keep, Hide и Remove в
+     заголовке Session Node-а. Причину теперь говорит toast.
+   - **Restore Session из Trash при другом Node-е той же Session:** подтверждено, на Canvas оказывались два Node-а одной Session. Restore отказывает и говорит,
+     где второй: на Canvas, скрыт или в Archive.
