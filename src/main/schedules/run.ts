@@ -103,7 +103,7 @@ import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import { ScheduledTurnRefused, within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
-import { withAccess, type GitAccountAccess } from '../github/account-git'
+import { failedInSubmodule, withAccess, type GitAccountAccess } from '../github/git-access'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import { basePlaces, type BasePlace } from '../workflow/main-ref'
@@ -143,6 +143,11 @@ const GIT_WORDS_MAX = 1_000
  */
 export type GitRun = (cwd: string, args: readonly string[], limitMs?: number, network?: GitNetwork) => Promise<string>
 
+/** Whose login opened a remote: `own`, the person's, after the Project's account was refused. */
+export interface GitLogin {
+  own: boolean
+}
+
 /** What a git command that may talk to a server says of itself. */
 export interface GitNetwork {
   /** The name of the remote it talks to. */
@@ -150,7 +155,7 @@ export interface GitNetwork {
   /** Its limit, asked for once the account is known: the Profile and gh may take their time first. Without it, `limitMs`. */
   limit?: () => number
   /** Whose login opened the server for the commands that share this one: once it was the person's own, the next ones start with it. */
-  login?: { own: boolean }
+  login?: GitLogin
   /** Takes away what a refused try of the command left, before it runs again by the person's own settings; false: something stays, and it does not. */
   again?: () => Promise<boolean>
 }
@@ -171,7 +176,8 @@ const gitWords = (text: string): string =>
 
 /**
  * A git command that failed. `server`: by what it says, the server's failure; one stopped at its limit is none by that alone.
- * `refused`: the server answered, and refused who asked; the message says who that was and what helps.
+ * `refused`: the server answered, and did not show the repository of the remote to who asked; the message says who that was
+ * and what helps. Not so for a submodule alone.
  */
 class GitFailed extends Error {
   constructor(
@@ -229,7 +235,7 @@ export function gitRun(env: NodeJS.ProcessEnv, access?: GitAccountAccess): GitRu
     if (run.ok) return run.stdout
     const words = run.words(as.clean)
     const server = serverFails(run.stderr)
-    throw server || refusal === null ? new GitFailed(words, server) : new GitFailed(`${refusal}. git said: ${words}`, server, true)
+    throw server || refusal === null ? new GitFailed(words, server) : new GitFailed(`${refusal}. git said: ${words}`, server, !failedInSubmodule(run.stderr))
   }
 }
 
@@ -348,9 +354,6 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
   const git: GitRun = (cwd, args, limitMs, network) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args], limitMs, network)
-  // The login of the last start in each repository: the checkout after its fetch goes by the one that opened the server. A file
-  // the other one may not have can come out wrong without an error (a filter that is not `required`).
-  const logins = new Map<string, { own: boolean }>()
   const placeInRepository = (root: string): Promise<string | null> =>
     git(root, ['rev-parse', '--show-prefix']).then(
       (prefix) => prefix.trim(),
@@ -456,18 +459,25 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
    * no longer has gives way to its default branch now, a `named` one to none; one it has is fetched again, into no ref. No
    * answer from a server that is there, asked twice, or a second failure of the fetch rejects with the name of the branch,
    * as a ServerFailed when git's words say that the server failed. The person's origin/HEAD stays as it is. The talk with the
-   * server ends within START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more.
+   * server ends within START_TIMEOUT_MS and, when that is used up, one command of START_LEAST_MS more. `login`: whose login
+   * opened that remote. The checkout goes by it: a file the other one may not have can come out wrong without an error (a
+   * filter that is not `required`).
    */
-  const startOf = async (root: string, named: string | null = null): Promise<{ base: string; offline: boolean; branch: string; remote: string }> => {
+  const startOf = async (root: string, named: string | null = null): Promise<{ base: string; offline: boolean; branch: string; remote: string; login: GitLogin }> => {
     const until = performance.now() + START_TIMEOUT_MS
-    const login = { own: false }
-    logins.set(root, login)
+    const logins = new Map<string, GitLogin>()
+    const loginOf = (server: string): GitLogin => {
+      const login = logins.get(server) ?? { own: false }
+      logins.set(server, login)
+      return login
+    }
     const atMost = (most: number): number => Math.min(most, Math.max(START_LEAST_MS, Math.round(until - performance.now())))
     // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches the server.
     const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
     const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
-    const askOf = (server: string, ref: string): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', server, 'HEAD', ref], atMost(ASK_TIMEOUT_MS), { remote: server, login, limit: () => atMost(ASK_TIMEOUT_MS) })
+    const askOf = (server: string, ref: string): Promise<string> => git(root, [...ssh, 'ls-remote', '--symref', server, 'HEAD', ref], atMost(ASK_TIMEOUT_MS), { remote: server, login: loginOf(server), limit: () => atMost(ASK_TIMEOUT_MS) })
     const { remote, branch } = named === null ? { remote: 'origin', branch: await defaultBranch(root) } : await placeOf(root, named, askOf)
+    const login = loginOf(remote)
     // By its full name: a tag of the same name would win over the short one.
     const fetch = (...what: string[]): Promise<string> => git(root, [...ssh, 'fetch', '--quiet', '--no-tags', ...what], atMost(GIT_TIMEOUT_MS), { remote, login, limit: () => atMost(GIT_TIMEOUT_MS) })
     const commitOf = async (rev: string): Promise<string> => (await git(root, ['rev-parse', '--verify', `${rev}^{commit}`])).trim()
@@ -480,7 +490,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     let failure: unknown
     try {
       await fetch(remote, `+${local}:${tracking}`)
-      return { base: await commitOf(tracking), offline: false, branch, remote }
+      return { base: await commitOf(tracking), offline: false, branch, remote, login }
     } catch (error) {
       // Nothing more to ask a server that said no to the account and to the person: the next question gets the same answer.
       if (error instanceof GitFailed && error.refused) throw error
@@ -500,7 +510,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       })
     })
     // A local branch of the name is taken for the one of origin alone: a fork's own `dev` is not that of `upstream`.
-    if (answer === null) return { base: await firstOf(remote === 'origin' ? [local, tracking] : [tracking]), offline: true, branch, remote }
+    if (answer === null) return { base: await firstOf(remote === 'origin' ? [local, tracking] : [tracking]), offline: true, branch, remote, login }
     const now = branchNow(answer, branch)
     if (named !== null && now?.ref !== local) throw new Error(`${remote} has no branch ${branch}, which worktree.base of the Profile names`, { cause: failure })
     if (now === null) throw new Error(`${remote} has no branch ${branch}, and names no other default branch`, { cause: failure })
@@ -510,7 +520,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       throw again instanceof GitFailed && again.server ? new ServerFailed(reason) : new Error(reason)
     })
     // The commit the server named: that fetch moves no branch of the clone.
-    return { base: await commitOf(now.sha), offline: false, branch, remote }
+    return { base: await commitOf(now.sha), offline: false, branch, remote, login }
   }
 
   return {
@@ -533,7 +543,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     },
     // The branch is the run's own, just claimed: git gives it no upstream. The checkout talks to origin where the clone lacks
     // the files: a partial clone, Git LFS.
-    add: async (root, branch, path) => void (await git(root, ['worktree', 'add', '--quiet', path, branch], undefined, { remote: 'origin', login: logins.get(root), again: () => roomFor(root, path) })),
+    add: async (root, branch, path, login) => void (await git(root, ['worktree', 'add', '--quiet', path, branch], undefined, { remote: 'origin', login, again: () => roomFor(root, path) })),
     undo: async (root, branch, base, path) => {
       if (path !== null && (await listed(root, path))) await git(root, ['worktree', 'remove', '--force', path])
       // A branch never goes before its worktree: what is in the folder may be on it.
@@ -542,7 +552,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     },
 
     make: async (root, slug, plannedAt, timeZone, profileBase = null) => {
-      const { base, offline, branch: baseBranch, remote } = await startOf(root, profileBase)
+      const { base, offline, branch: baseBranch, remote, login } = await startOf(root, profileBase)
       const name = runBranch(slug, plannedAt, timeZone)
       const folder = runWorktreePath(root, slug, plannedAt, timeZone)
       let refused: unknown = new Error(`every name of ${name} is taken`)
@@ -552,7 +562,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
         const named = `${name}${suffix}`
         if ((await refExists(root, `refs/heads/${named}`)) || (await exists(path))) continue
         try {
-          await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base], undefined, { remote, login: logins.get(root), again: async () => (await roomFor(root, path)) && dropMade(root, named, base) })
+          await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base], undefined, { remote, login, again: async () => (await roomFor(root, path)) && dropMade(root, named, base) })
           return { path, branch: named, base, offline, ...(profileBase === null ? {} : { baseBranch }) }
         } catch (error) {
           // The branch this call made before git gave up (the name was free above): it goes, while it is at the base.

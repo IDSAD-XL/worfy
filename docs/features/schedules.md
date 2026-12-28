@@ -278,7 +278,7 @@ from a GitHub Enterprise Server gh is signed in to, as that account, whichever a
 refuses that too, the run is an Error at once, and its reason names the repository, the account and what to do: "GitHub did not show acme/shop to alice: check the account of the Project (Edit
 profile, GitHub account)", followed by git's own words. When gh has no login of the account, the reason gives the command that
 signs in. The checkout of the worktree goes the same way: it may bring files from the server too, in a partial clone or with
-Git LFS. An ssh address, another server and a Project without an account go by your own git settings.
+Git LFS. A submodule neither login may see does not stop the run. An ssh address, another server and a Project without an account go by your own git settings.
 
 The branch has no upstream, so a plain `git push` leads nowhere by itself. No git command of the run starts a hook of
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
@@ -717,7 +717,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
-| git under the Project's GitHub account | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
+| git under the Project's GitHub account | `src/main/github/account-git.ts`, `src/main/github/git-access.ts`, `src/main/github/account-git-app.ts` |
 | The branch the Profile names; whether the server of `origin` is there, and whether it failed | `readBaseBranch` and `basePlaces` in `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
 | The line on MCP tools of a run on Codex | `codexToolsLine` in `src/shared/schedules/acceptance.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |

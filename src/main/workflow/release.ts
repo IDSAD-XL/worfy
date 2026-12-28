@@ -20,7 +20,7 @@
 import type { ReleaseFact } from '../../shared/workflow/pipeline'
 import type { TicketRelease } from '../../shared/workflow/types'
 import { runTool, type Env, type ToolRun } from '../first-run/tools'
-import { withAccess, type GitAccountAccess } from '../github/account-git'
+import { withAccess, type GitAccountAccess } from '../github/git-access'
 import { gitEnv } from './main-ref'
 import { isTopLevel } from './reader'
 

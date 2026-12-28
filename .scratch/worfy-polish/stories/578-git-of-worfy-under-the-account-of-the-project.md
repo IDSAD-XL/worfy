@@ -11,7 +11,7 @@ GitHub отвечал «Repository not found», и Schedule кончался з�
 
 ## 2. Кому token можно отдать
 
-Code: `src/main/github/account-git.ts:73-78` · key lines: 74, 77
+Code: `src/main/github/account-git.ts:53-58` · key lines: 54, 57
 
 ```ts
 function githubAddress(url: string): { host: string; repo: string } | null {
@@ -30,7 +30,7 @@ function githubAddress(url: string): { host: string; repo: string } | null {
 
 ## 3. Token живёт в окружении одной команды
 
-Code: `src/main/github/account-git.ts:109-124` · key lines: 110, 115, 116, 122
+Code: `src/main/github/account-git.ts:79-94` · key lines: 80, 85, 86, 92
 
 ```ts
 function withToken(env: Env, host: string, token: string): Env {
@@ -59,7 +59,7 @@ function withToken(env: Env, host: string, token: string): Env {
 
 ## 4. После отказа та же команда идёт под логином человека
 
-Code: `src/main/github/account-git.ts:152-162` · key lines: 155, 156, 157, 159
+Code: `src/main/github/git-access.ts:62-72` · key lines: 65, 66, 67, 69
 
 ```ts
 export async function withAccess<T extends GitTry>(as: GitAccess, limitMs: number, attempt: (env: Env, limitMs: number) => Promise<T>, ready: () => Promise<boolean> = () => Promise.resolve(true)): Promise<{ run: T; refusal: string | null; byOwn: boolean }> {
@@ -83,7 +83,7 @@ export async function withAccess<T extends GitTry>(as: GitAccess, limitMs: numbe
 
 ## 5. Отказ называет аккаунт и шаг
 
-Code: `src/main/github/account-git.ts:210-219` · key lines: 211, 213, 216, 217
+Code: `src/main/github/account-git.ts:145-154` · key lines: 146, 148, 151, 152
 
 ```ts
       refusal: (stderr) => {
@@ -106,7 +106,7 @@ Code: `src/main/github/account-git.ts:210-219` · key lines: 211, 213, 216, 217
 
 ## 6. Запуск по расписанию берёт этот доступ
 
-Code: `src/main/schedules/run.ts:216-233` · key lines: 223, 226, 227, 228
+Code: `src/main/schedules/run.ts:222-239` · key lines: 229, 232, 233, 234
 
 ```ts
   return async (cwd, args, limitMs = GIT_TIMEOUT_MS, network) => {
@@ -125,11 +125,11 @@ Code: `src/main/schedules/run.ts:216-233` · key lines: 223, 226, 227, 228
     if (run.ok) return run.stdout
     const words = run.words(as.clean)
     const server = serverFails(run.stderr)
-    throw server || refusal === null ? new GitFailed(words, server) : new GitFailed(`${refusal}. git said: ${words}`, server, true)
+    throw server || refusal === null ? new GitFailed(words, server) : new GitFailed(`${refusal}. git said: ${words}`, server, !failedInSubmodule(run.stderr))
   }
 ```
 
-- Что делает: команда, которая называет remote, сначала узнаёт адрес после `url.<…>.insteadOf`, потом получает окружение для него. Предел времени берётся уже после вопроса Profile и `gh`. Если fetch открыл логин человека, следующие команды запуска начинают с него. Остальные команды git идут как раньше.
+- Что делает: команда, которая называет remote, сначала узнаёт адрес после `url.<…>.insteadOf`, потом получает окружение для него. Предел времени берётся уже после вопроса Profile и `gh`. Если remote открыл логин человека, следующие команды этого запуска к нему начинают с него. Остальные команды git идут как раньше.
 - Почему здесь: ticket называет `gitRun` среди своих мест.
 - Без него: при `insteadOf` на другой сервер worfy решала бы по адресу, на который git не идёт.
 - Требование: [Что сделать](../issues/578-git-of-worfy-under-the-account-of-the-project.md#что-сделать)
@@ -137,12 +137,12 @@ Code: `src/main/schedules/run.ts:216-233` · key lines: 223, 226, 227, 228
 
 ## 7. После обоих отказов сервер больше не спрашивают
 
-Code: `src/main/schedules/run.ts:481-489` · key lines: 486
+Code: `src/main/schedules/run.ts:491-499` · key lines: 496
 
 ```ts
     try {
       await fetch(remote, `+${local}:${tracking}`)
-      return { base: await commitOf(tracking), offline: false, branch, remote }
+      return { base: await commitOf(tracking), offline: false, branch, remote, login }
     } catch (error) {
       // Nothing more to ask a server that said no to the account and to the person: the next question gets the same answer.
       if (error instanceof GitFailed && error.refused) throw error
@@ -151,7 +151,7 @@ Code: `src/main/schedules/run.ts:481-489` · key lines: 486
     }
 ```
 
-- Что делает: отказ и аккаунту, и человеку сразу кончает подготовку worktree. Другие ошибки идут прежним путём: worfy спрашивает сервер, какие ветки у него есть.
+- Что делает: отказ и аккаунту, и человеку сразу кончает подготовку worktree. Submodule, который не виден никому, сюда не входит: его отказ, как и другие ошибки, идёт прежним путём: worfy спрашивает сервер, какие ветки у него есть.
 - Почему здесь: здесь после любой ошибки fetch начинались новые вопросы к серверу.
 - Без него: запуск задавал бы второй вопрос с тем же ответом, а сообщение об аккаунте тонуло бы в тексте о ветке.
 - Требование: [Что сделать](../issues/578-git-of-worfy-under-the-account-of-the-project.md#что-сделать)
@@ -187,8 +187,8 @@ function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean):
 
 ## 10. Как проверено
 
-- `test/contract/git-under-project-account.test.ts` и `test/unit/account-git.test.ts`, каждый отдельно с `--repeats 9`: exit 0.
-- Test-ы Schedules, Workflow, GitHub accounts и общие scan-ы, 52 файла одним запуском, среди них `process-gone` с обычным пределом времени: exit 0, 2187 test-ов.
+- `test/unit/account-git.test.ts` и `test/contract/git-under-project-account.test.ts` целиком: exit 0, 85 test-ов. Изменённые test-ы второго файла с `--repeats 9`: exit 0.
+- Test-ы Schedules и fetch Workflow и все test-ы, которые подменяют `node:fs` или `node:child_process`, одним запуском: exit 0.
 - Типы и eslint: exit 0.
 - 28 намеренных поломок по одной (12 до review, 16 после): каждая даёт красный test.
 
@@ -196,10 +196,10 @@ function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean):
 
 1. Repository переехал, и сервер отвечает redirect-ом на другой host. Почему token туда не уйдёт?
    - Ответ: helper записан в настройке с адресом прежнего host-а. Для другого host-а git его не спрашивает и идёт по helper-ам человека.
-   - Строки: `src/main/github/account-git.ts:109-124`
+   - Строки: `src/main/github/account-git.ts:79-94`
 2. Зачем перед helper-ом worfy стоит такой же ключ с пустым значением?
    - Ответ: он отбрасывает helper-ы человека для этого host-а. Иначе первым ответил бы `gh` с активным аккаунтом, а keychain мог бы сохранить token.
-   - Строки: `src/main/github/account-git.ts:114-116`
+   - Строки: `src/main/github/account-git.ts:84-86`
 3. Почему после отказа обоим логинам запуск не спрашивает сервер о ветках?
    - Ответ: ответ будет тем же отказом. Ошибка уже называет аккаунт и шаг, и она должна дойти до человека как есть.
-   - Строки: `src/main/schedules/run.ts:484-488`
+   - Строки: `src/main/schedules/run.ts:494-498`

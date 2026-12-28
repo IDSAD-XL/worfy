@@ -23,7 +23,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { localName } from '../changes/base'
 import { removeTreeAsync } from '../storage/remove'
 import { profileRunner, readResolvedProfile, type ProfileEnv, type ProfileMissRead, type ProfileRunner, type ResolvedProfile } from '../workflow/profile'
-import type { KeptWorktrees, RunWorktrees } from './run'
+import type { GitLogin, KeptWorktrees, RunWorktrees } from './run'
 import { ServerFailed } from './reach'
 import { sameSpelling, straightBelow } from './same-folder'
 
@@ -46,14 +46,14 @@ export interface RepositoryGit extends Pick<RunWorktrees, 'isRepository' | 'remo
   placeInRepository(root: string): Promise<string | null>
   /** The git folder all worktrees of the repository share, by its real path. */
   commonDir(root: string): Promise<string>
-  /** The commit a run starts from, after a fetch of the default branch; `offline`: origin could not be reached. */
-  startOf(root: string): Promise<{ base: string; offline: boolean }>
+  /** The commit a run starts from, after a fetch of the default branch; `offline`: origin could not be reached; `login`: whose login opened it. */
+  startOf(root: string): Promise<{ base: string; offline: boolean; login: GitLogin }>
   /** Whether the repository has the branch, or lists a worktree at `path`. */
   taken(root: string, branch: string, path: string): Promise<boolean>
   /** Makes the branch at `base`; false when it is there already. */
   claim(root: string, branch: string, base: string): Promise<boolean>
-  /** Makes the worktree at `path` on the branch claimed. */
-  add(root: string, branch: string, path: string): Promise<void>
+  /** Makes the worktree at `path` on the branch claimed, by the `login` that opened origin (startOf). */
+  add(root: string, branch: string, path: string, login?: GitLogin): Promise<void>
   /** Takes back the branch claimed, while it is at `base`, and the worktree at `path` before anybody worked in it. */
   undo(root: string, branch: string, base: string, path: string | null): Promise<void>
 }
@@ -288,7 +288,7 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
     make: async (root, repositories, name, vendor) => {
       const starts = await inEach(repositories, (each) => git.startOf(each.root))
       const instructions = vendor === 'codex' ? await instructionsOf(root) : []
-      const all = repositories.map((each, n) => ({ ...each, base: starts[n]?.base ?? '', offline: starts[n]?.offline === true }))
+      const all = repositories.map((each, n) => ({ ...each, base: starts[n]?.base ?? '', offline: starts[n]?.offline === true, login: starts[n]?.login }))
       for (let n = 1; n <= NAME_TRIES; n++) {
         const suffix = n === 1 ? '' : `-${n}`
         const folder = `${name.path}${suffix}`
@@ -305,7 +305,7 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
         )
         if (!mine) continue
         /** What this name made, to be taken back: the branch, and the worktree once git was asked for it. */
-        const made: { root: string; repository: string; base: string; path: string | null }[] = []
+        const made: { root: string; repository: string; base: string; login: GitLogin | undefined; path: string | null }[] = []
         /** Takes back what this name made; answers what could not be. */
         const undo = async (): Promise<string> => {
           const stays: string[] = []
@@ -319,12 +319,12 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
         }
         try {
           let claimed = true
-          for (const { root: at, repository, base } of all) {
+          for (const { root: at, repository, base, login } of all) {
             claimed = await git.claim(at, branch, base).catch((error: unknown) => {
               throw new Error(`${repository}: ${messageOf(error)}`)
             })
             if (!claimed) break
-            made.push({ root: at, repository, base, path: null })
+            made.push({ root: at, repository, base, login, path: null })
           }
           if (!claimed) {
             await undo()
@@ -332,7 +332,7 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
           }
           for (const each of made) {
             each.path = placeIn(folder, each.repository)
-            await git.add(each.root, branch, each.path).catch((error: unknown) => {
+            await git.add(each.root, branch, each.path, each.login).catch((error: unknown) => {
               throw new Error(`${each.repository}: ${messageOf(error)}`)
             })
           }

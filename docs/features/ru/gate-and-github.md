@@ -1023,7 +1023,8 @@ Server, для которого у gh есть логин этого аккау�
   а для второй, о которой ниже, остаются вашими.
 - Если с этим token-ом сервер отказал, та же команда идёт ещё раз по вашим собственным настройкам git, за остаток своего предела
   времени: репозиторий или submodule, который открывает ваш логин, открывается и тогда, когда token аккаунта отозван или не видит
-  его. Checkout scheduled run-а начинает с того логина, который открыл fetch. Другие ошибки не повторяются.
+  его. Checkout scheduled run-а начинает с того логина, который открыл fetch. Вторая попытка не
+  открывает окна credential helper-а. Другие ошибки не повторяются.
 - Если сервер отказал и тогда, причина называет репозиторий (или submodule, если отказ был в нём), аккаунт и шаг: проверить
   аккаунт в Edit profile или выполнить `gh auth login`. Отказ другого сервера сказан словами самого git.
   Когда у gh нет логина этого аккаунта или Profile не прочитан, git идёт по вашим собственным настройкам — публичному репозиторию
@@ -1108,7 +1109,7 @@ Profile, который не удалось прочитать, делает с�
 | Что | Где |
 |---|---|
 | Чей token берёт gh, ответ `gh api -i`, команды для копирования | `src/main/github/auth-diagnosis.ts` |
-| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
+| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/github/git-access.ts`, `src/main/github/account-git-app.ts` |
 | Записи `gh auth status` с их источником | `src/main/github/auth-text.ts` |
 | Строки `GitHub accounts` и `GitHub access`, единственный логин с push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |

@@ -1018,7 +1018,8 @@ Project without an account go by your own git settings, as before.
   command, and as you set them for the second one below.
 - Refused with that token, the same command runs once more by your own git settings, in what is left of its time limit: a
   repository or a submodule your own login opens still opens when the token of the account was revoked or does not see it. The
-  checkout of a scheduled run starts with the login that opened its fetch. No other failure is tried again.
+  checkout of a scheduled run starts with the login that opened its fetch. The second try opens no window of a credential
+  helper. No other failure is tried again.
 - When the server refuses that too, the reason names the repository (the submodule, when it was one), the account and the step:
   check the account in Edit profile, or run `gh auth login`. A refusal of another server is told by git's own words. With no login of the account in gh, or a Profile that could not be read, git goes by your own settings, which
   is enough for a public repository, and the reason comes only with a refusal.
@@ -1098,7 +1099,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 | What | Where |
 |---|---|
 | Whose token gh takes, the answer of `gh api -i`, the commands to copy | `src/main/github/auth-diagnosis.ts` |
-| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
+| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/github/git-access.ts`, `src/main/github/account-git-app.ts` |
 | The entries of `gh auth status` with their source | `src/main/github/auth-text.ts` |
 | The rows `GitHub accounts` and `GitHub access`, the one login with push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |

@@ -75,6 +75,14 @@ Session, теперь написано «No Session was started».
 - Предел команды считается после вопроса Profile и `gh`.
 - Test-ы держат и очистку текста от token-а (сервер повторяет пароль в ответе), и настройки fsmonitor, gc, maintenance.
 
+**После второго review (два med и два low, взяты все).**
+
+- Submodule, который не виден ни одному логину, Schedule не останавливает: сервер спрашивается и fetch повторяется, как без аккаунта. Сразу кончается только запуск, которому отказал сам repository remote-а.
+- Если у человека нет своего логина, слова git «unable to get password from user» тоже считаются отказом: причина с аккаунтом и `gh auth login` не теряется.
+- Какой логин открыл сервер, помнит каждый запуск сам и отдельно для каждого remote.
+- Вторая попытка не открывает окна Git Credential Manager (`GCM_INTERACTIVE=never`, `credential.interactive=false`).
+- `withAccess` вынесен в `src/main/github/git-access.ts` без import-ов: иначе fetch тянул за собой части приложения, и `test/unit/terminal-shell.test.ts` становился красным.
+
 **Все вызовы git по сети:**
 
 | Где | Команда | Решение |
