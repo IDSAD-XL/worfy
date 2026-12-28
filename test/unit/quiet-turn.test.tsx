@@ -3,7 +3,8 @@
 // the running turn quiet (the `quiet` event, worfy-stuck-agents ticket 03) the line says for how long, in
 // whole minutes, with Interrupt and Restart; with no quiet turn, and while the turn waits for a permission
 // answer, there is no line. Interrupt asks `agent.interrupt`, as the Session's own button; Restart asks
-// `agent.restart`, and the line shows the reason main gives when it restarted nothing. On a read-only screen
+// `agent.restart`, and the line shows the reason main gives when it restarted nothing. While a background agent works
+// both ask first (interrupt-question.test.tsx). On a read-only screen
 // the buttons ask nothing. What main does on `agent.restart` is checked in test/contract/agent-session.test.ts.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -167,6 +168,50 @@ describe('the hint line of a quiet turn (worfy-stuck-agents ticket 06)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
     await settle()
     expect(screen.getByTestId('quiet-turn-reason').textContent).toContain('An unattended Session is not restarted from here')
+  })
+
+  // worfy-polish ticket 561: both buttons end the background agents of the Session, so both ask while any works.
+  describe.each([
+    ['Interrupt', 'agent.interrupt', {}],
+    ['Restart', 'agent.restart', { endTasks: 1 }],
+  ])('%s while a background agent works', (name, channel, more) => {
+    const controls = { settings: { model: null, effort: null, permissionMode: 'default' }, queue: { items: [], paused: false }, backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }] }
+    const press = async (testId: string) => {
+      fireEvent.click(screen.getByTestId(testId))
+      await settle()
+    }
+    beforeEach(async () => {
+      main.answers['agent.controls'] = () => ({ ok: true, value: controls })
+      await mount(busy, quiet(14))
+      await press(`quiet-turn-${name.toLowerCase()}`)
+      expect(screen.getByTestId('interrupt-question-list').textContent).toBe('Fix the login')
+      expect(asked(channel)).toEqual([])
+    })
+
+    it('Keep working and Esc send nothing', async () => {
+      await press('interrupt-question-keep')
+      await press(`quiet-turn-${name.toLowerCase()}`)
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      await settle()
+      expect(screen.queryByTestId('interrupt-question')).toBeNull()
+      expect(asked(channel)).toEqual([])
+    })
+
+    it('the yes sends one', async () => {
+      await press('interrupt-question-confirm')
+      expect(asked(channel)).toEqual([{ channel, input: { sessionId: SESSION, ...more } }])
+      expect(screen.queryByTestId('interrupt-question')).toBeNull()
+    })
+
+    it('stays when the line goes at a sign of life; why the action failed is a toast then', async () => {
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      main.answers[channel] = () => ({ ok: false, error: 'the Session is gone' })
+      await accept({ type: 'quiet', quietSince: null })
+      expect(screen.queryByTestId('quiet-turn')).toBeNull()
+      await press('interrupt-question-confirm')
+      expect(asked(channel)).toHaveLength(1)
+      expect(toasts.getState().toasts.map(({ text }) => text)).toEqual([`${name} did not go through: the Session is gone`])
+    })
   })
 
   it('on a read-only screen the buttons show and ask nothing', async () => {

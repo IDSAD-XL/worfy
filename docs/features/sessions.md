@@ -232,9 +232,10 @@ While the mark is shown, a line over the input field says `No sign of life for N
 two buttons. **Interrupt** is the same as the Session's own Interrupt. **Restart** interrupts the turn, waits for the old
 process to exit and starts a new one that continues the same conversation in the same Session, under the same id. The new
 process takes no message by itself, and what was in the queue stays held; a message sent while Restart waits goes to the
-new process once it is up, or after the held ones. While background tasks of the Session live, Restart does
-nothing, because closing the process would end them; the line shows the reason instead of its text: `1 background task of
-this Session is still running, and a Restart would end it. Try again once it finishes.` Restart is refused for an
+new process once it is up, or after the held ones. While background tasks of the Session live, both buttons ask first, as
+every Interrupt does (see **Interrupt** below). When more of them live by then than the question named, Restart does
+nothing, and the line shows the reason instead of its text: `2 background tasks of this Session are still running, and a
+Restart would end them. Try again once they finish.` Restart is refused for an
 unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
 interrupts a quiet turn by itself. On a read-only screen both buttons show and do nothing.
 
@@ -326,6 +327,17 @@ the focus stay. Interrupt holds the queue, cancels open permission requests and 
 has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
 agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
 stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
+
+**Interrupt while agents work in the background.** Claude Code ends the Session's background agents and commands with the turn it
+interrupts, so Interrupt asks first while any of them works, and only then: "2 agents and 1 command work in the background.
+Interrupt stops them too:", with up to five names, then "and N more". **Keep working** has the focus; it and Esc
+change nothing, and a click outside the window does nothing. **Interrupt** stops the turn and them. The list is current while the window is open:
+when the last of them ends, it says that Interrupt now stops only the turn, and when the turn ends by itself, the window closes. The
+rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
+Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. Codex names no background tasks:
+worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
+with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
+does not answer which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
@@ -1140,6 +1152,7 @@ for a process also asks the system.
 | What | Where |
 | ---- | ----- |
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
+| The question before an Interrupt while agents or commands work in the background | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
@@ -1263,6 +1276,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/unit/message-paste.test.tsx`: the line ends of a paste and of a draft, a paste put in as typed, ↑ and the values of Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
+- `test/unit/interrupt-question.test.tsx`: the question before an Interrupt while agents or commands work in the background.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
   "New Orchestrator Session" during a turn and with live background tasks, and the start that waits for a closed process.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

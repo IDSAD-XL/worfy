@@ -22,12 +22,20 @@ Interrupt во время turn-а убивает и фоновые задачи 
 ## Готово, когда
 
 - [ ] Нет фоновых задач: interrupt уходит с первого щелчка; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/unit/session-view.test.tsx test/unit/quiet-turn.test.tsx test/unit/session-node-drop.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 - [ ] Есть задачи: без ответа запроса нет, `Keep working` и Esc ничего не шлют, `Interrupt` шлёт один; test на каждой кнопке из пункта 4.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/quiet-turn.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-session.test.ts` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 - [ ] Задача началась или кончилась при открытом Dialog — число верное; turn кончился — Dialog закрыт; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 - [ ] Перезапуск окна во время работы агентов: число верное сразу после открытия, до первого нового события; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/contract/agent-session.test.ts test/contract/agent-controls.test.ts` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 - [ ] Старый worfy на Linked machine; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 - [ ] Снимки Dialog-а в обеих темах.
+  - evidence: screenshot pass · `../evidence/561-question-light.png` · mac dev · bfab818c483155f74028d22cfb46c078e30bfecf · scrub: 2026-12-28
+  - evidence: screenshot pass · `../evidence/561-question-dark.png` · mac dev · bfab818c483155f74028d22cfb46c078e30bfecf · scrub: 2026-12-28
 - [ ] `docs/features/sessions.md` и русская страница. CI PR-а зелёный.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 
 ## Где в коде
 
@@ -35,3 +43,27 @@ Interrupt во время turn-а убивает и фоновые задачи 
 - `src/main/agent/session.ts:523,1989`, `src/shared/agent/background-tasks.ts:78`, `src/shared/agent/events.ts:444`
 - `src/renderer/theme/kit/Dialog.tsx:78`; образец — `src/renderer/projects/RemoveProject.tsx`
 - test-ы: `test/unit/session-view.test.tsx`, `quiet-turn.test.tsx`, `background-tasks.test.ts`
+
+## Итог
+
+- Пока в фоне Session никто не работает, Interrupt действует с первого щелчка. Работает хоть кто-то — открывается окно:
+  «2 agents and 1 command work in the background. Interrupt stops them too:», до пяти названий, дальше «and N more», кнопки
+  `Keep working` (фокус) и `Interrupt`. Esc — то же, что `Keep working`.
+- Правило одно на все кнопки, `src/renderer/session/useInterruptQuestion.tsx`: шапка и поле ввода (Orchestrator, Session,
+  Product Session), Session Node, обе кнопки тихого turn-а. Окно — `InterruptQuestion.tsx`.
+- На каждый щелчок окно спрашивает main: `agent.controls` теперь отдаёт `backgroundTasks`. Поэтому число верно и сразу после
+  перезапуска окна. Дальше список держит событие `background_tasks`; в список событий чата оно больше не попадает.
+- Restart тихого turn-а раньше при живых задачах просто отказывал. Теперь он спрашивает, и ответ «да» перезапускает: в
+  `agent.restart` есть `endTasks`, число задач из окна, как у Close. Стало больше — main отказывает с новым числом. Модель в
+  чате Assistant-а это поле задать не может (`src/main/assistant/calls/yes.ts`), там Restart отказывает, как раньше.
+- Codex: спрашиваем по работающим Subagent-ам из дерева, которое уже читают Canvas и Session view, с текстом «may stop». Пока
+  дерево не прочитано, Interrupt действует сразу.
+- Linked machine: названия приходят с placeholder-ами. Старый worfy на той стороне списка не отдаёт, но событие
+  `background_tasks` шлёт и он; пришло с открытия окна — спрашиваем по нему, нет — кнопка работает, как раньше.
+- Решено здесь: щелчок мимо окна и второй щелчок двойного щелчка ничего не делают, иначе двойной щелчок по Interrupt мог бы
+  сам ответить на вопрос. Окно тихого turn-а остаётся, когда строка уходит от признака жизни; ошибка тогда приходит toast-ом.
+- Из прежних решений (qmd): ADR-0050 — Interrupt во время turn-а убивает фоновые задачи; Ticket 539 — Close спрашивает
+  так же, числом; Ticket 443 — ответ «Nothing to interrupt», он остался.
+- Снимки: [светлая тема](../evidence/561-question-light.png), [тёмная](../evidence/561-question-dark.png). Это разметка
+  компонента из test-а с настоящими стилями в headless Chrome, не окно приложения.
+- Не проверено: настоящее приложение и e2e, настоящий Codex, настоящий старый worfy на Linked machine (в test-е — ответ без поля).

@@ -36,6 +36,9 @@
 //   ticket 03) is not part of the transcript either: the store keeps the latest `quietSince`, for the chip
 //   and the hint line of a quiet turn (ticket 06), and takes main's from `agent.controls` when none came.
 //   A state other than `busy` ends the quiet; main says it again when the turn is still quiet;
+// - a `background_tasks` event (the Session's live background tasks) is not part of the transcript either: the store
+//   keeps the latest list, for the question before an Interrupt (useInterruptQuestion.tsx, worfy-polish ticket 561), which
+//   asks main for it (`agent.controls`) at each press;
 // - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
 //   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
 //   next `result` — the response that came after it — spends it. The cache lifetime it named stays past that
@@ -69,6 +72,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { typedText } from '../../shared/agent/attachments'
+import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import { sameSettings, type SessionSettings } from '../../shared/agent/settings'
@@ -165,6 +169,8 @@ export interface SessionLog {
   mcp?: SessionMcp
   /** Since when the running turn has been quiet, by the last `quiet` event or `agent.controls`; null: it is not. Absent: nothing came yet. */
   quietSince?: number | null
+  /** The Session's live background tasks, by the last `background_tasks` event or `agent.controls`. Absent: nothing came yet, or an older main does not say. */
+  backgroundTasks?: readonly BackgroundTask[]
   /** What the last `cache` event told, while no `result` came after it; absent or null: nothing. */
   cache?: CacheEvent | null
   /** The cache lifetime the last `cache` event that named one gave; it outlives the `result` after it. Absent: none named. */
@@ -632,6 +638,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             narration: newer.narration ?? older.narration ?? NO_NARRATION,
             ...((newer.mcp ?? older.mcp) === undefined ? {} : { mcp: newer.mcp ?? older.mcp }),
             ...(newer.quietSince !== undefined ? { quietSince: newer.quietSince } : older.quietSince !== undefined ? { quietSince: older.quietSince } : {}),
+            ...((newer.backgroundTasks ?? older.backgroundTasks) === undefined ? {} : { backgroundTasks: newer.backgroundTasks ?? older.backgroundTasks }),
             ...(newer.cache !== undefined ? { cache: newer.cache } : older.cache !== undefined ? { cache: older.cache } : {}),
             ...((newer.cacheLifetime ?? older.cacheLifetime) === undefined ? {} : { cacheLifetime: newer.cacheLifetime ?? older.cacheLifetime }),
             ...((newer.resultAt ?? older.resultAt) === undefined ? {} : { resultAt: newer.resultAt ?? older.resultAt }),
@@ -658,6 +665,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return { ...log, mcp: { servers: event.servers, at: event.at ?? Date.now() } }
       case 'quiet':
         return { ...log, quietSince: event.quietSince }
+      case 'background_tasks':
+        return { ...log, backgroundTasks: event.tasks }
       case 'cache':
         return { ...log, cache: event, ...(event.lifetime !== null ? { cacheLifetime: event.lifetime } : {}) }
       case 'auto_approval': {
@@ -725,13 +734,30 @@ export function loadControls(sessionId: string): Promise<boolean> {
 }
 
 async function askControls(sessionId: string): Promise<boolean> {
+  const tasksBefore = tasksOf(sessionId)
   const result = await invoke('agent.controls', { sessionId })
   if (!result.ok) {
     console.error(`agent.controls ${sessionId} failed:`, result.error)
     return false
   }
-  update(sessionId, (log) => ({ ...log, queue: log.queue ?? result.value.queue, settings: log.settings ?? result.value.settings, quietSince: log.quietSince !== undefined ? log.quietSince : result.value.quietSince }))
+  const { queue, settings, quietSince, backgroundTasks } = result.value
+  update(sessionId, (log) => ({
+    ...log,
+    queue: log.queue ?? queue,
+    settings: log.settings ?? settings,
+    quietSince: log.quietSince !== undefined ? log.quietSince : quietSince,
+    // Main's answer replaces a list kept from before the ask: Interrupt decides by it (useInterruptQuestion.tsx).
+    ...(backgroundTasks !== undefined && log.backgroundTasks === tasksBefore ? { backgroundTasks } : {}),
+  }))
   return true
+}
+
+/** The live background tasks of a Session as the store has them now; undefined: nothing said so yet. */
+export const tasksOf = (sessionId: string): readonly BackgroundTask[] | undefined => useSessionLogs.getState().logs[sessionId]?.backgroundTasks
+
+/** The same, kept current while the calling component is mounted. */
+export function useTasksOf(sessionId: string): readonly BackgroundTask[] | undefined {
+  return useSession(sessionId, (log) => log?.backgroundTasks)
 }
 
 /** Takes the MCP servers main answered for a Session (an action's answer): newer than any event before it. */

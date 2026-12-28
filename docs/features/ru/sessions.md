@@ -248,9 +248,10 @@ Subagent-ов, и любой запрос, открытый до начала tu
 две кнопки. **Interrupt** — то же, что собственный Interrupt Session. **Restart** прерывает turn, ждёт выхода старого
 процесса и запускает новый, который продолжает тот же разговор в той же Session, под тем же id. Новый процесс сам сообщения
 не берёт, а то, что было в очереди, остаётся придержанным; сообщение, отправленное, пока Restart ждёт, идёт новому процессу,
-как только тот запустится, или после придержанных. Пока живы background task-и Session, Restart ничего не делает,
-потому что закрытие процесса их бы завершило; вместо своего текста строка показывает причину: `1 background task of
-this Session is still running, and a Restart would end it. Try again once it finishes.` Restart отклоняется для Session без
+как только тот запустится, или после придержанных. Пока живы background task-и Session, обе кнопки сначала спрашивают, как
+любой Interrupt (см. **Interrupt** ниже). Если живых task-ов к этому времени больше, чем назвал вопрос, Restart ничего не
+делает, а строка вместо своего текста показывает причину: `2 background tasks of this Session are still running, and a
+Restart would end them. Try again once they finish.` Restart отклоняется для Session без
 человека (о ней решает run Autopilot-а) и для Session, которую остановил Stop в Autopilot. Ничто не перезапускает и не
 прерывает тихий turn само. На экране только для чтения обе кнопки видны и ничего не делают.
 
@@ -348,6 +349,17 @@ Interrupt: на экране только для чтения действие �
 предыдущего, сообщение не дошло ни до какого агента: оно возвращается в очередь, придержанным, а чат говорит, что turn
 прерван. Нажатие, которое не застало turn, потому что он в этот момент кончился, пишет
 `Nothing to interrupt: no turn runs any more`.
+
+**Interrupt, пока агенты работают в фоне.** Вместе с turn-ом Claude Code завершает фоновых агентов и команды Session, поэтому,
+пока хоть что-то из этого работает, и только тогда, Interrupt сначала спрашивает: «2 agents and 1 command work in the background.
+Interrupt stops them too:», с названиями (до пяти, дальше «and N more»). Фокус на **Keep working**; эта кнопка и Esc
+ничего не меняют, клик мимо окна не делает ничего. **Interrupt** останавливает и turn, и их. Список верен, пока окно открыто: когда
+кончается последняя работа, окно говорит, что Interrupt остановит только turn, а когда turn кончается сам, окно закрывается.
+Правило одно для кнопок в шапке и в поле ввода, в том числе в чате Orchestrator-а и в Product Session, для Interrupt на Session Node и
+для обеих кнопок тихого turn-а. У Force stop Autopilot-а своё окно. Codex фоновых задач не называет: worfy спрашивает по его
+работающим Subagent-ам, какими их показывает дерево, и пишет «may stop», потому что неизвестно, что Codex с ними делает. С Linked
+machine названия приходят с placeholder-ами вместо скрытых значений. Более старый worfy на той стороне не отвечает, какие
+задачи живы; тогда worfy судит по событиям, пришедшим с открытия окна, а без них Interrupt действует сразу.
 
 **Crash.** Session переходит в `error`. Очередь придерживается, открытые запросы отменяются, а о background task-ах
 забывают. Следующее сообщение запускает новый процесс, который продолжает тот же разговор. Если старый процесс ещё работает,
@@ -1172,6 +1184,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Что | Где |
 | --- | --- |
 | Одна Session: состояния, отправка, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
+| Вопрос перед Interrupt, пока агенты или команды работают в фоне | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | Тихий turn: правило, признаки, которые читает main, chip и строка с Interrupt и Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | Строка статуса идущего turn-а: Session view и Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Один таймер окна для строк статуса и форма их времени | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
@@ -1299,6 +1312,7 @@ Session, которая закрылась или остановилась с о
 - `test/unit/message-paste.test.tsx`: концы строк вставки и черновика, вставка как набранный текст, ↑ и значения Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
+- `test/unit/interrupt-question.test.tsx`: вопрос перед Interrupt, пока агенты или команды работают в фоне.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`:
   Close и «New Orchestrator Session» во время turn-а и при живых background task-ах и старт, который
   ждёт выхода закрытого процесса.
