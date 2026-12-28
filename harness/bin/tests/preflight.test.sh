@@ -438,7 +438,9 @@ uprepo() {
     done
     shift
     for up in "$@"; do
-        git -C "$r" remote add "${up%%=*}" "$T/no-such-remote.git"
+        # Written into the config: a newer git refuses `remote add up/team` beside a remote `up`, but reads such a repository.
+        git -C "$r" config "remote.${up%%=*}.url" "$T/no-such-remote.git"
+        git -C "$r" config "remote.${up%%=*}.fetch" "+refs/heads/*:refs/remotes/${up%%=*}/*"
         git -C "$r" update-ref "refs/remotes/${up%%=*}/${up#*=}" HEAD
         git -C "$r" symbolic-ref "refs/remotes/${up%%=*}/HEAD" "refs/remotes/${up%%=*}/${up#*=}"
     done
