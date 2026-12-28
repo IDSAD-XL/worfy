@@ -3,7 +3,7 @@ import type { HistorySession } from '../../shared/ipc/claude-home'
 import type { ProjectView } from '../../shared/ipc/projects'
 import type { ResumeVerdict } from '../../shared/ipc/sessions'
 import { shownOnCanvas } from '../../shared/layout/derived'
-import { showNode } from '../canvas/show-node'
+import { showNode, showNodeSaid } from '../canvas/show-node'
 import { applyLayoutOp, currentLayout, useLayout } from '../canvas/useLayout'
 import { focusSessionNode } from '../claude-home/focus'
 import { isCodexSession, showSessionNodeOp } from '../claude-home/session-nodes'
@@ -142,18 +142,24 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
     onClose()
   }
 
+  /** Says under the row why its Session could not be put on the Canvas; the popover stays open (worfy-polish ticket 542). */
+  const notShown = (session: HistorySession, refused: string) => setProblem({ sessionId: session.sessionId, text: `Could not show the Session on the Canvas: ${refused}` })
+
   const show = async (session: HistorySession) => {
+    setProblem(null)
     const nodes = layout?.layout.nodes ?? []
     const existing = nodes.find((node) => node.data.sessionId === session.sessionId)
     if (existing) {
       // An archived or hidden Node comes back first, as one step ⌘Z undoes (canvas/show-node.ts).
-      await showNode(project.id, existing)
-      focus(existing.id)
+      const refused = await showNode(project.id, existing)
+      if (refused === undefined) focus(existing.id)
+      else notShown(session, refused)
       return
     }
     const op = showSessionNodeOp(session, nodes, project.path)
-    await applyLayoutOp(project.id, op)
-    focus(op.node.id ?? '')
+    const refused = await applyLayoutOp(project.id, op)
+    if (refused === undefined) focus(op.node.id ?? '')
+    else notShown(session, refused)
   }
 
   // The resumed Session opens where the user is (worfy-polish ticket 44): live in the Session view
@@ -168,7 +174,13 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
       }
       // main resumes a Session on the Vendor of the Node that names it: a Codex thread needs its Node first.
       const nodes = currentLayout(project.id)?.nodes ?? []
-      if (!nodes.some((node) => node.data.sessionId === session.sessionId)) await applyLayoutOp(project.id, showSessionNodeOp(session, nodes, project.path))
+      if (!nodes.some((node) => node.data.sessionId === session.sessionId)) {
+        const refused = await applyLayoutOp(project.id, showSessionNodeOp(session, nodes, project.path))
+        if (refused !== undefined) {
+          notShown(session, refused)
+          return
+        }
+      }
     }
     const result = await invoke('sessions.resume', { projectId: project.id, sessionId: session.sessionId })
     if (!result.ok) {
@@ -182,7 +194,8 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
     }
     // main restores an archived Node itself (src/main/agent/node-sessions.ts, liveNode); a hidden one stays hidden.
     const node = currentLayout(project.id)?.nodes.find((each) => each.id === nodeId)
-    if (node !== undefined) await showNode(project.id, node)
+    // The Session runs already: a Node that stays hidden is said, and the Session opens all the same.
+    if (node !== undefined) await showNodeSaid(project.id, node)
     // A user who went to the Canvas meanwhile is not taken back.
     if (useNavigation.getState().view !== 'session') {
       focus(nodeId)
@@ -235,7 +248,7 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
                 ) : null}
               </div>
               {why !== null ? (
-                <div style={styles.why} data-testid="history-resume-why">
+                <div style={styles.why} role="alert" data-testid="history-resume-why">
                   {why}
                 </div>
               ) : null}

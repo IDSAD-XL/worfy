@@ -185,12 +185,14 @@ afterEach(() => {
 
 describe('a note of a Linked machine whose link breaks', () => {
   it('keeps the text it could not save, says so, and sends it again until main has it', async () => {
-    await load()
+    const window = await load()
     main.refusal = 'Mini is unreachable'
     await type('saved, and a paragraph typed since')
     expect(field().value).toBe('saved, and a paragraph typed since')
     expect(mark()?.textContent).toBe('Not saved')
     expect(why()).toBe('Mini is unreachable')
+    // The note says it itself: the Canvas shows no toast of it (worfy-polish ticket 542).
+    expect(window.toasts().filter(({ testId }) => testId === 'layout-refused')).toEqual([])
     // Typing goes on.
     await type('saved, and two paragraphs typed since')
     await pass(RESEND_MS)

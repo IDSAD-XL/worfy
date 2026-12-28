@@ -845,7 +845,8 @@ Some rows exist only in some states:
 - Update worfy: only where Update is on, with or without a Project. It restarts into a built Update, builds the
   Available update, or checks for one, and its detail says which: see [Updates](updates.md).
 
-A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first. A Ticket of a
+A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first;
+when main refuses that, a toast says why and the camera stays. A Ticket of a
 collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. It opens with the sidebar collapsed too; with the sidebar hidden in focus mode, it opens when the sidebar is shown. The Orchestrator row
 opens the Session view and starts the Orchestrator if it does not run. "Acceptance" opens the
 [Acceptance](acceptance.md) view, with or without a Project. A Manual check row opens the Acceptance view on that item

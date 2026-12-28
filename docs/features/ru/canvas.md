@@ -75,8 +75,9 @@ Esc. В Command palette те же команды, а «New …» оттуда с
 - **Delete.** Неактивна с tooltip «This cannot be deleted», когда из выделенного удалить нечего.
 - Pin и Add tag относятся к Node-ам, которые хранит Layout. Когда выделены только Ticket-ы или Epic frame-ы, они неактивны, с
   tooltip «This cannot be pinned» и «This cannot be tagged»; в смешанном выделении они берут остальные Node-ы.
-- Отказ main на Delete, Pin или тег виден в toolbar, пока выделены те же Node-ы. Отказ создать Node и отказ на Keep, Hide
-  или Remove в заголовке Session Node показывает toast с причиной.
+- Отказ main на Delete, Pin или тег виден в toolbar, пока выделены те же Node-ы. Об отказе на любой другой
+  жест говорит toast с причиной, по одному за раз: `Could not move the Node: …`, `Could not hide the Session: …`,
+  `Could not save the change: …`. Добавленное изображение и текст Note говорят об отказе на своём месте.
 - **Show family.** При одном выделенном Node с Family камера показывает всю Family, не увеличивая zoom. Участников, скрытых
   фильтром по тегу, она пропускает. Работает и на read-only экране.
 
@@ -155,7 +156,9 @@ Canvas again; delete it, then restore this one from the Trash»). У текст�
 
 **Trash.** Удалить можно Card, Note, Terminal, Session Node и изображение. Заблокированные Node-ы, такие как Orchestrator и
 HANDOFF, нельзя, как и Session Node с работающей Session. Удалённые Node-ы 3 дня лежат в Trash, он открывается кнопкой внизу по
-центру, новые сверху, у каждого Restore. Restore возвращает Node с тем же id, на старое место, если оно свободно, иначе на
+центру, новые сверху, у каждого Restore. Список читается заново при каждом
+открытии popover-а: до первого ответа он пишет `Reading…`, а при неудачном чтении — `The Trash could not be read: …` с
+причиной, над строками, которые знал. Restore возвращает Node с тем же id, на старое место, если оно свободно, иначе на
 ближайшее свободное. Session, которая с тех пор получила другой Node, например продолженная в терминале или показанная из
 истории, не восстанавливается: отказ говорит, где тот Node: на Canvas, скрыт или в Archive. Node, который был рядом уже при
 удалении, например Orchestrator, не мешает. Card переносится со своими файлами и данными, изображение — со своим файлом, если
@@ -303,8 +306,9 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 **Поток данных при перетаскивании.** React Flow сразу двигает Node. `sendLayoutOp` посылает `layout.apply`. `LayoutStore.apply`
 проверяет операцию по схеме и своим правилам, расставляет Node через `settle`, поднимает revision и сохраняет после 250 мс тишины,
 но не позже 1000 мс после первого изменения. Затем рассылает `layout.changed`, а `acceptLayoutState` держит самую высокую revision.
-Отклонённая операция возвращает Node-ы на места из main; если у жеста нет своего места, где показать причину, её говорит
-`src/renderer/canvas/said-refusal.ts`.
+Отклонённая операция возвращает Node-ы на места из main, а `apply` в `src/renderer/canvas/Canvas.tsx` называет причину через
+`src/renderer/canvas/said-refusal.ts`, кроме случаев, когда вызывающий показывает отказ сам или изменения никто не ждёт, как
+адреса, на который перешла страница (`said` в `src/renderer/canvas/layout-ops.ts`).
 
 **Поток данных отклонённого текста Note.** `apply` Canvas-а возвращает причину отказа. Тогда `NoteNode` хранит текст в
 localStorage окна вместе с текстами, поверх которых его набирали. `useResendUnsaved` заново читает Layout из main

@@ -14,7 +14,7 @@
 // make() then asks that Machine for the build (`stories.running`) and follows it, as follow() does (worfy-polish 186).
 // start() cannot: main finds the builds by the button only, by what they are of.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { failureReason, type IpcResult } from '../../shared/ipc/channels'
+import { failureReason, shownReason, type IpcResult } from '../../shared/ipc/channels'
 import { LINK_LOST_ANSWER } from '../../shared/ipc/linked'
 import { RUNNING_LINES_KEPT, type StoryInput, type StoryMade, type StoryOutcome, type StoryTarget } from '../../shared/ipc/stories'
 import type { Story } from '../../shared/stories/schema'
@@ -25,12 +25,17 @@ export const SHOWN_LINES = RUNNING_LINES_KEPT
 
 export type StoryRun =
   | { kind: 'idle' }
-  | { kind: 'running'; storyId: string; lines: string[]; stopping: boolean }
+  /** `stopRefused`: why the last Stop did not go through; the build goes on, and Stop can be pressed again (worfy-polish 542). */
+  | { kind: 'running'; storyId: string; lines: string[]; stopping: boolean; stopRefused?: string | undefined }
   /** `key`: where main keeps a story made by the button; `reused` — the kept one, opened without a request. */
   | { kind: 'done'; story: Story; key?: string; reused?: boolean }
   | { kind: 'stopped' }
   | { kind: 'failed'; reason: string }
   | { kind: 'unavailable'; reason: string }
+
+/** What a refused Stop says; null when main is ending what runs under the id. `nothing`: main knows nothing that runs under it. */
+export const stopRefusal = (result: IpcResult<{ stopped: boolean }>, nothing: string): string | null =>
+  !result.ok ? shownReason('stories.stop', result.error) : result.value.stopped ? null : nothing
 
 /** The line the bar shows before the agent's first one. */
 export const STARTING_LINE = 'Starting…'
@@ -76,6 +81,9 @@ export function useStoryBuild(projectId: string): StoryBuild {
   const running = run.kind === 'running' ? run.storyId : null
   // The build main runs for this hook now; a later start() replaces it and its answer is dropped.
   const current = useRef<Held | null>(null)
+
+  // The last Stop pressed on that build: main's answer to an earlier one, or to one of an earlier build, changes nothing.
+  const pressed = useRef<symbol | null>(null)
 
   /** Takes `storyId` as this hook's build. */
   const hold = useCallback((storyId: string, stopOnLeave: boolean): void => {
@@ -152,6 +160,7 @@ export function useStoryBuild(projectId: string): StoryBuild {
       abandon()
       const storyId = crypto.randomUUID()
       hold(storyId, stopOnLeave)
+      pressed.current = null
       setRun({ kind: 'running', storyId, lines: [], stopping: false })
       const answer = await ask(storyId)
       if (answer !== null) settle(storyId, answer)
@@ -159,11 +168,11 @@ export function useStoryBuild(projectId: string): StoryBuild {
     [abandon, hold, settle],
   )
 
-  /** Takes up the build by the button main named: its bar, with a Stop pressed before kept pressed. */
+  /** Takes up the build by the button main named: its bar, with a Stop pressed before kept pressed, or its refusal kept. */
   const takeUp = useCallback(
     ({ storyId, lines }: { storyId: string; lines: string[] }): void => {
       hold(storyId, false)
-      setRun((now) => ({ kind: 'running', storyId, lines: lines.slice(-SHOWN_LINES), stopping: now.kind === 'running' && now.stopping }))
+      setRun((now) => ({ kind: 'running', storyId, lines: lines.slice(-SHOWN_LINES), stopping: now.kind === 'running' && now.stopping, stopRefused: now.kind === 'running' ? now.stopRefused : undefined }))
     },
     [hold],
   )
@@ -217,8 +226,14 @@ export function useStoryBuild(projectId: string): StoryBuild {
 
   const stop = useCallback((): void => {
     if (run.kind !== 'running' || run.stopping) return
-    setRun({ ...run, stopping: true })
-    void invoke('stories.stop', { storyId: run.storyId })
+    const press = Symbol('stop')
+    pressed.current = press
+    setRun({ ...run, stopping: true, stopRefused: undefined })
+    void invoke('stories.stop', { storyId: run.storyId }).then((result) => {
+      const stopRefused = stopRefusal(result, 'no build runs under this button any more')
+      if (stopRefused === null || pressed.current !== press) return
+      setRun((now) => (now.kind === 'running' ? { ...now, stopping: false, stopRefused } : now))
+    })
   }, [run])
 
   const reset = useCallback((): void => {
