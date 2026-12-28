@@ -11,10 +11,15 @@ import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { UsageCallInput } from '../../src/shared/assistant/budget'
-import { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS, CHAT_COMPACT_MIN_TOKENS, CHAT_COMPACT_TIME_LIMIT_MS, CHAT_EXIT_MS, CHAT_NEWS_MAX } from '../../src/main/assistant/session/chat'
+import type { ActionJournalLine } from '../../src/shared/assistant/actions'
+import { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS, CHAT_COMPACT_MIN_TOKENS, CHAT_COMPACT_TIME_LIMIT_MS, CHAT_CUT_MS, CHAT_EXIT_MS, CHAT_NEWS_MAX } from '../../src/main/assistant/session/chat'
+import { actionJournalFile, actionJournalPath } from '../../src/main/assistant/actions/journal'
+import { assistantMemoryPath, sessionMemoryStore } from '../../src/main/assistant/duties/memory'
 import { chatStateFile, chatStatePath, type ChatStore } from '../../src/main/assistant/session/chat-store'
-import type { MemoryView } from '../../src/main/assistant/session/memory'
+import type { ChatFreedomSource } from '../../src/main/assistant/session/freedom'
+import { readMemoryView, SessionMemory, type MemoryView } from '../../src/main/assistant/session/memory'
 import { COMPACT_PROMPT } from '../../src/main/assistant/session/prompt'
+import { ChatQuestions } from '../../src/main/assistant/session/question'
 import { AssistantSessions, type AssistantQuery, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 import { removeTree } from '../../src/main/storage/remove'
@@ -33,7 +38,7 @@ afterEach(() => {
 })
 
 /** What one Claude Code does in place of an answer. */
-type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'refused-no-exit' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact' | 'silent-before-init' | 'no-totals' | 'zero-totals' | 'cost-alone' | 'tokens-alone' | 'subagent'
+type Act = 'answer' | 'hang' | 'hang-before-init' | 'break-after-init' | 'break-before-init' | 'break-late' | 'refused' | 'refused-no-exit' | 'start-fails' | 'api-error' | 'no-exit' | 'compact-fails' | 'auto-compact' | 'silent-before-init' | 'no-totals' | 'zero-totals' | 'cost-alone' | 'tokens-alone' | 'subagent' | 'work' | 'start-hangs'
 
 interface Start {
   spec: AssistantSessionSpec
@@ -60,6 +65,8 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     wakes: [] as string[],
     logs: [] as string[],
     memory: structuredClone(EMPTY),
+    /** The memory file as worfy reads it. */
+    readMemory: (): MemoryView => structuredClone(w.memory),
     mayCompact: true,
     /** How many models Claude Code names in its totals. */
     models: 1,
@@ -68,6 +75,12 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     /** Those of its first call, and of the first one after a compaction: the system prompt, the tools, the first message. */
     base: options.base ?? 25_000,
     compactingSeen: [] as boolean[],
+    /** What a Claude Code under 'work' tells next; 'end': its result. */
+    next: (_message: unknown): void => undefined,
+    /** Whether the answer under way waits for the person. */
+    asks: false,
+    /** How often the questions of a Claude Code were closed. */
+    over: 0,
     sessions: undefined as unknown as AssistantSessions,
     store: undefined as unknown as ChatStore,
   }
@@ -138,6 +151,14 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
       yield init
       if (act === 'break-after-init') throw new Error('the process exited')
       if (act === 'hang') return void (await closed)
+      if (act === 'work') {
+        for (;;) {
+          const message = await Promise.race([closed, new Promise((done) => (w.next = done))])
+          if (message === undefined) return
+          if (message === 'end') break
+          yield message
+        }
+      }
       if (act === 'api-error') {
         yield result({ is_error: true, subtype: 'error_during_execution', result: undefined, errors: ['overloaded'] })
         return
@@ -165,6 +186,7 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     }
   }
 
+  const freedom: ChatFreedomSource = { rights: () => 'own-data', freedom: () => ({ asker: new ChatQuestions().asker, directories: [] }), facts: () => Promise.resolve(null), over: () => void (w.over += 1), waits: () => w.asks }
   const start = (): void => {
     w.store = chatStateFile(chatStatePath(dir))
     w.sessions = new AssistantSessions({
@@ -172,12 +194,13 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
         const act = w.acts.shift() ?? 'answer'
         const each: Start = { spec, prompt, closed: false }
         w.started.push(each)
+        if (act === 'start-hangs') return new Promise(() => undefined)
         return act === 'start-fails' ? Promise.reject(new Error('refused')) : Promise.resolve(claude(each, act))
       },
-      memory: () => structuredClone(w.memory),
+      memory: () => w.readMemory(),
       ledger: { noteCall: (call) => void w.calls.push(call), noteWake: (id) => void w.wakes.push(id) },
       itemRecord: (item: AttentionItem) => ({ id: item.id }),
-      chat: { store: w.store, mayCompact: () => w.mayCompact, limits: () => ({ windows: {} }), now: () => Date.now(), changed: () => void w.compactingSeen.push(w.sessions.compacting) },
+      chat: { store: w.store, freedom, mayCompact: () => w.mayCompact, limits: () => ({ windows: {} }), now: () => Date.now(), changed: () => void w.compactingSeen.push(w.sessions.compacting) },
       newId: () => `s-${++ids}`,
       log: (message) => void w.logs.push(message),
     })
@@ -185,7 +208,14 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
   start()
   const wakeOf = (reason: AssistantWake['reason'], at = Date.now()): AssistantWake => ({ type: 'wake', id: `wake-${++wakes}`, reason, at, items: [] })
   return Object.assign(w, {
-    say: (text: string, onNew?: (start: { lost: boolean }) => void) => w.sessions.wake(wakeOf('user'), text, onNew),
+    say: (text: string, onNew?: (start: { lost: boolean }) => void) => w.sessions.wake(wakeOf('user'), text, { onNew }),
+    /** A message with what its follower hears, and the Stop of it. */
+    follow: (text: string) => {
+      const stop = new AbortController()
+      const heard: unknown[] = []
+      const run = w.sessions.wake(wakeOf('user'), text, { signal: stop.signal, onStart: () => void heard.push('start'), onSteps: (steps) => void heard.push(...steps) })
+      return { run, heard, stop: () => stop.abort() }
+    },
     wake: (reason: 'urgent' | 'batch' | 'morning' = 'batch') => w.sessions.wake(wakeOf(reason)),
     restart: () => {
       w.sessions.stop()
@@ -383,7 +413,7 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.started).toHaveLength(1)
   })
 
-  it('the second try has what is left of the time limit, not one of its own', async () => {
+  it('the second try has what is left of the limit of silence, not one of its own', async () => {
     const w = world()
     await w.say('First')
     w.acts = ['break-late', 'hang-before-init']
@@ -503,7 +533,7 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
   })
 
-  it('a stop, or the time limit, before Claude Code took the message starts no second one', async () => {
+  it('a stop, or the limit of silence, before Claude Code took the message starts no second one', async () => {
     const w = world()
     await w.say('First')
     w.acts = ['hang-before-init']
@@ -513,13 +543,13 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.started).toHaveLength(2)
     w.acts = ['hang-before-init']
     const third = w.say('Third')
-    await pass(0)
+    await pass(CHAT_CUT_MS)
     w.sessions.stop()
     expect((await third).outcome).toBe('stopped')
     expect(w.started).toHaveLength(3)
   })
 
-  it('an answer past the time limit is closed, and the conversation goes on with the next message', async () => {
+  it('a silent answer is closed at the limit, and the conversation goes on with the next message, which says so once', async () => {
     const w = world()
     w.acts = ['hang']
     const first = w.say('First')
@@ -527,8 +557,16 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.started[0]!.closed).toBe(false)
     await pass(1)
     expect((await first).outcome).toBe('timed-out')
-    await w.say('Second')
+    const second = w.say('Second')
+    // The process that was closed may still write the transcript: the next one waits for its time to end.
+    await pass(CHAT_CUT_MS - 1)
+    expect(w.started).toHaveLength(1)
+    await pass(1)
+    expect((await second).outcome).toBe('answered')
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
+    expect(w.started.at(-1)!.prompt).toContain('worfy closed your last answer here')
+    await w.say('Third')
+    expect(w.started.at(-1)!.prompt).not.toContain('closed your last answer')
   })
 
   it('the stop closes a Claude Code that has answered and not ended yet', async () => {
@@ -579,6 +617,179 @@ describe('a message is neither lost nor sent twice', () => {
     })
     expect((await w.say('First')).outcome).toBe('answered')
     expect((await w.say('Second')).sessionId).toBe((await w.say('Third')).sessionId)
+  })
+})
+
+/** A tool call of Claude Code and its result, as the SDK tells them; `inside`: of the Subagent that call started. */
+const call = (id: string, name = 'Bash', inside: string | null = null) => ({ type: 'assistant', parent_tool_use_id: inside, message: { id: `m-${id}`, model: 'claude-opus-5-6', content: [{ type: 'tool_use', id, name, input: { command: `echo ${id}` } }], usage: { input_tokens: 1, output_tokens: 1 } } })
+const resultOf = (id: string, inside: string | null = null) => ({ type: 'user', parent_tool_use_id: inside, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `did ${id}` }] } })
+const ALIVE = { type: 'tool_progress', tool_use_id: 'toolu_1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30 }
+
+describe('an answer while it goes on (worfy-polish ticket 558)', () => {
+  /** Claude Code tells `message`, and worfy takes it. */
+  const tells = async (w: World, message: unknown): Promise<void> => {
+    w.next(message)
+    await pass(0)
+  }
+
+  it('its steps are told as they come: its own calls and results, not those of a Subagent, nor the text of the answer', async () => {
+    const w = world()
+    w.acts = ['work']
+    const { run, heard } = w.follow('First')
+    await pass(0)
+    expect(heard).toEqual(['start'])
+    await tells(w, call('toolu_1'))
+    expect(heard.slice(1)).toMatchObject([{ type: 'tool_use', id: 'toolu_1', at: T0 }])
+    await tells(w, call('toolu_2', 'Read', 'toolu_1'))
+    await tells(w, resultOf('toolu_2', 'toolu_1'))
+    await tells(w, { type: 'assistant', parent_tool_use_id: null, message: { id: 'm', content: [{ type: 'text', text: 'Looking.' }] } })
+    await tells(w, resultOf('toolu_1'))
+    expect(heard.slice(2)).toMatchObject([{ type: 'tool_result', toolUseId: 'toolu_1', content: 'did toolu_1' }])
+    await tells(w, 'end')
+    expect(await run).toMatchObject({ outcome: 'answered', text: 'Answer to First' })
+  })
+
+  it('it goes on as long as it works; a sign of life is no step, and 15 minutes without a step close it', async () => {
+    const w = world()
+    w.acts = ['work']
+    const { run } = w.follow('First')
+    await pass(0)
+    for (let n = 0; n < 4; n++) {
+      await pass(14 * MIN)
+      await tells(w, call(`toolu_${n}`))
+    }
+    expect(w.started[0]!.closed).toBe(false)
+    await pass(10 * MIN)
+    await tells(w, ALIVE)
+    await pass(4 * MIN)
+    expect(w.started[0]!.closed).toBe(false)
+    await pass(MIN)
+    expect(w.started[0]!.closed).toBe(true)
+    expect(await run).toMatchObject({ outcome: 'timed-out', acted: true })
+  })
+
+  it('neither a wait for the person nor the sleep of the Mac is a silence', async () => {
+    const w = world()
+    w.acts = ['work']
+    const { run } = w.follow('First')
+    await pass(0)
+    w.asks = true
+    await pass(60 * MIN)
+    w.asks = false
+    sleep(8 * 60 * MIN)
+    await pass(14 * MIN)
+    expect(w.started[0]!.closed).toBe(false)
+    await pass(MIN)
+    expect((await run).outcome).toBe('timed-out')
+  })
+
+  it('Stop closes it; the message that waits goes on in the same conversation, and the model is told once', async () => {
+    const w = world()
+    w.acts = ['work']
+    const first = w.follow('First')
+    const second = w.follow('Second')
+    await pass(0)
+    await tells(w, call('toolu_1'))
+    const { over } = w
+    first.stop()
+    expect(await first.run).toMatchObject({ outcome: 'interrupted', text: null, acted: true, sessionId: 's-1' })
+    expect(w.started[0]!.closed).toBe(true)
+    // A question it asked waits for nobody.
+    expect(w.over).toBeGreaterThan(over)
+    expect(second.heard).toEqual([])
+    await pass(CHAT_CUT_MS)
+    expect(await second.run).toMatchObject({ outcome: 'answered', text: 'Answer to Second' })
+    expect(w.chats()).toEqual([
+      ['new', 's-1'],
+      ['resume', 's-1'],
+    ])
+    expect(w.started[1]!.prompt).toContain('The user stopped your last answer here with Stop')
+    await w.say('Third')
+    expect(w.started[2]!.prompt).not.toContain('stopped your last answer')
+  })
+
+  it('the word of the Stop outlasts a restart, and a next message that was not taken', async () => {
+    const w = world()
+    w.acts = ['work', 'start-fails', 'start-fails']
+    const first = w.follow('First')
+    await pass(0)
+    first.stop()
+    await first.run
+    w.restart()
+    expect((await w.say('Second')).outcome).toBe('failed')
+    await w.say('Third')
+    expect(w.started.at(-1)!.prompt).toContain('The user stopped your last answer here with Stop')
+  })
+
+  it('Stop while its Claude Code starts gives up the start', async () => {
+    const w = world()
+    w.acts = ['start-hangs']
+    const first = w.follow('First')
+    await pass(0)
+    first.stop()
+    expect(await first.run).toMatchObject({ outcome: 'interrupted', acted: false })
+    expect((await w.say('Second')).outcome).toBe('answered')
+  })
+
+  it('a message taken back while it waits goes nowhere, at once; the one before it and the one after it are answered', async () => {
+    const w = world()
+    w.acts = ['work']
+    const first = w.follow('First')
+    const second = w.follow('Second')
+    const third = w.follow('Third')
+    await pass(0)
+    second.stop()
+    expect(await second.run).toMatchObject({ outcome: 'interrupted', text: null })
+    expect(w.started[0]!.closed).toBe(false)
+    await tells(w, 'end')
+    expect([(await first.run).outcome, (await third.run).outcome]).toEqual(['answered', 'answered'])
+    expect(second.heard).toEqual([])
+    expect(w.transcripts.get('s-1')!.map((prompt) => prompt.split('\n').at(-1))).toEqual(['First', 'Third'])
+  })
+
+  it('a wake comes and goes during it: what each writes to the memory and the journal stays, and the next message tells both', async () => {
+    const w = world()
+    const file = assistantMemoryPath(w.dir)
+    const journal = actionJournalFile(actionJournalPath(w.dir), () => T0)
+    let ids = 0
+    const memory = new SessionMemory({ store: sessionMemoryStore(file), now: () => T0, id: () => `m-${++ids}` })
+    const line = (item: string): ActionJournalLine => ({ at: T0, action: 'continue-session', by: 'assistant', item, duty: null, projectId: null, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'done' })
+    w.readMemory = () => readMemoryView(file, (id) => id)
+    memory.note({ kind: 'commitment', text: 'Before both', due: null })
+    w.acts = ['work', 'work']
+    const chat = w.follow('First')
+    await pass(0)
+    const chatTells = w.next
+    memory.note({ kind: 'commitment', text: 'Noted by the chat', due: null })
+    journal.append(line('of-the-chat'))
+
+    const wake = w.wake()
+    await pass(0)
+    expect(w.started).toHaveLength(2)
+    expect(w.started[1]!.prompt).toContain('Noted by the chat')
+    memory.note({ kind: 'answer', topic: 'hours', text: 'Noted by the wake' })
+    journal.append(line('of-the-wake'))
+    await tells(w, 'end')
+    expect((await wake).outcome).toBe('answered')
+    // The chat works on, and writes after the wake.
+    expect(w.started[0]!.closed).toBe(false)
+    memory.note({ kind: 'commitment', text: 'Noted by the chat later', due: null })
+    journal.append(line('of-the-chat-later'))
+    chatTells(call('toolu_1'))
+    await pass(0)
+    await tells(w, 'end')
+    expect((await chat.run).outcome).toBe('answered')
+
+    const kept = readMemoryView(file, (id) => id)
+    expect(kept.commitments.map(({ text }) => text).sort()).toEqual(['Before both', 'Noted by the chat', 'Noted by the chat later'])
+    expect(kept.answers.map(({ text }) => text)).toEqual(['Noted by the wake'])
+    expect(journal.lines().map(({ item }) => item)).toEqual(['of-the-chat', 'of-the-wake', 'of-the-chat-later'])
+    // The conversation learns of it all: what came during its answer it was not told with it.
+    await w.say('Second')
+    const { prompt } = w.started.at(-1)!
+    for (const text of ['Noted by the wake', 'Noted by the chat', 'Noted by the chat later']) expect(prompt).toContain(text)
+    expect(prompt).not.toContain('Before both')
+    expect(blocks(prompt)[0]).toMatchObject([{ reason: 'batch' }])
   })
 })
 
@@ -908,29 +1119,18 @@ describe('the compaction of a pause', () => {
     expect(w.compactions()).toHaveLength(1)
   })
 
-  it('a wake that takes the lane past the hour leaves none behind it', async () => {
+  it('a wake under way holds it no more than a message: they have lanes of their own', async () => {
     const w = world()
     await w.say('First')
     await pass(CHAT_COMPACT_AFTER_MS - MIN)
     w.acts = ['hang']
     const wake = w.wake()
-    await pass(15 * MIN)
+    await pass(2 * MIN)
+    expect(w.compactions()).toHaveLength(1)
+    expect((await w.say('Second')).outcome).toBe('answered')
+    // The wake keeps its limit of time.
+    await pass(13 * MIN)
     expect((await wake).outcome).toBe('timed-out')
-    expect(w.compactions()).toHaveLength(0)
-  })
-
-  it('a message that waits behind a wake goes before the compaction that waits there too', async () => {
-    const w = world()
-    await w.say('First')
-    await pass(CHAT_COMPACT_AFTER_MS - 13 * MIN)
-    w.acts = ['hang']
-    const wake = w.wake()
-    await pass(14 * MIN)
-    const second = w.say('Second')
-    await pass(MIN)
-    expect((await wake).outcome).toBe('timed-out')
-    expect((await second).outcome).toBe('answered')
-    expect(w.compactions()).toHaveLength(0)
   })
 
   it('a message during it waits for its end and goes on with the conversation; the view knows of it', async () => {

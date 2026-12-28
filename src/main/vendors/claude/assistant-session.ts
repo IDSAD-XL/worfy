@@ -49,8 +49,9 @@ import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, ty
  */
 export const ASSISTANT_SESSION_MODEL = 'opus'
 /**
- * The most turns one Session of the Assistant may take: reading items, threads and tails, a few proposals, an action,
- * the answer. A ceiling against a Session that loops, not a spend. Decided without the owner.
+ * The most turns one wake of the Assistant may take: reading items, threads and tails, a few proposals, an action,
+ * the answer. A ceiling against a Session that loops, not a spend. Decided without the owner. The Chat has none: the
+ * person sees what it does and may stop it (worfy-polish ticket 558).
  */
 export const ASSISTANT_MAX_TURNS = 40
 
@@ -121,7 +122,7 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
     allowedTools: [...ALLOWED_TOOLS],
     disallowedTools: [...ONE_SHOT_DISALLOWED_TOOLS],
     permissionMode: 'dontAsk',
-    maxTurns: ASSISTANT_MAX_TURNS,
+    ...(input.chat === undefined ? { maxTurns: ASSISTANT_MAX_TURNS } : {}),
     ...(input.harnessPlugin === null ? {} : { plugins: [{ type: 'local' as const, path: input.harnessPlugin, skipMcpDiscovery: true }] }),
     ...(executable === undefined ? {} : { pathToClaudeCodeExecutable: executable }),
     ...(input.stderr === undefined ? {} : { stderr: input.stderr }),

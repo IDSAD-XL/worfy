@@ -5,7 +5,7 @@
 // (src/main/assistant/window/view.ts) from the attention core, the duties, the proposals, the journal of actions and the
 // usage ledger; the window draws it (src/renderer/assistant/) and changes nothing itself: every click goes back to main.
 import { z } from 'zod'
-import { permissionRequestEvent } from '../agent/events'
+import { agentEvent, permissionRequestEvent } from '../agent/events'
 import { accessLevelSchema } from '../ipc/link'
 import { LIMITS_SHARE_METHODS } from './budget'
 import { attentionSourceSchema, attentionStateSchema, attentionSubjectSchema, isUrgentStop, type AttentionItem } from './attention'
@@ -174,8 +174,22 @@ export const conversationMessageSchema = z.object({
    * do now. No kind of `line`: a worfy that does not know one of those would set the whole file aside.
    */
   note: z.literal(true).optional(),
+  /**
+   * The user's message waits for the answer before it (worfy-polish ticket 558): it went nowhere yet, and may be taken
+   * back. No kind of `state`, for the reason `note` is none of `line`.
+   */
+  waiting: z.literal(true).optional().catch(undefined),
+  /** The answer has steps: `assistant.steps` has them, and while it is under way the view does (`work`). */
+  steps: z.literal(true).optional().catch(undefined),
 })
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
+
+/**
+ * The steps of one answer in the chat (worfy-polish ticket 558): the events of an ordinary Session, for the one strip of
+ * icons both are drawn by. `first`: the number of the first event among all of the answer's.
+ */
+export const chatStripSchema = z.object({ messageId: z.string(), first: z.number().int().nonnegative(), events: z.array(agentEvent) })
+export type ChatStrip = z.output<typeof chatStripSchema>
 
 /**
  * Why the text of Summary is not up to date (worfy-polish ticket 370): the Assistant is off, the Limits or the daily limit
@@ -311,6 +325,8 @@ export const assistantViewSchema = z.object({
   compacting: z.boolean().optional(),
   /** What Claude Code asks before it goes on with an answer in the chat (worfy-polish ticket 556); absent: nothing. */
   questions: z.array(permissionRequestEvent).optional(),
+  /** The steps of the answer under way (worfy-polish ticket 558); absent before its first one. */
+  work: chatStripSchema.optional(),
   /**
    * The Assistant works on the other Machine of a pair, and so many questions of its chat wait there. Only that Machine
    * answers them, so what is asked stays there too.

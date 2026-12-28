@@ -52,6 +52,7 @@ import {
   type AssistantView,
   type ChatLine,
   type ChatQuestion,
+  type ChatStrip,
   type ConversationMessage,
   type JournalRow,
   type OpenTarget,
@@ -67,9 +68,12 @@ import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked, NOT_SHOWN } from '../../agent/session/masking'
 import { ScopeReads } from '../core/scope-reads'
 import { digestOf } from '../home/ids'
+import type { MessageFollower } from '../session/chat'
+import type { StepEvent } from '../session/chat-steps'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText, stuckText } from './no-answer'
-import type { Snooze, WindowState, WindowStateStore } from './store'
+import { AnswerSteps, memoryChatSteps, type StepsStore } from './steps'
+import { CONVERSATION_KEEP, type Snooze, type WindowState, type WindowStateStore } from './store'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -101,11 +105,11 @@ export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble'
 /** The Assistant once it runs (ticket 10, Assistant): the user's conversation with it. */
 export interface AssistantConversation {
   /**
-   * The conversation goes on with the user's text; null once stopped. `onNew`: a new Session took the text; `lost` — as
-   * the conversation before it could not go on. `doesMore`: no new Session, but the first text of the one there since the
-   * chat may do everything.
+   * The conversation goes on with the user's text once the texts before it are answered; null once stopped. `follow`
+   * (session/chat.ts) hears when its turn comes, what goes on in the answer, and that a new Session took it; its signal
+   * takes back a text that waits and stops the answer to one that does not.
    */
-  userMessage(text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void): Promise<AssistantRunLike> | null
+  userMessage(text: string, follow: MessageFollower): Promise<AssistantRunLike> | null
   /** The next text begins a new conversation. */
   newChat(): void
   /** The conversation learns with the next text of what the Assistant said beside it. */
@@ -198,6 +202,8 @@ export interface AssistantWindowDeps {
   /** The settings Apply changes; absent: a card shows no rows and Apply is refused. */
   settings?: WindowSettings
   store: WindowStateStore
+  /** Where the steps of the answers in the chat are kept (steps.ts); in memory alone when absent. */
+  steps?: StepsStore
   /** The Assistant while it runs; null while it is off. */
   assistant(): AssistantConversation | null
   /** The Node of a live Session of a Project; null when it has none on the Canvas. */
@@ -296,6 +302,12 @@ const ruleHides = (rule: MemoryRule, item: AttentionItem): boolean => rule.duty 
 
 const ratingKey = (target: RatingTarget): string => `${target.kind}:${target.id}`
 
+function withoutWaiting(message: ConversationMessage): ConversationMessage {
+  const rest = { ...message }
+  delete rest.waiting
+  return rest
+}
+
 /** Whether the speech card told of the item as it is now: closed over it, and no event came on it nor did it turn urgent since. */
 const cardTold = (told: { events: number; urgent: boolean } | undefined, item: AttentionItem): boolean => told !== undefined && told.events === item.events && told.urgent === isUrgentItem(item)
 
@@ -318,21 +330,31 @@ export class AssistantWindow {
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
   private readonly reads: ScopeReads
+  private readonly steps: AnswerSteps
+  /** The user's messages with no answer yet, by their id: the id of the answer, and what stops it or takes the message back. */
+  private readonly open = new Map<string, { answer: string; stop: AbortController }>()
 
   constructor(private readonly deps: AssistantWindowDeps) {
     this.reads = new ScopeReads((message, error) => deps.log?.(message, error))
+    this.steps = new AnswerSteps(deps.steps ?? memoryChatSteps(), (message, error) => deps.log?.(message, error))
   }
 
   /**
    * The first read of the state closes every answer still pending: it was left by an earlier process, whose run went
-   * with it. What it did until then, nobody knows any more. No run of this process can be behind it — send() reads the state through here before it adds its own
-   * pending answer. The closed answers reach the file with the next save.
+   * with it. What it did until then, its steps tell. A message that waited for its turn went nowhere, and says so too. No
+   * run of this process can be behind either — send() reads the state through here before it adds its own. The closed
+   * answers reach the file with the next save.
    */
   private load(): WindowState {
     if (this.state === null) {
       const state = this.deps.store.read()
-      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped', acted: true }, message.at), state: 'failed' })
+      state.conversation = state.conversation.flatMap((message): ConversationMessage[] => {
+        if (message.state === 'pending') return [{ ...message, text: noAnswerText({ outcome: 'stopped', acted: true }, message.at), state: 'failed' }]
+        if (message.waiting !== true) return [message]
+        return [withoutWaiting(message), { ...this.answerTo(this.newId(), message.at), text: noAnswerText({ outcome: 'stopped' }, message.at), state: 'failed' }]
+      })
       this.state = state
+      this.steps.keepOnly(new Set(state.conversation.map((message) => message.id)))
     }
     return this.state
   }
@@ -659,6 +681,8 @@ export class AssistantWindow {
       return found === undefined ? null : Math.round(found.share * 1000) / 10
     }
     const questions = this.deps.questions?.open() ?? []
+    const answering = conversation.find((message) => message.state === 'pending')
+    const work = answering === undefined ? null : this.steps.now(answering.id)
 
     return {
       on: this.deps.assistant() !== null,
@@ -678,6 +702,7 @@ export class AssistantWindow {
       ...(card === undefined ? { cardBacklog: true } : {}),
       ...(this.deps.assistant()?.compacting() === true ? { compacting: true } : {}),
       ...(questions.length === 0 ? {} : { questions }),
+      ...(work === null ? {} : { work }),
     }
   }
 
@@ -1125,24 +1150,87 @@ export class AssistantWindow {
     return this.deps.questions?.answer(requestId, optionId) ?? false
   }
 
-  /** The user writes to the Assistant: their message, then the Assistant's answer when it comes. */
+  private answerTo(id: string, at: number): ConversationMessage {
+    return { id, at, who: 'assistant', text: '', state: 'pending', reason: 'user', rating: null }
+  }
+
+  /**
+   * The user writes to the Assistant: their message, then the Assistant's answer when it comes. While another answer is
+   * under way the message waits (`waiting`), with no answer of its own until its turn comes.
+   */
   send(text: string): void {
     const assistant = this.deps.assistant()
     if (assistant === null) throw new Error(ASSISTANT_OFF)
     const now = this.deps.now()
-    const mine: ConversationMessage = { id: this.newId(), at: now, who: 'you', text, state: 'done', reason: 'user', rating: null }
-    const answer: ConversationMessage = { id: this.newId(), at: now, who: 'assistant', text: '', state: 'pending', reason: 'user', rating: null }
-    this.save((state) => void state.conversation.push(mine, answer))
+    const [id, answer] = [this.newId(), this.newId()]
+    const waits = this.load().conversation.some((message) => message.state === 'pending' || message.waiting === true)
+    const mine: ConversationMessage = { id, at: now, who: 'you', text, state: 'done', reason: 'user', rating: null, ...(waits ? { waiting: true } : {}) }
+    this.save((state) => void state.conversation.push(mine, ...(waits ? [] : [this.answerTo(answer, now)])))
+    this.steps.keepOnly(new Set(this.load().conversation.slice(-CONVERSATION_KEEP).map((message) => message.id)))
+    const stop = new AbortController()
+    this.open.set(id, { answer, stop })
     const settle = (run: AssistantRunLike): void => {
+      this.open.delete(id)
+      // One that was taken back is gone from the chat; any other has an answer, whatever it says.
+      this.begin(id, answer)
       const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
-      this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
+      this.answer(answer, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
     }
-    const run = assistant.userMessage(text, ({ lost, doesMore }) => (doesMore === true ? this.doesMore(mine.id) : this.startedAnew(mine.id, lost)))
+    const run = assistant.userMessage(text, {
+      signal: stop.signal,
+      onStart: () => this.begin(id, answer),
+      onSteps: (steps) => this.wentOn(answer, steps),
+      onNew: ({ lost, doesMore }) => (doesMore === true ? this.doesMore(id) : this.startedAnew(id, lost)),
+    })
     if (run === null) return settle({ outcome: 'stopped', text: null })
     run.then(settle, (error: unknown) => {
       this.deps.log?.('[assistant] a message of the user got no answer', error)
       settle({ outcome: 'failed', text: null })
     })
+  }
+
+  /** The turn of the message `id` came: its answer is on its way, under it. */
+  private begin(id: string, answer: string): void {
+    if (!this.load().conversation.some((message) => message.id === id && message.waiting === true)) return
+    this.keep(({ conversation }) => {
+      const at = conversation.findIndex((message) => message.id === id)
+      conversation.splice(at, 1, withoutWaiting(conversation[at]!), this.answerTo(answer, this.deps.now()))
+    })
+  }
+
+  /** What went on in the answer `id`. */
+  private wentOn(id: string, steps: readonly StepEvent[]): void {
+    this.steps.add(id, steps)
+    const message = this.load().conversation.find((each) => each.id === id)
+    // Once: the steps themselves are not in the file of the section.
+    if (message !== undefined && message.steps !== true) this.keep(({ conversation }) => void Object.assign(conversation.find((each) => each.id === id)!, { steps: true }))
+    else this.changed()
+  }
+
+  /** The user's Stop of the answer `id`: it ends as it is, and what was written after it goes on. False when it ended already. */
+  stopAnswer(id: string): boolean {
+    const open = [...this.open.values()].find(({ answer }) => answer === id)
+    if (open === undefined || !this.load().conversation.some((message) => message.id === id && message.state === 'pending')) return false
+    open.stop.abort()
+    return true
+  }
+
+  /** The user takes back their message `id`, which still waits: it leaves the chat and goes nowhere. False when its turn came. */
+  unsend(id: string): boolean {
+    const open = this.open.get(id)
+    if (open === undefined || !this.load().conversation.some((message) => message.id === id && message.waiting === true)) return false
+    this.save((state) => void (state.conversation = state.conversation.filter((message) => message.id !== id)))
+    open.stop.abort()
+    return true
+  }
+
+  /** The steps of the answers `ids`, for the strips above them; with `index` that one step of the first answer, whole. */
+  async stepsOf(ids: readonly string[], index?: number): Promise<ChatStrip[]> {
+    const known = new Set(this.load().conversation.flatMap((message) => (message.steps === true ? [message.id] : [])))
+    const asked = ids.filter((id) => known.has(id))
+    if (index === undefined) return this.steps.strips(asked)
+    const step = asked[0] === undefined ? null : await this.steps.step(asked[0], index)
+    return step === null ? [] : [step]
   }
 
   /** The pending answer ends in any case. */

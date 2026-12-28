@@ -101,7 +101,9 @@ describe('the Session of the Chat', () => {
     const OWN = ['sessionId', 'resume', 'persistSession', 'settings', 'systemPrompt', 'env']
     const rights = (opts: object) => Object.fromEntries(Object.entries(opts).filter(([key]) => !OWN.includes(key)))
     const [wake, conversation] = [options(), options({ chat })]
-    expect(rights(conversation)).toEqual(rights(wake))
+    // An answer has no cap of turns (worfy-polish ticket 558).
+    expect({ ...rights(conversation), maxTurns: wake.maxTurns }).toEqual(rights(wake))
+    expect(conversation).not.toHaveProperty('maxTurns')
     expect(Object.keys(rights(wake))).toEqual(expect.arrayContaining(['tools', 'allowedTools', 'disallowedTools', 'permissionMode', 'mcpServers', 'managedSettings', 'settingSources', 'maxTurns', 'model', 'cwd', 'plugins']))
     expect(conversation.settings).toEqual({ idleCompaction: false })
     expect(conversation.systemPrompt).toEqual({ ...(wake.systemPrompt as object), snapshot: false })

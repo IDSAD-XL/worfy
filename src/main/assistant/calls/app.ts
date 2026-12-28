@@ -11,7 +11,7 @@ import { worfyFunctionsServer } from '../../mcp/calls-server'
 import { dataRoot } from '../../storage/paths'
 import { claudeMcpServer, type ClaudeMcpServer } from '../../vendors/claude/mcp'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
-import { appAssistant } from '../session/app'
+import { appAssistant, setCardWaits } from '../session/app'
 import { appAssistantWindow } from '../window/app'
 import { ChatFunctions } from './calls'
 import { ChangeCards } from './cards'
@@ -52,12 +52,14 @@ function appCatalog(): FunctionCatalog {
 
 /** The cards of the chat, made on first use. */
 export function appChangeCards(): ChangeCards {
-  cards ??= new ChangeCards({
+  if (cards !== null) return cards
+  const made = new ChangeCards({
     functions: appFunctions(),
     about: (channel) => appCatalog().about(channel),
     store: changeCardsFile(changeCardsPath(dataRoot())),
     now: appNow,
-    request: () => appAssistantWindow().view().conversation.findLast((message) => message.who === 'you')?.text ?? null,
+    // Not one that waits for its turn: the card is of the answer under way.
+    request: () => appAssistantWindow().view().conversation.findLast((message) => message.who === 'you' && message.waiting !== true)?.text ?? null,
     record: (line) => actionJournalFile(actionJournalPath(dataRoot()), appNow).append(line),
     tell: ({ at, text }) => {
       const assistant = appAssistant()
@@ -68,7 +70,9 @@ export function appChangeCards(): ChangeCards {
     say: (text) => appAssistantWindow().send(text),
     log: (message, error) => console.warn(message, error),
   })
-  return cards
+  setCardWaits((turn) => made.waits(turn))
+  cards = made
+  return made
 }
 
 /** The server `worfy-functions` for one turn of the chat. */

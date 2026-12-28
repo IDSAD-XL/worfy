@@ -41,6 +41,7 @@ import { appAssistantSummary, startAssistantSummary } from '../summary/app'
 import { AssistantNotices } from './notices'
 import { LinkedWaits } from './linked'
 import { AssistantReveal } from './reveal'
+import { chatStepsFolder, chatStepsPath } from './steps'
 import { windowStateFile, windowStatePath } from './store'
 import { AssistantWindow, type AssistantConversation } from './view'
 
@@ -118,6 +119,7 @@ export function appAssistantWindow(): AssistantWindow {
       apply: (change) => applySettingsChange(change, { duties: appDuties(), setSettings: (patch) => void appSettingsStore().set(patch) }),
     },
     store: windowStateFile(windowStatePath(dataRoot())),
+    steps: chatStepsFolder(chatStepsPath(dataRoot())),
     assistant: runningAssistant,
     questions: appChatQuestions(),
     nodeOf: appNodeOf,

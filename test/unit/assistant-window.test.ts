@@ -21,9 +21,12 @@ import { attentionFileStore, attentionPaths } from '../../src/main/assistant/cor
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
+import type { MessageFollower } from '../../src/main/assistant/session/chat'
+import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
 import { applySettingsChange } from '../../src/main/assistant/settings/panel'
 import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { AssistantReveal, type RevealClient } from '../../src/main/assistant/window/reveal'
+import { chatStepsFolder, chatStepsPath, memoryChatSteps } from '../../src/main/assistant/window/steps'
 import { memoryWindowState, windowStateFile, windowStatePath, type WindowStateStore } from '../../src/main/assistant/window/store'
 import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
@@ -57,7 +60,7 @@ interface World {
   book: ProposalBook
   journal: ActionJournalLine[]
   started: { projectId: string; text: string }[]
-  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
+  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void, follow: MessageFollower) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
   /** How many new conversations the window asked for, and what it told the user's conversation (worfy-polish 371). */
   newChats: number
   told: { reason: string; text: string }[]
@@ -105,7 +108,7 @@ function world(options: { demo?: boolean } = {}, extra: Partial<AssistantWindowD
       w.assistant === null
         ? null
         : {
-            userMessage: (text, onNew) => w.assistant!.answer(text, onNew),
+            userMessage: (text, follow) => w.assistant!.answer(text, (start) => follow.onNew?.(start), follow),
             newChat: () => void (w.newChats += 1),
             tell: ({ reason, text }) => void w.told.push({ reason, text }),
             compacting: () => w.assistant?.compacting === true,
@@ -1013,6 +1016,129 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     w.window.noteAssistantMessage('intro', 'Hi, I’m Assistant.')
     w.window.noteWakeRun({ reason: 'batch', outcome: 'answered', text: 'Two things wait.' })
     expect(w.told).toEqual([{ reason: 'intro', text: 'Hi, I’m Assistant.' }])
+  })
+})
+
+describe('an answer while it goes on (worfy-polish ticket 558)', () => {
+  /** An Assistant whose answers the test begins, tells the steps of and ends, by the text they answer. */
+  function slow(w: World) {
+    const runs = new Map<string, { follow: MessageFollower; end: (run: AssistantRunLike) => void }>()
+    w.assistant = { said: [], answer: (text, _onNew, follow) => (w.assistant!.said.push(text), new Promise((end) => runs.set(text, { follow, end }))) }
+    return {
+      runs,
+      begin: (text: string) => runs.get(text)!.follow.onStart?.(),
+      end: async (text: string, run: AssistantRunLike = { outcome: 'answered', text: `Answer to ${text}` }) => {
+        runs.get(text)!.end(run)
+        await new Promise((done) => setTimeout(done, 0))
+      },
+    }
+  }
+  const call = (id: string, command = 'git status'): StepEvent => ({ type: 'tool_use', id, name: 'Bash', input: { command }, parentToolUseId: null, at: T0 })
+  const result = (id: string, content = 'clean'): StepEvent => ({ type: 'tool_result', toolUseId: id, content, isError: false, parentToolUseId: null, at: T0 + 1000 })
+  const rows = (w: World) => w.window.view().conversation.map((message) => `${message.who}:${message.text}:${message.waiting === true ? 'waiting' : message.state}`)
+
+  it('its steps are in the view as they come, and stay above the answer, over a restart of worfy too', async () => {
+    const dir = mkdtempSync(join(temp, 'steps-'))
+    const parts = () => ({ store: windowStateFile(windowStatePath(dir)), steps: chatStepsFolder(chatStepsPath(dir)) })
+    const w = world({}, parts())
+    const chat = slow(w)
+    w.window.send('Look')
+    chat.begin('Look')
+    expect(w.window.view()).not.toHaveProperty('work')
+    const { onSteps } = chat.runs.get('Look')!.follow
+    onSteps!([call('t-1')])
+    const answer = w.window.view().conversation[1]!
+    expect(w.window.view().work).toEqual({ messageId: answer.id, first: 0, events: [call('t-1')] })
+    onSteps!([result('t-1'), call('t-2')])
+    expect(w.window.view().work?.events).toHaveLength(3)
+    expect(answer).toMatchObject({ state: 'pending', steps: true })
+    await chat.end('Look')
+    expect(w.window.view()).not.toHaveProperty('work')
+    const strip = { messageId: answer.id, first: 0, events: [call('t-1'), result('t-1'), call('t-2')] }
+    expect(await w.window.stepsOf([answer.id])).toEqual([strip])
+
+    const again = world({}, parts())
+    expect(again.window.view().conversation[1]).toMatchObject({ id: answer.id, state: 'done', steps: true })
+    expect(await again.window.stepsOf([answer.id, 'nothing', again.window.view().conversation[0]!.id])).toEqual([strip])
+    // One of them, whole: the call with its result.
+    expect(await again.window.stepsOf([answer.id], 0)).toEqual([{ messageId: answer.id, first: 0, events: [call('t-1'), result('t-1')] }])
+    expect(await again.window.stepsOf([answer.id], 7)).toEqual([])
+  })
+
+  it('an answer worfy broke off with keeps its steps', async () => {
+    const dir = mkdtempSync(join(temp, 'steps-'))
+    const parts = () => ({ store: windowStateFile(windowStatePath(dir)), steps: chatStepsFolder(chatStepsPath(dir)) })
+    const w = world({}, parts())
+    const chat = slow(w)
+    w.window.send('Look')
+    chat.runs.get('Look')!.follow.onSteps!([call('t-1')])
+    const again = world({}, parts())
+    const [, answer] = again.window.view().conversation
+    expect(answer).toMatchObject({ state: 'failed', steps: true, text: 'I was turned off before I answered. What I did until then stays.' })
+    expect((await again.window.stepsOf([answer!.id]))[0]?.events).toEqual([call('t-1')])
+  })
+
+  it('Stop ends the answer under way, and only it: the message after it goes on', async () => {
+    const w = world()
+    const chat = slow(w)
+    w.window.send('First')
+    chat.begin('First')
+    const first = w.window.view().conversation[1]!.id
+    w.window.send('Second')
+    expect(w.window.stopAnswer(first)).toBe(true)
+    expect([chat.runs.get('First')!.follow.signal!.aborted, chat.runs.get('Second')!.follow.signal!.aborted]).toEqual([true, false])
+    await chat.end('First', { outcome: 'interrupted', text: null, acted: true })
+    chat.begin('Second')
+    expect(rows(w)).toEqual(['you:First:done', expect.stringMatching(/^assistant:You stopped me before I answered\..*:failed$/u), 'you:Second:done', 'assistant::pending'])
+    // A click that came late stops nothing.
+    expect(w.window.stopAnswer(first)).toBe(false)
+    expect(chat.runs.get('Second')!.follow.signal!.aborted).toBe(false)
+    await chat.end('Second')
+    expect(rows(w).at(-1)).toBe('assistant:Answer to Second:done')
+  })
+
+  it('a message written meanwhile waits below, gets its answer under it in its turn, and can be taken back until then', async () => {
+    const w = world()
+    const chat = slow(w)
+    w.window.send('First')
+    for (const text of ['Second', 'Third']) w.window.send(text)
+    expect(rows(w)).toEqual(['you:First:done', 'assistant::pending', 'you:Second:waiting', 'you:Third:waiting'])
+    const [, , second, third] = w.window.view().conversation.map((message) => message.id)
+    expect(w.window.unsend(third!)).toBe(true)
+    expect(chat.runs.get('Third')!.follow.signal!.aborted).toBe(true)
+    await chat.end('Third', { outcome: 'interrupted', text: null })
+    expect(rows(w)).toEqual(['you:First:done', 'assistant::pending', 'you:Second:waiting'])
+    w.window.noteWakeRun({ reason: 'batch', outcome: 'answered', text: 'Two things wait.' })
+    await chat.end('First')
+    chat.begin('Second')
+    expect(rows(w)).toEqual(['you:First:done', 'assistant:Answer to First:done', 'you:Second:done', 'assistant::pending', 'assistant:Two things wait.:done'])
+    // Its turn came: it is no longer taken back.
+    expect(w.window.unsend(second!)).toBe(false)
+    expect(chat.runs.get('Second')!.follow.signal!.aborted).toBe(false)
+  })
+
+  it('a message that waited while the Assistant went off says so, now and after a restart', async () => {
+    const store = memoryWindowState()
+    const w = world({}, { store })
+    const chat = slow(w)
+    w.window.send('First')
+    w.window.send('Second')
+    const again = world({}, { store: memoryWindowState(structuredClone(store.read())) })
+    expect(rows(again).slice(2)).toEqual(['you:Second:done', 'assistant:I was turned off before I answered.:failed'])
+    await chat.end('First', { outcome: 'stopped', text: null })
+    await chat.end('Second', { outcome: 'stopped', text: null })
+    expect(rows(w).slice(2)).toEqual(['you:Second:done', 'assistant:I was turned off before I answered.:failed'])
+  })
+
+  it('the steps of answers that left the chat are removed', () => {
+    const files = new Map<string, StepEvent[]>([['gone', [call('t-1')]]])
+    const w = world({}, { steps: memoryChatSteps(files) })
+    const chat = slow(w)
+    w.window.send('Look')
+    expect([...files.keys()]).toEqual([])
+    chat.runs.get('Look')!.follow.onSteps!([call('t-1')])
+    w.window.send('More')
+    expect([...files.keys()]).toEqual([w.window.view().conversation[1]!.id])
   })
 })
 

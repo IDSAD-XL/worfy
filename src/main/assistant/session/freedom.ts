@@ -18,6 +18,8 @@ export interface ChatFreedomSource {
   facts: () => Promise<ChatFacts | null>
   /** A Claude Code of the Chat ended: a question of it that is still open waits for nobody. */
   over: () => void
+  /** Whether the answer to the message of wake `turn` waits for the person now: such a pause is no silence (silence.ts). */
+  waits: (turn: string) => boolean
 }
 
 /** What one message of the Chat takes from here. */

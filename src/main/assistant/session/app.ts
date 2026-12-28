@@ -41,6 +41,12 @@ let memory: SessionMemory | undefined
 const runListeners = new Set<(run: AssistantRun) => void>()
 const compactingListeners = new Set<() => void>()
 const chatListeners = new Set<(event: ChatEvent) => void>()
+/** Whether a card of the turn waits for Accept: said by the cards once there are any (../calls/app.ts, which imports this file). */
+let cardWaits: (turn: string) => boolean = () => false
+
+export function setCardWaits(waits: (turn: string) => boolean): void {
+  cardWaits = waits
+}
 
 /** Of the Chat: the Assistant can be told something now (`started`), or the user began a new chat. */
 export type ChatEvent = 'started' | 'new-chat'
@@ -94,6 +100,7 @@ function appChatFreedom(): ChatFreedomSource {
       (message, error) => console.warn(message, error),
     ),
     over: () => questions.cancel(),
+    waits: (turn) => questions.open().length > 0 || cardWaits(turn),
   }
 }
 
