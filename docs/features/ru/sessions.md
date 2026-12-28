@@ -289,7 +289,7 @@ Orchestrator-е под Autopilot, run которого об этом не узн
 
 **Черновик.** Набранный и не отправленный текст остаётся в поле как черновик, вместе с приложенными к нему файлами и
 изображениями. Он на месте после другого view, другой Session
-в picker-е и возврата, другого Project-а и перезапуска worfy. Переносы строк сохраняются, положение каретки — нет. У каждой
+и возврата, другого Project-а и перезапуска worfy. Переносы строк сохраняются, положение каретки — нет. У каждой
 Session один черновик в Session view, какой бы ни был её Vendor; у Orchestrator-а и Product Session тоже. Поле Session Node
 на Canvas хранит свой. Отправка очищает черновик. Выбор Masking, сделанный для сообщения, остаётся и уходит вместе с его
 черновиком («Masking в поле ввода» ниже). Node, удалённый или взятый автоматическим архивом, уносит свои черновики,
@@ -730,7 +730,7 @@ Save говорит об этом, а следующий Save добавляет
   начался другой разговор.
 
 **Session view.** Второй view окна, рядом с Canvas. В шапке заголовок («Orchestrator» или «Session» и Project), badge Vendor-а
-у Session Node, chip состояния, Session picker, Model, Effort, Permissions, Week, переключатель `Transcript | Sequence`,
+у Session Node, chip состояния, Model, Effort, Permissions, Week, переключатель `Transcript | Sequence`,
 Hide tools (только над Transcript) и Interrupt; Sequence описан на странице [Transcripts and usage](transcripts-and-usage.md).
 В шапке Product Session нет ни переключателя, ни Hide tools. В шапке уже 1400 px (окно по умолчанию) переключатель
 показывает только свои иконки, а Week теряет хвостовые слова «this session», так что имени модели остаётся место. Week —
@@ -753,8 +753,31 @@ yet», пока ничего не решено. Доля считает узлы
 `product.share`, а шапка спрашивает снова при каждом `product.changed` Project-а, так что `mind_map_decide` виден сразу;
 изменение одного только review критика видно со следующим изменением темы или следующим открытием Session. Ничего из этого
 не хранится. View показывает Session, открытую последней в этом Project-е, пока её Node на Canvas, а иначе Orchestrator.
-Память об этом выборе живёт столько же, сколько окно. Session picker показывает сначала Orchestrator, затем работающие
-Session-ы, затем остальные. Subagent-ов в нём нет.
+Память об этом выборе живёт столько же, сколько окно.
+
+**Вкладки открытых Session-ов.** Над шапкой стоит ряд вкладок, как открытые файлы в IDE: первым Orchestrator, затем открытые
+вами Session-ы этого Project-а в порядке открытия. Всё, что показывает Session в Session view (её Node, sidebar, Command
+palette, ссылка, новая Session, окно Subagent-а), даёт ей вкладку или выбирает ту, что уже есть. В первый раз в ряду стоят
+Orchestrator, работающие Session-ы и та, что показана.
+
+- **Вкладка** показывает точку состояния, в цветах chip-а Node-а, и имя Session; длинное имя кончается на «…», а tooltip
+  называет имя целиком и состояние словом. У Session, которая ждёт вас, вокруг точки кольцо, поэтому она видна и на
+  невыбранной вкладке.
+- **✕ закрывает вкладку, а не Session**: её процесс, её Node и её чат остаются. То же делают средняя кнопка мыши на вкладке и
+  Delete или ⌫ на вкладке в фокусе. Следующей показывается вкладка справа от закрытой, а если её нет — слева. У вкладки
+  Orchestrator-а ✕ нет.
+- **All Sessions**, кнопка после последней вкладки, показывает все Session-ы на Canvas с их состоянием: Orchestrator,
+  работающие, затем остальные. Выбор открывает Session на её вкладке. Subagent-ов в списке нет.
+- **Много вкладок** прокручиваются вбок колесом или трекпадом. Край, за которым есть вкладки, затухает, а выбранная вкладка
+  сама встаёт на виду.
+- **Клавиши.** Tab входит в ряд на выбранную вкладку. ←, →, Home и End двигают только фокус; Enter или пробел показывает
+  Session. ⌃Tab и ⌃⇧Tab (на Windows Ctrl+Tab и Ctrl+Shift+Tab) переходят к следующей и прошлой вкладке по кругу из любого
+  места Session view, из поля ввода тоже. Внутри терминала Snippet-а они остаются у shell-а.
+
+Session, Node которой вы удалили, архивировали или скрыли, теряет вкладку, а если показана была она, показывается соседняя.
+После Restore или ⌘Z она снова в All Sessions, но не в ряду. Вкладка, transcript которой пропал с диска, закрывается сама
+после перезапуска. Ряд и его порядок переживают перезапуск; окно после него, как и прежде, начинает с Orchestrator-а. У
+Project-а Linked machine ряд хранится на этой Machine, а на другую ничего не пишется.
 
 **Project panel.** Весь Feature, с таблицей всех видов Ask-ов, — на своей странице, [Project panel](project-panel.md).
 Справа от transcript-а Session стоит rail: Binding и Subagent-ы. У Orchestrator-а на его месте стоит Project panel, и
@@ -980,6 +1003,11 @@ Project открыть нельзя, toast ошибки говорит поче�
   «Needs you». Какому репозиторию принадлежит worktree, говорят его собственные файлы, поэтому процесс git не запускается.
   Session, worktree которой удалён, сохраняет свой Project, пока worfy не перезапустится или пока в этой папке не создадут
   другой репозиторий.
+- **Ряд вкладок принадлежит Machine этого окна.** Он хранится по Project-у в `localStorage` окна, в папке данных worfy, под
+  `worfy.session.tabs:<project>`, а у Project-а Linked machine — с id Machine перед ним. Запись называет Node, а у вкладки с
+  transcript-ом, который ведёт не worfy, — ещё Session или Subagent. Сохранённый ряд, который не читается, считается
+  отсутствующим, а запись, которая не читается, пропускается. За состояниями Session-ов следит только ряд, поэтому смена
+  состояния не перерисовывает чат.
 - **worfy — это view.** Session работает с настройками, `CLAUDE.md` и hook-ами самого пользователя, а своё состояние worfy
   хранит только в своей папке данных ([ADR-0002](../../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../../adr/0005-worfy-own-state-inventory.md)).
@@ -1070,6 +1098,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | События, настройки и каналы | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handler-ы | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| Ряд вкладок: store и что сохраняется, что рисует вкладка, сам ряд и «All Sessions» | `src/renderer/session/session-tabs.ts`, `src/renderer/session/session-tab-items.ts`, `src/renderer/session/session-picker.ts`, `src/renderer/session/SessionTabs.tsx`, `src/renderer/session/session-tabs.css`, `src/renderer/theme/kit/Tabs.tsx` (`focusOnly`) |
 | Project panel и «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work в Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
@@ -1150,6 +1179,8 @@ Session закрывается или останавливается с ошиб
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам;
   `test/unit/session-comment-paths.test.tsx`: каждый путь из Session и обратно с неотправленным комментарием.
+- `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: ряд вкладок, что
+  из него сохраняется, его клавиши и «All Sessions».
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

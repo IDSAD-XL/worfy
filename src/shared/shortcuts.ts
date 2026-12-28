@@ -26,6 +26,8 @@ export type ShortcutScope = 'app' | 'canvas' | 'focus mode' | 'find bar' | 'sess
 export interface ShortcutKeys {
   /** ⌘ on macOS, Ctrl elsewhere. */
   primary?: boolean
+  /** Ctrl on every system, macOS too: `⌃Tab`. Not together with `primary`. A terminal keeps such a key everywhere. */
+  ctrl?: boolean
   shift?: boolean
   alt?: boolean
   /** The key as KeyboardEvent.key names it: `K`, `Enter`, `=`, `?`. */
@@ -104,6 +106,9 @@ export const SHORTCUTS = {
   // Session: the window of a Subagent, the field of a Session and its slash menu.
   // While the Session view shows a Subagent: back to the Subagent or the Session that started it.
   back: { id: 'session.back', title: 'Back to what started the Subagent', group: 'Session', scope: 'session view', keys: primary('[') },
+  // The tabs over the Session view (worfy-polish ticket 552).
+  nextTab: { id: 'session.next-tab', title: 'Next Session tab', group: 'Session', scope: 'session view', keys: { ctrl: true, key: 'Tab' } },
+  previousTab: { id: 'session.previous-tab', title: 'Previous Session tab', group: 'Session', scope: 'session view', keys: { ctrl: true, shift: true, key: 'Tab' } },
   send: { id: 'session.send', title: 'Send the message', group: 'Session', scope: 'composer', keys: { key: 'Enter' } },
   newLine: { id: 'session.new-line', title: 'New line', group: 'Session', scope: 'composer', keys: { shift: true, key: 'Enter' } },
   interrupt: { id: 'session.interrupt', title: 'Interrupt the turn', group: 'Session', scope: 'composer', keys: { key: 'Escape', name: 'Esc' } },
@@ -130,7 +135,7 @@ export function shortcutPlatformOf(platform: string): ShortcutPlatform {
 /** The entry's keys as an Electron accelerator: `CmdOrCtrl+Alt+=`. */
 export function accelerator(shortcut: Shortcut): string {
   const { keys } = shortcut
-  return [...(keys.primary === true ? ['CmdOrCtrl'] : []), ...(keys.alt === true ? ['Alt'] : []), ...(keys.shift === true ? ['Shift'] : []), keys.key].join('+')
+  return [...(keys.primary === true ? ['CmdOrCtrl'] : []), ...(keys.ctrl === true ? ['Ctrl'] : []), ...(keys.alt === true ? ['Alt'] : []), ...(keys.shift === true ? ['Shift'] : []), keys.key].join('+')
 }
 
 /**

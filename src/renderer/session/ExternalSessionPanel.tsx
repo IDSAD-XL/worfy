@@ -3,7 +3,7 @@ import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
-import { flattenSubagents, type SubagentStatus } from '../../shared/transcript/subagents'
+import { flattenSubagents } from '../../shared/transcript/subagents'
 import { readSessionNodeData, readWorfySessionNodeData, sessionStatus } from '../claude-home/session-nodes'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
@@ -17,11 +17,11 @@ import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
 import { StatusChip, type Status } from '../theme/primitives'
 import { useFork } from './fork'
+import { SUBAGENT_CHIPS } from './format'
 import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession, type OpenedTurn } from './navigation'
 import { isRunning, useSessionNodeView, useSessionNodeViews } from './node-sessions'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
-import { SessionPicker } from './SessionPicker'
 import { sessionSource, useKnownSessions } from './session-source'
 import { SessionRail } from './SessionRail'
 import { SnippetRuns } from './SnippetTerminal'
@@ -97,14 +97,6 @@ function BackArrow({ to, name }: { to: OpenedSession; name: string }) {
       </svg>
     </button>
   )
-}
-
-const SUBAGENT_CHIPS: Record<SubagentStatus, { status: Status; label: string }> = {
-  running: { status: 'working', label: 'running' },
-  done: { status: 'done', label: 'done' },
-  error: { status: 'blocked', label: 'error' },
-  // Its Session's process restarted after its last record (ADR-0085).
-  interrupted: { status: 'stopped', label: 'Interrupted' },
 }
 
 const styles = {
@@ -256,7 +248,6 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
         <span data-testid="session-state">
           <StatusChip status={chip.status} label={chip.label} />
         </span>
-        <SessionPicker projectId={projectId} shown={{ nodeId, projectId, external: { sessionId, agentId } }} shownTitle={title} />
         <span className="w-session__divider" aria-hidden="true" />
         <span className="w-mono" style={styles.source} data-testid="session-source" title={agentId !== undefined ? (type ?? undefined) : undefined}>
           {source}

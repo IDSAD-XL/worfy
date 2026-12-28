@@ -1,8 +1,9 @@
-// The Session view's choice of Session (worfy-polish ticket 44): the picker in its header lists the
-// Project's Sessions — the Orchestrator first, then the running ones, then the other open ones, each
-// with its title and status — and a pick shows that Session at once; the view remembers the last
-// Session of each Project and shows the Orchestrator once that Session's Node is closed, archived or
-// hidden (session/navigation.ts). Rendered against a fake bridge: no main process, no ~/.claude.
+// The Session view's choice of Session (worfy-polish tickets 44 and 552): the menu «All Sessions» at the end of the
+// row of tabs lists the Project's Sessions — the Orchestrator first, then the running ones, then the other open ones,
+// each with its title and status — and a pick shows that Session at once; the view remembers the last
+// Session of each Project, and gives way to the tab beside it once that Session's Node is closed, archived or
+// hidden (session/navigation.ts). The row of tabs itself is test/unit/session-tabs.test.tsx. Rendered against a fake
+// bridge: no main process, no ~/.claude.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -88,6 +89,7 @@ const rootOf = (input: unknown): string => (input as { projectRoot: string }).pr
 
 beforeEach(() => {
   vi.resetModules()
+  localStorage.clear()
   sent.length = 0
   listeners = []
   layouts = { [A]: nodesA(), [B]: [node('orch-b', 'orchestrator', {}), node('node-b', 'session', { origin: 'worfy', sessionId: S_DONE })] }
@@ -151,26 +153,26 @@ async function renderView(projectId = A) {
 
 const shownNode = (): string | undefined => screen.getByTestId('session-view').dataset['nodeId']
 
-/** The rows of the open picker: label, detail (the status), value and whether it can be picked. */
-function pickerRows(): { label: string; detail: string; value: string; disabled: boolean }[] {
-  return within(screen.getByTestId('session-picker-list'))
-    .getAllByRole('option')
-    .map((option) => ({
-      label: option.querySelector('.w-select-option__label')?.textContent ?? '',
-      detail: option.querySelector('.w-select-option__detail')?.textContent ?? '',
-      value: option.dataset['value'] ?? '',
-      disabled: option.getAttribute('aria-disabled') === 'true',
+/** The rows of the open menu: name, state, Node and whether it is the one shown. */
+function menuRows(): { label: string; detail: string; value: string; shown: boolean }[] {
+  return within(screen.getByTestId('session-all-menu'))
+    .getAllByRole('menuitemradio')
+    .map((item) => ({
+      label: item.querySelector('.w-row__label')?.textContent ?? '',
+      detail: item.querySelector('.w-row__trailing')?.textContent ?? '',
+      value: item.dataset['nodeId'] ?? '',
+      shown: item.getAttribute('aria-checked') === 'true',
     }))
 }
 
-/** Opens the picker (a click on a closed one) and waits until it lists `count` rows. */
-async function openPicker(count: number): Promise<void> {
-  const picker = screen.getByTestId('session-picker')
-  if (picker.getAttribute('aria-expanded') !== 'true') fireEvent.click(picker)
-  await waitFor(() => expect(pickerRows()).toHaveLength(count))
+/** Opens «All Sessions» and waits until it lists `count` rows. */
+async function openAll(count: number): Promise<void> {
+  const button = screen.getByRole('button', { name: 'All Sessions' })
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button)
+  await waitFor(() => expect(menuRows()).toHaveLength(count))
 }
 
-describe('the Session picker (Q1)', () => {
+describe('«All Sessions»', () => {
   it('pickerSessions: the Orchestrator first, then the running Sessions, then the other open ones, in Layout order; none off the Canvas', async () => {
     const { pickerSessions } = await import('../../src/renderer/session/session-picker')
     const rows = pickerSessions({ projectId: A, nodes: nodesA(), orchestrators: {}, sessionNodes: { 'node-run': RUN_VIEW }, live: LIVE_A, history: HISTORY_A })
@@ -202,77 +204,59 @@ describe('the Session picker (Q1)', () => {
     ])
   })
 
-  it('lists the Sessions of this Project only, with title and status, and the shown one chosen', async () => {
+  it('lists the Sessions of this Project only, with title and state, and the shown one checked', async () => {
     await renderView(A)
-    await openPicker(5)
-    // The registry and the history are read after the Layout: the rows follow them while the list is open.
-    await waitFor(() => expect(pickerRows().map((row) => row.label)).toEqual(['Orchestrator', 'from the terminal', `Session ${S_RUN.slice(0, 8)}`, 'Wave 2 review', 'Desktop notes']))
-    const rows = pickerRows()
+    await openAll(5)
+    // The registry and the history are read after the Layout: the rows follow them while the menu is open.
+    await waitFor(() => expect(menuRows().map((row) => row.label)).toEqual(['Orchestrator', 'from the terminal', `Session ${S_RUN.slice(0, 8)}`, 'Wave 2 review', 'Desktop notes']))
+    const rows = menuRows()
     expect(rows.map((row) => row.detail)).toEqual(['idle', 'busy', 'busy', 'finished', 'finished'])
-    expect(screen.getByTestId('session-picker').dataset['value']).toBe('orch-a')
+    expect(rows.filter((row) => row.shown).map((row) => row.value)).toEqual(['orch-a'])
     // Project B's Session «node-b» is not in A's list.
     expect(rows.map((row) => row.value)).not.toContain('node-b')
+    // The Orchestrator, the running ones and the rest stand apart.
+    expect(within(screen.getByTestId('session-all-menu')).getAllByRole('separator')).toHaveLength(2)
   })
 
   it('a pick shows that Session at once: a running worfy Session live, a Session worfy does not run read-only', async () => {
     const { navigation } = await renderView(A)
     expect(shownNode()).toBe('orch-a')
-    await openPicker(5)
-    fireEvent.click(screen.getByRole('option', { name: /Session 33333333/ }))
+    await openAll(5)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Session 33333333/ }))
     await settle()
+    expect(screen.queryByTestId('session-all-menu')).toBeNull()
     expect(shownNode()).toBe('node-run')
     expect(screen.getByTestId('session-view').dataset['readOnly']).toBeUndefined()
     expect(navigation.useNavigation.getState().opened[A]).toEqual({ nodeId: 'node-run', projectId: A })
 
-    await openPicker(5)
-    fireEvent.click(screen.getByRole('option', { name: /from the terminal/ }))
+    await openAll(5)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /from the terminal/ }))
     await settle()
     expect(shownNode()).toBe(`session:${S_TERM}`)
     expect(screen.getByTestId('session-view').dataset['readOnly']).toBe('true')
-    expect(screen.getByTestId('session-picker').dataset['value']).toBe(`session:${S_TERM}`)
 
     // The Orchestrator is a row too.
-    await openPicker(5)
-    fireEvent.click(screen.getByRole('option', { name: /Orchestrator/ }))
+    await openAll(5)
+    expect(menuRows().filter((row) => row.shown).map((row) => row.value)).toEqual([`session:${S_TERM}`])
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Orchestrator/ }))
     await settle()
     expect(shownNode()).toBe('orch-a')
   })
 
-  it('the keyboard opens the list, moves and picks, as in every Select of the app', async () => {
-    await renderView(A)
-    const picker = screen.getByTestId('session-picker')
-    expect(picker.getAttribute('role')).toBe('combobox')
-    expect(picker.getAttribute('aria-label')).toBe('Session')
-    fireEvent.keyDown(picker, { key: 'ArrowDown' })
-    await waitFor(() => expect(pickerRows()[1]?.label).toBe('from the terminal'))
-    fireEvent.keyDown(picker, { key: 'ArrowDown' })
-    fireEvent.keyDown(picker, { key: 'Enter' })
-    await settle()
-    expect(shownNode()).toBe(`session:${S_TERM}`)
-  })
-
   it('a pick marks the Node as used (touch); on a read-only screen it switches the Session and writes nothing', async () => {
     await renderView(A)
-    await openPicker(5)
-    fireEvent.click(screen.getByRole('option', { name: /Session 33333333/ }))
+    await openAll(5)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Session 33333333/ }))
     await settle()
     expect(sent.filter((channel) => channel === 'layout.apply')).toHaveLength(1)
     // A screen of a Linked machine that shares its Projects read-only (worfy-link ticket 25).
     const { answerReadOnly } = await import('../../src/renderer/projects/read-only-now')
     answerReadOnly(() => 'Mini gives this Machine read-only access')
-    await openPicker(5)
-    fireEvent.click(screen.getByRole('option', { name: /from the terminal/ }))
+    await openAll(5)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /from the terminal/ }))
     await settle()
     expect(shownNode()).toBe(`session:${S_TERM}`)
     expect(sent.filter((channel) => channel === 'layout.apply')).toHaveLength(1)
-  })
-
-  it('a Session shown without a Node of the list (a Subagent window) stands at the top and cannot be picked', async () => {
-    const { navigation } = await renderView(A)
-    act(() => navigation.openSession({ nodeId: 'node-run', projectId: A, external: { sessionId: S_RUN, agentId: 'a1' } }))
-    await settle()
-    await openPicker(6)
-    expect(pickerRows()[0]).toMatchObject({ value: 'agent:node-run/a1', detail: 'shown', disabled: true })
   })
 })
 
@@ -316,7 +300,7 @@ describe('the last Session of each Project (Q3)', () => {
     ['closed', (nodes: LayoutNode[]) => nodes.filter((each) => each.id !== 'node-run')],
     ['archived', (nodes: LayoutNode[]) => nodes.map((each) => (each.id === 'node-run' ? { ...each, archived: { at: 2, rule: 'idle' as const, batch: 'b2' } } : each))],
     ['hidden', (nodes: LayoutNode[]) => nodes.map((each) => (each.id === 'node-run' ? { ...each, hidden: true } : each))],
-  ])('a last Session whose Node is %s since gives way to the Orchestrator', async (_, change) => {
+  ])('a last Session whose Node is %s since gives way to the tab left of it', async (_, change) => {
     const { navigation } = await renderView(A)
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     act(() => navigation.openSession({ nodeId: 'node-run', projectId: A }))
@@ -325,7 +309,8 @@ describe('the last Session of each Project (Q3)', () => {
     layouts[A] = change(nodesA())
     act(() => acceptLayoutState(layoutState(A, 2)))
     await settle()
-    expect(shownNode()).toBe('orch-a')
+    // The first row of the Project is the Sessions that run: the terminal's, then this one.
+    expect(shownNode()).toBe(`session:${S_TERM}`)
   })
 
   it('"Go to Orchestrator" forgets the Project\'s last Session, and only that Project\'s', async () => {
@@ -345,7 +330,7 @@ describe('the last Session of each Project (Q3)', () => {
     expect(shownNode()).toBe('orch-a')
   })
 
-  it('a transcript opened without a Node (the palette) shows until it gets a Node; once that Node is closed, the Orchestrator', async () => {
+  it('a transcript opened without a Node (the palette) shows until it gets a Node; once that Node is closed, the tab left of it', async () => {
     const { navigation } = await renderView(A)
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     const S_NEW = '66666666-6666-4666-8666-666666666666'
@@ -362,13 +347,13 @@ describe('the last Session of each Project (Q3)', () => {
     layouts[A] = nodesA()
     act(() => acceptLayoutState(layoutState(A, 3)))
     await settle()
-    expect(shownNode()).toBe('orch-a')
+    expect(shownNode()).toBe('node-run')
   })
 
   it.each([
     ['archived', `session:${S_IDLE}`, (nodes: LayoutNode[]) => nodes.map((each) => (each.id === `session:${S_IDLE}` ? { ...each, archived: { at: 1, rule: 'idle' as const, batch: 'b1' } } : each))],
     ['hidden', `session:${S_HIDDEN}`, (nodes: LayoutNode[]) => nodes],
-  ])('a Session whose Node is %s, opened from the palette or a notification, shows; once its Node is back on the Canvas and goes again, the Orchestrator', async (_, nodeId, start) => {
+  ])('a Session whose Node is %s, opened from the palette or a notification, shows; once its Node is back on the Canvas and goes again, the tab left of it', async (_, nodeId, start) => {
     layouts[A] = start(nodesA())
     const { navigation } = await renderView(A)
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
@@ -386,7 +371,7 @@ describe('the last Session of each Project (Q3)', () => {
     layouts[A] = layouts[A]!.map((each) => (each.id === nodeId ? { ...each, hidden: true } : each))
     act(() => acceptLayoutState(layoutState(A, 3)))
     await settle()
-    expect(shownNode()).toBe('orch-a')
+    expect(shownNode()).toBe('node-run')
   })
 
   it('a Node that comes onto the Canvas and goes again while no Session view of its Project is drawn still counts: the Orchestrator', async () => {

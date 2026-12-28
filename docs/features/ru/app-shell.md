@@ -837,6 +837,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
+| Session | Next Session tab, Previous Session tab | ⌃Tab, ⌃⇧Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
 | Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
@@ -857,7 +858,8 @@ accelerator-ов меню приложения. Settings → Shortcuts пока�
 BÉPO. В раскладке другого алфавита буква берётся по месту клавиши: кириллическая буква на клавише K — это K. `[` у Back тоже читается
 по месту, когда в раскладке там буква. Для прочей пунктуации Shift не считается, потому что он только выбирает символ: `?` работает
 там, куда его ставит раскладка. Нажатие с зажатым другим модификатором не совпадает ни с одной записью: это Ctrl на macOS и клавиша
-Windows на Windows.
+Windows на Windows. Только вкладки Session и на macOS стоят на Ctrl, а внутри терминала их клавиши остаются у shell-а в обеих
+системах.
 
 #### Windows
 

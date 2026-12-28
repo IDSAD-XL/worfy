@@ -699,7 +699,7 @@ the text as a new comment.
   when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
-and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
+and the Project), the Vendor badge of a Session Node, the state chip, Model, Effort, Permissions, Week,
 the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
 [Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
 its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
@@ -723,8 +723,31 @@ advice is. main counts it from the files on `product.share` and the header asks 
 Project, so a `mind_map_decide` shows at once; a change of a critic's review alone shows with the next change of a topic
 or the next open of the Session. Nothing of it is stored. The view shows
 the Session opened last in this Project while its Node is on the Canvas, and otherwise the Orchestrator. The memory of that
-choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
-rest. Subagents are not in it.
+choice lives as long as the window.
+
+**Tabs of the open Sessions.** Over the header stands a row of tabs, as the open files of an IDE: the Orchestrator first,
+then the Sessions of this Project you have open, in the order you opened them. Whatever shows a Session in the Session view
+(its Node, the sidebar, the palette, a link, a new Session, the window of a Subagent) gives it a tab, or selects the one it
+has. The first time, the row holds the Orchestrator, the Sessions that run and the one shown.
+
+- **A tab** shows the state's dot, in the colours of the Node's chip, and the Session's name, cut with "…" when it is long;
+  its tooltip gives the whole name and the state's word. A Session that waits for you has a ring around its dot, so you
+  see it on a tab that is not selected.
+- **✕ closes the tab, never the Session**: its process, its Node and its chat stay. So do the middle mouse button on the tab
+  and Delete or ⌫ on the tab in focus. The tab right of the closed one shows next, or else the one left of it. The
+  Orchestrator's tab has no ✕.
+- **All Sessions**, the button after the last tab, lists every Session on the Canvas with its state: the Orchestrator, the
+  running Sessions, then the rest. A choice opens it on its tab. Subagents are not in the list.
+- **Many tabs** scroll sideways with the wheel or the trackpad. An edge with tabs behind it is faded, and the selected tab
+  comes into sight by itself.
+- **Keys.** Tab enters the row at the selected tab. ←, →, Home and End move the focus alone; Enter or Space shows the
+  Session. ⌃Tab and ⌃⇧Tab (Ctrl+Tab and Ctrl+Shift+Tab on Windows) go to the next and the previous tab, round the ends,
+  from anywhere in the Session view, the message field too. Inside a terminal of a Snippet they stay with the shell.
+
+A Session whose Node you remove, archive or hide loses its tab, and when it was the one shown, its neighbour shows. After
+Restore or ⌘Z it is in All Sessions again, not in the row. A tab whose transcript is gone from the disk closes by itself
+after a restart. The row and its order survive a restart; the window then starts on the Orchestrator, as before. On a
+Project of a Linked machine the row is kept on this Machine, and nothing is written on the other one.
 
 **Project panel.** The whole Feature, with a table of every kind of Ask, is on its own page,
 [Project panel](project-panel.md). Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
@@ -953,6 +976,11 @@ When that Project cannot be opened, an error toast says why.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+- **The row of tabs belongs to the window's Machine.** It is saved per Project in the window's `localStorage`, inside worfy's
+  data folder, under `worfy.session.tabs:<project>`, with the Machine's id before a Project of a Linked machine. An entry
+  names the Node, and the Session or the Subagent when the tab shows a transcript worfy does not run. A saved row that does
+  not read is no row, and an entry that does not read is left out. Only the row follows the states of the Sessions, so a
+  change of a state does not draw the chat again.
 - **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
   takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
   (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
@@ -1039,6 +1067,7 @@ for a process also asks the system.
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| The row of tabs: the store and what is saved, what a tab draws, the row and "All Sessions" | `src/renderer/session/session-tabs.ts`, `src/renderer/session/session-tab-items.ts`, `src/renderer/session/session-picker.ts`, `src/renderer/session/SessionTabs.tsx`, `src/renderer/session/session-tabs.css`, `src/renderer/theme/kit/Tabs.tsx` (`focusOnly`) |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
@@ -1116,6 +1145,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
+- `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: the row of tabs,
+  what is saved of it, its keys, and "All Sessions".
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

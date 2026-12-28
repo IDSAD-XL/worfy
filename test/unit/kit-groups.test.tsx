@@ -71,11 +71,11 @@ function Radios({ initial = 'b', readOnly = false, disabled }: { initial?: Lette
   )
 }
 
-function TabSet() {
+function TabSet({ focusOnly = false }: { focusOnly?: boolean }) {
   const [value, setValue] = useState<Letter>('b')
   return (
     <Tabs value={value} onValueChange={setValue} render={<section aria-label="Set" />}>
-      <TabList aria-label="Letters">
+      <TabList aria-label="Letters" focusOnly={focusOnly}>
         {LETTERS.map((letter) => (
           <Tab key={letter} value={letter}>
             {letter.toUpperCase()}
@@ -252,6 +252,24 @@ describe('Tabs', () => {
     expect(document.activeElement).toBe(tab('D'))
     expect(selected()).toEqual(['false', 'false', 'false', 'true'])
     expect(screen.getByRole('tabpanel', { name: 'D' }).textContent).toBe('Panel D')
+  })
+
+  it('with focusOnly the arrows, Home and End move the focus alone; once it has left the list the Tab stop is the selected tab again', async () => {
+    render(<TabSet focusOnly />)
+    expect(tabStops(list())).toEqual([tab('B')])
+    act(() => tab('B').focus())
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(tab('C'))
+    await press('End')
+    expect(document.activeElement).toBe(tab('D'))
+    expect(selected()).toEqual(['false', 'true', 'false', 'false'])
+    expect(tabStops(list())).toEqual([tab('D')])
+    act(() => tab('D').blur())
+    expect(tabStops(list())).toEqual([tab('B')])
+    act(() => {
+      fireEvent.click(tab('C'))
+    })
+    expect(selected()).toEqual(['false', 'false', 'true', 'false'])
   })
 
   it('a click selects', () => {

@@ -29,7 +29,7 @@ import { draftKey, readDraft } from './drafts'
 import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
-import { useOpenedSession, type OpenedTurn } from './navigation'
+import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
@@ -37,11 +37,11 @@ import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { bringCode, followQuotes, isTemporaryId, quoteKey } from './quote-store'
 import { transcriptRecords, useFork, withRecords } from './fork'
-import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
+import { SessionTabs } from './SessionTabs'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
@@ -56,7 +56,7 @@ import { useSessionToolsHidden } from './transcript-view'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
-// full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), model,
+// full, under the row of tabs of the Sessions open in the Project (SessionTabs.tsx, worfy-polish ticket 552). A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), model,
 // effort, permission mode and the share of the week (once its Cost), and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
 // servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the right the rail, made of the blocks in
 // rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
@@ -515,7 +515,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           </span>
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
-        <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
         {/* A Product Session's header has no Model, Effort, Permissions, Week or Hide tools (ticket 19, Q3), and no
             layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
         {product ? null : (
@@ -604,9 +603,17 @@ export function SessionView({ projectId, projectName }: SessionViewProps) {
   )
 }
 
-/** The Session view of a Project: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
+/** The Session view of a Project under its row of tabs: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
 function ProjectSessionView({ projectId, projectName }: { projectId: string; projectName: string | undefined }) {
   const opened = useOpenedSession(projectId)
+  return (
+    <SessionTabs projectId={projectId} shown={opened}>
+      <ShownSession projectId={projectId} projectName={projectName} opened={opened} />
+    </SessionTabs>
+  )
+}
+
+function ShownSession({ projectId, projectName, opened }: { projectId: string; projectName: string | undefined; opened: OpenedSession | null }) {
   const readOnly = useReadOnly()
   const orchestrator = useOrchestratorNode(projectId, readOnly !== null)
   // The Orchestrator's Node is in the Layout, which the window keeps (canvas/useLayout.ts): its conversation shows at

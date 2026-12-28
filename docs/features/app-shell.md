@@ -891,6 +891,7 @@ primary key is Ctrl, where macOS has ⌘.
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
+| Session | Next Session tab, Previous Session tab | ⌃Tab, ⌃⇧Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
 | Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
@@ -911,7 +912,8 @@ the shortcuts" shows that section, and Settings opening over the window closes t
 and BÉPO. With a layout of another script, the letter comes from the place of the key: the Cyrillic letter on the key of K
 is K. `[` of Back is also read by place when the layout has a letter there. For other punctuation Shift is not counted,
 because it only picks the character: `?` works wherever the layout puts it. A press with the other modifier held matches no
-entry: Ctrl on macOS, the Windows key on Windows.
+entry: Ctrl on macOS, the Windows key on Windows. The Session tabs alone are on Ctrl on macOS too, and inside a terminal
+their keys stay with the shell on both systems.
 
 #### Windows
 

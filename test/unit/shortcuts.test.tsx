@@ -35,8 +35,8 @@ function insideTerminal(): HTMLElement {
 
 /** The keys of an entry as a set of strings, one per key it answers to. */
 const keyStrings = (shortcut: Shortcut): string[] => {
-  const { primary: p, shift, alt, key, also } = shortcut.keys
-  return [key, ...(also ?? [])].map((each) => `${p === true}|${shift === true}|${alt === true}|${shortcut.pointer ?? ''}|${each.toLowerCase()}`)
+  const { primary: p, ctrl, shift, alt, key, also } = shortcut.keys
+  return [key, ...(also ?? [])].map((each) => `${p === true}|${ctrl === true}|${shift === true}|${alt === true}|${shortcut.pointer ?? ''}|${each.toLowerCase()}`)
 }
 
 describe('the registry', () => {
@@ -107,6 +107,35 @@ describe('the registry', () => {
       inTerminal.closest('.w-terminal')?.remove()
     }
     expect(matches(primary('mac', { key: 'L', code: 'KeyL', shiftKey: true }), SHORTCUTS.library, 'mac')).toBe(true)
+  })
+})
+
+// The tabs of the Session view (worfy-polish ticket 552): Ctrl on every system, macOS too, where it is not the primary modifier.
+describe('an entry on Ctrl itself', () => {
+  const tab = (init: Partial<ShortcutEvent> = {}): ShortcutEvent => press({ key: 'Tab', ctrlKey: true, ...init })
+
+  it('answers to Ctrl+Tab and Ctrl+Shift+Tab on every system, each to its own, and to no other modifier', () => {
+    for (const platform of PLATFORMS) {
+      expect(matches(tab(), SHORTCUTS.nextTab, platform)).toBe(true)
+      expect(matches(tab(), SHORTCUTS.previousTab, platform)).toBe(false)
+      expect(matches(tab({ shiftKey: true }), SHORTCUTS.previousTab, platform)).toBe(true)
+      expect(matches(tab({ shiftKey: true }), SHORTCUTS.nextTab, platform)).toBe(false)
+      for (const other of [{ ctrlKey: false }, { ctrlKey: false, metaKey: true }, { metaKey: true }, { altKey: true }]) expect(matches(tab(other), SHORTCUTS.nextTab, platform)).toBe(false)
+    }
+  })
+
+  it('stays with the shell inside a terminal on every system', () => {
+    const inTerminal = insideTerminal()
+    for (const platform of PLATFORMS) expect(matches(tab({ target: inTerminal }), SHORTCUTS.nextTab, platform)).toBe(false)
+    inTerminal.closest('.w-terminal')?.remove()
+  })
+
+  it('is written ⌃Tab and ⌃⇧Tab on macOS, Ctrl+Tab and Ctrl+Shift+Tab elsewhere', () => {
+    expect([label(SHORTCUTS.nextTab, 'mac'), label(SHORTCUTS.previousTab, 'mac')]).toEqual(['⌃Tab', '⌃⇧Tab'])
+    expect([label(SHORTCUTS.nextTab, 'windows'), label(SHORTCUTS.previousTab, 'linux')]).toEqual(['Ctrl+Tab', 'Ctrl+Shift+Tab'])
+    expect(ariaKeys(SHORTCUTS.previousTab, 'mac')).toBe('Control+Shift+Tab')
+    expect(ariaKeys(SHORTCUTS.previousTab, 'windows')).toBe('Control+Shift+Tab')
+    expect(accelerator(SHORTCUTS.nextTab)).toBe('Ctrl+Tab')
   })
 })
 
