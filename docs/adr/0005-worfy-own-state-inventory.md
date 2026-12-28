@@ -171,7 +171,7 @@ worfy ничего не пишет в репозитории Project-ов — н
   - `<WORFY_DATA_DIR>/diagnostics/main-thread.log` — log блоков main thread длиннее 200 ms (`diagnosticsDir()` в
     `src/main/storage/paths.ts`, пишет `src/main/perf/watchdog.ts`): строка `<ISO-время> <ms> <метка задачи>` на блок.
     Ротация на 1 MiB в `main-thread.log.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics (число блоков
-    по дням за 14 дней); по сети ничего не отправляется, в репозитории Project-ов и в `~/.claude` watchdog не пишет.
+    по дням за 14 дней); сам файл по сети не отправляется (метки и длины долгих блоков входят в ежедневный Report, `worfy-insights`), в репозитории Project-ов и в `~/.claude` watchdog не пишет.
 - 2026-12-02 — Epic `worfy-memory`, Ticket 05 ([ADR-0117](0117-claude-memory.md)): исключение — файлы Claude memory. Это
   не состояние worfy, а файлы auto memory Claude Code (по умолчанию `~/.claude/projects/<имя>/memory/`); worfy пишет их
   только по действию пользователя в Settings → Claude memory: Save, Save over it и подтверждённое Delete. Сам, без
@@ -456,3 +456,15 @@ worfy ничего не пишет в репозитории Project-ов — н
 - 2026-12-28 — `worfy-polish` Ticket-ы 570 и 576: у Schedule в `schedules/schedules.json` новое необязательное поле `clickedAt` — когда человек
   последний раз создал, изменил или включил его; у окна в `limits.json` — `liftedUntil`, до какого времени длился бы снятый отказ. Файлы без этих
   полей читаются как прежде.
+- 2026-12-29 — Epic `worfy-insights`, Ticket 05 ([ADR-0130](0130-first-data-that-leaves-the-machine.md)): в папке `<WORFY_DATA_DIR>/insights/` новые
+  файлы, все 0600, пишет только main (`src/main/insights/service.ts`, `src/main/insights/send.ts`), и только пока задан адрес сервера.
+  - `notice.json` — имена групп данных, о которых человека предупредили. Имена, а не номер: номер разработчик должен не забыть увеличить, а новое имя
+    замечает сам код. Нет хотя бы одной группы — worfy не считает и не отправляет ничего и показывает notice снова.
+  - `install.json` — случайный ID установки и token, которые дал сервер. ID не от Link. Файл удалён — следующий Report уйдёт под новым ID.
+  - `sending.json` — когда worfy регистрировался (не чаще раза в сутки) и до какого дня UTC сервер просил не отправлять.
+  - `sent/last.json` — тело последнего принятого Report-а байт в байт; его показывает Settings → Diagnostics.
+  - `answers.json` — последний ответ сервера и сборка, которой он дан: `stop` действует, пока номер сборки тот же.
+  - В `day.json` у дня новое поле `since` — с какого момента он считается. Строки log-ов и pull request-ы, влитые раньше, в Report не входят. Файл без
+    поля читается как прежде.
+  - В `app-settings.json` новое необязательное поле `insights` — switch «Send daily reports». Поля нет — включено, нечитаемое значение — выключено.
+    Выключение удаляет `day.json`, `merged.json` и `outbox/`; остальные файлы остаются. Первый показ notice-а удаляет то же самое.

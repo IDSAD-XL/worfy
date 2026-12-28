@@ -1,7 +1,7 @@
 // What the person is told before anything is sent (worfy-insights ticket 05; ADR-0130, point 6). Each field of what may leave
 // the computer (./schema.ts) belongs to a group, and each group has its phrase: a new field without a group and a new group
 // without a phrase do not compile. A group the person was not told about yet shows the notice again
-// (src/main/insights/notice.ts), and nothing is sent before that.
+// (src/main/insights/service.ts), and nothing is counted or sent before that.
 import type { Diagnosis, ErrorGroup, Report } from './schema'
 
 export type NoticeGroup = 'errors' | 'usage' | 'code' | 'diagnosis'

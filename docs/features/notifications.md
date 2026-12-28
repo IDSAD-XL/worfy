@@ -97,6 +97,8 @@ a second row under the text, at the right edge, so the text keeps the whole widt
   header, the header of an Epic frame on the Canvas (its Run wave, Autopilot and Stop buttons), the minimap, an open dialog or menu, by a margin of 12 pixels. The place is measured again every 200 ms while a toast
   is shown. When no band holds the stack whole, it is cut to the tallest band of at least 40 pixels and scrolls. When no such band
   exists, it stays under the toolbar and covers the popup, so an error is still seen.
+- Above the toasts, in the same place, stands the notice "worfy now reports its own errors" until it is closed. It is no toast: it
+  has a heading and three paragraphs, and it is not one of the 3 ([The daily Report](storage-and-diagnostics.md#the-daily-report)).
 - The area is a landmark "Notifications". `error` toasts are announced as alerts, the others politely.
 
 ### The morning digest

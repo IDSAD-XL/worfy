@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, and `answers.json`, the last answer of the server; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -316,7 +316,8 @@ and the log of long frames rotate the same way.
 #### worfy's own log
 
 `diagnostics/app.log` in the data folder says what went wrong in worfy, when and in which build. "Open log folder" in
-Settings → Diagnostics opens its folder, and the file can be sent to the developer by hand: worfy itself sends it nowhere.
+Settings → Diagnostics opens its folder, and the file can be sent to the developer by hand. worfy never sends the file itself; the [daily Report](#the-daily-report) has a few
+cleaned lines of it.
 
 ```text
 2026-12-28T09:15:02.113Z 3522 error [update] build failed: package, exit 1
@@ -356,10 +357,36 @@ it quits are not in it.
 
 #### The daily Report
 
-worfy can sum up its own errors of a day in one file, a Report. It is off: worfy counts nothing and makes no file until the
-address of a server is set, today only with the variable `WORFY_INSIGHTS_URL` in the environment worfy starts from. A
-dev run and a build with uncommitted changes take only an address of the same computer. Nothing is sent: the files wait in
-`insights/outbox/` of the data folder, one per day by UTC, at most 30 and none older than 14 days.
+worfy can sum up its own errors of a day in one file, a Report, and send it to its developer. worfy has no address to send to
+yet: until one is set it counts nothing, makes no file and sends nothing. Today it is set only with the variable
+`WORFY_INSIGHTS_URL`, in the environment worfy starts from or in your login shell. The address is `https:`; `http:` works for the
+same computer only. A dev run and a build with uncommitted changes take only an address of the same computer.
+
+**You are told first.** After the start a notice stands above the toasts, "worfy now reports its own errors", with what goes and
+what does not. It stays until "Got it" or "Open Diagnostics", and one window of several shows it. First run has the same text
+under its checks. You count as told once the text stood for 3 seconds in a window in front, or you pressed its button (in First
+run, "Close"). Before that worfy counts nothing, sends nothing and does not even register at the server; what an earlier build
+had counted is deleted. When a later build sends a new kind of data, the notice comes again, and until then nothing is counted or sent.
+
+**Sending.** The files wait in `insights/outbox/` of the data folder, one per day by UTC, at most 30 and none older than 14
+days. One minute after the start, and then every hour, worfy sends those that wait, the oldest first; nothing is sent while worfy
+quits. With the first Report worfy registers at the server and gets a random installation ID and a token. The ID is not made of
+anything on the computer, and the pairing with a Linked machine does not use it. A Report holds this ID, the build and the
+version of worfy, the system with its major version, the kind of processor and the versions of Claude Code and Codex.
+
+| The server's answer | What worfy does |
+|---|---|
+| Taken | Deletes the file, keeps its exact text as `sent/last.json` and the answer as `answers.json` |
+| No connection, an error of the server, no answer in 15 seconds, an answer worfy does not understand, a redirect | Tries again in an hour |
+| The token is not known (401) | Registers again, once a day at most |
+| The Report is refused (400, 413) | Deletes the file: a second try would not help. `app.log` gets a line with the code |
+| Too many requests (429) | Waits until the next day by UTC |
+| The developer asks this build to stop | Counts and sends nothing until the build has another number |
+
+**Turning it off.** The switch "Send daily reports" is in [Settings → Diagnostics](#settings--diagnostics), on until you turn
+it off. Off, worfy stops counting, breaks off a request that is on its way, and deletes the count of the day, the list of merged
+pull requests and all that waits. What the server took before stays there for its 90 days. Turned on again, worfy counts from that
+moment: nothing from before it, neither an error nor a merged pull request, goes into a Report.
 
 A Report counts the same error once, with its number of times, the first and last build and up to three examples of at most
 300 characters. The errors are the records of `app.log`, the Autopilot stops that are an error (a stop by you, by the
@@ -404,7 +431,7 @@ five minutes for GitHub's first answer, by the clock of the computer: when worfy
 merged lines of a Project worfy has not asked GitHub about by then are left for the next day.
 
 The server that takes the Reports is in the folder `insights-server/` of the repository, not in the app: a Cloudflare Worker
-with a database. It is not deployed yet, and worfy does not send to it. It takes at most 64 KB at a time and 50 requests a day
+with a database. It is not deployed yet. It takes at most 64 KB at a time and 50 requests a day
 from one computer, keeps a Report for 90 days and the sums of a day for 400, and stores no IP address. What the developer does
 once by hand to start it is a numbered list in [its README](../../insights-server/README.md).
 
@@ -564,7 +591,8 @@ an IPC call is its channel. The timers and the file watcher that read the most a
 The label follows the task across `await`, so a block that begins in a file callback the task waited for still carries
 the task's label. A block that no labelled task held is `unknown`. When the file would grow past 1 MiB it becomes
 `main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
-are no blocks, and nothing is ever sent anywhere.
+are no blocks. The file itself is never sent; the [daily Report](#the-daily-report) has the labels of the tasks that held the thread
+for long, with their number and lengths.
 
 The time main spends taking an answer of the transcript index's worker thread is labelled with the question:
 `transcriptIndex.<method>`, for example `transcriptIndex.subagents` or `transcriptIndex.runTimeline`. The worker sends
@@ -591,7 +619,14 @@ long, no timer runs.
 
 #### Settings → Diagnostics
 
-**Settings → Diagnostics** (group App) reads both logs each time it opens. It shows the days of the last 14 that had
+**Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
+
+- "Send daily reports", the switch. While worfy has no address to send to, it is off, cannot be pressed and says so.
+- "Last report": "Last sent: 2026-12-28" or "Nothing sent yet". "Show what was sent" opens the last Report with a line for each
+  field; "Copy" there gives the very text the server took.
+- "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
+
+Below that it reads both logs of slow moments each time it opens. It shows the days of the last 14 that had
 blocks or long frames, the newest first. Each day shows its number of blocks and of long frames, with the three most
 frequent labels of each, for example `Main: claudeHome.subagents × 3 · Window: render × 2`. Below the days it lists
 the 10 newest lines of both logs: the time, `Main` or `Window`, the label and the length. That is enough to tell, right
@@ -614,6 +649,7 @@ diagnostics on this page has no branch by system, and their files go to the data
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
 reaches them. Each Machine writes its own `app.log`, `process-gone.jsonl` and `link.log`, counts only its own errors for its Report, and no IPC channel reads any of it. The
+`insights` channels are `local`: the notice and the switch are about the screen's own Machine, also in a window that shows a Project of a Linked machine. The
 `diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
 Machine, a window showing a Linked machine writes its long frames and its errors to its own Machine's logs, and a Linked machine can
 neither write a line nor record a profile.
@@ -670,7 +706,13 @@ neither write a line nor record a profile.
 | `src/main/window.ts` | Reports a failed page load of the first window as step `loadURL` or `loadFile`. |
 | `src/main/diagnostics/process-gone.ts` | `installProcessGone` subscribes to `render-process-gone` and `child-process-gone`, as the first step after `ready`. |
 | `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
-| `src/main/insights/index.ts` | `startInsights`: whether the errors are counted, and from where. |
+| `src/main/insights/index.ts` | `startInsights`: the count and the sending over the running app. |
+| `src/main/insights/service.ts` | Whether worfy counts and sends: the address, the notice, the switch and the answer of the server; the hourly try. |
+| `src/main/insights/address.ts` | The address, and which address which build takes. |
+| `src/main/insights/send.ts` | The requests to the server and what each answer means. |
+| `src/shared/insights/notice.ts` | The words of the notice: each field of a Report belongs to a group, each group has a phrase. |
+| `src/shared/ipc/insights.ts`, `src/main/ipc/insights.ts` | The `insights` channels, and which window shows the notice. |
+| `src/renderer/insights/` | The notice, its text in First run, and the rows of Settings → Diagnostics. |
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
 | `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | What is taken out of a text, where the names come from, and the words that are worfy's own. |
 | `src/main/insights/usage/count.ts` | Which calls of a window are the use of a feature. |
@@ -717,6 +759,10 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: nothing of an invented person is left in a text or in
   the bytes of a file; the count over a restart and the end of a day; what could not be cleaned.
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
+- `test/contract/insights-send.test.ts`: the client over the server of `insights-server/` in one process: nothing before the person was
+  told or while the switch is off, each answer of the server, the token in no file but its own, a switch turned off during a request.
+- `test/contract/insights-notice.test.tsx`: the notice in several windows and in First run, over main's own code.
+- `test/unit/daily-reports.test.tsx`: the rows of Settings → Diagnostics.
 - `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: what counts as the use of a feature, and that the
   start of a whole window counts as none.
 - `test/unit/insights-merged.test.ts`, `test/contract/insights-merged-git.test.ts`: each merged pull request once and on its day; the
