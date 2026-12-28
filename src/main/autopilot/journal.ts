@@ -12,7 +12,7 @@
 // every few minutes would bury the ones that do.
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   RUN_ID_SUFFIX_LENGTH,
   formatJournalLine,
@@ -273,11 +273,40 @@ async function readIfPresent(file: string): Promise<string | undefined> {
   }
 }
 
+export interface ReadRunsOptions extends Pick<JournalOptions, 'env'> {
+  /**
+   * A journal the system refuses to read fails the whole read. For the Autopilot, which goes on with the newest run or
+   * with what it left: without that file an older run would pass for the newest one.
+   */
+  strict?: boolean
+}
+
+/** The journals told of in the log as not readable, by path, until they are read again. */
+const refusedFiles = new Set<string>()
+
+/**
+ * The text of a run's journal for a list of runs; undefined when there is none. One the system refuses to read says so in
+ * the log, once, and is left out like one that is gone: the folder holds the journals of every Project, and one bad file
+ * must not hide the runs of all of them (worfy-polish ticket 518). With `strict` the refusal is thrown.
+ */
+async function readListed(file: string, strict: boolean | undefined): Promise<string | undefined> {
+  try {
+    const text = await readIfPresent(file)
+    refusedFiles.delete(file)
+    return text
+  } catch (error) {
+    if (strict === true) throw error
+    if (!refusedFiles.has(file)) console.warn(`[autopilot] ${basename(file)} could not be read and is left out of the runs`, error)
+    refusedFiles.add(file)
+    return undefined
+  }
+}
+
 /**
  * The runs of a Project, newest first. A file without a single readable line belongs to no
- * Project and is left out. Reading never creates the folder.
+ * Project and is left out, and so is one that cannot be read (readListed). Reading never creates the folder.
  */
-export async function listRuns(project: string, options: Pick<JournalOptions, 'env'> = {}): Promise<RunSummary[]> {
+export async function listRuns(project: string, options: ReadRunsOptions = {}): Promise<RunSummary[]> {
   const dir = journalDir(options.env)
   let names: string[]
   try {
@@ -291,7 +320,7 @@ export async function listRuns(project: string, options: Pick<JournalOptions, 'e
   const summaries = await Promise.all(
     runs.map(async (run): Promise<RunSummary | undefined> => {
       const file = join(dir, journalFileName(run))
-      const text = await readIfPresent(file)
+      const text = await readListed(file, options.strict)
       if (text === undefined) return undefined
       const { events } = parseJournal(text)
       const first = events.find((event) => event.kind === 'run-started') ?? events[0]
@@ -318,9 +347,9 @@ export async function readRun(run: string, options: Pick<JournalOptions, 'env'> 
  */
 export const ESTIMATE_RUNS = 30
 
-/** The events of a Project's newest runs (at most `limit`, newest first); a file gone meanwhile is left out. */
-export async function readRecentRuns(project: string, options: Pick<JournalOptions, 'env'> & { limit?: number } = {}): Promise<JournalEvent[][]> {
+/** The events of a Project's newest runs (at most `limit`, newest first); a file gone or not readable meanwhile is left out. */
+export async function readRecentRuns(project: string, options: ReadRunsOptions & { limit?: number } = {}): Promise<JournalEvent[][]> {
   const runs = (await listRuns(project, options)).slice(0, options.limit ?? ESTIMATE_RUNS)
-  const read = await Promise.all(runs.map(async (summary) => (await readRun(summary.run, options))?.events))
-  return read.filter((events): events is JournalEvent[] => events !== undefined)
+  const read = await Promise.all(runs.map((summary) => readListed(summary.file, options.strict)))
+  return read.flatMap((text) => (text === undefined ? [] : [parseJournal(text).events]))
 }
