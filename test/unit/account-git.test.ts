@@ -8,10 +8,10 @@ const TOKEN = 'token-of-alice'
 const SHOP = 'https://github.com/acme/shop.git'
 const ENV = { PATH: '/bin', GIT_TERMINAL_PROMPT: '0' }
 
-/** The access of a Project with `account`, over a gh that has the logins `logins` (`login@host`). */
 /** A login on a host, put together so that the check for personal addresses does not take it for one. */
 const at = (login: string, host: string): string => `${login}@${host}`
 
+/** The access of a Project with `account`, over a gh that has the logins `logins` (`login@host`). */
 function access(account: string | null, logins: readonly string[] = [at('alice', 'github.com')]) {
   const calls: (readonly string[])[] = []
   const gh: GhRunner = (args) => {
