@@ -51,7 +51,7 @@
 // taken; should the file change again after that, it is parsed from its start.
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { WorkFact as RecorderFact, TurnFact } from '../../shared/flight-recorder/facts'
@@ -184,17 +184,28 @@ export async function listDir(dir: string): Promise<string[]> {
   }
 }
 
+/** Throws for a link whose target is not there: it may lie on a disk that is away, so what is behind it is not known. */
+export async function linkLeads(path: string): Promise<void> {
+  if ((await lstat(path).catch(() => null))?.isSymbolicLink() === true) await stat(path)
+}
+
 /**
  * Whether Claude Code still keeps the transcript of Session `id`: `<session>.jsonl` in any folder under
  * `<home>/projects/`, a worktree's folder too. Gone once Claude Code deleted it by `cleanupPeriodDays`; the Masking
  * store drops the Session's table then (worfy-prompt-privacy ticket 04). An id that names no transcript file has none.
+ * Throws when it is in no folder that can be looked into, and one is a link whose target is not there (linkLeads).
  */
 export async function claudeTranscriptLeft(home: string, id: string): Promise<boolean> {
   const name = `${id}.jsonl`
   if (!SESSION_FILE.test(name)) return false
   const projects = join(home, 'projects')
-  for (const folder of await listDir(projects)) {
+  const folders = await listDir(projects)
+  for (const folder of folders) {
     if ((await statOf(join(projects, folder, name)))?.isFile === true) return true
+  }
+  for (const folder of folders) {
+    await linkLeads(join(projects, folder))
+    await linkLeads(join(projects, folder, name))
   }
   return false
 }

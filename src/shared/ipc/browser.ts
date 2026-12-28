@@ -36,6 +36,9 @@
 // a wake and a screen's report are `project` and `write`, as the output of a Terminal is: a
 // read-only Linked machine sees only the frame with the name of the Browser profile (ADR-0078 item
 // 14, ADR-0066), and the Layout it gets carries no address of a Browser (src/main/browser/read-only.ts).
+//
+// Leaving a Project (worfy-polish ticket 536): the window asks main which open pages would lose something
+// (`browser.leaving`, `local`: the pages are in the windows of this Machine) before it opens another Project.
 import { z } from 'zod'
 import { browserProfileIdSchema, browserProfileNameSchema, browserProfileSchema, BROWSER_PROFILE_ORIGINS_MAX } from '../browser/profiles'
 import { browserControlModeSchema } from '../browser/tools'
@@ -156,6 +159,28 @@ const browserLives = z.object({ projectId, lives: z.array(browserLifeSchema) })
 /** The lives of the Browsers of the Project that main knows of; a Browser without one is drawn as neither. */
 export const browserLivesList = invokeChannel('browser.lives.list', z.object({ projectId }), browserLives, 'project', 'write')
 
+export const leavingBrowserSchema = z.object({
+  nodeId: nodeIdSchema,
+  /** The name of its Browser profile, as its frame shows it; null when the profile is gone. */
+  profile: z.string().nullable(),
+  /** The address of its page without the query; null on a page of no site. */
+  address: z.string().nullable(),
+  /** The page has a `beforeunload` handler; false — it gave no answer, so nobody knows. */
+  unsaved: z.boolean(),
+})
+export type LeavingBrowser = z.output<typeof leavingBrowserSchema>
+
+/**
+ * The user is about to leave Project `projectId` (null — the active one of this Machine) for `to`: the Browsers whose
+ * page may lose something then, none when `to` is that Project. `here` — only the pages the calling window draws.
+ */
+export const browserLeaving = invokeChannel(
+  'browser.leaving',
+  z.object({ projectId: projectId.nullable(), to: projectId.nullable(), here: z.boolean() }),
+  z.object({ browsers: z.array(leavingBrowserSchema) }),
+  'local',
+)
+
 /** Sent to every screen after a Browser of the Project woke, went to sleep, changed its marks or the window that draws it. */
 export const browserLivesChanged = eventChannel('browser.lives.changed', browserLives, 'project', 'write')
 
@@ -240,6 +265,7 @@ declare module './channels' {
     'browser.openRequest': typeof browserOpenRequest
     'browser.screen': typeof browserScreen
     'browser.lives.list': typeof browserLivesList
+    'browser.leaving': typeof browserLeaving
     'browser.lives.changed': typeof browserLivesChanged
     'browser.wake': typeof browserWake
     'browser.picture': typeof browserPicture

@@ -6,7 +6,9 @@
 // string — a client without a window, "<kind>:<name>" (src/main/clients.ts), such as the clients of
 // a link connection (ipc-adapter.ts, "link:<machineId>/<n>") — counts as a call from outside this
 // Machine's screen. The handlers that take a path from the caller (a cwd, a Project root, a file to
-// attach) check it with insideProjects() for such a call; a window's call goes on as before.
+// attach) check it with insideProjects() for such a call; a window's call goes on as before. One such
+// client is not from outside: the chat of the Assistant ("assistant:<n>", src/main/assistant/calls/client.ts)
+// calls for the person at this screen, and is let through as their window is.
 //
 // "Inside" is decided on real paths: the path and every Project root go through realpath (the
 // native one, which on macOS also gives the case the disk has), so `..`, a symbolic link out of a
@@ -17,6 +19,7 @@ import { lstatSync, realpathSync } from 'node:fs'
 import * as nativePath from 'node:path'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { CANVAS_IMAGES_STORE, projectLabelOf } from '../../shared/images'
+import { ASSISTANT_CLIENT_KIND } from '../clients'
 import { walkLinksSync, type LinkFsSync } from '../remote-links'
 
 /** Whether a call came from somewhere else than a window of this Machine (see the top of the file). */
@@ -24,7 +27,8 @@ export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
   const sender = event.sender
   if (typeof sender !== 'object' || sender === null) return false
   // A client of a link connection, like any client without a window, has a string id.
-  return typeof (sender as { id?: unknown }).id === 'string'
+  const { id } = sender as { id?: unknown }
+  return typeof id === 'string' && !id.startsWith(`${ASSISTANT_CLIENT_KIND}:`)
 }
 
 /**

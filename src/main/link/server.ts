@@ -194,7 +194,13 @@ export function startLinkServer(options: LinkServerOptions): Promise<LinkServer>
     const wss = path === PAIR_PATH ? pairing : connections
     wss.handleUpgrade(request, socket, head, (ws) => {
       accepted = true
-      decision.accept(ws)
+      try {
+        decision.accept(ws)
+      } catch (error) {
+        // Nobody listens on this socket: left open, the other Machine would show this one online and get no answer.
+        warn(`[link] the connection from ${normalizeAddress(remoteAddress)} could not be taken and is closed: ${error instanceof Error ? error.message : String(error)}`)
+        ws.terminate()
+      }
     })
   }
   server.on('upgrade', (request: IncomingMessage, socket: Socket, head: Buffer) => {

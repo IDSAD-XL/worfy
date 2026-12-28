@@ -13,7 +13,7 @@
 // sends it on `orchestrator.changed`. The Session's events also go to every window on
 // `agent.event`, and the `agent.*` channels take its Session id like any other.
 import { z } from 'zod'
-import { sessionState } from '../agent/events'
+import { endTasksSchema, sessionState } from '../agent/events'
 import { vendorIdSchema } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -95,6 +95,11 @@ export const orchestratorViewSchema = z.object({
   costUsd: z.number().nonnegative(),
   /** The last status block (src/shared/agent/status-block.ts), verbatim; null until there is one. */
   statusBlock: z.string().nullable(),
+  /**
+   * How many background tasks of the Session live now: what "New Orchestrator Session" asks about. Absent: none so far,
+   * or an older main.
+   */
+  backgroundTasks: z.number().int().nonnegative().optional(),
   /** Grows with every change of any view in this run of the app: of two views, the larger is newer. */
   version: z.number().int().nonnegative(),
 })
@@ -112,9 +117,10 @@ export const orchestratorView = invokeChannel('orchestrator.view', z.object({ no
 
 /**
  * "New Orchestrator Session": the Orchestrator's current Session goes to the history and a new one becomes
- * the Project's Orchestrator. Refused while a turn runs. Answers the new view.
+ * the Project's Orchestrator. Refused while its turn works, and while more background tasks of it live than `endTasks`,
+ * the number the person agreed to end. Answers the new view.
  */
-export const orchestratorNewConversation = invokeChannel('orchestrator.newConversation', z.object({ projectId }), orchestratorViewSchema, 'project', 'write')
+export const orchestratorNewConversation = invokeChannel('orchestrator.newConversation', z.object({ projectId, endTasks: endTasksSchema.optional() }), orchestratorViewSchema, 'project', 'write')
 
 /** A view changed; sent to every window. */
 export const orchestratorChanged = eventChannel('orchestrator.changed', orchestratorViewSchema, 'project', 'read')

@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
+import { chatWorkStarted } from '../../src/main/assistant/session/chat-work'
 import { moveStarted } from '../../src/main/projects/moves-in-flight'
 import type { RunStarted } from '../../src/main/schedules/run'
 import { ScheduleScheduler, type ScheduleSchedulerDeps } from '../../src/main/schedules/scheduler'
@@ -54,6 +55,16 @@ describe('idle (spec R6)', () => {
   it('is false while a Session is busy or asks for a permission', () => {
     expect(idle({ ...quiet, sessions: () => [{ state: 'busy', backgroundTasks: 0 }] })).toBe(false)
     expect(idle({ ...quiet, sessions: () => [{ state: 'needs_permission', backgroundTasks: 0 }] })).toBe(false)
+  })
+
+  it("is false while the Assistant's chat answers, a question of it included (worfy-polish ticket 556)", () => {
+    const over = [chatWorkStarted(), chatWorkStarted()]
+    expect(idle(quiet)).toBe(false)
+    over[0]!()
+    over[0]!()
+    expect(idle(quiet)).toBe(false)
+    over[1]!()
+    expect(idle(quiet)).toBe(true)
   })
 
   it('is false while an idle Session has a background task', () => {

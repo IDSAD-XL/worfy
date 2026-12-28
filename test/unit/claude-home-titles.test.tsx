@@ -105,6 +105,26 @@ async function mount() {
 /** Lets pending promise callbacks run. */
 const settle = async () => act(async () => await Promise.resolve())
 
+describe('useClaudeHome: a Session that has ended (worfy-polish ticket 553)', () => {
+  it.each([true, false])('reads the history once more, for what the Session wrote last (main pushes the live list: %s)', async (push) => {
+    pushes = push
+    history = titled('Work')
+    const { hook, poll, registryChanged } = await mount()
+    await settle()
+    const before = historyReads()
+    await registryChanged()
+    expect(historyReads()).toBe(before)
+    history = [{ ...titled('Work')[0]!, modifiedAt: 2, live: false }]
+    liveNow = []
+    await registryChanged()
+    if (!push) await poll()
+    expect(historyReads()).toBe(before + 1)
+    expect(hook.result.current).toMatchObject({ live: [], history: [{ modifiedAt: 2 }] })
+    await registryChanged()
+    expect(historyReads()).toBe(before + 1)
+  })
+})
+
 describe('useClaudeHome: titles of live Sessions', () => {
   it('reads the history again after the transcript of an untitled live Session changes, once for the changes of TITLE_READ_MS', async () => {
     const { hook, poll, transcriptChanged } = await mount()

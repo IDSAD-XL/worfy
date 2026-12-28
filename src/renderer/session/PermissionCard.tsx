@@ -319,101 +319,120 @@ function useResolution(sessionId: string | null, requestId: string): Resolution 
 
 export function PermissionCard({ request, sessionId }: PermissionCardProps) {
   const resolution = useResolution(sessionId, request.requestId)
-  const [sending, setSending] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
   // On a read-only screen (worfy-link ticket 25) the request shows; answering it is inactive.
   const readOnly = useReadOnly()
+  const answer = sessionId === null ? null : (decision: string) => invoke('agent.permission', { sessionId, requestId: request.requestId, decision })
+  return (
+    <div className="w-tr__row" data-testid="permission-card" data-request-id={request.requestId} data-resolution={resolution ?? 'open'}>
+      <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
+      <div className="w-tr__body">
+        <PermissionBox request={request} resolution={resolution} readOnly={readOnly} channel="agent.permission" answer={answer} />
+      </div>
+    </div>
+  )
+}
+
+export interface PermissionBoxProps {
+  request: PermissionRequestEvent
+  /** How it was resolved; null while it is open. */
+  resolution: Resolution | null
+  readOnly: ReturnType<typeof useReadOnly>
+  /** The channel `answer` goes by: a person reads a refusal without its name. */
+  channel: 'agent.permission' | 'assistant.answer'
+  /** Sends the answer, the id of an option, to main; null: there is nobody to send it to. */
+  answer: ((optionId: string) => Promise<{ ok: true; value: { answered: boolean } } | { ok: false; error: string }>) | null
+}
+
+/** The request itself, in a transcript (PermissionCard) and in the chat of the Assistant (src/renderer/assistant/ChatQuestion.tsx). */
+export function PermissionBox({ request, resolution, readOnly, channel, answer: send }: PermissionBoxProps) {
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const description = request.description ?? request.title
   const command = commandOf(request.toolName, request.input)
   const proposal = proposalOf(request)
   const reason = request.reason === undefined ? null : reasonLine(request.reason)
 
   const answer = async (optionId: string): Promise<void> => {
-    if (sessionId === null) return
+    if (send === null) return
     setSending(true)
     setProblem(null)
-    const result = await invoke('agent.permission', { sessionId, requestId: request.requestId, decision: optionId })
+    const result = await send(optionId)
     setSending(false)
-    if (!result.ok) setProblem(answerProblem('agent.permission', result.error))
+    if (!result.ok) setProblem(answerProblem(channel, result.error))
     else if (!result.value.answered) setProblem('This request is no longer open')
   }
 
-  const open = resolution === null && sessionId !== null
+  const open = resolution === null && send !== null
   return (
-    <div className="w-tr__row" data-testid="permission-card" data-request-id={request.requestId} data-resolution={resolution ?? 'open'}>
-      <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
-      <div className="w-tr__body">
-        <div className="w-permission" data-open={open}>
-          {proposal !== null ? (
-            <>
-              <div className="w-permission__head">
-                <span className="w-permission__title">Profile change proposed</span>
-              </div>
-              <ProposalRows proposal={proposal} />
-            </>
-          ) : (
-            <>
-              <div className="w-permission__head">
-                <span className="w-permission__title">Permission request</span>
-                <span className="w-permission__tool w-mono" data-testid="permission-tool">
-                  {command === null ? visible(request.subject) : visibleLines(request.subject)}
-                </span>
-              </div>
-              {description !== null ? <div className="w-permission__description">{isMcpCallTitle(request.title) ? visible(description) : visibleLines(description)}</div> : null}
-              <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
-                {permissionInputText(request.toolName, request.input)}
-              </pre>
-            </>
-          )}
-          {command?.cwd != null ? (
-            <div className="w-permission__note w-mono" data-testid="permission-cwd" title="The folder the command runs in">
-              in {visible(command.cwd)}
-            </div>
-          ) : null}
-          {accessNotes(request.toolName, request.input).map((note) => (
-            <div key={note.text} className="w-permission__note w-mono" data-testid={note.testId}>
-              {note.text}
-            </div>
-          ))}
-          {reason !== null ? (
-            <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.tooltip}>
-              Why it asks: {reason.text}
-            </div>
-          ) : null}
-          {request.blockedPath !== null ? (
-            <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
-              {visible(request.blockedPath)}
-            </div>
-          ) : null}
-          {open ? (
-            <div className="w-permission__actions">
-              {request.options.map((option) => (
-                <Button
-                  key={option.id}
-                  variant={BUTTON[option.kind].variant}
-                  quiet={BUTTON[option.kind].variant === 'danger'}
-                  className={option.kind === 'allow_always' && request.productWrite !== undefined ? 'w-permission__button--folder' : undefined}
-                  data-testid={BUTTON[option.kind].testId}
-                  data-option-id={option.id}
-                  disabled={sending}
-                  {...writeAction(readOnly, () => void answer(option.id), option.kind === 'allow_always' ? alwaysTooltip(request) : undefined)}
-                >
-                  {visible(option.label)}
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <div className="w-permission__resolved w-mono" data-testid="permission-resolution">
-              {resolution === null ? 'Not answered' : resolutionText(request, resolution)}
-            </div>
-          )}
-          {open && problem !== null ? (
-            <div className="w-permission__problem" role="alert">
-              {problem}
-            </div>
-          ) : null}
+    <div className="w-permission" data-open={open}>
+      {proposal !== null ? (
+        <>
+          <div className="w-permission__head">
+            <span className="w-permission__title">Profile change proposed</span>
+          </div>
+          <ProposalRows proposal={proposal} />
+        </>
+      ) : (
+        <>
+          <div className="w-permission__head">
+            <span className="w-permission__title">Permission request</span>
+            <span className="w-permission__tool w-mono" data-testid="permission-tool">
+              {command === null ? visible(request.subject) : visibleLines(request.subject)}
+            </span>
+          </div>
+          {description !== null ? <div className="w-permission__description">{isMcpCallTitle(request.title) ? visible(description) : visibleLines(description)}</div> : null}
+          <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
+            {permissionInputText(request.toolName, request.input)}
+          </pre>
+        </>
+      )}
+      {command?.cwd != null ? (
+        <div className="w-permission__note w-mono" data-testid="permission-cwd" title="The folder the command runs in">
+          in {visible(command.cwd)}
         </div>
-      </div>
+      ) : null}
+      {accessNotes(request.toolName, request.input).map((note) => (
+        <div key={note.text} className="w-permission__note w-mono" data-testid={note.testId}>
+          {note.text}
+        </div>
+      ))}
+      {reason !== null ? (
+        <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.tooltip}>
+          Why it asks: {reason.text}
+        </div>
+      ) : null}
+      {request.blockedPath !== null ? (
+        <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
+          {visible(request.blockedPath)}
+        </div>
+      ) : null}
+      {open ? (
+        <div className="w-permission__actions">
+          {request.options.map((option) => (
+            <Button
+              key={option.id}
+              variant={BUTTON[option.kind].variant}
+              quiet={BUTTON[option.kind].variant === 'danger'}
+              className={option.kind === 'allow_always' && request.productWrite !== undefined ? 'w-permission__button--folder' : undefined}
+              data-testid={BUTTON[option.kind].testId}
+              data-option-id={option.id}
+              disabled={sending}
+              {...writeAction(readOnly, () => void answer(option.id), option.kind === 'allow_always' ? alwaysTooltip(request) : undefined)}
+            >
+              {visible(option.label)}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <div className="w-permission__resolved w-mono" data-testid="permission-resolution">
+          {resolution === null ? 'Not answered' : resolutionText(request, resolution)}
+        </div>
+      )}
+      {open && problem !== null ? (
+        <div className="w-permission__problem" role="alert">
+          {problem}
+        </div>
+      ) : null}
     </div>
   )
 }

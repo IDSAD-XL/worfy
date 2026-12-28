@@ -21,6 +21,14 @@ export interface ActionJournal {
   lines(): ActionJournalLine[]
 }
 
+const lineListeners = new Set<() => void>()
+
+/** Told after each line a journal file took: the home of a pair reads the lines here (worfy-assistant-home ticket 04). Answers the function that stops it. */
+export function onActionJournalLine(listener: () => void): () => void {
+  lineListeners.add(listener)
+  return () => void lineListeners.delete(listener)
+}
+
 /** The journal file under worfy's data root. */
 export function actionJournalPath(root: string): string {
   return join(root, 'assistant', 'journal.json')
@@ -36,6 +44,7 @@ export function actionJournalFile(file: string, now: () => number): ActionJourna
     append: (line) => {
       const oldest = now() - JOURNAL_KEEP_MS
       writeJsonFile(file, actionJournalFileSchema, { lines: [...read().filter((each) => each.at >= oldest), line] })
+      for (const listener of [...lineListeners]) listener()
     },
     lines: read,
   }

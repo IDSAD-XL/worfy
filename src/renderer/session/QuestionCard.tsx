@@ -10,6 +10,7 @@ import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
+import { AnswerOption } from './AnswerOption'
 import { DontAskAgain } from './DontAskAgain'
 import type { QuestionRequestEvent } from './open-requests'
 import { answersWithEnter } from './question-keys'
@@ -94,22 +95,8 @@ function withOther(question: Question, pick: QuestionPick, text: string): Questi
 /** The picks as main takes them: blank "Other" text is none. */
 const sent = (picks: readonly QuestionPick[]): QuestionPick[] => picks.map(({ selected, other }) => ({ selected, other: other !== null && other.trim() !== '' ? other : null }))
 
-/** The text of an option button: its key, its mark, its label and description. */
-function OptionText({ option, index, multi }: { option: Question['options'][number]; index: number; multi: boolean }) {
-  const { shown } = useContext(MaskingContext)
-  return (
-    <>
-      <span className="w-question__key w-mono" aria-hidden="true">
-        {index < 4 ? index + 1 : ''}
-      </span>
-      <span className="w-question__mark" aria-hidden="true" data-multi={multi} />
-      <span className="w-question__label">
-        <span className="w-question__name">{maskedText(option.label, shown)}</span>
-        {option.description !== '' ? <span className="w-question__description">{maskedText(option.description, shown)}</span> : null}
-      </span>
-    </>
-  )
-}
+/** The inside of the option at `index`: 1–4 pick the first four. */
+const optionText = ({ label, description }: Question['options'][number], index: number, multi: boolean): ReactNode => <AnswerOption sign={index < 4 ? `${index + 1}` : ''} label={label} description={description} multi={multi} />
 
 export interface ResolvedQuestionsProps {
   /** The request's id, or the call's id for a question read back from the Session's file. */
@@ -337,7 +324,7 @@ export function QuestionCard({ request, sessionId, projectId, takesFocus = true 
                         aria-checked={chosen}
                         {...writeAction(hint, () => change(toggled(question, pick, option.label)))}
                       >
-                        <OptionText option={option} index={index} multi />
+                        {optionText(option, index, true)}
                       </button>
                     )
                   })}
@@ -360,7 +347,7 @@ export function QuestionCard({ request, sessionId, projectId, takesFocus = true 
                       // The choice goes through the group; writeAction gives the read-only marks and tooltip.
                       {...writeAction(hint, () => undefined)}
                     >
-                      <OptionText option={option} index={index} multi={false} />
+                      {optionText(option, index, false)}
                     </Radio>
                   ))}
                 </RadioGroup>

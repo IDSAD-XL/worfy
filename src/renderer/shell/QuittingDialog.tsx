@@ -8,6 +8,7 @@
 //
 // Before the quit begins the same window asks when a Canvas could not be written to the disk (worfy-polish ticket 472):
 // which Project, why, and what is lost. "Restart now" of an Update and the roll back ask here too. Cancel, or Esc, leaves worfy open.
+// It asks the same way while the chat of the Assistant is at work, whose answer would be cut off (worfy-polish ticket 556).
 // Main keeps the list as it is now, and the answer names the Canvases that were on the screen: a yes loses no other (ticket 478).
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { QuitGraceView, QuitProgress, QuitQuestion } from '../../shared/ipc/quit-grace'
@@ -49,37 +50,47 @@ function clockOf(seconds: number): string {
 /** What the question's title and its button call the action. */
 const ACTION_WORDS: Record<QuitQuestion['action'], string> = { quit: 'Quit', restart: 'Restart', rollback: 'Roll back' }
 
-/** The question before a quit, a restart or a roll back that loses what a Canvas could not write. */
+/** The question before a quit, a restart or a roll back that loses what a Canvas could not write, or cuts the Assistant's chat off. */
 export function UnsavedQuestion({ question, onAnswer }: { question: QuitQuestion; onAnswer: (lose: boolean) => void }) {
   const titleId = useId()
   const cancel = useRef<HTMLButtonElement>(null)
   const what = ACTION_WORDS[question.action]
   const one = question.canvases.length === 1
+  const unsaved = question.canvases.length > 0
   return (
     // Cancel first: Enter right after opening loses nothing.
     <Dialog open onClose={() => onAnswer(false)} labelledBy={titleId} className="" style={styles.dialog} closeOnBackdrop={false} initialFocus={() => cancel.current} data-testid="quit-unsaved">
       <div style={styles.header}>
         <h2 id={titleId} style={styles.title}>
-          {what} without saving the Canvas?
+          {unsaved ? `${what} without saving the Canvas?` : `${what} while the Assistant’s chat is working?`}
         </h2>
       </div>
       <div style={styles.body}>
-        <p style={styles.text}>worfy could not write {one ? 'this Canvas' : 'these Canvases'} to the disk:</p>
-        <ul style={{ ...styles.list, fontFamily: 'inherit' }} role="alert" data-testid="quit-unsaved-canvases">
-          {question.canvases.map((canvas) => (
-            <li key={canvas.projectId}>
-              {canvas.name}: {canvas.reason}
-            </li>
-          ))}
-        </ul>
-        <p style={styles.text}>Everything changed there since the last save is lost: the text of notes, new Nodes and where they stand. With Cancel worfy stays open and tries the write again by itself.</p>
+        {unsaved ? (
+          <>
+            <p style={styles.text}>worfy could not write {one ? 'this Canvas' : 'these Canvases'} to the disk:</p>
+            <ul style={{ ...styles.list, fontFamily: 'inherit' }} role="alert" data-testid="quit-unsaved-canvases">
+              {question.canvases.map((canvas) => (
+                <li key={canvas.projectId}>
+                  {canvas.name}: {canvas.reason}
+                </li>
+              ))}
+            </ul>
+            <p style={styles.text}>Everything changed there since the last save is lost: the text of notes, new Nodes and where they stand. With Cancel worfy stays open and tries the write again by itself.</p>
+          </>
+        ) : null}
+        {question.chat === true ? (
+          <p style={styles.text} data-testid="quit-chat-works">
+            The Assistant’s chat is working. Its answer would be cut off: what it did until then stays, and the step it is at may stay half done. With Cancel it goes on.
+          </p>
+        ) : null}
       </div>
       <div style={styles.footer}>
         <Button ref={cancel} onClick={() => onAnswer(false)}>
           Cancel
         </Button>
         <Button variant="primary" onClick={() => onAnswer(true)}>
-          {what} and lose the changes
+          {unsaved ? `${what} and lose the changes` : `${what} anyway`}
         </Button>
       </div>
     </Dialog>

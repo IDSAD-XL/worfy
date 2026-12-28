@@ -1,5 +1,5 @@
 // The transcript says which calls Auto-approval All let through (worfy-polish ticket 497, point 7): a mark on the call's own
-// row, on the step of a Subagent and on the Subagent's row, on the line the calls fold into with tools hidden. No mark for a
+// row, on the step of a Subagent and on the Subagent's row, on the line of icons the calls make in Compact. No mark for a
 // decision of the policy (On, Shadow), which only a run has, nor for a call nobody was asked about. A Product Session's chat
 // draws no tool calls: there a write outside its folder is a line of its own. The approvals stand beside the events of the
 // Session (store.ts, approved-calls.ts), so they take no place in its history.
@@ -36,9 +36,9 @@ const send = (...events: AgentEvent[]) => act(() => events.forEach((event) => ac
 const log = () => useSessionLogs.getState().logs[sessionId]!
 
 /** The transcript of the live Session. */
-function Live({ hideTools }: { hideTools?: boolean }) {
+function Live({ compact }: { compact?: boolean }) {
   const { events, first } = useSessionLog(sessionId)
-  return <Transcript events={events} firstIndex={first} sessionId={sessionId} hideTools={hideTools} />
+  return <Transcript events={events} firstIndex={first} sessionId={sessionId} compact={compact} />
 }
 
 beforeEach(() => {
@@ -59,10 +59,11 @@ describe('the calls Auto-approval All let through', () => {
     expect(screen.getAllByTestId('tool-approved')[0]!.title).toBe('Auto-approval All said yes to this call')
   })
 
-  it('are counted on the line they fold into with tools hidden', () => {
+  it('are counted on their line of icons in Compact, and named in the tooltip of the icon', () => {
     send(use('one'), decided('one'), done('one'), use('two'), done('two'))
-    render(<Live hideTools />)
-    expect(marks(screen.getByTestId('tools-folded'))).toEqual(['1 auto-approved'])
+    render(<Live compact />)
+    expect(marks(screen.getByTestId('work-strip'))).toEqual(['1 auto-approved'])
+    expect(screen.getByTestId('work-step').getAttribute('data-kit-hint')).toBe('Bash: run one · auto-approved\nBash: run two')
   })
 
   it('of a Subagent are marked on its steps while it works and counted on its row, after its end too', () => {

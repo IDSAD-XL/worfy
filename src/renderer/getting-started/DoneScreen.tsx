@@ -3,6 +3,7 @@ import '../canvas/actions/actions.css'
 import { failureReason } from '../../shared/ipc/channels'
 import { invoke } from '../ipc'
 import { requestAddProject } from '../projects/add-project'
+import { mayRemove } from '../projects/leave-question'
 import { showToast } from '../toast/toasts'
 
 /**
@@ -44,8 +45,8 @@ const styles = {
 export const REMOVED_TEXT = 'The demo project was removed.'
 
 interface Props {
-  /** Whether there is a Demo project to remove: without one the button is not offered. */
-  hasDemo: boolean
+  /** The Demo project to remove; null: there is none, and the button is not offered. */
+  demoId: string | null
   /** Back to the list of steps. */
   onShowSteps: () => void
   /**
@@ -55,12 +56,14 @@ interface Props {
   onMessage: (text: string | null) => void
 }
 
-export default function DoneScreen({ hasDemo, onShowSteps, onMessage }: Props) {
+export default function DoneScreen({ demoId, onShowSteps, onMessage }: Props) {
   const [busy, setBusy] = useState(false)
 
   const remove = async (): Promise<void> => {
     onMessage(null)
     setBusy(true)
+    const free = demoId === null ? null : mayRemove(demoId)
+    if (free !== null && !(await free)) return setBusy(false)
     const result = await invoke('gettingStarted.removeDemo')
     setBusy(false)
     if (!result.ok) onMessage(failureReason('gettingStarted.removeDemo', result.error))
@@ -82,7 +85,7 @@ export default function DoneScreen({ hasDemo, onShowSteps, onMessage }: Props) {
         <button type="button" className="w-action w-action--primary" onClick={() => requestAddProject()}>
           Connect your own project
         </button>
-        {hasDemo ? (
+        {demoId !== null ? (
           <button type="button" className="w-action" disabled={busy} onClick={() => void remove()}>
             Remove the demo project
           </button>

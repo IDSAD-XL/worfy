@@ -79,7 +79,7 @@ import './mind-map.css'
 // into view, or lights it; «Show in the chat» asks the Product Session's chat to scroll to the message.
 //
 // The view is kept per topic in this window's localStorage (in worfy's data folder, ADR-0005), as the
-// Session view keeps «Hide tools» (../session/transcript-view.ts); «Hide rejected» lasts while the map is open.
+// Session view keeps «Compact / Detailed» (../session/transcript-view.ts); «Hide rejected» lasts while the map is open.
 
 export interface MindMapProps {
   projectId: string

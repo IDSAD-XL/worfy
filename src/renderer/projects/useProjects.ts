@@ -19,6 +19,7 @@ import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { invoke, invokeOn, MACHINE_PARAM, subscribe, subscribeOn, windowMachine } from '../ipc'
 import { listProjects } from '../kept-copies'
 import { linkStateNow, useMachineName } from '../machines/useMachines'
+import { mayLeaveMachine, mayOpen } from './leave-question'
 import { readOnlyHint } from './read-only'
 import { answerReadOnly } from './read-only-now'
 import { gaveWay, heldUntilShown, holdSwitch, isHolding, startPick } from './switch-hold'
@@ -154,11 +155,16 @@ async function showOn(machine: string, projectId: string | null): Promise<void> 
  * (ticket 13) open a Project. On the window's own Machine the window stays loaded: on this Machine
  * the Project becomes its active one (`projects.select`), on a Linked machine only this window
  * shows it. Another Machine loads the window again. Resolves once the Project is on screen, to the reason when it did
- * not open, and to null when it gave way to another pick meanwhile: then there is nothing to say, and what was to open
- * in it does not open in the Project left on screen.
+ * not open, and to null when it gave way to another pick meanwhile, or the person stays with the unsaved changes of a
+ * Browser (leave-question.ts): then there is nothing to say, and what was to open in it does not open in the Project
+ * left on screen.
  */
 export async function openProject(machine: string | null, projectId: string): Promise<string | null | undefined> {
   const current = windowMachine()
+  const from = projectsNow()?.activeId ?? null
+  // Not awaited when nobody is asked: the pick goes to main in the task of the click.
+  const free = machine === null ? mayOpen(from, projectId) : machine === current ? null : mayLeaveMachine(from)
+  if (free !== null && !(await free)) return null
   if (machine === null) {
     // This Machine's own Project: it becomes active here, as a click in the list always did.
     const asked = invokeOn(null, 'projects.select', { id: projectId })

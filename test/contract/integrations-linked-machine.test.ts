@@ -11,15 +11,20 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationOAuth, redirectOutcome, type OpenWindow } from '../../src/main/integrations/auth/oauth'
 import type { IntegrationProxyStatus } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { settingsPath } from '../../src/main/projects/settings'
+import { integrationSchema, type Integration } from '../../src/shared/integrations/types'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import type { EventChannel, InvokeChannel } from '../../src/shared/ipc/channels'
 import { firstVendorAccount } from '../../src/shared/vendors/account'
 import { startOAuthStub, type OAuthStub } from '../fixtures/integrations/oauth-stub'
+import { callsOf } from '../masked-sessions'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
@@ -71,9 +76,9 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-/** A call from a Linked machine with access `level`, served by this Machine's `integrations` handlers. */
-async function linked(level: 'read' | 'all', known: IntegrationProxyStatus | null = null): Promise<(channel: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>> {
-  const module = integrationsHandlers({
+/** This Machine's `integrations` handlers; `known` — what the proxy last heard from every service. */
+const handlers = (known: IntegrationProxyStatus | null = null): HandlerModule =>
+  integrationsHandlers({
     store: () => store,
     projects: { list: () => [{ id: PROJECT, name: 'alpha' }], dataDir },
     oauth: () => oauth,
@@ -81,6 +86,10 @@ async function linked(level: 'read' | 'all', known: IntegrationProxyStatus | nul
     proxy: () => ({ serviceToolsOf: async () => [], status: () => known, clearStatus: () => undefined, retell: () => undefined }),
     accounts: () => [firstVendorAccount('claude'), firstVendorAccount('codex')],
   })
+
+/** A call from a Linked machine with access `level`, served by those handlers. */
+async function linked(level: 'read' | 'all', known: IntegrationProxyStatus | null = null): Promise<(channel: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>> {
+  const module = handlers(known)
   const adapter = await createLinkIpc({ modules: { './integrations.ts': async () => module }, isLinked: () => true })
   const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: () => undefined, local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
   peer.setAccess(level)
@@ -181,5 +190,101 @@ describe('at any level', () => {
     }
     expect(store.secret(tokenId, 'access')).toBe('tok-linear-0c4d88a1')
     expect(store.list().map((integration) => integration.id)).toEqual([oauthId, tokenId])
+  })
+})
+
+// worfy-polish ticket 523: many services give an address with the key in it, and a stdio server takes it as an argument.
+describe('a key the person put in the address, the arguments or the variables', () => {
+  /** Made up; one per place, so a leak names its place. */
+  const KEYS = {
+    query: 'q3f1a9c77d2a84e60',
+    user: 'usr-51c0e7b2a9',
+    password: 'pw-8842ad01fe',
+    path: 'NzA1ZTFhOTk2ZDAy',
+    fragment: 'frag-77aa10c3',
+    argument: 'arg-c40bd1177e',
+    argumentUrl: 'dsn-9a03be5571',
+    variable: 'env-6f20cc18d4',
+    header: 'hdr-1bb5f0e2c9',
+  }
+  const leaked = (heard: unknown): string[] => Object.entries(KEYS).flatMap(([place, key]) => (JSON.stringify(heard).includes(key) ? [place] : []))
+  const ADDRESS = `https://${KEYS.user}:${KEYS.password}@mcp.example.com:8443/s/${KEYS.path}/mcp?apiKey=${KEYS.query}#${KEYS.fragment}`
+
+  let httpId: string
+  let stdioId: string
+
+  beforeEach(() => {
+    httpId = store.add({ service: 'custom', label: 'Search', auth: 'header', headerName: 'X-Key', transport: { kind: 'http', url: ADDRESS } }).id
+    store.setSecret(httpId, 'access', KEYS.header)
+    stdioId = store.add({
+      service: 'custom',
+      label: 'Database',
+      auth: 'none',
+      transport: { kind: 'stdio', command: 'npx', args: ['db-mcp', '--key', KEYS.argument, `postgres://app:${KEYS.argumentUrl}@db.example.com/shop`], env: { DB_KEY: KEYS.variable }, secretEnv: [] },
+    }).id
+  })
+
+  /** Every call open to a Linked machine that answers the record of an Integration, for `id`. */
+  const records = (id: string): [string, unknown][] => [
+    ['integrations.list', { projectId: PROJECT }],
+    ['integrations.rename', { projectId: PROJECT, id, label: `Renamed ${id}` }],
+    ['integrations.setOnIn', { projectId: PROJECT, id, onIn: 'all' }],
+    ['integrations.setAccounts', { projectId: PROJECT, id, vendor: 'claude', accounts: ['claude-first'] }],
+  ]
+  const recordIn = (value: unknown, id: string): Integration => {
+    const { integration, items } = value as { integration?: Integration; items?: { integration: Integration }[] }
+    return integration ?? items!.find((item) => item.integration.id === id)!.integration
+  }
+
+  it('is in no answer to a Linked machine, and the change it made keeps the real one', async () => {
+    const call = await linked('all')
+    for (const id of [httpId, stdioId]) {
+      const { transport } = store.get(id)!
+      for (const [channel, input] of records(id)) {
+        const answer = await call(channel, input)
+        expect(answer.ok, channel).toBe(true)
+        expect(leaked(answer), channel).toEqual([])
+        // A build from before the ticket reads it with the same schema: nothing is missing and nothing is of another kind.
+        const record = recordIn(answer.value, id)
+        expect(integrationSchema.parse(record)).toEqual(record)
+        expect(record.transport, channel).toEqual(
+          id === httpId ? { kind: 'http', url: 'https://mcp.example.com:8443' } : { kind: 'stdio', command: 'npx', args: ['‹hidden›'], env: { DB_KEY: '‹hidden›' }, secretEnv: [] },
+        )
+        expect(store.get(id)!.transport, channel).toEqual(transport)
+      }
+      // On the disk too, not in memory alone.
+      expect(new IntegrationStore(join(scratch, 'integrations')).get(id)).toMatchObject({ transport, label: `Renamed ${id}`, onIn: 'all', accounts: { claude: ['claude-first'] } })
+    }
+  })
+
+  it('is not in the list and the statuses read with Read only', async () => {
+    const call = await linked('read')
+    for (const channel of ['integrations.list', 'integrations.status']) expect(leaked(await call(channel, { projectId: PROJECT }))).toEqual([])
+  })
+
+  it('a window of this Machine reads the records as they are', async () => {
+    const { here } = await callsOf(handlers())
+    for (const id of [httpId, stdioId])
+      for (const [channel, input] of records(id)) expect(recordIn(await here(channel, input), id), channel).toEqual(store.get(id))
+  })
+
+  it('an Integration without arguments and variables shows none hidden', async () => {
+    const id = store.add({ service: 'custom', label: 'Bare', auth: 'none', transport: { kind: 'stdio', command: 'my-mcp', args: [], env: {}, secretEnv: ['TOKEN'] } }).id
+    const { value } = await (await linked('read'))('integrations.list', { projectId: PROJECT })
+    expect(recordIn(value, id).transport).toEqual({ kind: 'stdio', command: 'my-mcp', args: [], env: {}, secretEnv: ['TOKEN'] })
+  })
+
+  // A channel or an event added later that carries a record must hide it too, and join records() above.
+  it('no other channel or event open to a Linked machine carries the record of an Integration', () => {
+    const domains = import.meta.glob<Record<string, unknown>>('../../src/shared/ipc/*.ts', { eager: true })
+    const channels = Object.values(domains)
+      .flatMap((exports) => Object.values(exports))
+      .filter((value): value is InvokeChannel | EventChannel => ['invoke', 'event'].includes((value as { kind?: string } | null)?.kind ?? ''))
+    const carries = (channel: InvokeChannel | EventChannel): boolean =>
+      JSON.stringify(z.toJSONSchema(channel.kind === 'event' ? channel.payload : channel.output, { unrepresentable: 'any' })).includes('"secretEnv"')
+    const carriers = new Set(channels.filter((channel) => channel.access !== 'local' && carries(channel)).map((channel) => channel.name))
+    expect([...carriers].sort()).toEqual(records('any').map(([channel]) => channel).sort())
+    // The look itself finds a record: a `local` channel has one.
+    expect(channels.filter(carries).map((channel) => channel.name)).toContain('integrations.machine')
   })
 })

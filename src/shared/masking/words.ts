@@ -97,3 +97,23 @@ export const isCallWithNumbers = (value: string): boolean =>
 /** A type of code with a digit in it: `u8[32]`, `list[Token2]`, `Buffer|Uint8Array`; and a number with its thousands apart: `12,345`. */
 export const TYPE_OR_NUMBER =
   /^(?:(?:[iuf]\d{1,3}|u?int\d{1,3}|bytes?\d{0,2})\[\d{1,4}\]|(?:list|set|dict|tuple|optional|union|sequence|type)\[[\w.,[\]]*\]|(?:\w+\|)+(?:string|number|null|undefined|str|bytes|none|buffer|uint8array)|\d{1,3}(?:[.,]\d{3})+)$/i
+
+// ---- a value in another spelling ----
+
+/** `letter` in each Unicode form, as alternatives: composed (NFC), taken apart (NFD, as macOS writes the names of files) and between the two. */
+function formsOf(letter: string): string {
+  const parts = [...letter.normalize('NFD')]
+  if (parts.length === 1) return letter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return `(?:${[letter, ...parts.map((_, at) => parts.slice(0, at).join('').normalize('NFC') + parts.slice(at).join(''))].join('|')})`
+}
+
+/**
+ * `value` as a pattern (flag `u`) in pieces, one for each character: a letter with an accent in any Unicode form, any spaces for
+ * the spaces between its words. A person types a client's name in one form, and the name of a file has it in the other.
+ */
+export const spellingPattern = (value: string): string[] =>
+  value
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .flatMap((word, at) => [...(at > 0 ? ['\\s+'] : []), ...[...word.normalize('NFC')].map(formsOf)])

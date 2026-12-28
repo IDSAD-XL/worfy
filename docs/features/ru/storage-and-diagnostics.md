@@ -203,7 +203,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `usage-index` (папка) | Индекс транскриптов для Limits ledger и Work track: `files/<hash>.json`, по одному на файл транскрипта в Claude home, с местом, где остановилось его чтение, и урезанными записями, которые оно дало (время, id, число token-ов, без текста); `set-aside/` — сохранённые файлы, которые не разобрались, не загрузились, были другой версии или чья последняя загрузка оборвалась (их часть индекса строится заново); `loading`, который есть только во время загрузки индекса, — имя сохранённого файла, который загружается. Транскрипт, последний раз записанный больше 35 дней назад, выпадает, а отложенное или оставленное записью удаляется на старте, когда оно старше 3 дней; удаление папки только замедляет следующее чтение | `src/main/usage/transcript-index/store.ts` |
 | `guard-log` (папка) | `<id>.jsonl`, по файлу на Session, которую запустил worfy: строки, которые guard hook Harness-а дописывает при каждом отказе (`WORFY_GUARD_LOG`); run Autopilot копирует отказы своей Session в свой journal. worfy создаёт папку и никогда её не чистит: файлы остаются, пока их не удалит пользователь | `src/main/agent/guard-log.ts` |
 | `session-states` (папка) | `<sessionId>.jsonl`, по файлу на Session Claude Code или Codex, которую ведёт worfy: строка на каждую смену состояния Session, каждое ожидание ответа человека (начало и конец, с id вызова tool, к которому оно относится), каждый `status` requesting или compacting и каждый `result` (длительность, token-ы, стоимость этой части хода и нарастающий итог). Никакого текста: ни prompt-а, ни аргумента или результата tool, ни ответа модели, ни решения о разрешении. Session, запущенная под временным id, переносит свои строки в файл id, который даёт ей её Vendor. Его читают для прежнего хода Session Claude Code в виде Sequence ([Transcripts and usage](transcripts-and-usage.md)) и для ожиданий и ошибок Session на Work track ([Work track](work-track.md)), а в окно как есть он никогда не отправляется; прежний ход Codex его не читает. Файл, последний раз записанный больше 35 дней назад, удаляется на старте; удаление папки теряет только эти цифры прошлых ходов | `src/main/agent/session-states.ts` |
-| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова, проверки источника и запроса Summary, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет; `items.json`, пункты ядра внимания самой Machine, а не одного Project-а (Limits, строка Health check), с ключами уже принятых событий; пункт без события 14 суток удаляется; `wake.json`, что решение будить Assistant-а ему передало: каждый пункт с числом его событий, когда начал ждать каждый ещё не переданный пункт, пункты, которые ждут срочного пробуждения, последнее пробуждение, день последнего утреннего пробуждения и когда оно впервые прошло; `memory.json`, память Assistant-а: Duty, как их настроил пользователь, их счётчики и пауза, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы пользователя — каждая новая Session Assistant-а получает её в первом сообщении; `journal.json`, журнал действий закрытого списка: строка на каждое действие, сделанное, отклонённое или переданное выше, с пунктом, который его вызвал; старше 14 суток ничего нет; `window.json`, раздел Assistant-а: отложенные пункты, like и dislike сообщений Assistant-а, разговор, не больше 200 сообщений и 1 000 оценок, и последний текст Summary, где на месте скрытых значений стоят placeholder-ы; `chat.json`, чат с Assistant-ом, кроме его сообщений: id его Session Claude Code, её нарастающая стоимость, размер её контекста, когда пользователь писал последний раз и сжимали ли её с тех пор, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений Assistant-а, которых ей ещё не сообщили (не больше 20), без единого сообщения пользователя; `intro.json`, знакомство: что пользователь сделал с единственным предложением включить Assistant-а, было ли показано сообщение после обновления и должно ли знакомство ещё быть или уже прошло; `session`, пустая папка вне любого Project-а, в которой идут Session-ы Assistant-а; транскрипт чата Claude Code хранит в своей папке config, а транскрипта пробуждения не хранит | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
+| `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова, проверки источника и запроса Summary, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет; `items.json`, пункты ядра внимания самой Machine, а не одного Project-а (Limits, строка Health check), с ключами уже принятых событий; пункт без события 14 суток удаляется; `wake.json`, что решение будить Assistant-а ему передало: каждый пункт с числом его событий, когда начал ждать каждый ещё не переданный пункт, пункты, которые ждут срочного пробуждения, последнее пробуждение, день последнего утреннего пробуждения и когда оно впервые прошло; `memory.json`, память Assistant-а: Duty, как их настроил пользователь, их счётчики и пауза, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы пользователя — каждая новая Session Assistant-а получает её в первом сообщении; `journal.json`, журнал действий закрытого списка: строка на каждое действие, сделанное, отклонённое или переданное выше, с пунктом, который его вызвал; старше 14 суток ничего нет; `window.json`, раздел Assistant-а: отложенные пункты, like и dislike сообщений Assistant-а, разговор, не больше 200 сообщений и 1 000 оценок, и последний текст Summary, где на месте скрытых значений стоят placeholder-ы; `chat.json`, чат с Assistant-ом, кроме его сообщений: id его Session Claude Code, её нарастающая стоимость, размер её контекста, когда пользователь писал последний раз и сжимали ли её с тех пор, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений Assistant-а, которых ей ещё не сообщили (не больше 20), без единого сообщения пользователя; `change-cards.json`, последние 40 карточек изменений чата, у каждой — вызов функции worfy, который ждёт Accept или уже выполнен, сообщение пользователя, на которое она отвечает, что с ней стало и что вернёт Undo; `intro.json`, знакомство: что пользователь сделал с единственным предложением включить Assistant-а, было ли показано сообщение после обновления и должно ли знакомство ещё быть или уже прошло; `session`, пустая папка вне любого Project-а, в которой идут Session-ы Assistant-а; транскрипт чата Claude Code хранит в своей папке config, а транскрипта пробуждения не хранит | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/calls/cards.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | Для каждого вида проверки источника (Slack, Jira): когда она последний раз началась, когда последний раз удалась и сколько раз подряд не удалась; файла нет, пока ни одна проверка не включена | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (папка) | Пустая папка вне любого Project-а, в которой идёт каждая проверка источника через connector claude.ai | `src/main/vendors/claude/connector-check.ts` |
 | `integrations` (папка) | `integrations.json`, Integration-ы Machine, и `secrets.json`, их секреты | `src/main/integrations/store.ts` |
@@ -214,7 +214,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `linked-prototypes` (папка) | Кэш прототипов Linked machine, очищается при старте worfy | `src/main/results/linked-prototypes.ts` |
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
-| `diagnostics` (папка) | `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
+| `diagnostics` (папка) | `app.log`, `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
 
 У `secrets.json` своё чтение и своя запись, тоже атомарная и с тем же откладыванием, потому что его сообщения об ошибках не
 должны цитировать файл: в нём закрытый ключ и исходящие токены. Его режим — 0600, в папке с режимом 0700.
@@ -273,18 +273,60 @@ Project-ы вместе, как и запись перед тем, как вых
 
 | Что случилось | Где это видно |
 |---|---|
+| В worfy что-то пошло не так: предупреждение или ошибка main, ошибка окна, неудачная сборка Update | Запись в `app.log` в папке данных |
 | worfy не смог запуститься | Окно ошибки и stderr, затем exit code 1 |
 | Завершился renderer-процесс или вспомогательный процесс | Одна строка в log-файле в папке данных |
-| Необработанное исключение в main | Stack в stderr, затем окно ошибки Electron |
+| Необработанное исключение в main | Stack в stderr и в `app.log`, затем окно ошибки Electron |
 | worfy перестал отвечать (macOS) | Stack-и потоков в файлах, из скрипта, запущенного вручную |
 | Сколько памяти использует worfy | Цифра в popover-е chip-а версии в footer-е |
 | Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням и самые новые строки в Settings → Diagnostics |
 | Окно потратило на один кадр 100 ms и больше | Одна строка во втором log-файле в той же папке; число по дням и самые новые строки в Settings → Diagnostics |
 | У фриза нужно найти причину | Два CPU profile-я, main и окна, записанные из Settings → Diagnostics |
 
-Общего log-файла у worfy нет. Вывод консоли идёт в stdout и stderr процесса. Свои файлы ведут два Feature: journal
-[Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. Log
-блоков main thread и log долгих кадров ротируются так же.
+Вывод консоли идёт в stdout и stderr процесса, а то, что пошло не так, — ещё и в `app.log` (см.
+[Собственный log worfy](#собственный-log-worfy)). Свои файлы ведут два Feature: journal [Autopilot](autopilot.md) и строки
+`[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. `app.log`, log блоков main thread и log
+долгих кадров ротируются так же.
+
+#### Собственный log worfy
+
+`diagnostics/app.log` в папке данных говорит, что пошло не так в worfy, когда и в какой сборке. «Open log folder» в
+Settings → Diagnostics открывает его папку, и файл можно самому послать разработчику: worfy его никуда не отправляет.
+
+```text
+2026-12-28T09:15:02.113Z 3522 error [update] build failed: package, exit 1
+  $ pnpm package
+  pnpm exited with 1
+```
+
+В записи время, номер сборки (`-` у сборки без номера), уровень и текст. Текст начинается с метки в квадратных скобках, а
+каждая его следующая строка — с двух пробелов. Уровни:
+
+| Уровень | Что это |
+|---|---|
+| `warn`, `error` | Предупреждение или ошибка, которую main напечатал в консоль, если её текст начинается с метки, например `[update]` |
+| `uncaught` | Необработанное исключение или rejection в main, со stack-ом; метка — `main-uncaught` |
+| `window` | Ошибка окна: `react` — часть, которая не отрисовалась, с её компонентом, `error` — ошибка, которую никто не поймал, `rejection` — promise, отказ которого никто не обработал |
+
+В строке консоли без метки может быть текст чужой программы, поэтому такие строки только считаются: раз в час и при выходе
+пишется `[app-log] unlabelled: <n>` — число с прошлой такой строки. Одно окно пишет не больше 20 ошибок в минуту, остальные
+становятся одной строкой `[window] <n> more errors`. Сообщение браузера «ResizeObserver loop» — не ошибка и не пишется.
+Неудачная сборка Update — одна запись: шаг, его exit code и последние 20 строк его вывода. Сборка, которую остановил выход
+из worfy, записи не даёт.
+
+В записи не больше 30 строк и 8 000 символов. Перед записью секреты известного вида становятся `[redacted]`: ключи и token-ы,
+значение после `Bearer`, значение переменной или опции, чьё имя говорит, что это секрет. В строке `[link]` скрыты ещё код
+для связи и token устройства. Объект пишется только как `(object)`, потому что в нём может быть окружение или prompt, а
+ошибка — только своим stack-ом и причинами. Кусок текста, который цитирует ошибка JSON, убирается. От команды, которая
+упала, остаются программа и её подкоманда. То, что команда ответила, остаётся, когда у worfy есть сама ошибка; когда есть
+только текст сообщения, как у необработанного rejection-а или ошибки окна, ответ тоже убирается, до самого stack-а. Из URL
+убираются пользователь, пароль, query и fragment: `https://example.com/a?…`. Пути и имена Project-ов не скрываются.
+
+Файл появляется с первой записью и доступен только этому пользователю (права 0600, кроме Windows). Когда он вырос бы больше
+1 MiB, он становится `app.log.1`, старые файлы сдвигаются до `.3`, самый старый удаляется. Если файл нельзя записать, worfy
+говорит об этом один раз в консоли и работает без него. Пока один из файлов держит другая программа (Windows), строки идут
+дальше в `app.log`, и теряется не больше самого старого файла. Нативного crash-а main, строк `console.log` и того, что печатает
+второй старт перед выходом, в нём нет.
 
 #### Неудачный старт
 
@@ -318,21 +360,23 @@ Getting started, обновление Limits и иконка в Dock у developm
 `process-gone.jsonl` в папке `logs` внутри папки данных:
 
 ```json
-{"time":"2026-10-10T12:00:00.000Z","process":"renderer","reason":"crashed","exitCode":11}
-{"time":"2026-10-10T12:00:05.000Z","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
+{"time":"2026-10-10T12:00:00.000Z","build":"3522","process":"renderer","reason":"crashed","exitCode":11}
+{"time":"2026-10-10T12:00:05.000Z","build":"3522","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
 ```
 
-В строке время, вид процесса, причина, exit code и service, если Electron его называет. В ней нет URL, пути и ничего от
+В строке время, номер сборки (`-` у сборки без номера; в строках старых сборок такого поля нет), вид процесса, причина,
+exit code и service, если Electron его называет. В ней нет URL, пути и ничего от
 Session. В текстовом значении каждый символ, кроме буквы, цифры, пробела, `.`, `_` или `-`, становится `?`, а значение
 обрезается до 80 символов. Значение, которое не текст, — это `unknown`, а exit code, который не целое число, — `null`.
 
-Это только запись: worfy ничего не показывает и не открывает окно заново. Файл появляется с первым событием и не обрезается.
-Строка, которую нельзя записать, идёт в `console.error`.
+Это только запись: worfy ничего не показывает и не открывает окно заново. Файл появляется с первым событием.
+Если при старте worfy он больше 256 KB, в нём остаются последние 500 строк. Строка, которую нельзя записать, идёт в `console.error`.
 
 #### Необработанное исключение
 
-Необработанное исключение в main пишет в stderr `[worfy] uncaught exception in main (<origin>): <stack>`. Затем окно ошибки
-Electron появляется как обычно и блокирует главный поток, пока по нему не щёлкнут.
+Необработанное исключение в main пишет в stderr `[worfy] uncaught exception in main (<origin>): <stack>` и, когда log уже
+открыт, запись в `app.log`. Затем окно ошибки Electron появляется как обычно и блокирует главный поток, пока по нему не
+щёлкнут. Необработанный rejection окна не показывает: он остаётся предупреждением в stderr и записью в `app.log`.
 
 #### Stack-и зависшего приложения (macOS)
 
@@ -443,9 +487,9 @@ profile-ей сохранено. Неудачная запись говорит 
 #### On a Linked machine
 
 Цифра памяти всегда относится к Machine самого экрана: её каналы — `local`, и Linked machine до них не дотягивается. Каждая Machine
-пишет свои `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает. Каналы `diagnostics` тоже `local`: Settings →
+пишет свои `app.log`, `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает. Каналы `diagnostics` тоже `local`: Settings →
 Diagnostics показывает блоки и долгие кадры Machine самого экрана, окно, которое показывает Linked machine, пишет свои
-долгие кадры в log своей Machine, а Linked machine не может ни записать строку, ни снять profile.
+долгие кадры и ошибки в log-и своей Machine, а Linked machine не может ни записать строку, ни снять profile.
 
 ### How it works
 
@@ -495,6 +539,10 @@ Diagnostics показывает блоки и долгие кадры Machine �
 | `src/main/index.ts` | Порядок старта и какие части считаются шагами. |
 | `src/main/window.ts` | Сообщает о неудачной загрузке страницы первого окна как о шаге `loadURL` или `loadFile`. |
 | `src/main/diagnostics/process-gone.ts` | `installProcessGone` подписывается на `render-process-gone` и `child-process-gone`, как первый шаг после `ready`. |
+| `src/main/diagnostics/app-log.ts` | `openAppLog`, первый шаг старта после lock-а единственного экземпляра: форма записи, что в неё не попадает, счётчики и `onAppLogRecord`. |
+| `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Откуда берутся записи: копия консоли main, общая с journal-ом Link, и то, что main не поймал. |
+| `src/main/storage/rotating-file.ts` | Файл с ротацией по размеру, общий с journal-ом Link. |
+| `src/renderer/diagnostics/window-errors.ts` | Ошибки окна и их отправка в main; ставится один раз в `src/renderer/main.tsx`, вызывается из `ErrorBoundary`. |
 | `src/main/diagnostics/uncaught-stderr.ts` | `reportUncaughtToStderr`, первая инструкция `src/main/index.ts` после импортов. |
 | `src/main/diagnostics/memory.ts` | `MemorySampler` поверх `app.getAppMetrics()`, следует за настройкой `memoryIndicator`. |
 | `src/shared/memory.ts` | Сумма по видам процессов, формат и tooltip. Чистый модуль. |
@@ -503,7 +551,7 @@ Diagnostics показывает блоки и долгие кадры Machine �
 | `scripts/hang-sample.mjs` | Stack-и: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | Метки (`runLabelled`, `labelled`), watchdog, log с ротацией и счёт по дням. |
 | `src/main/ipc/index.ts` | Запускает каждый вызов IPC с меткой его канала. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` и `diagnostics.cpuProfile`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog`, `diagnostics.windowError` и `diagnostics.cpuProfile`. |
 | `src/renderer/perf/long-frames.ts` | Наблюдатель долгих кадров окна, их метки и отправка в main; ставится один раз в `src/renderer/main.tsx`. |
 | `src/main/perf/cpu-profile.ts` | CPU profile main и окна и закрытие обеих целей. |
 | `src/main/workflow/reader.ts` | Помечает разбор `epic-status` как `epic-status.parse`. |
@@ -521,7 +569,13 @@ Diagnostics показывает блоки и долгие кадры Machine �
 #### Test-ы
 
 - `test/contract/startup-failure.test.ts`: окно, совет, exit code и шаги, поверх mock-а Electron.
-- `test/unit/process-gone.test.ts`: запись, что в неё не попадает и что старт подписывается до первого окна.
+- `test/unit/app-log.test.ts`: какие строки становятся записями, их форма при обратном чтении, пределы записи и файла, файл,
+  который нельзя записать или ротировать, что в него не попадает, и log рядом с journal-ом Link.
+- `test/contract/uncaught-log.test.ts`: необработанный rejection в настоящем Node, в том режиме, в котором Electron держит main.
+- `test/contract/main-app-log-wiring.test.ts`: log пишет только первый worfy над папкой данных.
+- `test/unit/window-errors.test.tsx`: каждый источник ошибок окна отправляет их один раз, и что он пропускает.
+- `test/unit/process-gone.test.ts`: запись, что в неё не попадает, обрезка до 500 строк и что старт подписывается до первого
+  окна.
 - `test/unit/uncaught-stderr.test.ts`: текст и что используется только событие monitor.
 - `test/unit/hang-sample.test.ts`: какие процессы снимаются, exit code и папка, с поддельными `ps`, `pgrep` и `sample`.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: сумма, формат и цифра.
@@ -532,7 +586,7 @@ Diagnostics показывает блоки и долгие кадры Machine �
   folder» и «Record CPU profile» с остановкой и отказом.
 - `test/unit/renderer-long-frames.test.tsx`: кадр 150 ms отправляется, а 80 ms — нет, 100 ms против 99,4 ms, запасной
   `longtask` и метки без URL и путей.
-- `test/contract/diagnostics-ipc.test.ts`: log долгих кадров, число и самые новые строки обоих log-ов и CPU profile через
+- `test/contract/diagnostics-ipc.test.ts`: ошибки окна с их пределами, log долгих кадров, число и самые новые строки обоих log-ов и CPU profile через
   поддельный debugger и настоящую Session `node:inspector`, закрытые при успехе, ошибке и втором вызове.
 - `test/contract/epic-status-parse.test.ts`: разбор помечен `epic-status.parse` для одного ref-а и для нескольких, его
   время на 100 Epic-ах и 2 000 Ticket-ах печатается.

@@ -16,11 +16,12 @@ import { LiveSessions, type LiveSessionsFs } from '../../src/main/agent/live-ses
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import type { Attachment } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { unknownSideEffects } from '../../src/shared/agent/unknown-side-effects'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { parseLiveSessions } from '../live-sessions'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({

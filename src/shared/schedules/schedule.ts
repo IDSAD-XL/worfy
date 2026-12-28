@@ -101,6 +101,11 @@ export const scheduleSchema = scheduleFieldsSchema.extend({
    * (audit-2026-12-21 ticket 22). Absent before the first Resume, and in a record of a build before it.
    */
   resumedAt: z.number().optional(),
+  /**
+   * handledUntil and resumedAt as they were each time the Machine's clock was found set back (worfy-polish ticket 528): they
+   * count again when the clock jumps past them, for then it was only behind for a while.
+   */
+  takenBack: z.array(z.object({ handledUntil: z.number(), resumedAt: z.number().optional() })).optional().catch([]),
   /** Null when there is none, or what is there cannot be read: Needs Accept. */
   consent: consentSchema.nullable().default(null).catch(null),
 })

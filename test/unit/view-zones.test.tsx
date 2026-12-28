@@ -2,7 +2,7 @@
 // header, the block of the rail under a line and the left of the footer draw the buttons the layout puts there, in its
 // order; the button of the view on screen is pressed in any zone; the badges count the Asks of main's hub (worfy-project-panel
 // ticket 09) — Acceptance and Schedules of every Project, Pull requests of the open one — and the Pipeline's dot its board; a zone
-// without buttons draws nothing; while the sidebar is hidden the rail's buttons stand at the end of the header; in focus
+// without buttons draws nothing; with no rail on screen the rail's buttons stand at the end of the header; in focus
 // mode the rail's and the footer's buttons are inert. Ticket 05 moves a button with its menu and keys, ticket 06 with a
 // drag: native drag events with a stub of DataTransfer, as test/unit/queue-list.test.tsx sends them.
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
@@ -41,7 +41,7 @@ vi.mock('../../src/renderer/pipeline/usePipeline', async (importOriginal) => ({
 }))
 // Main as the store answers a patch of the layout (ticket 05): a whole layout is kept, `null` takes the field away; the
 // answer comes later, as over IPC.
-const { patches, revision } = vi.hoisted(() => ({ patches: [] as unknown[], revision: { value: 1_000 } }))
+const { patches, revision, inFocus } = vi.hoisted(() => ({ patches: [] as unknown[], revision: { value: 1_000 }, inFocus: { visible: true } }))
 vi.mock('../../src/renderer/settings/useAppSettings', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/renderer/settings/useAppSettings')>()
   const { defaultAppSettings: fresh } = await import('../../src/shared/settings/app-settings')
@@ -52,7 +52,7 @@ vi.mock('../../src/renderer/settings/useAppSettings', async (importOriginal) => 
       return Promise.resolve().then(() => {
         revision.value += 1
         const { viewButtons } = patch
-        real.acceptAppSettings({ ...fresh(), revision: revision.value, ...(viewButtons === null || viewButtons === undefined ? {} : { viewButtons }) })
+        real.acceptAppSettings({ ...fresh(), sidebar: { collapsed: {}, visible: { normal: true, focus: inFocus.visible } }, revision: revision.value, ...(viewButtons === null || viewButtons === undefined ? {} : { viewButtons }) })
         return undefined
       })
     },
@@ -94,16 +94,30 @@ const rail = () => within(screen.getByRole('navigation', { name: 'Sidebar' })).g
 const footer = () => within(screen.getByRole('contentinfo', { name: 'Footer' })).getByRole('group', { name: 'Views' })
 const pressed = () => screen.getAllByRole('button').filter((button) => button.dataset.viewButton !== undefined && button.getAttribute('aria-pressed') === 'true')
 
-function useLayout(viewButtons: ViewButtons | undefined): void {
+function sendSettings(viewButtons?: ViewButtons): void {
   revision.value += 1
-  act(() => acceptAppSettings({ ...defaultAppSettings(), revision: revision.value, ...(viewButtons === undefined ? {} : { viewButtons }) }))
+  act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal: true, focus: inFocus.visible } }, revision: revision.value, ...(viewButtons === undefined ? {} : { viewButtons }) }))
+}
+function useLayout(viewButtons: ViewButtons | undefined): void {
+  sendSettings(viewButtons)
 }
 
 function views(over: Partial<ViewSwitch> = {}): ViewSwitch {
   return { layout: { header: ['canvas', 'session'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }, view: 'canvas', project: PROJECT, onViewChange: () => {}, ...over }
 }
 
-beforeEach(() => useLayout(undefined))
+/** Focus mode with the sidebar hidden whole: the one place without a rail (worfy-polish ticket 554). */
+function hideWhole(): void {
+  inFocus.visible = false
+  sendSettings()
+  act(() => setFocusActive(true))
+  expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull()
+}
+
+beforeEach(() => {
+  inFocus.visible = true
+  useLayout(undefined)
+})
 
 afterEach(() => {
   cleanup()
@@ -338,16 +352,28 @@ describe('the badges', () => {
     expect(count.classList.contains('w-sidebar__rail-count')).toBe(true)
   })
 
-  it('while the sidebar is hidden, the rail buttons stand at the end of the header after a line, with their badges', () => {
+  it('collapsed, the sidebar keeps the View buttons on its rail; the header has no copy of them (worfy-polish ticket 554)', () => {
+    render(<AppShell project={PROJECT} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
+    expect(names(header())).toEqual(['Canvas', 'Session'])
+    expect(header().querySelector('.w-view-zone__line')).toBeNull()
+    expect(document.querySelectorAll('[data-view-button="acceptance"]')).toHaveLength(1)
+    fireEvent.click(within(rail()).getByRole('button', { name: 'Acceptance' }))
+    expect(pressed().map((button) => button.dataset.viewButton)).toEqual(['acceptance'])
+    // The choice is kept for the next case (sidebar-visibility.ts): back as it was.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+  })
+
+  it('with the sidebar hidden whole, the rail buttons stand at the end of the header after a line, with their badges', () => {
     ready(1)
     render(<AppShell project={PROJECT} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    hideWhole()
     expect(names(header())).toEqual(['Canvas', 'Session', 'Pull requests', 'Jira', 'Acceptance'])
     expect(header().querySelector('.w-view-zone__line')).not.toBeNull()
     expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('1')
     expect(within(header()).queryByTestId('view-button-window')).toBeNull()
-    // The choice is kept for the next case (sidebar-visibility.ts): back as it was.
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    act(() => setFocusActive(false))
     expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
   })
 })
@@ -359,7 +385,6 @@ describe('focus mode', () => {
     expect(footer().closest('[inert]')).toBeNull()
     act(() => setFocusActive(true))
     // Focus mode keeps a sidebar choice of its own (sidebar-visibility.ts): shown, its rail block is inert.
-    if (screen.queryByRole('navigation', { name: 'Sidebar' }) === null) fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
     expect(rail().hasAttribute('inert')).toBe(true)
     expect(footer().hasAttribute('inert')).toBe(true)
     // The version chip stands next to the group, not in it (footer/Footer.tsx).
@@ -418,9 +443,25 @@ describe('the menu of a View button (ticket 05)', () => {
     expect(document.activeElement).toBe(viewButton('session'))
   })
 
-  it('while the sidebar is hidden, Move to Sidebar puts the button at the end of the rail: it shows in the header after the line, focused', async () => {
+  it('in a collapsed sidebar Move to Sidebar puts the button at the end of the rail, where it stands at once, focused; its menu moves it back (worfy-polish ticket 554)', async () => {
     render(<AppShell project={PROJECT} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    fireEvent.contextMenu(within(header()).getByRole('button', { name: 'Canvas' }), { clientX: 80, clientY: 20 })
+    fireEvent.click(item('Sidebar'))
+    await answered()
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance', 'Canvas'])
+    expect(names(header())).toEqual(['Session'])
+    expect(document.activeElement).toBe(within(rail()).getByRole('button', { name: 'Canvas' }))
+    fireEvent.contextMenu(viewButton('canvas')!, { clientX: 20, clientY: 300 })
+    fireEvent.click(item('Header'))
+    await answered()
+    expect(names(header())).toEqual(['Session', 'Canvas'])
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+  })
+
+  it('with the sidebar hidden whole, Move to Sidebar puts the button at the end of the rail: it shows in the header after the line, focused', async () => {
+    render(<AppShell project={PROJECT} />)
+    hideWhole()
     fireEvent.contextMenu(within(header()).getByRole('button', { name: 'Canvas' }), { clientX: 80, clientY: 20 })
     fireEvent.click(item('Sidebar'))
     expect(patches).toEqual([{ viewButtons: { header: ['session'], rail: ['pull-requests', 'jira', 'acceptance', 'canvas'], footer: ['pipeline', 'history', 'schedules'] } }])
@@ -431,7 +472,6 @@ describe('the menu of a View button (ticket 05)', () => {
     // The rail's buttons drawn in the header have the menu too: their zone is the rail.
     fireEvent.contextMenu(viewButton('canvas')!, { clientX: 300, clientY: 20 })
     expect(item('Sidebar').getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
   })
 })
 
@@ -489,7 +529,7 @@ describe('the keys that move a View button within its zone (ticket 05)', () => {
 
   it('the rail buttons drawn in the header move within the rail with ⌥← and ⌥→, and never past the line into the header', async () => {
     render(<AppShell project={PROJECT} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    hideWhole()
     const acceptance = within(header()).getByRole('button', { name: 'Acceptance' })
     acceptance.focus()
     fireEvent.keyDown(acceptance, { key: 'ArrowLeft', altKey: true })
@@ -503,7 +543,6 @@ describe('the keys that move a View button within its zone (ticket 05)', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', altKey: true })
     await answered()
     expect(patches).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
   })
 })
 
@@ -666,9 +705,24 @@ describe('a drag of a View button (ticket 06)', () => {
     expect(document.querySelector('[data-drop-zone]')).toBeNull()
   })
 
-  it('while the sidebar is hidden the rail buttons after the line at the end of the header are no drop place (owner\'s decision A): a drop there is refused', async () => {
+  it('a drag takes a button to the rail of a collapsed sidebar, at the gap under the pointer (worfy-polish ticket 554)', async () => {
     render(<AppShell project={PROJECT} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    layOut('rail')
+    const data = transfer()
+    fireEvent.dragStart(viewButton('canvas'), { dataTransfer: data })
+    expect(zoneOf('rail')?.dataset.dropZone).toBe('on')
+    dragAt(createEvent.dragOver, viewButton('pull-requests'), data, { y: 1 })
+    dragAt(createEvent.drop, viewButton('pull-requests'), data, { y: 1 })
+    fireEvent.dragEnd(viewButton('canvas'), { dataTransfer: data })
+    await answered()
+    expect(names(rail())).toEqual(['Canvas', 'Pull requests', 'Jira', 'Acceptance'])
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+  })
+
+  it('with the sidebar hidden whole the rail buttons after the line at the end of the header are no drop place (owner\'s decision A): a drop there is refused', async () => {
+    render(<AppShell project={PROJECT} />)
+    hideWhole()
     // Canvas 0–80, Session 80–160, the line 160–240, Pull requests 240–320, Jira 320–400, Acceptance 400–480.
     layOut('header')
     const data = transfer()
@@ -697,7 +751,6 @@ describe('a drag of a View button (ticket 06)', () => {
     fireEvent.dragEnd(viewButton('pipeline'), { dataTransfer: data })
     expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] } }])
     await answered()
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
   })
 
   it('within a zone of three: Canvas over the right half of Session lands between Session and Pipeline, where the marker stood', async () => {

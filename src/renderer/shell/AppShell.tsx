@@ -12,6 +12,7 @@ import { JiraView } from '../jira/JiraView'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { forgetAddProject } from '../projects/connect-progress'
+import { LeaveQuestion } from '../projects/LeaveQuestion'
 import { LibraryHost } from '../results/Library'
 import { useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
@@ -25,7 +26,8 @@ import { FirstRun } from './FirstRun'
 import { Footer } from './footer/Footer'
 import { Sidebar } from './Sidebar'
 import { ProjectWindows } from './sidebar/ProjectsSection'
-import { focusSidebarToggle, followSidebarCommand, SIDEBAR_TOGGLE_SELECTOR, useSidebarVisibility } from './sidebar-visibility'
+import { KIT_POPUP_ATTRIBUTE } from '../theme/open-layers'
+import { focusRailTab, focusSidebarToggle, followSidebarCommand, outOfSight, SIDEBAR_TOGGLE_SELECTOR, useSidebarVisibility, type SidebarState } from './sidebar-visibility'
 import { useSidebarWidthVariable } from './sidebar-width'
 import { Toolbar, type ShellView, type ToolbarProject } from './Toolbar'
 import type { ViewSwitch } from './ViewZone'
@@ -61,36 +63,37 @@ export interface AppShellProps {
 const UNSHOWN: CSSProperties = { opacity: 0, pointerEvents: 'none' }
 
 /**
- * Keeps the keyboard focus when the sidebar comes or goes with the focus on a button that goes away
- * with it: the browser would leave it on <body>, where Tab starts from the top of the page.
- * - The sidebar goes away with the focus inside it — the sidebar's own button hid it: the focus goes
- *   to the button that brings the sidebar back — the one of the focus mode bar while focus mode is
- *   on screen (the toolbar is inert or hidden then), else the one of the toolbar.
- * - The sidebar comes back by the toolbar's «Show sidebar», which the toolbar has only while the
- *   sidebar is hidden (worfy-polish ticket 94): the focus goes to «Hide sidebar» in the sidebar's
- *   strip. The button of the focus mode bar stays where it is, and so does its focus.
+ * Keeps the keyboard focus when the sidebar opens, collapses or goes with the focus on something that
+ * goes away with it: the browser would leave it on <body>, where Tab starts from the top of the page.
+ * - The sidebar collapses to its rail with the focus in what it folds away — a row of the panel, the
+ *   Project switcher, the edge: the focus goes to the icon of the section that was open (worfy-polish
+ *   ticket 554). A focus on the rail stays: the rail is the same elements in both states.
+ * - The button that switched it goes away with the press, as the strip has one while the sidebar is
+ *   open and the toolbar one while it is collapsed (ticket 94): the focus goes to the other.
+ * - Focus mode hides the sidebar whole, rail and all: the focus goes to the button of the focus mode
+ *   bar (the toolbar is inert or hidden then).
  *
  * A class, for getSnapshotBeforeUpdate: the one place React lets a component read the DOM after
  * the render and before the sidebar, or the toolbar's button, is taken out of it.
  */
-class SidebarFocusKeeper extends Component<{ visible: boolean; shell: RefObject<HTMLElement | null> }, object, Element | null> {
-  override getSnapshotBeforeUpdate(previous: { visible: boolean }): Element | null {
-    if (previous.visible === this.props.visible) return null
+class SidebarFocusKeeper extends Component<{ sidebar: SidebarState; shell: RefObject<HTMLElement | null> }, object, Element | null> {
+  override getSnapshotBeforeUpdate(previous: { sidebar: SidebarState }): Element | null {
+    if (previous.sidebar === this.props.sidebar) return null
     const focused = document.activeElement
     if (focused == null) return null
-    if (previous.visible) {
-      const sidebar = this.props.shell.current?.querySelector('.w-sidebar')
-      return sidebar != null && sidebar.contains(focused) ? focused : null
-    }
-    return focused.matches(SIDEBAR_TOGGLE_SELECTOR) ? focused : null
+    if (focused.matches(SIDEBAR_TOGGLE_SELECTOR) || this.props.shell.current?.querySelector('.w-sidebar')?.contains(focused) === true) return focused
+    // The menu of the Project switcher is drawn on <body> and goes with the switcher: its item, or the menu itself, had the focus.
+    return focused.closest(`[${KIT_POPUP_ATTRIBUTE}]`)?.querySelector('[data-project-picker]') != null ? focused : null
   }
 
   override componentDidUpdate(_props: unknown, _state: unknown, focused: Element | null): void {
-    // Only a focus that went away with its button is moved: one that is still on screen stays.
-    if (focused == null || focused.isConnected) return
+    // Only a focus that went away with its element is moved: one that is still on screen stays.
+    const shell = this.props.shell.current
+    if (focused == null || shell === null || !outOfSight(focused)) return
+    if (this.props.sidebar === 'collapsed' && !focused.matches(SIDEBAR_TOGGLE_SELECTOR)) focusRailTab(shell)
     // A layout effect: focus mode has made the toolbar inert — or hidden, while a tile is
     // see-through — or taken that off, before this runs.
-    if (this.props.shell.current !== null) focusSidebarToggle(this.props.shell.current)
+    else focusSidebarToggle(shell)
   }
 
   override render(): ReactNode {
@@ -107,7 +110,7 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
     onViewChange?.(next)
   }
   // Apart for the normal view and focus mode, and kept in the app settings (sidebar-visibility.ts).
-  const { visible: sidebarVisible, toggle: toggleSidebar } = useSidebarVisibility()
+  const { visible: sidebarVisible, state: sidebar, toggle: toggleSidebar } = useSidebarVisibility()
   // View ▸ Toggle Sidebar (Cmd/Ctrl+B). One subscription for the life of the shell, the switch of the
   // last render — set in a layout effect, so no command finds the one of the render before.
   const latestToggle = useRef(toggleSidebar)
@@ -119,7 +122,7 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   useLibraryMenu(project?.id)
   // The strips under the window buttons keep their size in pixels of the window at any interface scale.
   useInterfaceScale()
-  // The width the person dragged the sidebar's edge to, kept while the sidebar is hidden too (sidebar-width.ts).
+  // The width the person dragged the sidebar's edge to, kept while the sidebar is collapsed too (sidebar-width.ts).
   useSidebarWidthVariable()
   const shell = useRef<HTMLDivElement>(null)
   // The View buttons of the three zones, where the layout of this Machine puts them (ViewZone.tsx, worfy-layout ticket 04):
@@ -129,15 +132,16 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   const canvasUnshown = view !== 'canvas' && !canvasLaidOut
 
   return (
-    <div ref={shell} className="w-shell" data-testid="app-shell" data-sidebar={sidebarVisible ? 'visible' : 'hidden'}>
+    <div ref={shell} className="w-shell" data-testid="app-shell" data-sidebar={sidebar}>
       {/* The window is a column (worfy-layout ticket 03): the row of the sidebar and the main area, and the footer under it. */}
       <div className="w-shell__body">
-        {/* The button that hides it is in its own strip at the top; while it is hidden, the toolbar has the button that shows it. */}
-        {sidebarVisible ? <Sidebar onToggle={toggleSidebar} views={views} /> : null}
+        {/* The button that collapses it is in its own strip at the top; while it is collapsed, the toolbar has the button that opens
+            it. The one element open and collapsed, so its sections keep what they read and their badges; focus mode alone takes it away. */}
+        {sidebar === 'hidden' ? null : <Sidebar collapsed={sidebar === 'collapsed'} onToggle={toggleSidebar} views={views} />}
         {/* Focus mode draws its layer in the main area (focus/focus-state.ts): over the toolbar and the
             view, next to the sidebar. */}
         <div ref={setFocusSlot} className="w-shell__main">
-          <Toolbar project={project} view={view} onViewChange={setView} sidebarVisible={sidebarVisible} onToggleSidebar={toggleSidebar} layout={views.layout} />
+          <Toolbar project={project} view={view} onViewChange={setView} sidebarVisible={sidebarVisible} railVisible={sidebar === 'collapsed'} onToggleSidebar={toggleSidebar} layout={views.layout} />
           <main className={`w-shell__content w-shell__content--${view}`} aria-label={areaOf(view)}>
             {/* Both views stay mounted and the inactive one is only hidden: switching must not
                 destroy what a view keeps in memory (the React Flow instance, xterm terminals). A throw
@@ -218,9 +222,9 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       </div>
       {/* Across the whole window, outside focus mode's layer: it stays on screen in focus mode, and its version chip keeps working. */}
       <Footer views={views} />
-      <SidebarFocusKeeper visible={sidebarVisible} shell={shell} />
+      <SidebarFocusKeeper sidebar={sidebar} shell={shell} />
       {/* The Assistant's speech card at its rail icon, its badge and Prepare (worfy-assistant ticket 14); mounted while the sidebar is hidden too. */}
-      <AssistantSpeech sidebarVisible={sidebarVisible} />
+      <AssistantSpeech sidebar={sidebar} />
       {/* Getting started (worfy-onboarding ticket 13): a panel in the top right corner while shown, above the window and below its dialogs;
           in the Session view under the Session's header (owner's decision Q22). */}
       <GettingStartedPanel sessionView={view === 'session'} />
@@ -242,6 +246,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
           An "Add project" that failed to render is not brought back: it would fail again at each Reload (ticket 467). */}
       <ErrorBoundary scope="section" name="ProjectWindows" onError={forgetAddProject}>
         <ProjectWindows />
+      </ErrorBoundary>
+      {/* Before a change closes the pages of the Project's Browsers while one has unsaved changes (projects/leave-question.ts). */}
+      <ErrorBoundary scope="section" name="LeaveQuestion">
+        <LeaveQuestion />
       </ErrorBoundary>
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}
       <StartAutopilotModal />

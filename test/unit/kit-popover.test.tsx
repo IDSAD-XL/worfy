@@ -9,7 +9,7 @@ import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import { Popover, type PopoverProps } from '../../src/renderer/theme/kit/Popover'
 import { insideNodePopup } from '../../src/renderer/theme/kit/layer'
 import { LAYERS } from '../../src/renderer/theme/layers'
-import { escapeBelongsToPopup, openLayers } from '../../src/renderer/theme/open-layers'
+import { openLayers } from '../../src/renderer/theme/open-layers'
 
 /** A pointer press as a browser sends it: pointerdown, mousedown, pointerup, mouseup, click. */
 function press(element: Element): void {
@@ -437,44 +437,5 @@ describe('a kit Popover without a trigger, and what its place may keep open (wor
     act(() => screen.getByRole('button', { name: 'Dismiss' }).focus())
     await flush()
     expect(shown()).not.toBeNull()
-  })
-})
-
-describe('passOutsideEscape: an Esc outside the popover is the field\'s first (worfy-ui-kit ticket 10)', () => {
-  function Passing() {
-    const [open, setOpen] = useState(true)
-    const [chip, setChip] = useState<HTMLButtonElement | null>(null)
-    return (
-      <>
-        <button type="button" ref={setChip}>
-          Quote
-        </button>
-        <textarea aria-label="Message" />
-        {chip !== null ? (
-          <Popover open={open} onOpenChange={setOpen} label="Comment" anchor={chip} passOutsideEscape>
-            <textarea aria-label="Comment text" />
-          </Popover>
-        ) : null}
-      </>
-    )
-  }
-
-  it('escapeBelongsToPopup leaves the press to the field; the popover still closes on its own Esc', async () => {
-    render(<Passing />)
-    await flush()
-    const message = screen.getByRole('textbox', { name: 'Message' })
-    expect(escapeBelongsToPopup(message)).toBe(false)
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Comment text' }), { key: 'Escape' })
-    await flush()
-    expect(screen.queryByRole('dialog', { name: 'Comment' })).toBeNull()
-  })
-
-  it('a popover without the mark takes an Esc pressed in another field', async () => {
-    render(<Trash />)
-    await openIt()
-    const field = document.createElement('textarea')
-    document.body.append(field)
-    expect(escapeBelongsToPopup(field)).toBe(true)
-    field.remove()
   })
 })

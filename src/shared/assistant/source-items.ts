@@ -4,6 +4,7 @@
 // entry only in this form, from the source it asked, with a link it can open, and the Assistant's Session gets it as
 // data.
 import { z } from 'zod'
+import type { SourceMessage } from './attention'
 
 /**
  * The most items one answer may carry. When more came, the call reports the oldest ones, the check covers its time only
@@ -37,6 +38,25 @@ export const sourceItemSchema = z
   })
   .strict()
 export type SourceItem = z.output<typeof sourceItemSchema>
+
+/** The host of a message's link: the site it was written on; null for a link that cannot be read. */
+export const siteOf = (message: Pick<SourceMessage, 'url'>): string | null => (URL.canParse(message.url) ? new URL(message.url).host : null)
+
+/**
+ * What a message belongs to in its source: the Jira issue on its site, the Slack thread by the time of its first message;
+ * null when its link does not tell. Another message of the same topic is the change a snoozed one waits for.
+ */
+export function topicOf(message: Pick<SourceMessage, 'source' | 'id' | 'url' | 'ticket'>): string | null {
+  const site = siteOf(message)
+  if (site === null) return null
+  if (message.source === 'jira') return `${site}/${message.id.split('#')[0]}`
+  if (message.source !== 'slack') return null
+  const url = new URL(message.url)
+  const [, channel, own] = /^\/archives\/([^/]+)\/p(\d+)/u.exec(url.pathname) ?? []
+  if (channel === undefined || own === undefined) return null
+  // A reply's link names its thread as `1764072000.000100`, the first message's own link as `p1764072000000100`.
+  return `${site}/${channel}/${url.searchParams.get('thread_ts')?.replace('.', '') ?? own}`
+}
 
 /** The answer the call is asked for: its items, none when nothing came. */
 export const sourceAnswerSchema = z.object({ items: z.array(sourceItemSchema).max(SOURCE_ITEMS_MAX) }).strict()

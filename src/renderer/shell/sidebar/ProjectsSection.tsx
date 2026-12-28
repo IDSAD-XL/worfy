@@ -15,6 +15,7 @@ import { useMachines } from '../../machines/useMachines'
 import { forgetAddProject, keepAddProject, keptAddProject, type ConnectProgress } from '../../projects/connect-progress'
 import { ConnectProject } from '../../projects/ConnectProject'
 import { FolderBrowser } from '../../projects/FolderBrowser'
+import { mayRemove } from '../../projects/leave-question'
 import { RemoveProject } from '../../projects/RemoveProject'
 import { RemoveUnsaved } from '../../projects/RemoveUnsaved'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
@@ -497,14 +498,14 @@ interface ProjectWindowsState {
 const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined, removing: undefined, losing: undefined, connecting: undefined, picking: undefined }
 
 /**
- * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes the Sidebar away with its sections,
- * and a window with what was typed in it must stay (worfy-polish ticket 400). ProjectWindows draws them.
+ * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes its panel off the screen,
+ * and in focus mode the Sidebar with its sections, and a window with what was typed in it must stay (worfy-polish ticket 400). ProjectWindows draws them.
  */
 const useProjectWindows = create<ProjectWindowsState>(() => CLOSED)
 
 const TOAST_KEY = 'projects-error'
 
-/** Whether the section, where a message is read, is on screen: not with the Sidebar hidden, nor with another section in its panel. */
+/** Whether the section, where a message is read, is on screen: not with the Sidebar collapsed or hidden, nor with another section in its panel. */
 const sectionShown = (): boolean => {
   const section = document.querySelector('[data-section-id="ProjectsSection"]')
   return section !== null && section.closest('[hidden]') === null
@@ -548,13 +549,14 @@ const closeAddProject = (): void => {
  * A Project added on Machine `machine` (null — this Machine): the list, the notice, and the window
  * on it. Added here, it is this Machine's active Project: a window on a Linked machine comes back to
  * show it. Added on a Linked machine, its active Project stays; this window opens the new one there.
+ * Main leaves the Project before it active while a page there may hold unsaved changes: opening the new one asks first.
  * Added by a step that is late, it only joins the list: main has it.
  */
 const added = async (mine: number, machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
   acceptMachineProjects(machine, state)
   if (late(mine)) return
   if (notice) setMessage({ kind: 'notice', text: notice })
-  if (machine === null && windowMachine() === null) return
+  if (machine === null && windowMachine() === null && state.activeId === project.id) return
   const failure = await openProject(machine, project.id)
   if (typeof failure === 'string' && !late(mine)) fail(failure)
 }
@@ -626,6 +628,9 @@ const addProject = async (link: LinkState | undefined): Promise<void> => {
 /** "Remove from list". Refused because the Canvas cannot be written, it asks whether to lose the changes (`loseCanvas`). */
 const remove = async (machine: string | null, project: ProjectView, loseCanvas = false): Promise<void> => {
   setMessage(undefined)
+  // A try that loses the Canvas follows one that asked already.
+  const free = machine === null && !loseCanvas ? mayRemove(project.id) : null
+  if (free !== null && !(await free)) return
   const result = await invokeOn(machine, 'projects.remove', { id: project.id, ...(loseCanvas ? { loseCanvas } : {}) })
   if (result.ok) return acceptMachineProjects(machine, result.value)
   const reason = failureReason('projects.remove', result.error)
@@ -635,9 +640,9 @@ const remove = async (machine: string | null, project: ProjectView, loseCanvas =
 
 /**
  * The windows the section opens: Project settings, "Remove project…" and the steps of "Add project". The shell draws
- * them next to the Sidebar (AppShell.tsx), so hiding the Sidebar leaves them, and the text typed in them, on screen.
- * "Connect…" of Getting started asks for "Add project" here (projects/add-project.ts): the section is gone with a hidden
- * Sidebar (worfy-polish ticket 406).
+ * them next to the Sidebar (AppShell.tsx), so collapsing or hiding the Sidebar leaves them, and the text typed in them, on screen.
+ * "Connect…" of Getting started asks for "Add project" here (projects/add-project.ts): the section is off the screen with a
+ * collapsed Sidebar and gone with a hidden one (worfy-polish ticket 406).
  */
 export function ProjectWindows() {
   const { settingsFor, removing, losing, connecting, picking } = useProjectWindows()
@@ -798,6 +803,8 @@ export default function ProjectsSection() {
    */
   const removeDemo = async (): Promise<void> => {
     setMessage(undefined)
+    const free = demoId === null ? null : mayRemove(demoId)
+    if (free !== null && !(await free)) return
     const result = await invoke('gettingStarted.removeDemo')
     if (!result.ok) fail(result.error)
     else if (result.value.removed) setMessage({ kind: 'notice', text: REMOVED_TEXT })

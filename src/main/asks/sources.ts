@@ -34,7 +34,7 @@
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
-import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
+import type { AgentEvent, OpenRequestEvent, SessionState } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
@@ -268,15 +268,19 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     }
   }
 
-  /** A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. */
-  const turnOf = (projectId: string, node: AskNodeView): AskSourceSession['product'] => {
+  /**
+   * A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. Any
+   * state but `idle` is a turn that goes on: the one with the report of a Subagent begins without a `prompt`, so the
+   * events alone still tell of the turn before it (worfy-polish ticket 543).
+   */
+  const turnOf = (projectId: string, node: AskNodeView, state: SessionState): AskSourceSession['product'] => {
     const fold = turns.get(node.sessionId) ?? NO_FOLD
     const tasks = parts.sessions.find(node.sessionId)?.backgroundTasks() ?? []
     const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
     return {
       topic: fold.topic ?? NO_TOPIC,
       lastMessage: fold.lastMessage,
-      turnEndedAt: fold.turnEndedAt,
+      turnEndedAt: state === 'idle' ? fold.turnEndedAt : null,
       subagents,
       background: tasks.length - subagents,
       ownerMessageAt: fold.ownerMessageAt,
@@ -320,7 +324,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         errors.set(info.sessionId, error)
       } else errors.delete(info.sessionId)
       const node = productNode(project.id, info.sessionId)
-      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node) }
+      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node, info.state) }
     })
     return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }

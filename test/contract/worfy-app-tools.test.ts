@@ -593,6 +593,15 @@ describe('worfy-app: items_list in pages of short records, below the size Claude
     }
     expect(read).toEqual(ids)
   })
+
+  it('a Project whose items could not be read is named beside the items of the others (worfy-polish 519)', async () => {
+    const w = await world()
+    let leftOut: string[] = [PROJECT]
+    const rpc = await w.rpcWith({ leftOut: () => leftOut })
+    expect(json<{ notRead?: unknown }>(await rpc.call('items_list')).notRead).toEqual([{ projectId: PROJECT, problem: expect.stringContaining('could not be read') }])
+    leftOut = []
+    expect(json<object>(await rpc.call('items_list'))).not.toHaveProperty('notRead')
+  })
 })
 
 describe('worfy-app: the reads of the Assistant count nothing as shown (worfy-assistant ticket 14)', () => {
@@ -1070,9 +1079,9 @@ describe('worfy-app: the model closes what is done (item_close, proposal_remove 
 
   it('a new event of the same subject opens the item again, without the old why', async () => {
     const { rpc, core, itemOf } = await world()
-    await rpc.call('item_close', { id: itemOf('slack'), why: 'Answered in the thread' })
-    core.ingest({ ...EVENTS[2]!, revision: '2026-11-25T09:50:00Z', text: 'One more question' })
-    const item = core.items(PROJECT).find((each) => each.source === 'slack')!
+    await rpc.call('item_close', { id: itemOf('jira'), why: 'Answered in the issue' })
+    core.ingest({ ...EVENTS[3]!, revision: '2026-11-25T09:50:00Z', text: 'APP-7 moved back to Work' })
+    const item = core.items(PROJECT).find((each) => each.source === 'jira')!
     expect(item.state).toBe('new')
     expect(item.closedBy).toBeUndefined()
     expect(item.closedWhy).toBeUndefined()

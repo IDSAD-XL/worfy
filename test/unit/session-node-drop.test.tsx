@@ -441,7 +441,51 @@ describe('Close of a Session whose turn runs', () => {
   })
 })
 
+// worfy-polish ticket 539: Close ended the background tasks of the Session without a word.
+describe('Close of a Session with live background tasks', () => {
+  const question = () => screen.queryByTestId('end-tasks-question')
+  const click = (element: HTMLElement) => act(async () => void fireEvent.click(element))
+  const change = async (next: SessionNodeView) => {
+    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+    act(() => acceptSessionNodeView(next))
+  }
+
+  it('says how many would end and closes at the second answer, with the number the person saw', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 2 }]
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    expect(question()?.textContent).toContain('2 background tasks of this Session are still running, and closing it would end them.')
+    expect(called('sessions.close')).toEqual([])
+    await click(screen.getByTestId('end-tasks-cancel'))
+    expect(question()).toBeNull()
+    expect(called('sessions.close')).toEqual([])
+    await click(screen.getByTestId('session-node-close'))
+    await click(screen.getByTestId('end-tasks-confirm'))
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE, endTasks: 2 }])
+    expect(question()).toBeNull()
+  })
+
+  it('the question goes when the last task has ended, and Close then closes at once', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 1 }]
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    expect(question()?.textContent).toContain('1 background task of this Session is still running, and closing it would end it.')
+    await change({ ...view('live-1', 2), backgroundTasks: 0 })
+    expect(question()).toBeNull()
+    await click(screen.getByTestId('session-node-close'))
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE }])
+  })
+})
+
 describe('Interrupt of a Session Node (worfy-polish ticket 443)', () => {
+  // worfy-polish ticket 539: a turn beside the question of a background Subagent reads needs_permission.
+  it('is there while the turn waits for an answer too', async () => {
+    views = [{ ...view('live-1'), state: 'needs_permission' }]
+    await mount({ origin: 'worfy' }, 'needs permission')
+    await act(async () => void fireEvent.click(screen.getByTestId('session-node-interrupt')))
+    expect(called('agent.interrupt')).toEqual([{ sessionId: 'live-1' }])
+  })
+
   it.each([
     [{ ok: true, value: { interrupted: true } }, undefined],
     [{ ok: true, value: { interrupted: false } }, 'Nothing to interrupt: no turn runs any more'],

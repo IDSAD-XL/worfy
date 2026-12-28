@@ -28,8 +28,9 @@ import type { ScheduleView } from '../ipc/schedules'
 import type { ContinuedAfter } from '../autopilot/journal'
 import type { AutopilotStopReason } from '../autopilot/cycle'
 import { STOP_OUTCOMES } from '../flight-recorder/from-journal'
+import { roundWords } from '../polls/text'
 import { visible, visibleLines } from '../visible'
-import type { Ticket } from '../workflow/types'
+import { ticketNumberSchema, type Ticket } from '../workflow/types'
 
 // ── the contract ─────────────────────────────────────────────────────────────
 
@@ -83,7 +84,7 @@ export const ANSWER_RECORD_MS = 24 * 60 * 60 * 1000
 /** What an Ask leads to: a Session (and its open request), a Ticket, a Run, or a view. */
 export const askTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session'), sessionId: z.string().min(1), requestId: z.string().min(1).optional() }),
-  z.object({ kind: z.literal('ticket'), epic: z.string().min(1), num: z.number().int().positive() }),
+  z.object({ kind: z.literal('ticket'), epic: z.string().min(1), num: ticketNumberSchema }),
   z.object({ kind: z.literal('run'), runId: z.string().min(1), epic: z.string() }),
   z.object({ kind: z.literal('view'), view: z.enum(['pull-requests', 'acceptance', 'schedules']), scheduleId: z.string().min(1).optional() }),
 ])
@@ -333,8 +334,9 @@ const plainWords: AskWords = (_target, words) => clip(words((text) => text))
 /** How many lines of a Product Session's last message its Ask shows. */
 const PRODUCT_LINES = 3
 
-/** The first lines of a message that hold text, on one line. */
+/** The first lines of a message that hold text, on one line; a round of questions in words: «5 questions: Storage, Retries, …». */
 export const firstLines = (text: string): string =>
+  roundWords(text) ??
   text
     .split('\n')
     .map((line) => line.trim())

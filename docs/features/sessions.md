@@ -112,7 +112,8 @@ Session Node they keep from going on then gets its queue alone, held. So does an
 Autopilot run, began another session meanwhile; with a run, once the run is over. An Orchestrator that does not go on is
 only logged, and gets its queue back, held. One that did not open and had no queue is tried again at the next start of
 worfy. While it cannot (it does not open, another program runs its session, an Autopilot run has it) the queue waits in
-`live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. One whose agent had not
+`live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. What happens when that file cannot be
+read: [Storage and diagnostics](storage-and-diagnostics.md#behaviour). One whose agent had not
 named its session yet gets its queue back, held, and no message. The same holds for an Orchestrator that opens on a new session because its
 Project names another Vendor or [account](projects.md) than before the restart: the message and the queue belong to the
 session before it, also when the pause of the Project is lifted.
@@ -151,11 +152,16 @@ stays readable and is not continued; "New session" starts the conversation over 
 **Picking the Vendor and signing in.** "New session" in the sidebar opens the list "New session on", Settings → Vendors holds
 each Vendor's sign-in, and a badge shows each Session's Vendor: all three are on [Vendors](vendors.md).
 
+**A new Session opens at once.** "New session" and "Product Session" of the sidebar, and their commands of the Command
+palette, show the Session view of the new Session with the focus in its input field. Its Node stands on the Canvas as
+before. A refusal says its reason where it was asked for, the section or the palette, and changes no view. If you went to
+another Project before the Session was there, you stay where you are, and the Session waits on its Canvas. A dialog or the
+Command palette you opened meanwhile keeps the focus. A Session that a Schedule, Autopilot or an agent starts changes no view.
+
 **Product Session.** A Product Session is a Session of kind `product`: the Product owner's advisor, apart from the
 development Sessions. It starts from the "Product Session" button of the sidebar's Sessions section, next to "New session"
 under its header, and from the command "New Product Session" of the Command palette. It offers no Vendor: a Product Session runs on Claude Code only, and `sessions.new`
-refuses any other Vendor with `Product Session runs on Claude Code only`. The new Session opens in the Session view at
-once. Its Node stays a Session Node on the Canvas, with the label "Product Session" under its header, and its name says
+refuses any other Vendor with `Product Session runs on Claude Code only`. Its Node stays a Session Node on the Canvas, with the label "Product Session" under its header, and its name says
 "Product Session" where a plain one says "Session" ("New Product Session" before its Session has an id).
 Its screen, its limits, the Mind map, the critic and the share of accepted advice are on the page
 [Product Session](product-session.md).
@@ -194,7 +200,7 @@ request. A request the turn does not wait for, one of a Subagent in the backgrou
 time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question.
 worfy tells the two apart when the request is asked: a Subagent moved to the background later keeps the line
 `Waiting for your permission` until the answer or the end of the turn. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
-calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
+calls. The line stands at the end of the Session view's transcript, beside the last icon of the turn's work or, with none there yet, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
 cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
 the request: it reads `Waiting for your permission` with no time, for a question too, until the request is answered or the Session view, once opened, loads it.
@@ -300,7 +306,7 @@ Orchestrator's queue moves to the new process when Autopilot gives it back. A qu
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
-has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the
+has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
 first message of the queue, in the "N queued" list and in a Product Session's chat. The row's icon moves that call, the other
 places move every call that runs, one by one; what the agent did not move is offered again. The command is not cut off: its
 call answers at once, the turn goes on, the row says "running" until the end comes as that of any background task, and the
@@ -311,10 +317,10 @@ none was moved. Only a Session that worfy runs on Claude Code has
 it: no Codex Session, and no Session of a terminal or of another app. It needs the same access from a Linked machine as
 Interrupt: on a read-only screen it shows inactive and says why.
 
-**Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
-closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, or an ADR open beside the
-chat, only closes it and leaves the turn running; the next Esc in the field interrupts. Interrupt holds
-the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
+**Interrupt.** The buttons in the Session view's header and in its input field work in `busy` and `needs_permission`. No
+key interrupts a turn; from the keyboard, Tab reaches the button. Esc in the field closes what is open over it, such as the
+slash menu, the "N queued" list or an ADR beside the chat, and otherwise does nothing: the turn goes on, and the text and
+the focus stay. Interrupt holds the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
 has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
 agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
 stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
@@ -332,9 +338,18 @@ An Orchestrator relaunched meanwhile hands a waiting message to its new Session 
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.
 
-**Closing.** The user cannot close a Session in `busy`: "The Session is in a turn: Interrupt it before closing". Closing a live
-Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node resumes it first, and
-so does a file dropped on it.
+**Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
+is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a
+turn that only waits for the user's answer ends with the Session. The Node has Interrupt in both states. Live background
+tasks end with the agent's process, so Close asks first: "2 background tasks of this Session are still running, and closing
+it would end them." **Close anyway** closes, so a task that hangs keeps no Session open; when more tasks live by then than the
+question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. worfy's own closes
+do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
+of Codex that work after the turn, so there Close asks nothing.
+
+Closing a live Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node, or in
+its Session view, resumes it first, and so does a file dropped on the Node. The process of a closed Session may live on for some
+seconds: the new one starts once it has exited, and the message waits for it.
 
 **Resume.** Only a finished Session continues, because two processes must not write one transcript. It continues in the
 folder its transcript records, or in the Project root when none is recorded. The refusals have these labels:
@@ -415,6 +430,24 @@ Machine follow, each Project under its name. A click on one opens its Project fi
 desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has. The title is the last
 custom title, then the AI title, then the first prompt.
 
+**Finished Sessions in the sidebar.** Under the live Sessions of the open Project stands the group "Finished": its
+Sessions that have a Node on the Canvas and no running process, without the Orchestrator, the one that wrote last first.
+A row shows the name and when the Session last wrote, such as "3 days ago"; a click opens it as a live row does. The first
+five show, "Show N more" the rest. As a Session ends, the window reads the history again, so its row comes first with the
+time of its last record; a Codex Session's time follows within about half a minute. The group is not there with nothing finished, "N live" and the badge do not count it,
+and the other Projects under "All Projects" have none. A Codex thread that changed within the last 10 minutes is not in
+it: it may still run in its terminal.
+
+The box icon beside a row is Archive: the Session leaves the Canvas and nothing is deleted, as with Archive on its Node
+([Canvas](canvas.md#node-and-layout), Archive). It is one step of ⌘Z, and the focus goes on to the next row. "Archive all"
+in the group's heading takes every one that can go, the rows not shown too, whatever its age, as one step of ⌘Z, with the
+toast "Archived N finished sessions" and Undo. A Session the automatic archive leaves says why: "kept", "pinned",
+"Product Session", or "interrupted" when a restart cut it off. The first two cannot be archived until you take Keep or the
+pin away, so their icon is inactive and says so; the icon takes the other two. "Archive all" leaves a Session with a
+message that waits since a restart, and says so when none could go. When an Undo is refused, ⌘Z still has the step. On a
+read-only screen of a Linked machine every Archive is inactive with the usual
+reason.
+
 **Where a Session was started.** The history and the read-only view of a Session ([Transcripts](transcripts-and-usage.md))
 go by one rule. A Session worfy runs or has a Node of is worfy's. So is a finished one the Agent SDK wrote that no Node
 names, such as an earlier conversation of the Orchestrator. Any other is of Claude desktop or a terminal, as its
@@ -434,7 +467,11 @@ badge and the chip `unknown`; an older one gets its Node through Show. Its trans
 labelled `codex`. Resume of such a Node, or of its history row, continues the same Codex thread on a live Node in its place;
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
-**Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
+**Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
+picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
+a Codex Session runs at while none is picked. The permission mode picker shows the mode the Session runs in: Claude Code may
+leave the picked one by itself, as when it goes to a plan, and the tooltip then names the picked one too. A mode worfy does not
+offer stands under its own name. The mode picked before can be picked again, and goes to the Session at once.
 Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
 after a second, and the pause between two tries doubles, up to a minute.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
@@ -442,12 +479,13 @@ owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
   The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session reports it runs on — its last
-  `system/init`, else the model its view names, as the header does: Claude Code may label `opus` "Opus 5.5" while it
+  `system/init`, else the model its view names: Claude Code may label `opus` "Opus 5.5" while it
   runs `claude-opus-5-6`, and the row then reads "Opus 5.6"; only the family and version change ("Opus (1M context)"
   reads "Opus 5.6 (1M context)"). Before the Session names a model, while a just picked model waits for the next
   `system/init`, for a model of another family and for an id of another form, the row keeps Claude Code's label.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
-  own model is a Haiku, the Session asks for Sonnet. A picked model shows in the header at once.
+  own model is a Haiku, the Session asks for Sonnet. After a pick the tooltip says that the
+  Session will name the model on its next turn.
 - Effort: low, medium, high, xhigh, max, as far as the model supports them. A slider sends the choice after 600 ms of rest
   or when its popover closes.
 - Permission mode: Bypass permissions (the default), Accept edits, Ask before tools, Plan only.
@@ -545,6 +583,37 @@ or cancelled: it is there after a Subagent's window, another view or another Ses
 same. A window that reloads starts the card empty. When Masking could not check what was typed, the answer does not go, and
 the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
+**Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
+Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
+agent's advice. There are three ways to answer one: "Yes" takes the advice, an option button picks an option, and the
+field "In your own words" takes text. The last action replaces the one before it, and the same button takes it back;
+words typed before a button was pressed stay in the field, with a line that says they are not in the answer. An option is a
+button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
+points of its own under a point, a code block, facts the question does not choose among.
+Nothing is chosen in advance.
+
+"Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
+ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
+An answer typed in the input field works as before.
+
+| After that | The poll |
+|---|---|
+| Answered | Folds to its questions and the answers |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers |
+| The person wrote something else | "Answered in the chat", with "Open again" |
+| The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
+| A Session that does not run, a read-only screen | The questions with inactive buttons and the reason |
+
+A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
+window and another Machine show the same. What is filled in and not sent lives in the window until it reloads.
+
+When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
+for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
+the Session, in a Subagent's transcript and in a Codex Session. While the beginning of a long history is not loaded, worfy
+cannot tell whether the skill was called or the file was read there, and draws the poll; "Load earlier" can turn it into
+text. A poll is an answer in words, not a permission: a command still asks for its own. Why worfy reads the format of the skill:
+[ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
+
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once each time it
 shows a Session that is not closed, in any other state too, since a background task can wait for an answer while the
@@ -640,24 +709,21 @@ the original. One message sends 2000 hidden values as they are at most: a paste 
 which says so and still inserts it masked. Only the values whose placeholders stand in the field count. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in
 Detect only. While the sheet
 is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
-a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
-agent then. A shorter paste goes into the field masked at once, with no sheet.
+a click outside the window puts nothing in, also while main is still masking the paste. A shorter paste goes into the field masked at once, with no sheet.
 
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
 to comment". The popover shows the quote, takes a text and up to 3 images (a file from "Add image", ⌘V, or a drop), and
 saves with ⌘↵; Cancel discards it. An Esc, in it or outside it, or a click outside closes a popover left unchanged; with
-a text or an image added it stays, shakes and asks to save or cancel first. An Esc in the input field of a busy Session
-interrupts the turn and leaves the popover as it is. A comment may be images alone. The images of one message's comments are 10
+a text or an image added it stays, shakes and asks to save or cancel first. A comment may be images alone. The images of one message's comments are 10
 at most, and an image's long side is scaled down to 1568 pixels before main checks it. The popover belongs to the Session
 it was opened in: another Session shown does not have it, and it is open again on the way back, with its text and images,
 until the window closes. When the comment of an edit was sent or deleted meanwhile, Save says so, and the next Save adds
 the text as a new comment.
 
 - The quote gets a light green ground and a green underline: the accent in the dark theme, the ready dot's green in the
-  light one. Hovering it shows the comment with Edit and Delete; Delete offers Undo. Esc closes that card, unless the
-  input field of a busy Session takes it to interrupt the turn.
+  light one. Hovering it shows the comment with Edit and Delete; Delete offers Undo. Esc closes that card.
 - A new selection may not overlap a comment not sent yet: the button says "Overlaps a comment · Open it". Right next to
   one, or over a sent quote, it may.
 - The tray above the input field says "N comments on M messages", with a chip per comment in text order and Clear. A
@@ -676,6 +742,8 @@ the text as a new comment.
   "Back to drafts" puts them back in the tray, and a prompt of that message that comes later counts nothing twice. The
   message is known by the text main gave the agent, so a value Masking hid in a comment leaves nothing waiting. A Linked
   machine with an older worfy does not say that text: there, comments with a hidden value still wait.
+  In the window of a Linked machine the message is known by one more message with that text than the transcript had when
+  it was sent, whatever that Machine's clock says.
 - The user's message draws a block per quote: a green bar, the quote folded to three lines with "Show all", the comment
   and its images. The window that sent it shows the whole quote, and the block's source line leads back to the quote. The
   block is read from the message's own text, so it is the same after a restart.
@@ -705,10 +773,12 @@ the text as a new comment.
   when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
-and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
-the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
-[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
-its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
+and the Project), the Vendor badge of a Session Node, the state chip, Week,
+the switch `Transcript | Sequence`, "Detailed" (over the Transcript only) and Interrupt; Sequence is on
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor "Detailed". In a header
+under 1200 px wide the switch shows its icons only and Week drops its trailing words «this session», so the title keeps its
+room; a header still short of room shortens the title, and under 700 px it hides the Vendor and shows the state as its icon.
+Week is the share
 of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
 Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
@@ -728,9 +798,33 @@ the next change of a topic, and says that the share counts the owner's decisions
 advice is. main counts it from the files on `product.share` and the header asks again on every `product.changed` of the
 Project, so a `mind_map_decide` shows at once; a change of a critic's review alone shows with the next change of a topic
 or the next open of the Session. Nothing of it is stored. The view shows
-the Session opened last in this Project while its Node is on the Canvas, and otherwise the Orchestrator. The memory of that
-choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
-rest. Subagents are not in it.
+the Session opened last in this Project, and the Orchestrator before one is opened. When the Node of that Session leaves
+the Canvas, the Session of the tab beside it shows. The memory of that choice lives as long as the window.
+
+**Tabs of the open Sessions.** Over the header stands a row of tabs, as the open files of an IDE: the Orchestrator first,
+then the Sessions of this Project you have open, in the order you opened them. Whatever shows a Session in the Session view
+(its Node, the sidebar, the palette, a link, a new Session, the window of a Subagent) gives it a tab, or selects the one it
+has. The first time, the row holds the Orchestrator, the Sessions that run and the one shown.
+
+- **A tab** shows the state's dot, in the colours of the Node's chip, and the Session's name, cut with "…" when it is long;
+  its tooltip gives the whole name and the state's word. A Session that waits for you has a ring around its dot, so you
+  see it on a tab that is not selected. A press on the selected tab, over a transcript of its Session opened read-only
+  ("Open in Sequence", the palette), brings the Session itself back.
+- **✕ closes the tab, never the Session**: its process, its Node and its chat stay. So do the middle mouse button on the tab
+  and Delete or ⌫ on the tab in focus. The tab right of the closed one shows next, or else the one left of it. The
+  Orchestrator's tab has no ✕.
+- **All Sessions**, the button after the last tab, lists every Session on the Canvas with its state: the Orchestrator, the
+  running Sessions, then the rest. A choice opens it on its tab. Subagents are not in the list.
+- **Many tabs** scroll sideways with the wheel or the trackpad. An edge with tabs behind it is faded, and the selected tab
+  comes into sight by itself.
+- **Keys.** Tab enters the row at the selected tab. ←, →, Home and End move the focus alone; Enter or Space shows the
+  Session. ⌃Tab and ⌃⇧Tab (Ctrl+Tab and Ctrl+Shift+Tab on Windows) go to the next and the previous tab, round the ends,
+  from anywhere in the Session view, the message field too. Inside a terminal of a Snippet they stay with the shell.
+
+A Session whose Node you remove, archive or hide loses its tab, and when it was the one shown, its neighbour shows. After
+Restore or ⌘Z it is in All Sessions again, not in the row. A tab whose transcript is gone from the disk closes by itself
+after a restart. The row and its order survive a restart; the window then starts on the Orchestrator, as before. On a
+Project of a Linked machine the row is kept on this Machine, and nothing is written on the other one.
 
 **Project panel.** The whole Feature, with a table of every kind of Ask, is on its own page,
 [Project panel](project-panel.md). Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
@@ -766,12 +860,12 @@ Resume and Discard, as its line on the Canvas. A run that ended in a failure giv
 run you stopped yourself gives no Ask. A Session in error shows the error and a field: your message continues the
 conversation. A Session a restart cut off says why worfy did not continue it, with Continue. A Ticket a run left to you
 over unknown side effects names the calls without a result, with "Checked, include", which gives it back to the run. A
-Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view. A Schedule that
-needs Accept is a Review line that opens the Schedules view. A Product Session that ended its turn and waits for you
-(none of its Subagents or background tasks at work, no message of yours since) is an Answer line with its topic and
-the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived. A turn
+Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view on its card. A Schedule that
+needs Accept is a Review line that opens the Schedules view on its card. A Product Session that ended its turn and waits for you
+(it does not work, nor does any of its Subagents or background tasks, and no message of yours came since) is an Answer line with its topic and
+the first lines of its last message (a round of questions in words: "5 questions: Storage, Retries, …") that opens it; the Ask goes with your message or when its Node is archived. A turn
 that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
-"N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance. An Ask of the Orchestrator
+"N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance on the first of them. An Ask of the Orchestrator
 itself is one line, and a click scrolls the conversation to its card; its Ask without a card (its Session in error)
 opens the Orchestrator, which is started again if it is down. An Ask goes once it is answered anywhere; the
 Assistant's Dismiss does not hide it. While the panel stands open on Work, whole or over the conversation, a question of a Session of
@@ -803,7 +897,7 @@ and Getting started stand at the right edge of the conversation, left of the pan
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
 one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
-conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
+conversation, as the palette's "Go to Orchestrator" does. A header under 1200 pixels wide shows its arrow alone, so the
 header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.
 
 The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
@@ -838,7 +932,9 @@ them asks anything or holds the action back.
   went to the 1-hour cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. After a
   model switch, until the next response: `New model, nothing cached yet: …`. The Orchestrator's line has the button
   "New Orchestrator Session · starts with ≈30K": the first response of the Orchestrator's latest Session, else of the
-  Project's latest Session. No line while a turn runs. An Interrupt before the agent has started is no response: the line
+  Project's latest Session. While background tasks of the Orchestrator live, such as the agents of a Wave, the line says
+  `2 background tasks run: no new Session now` in place of the button. A start that main refuses leaves its reason in the line.
+  No line while a turn runs. An Interrupt before the agent has started is no response: the line
   comes back as it was.
 - On the Auto-continue countdown, when the cache is gone by the time the continuation goes:
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
@@ -890,7 +986,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   end of its answer: worfy builds none for them, and their processes start without `WORFY_STATUS_BY_APP`.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
-  the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
+  the history; the Orchestrator starts again with a clean context." It is refused while a turn works and while Autopilot runs, and
+  asks first while background tasks live, such as the agents of a Wave: **Start anyway** ends them (see Closing). The
   old Session stays in the history, and the cost starts from zero.
 - When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts. The start
   waits while worfy looks for the model and the last status block in the transcript, so it reads no further back than the
@@ -901,7 +998,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   and the old one stays in the history. The permission mode moves to its equivalent on the new Vendor: Bypass
   permissions and Full access, Accept edits and Auto, Ask before tools and Read only (Plan only becomes Read only). The
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
-  resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
+  and the next start of worfy resume the old Session, while "New Orchestrator Session" starts a new one there, as its name
+  says, and leaves the old one in the history. A change of the Project's Vendor account works the same way: a saved Session of another
   account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
   Codex Orchestrator shows its model from its first answer after a start, not from its transcript; its status block is
   the one worfy builds from the start.
@@ -959,6 +1057,11 @@ When that Project cannot be opened, an error toast says why.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+- **The row of tabs belongs to the window's Machine.** It is saved per Project in the window's `localStorage`, inside worfy's
+  data folder, under `worfy.session.tabs:<project>`, with the Machine's id before a Project of a Linked machine. An entry
+  names the Node, and the Session or the Subagent when the tab shows a transcript worfy does not run. A saved row that does
+  not read is no row, and an entry that does not read is left out. Only the row follows the states of the Sessions, so a
+  change of a state does not draw the chat again.
 - **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
   takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
   (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
@@ -1031,7 +1134,7 @@ for a process also asks the system.
 | Codex Sessions of the Project in the history and on the Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
 | Process environment | `src/main/agent/env.ts` |
 | Queue, permissions, saved settings | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
-| Rules of Resume and closing | `src/main/agent/resume.ts` |
+| Rules of Resume and closing | `src/main/agent/resume.ts`; the question: `src/renderer/session/EndTasksQuestion.tsx`; the wait for a closed process: `src/main/agent/session/registry.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: the calls that can be moved, the buttons, the call to the agent | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
@@ -1045,6 +1148,9 @@ for a process also asks the system.
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| A new Session opened at once, the focus in its field | `src/renderer/session/new-session.ts`, `src/renderer/session/field-focus.ts` |
+| The group "Finished" of the sidebar | `src/renderer/session/finished-sessions.ts`, `src/renderer/session/FinishedSessions.tsx`, `src/renderer/canvas/archive-now.ts` |
+| The row of tabs: the store and what is saved, what a tab draws, the row and "All Sessions" | `src/renderer/session/session-tabs.ts`, `src/renderer/session/session-tab-items.ts`, `src/renderer/session/session-picker.ts`, `src/renderer/session/SessionTabs.tsx`, `src/renderer/session/session-tabs.css`, `src/renderer/theme/kit/Tabs.tsx` (`focusOnly`) |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
@@ -1055,6 +1161,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1119,11 +1226,18 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
+- `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
+  `test/unit/poll-in-transcript.test.tsx`, `test/e2e/poll.spec.ts`: polls.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
+- `test/unit/finished-sessions.test.tsx`: the group "Finished" of the sidebar, and a new Session that opens at once.
+- `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: the row of tabs,
+  what is saved of it, its keys, and "All Sessions".
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
+- `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
+  "New Orchestrator Session" during a turn and with live background tasks, and the start that waits for a closed process.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`: the
   lines before a cache loss and the hooks they read.

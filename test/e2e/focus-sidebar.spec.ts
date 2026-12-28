@@ -12,8 +12,8 @@ import { ms } from '../time-scale'
 
 // Focus mode next to the sidebar, against the built app: the layer covers the main area of the
 // window and the sidebar keeps working; the palette and the sidebar's menus open above the layer;
-// the sidebar is hidden and shown apart for the normal view and focus mode, by the button of its
-// strip (of the toolbar while it is hidden), the same button in the focus mode bar and View ▸ Toggle Sidebar, and both answers
+// the sidebar is switched apart for the normal view, which keeps its rail, and focus mode, which hides it whole, by the button of its
+// strip (of the toolbar while it is collapsed), the same button in the focus mode bar and View ▸ Toggle Sidebar, and both answers
 // outlive a restart; a request to the main area from the sidebar or the palette ends focus mode.
 // Playwright cannot press menu accelerators, so Cmd/Ctrl+B itself is a manual check: the item is
 // clicked by id (clickMenuItem). Snapshots in both themes: test-results/e2e/snapshots/focus-with-sidebar/.
@@ -487,7 +487,7 @@ test('Esc with a popup of the sidebar open next to focus mode: History, the ADR 
   }
 })
 
-test('the sidebar is hidden and shown apart for the normal view and focus mode, by the buttons and by View ▸ Toggle Sidebar, and both answers outlive a restart', async () => {
+test('the sidebar is collapsed in the normal view and hidden in focus mode, each by its own answer, by the buttons and by View ▸ Toggle Sidebar, and both answers outlive a restart', async () => {
   const first = await launch()
   try {
     const { app, window } = first
@@ -535,20 +535,20 @@ test('the sidebar is hidden and shown apart for the normal view and focus mode, 
 
     // And in the normal view, on the normal view's: the toolbar keeps clear of the window buttons.
     await clickMenuItem(app, SIDEBAR)
-    await expect(sidebar).toHaveCount(0)
-    await expect(toolbar).toHaveAttribute('data-sidebar', 'hidden')
+    await expect(sidebar).toHaveAttribute('data-collapsed', '')
+    await expect(toolbar).toHaveAttribute('data-sidebar', 'collapsed')
     if (mac) expect(await paddingLeft(toolbar)).toBe(TRAFFIC_LIGHTS_PX)
     await expect.poll(savedVisibility).toEqual({ normal: false, focus: false })
     // The toolbar button and the menu item are one switch.
-    await window.getByRole('button', { name: 'Show sidebar' }).click()
-    await expect(sidebar).toBeVisible()
-    await window.getByRole('button', { name: 'Hide sidebar' }).click()
-    await expect(sidebar).toHaveCount(0)
+    await window.getByRole('button', { name: 'Expand sidebar' }).click()
+    await expect(sidebar).not.toHaveAttribute('data-collapsed')
+    await window.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(sidebar).toHaveAttribute('data-collapsed', '')
     await expect.poll(savedVisibility).toEqual({ normal: false, focus: false })
 
     // Many quick clicks of the item land where an odd number of switches does.
     for (let press = 0; press < 5; press += 1) await clickMenuItem(app, SIDEBAR)
-    await expect(sidebar).toBeVisible()
+    await expect(sidebar).not.toHaveAttribute('data-collapsed')
     await expect.poll(savedVisibility).toEqual({ normal: true, focus: false })
   } finally {
     await first.close()
@@ -565,12 +565,12 @@ test('the sidebar is hidden and shown apart for the normal view and focus mode, 
     const focus = await enterFocus(window)
     await expect(sidebar).toHaveCount(0)
     await expect(focus.locator('.w-focus__bar')).toHaveAttribute('data-sidebar', 'hidden')
-    // The other way round for the next restart: hidden in the normal view, shown in focus mode.
+    // The other way round for the next restart: collapsed in the normal view, shown in focus mode.
     await clickMenuItem(app, SIDEBAR)
     await expect(sidebar).toBeVisible()
     await exitFocus(window)
-    await window.getByRole('button', { name: 'Hide sidebar' }).click()
-    await expect(sidebar).toHaveCount(0)
+    await window.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(sidebar).toHaveAttribute('data-collapsed', '')
     await expect.poll(savedVisibility).toEqual({ normal: false, focus: true })
   } finally {
     await second.close()
@@ -582,15 +582,15 @@ test('the sidebar is hidden and shown apart for the normal view and focus mode, 
     await expect(window.getByTestId('note-node')).toHaveCount(2)
     await canvasReady(third)
     const sidebar = sidebarOf(window)
-    await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'hidden')
-    await expect(sidebar).toHaveCount(0)
+    await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'collapsed')
+    await expect(sidebar).toHaveAttribute('data-collapsed', '')
     const focus = await enterFocus(window)
-    await expect(sidebar).toBeVisible()
+    await expect(sidebar).not.toHaveAttribute('data-collapsed')
     await expect(focus.locator('.w-focus__bar')).toHaveAttribute('data-sidebar', 'visible')
     const side = await box(sidebar)
     expect((await box(focus)).x).toBeCloseTo(side.width, 0)
     await exitFocus(window)
-    await expect(sidebar).toHaveCount(0)
+    await expect(sidebar).toHaveAttribute('data-collapsed', '')
     expect(savedVisibility()).toEqual({ normal: false, focus: true })
   } finally {
     await third.close()
@@ -727,20 +727,20 @@ test('two windows: View ▸ Toggle Sidebar switches the sidebar of the window it
     await expect(sidebarOf(b)).toBeVisible()
     await expect(focusOf(b)).toHaveCount(0)
 
-    // Chosen for B, it hides B's — the normal view's answer. A, back in the normal view, follows:
+    // Chosen for B, it collapses B's — the normal view's answer. A, back in the normal view, follows:
     // the answer is the app's, not one window's.
     await toggleFor(app, 1)
-    await expect(sidebarOf(b)).toHaveCount(0)
+    await expect(sidebarOf(b)).toHaveAttribute('data-collapsed', '')
     await expect.poll(savedVisibility).toEqual({ normal: false, focus: false })
     await expect(focusOf(a)).toBeVisible()
     await exitFocus(a)
-    await expect(sidebarOf(a)).toHaveCount(0)
-    await expect(a.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'hidden')
+    await expect(sidebarOf(a)).toHaveAttribute('data-collapsed', '')
+    await expect(a.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'collapsed')
 
-    // The button of one window shows the sidebar in both.
-    await b.getByRole('button', { name: 'Show sidebar' }).click()
-    await expect(sidebarOf(b)).toBeVisible()
-    await expect(sidebarOf(a)).toBeVisible()
+    // The button of one window opens the sidebar in both.
+    await b.getByRole('button', { name: 'Expand sidebar' }).click()
+    await expect(sidebarOf(b)).not.toHaveAttribute('data-collapsed')
+    await expect(sidebarOf(a)).not.toHaveAttribute('data-collapsed')
   } finally {
     await launched.close()
   }
@@ -754,9 +754,9 @@ test('View ▸ Toggle Sidebar works wherever the keyboard focus is — a Termina
   try {
     const { app, window } = launched
     await expect(window.getByTestId('note-node')).toHaveCount(2)
-    // includeHidden: under the modal Command palette the sidebar is hidden from a screen reader. A
-    // hidden sidebar is not on the page at all, so the count still says whether it is shown.
-    const sidebar = window.getByRole('navigation', { name: 'Sidebar', includeHidden: true })
+    // includeHidden: under the modal Command palette the sidebar is hidden from a screen reader. The panel of a
+    // collapsed sidebar is not drawn, and a sidebar hidden in focus mode is not on the page at all.
+    const sidebar = window.getByRole('navigation', { name: 'Sidebar', includeHidden: true }).locator('.w-sidebar__sections:not([hidden])')
     /** One click of the item, and the sidebar is the other way round. */
     const toggle = async (): Promise<void> => {
       const shown = (await sidebar.count()) > 0
@@ -764,11 +764,15 @@ test('View ▸ Toggle Sidebar works wherever the keyboard focus is — a Termina
       await expect(sidebar).toHaveCount(shown ? 0 : 1)
     }
 
-    // In the sidebar itself, which goes away with the focus inside it: the focus goes to the button
-    // that brings the sidebar back, not to nowhere.
+    // On the rail, which stays: the focus stays with it. In the panel, which goes away with the focus inside it: the
+    // focus goes to the icon of the open section, not to nowhere.
     await railTab(window, 'Epics').focus()
     await toggle()
-    await expect(window.getByRole('button', { name: 'Show sidebar' })).toBeFocused()
+    await expect(railTab(window, 'Epics')).toBeFocused()
+    await toggle()
+    await window.getByTestId('project-row').first().getByRole('button').first().focus()
+    await toggle()
+    await expect(railTab(window, 'Projects')).toBeFocused()
     await toggle()
 
     // In a Terminal Node: the shell keeps the focus, and what is typed after still reaches it.

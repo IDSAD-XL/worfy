@@ -294,6 +294,14 @@ _Avoid_: аккаунт без уточнения, профиль, Profile, Brow
 Главная Session Project, из которой расходится работа; закреплена на Canvas.
 _Avoid_: оркестратор, composer, главный чат, Morphy
 
+**Poll**:
+Раунд вопросов skill-а `grilling`, который чат Session рисует опросом: у вопроса кнопка «Yes», варианты там, где их показывает сам текст, и поле для своих слов. Отвечают на весь раунд одним обычным сообщением; можно ответить и текстом. Опрос ничего не разрешает: на опасную команду всё равно придёт запрос ([ADR-0131](docs/adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md)).
+_Avoid_: widget, form, survey, анкета, question card (это карточка AskUserQuestion: агент стоит и ждёт ответа)
+
+**Advice**:
+Ответ, который агент советует на вопрос опроса. «Yes» принимает его; «Yes to all advice» принимает советы там, где ответа ещё нет, и ничего не отправляет.
+_Avoid_: recommendation, default answer, совет advisor-а (в Product Session это другое: предложение, которое Product owner принимает или нет)
+
 **Product Session**:
 Вид Session для продуктового мышления — советник, который предлагает идеи, спорит с планом и пишет черновики Epic-ов. Код не меняет, Ticket-ы не берёт, Autopilot не запускает; решает Product owner (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: продуктовый режим, product mode, режим советника (слово «режим» уже занято: Run mode, Full mode, Silent mode, Eco mode, Orchestrator modes, Shadow mode)
@@ -532,7 +540,7 @@ _Avoid_: сервер (как название термина)
 ## Assistant
 
 **Assistant**:
-Агент worfy, по одному на Machine или один на **Assistant pair**, над всеми Project-ами этой Machine или обеих. Он замечает, что работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг; сам делает только внутренние обратимые действия worfy из закрытого списка, остальное предлагает (Proposal). Код не пишет, Epic-и в очередь не ставит, вовне ничего не публикует. Каждое автоматическое пробуждение — новая Session, сообщения пользователя продолжают одну; все они вне всех Project-ов, без Node-а на Canvas; у пользователя — раздел Assistant-а в rail и свои уведомления Assistant-а, отличные от обычных. Assistant опционален: у нового пользователя и у того, кто обновил worfy, он выключен. Project-ы Linked machine он только читает, если она не в паре с этой ([ADR-0114](docs/adr/0114-assistant-app-session.md), [ADR-0129](docs/adr/0129-one-assistant-for-a-pair-of-machines.md)).
+Агент worfy, по одному на Machine или один на **Assistant pair**, над всеми Project-ами этой Machine или обеих. Он замечает, что работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг; сам делает только внутренние обратимые действия worfy из закрытого списка, остальное предлагает (Proposal). Сам код не пишет, Epic-и в очередь не ставит, вовне ничего не публикует; в чате, по просьбе пользователя, он — полная Session Claude Code. Каждое автоматическое пробуждение — новая Session, сообщения пользователя продолжают одну; все они вне всех Project-ов, без Node-а на Canvas; у пользователя — раздел Assistant-а в rail и свои уведомления Assistant-а, отличные от обычных. Assistant опционален: у нового пользователя и у того, кто обновил worfy, он выключен. Project-ы Linked machine он только читает, если она не в паре с этой ([ADR-0114](docs/adr/0114-assistant-app-session.md), [ADR-0129](docs/adr/0129-one-assistant-for-a-pair-of-machines.md)).
 _Avoid_: агент (в этом глоссарии — Claude Code или Codex, который ведёт любую Session), ассистент, AI-ассистент, бот, Orchestrator (это главная Session одного Project-а), Terminal AI
 
 **Assistant pair**:
@@ -566,6 +574,32 @@ _Avoid_: Health check (проверка Machine и Project-ов), check-и PR (G
 **Schedule**:
 Правило «какую Session и когда запускать»: Project, Vendor и модель, точный текст prompt-а и повтор (или один раз). Schedule создаётся только кнопкой Accept пользователя на карточке Schedule — в чате Assistant-а или в ручной форме; Accept разрешает все будущие запуски, пока текст, Project, Vendor и модель не меняли, а правка любого из них ждёт нового Accept. Каждый запуск — **scheduled run**: новая Session без человека (unattended) с Auto-approval Project-а; что требует человека, кончает run и становится Attention item-ом. Schedule работает только на своей Machine, пока worfy открыт и Machine не спит; Autopilot он не запускает. Пауза, правка и удаление — кнопками списка Schedules или через карточку «было → станет» в чате; Assistant сам Schedule не удаляет.
 _Avoid_: задача, job, scheduled task, routine (облачные routines Claude Code — другое), Check (проверка источника Assistant-ом), Start window (окно запуска Run-а), cron
+
+## Insights
+
+**Report**:
+Один файл за один день (UTC) с одной установки worfy: ошибки самого worfy со счётом и очищенными примерами, использование Feature и объём слитого кода. Кода, чатов и файлов Project-а в нём нет. Собирается только при заданном адресе сервера и ждёт отправки в папке данных ([ADR-0130](docs/adr/0130-first-data-that-leaves-the-machine.md)).
+_Avoid_: телеметрия, статистика, crash report, отчёт агента (отчёт implementer-а или reviewer-а — другое)
+
+**Error group**:
+Все случаи одной ошибки worfy на всех установках. Её ключ — fingerprint; у группы есть счёт, первая и последняя сборка и до трёх примеров.
+_Avoid_: issue, инцидент, bug (bug ticket — то, что из неё создано)
+
+**fingerprint**:
+Короткий hash, по которому одна и та же ошибка узнаётся на разных компьютерах: из кода причины, функций worfy в стеке или шаблона строки log-а, без имён, путей и чисел. Рядом хранится номер набора правил.
+_Avoid_: signature, ID ошибки, отпечаток входа (это про Vendor account)
+
+**Diagnosis**:
+Ответ модели по одной **Error group**: причина с цитатами из log-а и исходников или «не найдена». Это гипотеза, пока её не подтвердил человек.
+_Avoid_: диагностика (так называется сам процесс), root cause (это уже подтверждённая причина), анализ
+
+**Digest**:
+Недельная страница для владельца worfy: что ломается, чем пользуются, что дали новые Feature.
+_Avoid_: сводка, Live summary, дневной отчёт, newsletter
+
+**Promise**:
+Что Epic обещал изменить: Feature, мера, число. Через две недели после выпуска worfy сравнивает обещанное с Report-ами и предлагает оставить, переделать или убрать; решает владелец.
+_Avoid_: KPI, цель, Promise из JavaScript
 
 ## Tests
 

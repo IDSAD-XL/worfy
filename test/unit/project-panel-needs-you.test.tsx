@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { Ask, AskList } from '../../src/shared/asks/asks'
+import type { AcceptanceItemRow } from '../../src/shared/ipc/acceptance'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
@@ -963,6 +964,43 @@ describe('Review and Accept lead to their views', () => {
     expect(useNavigation.getState().view).toBe('pull-requests')
     await click(within(lineOf('acceptance')).getByRole('button', { name: /^Accept: Acceptance\. 3 checks are ready/ }))
     expect(useNavigation.getState().view).toBe('acceptance')
+  })
+
+  it('«N checks are ready» opens Acceptance on the first check of this Project that waits, not on one of another Project or one Sent (worfy-polish ticket 543)', async () => {
+    const { useAcceptanceStore, rowKey } = await import('../../src/renderer/acceptance/useAcceptance')
+    const row = (projectId: string, num: number, sent: AcceptanceItemRow['sent'] = null): AcceptanceItemRow => ({
+      kind: 'item',
+      ticket: { projectId, projectName: projectId, epic: 'worfy-memory', num, title: `ticket ${num}`, state: 'done', pr: null, blockedReason: null },
+      item: { index: 1, text: `Check ${num}`, checked: false, manual: true, needs: null, evidence: [], errors: [], line: 9, state: 'not-verified', reason: 'no evidence' },
+      prepared: [],
+      sent,
+      stable: null,
+    })
+    const other = row('aardvark', 1)
+    const rows = [other, row('alpha', 2, { verdict: 'pass', at: new Date(NOW).toISOString(), state: 'sent' }), row('alpha', 3), row('alpha', 4), row('alpha', 5)]
+    const sentHere = { [rowKey(rows[2]!)]: 'pass' as const }
+    const before = useAcceptanceStore.getState()
+    const ready = (open: boolean) => useAcceptanceStore.setState({ state: { groups: [{ group: 'ready', rows }] }, selected: rowKey(other), sentHere, open: { ...before.open, ready: open } })
+    const go = async (): Promise<void> => {
+      await click(within(lineOf('acceptance')).getByRole('button', { name: /^Accept: Acceptance\./ }))
+    }
+    try {
+      await mount([pullRequests(2), checks(2)])
+      ready(false)
+      await go()
+      expect(useNavigation.getState().view).toBe('acceptance')
+      expect(useAcceptanceStore.getState().selected).toBe(rowKey(rows[3]!))
+      expect(useAcceptanceStore.getState().open.ready).toBe(true)
+      // With no check of the Project in this window's queue, the view opens as it stands.
+      useNavigation.setState({ view: 'canvas' })
+      rows.splice(1)
+      ready(true)
+      await go()
+      expect(useNavigation.getState().view).toBe('acceptance')
+      expect(useAcceptanceStore.getState().selected).toBe(rowKey(other))
+    } finally {
+      useAcceptanceStore.setState(before)
+    }
   })
 })
 
