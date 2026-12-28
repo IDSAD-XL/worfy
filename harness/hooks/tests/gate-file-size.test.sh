@@ -7,6 +7,7 @@
 #   - 900 → 1100 warns; 1200 → 1300 does not (the file was long already); a new file of 1500 warns;
 #   - the limit itself: 1000 → 1001 warns, 900 → 1000 does not; a last line without a newline counts;
 #   - committed on the branch, staged, edited in the worktree, untracked, in an untracked folder;
+#   - more than 100 long files (a generated folder no .gitignore names): one line instead of the others;
 #   - not counted: lock files, *.min.js, *.map, *.snap, dist/ out/ build/, binary files (by content
 #     and by .gitattributes), deleted files, symlinks; a long file that was only renamed, also to a
 #     name git quotes (a double quote, not on Windows);
@@ -337,6 +338,19 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"narrowed by the diff"* ]] && [ "$(printf '%
 else
     bad "narrowed scope: green expected (rc=$rc, out: ${out:0:600})"
 fi
+
+# --- 6a. A new folder with a hundred long files and more: the check stops at 100 of them and says so -------------------
+mkdir "$S/vendor"
+lines 1100 "$S/vendor/f1000.txt"
+for i in $(seq 1001 1109); do cp "$S/vendor/f1000.txt" "$S/vendor/f$i.txt"; done
+gate "$S" fast
+if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c '^\[gate\] warning: file over 1000 lines: vendor/')" -eq 98 ] &&
+    [ "$(printf '%s\n' "$out" | grep -c '^\[gate\] warning: more than 100 changed files are over 1000 lines; the others from vendor/f1098.txt on are not named')" -eq 1 ]; then
+    ok "110 long files in a new folder: 100 are looked up, one line names where the check stopped"
+else
+    bad "110 long files in a new folder: 98 warnings of vendor/ and one line expected (rc=$rc, $(printf '%s\n' "$out" | grep -c 'warning: file over') warnings, $(printf '%s\n' "$out" | grep 'more than'))"
+fi
+rm -r "$S/vendor"
 
 # --- 7. The check leaves nothing behind ---------------------------------------------------
 if [ -z "$(git -C "$S" status --porcelain --ignored | grep -v -e ' a.ts$' -e ' notes.md$')" ] &&
