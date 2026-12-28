@@ -203,12 +203,19 @@ describe('the initial marks', () => {
   })
 
   // worfy-assistant-home ticket 02: with read-only access the pair's Assistant sees the items here and changes none.
-  it('one Assistant for two machines: the items and the event of their change are `project` and `read`, the mark `project` and `write`', () => {
+  // Ticket 04: its duties go into force here and it acts here with full access only.
+  it('one Assistant for two machines: what is read and its events are `project` and `read`, a mark, a click, the duties and the action `project` and `write`', () => {
     const home = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('assistantHome.')).map((channel) => [channel.name, [channel.kind, channel.access, channel.use]]))
     expect(home).toEqual({
       'assistantHome.items': ['invoke', 'project', 'read'],
       'assistantHome.itemsChanged': ['event', 'project', 'read'],
       'assistantHome.mark': ['invoke', 'project', 'write'],
+      // Ticket 03: the Assistant's screen on the other Machine, and a click there.
+      'assistantHome.open': ['invoke', 'project', 'read'],
+      'assistantHome.changed': ['event', 'project', 'read'],
+      'assistantHome.do': ['invoke', 'project', 'write'],
+      'assistantHome.serve': ['invoke', 'project', 'write'],
+      'assistantHome.act': ['invoke', 'project', 'write'],
     })
   })
 
@@ -290,6 +297,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // The items of the Projects of this Machine for the Assistant of its pair (worfy-assistant-home ticket 02); the handler
     // answers the other Machine of the pair alone.
     'assistantHome.items',
+    // The Assistant's screen for the other Machine of its pair (worfy-assistant-home ticket 03), which alone is answered.
+    'assistantHome.open',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',
@@ -501,6 +510,11 @@ describe('the read-or-write mark of `project` channels', () => {
     'asks.dismissRun',
     // Dismiss, Snooze and Wake now of the pair's Assistant change an item here (worfy-assistant-home ticket 02).
     'assistantHome.mark',
+    // A click on the Assistant's screen of the other Machine of the pair, done here (worfy-assistant-home ticket 03).
+    'assistantHome.do',
+    // An action of the closed list on an item here, and the duties of its home, which this Machine goes by (ticket 04).
+    'assistantHome.act',
+    'assistantHome.serve',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

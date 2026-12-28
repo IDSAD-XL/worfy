@@ -97,7 +97,7 @@ All отвечает «да» на каждый запрос разрешени�
   затем отвечает «да» на permission card-ы, которые сейчас открыты в Session-ах Project-а, в том числе на запрос run-а в park.
   Вопросы и планы остаются открытыми. Остаётся и изменение файла Codex-а с `grantRoot` в park, у чьей card нет Accept: агент
   спросит снова.
-- **Где это видно:** у вызова есть отметка `auto-approved` в transcript-е; она стоит и в строке свёрнутых вызовов, и в строке
+- **Где это видно:** у вызова есть отметка `auto-approved` в transcript-е; она стоит и в строке значков Compact, и в строке
   Subagent-а с числом его вызовов. Несколько запросов Codex-а получают «да», но не отметку. Один из них — запрос дополнительных
   разрешений sandbox: вызова для него в transcript-е нет. Остальные не говорят, о каком вызове идёт речь. Для вызова MCP tool
   worfy берёт единственный идущий вызов с теми же server-ом, tool-ом и аргументами: два одинаковых вызова одновременно остаются
@@ -108,6 +108,8 @@ All отвечает «да» на каждый запрос разрешени�
   вопрос или план, названо там, только когда такое было: `Auto-approval All: allowed 5, denied 2`. У Schedule такого journal нет.
 
 Агент не может включить All: этого mode нет в Profile, и его не пишет ни один tool worfy, ни одна Card и ни один Schedule.
+Чат Assistant-а может его только предложить: карточкой с текстом того же вопроса, и включит его ваш Accept
+([Assistant](assistant.md)).
 worfy старше этого режима читает его как Off для этого Project-а и сохраняет остальные настройки; такую строку journal он
 пропускает. Окно более старого worfy на Linked machine показывает mode как недоступный. Это окно не может включить там All:
 toast говорит, что worfy на той Machine ещё не знает этого режима и что тот worfy нужно обновить.
@@ -261,7 +263,7 @@ Session, в единственном месте, через которое пр�
 | `test/unit/auto-approve-summary.test.ts` | Решения run-а в его journal, их счётчики для Run history и строка в чате Orchestrator-а в конце run-а. |
 | `test/contract/approve-all.test.ts` | All на gate Session и в Session-ах Claude Code с человеком: команда, запись Subagent-а, MCP tool, что остаётся за человеком, card-ы, открытые в момент включения, mode, который не удалось прочитать. |
 | `test/contract/app-registry-approve-all.test.ts` | Session-ы приложения читают All у Project-а своей папки. |
-| `test/unit/transcript-approved.test.tsx` | Отметка `auto-approved` в transcript-е: вызов, свёрнутые вызовы, шаги Subagent-а и его строка; строка о записи Product Session; одобрения не занимают места в истории. |
+| `test/unit/transcript-approved.test.tsx` | Отметка `auto-approved` в transcript-е: вызов, строка значков, шаги Subagent-а и его строка; строка о записи Product Session; одобрения не занимают места в истории. |
 | `test/contract/permissions-background.test.ts` | Запрос фонового Subagent-а в park после конца turn-а: ответ владельца, 60 минут, Force stop и graceful stop. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval unattended Session Claude Code: Off без изменений байт в байт, Shadow, On, All, переключение во время run-а, окружение run-а, policy, которая не стартует или бросает исключение, запрос background task-а в park, Stop во время park. |
 | `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, All (и с человеком), переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`; вызов MCP tool в каждом mode и в scheduled run. |

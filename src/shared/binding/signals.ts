@@ -58,14 +58,14 @@ export function claimIn(command: string): (TicketRef & { command: string }) | nu
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 
 /**
- * Whether a tool result holds the refusal `ticket claim` prints for this Ticket when another branch holds it
- * (harness/bin/ticket): a line that starts with the Ticket file's path, `<…>/<epic>/issues/<NN>-<slug>.md`, and goes on
- * `: already claimed [<time> ]by branch `. Only the claim's own words count: the exit code of the call is that of its
+ * Whether a tool result holds the refusal `ticket claim` prints for this Ticket when another branch holds it or the
+ * Ticket is done (harness/bin/ticket): a line that starts with the Ticket file's path, `<…>/<epic>/issues/<NN>-<slug>.md`,
+ * and goes on `: already claimed [<time> ]by branch ` or `: Status: done […] — the ticket is closed`. Only the claim's own words count: the exit code of the call is that of its
  * last command, and a file that quotes the message (`cat harness/bin/ticket`) starts its line otherwise.
  */
 export function claimRefused(result: string, claim: TicketRef): boolean {
   const line = new RegExp(
-    `^(?:[A-Za-z]:)?(?:[^\\n:]*[\\\\/])?${escapeRegExp(claim.epic)}[\\\\/]issues[\\\\/]0*${claim.num}-[^\\\\/\\n:]*\\.md: already claimed (?:\\S+ )?by branch `,
+    `^(?:[A-Za-z]:)?(?:[^\\n:]*[\\\\/])?${escapeRegExp(claim.epic)}[\\\\/]issues[\\\\/]0*${claim.num}-[^\\\\/\\n:]*\\.md: (?:already claimed (?:\\S+ )?by branch |Status: done(?: [^\\n]*)? — the ticket is closed)`,
     'mu',
   )
   return line.test(result)

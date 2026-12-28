@@ -376,8 +376,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.health = new LinkHealth(options.health)
     // loadIdentity read the store already: a file it found unreadable is told now.
     if (typeof secrets.setAside === 'string') this.health.secretsSetAside(secrets.setAside)
-    this.store = new LinkedMachineStore(this.linkDir)
     this.warn = options.warn ?? ((message) => console.warn(message))
+    this.store = new LinkedMachineStore(this.linkDir, this.warn)
     this.settings = new LinkSettings(this.linkDir, { warn: this.warn, linked: () => this.store.list().map((record) => record.id) })
     this.settings.on('changed', (value) => {
       // Off, or another level: the connection's `project` client is destroyed now, and its
@@ -992,7 +992,9 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
 
   /**
    * Stores a finished pairing: the token this side presents first, then the record that names it.
-   * Linking a Machine again closes its connections: they were opened with the old tokens. The id
+   * Linking a Machine again closes its connections: they were opened with the old tokens. When the
+   * disk refuses one of the writes, nothing is linked and an earlier link goes on, its access off
+   * when its level was cleared by then. The id
    * is checked again first: another attempt with the same id and another certificate may have
    * been stored while this one waited on the network since its own check.
    */
@@ -1000,6 +1002,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.checkPeerId(result.peer.id, fingerprint)
     if (port === null) throw new PairingError('the other Machine did not say which port it listens on; nothing was linked')
     const key = outgoingTokenKey(result.peer.id)
+    const before = this.secrets.get(key)
     this.secrets.set(key, result.outgoingToken)
     const record: LinkedMachineRecord = {
       id: result.peer.id,
@@ -1011,16 +1014,33 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       outgoingTokenKey: key,
       linkedAt: new Date((this.options.now ?? Date.now)()).toISOString(),
     }
+    try {
+      // A new link starts with access off (worfy-link ticket 18), also when the Machine was linked
+      // before; when the old level cannot be cleared, nothing is linked.
+      this.settings.setLevel(record.id, 'off')
+      this.store.put(record)
+    } catch (error) {
+      this.takeBackToken(record.id, before)
+      throw error
+    }
     this.unconfirmed.delete(record.id)
     for (const connection of this.connections.get(record.id) ?? []) connection.close(CLOSE_UNLINKED, 'linked again')
-    // A new link starts with access off (worfy-link ticket 18), also when the Machine was linked
-    // before; when the old level cannot be cleared, nothing is linked.
-    this.settings.setLevel(record.id, 'off')
-    this.store.put(record)
     this.certificateChanged.delete(record.id)
     this.health.linkedAgain(record.id)
     this.updateReasons()
     return record
+  }
+
+  /**
+   * A pairing was not stored: the token goes back to the one of the earlier link, or goes when there was none. With
+   * the new one the earlier link would answer 401, and this side would forget it (worfy-polish ticket 523).
+   */
+  private takeBackToken(machineId: string, before: string | undefined): void {
+    try {
+      this.secrets.update({ [outgoingTokenKey(machineId)]: before })
+    } catch (error) {
+      this.warn(`[link] the token of Machine ${machineId} could not be put back: ${messageOf(error)}`)
+    }
   }
 
   private forget(machineId: string, by: 'this-machine' | 'other-machine'): void {
@@ -1029,13 +1049,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.dropSides(machineId)
     this.unconfirmed.delete(machineId)
     if (record === undefined) return
-    this.store.remove(machineId)
+    // First: when the disk refuses the write of the list, the Machine is still linked, with its access off.
     try {
       this.settings.setLevel(machineId, 'off')
     } catch (error) {
       // Linking it again resets the level before anything else (commitLink).
       this.warn(`[link] the access level of Machine ${record.id} could not be cleared: ${messageOf(error)}`)
     }
+    this.store.remove(machineId)
     this.secrets.delete(record.outgoingTokenKey)
     this.certificateChanged.delete(machineId)
     this.health.settled(machineId)
@@ -1351,7 +1372,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       this.pairingSockets.delete(ws)
       this.endAttempt(stored !== undefined, remoteAddress)
     }
-    if (stored !== undefined) await this.settle(ws, stored)
+    if (stored === undefined) return
+    try {
+      await this.settle(ws, stored)
+    } catch (error) {
+      this.warn(`[link] the link with Machine ${stored.id} could not be settled: ${messageOf(error)}`)
+    }
   }
 
   /**
@@ -1371,8 +1397,11 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     // Removed here, or linked again, in the meantime.
     if (this.stopped || current === undefined || current.incomingTokenHash !== stored.incomingTokenHash) return
     if (code === PAIRING_CLOSE_CANCELLED || code === PAIRING_CLOSE_FAILED) {
-      this.forget(stored.id, 'other-machine')
-      this.emit('pairing-failed', { message: 'the other Machine did not keep the link: linking was closed or refused there; nothing was linked' })
+      try {
+        this.forget(stored.id, 'other-machine')
+      } finally {
+        this.emit('pairing-failed', { message: 'the other Machine did not keep the link: linking was closed or refused there; nothing was linked' })
+      }
       return
     }
     if (code !== 1000 && !this.isConnected(stored.id)) this.unconfirmed.add(stored.id)

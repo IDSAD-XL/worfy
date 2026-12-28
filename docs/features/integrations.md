@@ -245,6 +245,12 @@ buttons still work on this Machine, and the sign-in opens here.
   tells them apart.
 - A tool whose sign-in the service refused answers «Sign-in needed: <label>. Ask the user to sign in in worfy.», not
   silence. A refreshed access token needs no Restart of the Session.
+- A tool of an Integration may take up to 10 minutes, in a Claude Code and a Codex Session alike; a service at an address
+  that sends nothing at all for 5 minutes counts as a cut connection. When the connection to
+  the service is cut before the answer, the agent hears of it at once: «<label>: the connection to the service was cut
+  before its answer. The service may have run the call all the same: check before you repeat it.» The second sentence
+  stands after every such failure, `fetch failed` and `terminated` too, but for a request that surely never went out:
+  the host was not found, refused the connection or took too long to open it.
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
@@ -304,12 +310,26 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   Session's token. The service's token never reaches the agent's process: not its arguments, not its environment, not
   the files of Claude Code or Codex. A secret of the Integration that the service quotes back reads `[redacted]` in the
   answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
-  connection too. Two accounts on one address are two servers with two names, so the limit of one
+  connection too. So does, in an error and in the answer of a tool that failed, a key that stands in the address, the
+  arguments or the environment of a custom server: a password, the value of `api_key=…`, `--token …`, `x-api-key: …` or
+  the like, what stands after `Bearer`, and a long mix of letters and digits, also one that ends with `=`; as the address
+  has it (`%3D`) and decoded, and inside a value in JSON. A word such as `true`, `none` or `local` is no key under any
+  name. An
+  argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
 - **A call that fails fails alone.** An HTTP error of the service — 403, 429, 500 — ends the call it answers, and the next
   call opens a new connection. The calls of other Sessions still running on the old one get their answers, and it closes
   after the last of them. worfy sends a call again only when the service answered that it forgot the session (404), so it
   did not run it: any other failed call may have run at the service, and whether to repeat it is the agent's to decide.
+- **A cut answer ends its call.** A service may answer with a stream of events. When the stream is cut or closed before
+  the answer, that call alone ends as failed, and so does a list of the tools. When the service marked its events with
+  ids, worfy first asks it to go on from the last one; the call ends when the service does not resume streams or refuses
+  the sign-in, after two failed tries in a row — an HTTP error, a redirect to another origin, no connection —, or when
+  the resumed stream ends with nothing new.
+- **Codex waits as long as worfy does.** Codex ends a tool call after 60 seconds unless told otherwise, so each
+  Integration's server is given to it with a limit of 11 minutes, one more than worfy waits for the service. Codex's
+  approvals of the calls stay as they are. A call the agent cancels while worfy still reads the list of the tools does
+  not reach the service.
 - **A server worfy started ends with its connection.** When an Integration is removed, when a new connection takes the
   place of an older one (after the last call on that one), and when the server did not get through `initialize`, worfy
   closes the server's input and gives it a few seconds to end. One still running then is killed with the processes found
@@ -415,7 +435,10 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   does not touch them, and no entry of the list becomes an Integration by itself
   ([ADR-0111](../adr/0111-integrations-mcp-servers-worfy-runs.md), the amendment of 2026-11-20 of
   [ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md#amendments)).
-- **A Linked machine never gets a secret.** The channels that read the list and the status are read channels; those
+- **A Linked machine never gets a secret.** Nor a key kept in the address or the command of a server: of an address it
+  gets the scheme, the host and the port, of a command the program and the names of its environment variables, with
+  `‹hidden›` in place of the arguments and the values. No change made there sends an address or a command, so the real
+  ones stay as they are. The channels that read the list and the status are read channels; those
   that change the Project's use of an Integration are write channels; adding, a token and removing are local only.
 
 ### Implementation
@@ -430,7 +453,9 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | The Machine's list and secret store; the Project's field `integrations` | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, the listener and the page of the browser, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
+| The keys in an address, the arguments and the environment: hidden from a Linked machine and in errors | `src/main/integrations/private-parts.ts` |
 | The proxy, the filter, the price | `src/main/integrations/proxy.ts` |
+| The end of a request whose stream was cut before the answer | `src/main/integrations/cut-answers.ts` |
 | The server names; the names Claude Code's files give its own servers; the answers of «Always allow» with their server | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
 | Which Integrations a Session gets: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | A Claude Code Session's Integrations | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
@@ -474,9 +499,11 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, an HTTP error to one call beside a call still running, a changed secret, a secret the service quotes back hidden. |
+| `test/contract/integrations-cut-answer.test.ts` | A stream of the service that ends before the answer: cut or closed, the call ends at once and alone and is not sent again, an opening and a list of the tools too; a stream with event ids is resumed, and ends the call only when it cannot be; which failures say that the service may have run the call. |
+| `test/contract/mcp-http.test.ts` | worfy's endpoint for Codex: tokens, the edges of the transport, a cancel that comes while the tools are still listed, and one of an id used twice. |
 | `test/contract/integrations-quit.test.ts` | The quit held until the stdio servers are gone: one that goes on after its stdin closed, with a process of its own, one still opening, one that ends by itself; no server started after the quit began. While worfy goes on: Remove of one Integration of two, also while its connection opens, a connection replaced after a failed call beside a running one, a server that failed `initialize`, a quit during a Remove; which processes are killed, a pid used again passed over. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
-| `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
+| `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, Codex's time limit of a tool, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; the lines of a sign-in that goes on with its three buttons, one closed or failed giving the row back, Test of a kept token; On in, Off here, «Off: not allowed for …»; Accounts hidden with one account and All, shown with two or when limited; the hint once; the focus on On in when All takes the line away; the tooltips of Off here and Autopilot. |
 | `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, the reason when the gh account's token cannot be offered, a custom server over http and stdio; the search, in view while the one area under it scrolls, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the question over a typed form, here and in Rename, Choose tools and the token window; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
@@ -486,5 +513,6 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
-| `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |
+| `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine; no key of an address, an argument, a variable or a header in any answer there, the own window's records whole, the real key kept after a change made there; no other channel or event with an Integration's record. |
+| `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | A key of the address or the arguments that a service quotes back: hidden in the errors of a call, the answer of a tool that failed, a token check and an OAuth sign-in; which parts are taken for a key. |
 | `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in a stand-in of the default browser and in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row and Settings → Health and «Sign in to use it here» in the chip; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |

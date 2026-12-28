@@ -136,8 +136,8 @@ async function view(): Promise<void> {
   const { JiraView } = await import('../../src/renderer/jira/JiraView')
   const { rerender } = render(<JiraView shown />)
   show = (shown) => act(async () => rerender(<JiraView shown={shown} />))
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Key or link' })).toBeTruthy())
-  fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'ST-1' } })
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Key, link or words' })).toBeTruthy())
+  fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: 'ST-1' } })
   await press('Open')
   await waitFor(() => expect(sent('jira.triage').length).toBeGreaterThan(0))
 }

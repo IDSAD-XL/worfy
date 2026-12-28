@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { registerIpc, type ModuleLoader } from '../../src/main/ipc/index'
 import { APP_SETTINGS_FILE, AppSettingsStore } from '../../src/main/settings/store'
 import { ASSISTANT_DAILY_WAKE_LIMIT } from '../../src/shared/assistant/budget'
-import { assistantOn, assistantOnSince, dailyWakeLimitOf, inWindowOf, systemNoticesOf } from '../../src/shared/assistant/settings'
+import { assistantOn, assistantOnSince, chatRightsOf, dailyWakeLimitOf, inWindowOf, systemNoticesOf } from '../../src/shared/assistant/settings'
 import { assistantApply, assistantCheckNow, assistantConfigureDuty, assistantPauseAfter, assistantResumeDuty, assistantSettings, assistantUndo } from '../../src/shared/ipc/assistant'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
@@ -93,6 +93,22 @@ describe('assistant in app-settings.json', () => {
     expect(assistantOnSince(store.get())).toBeNull()
   })
 
+  it('what the chat may do (worfy-polish ticket 556): everything while not chosen; a choice is kept; one this worfy cannot read is the narrow one', () => {
+    const file = freshFile()
+    const store = new AppSettingsStore(file)
+    expect(chatRightsOf(store.get())).toBe('everything')
+    store.set({ assistant: { chat: 'own-data' } })
+    expect(chatRightsOf(new AppSettingsStore(file).get())).toBe('own-data')
+    // Another field changed leaves it as it was.
+    store.set({ assistant: { systemNotices: false } })
+    expect(chatRightsOf(store.get())).toBe('own-data')
+    store.set({ assistant: { chat: 'everything' } })
+    expect(chatRightsOf(new AppSettingsStore(file).get())).toBe('everything')
+    writeFileSync(file, JSON.stringify({ assistant: { on: true, chat: 'files-only' }, revision: 9 }))
+    const later = new AppSettingsStore(file).get()
+    expect([chatRightsOf(later), assistantOn(later)]).toEqual(['own-data', true])
+  })
+
   it('the notifications (ticket 25): urgent and batched in the window and the system ones on while not chosen; a choice is kept', () => {
     const file = freshFile()
     const store = new AppSettingsStore(file)
@@ -130,7 +146,7 @@ describe('the channels of Settings → Assistant and of Apply', () => {
     const call = await caller({ './app-settings.ts': () => import('../../src/main/ipc/app-settings').then((module) => module.default) })
     expect(await call('appSettings.set', { assistant: { on: true, dailyWakeLimit: 12 } })).toMatchObject({ ok: true, value: { assistant: { on: true, dailyWakeLimit: 12 } } })
     expect(await call('appSettings.set', { assistant: { inWindow: 'urgent', systemNotices: false } })).toMatchObject({ ok: true, value: { assistant: { inWindow: 'urgent', systemNotices: false } } })
-    for (const outside of [{ dailyWakeLimit: 0 }, { dailyWakeLimit: 201 }, { dailyWakeLimit: 2.5 }, { on: 'yes' }, { inWindow: 'all' }, { systemNotices: 'off' }]) {
+    for (const outside of [{ dailyWakeLimit: 0 }, { dailyWakeLimit: 201 }, { dailyWakeLimit: 2.5 }, { on: 'yes' }, { inWindow: 'all' }, { systemNotices: 'off' }, { chat: 'all' }]) {
       expect((await call('appSettings.set', { assistant: outside })).ok, JSON.stringify(outside)).toBe(false)
     }
   })

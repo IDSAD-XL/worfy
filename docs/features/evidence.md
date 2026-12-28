@@ -192,7 +192,7 @@ Old files are not checked: only what the branch adds.
 | `tailscale-ip` | An IPv4 address of the Tailscale network, 100.64.0.0/10 | That network written as CIDR |
 | `uuid` | A UUID of any version | A UUID of one repeated digit, `00000000-0000-0000-0000-000000000000`, and one whose digits but the version and variant digits are one repeated digit, `44444444-4444-4444-8444-444444444444` |
 | `email` | An email address | `noreply@…`, `no-reply@…`, addresses at `users.noreply.github.com`, `git@github.com`, any address at `example.*`, a file name with `@` |
-| `token` | GitHub tokens, `sk-` keys that hold a digit (Anthropic ones too; without a digit it is read as a name such as a branch `sk-learn-…`), AWS access keys, Slack tokens, a JWT, the first line of a PEM private key, the value after `Bearer` | |
+| `token` | GitHub tokens, `sk-` keys that hold a digit (Anthropic ones too; without a digit it is read as a name such as a branch `sk-learn-…`), AWS access keys (`AKIA…`, and `ASIA…` of a temporary session), Slack tokens (`xox?-…`, `xapp-…`), a JWT, the first line of a PEM private key, the value after `Bearer`, and after `bearer` in any case behind `authorization:` | |
 | `deny` | A word of the personal list `<Harness home>/user/privacy.json`, `{"deny": ["…"]}`, anywhere, in any case | |
 
 There is no allow list in the repository: a false finding is fixed by writing the value in a stand-in form (`~`,

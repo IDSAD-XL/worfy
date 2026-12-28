@@ -66,6 +66,11 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* The card a line of Needs you opened the view on (open.ts), until the focus leaves it. */
+.w-sch-card[data-asked='true']:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .w-sch-card__head {
   display: flex;
   align-items: center;

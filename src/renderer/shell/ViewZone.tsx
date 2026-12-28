@@ -5,15 +5,16 @@
 // the settings channels are `local` (viewButtonsOf, src/shared/settings/app-settings.ts).
 //
 // A zone is one kit ToggleGroup: one Tab stop, the arrows walk it (↑ and ↓ on the rail), and the button of the view on
-// screen is pressed, in whatever zone it stands. A zone without buttons draws nothing. While the sidebar is hidden the
-// rail is not drawn, and its buttons stand at the end of the header after a line (owner's decision A, 2026-11-25): the
+// screen is pressed, in whatever zone it stands. A zone without buttons draws nothing. A collapsed sidebar
+// keeps its rail and the block on it (worfy-polish ticket 554). Where there is no rail — the sidebar hidden whole, which
+// focus mode alone does — its buttons stand at the end of the header after a line (owner's decision A, 2026-11-25): the
 // layout does not change. In focus mode the buttons of the rail and the footer are inert, as the header is under the
 // layer (FocusMode.tsx): under the layer the view is not seen, so there is nothing to switch.
 //
 // Moving a button (worfy-layout ticket 05; spec, the sections on the menu of a View button and on the keys): a right
 // click, a click with two fingers or Shift+F10 opens the button's menu — Move to Header, Sidebar or Footer (the zone it
 // stands in checked and inactive), a line, Reset layout (inactive at the default). Move to puts it at the end of that
-// zone; while the sidebar is hidden, Sidebar puts it at the end of the rail, and it shows in the header after the line.
+// zone; with no rail on screen, Sidebar puts it at the end of the rail, and it shows in the header after the line.
 // ⌥← and ⌥→ in the header and the footer, ⌥↑ and ⌥↓ on the rail, move the focused button within its zone, and at the
 // edge of the zone do nothing: only the menu takes a button to another zone. The rail's buttons drawn in the header move
 // within the rail with ⌥← and ⌥→. Each move is one `appSettings.set` of the whole layout, Reset layout one with `null`;
@@ -27,7 +28,7 @@
 // before the button whose middle is past the pointer, or after the last one. An empty zone shows a place of one button,
 // «Drop here», and only then. A drop is one `appSettings.set`; Esc or letting go outside a zone ends the drag with no
 // drop, and `dragend` puts the zones out. The drag lives in this module, so a zone takes a drop only from a drag that
-// began in its own window and carries a View button. While the sidebar is hidden the line and the rail's buttons at the
+// began in its own window and carries a View button. With no rail on screen the line and the rail's buttons at the
 // end of the header are no drop place (owner's decision A): a drop there is refused, as outside a zone. A drag whose
 // button is gone before `dragend` (another window moved it) ends after the next draw.
 import { useLayoutEffect, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
@@ -59,7 +60,7 @@ const GROUP_NAMES: Record<Zone, string> = { header: 'View', rail: 'Views', foote
 export interface ViewZoneProps {
   zone: Zone
   views: ViewSwitch
-  /** In the header: the rail's buttons follow, after a line, while the sidebar is hidden. */
+  /** In the header: the rail's buttons follow, after a line, while there is no rail. */
   withRail?: boolean
   /** On the rail: the names of the sidebar's sections; a View button of the same name shows no badge (owner's decision B). */
   sectionNames?: ReadonlySet<string>

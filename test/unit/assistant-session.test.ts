@@ -21,8 +21,8 @@ import { publicItemId, wakeItemRecord } from '../../src/main/mcp/app-server'
 import { memoryChatState } from '../../src/main/assistant/session/chat-store'
 import { WAKE_ITEM_RECORDS_MAX, wakePrompt } from '../../src/main/assistant/session/prompt'
 import { ASSISTANT_SESSION_TIME_LIMIT_MS, AssistantSessions, composeAssistant, type AssistantQuery, type AssistantRun, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
-import type { AssistantWake } from '../../src/main/assistant/wake/planner'
-import type { WakeLoop } from '../../src/main/assistant/wake/loop'
+import type { AssistantWake, WakeEnd } from '../../src/main/assistant/wake/planner'
+import type { WakeLoop, WakeLoopOptions } from '../../src/main/assistant/wake/loop'
 import { removeTree } from '../../src/main/storage/remove'
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-session-'))
@@ -262,6 +262,32 @@ describe('the Session of the Assistant: each wake is a new Session', () => {
     expect(await two).toMatchObject({ outcome: 'answered' })
     expect(calls.map((call) => [call.wakeId, call.costUsd])).toEqual([['wake-1', 0], ['wake-2', 0.12]])
   })
+})
+
+// worfy-polish 519: the start waited for the login shell and the server outside the limit, and all behind it with it.
+it('a start that never ends counts in the time limit: the next wake runs, and a Claude Code that starts after all is closed', async () => {
+  let late: (query: AssistantQuery) => void = () => undefined
+  const query = hangingQuery()
+  let first = true
+  const runner = new AssistantSessions({
+    start: () => {
+      if (!first) return Promise.resolve(fakeQuery())
+      first = false
+      return new Promise((done) => (late = done))
+    },
+    memory: () => readMemoryView(assistantMemoryPath(dataFolder()), (id) => id),
+    ledger: { noteCall: () => undefined, noteWake: () => undefined },
+    chat: CHAT(),
+    itemRecord: idRecord,
+    log: () => undefined,
+    timeLimitMs: 20,
+  })
+  const one = runner.wake(wakeOf({ id: 'wake-1' }))
+  const two = runner.wake(wakeOf({ id: 'wake-2' }))
+  expect(await one).toMatchObject({ outcome: 'timed-out', text: null })
+  expect(await two).toMatchObject({ outcome: 'answered' })
+  late(query)
+  await vi.waitFor(() => expect(query.closed).toBe(true))
 })
 
 describe('the first message of a Session: the wake, its items and the memory', () => {
@@ -519,7 +545,8 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
   function world() {
     const ran: AssistantRun[] = []
     const woke: { wake: AssistantWake; message: string | undefined }[] = []
-    let onWake: (wake: AssistantWake) => void = () => undefined
+    const ends: [string, WakeEnd][] = []
+    let onWake: WakeLoopOptions['onWake'] = () => undefined
     const escalated: string[] = []
     let escalate: ((id: string) => void) | undefined
     const stops: string[] = []
@@ -531,7 +558,7 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
       },
       userMessage: () => {
         const wake = wakeOf({ id: `user-${++userWakes}`, reason: 'user', items: [] })
-        onWake(wake)
+        onWake(wake, (end) => void ends.push([wake.id, end]))
         return wake
       },
       stop: () => void stops.push('wake'),
@@ -555,7 +582,7 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
       },
       onRun: (run) => void ran.push(run),
     })
-    return { assistant: assistant!, ran, woke, fire: (wake: AssistantWake) => onWake(wake), escalate: (id: string) => escalate?.(id), escalated, stops }
+    return { assistant: assistant!, ran, woke, ends, fire: (wake: AssistantWake) => onWake(wake, (end) => void ends.push([wake.id, end])), escalate: (id: string) => escalate?.(id), escalated, stops }
   }
 
   it('a wake of the decision starts a Session with no message of the user', () => {
@@ -580,6 +607,13 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
       ['wake-7', 'morning', 'ok'],
       ['user-1', 'user', 'ok'],
     ])
+  })
+
+  it('the decision hears how each run ended, a wake and the user message alike (worfy-polish 519)', async () => {
+    const w = world()
+    w.fire(wakeOf({ id: 'wake-7' }))
+    await w.assistant.userMessage('What is stuck?')
+    await vi.waitFor(() => expect(w.ends).toEqual([['wake-7', { answered: true }], ['user-1', { answered: true }]]))
   })
 
   it('an item the closed list did not help with goes to the decision to wake as urgent', () => {

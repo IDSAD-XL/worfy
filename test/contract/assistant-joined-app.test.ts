@@ -81,6 +81,7 @@ beforeEach(() => {
     sessions: null,
     link: Object.assign(new EventEmitter(), {
       machine: { id: MAC, name: 'Mac' },
+      localMachine: () => ({ id: MAC, name: 'Mac', protocol: 1, build: '0.4.0+aaaaaaa' }),
       settings: { levelOf: () => 'all' },
       linkedMachines: () => [{ id: PC, name: 'PC' }, { id: LAPTOP, name: 'Laptop' }],
       isLinked: () => true,
@@ -123,8 +124,8 @@ const answered = (items: AttentionItem[]) => (_machine: string, channel: string)
   Promise.resolve<IpcResult<unknown>>(channel === 'assistantHome.items' ? { ok: true, value: snapshot(items) } : channel === 'assistantHome.mark' ? { ok: true, value: { state: 'new' } } : { ok: false, error: 'none' })
 
 /** The Mac starts as the home of the pair, unless `home` says otherwise, in the order of src/main/index.ts. */
-async function start(home: string = MAC) {
-  put('home.json', { partner: PC, home, on: true, version: 1 })
+async function start(home: string = MAC, moving?: true) {
+  put('home.json', { partner: PC, home, on: true, version: 1, moving })
   const [{ startAssistantHome }, { startAttentionCore, appAttentionCore }, { appAssistantWindow, appLinkedWaits, startAssistantWindow }, { startAssistantWake }, { appDuties }, { startAssistant }] = await Promise.all([
     import('../../src/main/assistant/home/app'),
     import('../../src/main/assistant/core/app'),
@@ -214,7 +215,89 @@ it('the Machine where the Assistant does not work shows no items of the other on
   const mac = await start(PC)
   connect()
   await vi.waitFor(() => expect(app.asked).toContain(`${LAPTOP} assistant.waiting`))
-  expect([mac.window.view().items, app.asked.filter((asked) => asked.includes('assistantHome'))]).toEqual([[], []])
+  expect([mac.window.view().items, app.asked.filter((asked) => asked.includes('assistantHome.items'))]).toEqual([[], []])
+})
+
+// worfy-assistant-home ticket 03: the wiring of src/main/assistant/home/forward-app.ts; what it does is in assistant-home-view.test.ts.
+it('the Machine where the Assistant does not work shows the screen of its home, as the link brings it, and why there is none', async () => {
+  const screen = {
+    on: true,
+    projects: 1,
+    items: [],
+    snoozed: [],
+    hidden: [],
+    proposals: [],
+    journal: [],
+    conversation: [{ id: 'm-1', at: NOON, who: 'assistant', text: 'Hello', state: 'done', reason: 'user', rating: null }],
+    summary: { since: 0, came: 0, done: 0, stopped: 0, waiting: 0, projects: [], first: [], text: { shown: null, writing: false, problem: null, rating: null } },
+    usage: { today: 0, week: 0, fiveHour: null, sevenDay: null, estimate: true },
+    workHours: true,
+  }
+  app.answer = (_machine, channel) => Promise.resolve<IpcResult<unknown>>(channel === 'assistantHome.open' ? { ok: true, value: { n: 1, screen } } : { ok: false, error: `${channel}: none` })
+  const mac = await start(PC)
+  const { appHomeForward } = await import('../../src/main/assistant/home/forward-app')
+  const view = () => appHomeForward().view(mac.window.view())
+  mac.core.ingest({ source: 'limits', id: 'five_hour', revision: '1', projectId: null, subject: { kind: 'limit', id: 'five_hour', label: 'five_hour' }, kind: 'limit-reached', text: 'Limits: five_hour reached' })
+  expect(view()).toMatchObject({ on: false, items: [{ title: 'Limits: five_hour reached' }], home: { here: false, machine: { id: PC, name: 'PC' }, trouble: { kind: 'offline' } } })
+  connect()
+  await vi.waitFor(() => expect(view()).toMatchObject({ on: true, conversation: [{ text: 'Hello' }] }))
+  expect(app.asked).toContain(`${PC} assistantHome.open`)
+  const event = (machine: string, n: number, projects: number) => (app.calls as EventEmitter).emit('event', { machine, channel: 'assistantHome.changed', payload: { n, screen: { ...screen, conversation: undefined, projects } } })
+  event(PC, 2, 7)
+  // A third Machine's event is not the home's, and an old screen does not take the place of a newer one.
+  event(LAPTOP, 9, 8)
+  event(PC, 1, 9)
+  expect(view()).toMatchObject({ projects: 7, conversation: [{ text: 'Hello' }] })
+  app.online = false
+  ;(app.calls as EventEmitter).emit('changed')
+  expect(view().home?.trouble).toEqual({ kind: 'offline' })
+})
+
+it('a move that the other Machine has not heard of is still under way after a restart', async () => {
+  const mac = await start(PC, true)
+  const { appHomeForward } = await import('../../src/main/assistant/home/forward-app')
+  expect(appHomeForward().view(mac.window.view()).home?.trouble).toEqual({ kind: 'moving' })
+})
+
+it("the app's own journal tells the other Machine of a line, and the app's Schedules say which card may leave; the Demo project stays", async () => {
+  const [shop, demo] = (['shop', 'demo'] as const).map((name) => ({ id: `${name}-1a2b3c4d`, name, path: join(data, name), ...(name === 'demo' ? { localOnly: true } : {}) }))
+  for (const { path } of [shop!, demo!]) mkdirSync(path)
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [shop, demo], activeId: shop!.id }))
+  await start()
+  const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
+  const { scheduleStore } = await import('../../src/main/schedules/store')
+  const { appProposals } = await import('../../src/main/assistant/proposals/book')
+  const { actionJournalFile, actionJournalPath } = await import('../../src/main/assistant/actions/journal')
+  const adapter = await createLinkIpc({
+    modules: {
+      './assistant-home.ts': () => import('../../src/main/ipc/assistant-home').then((module) => module.default),
+      './assistant-home-view.ts': () => import('../../src/main/ipc/assistant-home-view').then((module) => module.default),
+    },
+    isLinked: () => true,
+  })
+  const heard: string[] = []
+  const pc = new LinkPeer({ machineId: PC, describe: () => 'PC', push: (channel) => void heard.push(channel), local: () => ({ id: MAC, name: 'Mac', protocol: 1, build: 'test' }), warn: () => undefined })
+  pc.setAccess('all')
+  stops.push(() => pc.close())
+  expect(await adapter.call(pc, 'assistantHome.items', undefined, 'Mac')).toMatchObject({ ok: true, value: { journal: [] } })
+  const journal = actionJournalFile(actionJournalPath(data), () => NOON)
+  const line = (projectId: string) => ({ at: NOON, action: 'wake-orchestrator', by: 'main' as const, item: 'i-1', duty: null, projectId, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'escalated' as const })
+  journal.append(line(demo!.id))
+  expect(heard).toEqual([])
+  journal.append(line(shop!.id))
+  expect(heard).toEqual(['assistantHome.itemsChanged'])
+  expect(await adapter.call(pc, 'assistantHome.items', undefined, 'Mac')).toMatchObject({ ok: true, value: { journal: [{ projectId: shop!.id, outcome: 'escalated' }] } })
+
+  for (const { id, name } of [shop!, demo!]) {
+    const schedule = scheduleStore().create(
+      { name: 'audit', projectId: id, vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit.', rule: { freq: 'WEEKLY', interval: 1, byDay: ['MO'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'UTC' }, limits: 'global' },
+      { kind: 'form' },
+    )
+    appProposals().create({ item: null, title: `Pause of ${name}`, why: 'So', prepare: null, schedule: { kind: 'change', scheduleId: schedule.id, action: 'pause' } })
+  }
+  const opened = await adapter.call(pc, 'assistantHome.open', undefined, 'Mac')
+  expect(opened).toMatchObject({ ok: true, value: { screen: { proposals: [{ title: 'Pause of shop', scheduleThere: true }] } } })
+  expect(JSON.stringify(opened)).not.toContain('demo')
 })
 
 it('the Machine where the Assistant does not work leaves its snoozed items alone, and gives its items to the home alone', async () => {

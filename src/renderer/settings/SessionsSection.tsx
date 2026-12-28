@@ -35,6 +35,7 @@ import { invoke } from '../ipc'
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import { useSettingsShown, type SettingsRow, type SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 60
@@ -57,9 +58,19 @@ export const SHELL_OVERRIDE_TEXT = 'Overridden by CLAUDE_CODE_AUTO_COMPACT_WINDO
 
 const THOUSAND = 1000
 
-const ROLES: readonly { role: WindowRole; label: string; description: string }[] = [
-  { role: 'orchestrator', label: 'Orchestrator', description: 'The Orchestrator of each Project, under Autopilot too. Its Subagents compact at the same window.' },
-  { role: 'other', label: 'Other Sessions', description: 'Sessions opened on the Canvas.' },
+export const searchRows = {
+  orchestrator: {
+    label: 'Orchestrator',
+    description: 'The Orchestrator of each Project, under Autopilot too. Its Subagents compact at the same window.',
+    words: 'autocompact context window tokens Claude Code default custom',
+  },
+  other: { label: 'Other Sessions', description: 'Sessions opened on the Canvas.', words: 'autocompact context window tokens Claude Code default custom' },
+  liveSummary: { label: LIVE_SUMMARY_LABEL, description: LIVE_SUMMARY_DESCRIPTION, words: 'narrator' },
+} satisfies SettingsRows
+
+const ROLES: readonly { role: WindowRole; row: SettingsRow }[] = [
+  { role: 'orchestrator', row: searchRows.orchestrator },
+  { role: 'other', row: searchRows.other },
 ]
 
 type Mode = 'default' | 'custom'
@@ -157,7 +168,8 @@ function useUserWindow(): number | null {
  * line that names its source. A window not chosen shows as "Custom" at worfy's default, or as
  * "Claude Code default" when settings.json has one: what a start passes either way.
  */
-function WindowRow({ role, label, description, userWindow }: { role: WindowRole; label: string; description: string; userWindow: number | null }) {
+function WindowRow({ role, row, userWindow }: { role: WindowRole; row: SettingsRow; userWindow: number | null }) {
+  const { label } = row
   // Both are the store's own objects, so the selectors keep their identity until the settings change.
   const autoCompactWindow = useAppSettings((settings) => settings.autoCompactWindow)
   const autoCompactWindowChosen = useAppSettings((settings) => settings.autoCompactWindowChosen)
@@ -181,10 +193,11 @@ function WindowRow({ role, label, description, userWindow }: { role: WindowRole;
 
   return (
     <SettingRow
+      row={row}
       label={<label htmlFor={shown === null ? undefined : fieldId}>{label}</label>}
       description={
         <>
-          {description}
+          {row.description}
           <br />
           <span data-testid={`settings-autocompact-${role}-source`}>{sourceText(source)}</span>
           <br />
@@ -242,9 +255,11 @@ function WindowRow({ role, label, description, userWindow }: { role: WindowRole;
 export default function SessionsSection() {
   const shellOverride = useShellOverride()
   const userWindow = useUserWindow()
+  // What stands beside the two windows is on screen with either of them.
+  const windows = useSettingsShown().shows(searchRows.orchestrator, searchRows.other)
   return (
     <>
-      {shellOverride === null ? null : (
+      {shellOverride === null || !windows ? null : (
         <p role="note" style={styles.override} data-testid="settings-autocompact-shell-override">
           {SHELL_OVERRIDE_TEXT} ({shellOverride}).
         </p>
@@ -252,9 +267,11 @@ export default function SessionsSection() {
       {ROLES.map((each) => (
         <WindowRow key={each.role} {...each} userWindow={userWindow} />
       ))}
-      <p style={styles.notes} data-testid="settings-autocompact-hint">
-        {BELOW_WINDOW_HINT}
-      </p>
+      {windows ? (
+        <p style={styles.notes} data-testid="settings-autocompact-hint">
+          {BELOW_WINDOW_HINT}
+        </p>
+      ) : null}
       <LiveSummaryRow />
     </>
   )
@@ -265,11 +282,9 @@ function LiveSummaryRow() {
   const [problem, setProblem] = useState<string | undefined>(undefined)
   return (
     <SettingRow
-      label={LIVE_SUMMARY_LABEL}
+      row={searchRows.liveSummary}
       description={
-        problem === undefined ? (
-          LIVE_SUMMARY_DESCRIPTION
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-live-summary-problem">
             Not saved: {problem}
           </span>

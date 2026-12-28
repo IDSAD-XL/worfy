@@ -49,6 +49,7 @@ import { isInsidePath } from '../claude-home/registry'
 import { GIT_IDENTITY_COMMANDS } from '../first-run/checks'
 import { readGateConfig } from '../gate/state'
 import type { ConnectScript, ScriptRun } from '../projects/connect'
+import { openUnlessUnsaved, type LeavingPages } from '../projects/open'
 import { realpathOrSelf } from '../projects/real-path'
 import type { ProjectStore } from '../projects/store'
 import { removeTree } from '../storage/remove'
@@ -99,6 +100,8 @@ export interface DemoDeps {
   /** `bin/project-connect` of the Harness on the machine. */
   connect: ConnectScript
   projects: Pick<ProjectStore, 'add' | 'remove' | 'select' | 'find' | 'list' | 'active'>
+  /** The pages of the active Project that may lose something when the demo opens in its place. */
+  leaving: LeavingPages
   /** Opens the Project's Orchestrator as `orchestrator.open` does; a Node with no saved picks gets `firstSettings`. */
   openOrchestrator: (projectId: string, firstSettings: SessionSettings) => Promise<unknown>
   state: Pick<GettingStartedState, 'demo' | 'setDemo' | 'creatingDemo' | 'setCreatingDemo'>
@@ -253,7 +256,14 @@ async function connectDemo(deps: DemoDeps, folder: string): Promise<void> {
 }
 
 /**
- * The demo of the record again: back in the list when it left it, and active. One without its
+ * Opens the demo, or leaves that to the window (`waits`) while the Project on screen may lose something.
+ */
+async function opened(deps: DemoDeps, projectId: string): Promise<{ waits?: true }> {
+  return (await openUnlessUnsaved(deps.projects, projectId, deps.leaving)) ? {} : { waits: true }
+}
+
+/**
+ * The demo of the record again: back in the list when it left it, and opened. One without its
  * Profile (its removal was cut short after that step) is connected again first, and its Orchestrator
  * opened as a new demo's is: its saved settings may be gone too.
  */
@@ -265,13 +275,12 @@ async function reopen(deps: DemoDeps, record: DemoRecord): Promise<CreateDemoRes
     await deps.openOrchestrator(added.project.id, { ...CHEAPER_SETTINGS, ...COST_SETTINGS[record.cost] })
   }
   if (deps.projects.find(record.projectId) !== undefined) {
-    deps.projects.select(record.projectId)
-    return { ok: true, projectId: record.projectId, path: record.path }
+    return { ok: true, projectId: record.projectId, path: record.path, ...(await opened(deps, record.projectId)) }
   }
-  const added = await deps.projects.add(record.path, { localOnly: true })
+  const added = await deps.projects.add(record.path, { keepActive: true, localOnly: true })
   if (added.status === 'rejected') return { ok: false, reason: added.reason }
   if (added.project.id !== record.projectId) deps.state.setDemo({ ...record, projectId: added.project.id })
-  return { ok: true, projectId: added.project.id, path: record.path }
+  return { ok: true, projectId: added.project.id, path: record.path, ...(await opened(deps, added.project.id)) }
 }
 
 /** Whether a `match` of the gate registry names the demo's folder, as given or with its parent's on-disk spelling. */
@@ -487,10 +496,10 @@ async function build(deps: DemoDeps, made: Made): Promise<CreateDemoResult> {
 
   step('Opening the Orchestrator')
   await deps.openOrchestrator(projectId, CHEAPER_SETTINGS)
-  deps.projects.select(projectId)
+  const how = await opened(deps, projectId)
 
   deps.state.setDemo({ projectId, path: folder, profile: DEMO_PROFILE, cost: 'cheaper' })
-  return { ok: true, projectId, path: folder }
+  return { ok: true, projectId, path: folder, ...how }
 }
 
 /** Creates the Demo project, or answers with the one there is. Never throws: a failure is `{ ok: false, reason }`. */

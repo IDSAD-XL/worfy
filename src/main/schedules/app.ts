@@ -22,7 +22,9 @@ import { sharedLiveSessions, sharedRegistry } from '../agent/app-registry'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
+import type { MessageWaits } from '../agent/live-sessions'
 import { clockText } from '../agent/orchestrator-continue'
+import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
@@ -157,6 +159,15 @@ async function restartRun(schedule: Schedule, line: ScheduledRun, startedAt: num
   const record = runRecord(line, schedule.vendor)
   if (project === undefined || record === null || line.worktree === null || line.sessionId === null) return null
   const where = { id: project.id, root: project.path, dataDir: projects.dataDir(project.id) }
+  // What a person wrote to it is not known: it would go on, and end, as if nobody had. Interrupted, its worktree stays too.
+  // Another program may hold the file just as worfy starts, so it gets some seconds first.
+  const read = await sharedLiveSessions().readSoon(project.id)
+  // Nothing ends the line while worfy goes: it stays cut off for the next start.
+  if (read === 'quit') return new Promise<never>(() => undefined)
+  if (read === 'not read') {
+    console.warn(`[schedules] ${schedule.id}: run ${line.id} is not continued after the restart: whether a message waits for its Session cannot be read`)
+    return null
+  }
   const verdict = await runRestartChecks(restartCheckParts(), where, record, startedAt, clockText(startedAt, startedAt))
   if (!verdict.go) {
     console.warn(`[schedules] ${schedule.id}: run ${line.id} is not continued after the restart: ${verdict.reason}`)
@@ -201,8 +212,11 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
  * Whether a message a person wrote before a restart waits at the Node of a run: to the run, or to its Session once it was
  * theirs (worfy-polish ticket 480). One of a Node removed since goes with the next start, and holds nothing back.
  */
-function messageWaits(projectId: string, nodeId: string): boolean {
-  return sharedLiveSessions().messageWaits(projectId, nodeId) && layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId)
+function messageWaits(projectId: string, nodeId: string): MessageWaits {
+  const waits = sharedLiveSessions().messageWaits(projectId, nodeId)
+  if (waits === false || !layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId)) return false
+  // Read late, but in time for this start: the Node has it.
+  return waits === 'next start' && sharedNodeSessions().keepsRestart(nodeId) ? 'continue' : waits
 }
 
 /**
@@ -210,7 +224,7 @@ function messageWaits(projectId: string, nodeId: string): boolean {
  * goes on (removeKeptWorktree).
  */
 export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
-  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn, messageWaits }, scheduleId, runId)
+  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn, messageWaits, waitsFile: (projectId) => join(projectStore().dataDir(projectId), LIVE_SESSIONS_FILE) }, scheduleId, runId)
 }
 
 /** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */
@@ -232,7 +246,8 @@ function followPullRequests(): () => void {
 function holdLeftQueues(store: ReturnType<typeof scheduleStore>): void {
   try {
     const live = sharedLiveSessions()
-    const left = projectStore().list().flatMap(({ id }) => live.runQueues(id).map(({ nodeId }) => ({ projectId: id, nodeId })))
+    // The message of a Project whose file cannot be read waits for the next start; the others get theirs.
+    const left = projectStore().list().flatMap(({ id }) => (live.notRead(id) ? [] : live.runQueues(id).map(({ nodeId }) => ({ projectId: id, nodeId }))))
     holdOverRuns(appRunQueues(), left, store)
   } catch (error) {
     console.warn('[schedules] what was written to runs before the restart waits for the next start', error)

@@ -41,7 +41,9 @@
 //   asks for the latest batches once it does (recentBatches, `layout.recentBatches`).
 // - «Archive finished sessions now» (point 9) asks main for the candidates of one Project
 //   (AutoArchiver.candidatesNow, channel `layout.archiveCandidates`) by the same rule, with 24 h
-//   under «Never»; the screen archives them itself, as one step of its undo history.
+//   under «Never»; the screen archives them itself, as one step of its undo history. «Archive all» of the sidebar's
+//   group Finished asks the same way with `all` (AutoArchiver.allNow, worfy-polish ticket 553): no threshold, a Product
+//   Session too, but not a Node whose queue still waits after a restart.
 // - Every `archive` that comes over IPC — that command, Archive on a Session Node, a redo, the undo of a Restore — goes
 //   through archiveFromScreen(): main drops the Nodes the rule never takes as they are at the write
 //   (Keep, pinned, a live Session), so no screen archives a kept or running Session (points 2 and 6).
@@ -390,6 +392,8 @@ export interface AutoArchiveDeps {
    * hand, and brings its archived Node back.
    */
   waiting?(projectId: string): ReadonlySet<string>
+  /** Whether what a restart left on that Node holds messages of a person (LiveSessions.messageWaits); without it, never. */
+  messageWaits?(projectId: string, nodeId: string): boolean
   /** The workflow model as a Binding needs it; asked only while the ticket-done rule is on. */
   workflow(project: ArchiveProject): Promise<BindingWorkflow | undefined>
   /** The Binding target of each of these Sessions; asked only while the ticket-done rule is on. */
@@ -406,6 +410,13 @@ export interface AutoArchiveDeps {
   worktreeFailures(): number
   /** The stamps of one tick (archiveStamps); without them a tick runs every Project. */
   stamps?: () => Promise<StampOf>
+}
+
+/** Whether a person may archive the Node: a Session Node on the Canvas, without Keep or a pin, whose Session is not among the `alive` ones. */
+function archivedByHand(node: LayoutNode, alive: ReadonlySet<string>): boolean {
+  if (node.kind !== SESSION_NODE_KIND || isArchived(node) || node.pinned || node.keep === true) return false
+  const sessionId = sessionOf(node)
+  return sessionId !== null && !alive.has(sessionId)
 }
 
 /** The Project's archived Session Nodes. */
@@ -604,9 +615,7 @@ export class AutoArchiver {
     const nodes = new Map(this.deps.store.get(projectId).layout.nodes.map((node) => [node.id, node]))
     const taken = op.nodes.filter(({ id }) => {
       const node = nodes.get(id)
-      if (node === undefined || node.kind !== SESSION_NODE_KIND || isArchived(node) || node.pinned || node.keep === true) return false
-      const sessionId = sessionOf(node)
-      return sessionId !== null && !alive.has(sessionId)
+      return node !== undefined && archivedByHand(node, alive)
     })
     if (taken.length === 0) throw new Error('nothing to archive: the Sessions are kept, pinned, archived already or running')
     return this.deps.store.apply(projectId, { ...op, nodes: taken }, screen)
@@ -622,6 +631,26 @@ export class AutoArchiver {
     if (project === undefined) throw new Error(`${projectId} is not a Project of this Machine`)
     const settings = archiveNowSettings(this.deps.settings(project.id))
     return this.candidatesOf(project.id, await this.read(project, settings), settings)
+  }
+
+  /**
+   * The Nodes «Archive all» of the sidebar takes in one Project of this Machine (worfy-polish ticket 553): every one a
+   * person may archive by hand, however fresh and a Product Session's too, but for a Node whose queue still waits after a
+   * restart: those messages would be lost to one press that names no Session. Nothing when the worktrees could not be
+   * listed: a Session running in one would look finished.
+   */
+  async allNow(projectId: string): Promise<ArchiveCandidate[]> {
+    const project = this.deps.projects().find((each) => each.id === projectId)
+    if (project === undefined) throw new Error(`${projectId} is not a Project of this Machine`)
+    const failures = this.deps.worktreeFailures()
+    await this.readLive(project)
+    if (this.deps.worktreeFailures() !== failures) return []
+    const alive = new Set(this.liveOf(projectId).map((session) => session.sessionId))
+    return this.deps.store.get(projectId).layout.nodes.flatMap((node): ArchiveCandidate[] => {
+      const sessionId = sessionOf(node)
+      if (sessionId === null || !archivedByHand(node, alive) || this.deps.messageWaits?.(projectId, node.id) === true) return []
+      return [{ id: node.id, sessionId, rule: 'idle' }]
+    })
   }
 
   /**

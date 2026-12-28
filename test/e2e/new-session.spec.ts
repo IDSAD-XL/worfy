@@ -111,7 +111,7 @@ async function viewport(window: Page): Promise<{ x: number; y: number; zoom: num
  * Pans the Canvas with the mouse wheel until the Node is in the middle of the pane, on both axes,
  * whatever the size of the screen. The Canvas draws only the Nodes on screen, so the steering comes
  * from the Node's saved place and the viewport, not from the Node's element. It starts once the
- * viewport has stopped moving, so a centering that "New session" asked for cannot undo it.
+ * viewport has stopped moving, so the centering of newSessionOn cannot undo it.
  */
 async function panTo(window: Page, nodeId: string): Promise<void> {
   const pane = await window.locator('.react-flow__pane').boundingBox()

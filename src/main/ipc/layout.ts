@@ -91,8 +91,8 @@ export default [
     return shownTo(event, store.apply(projectId, applied, screen ?? null))
   }),
   defineHandler(layoutUnsaved, () => unsavedCanvases()),
-  // The candidates of «Archive finished sessions now», read by the app's archiver (src/main/index.ts).
-  defineHandler(layoutArchiveCandidates, ({ projectId }) => appArchiver().candidatesNow(projectId)),
+  // The candidates of «Archive finished sessions now», and of the sidebar's «Archive all», read by the app's archiver (src/main/index.ts).
+  defineHandler(layoutArchiveCandidates, ({ projectId, all }) => (all === true ? appArchiver().allNow(projectId) : appArchiver().candidatesNow(projectId))),
   // The Undo of a batch's toast: that batch alone, without a screen (src/main/layout/archive.ts).
   defineHandler(layoutRestoreBatch, ({ projectId, batch }, { event }) => shownTo(event, restoreBatch(store, projectId, batch))),
   // The batches a window missed while its page loaded, asked once it listens (src/main/layout/archive.ts).

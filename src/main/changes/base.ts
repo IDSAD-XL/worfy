@@ -3,7 +3,9 @@
 // workflow (`worktree.base` and `workflow.finish`, ProjectLayout of src/main/workflow/folder.ts): no second run of
 // `bin/profile`.
 //
-// The order is the Harness preflight's (`harness/profiles/README.md`, the row `worktree.base`):
+// The order is this file's own. The Harness preflight goes by another one (`harness/profiles/README.md`, the row
+// `worktree.base`): a `worktree.base` that names no branch blocks it, and it reads the default branch only when the
+// Profile names no base. A comparison has to show something, so here the next step is taken:
 // - `worktree.base` when it names a branch that exists;
 // - else `origin/<default_branch>` of the repository, the branch `origin/HEAD` points to, `origin/main`;
 // - a repository without `origin` in a Project that ends Tickets with `local-green` takes the local branch: the

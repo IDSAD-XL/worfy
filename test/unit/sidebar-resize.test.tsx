@@ -250,12 +250,12 @@ describe('the width of the sidebar', () => {
     expect(writes).toEqual([])
   })
 
-  it('hidden and shown again — by the button and in focus mode — the sidebar keeps the saved width', async () => {
+  it('collapsed and opened again — by the button and in focus mode — the sidebar keeps the saved width', async () => {
     const { setFocusActive } = await mount(420)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     await settle()
-    expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    expect(screen.queryByRole('separator', { name: 'Resize the sidebar' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     await settle()
     expect(screen.getByRole('navigation', { name: 'Sidebar' })).not.toBeNull()
     expect(variable()).toBe('420px')
@@ -324,22 +324,22 @@ describe('a gesture that changes nothing, or ends without its release, writes no
     expect(variable()).toBe('248px')
   })
 
-  it('hiding the sidebar mid-drag cancels the drag: shown again, it has the saved width', async () => {
+  it('collapsing the sidebar mid-drag cancels the drag: opened again, it has the saved width', async () => {
     await mount(300)
     act(() => {
       handle().dispatchEvent(pointer('pointerdown', 300))
       document.body.dispatchEvent(pointer('pointermove', 500))
     })
     expect(variable()).toBe('500px')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     await settle()
-    expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull()
+    expect(screen.queryByRole('separator', { name: 'Resize the sidebar' })).toBeNull()
     expect(variable()).toBe('300px')
     expect(document.body.classList.contains('w-divider-dragging')).toBe(false)
     act(() => {
       document.body.dispatchEvent(pointer('pointerup', 500))
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     await settle()
     expect(variable()).toBe('300px')
     expect(writes.filter((patch) => patch.sidebar?.width !== undefined)).toEqual([])

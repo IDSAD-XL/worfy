@@ -75,12 +75,18 @@ afterEach(() => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
+/** Why main refuses each operation, when a test says so. */
+let refusal: string | undefined
+afterEach(() => {
+  refusal = undefined
+})
+
 /** Renders a Session Node with `data` and answers it once its status chip says `status`. */
 async function mount(data: Record<string, unknown>, status: string, fields: Record<string, unknown> = {}): Promise<HTMLElement> {
   const { default: SessionNode } = await import('../../src/renderer/canvas/nodes/SessionNode')
   // The Canvas's own operations, as the Canvas gives them to its Nodes: Keep, Hide and Remove go there.
   const { LayoutOpsContext } = await import('../../src/renderer/canvas/useLayout')
-  const ops = { apply: (op: unknown) => (operations.push(op), Promise.resolve()) } as unknown as Parameters<typeof LayoutOpsContext.Provider>[0]['value']
+  const ops = { apply: (op: unknown) => (operations.push(op), Promise.resolve(refusal)) } as unknown as Parameters<typeof LayoutOpsContext.Provider>[0]['value']
   const draw = (more: Record<string, unknown>) => {
     const props = { id: NODE, data: { node: { id: NODE, kind: 'session', data, ...more } }, selected: false } as unknown as CanvasNodeProps
     return (
@@ -447,5 +453,21 @@ describe('the status line of a running Session on its Node', () => {
     const node = await mount({ origin: 'worfy', kind: 'product', sessionId: SAVED }, 'busy')
     await send(prompt(T0), call('t4', 'Read', { file_path: 'docs/product/roadmap/map.md' }, T0 + 1000))
     expect(within(node).getAllByTestId('session-node-line-text').map((each) => each.textContent)).toEqual(['Reading map.md'])
+  })
+})
+
+describe('Keep, Hide and Remove main refuses (worfy-polish ticket 536)', () => {
+  it.each([
+    ['a Node of worfy', { origin: 'worfy', sessionId: SAVED }],
+    ['a read-only Node', { origin: 'external', sessionId: SAVED, source: 'terminal', cwd: '/' }],
+  ])('%s: a toast says why', async (_name, data) => {
+    refusal = 'the disk is full'
+    await mount(data, 'finished')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    for (const [name, words] of [['Keep', 'change Keep'], ['Hide', 'hide the Session'], ['Remove', 'remove the Session']] as const) {
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name })))
+      // One toast: the next refusal takes its place.
+      expect(toasts.getState().toasts.filter(({ testId }) => testId === 'layout-refused').map(({ kind, text }) => [kind, text])).toEqual([['error', `Could not ${words}: the disk is full`]])
+    }
   })
 })

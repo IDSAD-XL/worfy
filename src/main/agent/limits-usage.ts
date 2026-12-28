@@ -18,7 +18,7 @@
 // That refresher is the first account's of each Vendor (worfy-accounts ticket 07). Every other Vendor account a Project
 // of the Machine uses has a refresher of its own (AccountRefreshers): its ask runs in the account's folder
 // (CLAUDE_CONFIG_DIR, CODEX_HOME) and records in that account's Limits, so the windows of two accounts never mix.
-import { LIMIT_WINDOWS, limitUpdatesFromUsage, type LimitUpdate, type LimitWindow, type LimitsState } from '../../shared/agent/limits'
+import { CLOCK_SLACK_MS, LIMIT_WINDOWS, limitUpdatesFromUsage, type LimitUpdate, type LimitWindow, type LimitsState } from '../../shared/agent/limits'
 import { firstVendorAccountId } from '../../shared/vendors/account'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
@@ -195,10 +195,12 @@ export class LimitsRefresher {
   }
 
   private async askOnce(): Promise<void> {
+    // The answer counts as of the ask: a refusal that came while it was on its way is newer than it (worfy-polish ticket 528).
+    const askedAt = this.now()
     try {
       const answer = await this.options.read!(this.quit.signal)
       if (this.stopped) return
-      const updates = limitUpdatesFromUsage(answer, this.now())
+      const updates = limitUpdatesFromUsage(answer, askedAt)
       if (updates.length === 0) {
         if (!this.logged.unavailable) this.log('[limits] the usage request gave no rate limits (no method, an API key, Bedrock or Vertex): the Limits come from Sessions and the status line only')
         this.logged.unavailable = true
@@ -216,15 +218,18 @@ export class LimitsRefresher {
    * Whether every shown window was received less than `maxAgeMs` ago (by a passive source only, with
    * `passiveOnly`). A window known without its share (`utilization` null) is not fresh: there is no
    * number to show or to journal. A window the plan does not have (`absent`, worfy-resource-planner
-   * ticket 13) is not shown and not waited for; with every window absent nothing is fresh.
+   * ticket 13) is not shown and not waited for; with every window absent nothing is fresh. With `passiveOnly` a
+   * refused window is never fresh: only an ask tells that it was reset early or the plan raised (worfy-polish ticket
+   * 528). Nor is one stamped in the future: the clock was ahead when it came.
    */
   private fresh(passiveOnly: boolean, maxAgeMs: number): boolean {
+    const now = this.now()
+    const since = now - maxAgeMs
     const { windows, absent } = this.options.limits.snapshot()
-    const since = this.now() - maxAgeMs
     const shown = LIMIT_WINDOWS.filter((id) => windows[id] !== undefined || absent?.[id] === undefined)
     return shown.length > 0 && shown.every((id) => {
       const known = windows[id]
-      return known !== undefined && known.utilization !== null && known.receivedAt > since && !(passiveOnly && known.source === 'usage')
+      return known !== undefined && known.utilization !== null && known.receivedAt > since && known.receivedAt <= now + CLOCK_SLACK_MS && !(passiveOnly && (known.source === 'usage' || known.status === 'rejected'))
     })
   }
 }

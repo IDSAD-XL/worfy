@@ -278,6 +278,17 @@ describe('extendSignals', () => {
       expect(state.signals.claim).toMatchObject({ num: 7 })
     })
 
+    it('the refusal of a done Ticket takes the claim back too', () => {
+      const done = (path: string, status: string) => `${path}: ${status} — the ticket is closed. File a new ticket for what is left, or open this one again with --force; nothing written`
+      let state = ran(bound(), 'ticket claim worfy-mvp 12 --branch b', `Exit code 1\n${done('.scratch/worfy-mvp/issues/12-x.md', 'Status: done (2026-11-10)')}`, true)
+      expect(state.signals.claim).toMatchObject({ num: 7 })
+      state = ran(state, 'ticket claim worfy-mvp 13; echo "EXIT=$?"', `${done('.scratch/worfy-mvp/issues/13-y.md', 'Status: done')}\nEXIT=1`)
+      expect(state.signals.claim).toMatchObject({ num: 7 })
+      // Opened again on purpose: the line the claim prints about the old status is no refusal.
+      state = ran(state, 'ticket claim worfy-mvp 14 --force', '.scratch/worfy-mvp/issues/14-z.md:3\n  was: Status: done (2026-11-10)\n  now: Status: claimed 2026-11-11T09:00Z')
+      expect(state.signals.claim).toMatchObject({ num: 14 })
+    })
+
     it('a claim that succeeded stays when a later command of the same call fails', () => {
       const state = ran(bound(), 'ticket claim worfy-mvp 14 --branch b; echo "EXIT=$?"; cat CLAUDE.md', 'x/worfy-mvp/issues/14-z.md:4\nEXIT=0\ncat: CLAUDE.md: No such file or directory', true)
       expect(state.signals.claim).toMatchObject({ num: 14 })

@@ -128,6 +128,22 @@ describe('the check of the lag', () => {
     expect(onChange).toHaveBeenCalledTimes(2)
   })
 
+  it('a Harness that is there, by Retry or by hand, ends "The Harness was not updated"; one that is not keeps it (worfy-polish ticket 531)', async () => {
+    const file = updateStateFile(root)
+    const onChange = vi.fn()
+    changeUpdateState((state) => ({ ...state, harnessAfterUpdate: 'failed' }), file)
+    let state: HarnessState = { kind: 'error', step: 'update', reason: 'no network' }
+    const checks = new HarnessLagChecks({ status: () => status(state)(), client: countingClient(), stateFile: () => file, onChange })
+    await checks.run()
+    expect(readUpdateState(file).harnessAfterUpdate).toBe('failed')
+    expect(onChange).not.toHaveBeenCalled()
+
+    state = { kind: 'installed', version: COPY, enabled: true }
+    await checks.run()
+    expect(readUpdateState(file).harnessAfterUpdate).toBeNull()
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
   it('a failed GitHub read clears a lag known before: null, not the old answer', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const file = updateStateFile(root)

@@ -21,11 +21,13 @@ export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number]
  * Where an entry acts. Two entries of one place never share keys, and no entry shares the keys of an
  * `app` one, which acts everywhere in the window.
  */
-export type ShortcutScope = 'app' | 'canvas' | 'focus mode' | 'find bar' | 'session view' | 'composer' | 'slash menu' | 'comment' | 'terminal'
+export type ShortcutScope = 'app' | 'canvas' | 'focus mode' | 'find bar' | 'session view' | 'composer' | 'slash menu' | 'comment' | 'poll' | 'terminal' | 'settings window'
 
 export interface ShortcutKeys {
   /** ⌘ on macOS, Ctrl elsewhere. */
   primary?: boolean
+  /** Ctrl on every system, macOS too: `⌃Tab`. Not together with `primary`. A terminal keeps such a key everywhere. */
+  ctrl?: boolean
   shift?: boolean
   alt?: boolean
   /** The key as KeyboardEvent.key names it: `K`, `Enter`, `=`, `?`. */
@@ -71,7 +73,7 @@ export const SHORTCUTS = {
   // Window: the app menu and what acts everywhere.
   palette: { id: 'palette', title: 'Search or run a command', group: 'Window', scope: 'app', keys: primary('K') },
   settings: { id: 'settings', title: 'Settings', group: 'Window', scope: 'app', keys: primary(',') },
-  toggleSidebar: { id: 'sidebar', title: 'Hide or show the sidebar', group: 'Window', scope: 'app', keys: primary('B') },
+  toggleSidebar: { id: 'sidebar', title: 'Collapse or open the sidebar', group: 'Window', scope: 'app', keys: primary('B') },
   shortcuts: { id: 'shortcuts', title: 'Keyboard shortcuts', group: 'Window', scope: 'app', keys: primary('/'), rendererCatchesOn: ['windows', 'linux'] },
   shortcutsKey: { id: 'shortcuts.question', title: 'Keyboard shortcuts, outside a text field', group: 'Window', scope: 'app', keys: { key: '?' } },
   scaleBigger: { id: 'scale.bigger', title: 'Bigger interface', group: 'Window', scope: 'app', keys: primary('=', { alt: true }) },
@@ -100,18 +102,22 @@ export const SHORTCUTS = {
   findNext: { id: 'find.next', title: 'Next match', group: 'Find', scope: 'find bar', keys: { key: 'Enter', macKey: 'Enter' } },
   findPrevious: { id: 'find.previous', title: 'Previous match', group: 'Find', scope: 'find bar', keys: { shift: true, key: 'Enter', macKey: 'Enter' } },
   findClose: { id: 'find.close', title: 'Close the find bar', group: 'Find', scope: 'find bar', keys: { key: 'Escape', name: 'Esc' } },
+  settingsSearch: { id: 'settings.search', title: 'Search settings, in the Settings window', group: 'Find', scope: 'settings window', keys: primary('F') },
 
   // Session: the window of a Subagent, the field of a Session and its slash menu.
   // While the Session view shows a Subagent: back to the Subagent or the Session that started it.
   back: { id: 'session.back', title: 'Back to what started the Subagent', group: 'Session', scope: 'session view', keys: primary('[') },
+  // The tabs over the Session view (worfy-polish ticket 552).
+  nextTab: { id: 'session.next-tab', title: 'Next Session tab', group: 'Session', scope: 'session view', keys: { ctrl: true, key: 'Tab' } },
+  previousTab: { id: 'session.previous-tab', title: 'Previous Session tab', group: 'Session', scope: 'session view', keys: { ctrl: true, shift: true, key: 'Tab' } },
   send: { id: 'session.send', title: 'Send the message', group: 'Session', scope: 'composer', keys: { key: 'Enter' } },
   newLine: { id: 'session.new-line', title: 'New line', group: 'Session', scope: 'composer', keys: { shift: true, key: 'Enter' } },
-  interrupt: { id: 'session.interrupt', title: 'Interrupt the turn', group: 'Session', scope: 'composer', keys: { key: 'Escape', name: 'Esc' } },
   history: { id: 'session.history', title: 'Earlier and later messages', group: 'Session', scope: 'composer', keys: { key: 'ArrowUp', also: ['ArrowDown'], name: '↑↓' } },
   slashSelect: { id: 'session.slash-select', title: 'Choose the slash command', group: 'Session', scope: 'slash menu', keys: { key: 'Enter' } },
   // Comments on quotes of an answer (worfy-polish ticket 102): with text of an agent's message selected, and in the comment's box.
   quoteComment: { id: 'session.quote-comment', title: 'Comment on the text selected in an answer', group: 'Session', scope: 'session view', keys: primary('M', { shift: true }) },
   quoteSave: { id: 'session.quote-save', title: 'Save the comment', group: 'Session', scope: 'comment', keys: primary('Enter', { macKey: '↩' }) },
+  pollSend: { id: 'session.poll-send', title: 'Send the answers of a poll', group: 'Session', scope: 'poll', keys: primary('Enter', { macKey: '↩' }) },
 
   // Terminal. On Windows Ctrl+I is Tab of the shell: the entry is macOS's alone.
   terminalRequest: { id: 'terminal.request', title: 'Command request (zsh with Terminal AI)', group: 'Terminal', scope: 'terminal', keys: primary('I'), platforms: ['mac'] },
@@ -130,7 +136,7 @@ export function shortcutPlatformOf(platform: string): ShortcutPlatform {
 /** The entry's keys as an Electron accelerator: `CmdOrCtrl+Alt+=`. */
 export function accelerator(shortcut: Shortcut): string {
   const { keys } = shortcut
-  return [...(keys.primary === true ? ['CmdOrCtrl'] : []), ...(keys.alt === true ? ['Alt'] : []), ...(keys.shift === true ? ['Shift'] : []), keys.key].join('+')
+  return [...(keys.primary === true ? ['CmdOrCtrl'] : []), ...(keys.ctrl === true ? ['Ctrl'] : []), ...(keys.alt === true ? ['Alt'] : []), ...(keys.shift === true ? ['Shift'] : []), keys.key].join('+')
 }
 
 /**

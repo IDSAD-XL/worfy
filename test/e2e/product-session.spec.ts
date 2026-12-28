@@ -280,10 +280,11 @@ const LONG_MAP = [
 
 /**
  * The window of the Mind map test: 1440 wide, and 900 high for the main area plus the 28 px footer under it
- * (worfy-layout ticket 03), so the map has the room it had before the footer. In a map too low for the card on
- * either side of a node the card covers it by design (cardPlace, mind-map-layout.ts).
+ * (worfy-layout ticket 03) and the 34 px row of tabs over the Session (worfy-polish ticket 552), so the map has the
+ * room it had before them. In a map too low for the card on either side
+ * of a node the card covers it by design (cardPlace, mind-map-layout.ts).
  */
-const MIND_MAP_WINDOW = { width: 1440, height: 900 + 28 }
+const MIND_MAP_WINDOW = { width: 1440, height: 900 + 28 + 34 }
 
 test('the Mind map keeps long texts inside their nodes, opens the card beside its node and fits again when the window narrows', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'product-mind-map' } })
@@ -676,10 +677,10 @@ test('a narrow chat column keeps the heading on one line and every chip inside i
     }
     await view.getByTestId('product-agents-close').click()
     await expect(view.locator('.w-product__agents-panel')).toHaveCount(0)
-    // The header: the violet label, the picker, the share (there is advice now) and Interrupt; no layout switch.
+    // The header: the violet label, the share (there is advice now) and Interrupt; no layout switch. Its tab stands above.
     const banner = view.locator('header.w-session__header')
     await expect(banner.getByTestId('product-session-label')).toHaveText('Product Session')
-    await expect(banner.getByTestId('session-picker')).toBeVisible()
+    await expect(window.getByRole('tablist', { name: 'Open Sessions' }).getByRole('tab', { selected: true })).toBeVisible()
     await expect(banner.getByTestId('product-session-accepted')).toBeVisible()
     await expect(banner.getByTestId('session-interrupt')).toBeVisible()
     await expect(banner.getByText(/50 \/ 50|60 \/ 40/u)).toHaveCount(0)
@@ -1042,10 +1043,10 @@ test('a Product Session’s input line: buttons as tall as the one-line field an
   }
 })
 
-// worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): a narrow header squeezed the Session picker into an
-// empty box. Now the share of accepted advice gives way first («…», then gone), the picker keeps at least 140 px with
-// the Session's name in it, and a narrow header shows the busy chip as its icon, the word kept for a screen reader.
-test('a narrow Product Session header: the share of advice gives way before the picker, which keeps its name; the busy chip turns to its icon', async () => {
+// worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the share of accepted advice gives
+// way first («…», then gone), the title keeps its width, and the busy chip shows as its icon, the word kept for a screen
+// reader. The Session's name stands on its tab above the header (ticket 552).
+test('a narrow Product Session header: the share of advice gives way before the title; the busy chip turns to its icon', async () => {
   // One accepted advice, so the header shows «Advice accepted 1 of 1 · 100%».
   writeFileSync(mapFile, `${JSON.stringify({ version: 1, nodes: [{ id: 'd-teams', kind: 'decision', text: 'Sell to small teams first', from: null, advice: true, status: 'accepted', reason: 'they decide fast' }] }, null, 2)}\n`)
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'product-queued' } })
@@ -1065,16 +1066,13 @@ test('a narrow Product Session header: the share of advice gives way before the 
     await expect(view.getByTestId('transcript-text').last()).toContainText('Reading the market notes first.')
 
     const header = view.locator('header.w-session__header')
-    const picker = header.getByTestId('session-picker')
-    const name = picker.locator('.w-select__value')
+    const tab = window.getByRole('tablist', { name: 'Open Sessions' }).getByRole('tab', { selected: true })
     const share = header.getByTestId('product-session-advice')
     const state = header.getByTestId('session-state')
     const word = state.locator('.w-session__state-word')
     await expect(state).toHaveText('busy')
     await expect(header.getByTestId('product-session-accepted')).toHaveText('Advice accepted 1 of 1 · 100%')
-    const pickerName = (await name.textContent()) ?? ''
-    expect(pickerName).not.toBe('')
-    await expect(picker).toHaveAttribute('data-kit-hint', pickerName)
+    await expect(tab).toHaveText(/\S.*, busy$/)
     const shoot = async (width: 'wide' | 'share-clipped' | 'narrow') => {
       for (const scheme of ['light', 'dark'] as const) {
         await window.emulateMedia({ colorScheme: scheme })
@@ -1101,8 +1099,6 @@ test('a narrow Product Session header: the share of advice gives way before the 
         const share = shown('[data-testid="product-session-advice"]')
         return {
           header: root.getBoundingClientRect().width,
-          picker: box('[data-testid="session-picker"]')!.width,
-          name: box('[data-testid="session-picker"] .w-select__value')!.width,
           share: share === null ? 0 : share.getBoundingClientRect().width,
           shareClipped: clipped(shown('[data-testid="product-session-accepted"]')),
           titleClipped: clipped(shown('.w-session__title')),
@@ -1118,33 +1114,24 @@ test('a narrow Product Session header: the share of advice gives way before the 
     expect(wide.word).toBeGreaterThan(20)
     await shoot('wide')
 
-    // Narrower step by step: the picker and the title lose no pixel while the share still shows; the picker never drops under 140 px,
-    // and keeps its name in sight; Interrupt stays inside the header.
+    // Narrower step by step: the title loses no pixel while the share still shows; Interrupt stays inside the header.
     let clipped = false
     let narrow = wide
-    for (let width = 1440; width >= 800; width -= 40) {
+    for (let width = 1440; width >= 800; width -= 20) {
       await resize(width)
       const now = await measure()
-      if (now.share > 0) {
-        expect(now.picker, `at ${width}`).toBeGreaterThanOrEqual(wide.picker - 0.5)
-        expect(now.titleClipped, `at ${width}`).toBe(false)
-      }
+      if (now.share > 0) expect(now.titleClipped, `at ${width}`).toBe(false)
       if (now.share > 0 && now.shareClipped && !clipped) {
         clipped = true
         await shoot('share-clipped')
       }
-      // The floor of 140 px (session.css, `.w-session--product .w-session__picker`); jsdom cannot see it, this can.
-      expect(now.picker, `at ${width}`).toBeGreaterThanOrEqual(139.5)
-      expect(now.name, `at ${width}`).toBeGreaterThan(40)
       expect(now.interruptRight, `at ${width}`).toBeLessThanOrEqual(now.right + 0.5)
       narrow = now
     }
-    // The share ended in «…» on the way, and at the narrowest window it is gone.
-    expect(clipped).toBe(true)
+    // At the narrowest window the share is gone; on the way it ends in «…» only where the header has no room for it.
     expect(narrow.share).toBe(0)
     await expect(share).toBeHidden()
-    await expect(name).toBeVisible()
-    await expect(name).toHaveText(pickerName)
+    await expect(tab).toBeInViewport()
     // The busy chip: its icon alone, the word kept in the chip for a screen reader and in its kit tooltip.
     expect(narrow.word).toBeLessThanOrEqual(1)
     await expect(word).toHaveText('busy')

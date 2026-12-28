@@ -139,7 +139,7 @@ describe('a sent message with attachments', () => {
     fireEvent.keyDown(overlay, { key: 'Escape' })
     document.removeEventListener('keydown', outside)
     expect(screen.queryByTestId('image-overlay')).toBeNull()
-    // Escape stopped at the picture: the input field does not take it for Interrupt.
+    // Escape stopped at the picture: nothing behind it, such as focus mode, closes with the same press.
     expect(outside).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(thumbnail)
     fireEvent.click(thumbnail)

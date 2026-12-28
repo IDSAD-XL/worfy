@@ -24,6 +24,10 @@
 // A quiet may meet a refusal of the moment (`temporary`: GitHub's comparison failed, the next Update
 // builds): the wish stays and tries again after a pause (worfy-polish ticket 335). Any other refusal
 // ends it, and `refused` tells the windows why, unless a press waits for that very answer.
+//
+// worfy opened by hand while the helper is still at work (worfy-polish ticket 531): the helper refuses the swap, and its
+// result comes after the start of this copy. restart.json names the helper, so the start waits for its end, tells the
+// result then, and begins no other restart meanwhile (Restarts.finishing).
 import { spawn as nodeSpawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
@@ -36,7 +40,11 @@ import { removeFile } from '../storage/remove'
 import { missingTools, withoutTokens } from './build'
 import type { UpdateGitHub } from './github'
 import type { IdleSignal } from './idle'
+import { startedNow, startedProcessSchema, stillRuns, type StartedProcess } from './left-process'
+import { sameCommit } from './same-commit'
 import { changeUpdateState, readUpdateState } from './state'
+
+export { sameCommit } from './same-commit'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -74,6 +82,8 @@ export const restartRecordSchema = z.object({
    * Orchestrators with its Epic, idle or not (src/main/agent/continuity.ts). Absent for every other restart.
    */
   waveBoundary: z.array(z.object({ projectId: z.string().min(1), epic: z.string().min(1) })).optional(),
+  /** The helper that does it (worfy-polish ticket 531). Records written before the ticket have none. */
+  helper: startedProcessSchema.optional().catch(undefined),
   at: z.iso.datetime(),
 })
 export type RestartRecord = z.infer<typeof restartRecordSchema>
@@ -121,12 +131,6 @@ export function previousCopy(platform: NodeJS.Platform, target: string, record: 
   }
 }
 
-/** Two SHAs of one commit, either of them perhaps short. */
-export function sameCommit(a: string, b: string): boolean {
-  if (a === '' || b === '') return false
-  return a.startsWith(b) || b.startsWith(a)
-}
-
 /**
  * At the start of worfy: the result of the restart that ended the last run, if any, into the state
  * (`lastRestart`, its toast is ticket 07's), and `previous` as the disk has it. The result file is
@@ -137,25 +141,35 @@ export function sameCommit(a: string, b: string): boolean {
  * rolled back by hand (install-stable.mjs --rollback leaves both files as they are). That is told as
  * a failure, and the commit goes quiet as after a roll back (spec R8), or "Update automatically"
  * would install it again. A running commit that is not known ('', a build without one) changes nothing.
+ *
+ * The copy that runs has the last word the other way round too (worfy-polish ticket 531): when it is the one the restart
+ * went to, the restart took place, though the helper said no afterwards (worfy-stable.json could not be written) or left
+ * no result. With no result and the old copy running, that is told as a failure; but while the helper restart.json names
+ * may still be at work, nothing is said yet: `helperEnded` says that it is not.
  */
 export function settleLastRestart({
   dir,
   stateFile,
   target,
   running,
+  helperEnded = false,
   platform = process.platform,
 }: {
   dir: string
   stateFile: string
   target: string
   running?: { commit: string; version: string; number?: number | undefined }
+  helperEnded?: boolean
   platform?: NodeJS.Platform
 }): void {
-  const record = existsSync(restartFile(dir)) ? readJsonFile(restartFile(dir), restartRecordSchema) : undefined
+  const record = readRecord(dir)
   const resultPath = resultFile(dir)
   let lastRestart: NonNullable<UpdateState['lastRestart']> | undefined
   /** The helper said ok to an install, but another commit runs: the install did not take effect. */
   let noEffect = false
+  const known = running !== undefined && running.commit !== ''
+  /** The copy that runs is the one the restart went to, and not the one it left. */
+  const arrived = record !== undefined && known && sameCommit(running.commit, record.sha) && !sameCommit(record.from.sha, record.sha)
   /** The copy that runs by its number where it has one (ticket 14), else its build version or short SHA. */
   const runs = running === undefined ? '' : running.version === '' ? running.commit.slice(0, 7) : numberedVersion(running.version, running.number)
   if (existsSync(resultPath)) {
@@ -167,17 +181,27 @@ export function settleLastRestart({
       // A file that does not read is a restart that did not report: said below.
     }
     if (parsed === undefined) {
-      lastRestart = { ok: false, action: record?.action ?? 'install', version: record?.version ?? '', reason: `the result of the restart in ${resultPath} could not be read` }
+      const at = record === undefined ? {} : { at: record.at }
+      lastRestart = arrived ? { ok: true, action: record.action, version: record.version, ...at } : { ok: false, action: record?.action ?? 'install', version: record?.version ?? '', reason: `the result of the restart in ${resultPath} could not be read`, ...at }
     } else {
       const ours = record !== undefined && record.action === parsed.action
       const version = ours ? record.version : (parsed.commit?.slice(0, 7) ?? '')
       lastRestart = { ok: parsed.ok, action: parsed.action, version, ...(parsed.ok || parsed.reason === undefined ? {} : { reason: parsed.reason }), ...(ours ? { at: record.at } : {}) }
-      if (ours && parsed.ok && record.action === 'install' && running !== undefined && running.commit !== '' && !sameCommit(running.commit, record.sha)) {
+      if (ours && !parsed.ok && arrived) {
+        console.warn(`[update] ${record.version} runs, though the restart helper said: ${parsed.reason ?? 'no reason given'}`)
+        lastRestart = { ok: true, action: record.action, version: record.version, at: record.at }
+      }
+      if (ours && parsed.ok && record.action === 'install' && known && !sameCommit(running.commit, record.sha)) {
         noEffect = true
         const reason = `${runs} runs instead: the new copy did not start, or was rolled back by hand`
         lastRestart = { ok: false, action: 'install', version: record.version, reason, at: record.at }
       }
     }
+  }
+  const helperMayRun = record?.helper !== undefined && !helperEnded
+  if (lastRestart === undefined && record !== undefined && readUpdateState(stateFile).lastRestart?.at !== record.at) {
+    if (arrived) lastRestart = { ok: true, action: record.action, version: record.version, at: record.at }
+    else if (known && helperEnded) lastRestart = { ok: false, action: record.action, version: record.version, reason: `the restart left no result, and ${runs} runs`, at: record.at }
   }
   const previous = previousCopy(platform, target, record)
   changeUpdateState((state) => {
@@ -189,9 +213,8 @@ export function settleLastRestart({
     // The wait of the Orchestrators told of this install ends with it, whatever came of it: restart.json carries their
     // continuation, and neither a quiet nor the end of a later build is to act for this one again (worfy-polish ticket 447).
     if (record?.action === 'install' && wave !== null && sameCommit(wave.sha, record.sha) && Date.parse(wave.at) <= Date.parse(record.at)) {
-      const known = running !== undefined && running.commit !== ''
       if (lastRestart?.ok === true || noEffect || (known && sameCommit(running.commit, record.sha))) next = { ...next, waveBoundary: null }
-      else if (!wave.expired && (lastRestart !== undefined || known)) {
+      else if (!wave.expired && (lastRestart !== undefined || (known && !helperMayRun))) {
         next = { ...next, waveBoundary: { ...wave, expired: true, failed: true } }
         // The power went, or worfy was opened by hand before the helper was done.
         lastRestart ??= { ok: false, action: 'install', version: record.version, reason: `the restart left no result, and ${runs} runs`, at: record.at }
@@ -280,11 +303,20 @@ export interface RestartsOptions {
   now?: () => Date
   /** Calls `run` once after `ms`; answers its cancel (setTimeout by default): the pause of a wish. */
   timer?: RestartTimer
+  /** Hears that the result of the last restart came after the start (settleLate). */
+  onLateResult?: () => void
+  /** Whether the helper of the last restart still runs (stillRuns). */
+  helperRuns?: (helper: StartedProcess) => Promise<boolean>
 }
+
+/** How often the start looks whether the helper of the last restart has ended. */
+const HELPER_LOOK_MS = 1000
+/** And for how long: the helper waits four minutes at most (WAIT_LIMIT_MS of scripts/install-stable.mjs, twice), then copies the app. */
+export const HELPER_LIMIT_MS = 10 * 60 * 1000
 
 /** What a restart that may go ahead does. */
 interface Plan {
-  record: Omit<RestartRecord, 'at'>
+  record: Omit<RestartRecord, 'at' | 'helper'>
   /** The build number of the copy it goes to, when known (ticket 14): the dialog of a roll back names it. */
   number?: number
   /** The built app; only for an install. */
@@ -316,6 +348,7 @@ export class Restarts {
   /** Raised by a cancel: an install asked for before it does not start the helper (restart). */
   private generation = 0
   private told: UpdateSnapshot['restartRefused']
+  private helperAtWork = false
 
   constructor(private readonly options: RestartsOptions) {
     this.intent = new RestartIntent({
@@ -355,13 +388,57 @@ export class Restarts {
 
   /** At the start: the result of the restart that ended the last run, and `previous` (settleLastRestart). */
   settle(): void {
+    this.settleWith(false)
+    const helper = this.unsettledHelper()
+    if (helper === undefined) return
+    this.helperAtWork = true
+    void this.settleLate(helper)
+  }
+
+  /** The helper of the last restart may still be at work, and its result is not told yet. */
+  get finishing(): boolean {
+    return this.helperAtWork
+  }
+
+  private settleWith(helperEnded: boolean): void {
     settleLastRestart({
       dir: this.options.dir,
       stateFile: this.options.stateFile(),
       target: this.options.target(),
       running: this.options.running(),
+      helperEnded,
       platform: this.options.platform ?? process.platform,
     })
+  }
+
+  /** The helper restart.json names, when settle() told no end of that restart and a commit is known to run. */
+  private unsettledHelper(): StartedProcess | undefined {
+    const record = readRecord(this.options.dir)
+    if (record?.helper === undefined || this.options.running().commit === '') return undefined
+    return readUpdateState(this.options.stateFile()).lastRestart?.at === record.at ? undefined : record.helper
+  }
+
+  /**
+   * Waits for the end of the helper and tells its result. The result is its last act, so the wait ends with it, whatever
+   * goes on in the process group of the helper; and it ends at HELPER_LIMIT_MS. A result that says done is left for
+   * the copy the helper put in place: this one, started before the swap, runs on from where it was moved to.
+   */
+  private async settleLate(helper: StartedProcess): Promise<void> {
+    const { helperRuns = stillRuns, onLateResult } = this.options
+    const deadline = Date.now() + HELPER_LIMIT_MS
+    try {
+      while (!existsSync(resultFile(this.options.dir)) && Date.now() < deadline && (await helperRuns(helper))) {
+        await new Promise((resolve) => setTimeout(resolve, HELPER_LOOK_MS))
+        if (this.quittingNow) return
+      }
+      if (this.quittingNow || saysDone(resultFile(this.options.dir))) return
+      this.settleWith(true)
+    } catch (error) {
+      console.error('[update] the late result of the last restart could not be read', error)
+    } finally {
+      this.helperAtWork = false
+    }
+    onLateResult?.()
   }
 
   /** `by`: a press, whose window shows the answer, or worfy itself (the Wave boundary), whose refusal goes to `refused`. */
@@ -523,16 +600,13 @@ export class Restarts {
 
     // The record of the restart before this one (ticket 05 reads it): put back when this one does not start.
     let before: string | null
+    let record: RestartRecord
     try {
       removeFile(resultFile(dir))
       before = existsSync(restartFile(dir)) ? readFileSync(restartFile(dir), 'utf8') : null
       const wave = action === 'install' ? this.waveBoundaryOf(plan.record.sha) : undefined
-      writeJsonFile(restartFile(dir), restartRecordSchema, {
-        ...plan.record,
-        cause: 'update',
-        ...(wave === undefined ? {} : { waveBoundary: wave }),
-        at: (this.options.now ?? (() => new Date()))().toISOString(),
-      })
+      record = { ...plan.record, cause: 'update', ...(wave === undefined ? {} : { waveBoundary: wave }), at: (this.options.now ?? (() => new Date()))().toISOString() }
+      writeJsonFile(restartFile(dir), restartRecordSchema, record)
     } catch (error) {
       return { outcome: 'refused', reason: `${restartFile(dir)} could not be written (${message(error)})` }
     }
@@ -558,7 +632,10 @@ export class Restarts {
       // A program that is not there shows as a missing pid; its 'error' comes later, when nobody listens.
       child.on('error', (error) => console.warn('[update] the restart helper failed', error))
       started = child.pid !== undefined
-      if (started) child.unref()
+      if (child.pid !== undefined) {
+        child.unref()
+        this.nameHelper(record, child.pid)
+      }
     } catch (error) {
       started = false
       failure = `node could not be started (${message(error)})`
@@ -584,6 +661,8 @@ export class Restarts {
   private plan(action: 'install' | 'rollback', look: IdleLook): Plan | RestartAnswer {
     const { idle } = this.options
     if (look !== 'none' && !(look === 'fresh' ? idle.recheck() : idle.idle) && (action === 'install' || idle.held() === null)) return BUSY
+    // Two helpers would swap the copy twice, and the second keep the new copy as the previous one.
+    if (this.helperAtWork) return { outcome: 'refused', reason: 'the last restart has not ended yet: try again in a moment', temporary: true }
     const { dir } = this.options
     const state = readUpdateState(this.options.stateFile())
     // Before the look at the clone, which the build may be making anew.
@@ -597,7 +676,7 @@ export class Restarts {
       if (!existsSync(build.appPath)) return { outcome: 'refused', reason: `the built app is gone: ${build.appPath}` }
       return { record: { action, version: build.version, sha: build.sha, from, harness: true }, appPath: build.appPath }
     }
-    const previous = previousCopy(this.options.platform ?? process.platform, this.options.target(), existsSync(restartFile(dir)) ? readJsonFile(restartFile(dir), restartRecordSchema) : undefined)
+    const previous = previousCopy(this.options.platform ?? process.platform, this.options.target(), readRecord(dir))
     if (previous === null) return { outcome: 'refused', reason: 'no previous version is kept' }
     return { record: { action, version: previous.version, sha: previous.commit, from, harness: true }, ...(previous.number === undefined ? {} : { number: previous.number }) }
   }
@@ -611,6 +690,15 @@ export class Restarts {
     return wave !== null && !wave.expired && sameCommit(wave.sha, sha) ? wave.projects : undefined
   }
 
+  /** Adds the helper to restart.json; without it the start after only does not wait for the helper's end. */
+  private nameHelper(record: RestartRecord, pid: number): void {
+    try {
+      writeJsonFile(restartFile(this.options.dir), restartRecordSchema, { ...record, helper: startedNow(pid) })
+    } catch (error) {
+      console.warn('[update] the restart helper could not be named in restart.json', error)
+    }
+  }
+
   /** Puts back the restart.json a restart that did not start replaced: removed when there was none. */
   private restoreRecord(before: string | null): void {
     const file = restartFile(this.options.dir)
@@ -622,6 +710,19 @@ export class Restarts {
     } catch (error) {
       console.warn(`[update] ${file} of a restart that did not start could not be put back`, error)
     }
+  }
+}
+
+function readRecord(dir: string): RestartRecord | undefined {
+  return existsSync(restartFile(dir)) ? readJsonFile(restartFile(dir), restartRecordSchema) : undefined
+}
+
+/** The result file at `path` says that the copy was changed. */
+function saysDone(path: string): boolean {
+  try {
+    return resultSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).ok
+  } catch {
+    return false
   }
 }
 

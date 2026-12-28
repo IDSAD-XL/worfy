@@ -161,7 +161,7 @@ export function parseToolArgs<Name extends CanvasToolName>(name: Name, args: unk
 const CORRECTED = ' If taken: nearest free place; the answer has the real x/y/w/h.'
 
 export const canvasToolDescriptions: Record<CanvasToolName, string> = {
-  list_nodes: 'List the Nodes on the canvas: id, kind, title, position, size, hidden, locked; a note\'s text and textVersion; if textCut, call with its id.',
+  list_nodes: 'List the canvas Nodes: id, kind, title, x/y (screen px if pinned), size, hidden, locked; a note\'s text, textVersion; if textCut, call with its id.',
   create_card:
     'Create a Card: a folder for a self-contained HTML app. Returns its id, folder and index.html path; write the files there with Write. Placed next to your Session\'s Node unless x/y are given.' + CORRECTED,
   create_note: 'Create a text note on the canvas.' + CORRECTED,
@@ -193,6 +193,8 @@ export interface ListedNode {
   h: number
   hidden: boolean
   locked: boolean
+  /** Pinned to the screen: `x` and `y` are pixels of the window, not a place on the canvas. Only on a pinned Node. */
+  pinned?: true
   /** A note's text, from list_nodes only; its beginning when `textCut`. */
   text?: string
   /** `text` is cut: the note has `textLength` characters. */

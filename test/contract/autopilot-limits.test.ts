@@ -675,7 +675,8 @@ describe('Autopilot and the Limits on the fake agent', () => {
     expect(h.messages()).toEqual([WAVE_1, 'how is it going?'])
     expect(h.messages().some((text) => text.startsWith(CONTINUE_TEXT))).toBe(false)
     // The late timer writes no second resumed.
-    // The claims of 01 and 02 are read at the end of that turn (worfy-polish ticket 511).
+    // The claims of 01 and 02 are read at the end of that turn (worfy-polish ticket 511), after resumed: a slow disk needs a wait.
+    await until(async () => (await h.kinds()).filter((kind) => kind === 'ticket-status').length === 2, 'the claims of 01 and 02 in the journal')
     expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'resumed', 'ticket-status', 'ticket-status'])
   })
 
