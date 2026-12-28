@@ -239,6 +239,7 @@ async function pair() {
               return rules
             },
             journal: () => served.journal,
+            followJournal: () => () => undefined,
             sessions: () => served.masking.sessions,
           }),
         ),

@@ -9,8 +9,11 @@ import { attentionItemSchema, attentionStateSchema } from '../assistant/attentio
 import { projectRuleSchema } from '../assistant/duties'
 import { eventChannel, invokeChannel } from './channels'
 
-/** A moment another Machine names: within what a Date can hold, for main writes it as ISO 8601 for the model. */
-const moment = z.number().min(0).max(8.64e15)
+/**
+ * A moment another Machine names: within what a Date can hold, for main writes it as ISO 8601 for the model. Before 1970
+ * too: a source may name a wrong year, and one item must not cost the whole answer.
+ */
+const moment = z.number().min(-8.64e15).max(8.64e15)
 
 /**
  * The items of the Projects of a Machine for the other one of its pair. No raw id of an item and no revision, for both may

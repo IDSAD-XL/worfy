@@ -248,7 +248,7 @@ the mark "estimate" (see "Wakes, the daily limit and usage").
 #### On a Linked machine
 
 A window that shows a Linked machine's Projects shows in this section only "Assistant works with the Projects of its own
-machine. Open it there."
+machine. Open it there.", unless the two machines share one Assistant (see the next section).
 
 Waits of this Machine shows, for each Linked machine, a group "On PC · read-only": what its own Assistant shows now,
 each item with its text, time, Urgent mark, Project, duty and source, and the mark "Read-only". The items have no
@@ -264,10 +264,38 @@ place of the values Masking hides ([Masking](masking.md)).
 Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). worfy has
 no control that makes such a pair yet; this is how the list behaves in one. The Assistant works on one Machine of the
 two, its home. The list there holds the items of both Machines, each under its own Project; a Project both have under the
-same folder path stays two. The other Machine then has no "read-only" group, and the rules of its Projects are duties too.
+same folder path stays two. An item and a line of the Journal of the other Machine have its name in a chip, and the
+Journal holds what was done on both, by time. The other Machine then has no "read-only" group, and the rules of its
+Projects are duties too.
 
-Open, Snooze, Wake now and Dismiss work on an item of the other Machine as on an own one. That Machine makes the change,
-so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
+**On the other Machine** the section is the same screen as at the home, with "Works on Mac" under the status: Waits,
+Summary, Journal and Chat, up to date within about a second. A click there is done at the home and shows on both. The
+speech card and the number on the icon follow the same screen. What the other Machine sees goes by its access level at
+the home (Settings → Linked machines there):
+
+| State | What the other Machine shows |
+|---|---|
+| Full access | everything works |
+| Read only | everything is shown; only Open works, and the tooltip of every other button says why |
+| Off | "Assistant is on Mac", and to turn on access there |
+| No connection | "Assistant is on Mac, offline", and what to do when Mac is gone for good |
+| The Assistant is on its way there | "Moving to Mac. It continues when Mac is connected" |
+| The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
+
+In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
+
+The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
+Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
+home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
+Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone.
+
+**Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
+their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
+"[redacted]" ([Masking](masking.md)).
+
+Open of an item of the other Machine opens its Project there; in a window of this Machine the view changes to that
+Machine's Projects, and the Session or the pull request is then one click further. Snooze, Wake now and Dismiss work on it
+as on an own one. The other Machine makes the change, so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
 
 - the other Machine is offline, or its access is Read only or Off;
 - the item changed there meanwhile: "This item changed meanwhile: look at it again";
@@ -275,8 +303,23 @@ so it may not come through. The click then says why, and the item, its Snooze an
   keeps the Snooze only if the item is snoozed there.
 
 A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
-that Machine cannot be asked, its last known items stay in the list, dimmed. They wake nobody and give no system
+that Machine cannot be asked, its last known items stay in the list, dimmed, each with the time they are of and the reason.
+An item whose Snooze cannot end because the other Machine gives only Read only says so. They wake nobody and give no system
 notification, and those already told of are not told of again after the connection is back.
+
+While a click waits for its answer, its buttons are inactive. When the connection breaks before the answer to a message of
+the chat, worfy says that it may have been sent, and the text stays in the box: look at the chat before you send it again.
+worfy never sends a click twice by itself.
+
+**Prepare** works for a Project of either Machine. Start makes the Session on the Machine of the Project, with exactly the
+text shown; for a Project of the other Machine this needs its Full access, else the item has no Prepare. The proposal and
+the dialog name that Machine: "Starts in shop, on the Canvas of Mac". When the answer
+is lost, "May have been started: check the Canvas"; look there first, for Start can be pressed again. When the Session was made but the text did not reach it, the dialog
+says so, keeps the text and starts no second Session. A text with a placeholder, "[redacted]" or "Not shown here" starts no Session when
+the click or the Project is of the other Machine: a new Session does not know the hidden value. Take it out of the text, or start the Session by hand.
+
+One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
+started, was made already, or the proposal is no longer there.
 
 ### How it works
 
@@ -328,11 +371,12 @@ window only draws it and sends every click back to main. An item counts as shown
 shows it: in the open section on Waits, or on the speech card, and only while the Assistant is on. Snoozes, ratings,
 the conversation (its last 200 messages) and what the speech card told of when it was last closed are in the section's
 own file. Nothing here runs a model or sends anything out
-of worfy. Every channel `assistant.*` is local to this Machine, except `assistant.waiting`, which a Linked machine reads
-([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
+of worfy, but for the pair of machines below. Every channel `assistant.*` is local to this Machine, except
+`assistant.waiting`, which a Linked machine reads ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
 
 **The items of the other Machine of a pair.** The home reads them over `assistantHome.items` when the two connect and
-each time `assistantHome.itemsChanged` says that something changed, at most once a second, and keeps the last answer in
+each time `assistantHome.itemsChanged` says that something changed (an item, the list of Projects, a new line of its
+journal), at most once a second, and keeps the last answer in
 `assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
 and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
 its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
@@ -344,6 +388,22 @@ leaves out its local-only Projects and the items of no Project, and masks every 
   item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
 - What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
   cleaned while the other Machine cannot be asked: a missing item then says nothing.
+
+**The screen on the other Machine of a pair.** The window there asks its own main over `assistant.*`, as everywhere. Main
+goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`, the screen comes over
+`assistantHome.open` and `assistantHome.changed`, `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
+here, and the settings of the home are refused. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
+at the home. A third Linked machine is refused with Full access too.
+
+- The home sends the whole screen after a change, at most once a second and one at a time, the last one always: over a slow
+  connection the screens between are left out. The chat goes only when it
+  changed, for a full one is the largest part of the screen. A screen equal to the last one does not go.
+- Every Project, item and line of the Journal goes under the name the other Machine turns into its own; an item's own id,
+  which may hold a text of its source, does not go.
+- The receiver holds the screen to its own schema. One it does not know is not shown, and the versions both Machines said
+  when they connected tell which worfy is older. After one it did not know it asks for the whole screen again, for the chat
+  that went with it.
+- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
 
 ### Implementation
 
@@ -357,6 +417,9 @@ leaves out its local-only Projects and the items of no Project, and masks every 
 | What waits on a Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
 | The items of the other Machine of a pair: the snapshot, the joined list, the names of Projects and items | `src/main/assistant/home/partner-items.ts`, `src/main/assistant/home/joined-core.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/assistant/home/ids.ts` |
 | What a Machine gives the home of its pair, and who may ask | `src/main/ipc/assistant-home.ts`, `src/shared/ipc/assistant-home.ts`, `src/main/assistant/home/caller.ts` |
+| The screen on the other Machine of a pair: what goes, the names, the clicks, the states | `src/shared/ipc/assistant-home-view.ts`, `src/main/ipc/assistant-home-view.ts`, `src/main/assistant/home/screen.ts`, `src/main/assistant/home/forward.ts`, `src/main/assistant/home/forward-app.ts`, `src/renderer/assistant/home.ts` |
+| Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
+| What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -366,6 +429,8 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
+`test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
+`test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 

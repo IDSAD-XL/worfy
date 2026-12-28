@@ -7,9 +7,9 @@
 // leaves it as it is.
 import { useEffect, useLayoutEffect, useState, type ReactElement } from 'react'
 import { inWindowOf } from '../../shared/assistant/settings'
-import { windowMachine } from '../ipc'
 import { useAppSettings } from '../settings/useAppSettings'
 import { setRailBadge, useSidebarScope } from '../shell/sidebar-scope'
+import { HomeContext, showsAssistant } from './home'
 import { Icon, Spark } from './icons'
 import { ItemActions, ItemHead, ItemMeta, ItemSource } from './parts'
 import { PrepareDialog } from './PrepareDialog'
@@ -71,14 +71,15 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
   // The section is in front while the sidebar is shown and its panel holds the section: a window starts on another one
   // (`railDefault`), so it holds this one only once chosen.
   const sectionShown = sidebarVisible && saved === ASSISTANT_SECTION
-  // A window of a Linked machine shows that Machine's Projects; the Assistant is this Machine's.
-  const queue = windowMachine() === null ? speechQueue(view, new Set(closed), sectionShown, inWindow) : []
+  // A window of a Linked machine shows that Machine's Projects; the Assistant is this Machine's, or of the pair it is in.
+  const here = showsAssistant(view)
+  const queue = here ? speechQueue(view, new Set(closed), sectionShown, inWindow) : []
   const card = speechCard(view, queue)
-  const badge = windowMachine() === null ? assistantBadge(view, queue) : undefined
+  const badge = here ? assistantBadge(view, queue) : undefined
   useEffect(() => { setRailBadge(ASSISTANT_SECTION, badge) }, [badge?.count, badge?.label]) // eslint-disable-line react-hooks/exhaustive-deps -- the badge is a fresh object each render
   useEffect(() => () => setRailBadge(ASSISTANT_SECTION, undefined), [])
   // What the user sees now counts as shown at its duty; the view main sends counts nothing.
-  const shown = windowMachine() === null ? shownItemIds(view, sectionShown, tab, queue).join('\n') : ''
+  const shown = here ? shownItemIds(view, sectionShown, tab, queue).join('\n') : ''
   useEffect(() => { reportShown(shown === '' ? [] : shown.split('\n')) }, [shown])
   // Close (and Escape) closes the card as a whole: every item it would tell of now counts as told by it (worfy-polish
   // 161), with the count of events the card showed of it. The items stay in the list, in their state; the card speaks
@@ -95,7 +96,7 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
     return () => window.removeEventListener('keydown', onKey)
   })
   return (
-    <>
+    <HomeContext.Provider value={view?.home}>
       <PrepareDialog />
       {card === null ? null : (
         <div
@@ -148,6 +149,6 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
           </div>
         </div>
       )}
-    </>
+    </HomeContext.Provider>
   )
 }

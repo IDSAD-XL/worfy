@@ -361,8 +361,8 @@ worfy ничего не пишет в репозитории Project-ов — н
 
   | Файл | Что в нём | Кто пишет |
   |---|---|---|
-  | `home.json` | запись пары: id другой Machine, id Machine, где работает Assistant, включён ли он, номер записи | Ticket 01, `src/main/assistant/home/`; конец пары и Remove связи его удаляют |
-  | `partner-items.json` | последний снимок пунктов другой Machine, её тексты закрыты Masking-ом там | Ticket 02; на дату поправки файла ещё нет |
+  | `home.json` | запись пары: id другой Machine, id Machine, где работает Assistant, включён ли он, номер записи; у Machine, которая отдала Assistant, — отметка `moving`, пока другая Machine не подтвердила ту же запись (Ticket 03). Отметка на другую Machine не уходит | Ticket 01, `src/main/assistant/home/`; конец пары и Remove связи его удаляют |
+  | `partner-items.json` | последний снимок пунктов другой Machine, её тексты закрыты Masking-ом там | Ticket 02, `src/main/assistant/home/joined-app.ts`; конец пары его удаляет |
   | `before-pair/` | прежние правила, память и отметки второй Machine на момент создания пары; не удаляются | Ticket 05; на дату поправки папки ещё нет |
 
   Между двумя Machine идёт только запись и то, что переезжает с Assistant-ом; файлы сами не синхронизируются.

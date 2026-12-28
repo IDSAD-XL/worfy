@@ -187,7 +187,7 @@ export class HomeAgreement {
     this.orRetry(() => this.settle())
     const own = this.known()
     if (own === null || !isHomeHere(own)) throw new Error('The Assistant does not work on this Machine')
-    this.keep({ ...own, home: own.partner, version: own.version + 1 })
+    this.keep({ ...own, home: own.partner, version: own.version + 1, moving: true })
     this.orRetry(() => this.settle())
   }
 
@@ -292,7 +292,18 @@ export class HomeAgreement {
     const answer = this.answer(from, came)
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
+    else if (answer.do === 'arrived') this.arrived()
     this.settle()
+  }
+
+  /** The other Machine has what this one gave away: nothing new to tell it. */
+  private arrived(): void {
+    if (this.own == null) return
+    const { partner, home, on, version } = this.own
+    const record: HomeRecord = { partner, home, on, version }
+    this.deps.store.write(record)
+    this.own = record
+    this.unheard = true
   }
 
   private async take(record: HomeRecord): Promise<void> {
@@ -400,7 +411,8 @@ export function followHomeLink(agreement: HomeAgreement, service: Followed): () 
     self: service.machine.id,
     isLinked: (id) => service.isLinked(id),
     accepts: (id) => service.accepts(id, assistantHomeMessage),
-    send: (id, record) => service.sendMessage(id, assistantHomeMessage, { record }),
+    // Through the schema of the message: what a Machine keeps for itself alone stays.
+    send: (id, record) => service.sendMessage(id, assistantHomeMessage, assistantHomeMessage.schema.parse({ record })),
     hasFullAccess: (id) => service.settings.levelOf(id) === 'all',
   })
   // `hello`, not `connected`: only it says what the other Machine takes.

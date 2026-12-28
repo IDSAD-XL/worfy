@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { projectRuleDutyId } from '../../../shared/assistant/duties'
+import { foreignOf } from '../../../shared/assistant/foreign'
 import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import type { OpenTarget } from '../../../shared/assistant/window'
 import type { AssistantMemory } from '../duties/memory'
@@ -17,11 +18,8 @@ export const digestOf = (text: string): string => createHash('sha256').update(te
 /** How a Machine names `id` of Machine `machineId`. */
 export const idOn = (machineId: string, id: string): string => `${machineId}/${id}`
 
-/** Whether `id` names a Project or an item of another Machine. An own item's id may hold a `/` too, but after a `|`; an own Project's holds none. */
-export function isForeign(id: string): boolean {
-  const slash = id.indexOf('/')
-  return slash > 0 && !id.slice(0, slash).includes('|')
-}
+/** Whether `id` names a Project or an item of another Machine. */
+export const isForeign = (id: string): boolean => foreignOf(id) !== null
 
 /** The id of a duty with the Project in it, if it is a rule of one, named by `project`. */
 export function dutyWith(id: string, project: (id: string) => string): string {
@@ -31,12 +29,35 @@ export function dutyWith(id: string, project: (id: string) => string): string {
   return projectRuleDutyId(project(id.slice('rule:'.length, slash)), id.slice(slash + 1))
 }
 
-/** The names of one Machine as the other one says them; see turn(). */
-export interface Turned {
+/** What a Project, an item and a duty of one Machine are called on the other. */
+export interface Names {
   project(id: string): string
   /** Null: an item of the Machine it is turned to, which has none like it. */
   item(id: string): string | null
   duty(id: string): string
+}
+
+/**
+ * The names Machine `machineId` puts on what it sends the other one of its pair: its own under its id, an item by its
+ * digest, so that no text of a source goes in an id; what has the name of a Machine already stays. The receiver turns
+ * them to its own (turn).
+ */
+export function outward(machineId: string): Names {
+  const project = (id: string): string => (isForeign(id) ? id : idOn(machineId, id))
+  return { project, item: (id) => (isForeign(id) ? id : idOn(machineId, digestOf(id))), duty: (id) => dutyWith(id, project) }
+}
+
+/** The id of a line of the journal, `<at>|<action>|<by>|<id of the item>`, with the item in it named by `item`; null when that is. */
+export function journalIdWith(id: string, item: Names['item']): string | null {
+  const [, head, about] = /^(\d+\|.*?\|(?:main|assistant|user)\|)(.*)$/su.exec(id) ?? []
+  // The line of an Undo is about a card, not an item.
+  if (head === undefined || about === undefined || about.startsWith('proposal:')) return id
+  const named = item(about)
+  return named === null ? null : head + named
+}
+
+/** The names of one Machine as the other one says them; see turn(). */
+export interface Turned extends Names {
   /** Where Open leads: the Project in it. */
   openTarget(target: OpenTarget): OpenTarget
   memory(memory: AssistantMemory): AssistantMemory
@@ -99,13 +120,13 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
     return [{ ...next, until: 0 }]
   }
 
-  /** `item:<id>`, or `journal:<at>|<action>|<by>|<id of the item>`; any other key names no item. */
+  /** `item:<id>` or `journal:<id of the line>`; any other key names no item. */
   const ratingKey = (key: string): string | null => {
-    const [, head, id] = /^(item:|journal:\d+\|.*?\|(?:main|assistant|user)\|)(.*)$/su.exec(key) ?? []
-    // The line of an Undo is about a card, not an item.
-    if (head === undefined || id === undefined || id.startsWith('proposal:')) return key
-    const turned = item(id)
-    return turned === null ? null : head + turned
+    const kind = ['item:', 'journal:'].find((each) => key.startsWith(each))
+    if (kind === undefined) return key
+    const id = key.slice(kind.length)
+    const turned = kind === 'item:' ? item(id) : journalIdWith(id, item)
+    return turned === null ? null : kind + turned
   }
   const rating = (kept: WindowState['ratings'][number]): WindowState['ratings'] => {
     const key = ratingKey(kept.key)
