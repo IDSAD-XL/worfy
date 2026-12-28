@@ -561,6 +561,7 @@ model is asked for it.
 - **Stories** stand in three columns, and the stories of the open question are marked. A story has its class, S, M, L or XL, and
   no number of lines; when an answer changed the class, "M → L". One the model said nothing about is XL and says so. A press on the title
   shows its place in the code, a note, and **Leave out of the plan** or **Take into the plan**; a press on "question 2" opens that question.
+  When Jira has no story in the epic, one sentence stands in place of the columns, until an answer adds a story.
 - **Risks**, **Contradictions**, **Similar work** (past changes of this Project with their lines), **Not read** and
   **Assumptions** are tabs, each with how many there are.
 - **At the foot** stands what can start by class, "3 stories: 1 S, 2 M", and **Questions for the team**.
@@ -591,7 +592,12 @@ answer comes, it is chosen on the screen.
 **Research again** reads the epic from Jira once more and gives the model the last questions with the answers. Until it ends,
 all of the screen stays and works, and a Stop or a failure changes neither the result nor the answers. An answer stays when its question has the same stories
 and the same words of its options. Else the question is open again, and the earlier answer is shown beside it. So it is with a wish of the text to loosen
-something, when the text now says it in other words.
+something, when the text now says it in other words. When the text had several such wishes about one story, nobody can tell which of them became which: beside
+the changed one stand the earlier answers to all of them, each with the words it was given to, but for those that still count.
+
+A story that left the epic opens no question: the answer goes on counting for the stories that stay. When the model itself names other stories, the question is open
+again. A question the model gives back word for word, with the same stories and options, is the one of before even when the model does not say so, and stands on the
+screen once. When Masking hides more than before, the answers are compared after the same Masking, so they stay too.
 
 What a chosen answer does stays with it, whatever the model says this time: the stories it took out stay out, those it added stay, and a
 story it lets wait goes on waiting, as long as they are in the epic. A question with such an answer stays on the screen even when the model does not
@@ -599,7 +605,7 @@ ask it again. The answer is the proposed one now, so it does not move the size a
 story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
-not kept: the screen shows what holds now, what changed, and what was not kept. Own words stay in their field as they were typed. When an
+not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an
 answer could not be kept and the person is at another epic by then, a toast says so.
 
 **A damaged file.** When worfy cannot read the file with the answers, it sets it aside, every question is open again, and the screen says so until the
@@ -629,10 +635,11 @@ cannot be written, all three stay as they were. `scoping.md` holds what Research
 What the answers change is said by Research beforehand, for each option. So the screen and the main process count by the same pure
 functions, `planOf` and `decided`, and nothing is sent. The answers are in `answers.json` with a number that grows with each write: a write names the number and the Research it was decided on, and
 is refused when either is another one. An answer is kept with the stories and the options of its question, and counts only while they are the same. An answer in the
-person's own words passes Masking before it is kept, and again before it is sent.
+person's own words passes Masking before it is kept, and again before it is sent. A Research made again writes `answers.json` only when a story of an answer left the
+epic, or Masking changed a text in it: in one step with the result, under the next number.
 
 A Research made again gets the questions with their ids, and gives back the id of one that means the same. The code takes an id
-only when it was given, and once; a new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
+only when it was given, and once. The words come before the id: a question with the text, the stories and the options of one of before gets the id of that one. A new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
 by its story. The model gets what each option does too, but `withAnswers` carries it over at the end, by the answers of that moment. The table of placeholders is that
 of the epic, so a secret keeps its placeholder; two texts of one epic are masked one after the other. The files of accepted plans, `plans/<Epic>.json`, are read here and never written.
 

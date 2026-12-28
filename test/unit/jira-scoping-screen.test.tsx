@@ -217,6 +217,17 @@ describe('the screen', () => {
     expect(part().textContent).not.toContain('Answer a question, and its stories come here.')
   })
 
+  it('an epic without a story says so, in one sentence, until an answer adds one', async () => {
+    main.found = research({ stories: [], questions: QUESTIONS.filter(({ id }) => id === 'q5') })
+    await view({ ...EPIC, stories: [] })
+    const board = (): HTMLElement => screen.getByRole('region', { name: 'Stories' })
+    expect(board().textContent).toBe('StoriesJira has no story in this epic. One that an answer adds comes here.')
+    await ask(5)
+    await press(radio(/^They are moved/u))
+    expect(column('Can start')).toEqual(['Move the old filesNew storyS'])
+    expect(board().textContent).not.toContain('Jira has no story')
+  })
+
   it('an answer adds a story: «New story», with what it changes in the size', async () => {
     await view()
     await ask(5)
@@ -423,6 +434,27 @@ describe('the answers', () => {
     expect(column('Waits')).toContain('Remove old filesST-4Mquestion 1')
   })
 
+  it('beside a question of the Reader that changed stand the answers to all it asked about the story, with the words of each', async () => {
+    const [flagged] = QUESTIONS.filter((each) => each.flagged === true)
+    const two = { ...flagged!, id: 'q8', text: 'Skip the check of the name?' }
+    main.found = research({ questions: [...QUESTIONS, two] })
+    main.change({ do: 'answer', answers: [{ question: 'q1', answer: { kind: 'team' } }, { question: 'q8', answer: { kind: 'other', text: 'No, it stays.' } }] })
+    main.found = research({ madeAt: '2026-12-27T11:00:00.000Z', questions: QUESTIONS.map((each) => (each.id === 'q1' ? { ...each, text: 'Skip the check of the name for old files?' } : each)) })
+    await view()
+    await ask(1)
+    const beside = (): string | null | undefined => decide().querySelector('.w-jira-question__earlier')?.textContent
+    const both = 'Research changed this question, so it is open again. You answered before:Ask the teamTo: Skip the check of the size?«No, it stays.»To: Skip the check of the name?'
+    expect(beside()).toBe(both)
+    // They stay while the person goes on with another question, and go with an answer to this one.
+    await ask(4)
+    await press(radio(/^The one of the shop/u))
+    await ask(1)
+    expect(beside()).toBe(both)
+    await press(radio(/^Ask the team/u))
+    await ask(1)
+    expect(beside()).toBeUndefined()
+  })
+
   it('refused because another window was faster: says what is different and what was not kept, and the person decides again', async () => {
     await view()
     main.change({ do: 'answer', answers: [{ question: 'q2', answer: { kind: 'option', text: 'Never' } }] })
@@ -472,6 +504,62 @@ describe('the answers', () => {
     await ask(3)
     await press(radio(/^Other answer/u))
     expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «A comma»')
+  })
+
+  it('own words that main kept are no longer «not saved» when another answer to the question is refused', async () => {
+    await view()
+    await ask(2)
+    const field = (): HTMLTextAreaElement => within(decide()).getByRole<HTMLTextAreaElement>('textbox')
+    await press(radio(/^Other answer/u))
+    fireEvent.change(field(), { target: { value: 'As the token of the shop.' } })
+    await press(button('Save'))
+    // Main kept it after Masking.
+    main.decisions = { ...main.decisions, answers: main.decisions.answers.map((each) => ({ ...each, answer: { kind: 'other', text: 'As ‹SECRET_1›.' } })) }
+    await act(async () => tell())
+    refuse = 'the disk is full'
+    await press(radio(/^Never/u), 0)
+    expect(within(part()).getByRole('alert').textContent).toContain('Not kept: Question 1: «Never»')
+    expect(field().value).toBe('As ‹SECRET_1›.')
+    expect(decide().textContent).not.toContain('Not saved yet')
+    expect(decide().textContent).toContain('Saved. The stories do not wait for it any more.')
+  })
+
+  it('what the screen says itself of a refusal is told in no toast', async () => {
+    refuse = 'the disk is full'
+    await view()
+    await ask(2)
+    await press(radio(/^Never/u))
+    expect(within(part()).getByRole('alert').textContent).toContain('the disk is full')
+    expect(toasts.getState().toasts).toEqual([])
+  })
+
+  it('a story that was moved takes the focus along only while the person stays: once they went elsewhere, a later answer does not call them back', async () => {
+    await view()
+    const name = 'Export a report as a table'
+    await press(within(card(name)).getByRole('button', { name }))
+    await press(within(card(name)).getByRole('button', { name: 'Leave out of the plan' }))
+    const title = within(card(name)).getByRole('button', { name })
+    expect(document.activeElement).toBe(title)
+    act(() => title.blur())
+    main.change({ do: 'answer', answers: [{ question: 'q4', answer: { kind: 'option', text: 'The one of the shop' } }] })
+    await act(async () => tell())
+    expect(column('Can start')).toEqual(['Send a file by mailST-5M'])
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('the focus goes to the heading of the section once, when what had it goes away, and is not taken from the page later', async () => {
+    await view()
+    await ask(3)
+    act(() => radio(/^A comma/u).focus())
+    main.found = research({ madeAt: '2026-12-27T11:00:00.000Z', questions: QUESTIONS.filter(({ id }) => id !== 'q3') })
+    // Main refuses the answer, for the Research is another one: its answer takes the question away.
+    await press(radio(/^A comma/u), 0)
+    const heading = within(part()).getByRole('heading', { name: 'Research' })
+    expect(document.activeElement).toBe(heading)
+    act(() => heading.blur())
+    main.more = { notNow: { at: '2026-12-27T09:00:00.000Z', reason: '' } }
+    await act(async () => tell())
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('a story that was left out and is not kept goes back with the focus, and is named', async () => {

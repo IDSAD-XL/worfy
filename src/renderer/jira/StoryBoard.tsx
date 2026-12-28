@@ -48,31 +48,37 @@ export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeav
       <h4 id={titleId} className="w-jira__label">
         Stories
       </h4>
-      <p className="w-jira-muted">{CLASSES_TEXT}</p>
-      <div className="w-jira-board__columns">
-        {COLUMNS.map(({ state, name, none }) => {
-          const stories = plan.stories.filter((story) => story.state === state)
-          return (
-            <Column key={state} name={name} count={stories.length} none={state === 'start' ? noneCanStart(plan) : none}>
-              {stories.map((story) => (
-                <Story
-                  key={story.id}
-                  story={story}
-                  title={story.title === '' ? (titles.get(story.id) ?? story.id) : story.title}
-                  lit={lit.has(story.id)}
-                  open={open === story.id}
-                  onOpen={() => onOpen(open === story.id ? null : story.id)}
-                  onQuestion={onQuestion}
-                  onLeave={(out) => {
-                    moved.current = story.id
-                    onLeave(story.id, out)
-                  }}
-                />
-              ))}
-            </Column>
-          )
-        })}
-      </div>
+      {plan.stories.length === 0 ? (
+        <p className="w-jira-empty">Jira has no story in this epic. One that an answer adds comes here.</p>
+      ) : (
+        <>
+          <p className="w-jira-muted">{CLASSES_TEXT}</p>
+          <div className="w-jira-board__columns">
+            {COLUMNS.map(({ state, name, none }) => {
+              const stories = plan.stories.filter((story) => story.state === state)
+              return (
+                <Column key={state} name={name} count={stories.length} none={state === 'start' ? noneCanStart(plan) : none}>
+                  {stories.map((story) => (
+                    <Story
+                      key={story.id}
+                      story={story}
+                      title={story.title === '' ? (titles.get(story.id) ?? story.id) : story.title}
+                      lit={lit.has(story.id)}
+                      open={open === story.id}
+                      onOpen={() => onOpen(open === story.id ? null : story.id)}
+                      onQuestion={onQuestion}
+                      onLeave={(out) => {
+                        moved.current = story.id
+                        onLeave(story.id, out)
+                      }}
+                    />
+                  ))}
+                </Column>
+              )
+            })}
+          </div>
+        </>
+      )}
     </section>
   )
 }

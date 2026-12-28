@@ -7,7 +7,7 @@ import { withoutFolder } from '../../src/main/jira/run'
 import { scopingText } from '../../src/main/jira/scoping-text'
 import type { JiraScoping } from '../../src/main/jira/store'
 import { ACTIONS, heldBy, linesShown, LINES_UPPER_FACTOR, rangeText, researchOf, researchSchema, testsOf, testsText, TOPICS, type PastChange, type Research, type ResearchGiven } from '../../src/shared/jira/scoping'
-import { action, question, researchAnswer } from '../fixtures/jira/research-answer'
+import { action, question, researchAnswer, type AnswerQuestion } from '../fixtures/jira/research-answer'
 import { ms } from '../time-scale'
 
 const change = (more: Partial<PastChange> = {}): PastChange => ({ commit: 'a1b2c3d', date: '2026-12-01', source: 40, tests: 20, title: 'Export', ...more })
@@ -292,6 +292,18 @@ describe('scoping.md', () => {
     for (const each of shown) expect(text).toContain(each)
     expect(shown.length).toBeGreaterThan(30)
     for (const hidden of ['Reports as files.', 'A fact the person is not shown.', topics.cost.text]) expect(text).not.toContain(hidden)
+  })
+
+  it('a question without an id is known by its words, its stories and its options, all three; one of the Reader never', () => {
+    const before = { questions: read({}, { asked: [{ story: 'ST-4', text: 'Skip the review?', why: '', flagged: true }] }).questions, own: new Map() }
+    expect(before.questions.map(({ id }) => id)).toEqual(['q2', 'q1'])
+    const ids = (...questions: (AnswerQuestion & { id: string | null })[]) => researchOf({ ...researchAnswer(), questions }, { ...GIVEN, before, last: 2 }).questions.map(({ id, about }) => [id, about])
+    expect(ids({ ...question(), id: null })).toEqual([['q2', ['ST-4']]])
+    expect(ids({ ...question({ about: ['ST-2'] }), id: null })).toEqual([['q3', ['ST-2']]])
+    expect(ids({ ...question({ about: [] }), id: null })).toEqual([['q3', []]])
+    // The words come before the id: another question that was given the id gets a new one, whichever stands first.
+    expect(ids({ ...question({ text: 'Who pays?', about: ['ST-2'] }), id: 'q2' }, { ...question(), id: null })).toEqual([['q3', ['ST-2']], ['q2', ['ST-4']]])
+    expect(ids({ ...question({ text: 'Skip the review?', options: [] }), id: null })).toEqual([['q3', ['ST-4']]])
   })
 
   it('has the answer of the person that Research counted', () => {

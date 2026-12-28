@@ -11,7 +11,7 @@
 // The size is the range of the whole epic, never a sum of the stories. An answer moves it by the difference of the classes,
 // and only an answer worfy did not propose: with the proposed ones the range was given.
 import { z } from 'zod'
-import { heldBy, inOrder, linesShown, roundedLines, STORY_CLASSES, type Research, type ScopingAction, type ScopingQuestion, type StoryClass } from './scoping'
+import { heldBy, inOrder, linesShown, roundedLines, sameTexts, STORY_CLASSES, type Research, type ScopingAction, type ScopingQuestion, type StoryClass } from './scoping'
 import { jiraKeySchema } from './types'
 
 /** The longest answer a person may write. */
@@ -31,7 +31,15 @@ const answerSchema = answerOf(line)
 export type PlanAnswer = z.output<typeof answerSchema>
 
 /** An answer, with all of the question that has to be the same for it to count (countsFor). */
-const givenSchema = z.object({ question: line, about: z.array(jiraKeySchema), options: z.array(z.string()), asked: z.string(), answer: answerSchema })
+const givenSchema = z.object({
+  question: line,
+  about: z.array(jiraKeySchema),
+  options: z.array(z.string()),
+  asked: z.string(),
+  /** The question was the Reader's own: these are known again by their story alone (earlierAnswers). */
+  flagged: z.literal(true).optional(),
+  answer: answerSchema,
+})
 type GivenAnswer = z.output<typeof givenSchema>
 
 /** What the person decided, as `answers.json` keeps it. */
@@ -58,19 +66,32 @@ export type Seen = z.output<typeof seenSchema>
 
 // ── the answers ──
 
-const same = (some: readonly string[], others: readonly string[]): boolean => some.length === others.length && some.toSorted().join('\n') === others.toSorted().join('\n')
 /** Whether an answer is still of this question: the same id, stories and options, and of one without options the same words. Else the question is open again. */
 const countsFor = ({ question, about, options, asked: words }: GivenAnswer, asked: ScopingQuestion): boolean =>
-  question === asked.id && same(about, asked.about) && same(options, asked.options.map(({ text }) => text)) && (options.length > 0 || words === asked.text)
+  question === asked.id && sameTexts(about, asked.about) && sameTexts(options, asked.options.map(({ text }) => text)) && (options.length > 0 || words === asked.text)
 
 /** The answer that counts; null while the question is open. */
 export const answerTo = ({ answers }: Decisions, question: ScopingQuestion): PlanAnswer | null => answers.find((each) => countsFor(each, question))?.answer ?? null
-/** The answer to the question as it was before a Research that changed it: shown beside it, and it counts for nothing. */
-export const earlierAnswer = ({ answers }: Decisions, question: ScopingQuestion): Pick<GivenAnswer, 'asked' | 'answer'> | null => answers.find((each) => each.question === question.id && !countsFor(each, question)) ?? null
+/**
+ * What the person answered before a Research changed `question`: shown beside it while it has no answer, and it counts for
+ * nothing. Of the Reader's own questions about one story nobody can tell which of them became which, so beside one that
+ * changed stand the answers to all of them that count for none of `questions`; the words of each say what it was of.
+ */
+export function earlierAnswers(decisions: Decisions, question: ScopingQuestion, questions: readonly ScopingQuestion[]): GivenAnswer[] {
+  if (answerTo(decisions, question) !== null) return []
+  return decisions.answers.filter(
+    (each) => (each.question === question.id || (question.flagged === true && each.flagged === true && sameTexts(each.about, question.about))) && !questions.some((other) => countsFor(each, other)),
+  )
+}
 
 type Option = ScopingQuestion['options'][number]
 const newStoriesOf = (question: ScopingQuestion, option: Option): { id: string; action: Extract<ScopingAction, { do: 'add_story' }> }[] =>
   option.actions.flatMap((action) => (action.do === 'add_story' ? [action] : [])).map((action, at) => ({ id: `new ${question.id} ${at} ${action.title}`, action }))
+/** The id of a story of the plan as the part worfy made and the title behind it, which is a model's: only that one goes through Masking. */
+export function partsOfStoryId(id: string): { id: string; title: string } {
+  const [made] = /^new \S+ \d+ /u.exec(id) ?? [id]
+  return { id: made, title: id.slice(made.length) }
+}
 /** What a story of the plan is called: its key, or the title of one an answer added. */
 export const storyName = ({ questions }: Pick<Research, 'questions'>, id: string): string =>
   questions.flatMap((question) => question.options.flatMap((option) => newStoriesOf(question, option))).find((each) => each.id === id)?.action.title ?? id
@@ -83,27 +104,37 @@ export function decided(decisions: Decisions, research: Pick<Research, 'question
     for (const { question: id, answer } of change.answers) {
       const question = questions.find((each) => each.id === id)
       if (question === undefined || (answer.kind === 'option' && !question.options.some(({ text }) => text === answer.text))) return null
-      answers = [...answers.filter((each) => each.question !== id), { question: id, about: question.about, options: question.options.map(({ text }) => text), asked: question.text, answer }]
+      answers = [...answers.filter((each) => each.question !== id), { question: id, about: question.about, options: question.options.map(({ text }) => text), asked: question.text, ...(question.flagged === true ? { flagged: true as const } : {}), answer }]
     }
   } else {
     const known = new Set([...stories.map(({ key }) => key), ...questions.flatMap((question) => question.options.flatMap((option) => newStoriesOf(question, option).map(({ id }) => id)))])
     if (!known.has(change.story)) return null
     out = [...out.filter((each) => each !== change.story && known.has(each)), ...(change.out ? [change.story] : [])]
   }
-  return { revision: decisions.revision + 1, answers: answers.filter((each) => questions.some(({ id }) => id === each.question)), out }
+  const next: Decisions = { revision: decisions.revision + 1, answers, out }
+  // The answer to a question that is gone goes, unless it stands beside another one.
+  return { ...next, answers: answers.filter((each) => questions.some((question) => question.id === each.question || earlierAnswers(next, question, questions).includes(each))) }
 }
 
 /**
  * A Research made again, with what the person's answers do to the plan: that does not depend on the model. `last`: the
- * questions before; `told`: the answers the model was given; `decisions`: those of now, for the person goes on meanwhile.
+ * questions before; `told`: the answers the model was given; `held`: those of now, for the person goes on meanwhile. All
+ * texts are after the same Masking: they are compared.
  *
  * While an answer counts, its option takes stories out, adds them and lets them wait as before, whatever the model says of
  * it now, as long as the stories are there. An option the model was told of is the proposed one, so it moves no range, and
  * the class it gave a story is the story's own by now. Of one chosen meanwhile neither is so. A question with such an
  * answer stays also when the model did not ask it again.
+ *
+ * The answers come back too: when a story left the epic, one that counted until now goes on counting for those that stay. An
+ * answer that did not, and a question whose stories the model itself changed, are as they were.
  */
-export function withAnswers(research: Research, last: readonly ScopingQuestion[], told: Decisions, decisions: Decisions): Research {
+export function withAnswers(research: Research, last: readonly ScopingQuestion[], toldThen: Decisions, held: Decisions): { research: Research; decisions: Decisions } {
   const keys = new Set(research.stories.map(({ key }) => key))
+  const still = (about: readonly string[]): string[] => about.filter((key) => keys.has(key))
+  // One of the Reader's own is about one story, and goes with it.
+  const cut = (by: Decisions): Decisions => ({ ...by, answers: by.answers.map((each) => (last.some((question) => question.flagged !== true && countsFor(each, question)) ? { ...each, about: still(each.about) } : each)) })
+  const [told, decisions] = [cut(toldThen), cut(held)]
   const there = (actions: readonly ScopingAction[]): ScopingAction[] =>
     actions.flatMap((action): ScopingAction[] => (action.do === 'add_story' ? [{ ...action, after: action.after.filter((key) => keys.has(key)) }] : keys.has(action.story) ? [action] : []))
   const chosen = (by: Decisions, question: ScopingQuestion): string | null => {
@@ -126,14 +157,15 @@ export function withAnswers(research: Research, last: readonly ScopingQuestion[]
     return { ...question, options }
   }
   const asked = new Set(research.questions.map(({ id }) => id))
-  const kept = last.flatMap((before): ScopingQuestion[] => {
+  const kept = last.flatMap((one): ScopingQuestion[] => {
+    const before = { ...one, about: still(one.about) }
     const [was, is] = [chosen(told, before), chosen(decisions, before)]
     const option = before.options.find(({ text }) => text === is)
     if (asked.has(before.id) || option === undefined || carried(option, was === is).length === 0) return []
     // `taken` was of an answer in own words, and this one is chosen.
-    return [{ ...before, taken: undefined, about: before.about.filter((key) => keys.has(key)), options: before.options.map((each) => ({ ...each, actions: carried(each, each.text === was) })) }]
+    return [{ ...before, taken: undefined, options: before.options.map((each) => ({ ...each, actions: carried(each, each.text === was) })) }]
   })
-  return { ...research, questions: inOrder([...research.questions, ...kept].map(answered)) }
+  return { research: { ...research, questions: inOrder([...research.questions, ...kept].map(answered)) }, decisions }
 }
 
 // ── the plan ──
