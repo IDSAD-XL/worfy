@@ -88,12 +88,13 @@ Code: `src/renderer/work-track/SpanPanel.tsx:209-219` · key lines: 212
 
 ## 5. Acceptance: фокус на строку, а не на следующий Pass
 
-Code: `src/renderer/acceptance/AcceptanceView.tsx:408-412` · key lines: 411
+Code: `src/renderer/acceptance/AcceptanceView.tsx:407-412` · key lines: 411
 
 ```tsx
   // A decision takes its buttons away, and its line in the Ticket the row: the selected row has the focus next, so ↑, ↓ and Tab go on from it.
   useKeptFocus({
-    in: '.w-acc',
+    // Not of the cards above: ByUseCards sends the focus on from card to card itself.
+    in: '.w-acc__panes',
     or: () => ['.w-acc-row[data-selected="true"]', '.w-acc-group__title button', '.w-acc__heading'].map((each) => frame.current?.querySelector<HTMLElement>(each)).find((each) => each != null),
   })
 ```

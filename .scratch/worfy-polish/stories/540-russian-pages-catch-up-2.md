@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 540 · PR: - · Language: ru
 
 ## 2. Экран ответов Research
 
-Code: `docs/features/ru/app-shell.md:600-604` · key lines: 600, 603
+Code: `docs/features/ru/app-shell.md:609-613` · key lines: 609, 612
 
 ```md
 **Экран.** Когда Research готов, его экран стоит над Triage. Ответ сразу передвигает story и размер; модель для этого не
