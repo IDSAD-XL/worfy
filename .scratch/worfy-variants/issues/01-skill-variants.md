@@ -92,8 +92,11 @@ Ticket 02 узнаёт набор.
 
 - [ ] `test/contract/harness-plugin.test.ts`, `harness-migrate.test.ts`, `harness-evals.test.ts` и `harness-evals-run.test.ts` зелёные с новым skill-ом; описания вместе не
       длиннее 6000 знаков.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-migrate.test.ts test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
 - [ ] Contract test: `SKILL.md` называет только существующие tool-ы Canvas (сверка с `CANVAS_TOOL_NAMES`), а `page.md` — атрибут `data-variant-part` и запрет `<form>`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-variants-skill.test.ts --repeats 9` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
 - [ ] `bash harness/bin/tests/plugin-neutral.test.sh` и `bash harness/bin/tests/skill-blocks.test.sh` — exit 0.
+  - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
 - [ ] `pnpm eval:harness -- --changed origin/main` (сначала `--dry-run`): три case-а `trigger-variants-*` и `variants-three-screens` прошли; отдельно прошли
       `trigger-prototype-1`, `-2` и `-not`: новый skill не перехватывает фразы соседа. Строки `eval:harness …` — в описании PR.
 - [ ] Case `variants-three-screens`: без ответа человека не создано ни одного файла варианта, направлений ровно три.
