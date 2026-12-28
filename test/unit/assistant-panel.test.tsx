@@ -427,7 +427,7 @@ describe('the introduction in the section (worfy-assistant ticket 16)', () => {
     render(<AssistantPanel view={view({ on: false, offer: { owed: true, notice: false } })} />)
     const offer = screen.getByRole('region', { name: 'Meet Assistant' })
     expect(offer.textContent).toContain('It does')
-    expect(offer.textContent).toContain('It never')
+    expect(offer.textContent).toContain('On its own it never')
     expect(offer.textContent).toMatch(/uses your Claude Limits/u)
     expect(offer.textContent).not.toMatch(/[$€]|USD|price/iu)
     expect(offer.textContent).toContain('worfy asks once')
