@@ -13,7 +13,7 @@ import { DetailedButton } from '../../src/renderer/session/DetailedButton'
 import { foldTranscript, rowOrder } from '../../src/renderer/session/fold'
 import { acceptAgentEvent } from '../../src/renderer/session/store'
 import { Transcript } from '../../src/renderer/session/Transcript'
-import { extensionTypes, findItems } from '../../src/renderer/session/transcript-find'
+import { extensionTypes, findItems, rowMatches } from '../../src/renderer/session/transcript-find'
 import { detailedKey, detailedRenamed, useDetailed, useSessionDetailed } from '../../src/renderer/session/transcript-view'
 import { compactRows, type TranscriptRow } from '../../src/renderer/session/work-rows'
 
@@ -71,6 +71,88 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+// The frame of a call and its hooks (worfy-polish ticket 579): whose hook it is, by what the events say.
+describe('the calls a hook ran for', () => {
+  /** Each hook of `events` with the ids of its calls; '-' for a hook of none that is known. */
+  const owners = (events: readonly AgentEvent[]): string[] => {
+    const items = foldTranscript(timed(...events), extensionTypes)
+    const ids = new Map(items.flatMap((item) => (item.kind === 'tools' ? item.calls.map((call): [string, string] => [call.key, call.id]) : [])))
+    return items.flatMap((item) => (item.kind === 'hook' ? [`${item.event.hookEvent} ${item.calls?.map((key) => ids.get(key)).join('+') ?? '-'}`] : []))
+  }
+  const call = (id: string, name: string, messageId?: string): AgentEvent => ({ type: 'tool_use', id, name, input: {}, parentToolUseId: null, ...(messageId === undefined ? {} : { messageId }) })
+  const of = (hookEvent: string, tool: string, more: Parameters<typeof hook>[1] = {}): AgentEvent => hook(hookEvent, { hookName: `${hookEvent}:${tool}`, ...more })
+
+  it('a live hook names its tool: the call of that tool that is open, whether its result came before the hook or after', () => {
+    expect(owners([call('t1', 'Bash', 'm1'), of('PreToolUse', 'Bash'), toolResult('t1'), of('PostToolUse', 'Bash')])).toEqual(['PreToolUse t1', 'PostToolUse t1'])
+    expect(owners([call('t1', 'Bash', 'm1'), of('PostToolUse', 'Bash'), toolResult('t1'), call('t2', 'Bash', 'm2'), of('PreToolUse', 'Bash'), of('PostToolUseFailure', 'Bash')])).toEqual(['PostToolUse t1', 'PreToolUse t2', 'PostToolUseFailure t2'])
+    // Without the ids of the answers a call after a result is of the next one.
+    expect(owners([call('t1', 'Bash'), toolResult('t1'), call('t2', 'Bash'), of('PostToolUse', 'Bash')])).toEqual(['PostToolUse t2'])
+  })
+
+  it('of calls made at once, the one of its tool; with several of that tool, all of them, and before a call only those not answered', () => {
+    expect(owners([call('t1', 'Bash', 'm1'), call('t2', 'Read', 'm1'), of('PreToolUse', 'Read'), of('PreToolUse', 'Bash')])).toEqual(['PreToolUse t2', 'PreToolUse t1'])
+    expect(owners([call('t1', 'Bash', 'm1'), call('t2', 'Bash', 'm1'), of('PreToolUse', 'Bash'), toolResult('t1'), of('PreToolUse', 'Bash'), of('PostToolUse', 'Bash')])).toEqual(['PreToolUse t1+t2', 'PreToolUse t2', 'PostToolUse t1+t2'])
+  })
+
+  it('nobody guesses: a hook of no call, one that names no tool or a tool not called, one that came while a Subagent worked', () => {
+    const [started, ended] = (['started', 'finished'] as const).map((phase): AgentEvent => ({ type: 'subagent', phase, taskId: 'k1', toolUseId: 'a1', description: null, subagentType: null, status: null, summary: null, taskType: phase === 'started' ? 'local_agent' : null }))
+    expect(owners([call('t1', 'Bash', 'm1'), hook('SessionStart', { hookName: 'SessionStart:Bash' }), hook('Stop'), of('PreToolUse', 'Read'), hook('PreToolUse', { hookName: 'guard.mjs' }), hook('PreToolUse', { hookName: 'preToolUse:0:/hooks.json' })])).toEqual(['SessionStart -', 'Stop -', 'PreToolUse -', 'PreToolUse -', 'PreToolUse -'])
+    expect(owners([started!, call('t1', 'Bash', 'm1'), of('PreToolUse', 'Bash'), ended!, of('PostToolUse', 'Bash')])).toEqual(['PreToolUse -', 'PostToolUse t1'])
+    // A command in the background is no Subagent, nor is a task that works for nobody.
+    expect(owners([{ ...started!, ambient: true } as AgentEvent, call('t1', 'Bash', 'm1'), of('PreToolUse', 'Bash')])).toEqual(['PreToolUse t1'])
+    expect(owners([call('t1', 'Bash', 'm1'), { ...started!, toolUseId: 't1', taskType: 'local_bash' } as AgentEvent, of('PostToolUse', 'Bash')])).toEqual(['PostToolUse t1'])
+  })
+
+  it('a hook read from a file names its call', () => {
+    const named = (toolUseId: string): AgentEvent => hook('PreToolUse', { hookName: 'guard.mjs', toolUseId })
+    expect(owners([call('t1', 'Bash', 'm1'), call('t2', 'Bash', 'm1'), named('t2'), named('gone')])).toEqual(['PreToolUse t2', 'PreToolUse -'])
+  })
+
+  it('of three calls made at once the one without a hook stands beside the frame, live and read from a file', () => {
+    const calls = [call('t1', 'Bash', 'm1'), call('t2', 'Bash', 'm1'), call('t3', 'Read', 'm1')]
+    const answers = ['t1', 't2', 't3'].map((id) => toolResult(id))
+    const live = [...calls, of('PreToolUse', 'Bash'), of('PreToolUse', 'Bash'), ...answers, of('PostToolUse', 'Bash'), of('PostToolUse', 'Bash')]
+    const file = [...calls, ...['t1', 't2'].map((toolUseId) => hook('PreToolUse', { hookName: 'guard.mjs', toolUseId })), ...answers, ...['t1', 't2'].map((toolUseId) => hook('PostToolUse', { hookName: 'lint.mjs', toolUseId }))]
+    for (const events of [live, file]) {
+      render(<Transcript events={timed(...events)} compact />)
+      const frame = screen.getByRole('group', { name: '2 terminal steps with 4 hooks' })
+      expect(within(frame).getAllByTestId('work-step').map((icon) => `${icon.dataset['kind']}${icon.textContent}`)).toEqual(['terminal×2', 'hook×4'])
+      expect(frame.contains(screen.getByRole('button', { name: 'Read' }))).toBe(false)
+      cleanup()
+    }
+  })
+
+  it('in the chat: the call, with its hooks before and after it, in a frame', () => {
+    render(<Transcript events={timed(call('t1', 'Edit', 'm1'), of('PreToolUse', 'Edit', { stdout: 'a' }), toolResult('t1'), of('PostToolUse', 'Edit', { stdout: 'b' }), hook('Stop'))} compact />)
+    expect(within(screen.getByRole('group', { name: 'Edit with 2 hooks' })).getAllByTestId('work-step').map((icon) => icon.dataset['kind'])).toEqual(['hook', 'edit', 'hook'])
+    expect(icons()).toHaveLength(4)
+  })
+})
+
+// The API sends a block of thinking without its text to who did not ask for it (worfy-polish ticket 579).
+describe('thinking without a text', () => {
+  const events = timed(text('a'), { type: 'delta', kind: 'thinking', text: '', parentToolUseId: null }, thinking(''), toolUse('t1', 'Bash'), toolResult('t1'), thinking(' \n'), toolUse('t2', 'Read'), toolResult('t2'))
+
+  it('is no icon and no step in Compact, no row in Detailed, and parts no calls', () => {
+    expect(words(events)).toEqual(['text', 'work: t1 t2'])
+    expect(foldTranscript(events, extensionTypes).map((item) => (item.kind === 'tools' ? item.calls.length : item.kind))).toEqual(['text', 2])
+    render(<Transcript events={events} compact />)
+    expect(screen.getByTestId('work-meta').textContent).toContain('2 steps')
+  })
+
+  it('takes away the row of what was streamed of it; one with a text stays', () => {
+    const streamed: AgentEvent = { type: 'delta', kind: 'thinking', text: 'Let', parentToolUseId: null }
+    expect(words(timed(streamed, thinking(''), toolUse('t1', 'Bash')))).toEqual(['work: t1'])
+    expect(words(timed(streamed, thinking('Let me see'), toolUse('t1', 'Bash')))).toEqual(['work: thinking t1'])
+    expect(words(timed(streamed))).toEqual(['work: thinking'])
+  })
+
+  it('find goes over it: the matches are those of the thinking that has a text', () => {
+    const items = findItems(timed(thinking(''), toolUse('t1', 'Bash'), thinking('The niche looks small')), 0, false, true)
+    expect(rowMatches(items, 'niche')).toEqual([{ row: 'e1', part: 'e2:thinking', occurrence: 0, reveal: 'step:e2' }])
+  })
 })
 
 describe('the rows of Compact', () => {

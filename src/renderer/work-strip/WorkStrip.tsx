@@ -1,15 +1,15 @@
 // The work of an agent between two messages as one line of icons (worfy-polish ticket 559): an icon for each step in
 // order, `×5` beside one that stands for five of a kind, `+38` for the older ones that do not fit, and at the end how many
 // steps and how long. A step that failed shows in the colour of an error and says why in a line of its own under the
-// icons. An icon opens its steps under the line, the chevron all of them. While the agent works, the line says beside the
-// last icon what goes on now.
+// icons. A call and the hooks that ran for it stand in one thin frame (worfy-polish ticket 579). An icon opens its steps
+// under the line, the chevron all of them. While the agent works, the line says beside the last icon what goes on now.
 //
 // It gets the steps and knows nothing of where they come from (steps.ts): the Session view passes those of its transcript.
 // What is open belongs to the caller, which may keep it while the line is off the screen, or open a step for find.
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { hintProps } from '../theme/kit/hint'
 import { StepIcon } from './step-icons'
-import { countText, firstShown, groupHint, groupName, groupSteps, groupWidth, moreWidth, stepsWord, stripName, workTime, type StepGroup, type StepKind, type WorkStep } from './steps'
+import { countText, firstShown, frameName, frameSteps, groupHint, groupName, groupWidth, iconWidth, moreWidth, stepsWord, stripName, workTime, type StepFrame, type StepKind, type WorkStep } from './steps'
 import './work-strip.css'
 
 /** What is open under the line: nothing, every step, the icon that stands for the step `id`, or that one step of it alone. */
@@ -40,16 +40,16 @@ const widthListeners = new WeakMap<Element, () => void>()
 let observer: ResizeObserver | null = null
 
 /**
- * The first of `groups` drawn in the width of `ref`'s element: `taken` says how much of it something else takes. Kept as
+ * The first icon of `frames` drawn in the width of `ref`'s element: `taken` says how much of it something else takes. Kept as
  * that number, not as the width, so a line whose icons all fit is drawn once.
  */
-function useFirstShown(ref: RefObject<HTMLElement | null>, groups: readonly StepGroup[], taken: (width: number) => number): number {
+function useFirstShown(ref: RefObject<HTMLElement | null>, frames: readonly StepFrame[], taken: (width: number) => number): number {
   const [first, setFirst] = useState(0)
   // 0 where nothing is laid out, and until it is; a line that is not shown (its chat stands behind another view) keeps what it had.
   const width = useRef(0)
   const fit = useRef(() => undefined)
   useLayoutEffect(() => {
-    fit.current = () => void setFirst(firstShown(groups, width.current === 0 ? null : width.current - taken(width.current)))
+    fit.current = () => void setFirst(firstShown(frames, width.current === 0 ? null : width.current - taken(width.current)))
     fit.current()
   })
   useLayoutEffect(() => {
@@ -72,7 +72,7 @@ function useFirstShown(ref: RefObject<HTMLElement | null>, groups: readonly Step
       observer?.unobserve(element)
     }
   }, [ref])
-  return Math.min(first, Math.max(0, groups.length - 1))
+  return Math.min(first, Math.max(0, frames.reduce((sum, frame) => sum + frame.groups.length, 0) - 1))
 }
 
 /** The stop of the chevron and of `+38` for the arrows; an icon's is the id of its group. */
@@ -80,17 +80,40 @@ const ALL_STOP = '*all'
 const MORE_STOP = '*more'
 
 export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkStripProps) {
-  const groups = useMemo(() => groupSteps(steps), [steps])
+  const frames = useMemo(() => frameSteps(steps), [steps])
+  const groups = frames.flatMap((frame) => frame.groups)
   const middle = useRef<HTMLDivElement>(null)
   const live = now !== undefined
-  const first = useFirstShown(middle, groups, (width) => (live ? Math.min(NOW_ROOM, width * NOW_SHARE) : 0) + (coming === undefined ? 0 : groupWidth(1)))
+  const first = useFirstShown(middle, frames, (width) => (live ? Math.min(NOW_ROOM, width * NOW_SHARE) : 0) + (coming === undefined ? 0 : groupWidth(1)))
   const hidden = groups.slice(0, first).reduce((sum, group) => sum + group.steps.length, 0)
   const shown = groups.slice(first)
 
   // One Tab stop for the line; the arrows go along it.
   const [stop, setStop] = useState(ALL_STOP)
-  const tabbed = (stop === MORE_STOP && hidden > 0) || shown.some((group) => group.id === stop) ? stop : ALL_STOP
-  const stopProps = (id: string) => ({ 'data-strip-stop': id, tabIndex: id === tabbed ? 0 : -1, onFocus: () => setStop(id) })
+  // The icon that holds the step it was on: a hook that comes may join the icons anew.
+  const held = shown.find((group) => group.steps.some((step) => step.id === stop))
+  const tabbed = held?.id ?? (stop === MORE_STOP && hidden > 0 ? stop : ALL_STOP)
+  const toolbar = useRef<HTMLDivElement>(null)
+  /** The stop with the focus, till the person takes it elsewhere: React tells of no blur when it removes the element itself. */
+  const focused = useRef<HTMLElement | null>(null)
+  const stopProps = (id: string) => ({
+    'data-strip-stop': id,
+    tabIndex: id === tabbed ? 0 : -1,
+    onFocus: () => setStop(id),
+  })
+  const onFocus = (event: FocusEvent<HTMLElement>): void => {
+    focused.current = event.target.closest<HTMLElement>('[data-strip-stop]')
+  }
+  const onBlur = (): void => {
+    focused.current = null
+  }
+  useLayoutEffect(() => {
+    if (focused.current === null || focused.current.isConnected) return
+    focused.current = null
+    const stops = Array.from(toolbar.current?.querySelectorAll<HTMLElement>('[data-strip-stop]') ?? [])
+    const next = held?.id ?? (hidden > 0 ? MORE_STOP : ALL_STOP)
+    stops.find((each) => each.dataset['stripStop'] === next)?.focus()
+  })
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const stops = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-strip-stop]'))
@@ -114,7 +137,7 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
   return (
     <div className="w-work" data-testid="work-strip" data-live={live || undefined}>
       <div className="w-work__line">
-        <div className="w-work__toolbar" role="toolbar" aria-label={stripName(steps)} onKeyDown={onKeyDown}>
+        <div className="w-work__toolbar" ref={toolbar} role="toolbar" aria-label={stripName(steps)} onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur}>
           <button
             type="button"
             className="w-work__all"
@@ -135,28 +158,36 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
                 +{hidden}
               </button>
             ) : null}
-            {shown.map((group) => {
-              const expanded = group === openGroup
+            {frames.map((frame) => {
+              const icons = frame.groups.filter((group) => shown.includes(group))
+              if (icons.length === 0) return null
               return (
-                <button
-                  key={group.id}
-                  type="button"
-                  className="w-work__step"
-                  style={{ width: groupWidth(group.steps.length) }}
-                  data-testid="work-step"
-                  data-kind={group.kind}
-                  data-failed={group.failed || undefined}
-                  data-running={group.steps.some((step) => step.state === 'running') || undefined}
-                  aria-label={groupName(group)}
-                  aria-expanded={expanded}
-                  aria-controls={expanded ? detailsId : undefined}
-                  onClick={() => onOpen(expanded ? null : { id: group.id })}
-                  {...hintProps(groupHint(group))}
-                  {...stopProps(group.id)}
-                >
-                  <StepIcon kind={group.kind} />
-                  {group.steps.length === 1 ? null : <span className="w-work__count w-mono">{countText(group.steps.length)}</span>}
-                </button>
+                <span key={frame.id} className="w-work__frame" data-framed={frame.framed || undefined} data-testid={frame.framed ? 'work-frame' : undefined} {...(frame.framed ? { role: 'group', 'aria-label': frameName(frame) } : {})}>
+                  {icons.map((group) => {
+                    const expanded = group === openGroup
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        className="w-work__step"
+                        style={{ width: iconWidth(group, frame) }}
+                        data-testid="work-step"
+                        data-kind={group.kind}
+                        data-failed={group.failed || undefined}
+                        data-running={group.steps.some((step) => step.state === 'running') || undefined}
+                        aria-label={groupName(group)}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? detailsId : undefined}
+                        onClick={() => onOpen(expanded ? null : { id: group.id })}
+                        {...hintProps(groupHint(group))}
+                        {...stopProps(group.id)}
+                      >
+                        <StepIcon kind={group.kind} />
+                        {group.steps.length === 1 ? null : <span className="w-work__count w-mono">{countText(group.steps.length)}</span>}
+                      </button>
+                    )
+                  })}
+                </span>
               )
             })}
             {coming === undefined ? null : (

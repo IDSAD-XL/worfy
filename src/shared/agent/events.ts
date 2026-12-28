@@ -380,6 +380,8 @@ export const agentEvent = z.discriminatedUnion('type', [
     outcome: z.string(),
     stdout: z.string(),
     stderr: z.string(),
+    /** The tool call it ran for, as a transcript file names it; a live Session tells the tool's name alone (`PreToolUse:Bash`). */
+    toolUseId: z.string().optional(),
   }),
   /**
    * Text in the transcript that the model did not write. Of kind `user`: the user's message, its

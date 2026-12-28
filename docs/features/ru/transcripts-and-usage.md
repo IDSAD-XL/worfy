@@ -36,6 +36,19 @@ Claude Code и любого другого tool-а; шаги одного вид
 (⌘F) и «Show in Transcript» раскрывают шаг, к которому переходят; «Show in Transcript» раскрывает и подсвечивает один этот шаг, даже
 если его значок стоит за двадцать.
 
+**Вызов и его hook-и.** Значок hook-а — молния. Вызов tool-а и hook-и, которые сработали для него, стоят в одной тонкой рамке:
+hook-и до вызова, вызов, hook-и после него; hook-и тише вызова. Одинаковые вызовы подряд делят одну рамку и её числа.
+Вызов без своего hook-а в рамку не попадает. Он стоит рядом, поэтому строка бывает на значок длиннее, чем без рамок. Если
+несколько hook-ов до и после вызовов заняли бы ещё больше места, в рамке один значок на все hook-и, после вызовов. Файл transcript-а называет вызов
+hook-а сам. Live-hook называет только tool, поэтому он относится к открытому вызову этого tool-а, а если агент сделал
+несколько сразу — ко всем ним. Hook стоит сам по себе, если его вызов не известен точно: он не называет tool, вызовы стоят не рядом
+или работает Subagent, у вызовов которого есть свои hook-и (служебная задача, например наблюдатель live-обновлений, не считается). Так же стоят hook-и не о вызове, например SessionStart и Stop, и все
+hook-и Session Codex: их имя не называет tool. У упавшего шага и в рамке свой значок и свой цвет.
+
+**Thinking.** Session Claude Code и чат Assistant-а просят краткое содержание размышлений (`showThinkingSummaries`): модели
+начиная с Opus 4.7 сами его не присылают. Размышления это никому не включает. Блок без текста, как в старых
+Transcript-ах, не показывается и не считается ни в Compact, ни в Detailed.
+
 Команда в фоне держит мигающий значок, пока не кончится её задача, в том числе после хода, а tooltip вместо времени говорит
 «running»; так же выглядит вызов без ответа, пока идёт его ход. У упавшего шага, а также у hook-а, который упал или
 заблокировал (кодом выхода или ответом в JSON), значок цвета ошибки, а под значками — строка с именем и
@@ -210,7 +223,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
 | Fold, строки, окно отрисовки | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
+| Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |

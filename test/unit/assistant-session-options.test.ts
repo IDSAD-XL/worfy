@@ -105,7 +105,10 @@ describe('the Session of the Chat', () => {
     expect({ ...rights(conversation), maxTurns: wake.maxTurns }).toEqual(rights(wake))
     expect(conversation).not.toHaveProperty('maxTurns')
     expect(Object.keys(rights(wake))).toEqual(expect.arrayContaining(['tools', 'allowedTools', 'disallowedTools', 'permissionMode', 'mcpServers', 'managedSettings', 'settingSources', 'maxTurns', 'model', 'cwd', 'plugins']))
-    expect(conversation.settings).toEqual({ idleCompaction: false })
+    expect(conversation.settings).toEqual({ idleCompaction: false, showThinkingSummaries: true })
+    // Whoever turned thinking off keeps it off (worfy-polish ticket 579); a wake, whose steps nobody reads, does not ask.
+    expect(conversation).not.toHaveProperty('thinking')
+    expect(wake).not.toHaveProperty('settings')
     expect(conversation.systemPrompt).toEqual({ ...(wake.systemPrompt as object), snapshot: false })
     expect(conversation.env).toEqual({ ...wake.env, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' })
     expect(conversation.persistSession).toBe(true)

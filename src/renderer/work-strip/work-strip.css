@@ -75,6 +75,33 @@
   color: var(--text-secondary);
 }
 
+/* A call and its hooks (steps.ts, frameSteps); an icon alone has the same element, so a hook that comes later moves nothing
+   out of its place in the page. */
+.w-work__frame {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Its border, padding and margin are FRAME_WIDTH in steps.ts. */
+.w-work__frame[data-framed] {
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+.w-work__frame[data-framed] .w-work__step {
+  height: 20px;
+}
+
+/* The hooks are quieter than their call; a failed one, an open one and one under the pointer keep their colours. */
+.w-work__frame[data-framed] .w-work__step:where([data-kind='hook']:not([data-failed], [aria-expanded='true'], :hover)) {
+  color: var(--text-muted);
+}
+
 .w-work__count {
   margin-left: 1px;
   color: var(--text-muted);

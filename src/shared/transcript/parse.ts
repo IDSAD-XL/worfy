@@ -21,6 +21,7 @@
 import { z } from 'zod'
 import { attachmentLines, baseName, IMAGE_EXTENSIONS, imageMediaTypeSchema, shownFile, type ImageMediaType, type MessageAttachment } from '../agent/attachments'
 import { agentEvent, type AgentEvent } from '../agent/events'
+import { hookSide } from '../agent/hook-calls'
 import { commandArgsWithoutModelLine, withoutModelLine } from '../masking/model-line'
 import { hookSaidSomething, LOCAL_COMMAND, toolResultText } from '../vendors/claude/events'
 
@@ -314,7 +315,7 @@ function assistantRecord(record: Json): AgentEvent[] {
  * A hook, kept only when it said something (hookSaidSomething, the rule of a live Session): the
  * transcript records every hook that ran, twice for a Stop hook from 2.1.247 on.
  */
-function hookEvent(hook: { hookEvent: string; hookName: string; exitCode: number | null; outcome: string; stdout: string; stderr: string }): AgentEvent[] {
+function hookEvent(hook: Omit<Extract<AgentEvent, { type: 'hook' }>, 'type'>): AgentEvent[] {
   return hookSaidSomething(hook) ? [{ type: 'hook', ...hook }] : []
 }
 
@@ -355,13 +356,17 @@ function attachmentRecord(record: Json, options: ParseOptions): AgentEvent[] {
     // What a hook said goes to stdout when it is its output and to stderr when it is an error.
     const output = HOOK_OUTPUTS.has(kind) ? said : kind === 'stopped_continuation' ? (str(attachment.message) ?? '') : ''
     const error = kind === 'error_during_execution' ? said : kind === 'blocking_error' ? (str(attachment.blockingError) ?? str(blocking.blockingError) ?? '') : ''
+    const event = str(attachment.hookEvent) ?? str(attachment.hookName) ?? ''
+    // Every attachment has an id in this field; only a hook of a tool call has the call's (worfy-polish ticket 579).
+    const toolUseId = hookSide(event) === null ? undefined : str(attachment.toolUseID)
     return hookEvent({
-      hookEvent: str(attachment.hookEvent) ?? str(attachment.hookName) ?? '',
+      hookEvent: event,
       hookName: str(attachment.command) ?? str(blocking.command) ?? str(attachment.hookName) ?? '',
       exitCode: num(attachment.exitCode) ?? null,
       outcome: HOOK_OUTPUTS.has(kind) ? 'success' : kind,
       stdout: str(attachment.stdout) ?? output,
       stderr: str(attachment.stderr) ?? error,
+      ...(toolUseId === undefined ? {} : { toolUseId }),
     })
   }
   return [unknownType('attachment', type)]

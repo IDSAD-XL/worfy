@@ -881,7 +881,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
   delta: { type: 'delta', at: 1, kind: 'text', text: `${OWN.words}\n${OWN.path}\n`, parentToolUseId: null },
   tool_use: { type: 'tool_use', at: 1, id: 't1', name: 'mcp__kestrel__run', input: INPUT, parentToolUseId: null, messageId: 'm1' },
   tool_result: { type: 'tool_result', at: 1, toolUseId: 't1', content: OWN.words, isError: false, parentToolUseId: null, cutOff: true },
-  hook: { type: 'hook', at: 1, hookEvent: 'Stop', hookName: OWN.path, exitCode: 1, outcome: 'error', stdout: OWN.words, stderr: OWN.words },
+  hook: { type: 'hook', at: 1, hookEvent: 'Stop', hookName: OWN.path, exitCode: 1, outcome: 'error', stdout: OWN.words, stderr: OWN.words, toolUseId: 't1' },
   notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words, quotes: true, own: true },
   subagent: {
     type: 'subagent',

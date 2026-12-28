@@ -27,5 +27,9 @@ export function isStepEvent(event: AgentEvent): event is StepEvent {
   }
 }
 
-/** The steps a message of Claude Code tells of, at `at`. */
-export const stepEvents = (message: SdkRecord, at: number): StepEvent[] => sdkMessageToEvents(message).filter(isStepEvent).map((event) => ({ ...event, at }))
+/** The steps a message of Claude Code tells of, at `at`; thinking that came without its text is none (worfy-polish ticket 579). */
+export const stepEvents = (message: SdkRecord, at: number): StepEvent[] =>
+  sdkMessageToEvents(message)
+    .filter(isStepEvent)
+    .filter((event) => event.type !== 'thinking' || event.text.trim() !== '')
+    .map((event) => ({ ...event, at }))
