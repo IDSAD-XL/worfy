@@ -7,9 +7,11 @@
 //   before anything runs: when that is not what the person saw (`seen`), nothing runs, and the card shows what is so now and
 //   says that it changed.
 // - The changes run one after another, by the handlers of the window. What an answer says of the change is read by
-//   outcomes.ts: done, refused, or asked again — then the change waits on its card once more, with the handler's question
-//   as the notice, and the next Accept is the person's yes to it. Anything but done stops the rest; Try again runs what has
-//   not run.
+//   outcomes.ts: done, refused, or asked again. Anything but done stops the rest; Try again runs what has not run.
+// - A question of the handler (`asked`) stands on the card until it is answered, whatever else the card has to say. The next
+//   Accept is the person's yes to that question and to no other: the handler is asked once more without the yes, and only
+//   the same question, about the same things, is answered. Another one is shown anew. The yes is never in the input the
+//   card keeps, nor in what the model sends (yes.ts).
 // - Every change that ran or was refused is a line of the journal of actions, with the person's message it came from.
 // - The conversation learns the outcome with the person's next message (`tell`); what it could not be told yet waits here.
 // - The cards are in a file of worfy's data folder, so they outlive a restart. A change that ran when worfy closed is shown
@@ -25,11 +27,12 @@ import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { visible, visibleLines } from '../../../shared/visible'
 import { CallRefused, readInput, textAsJson, type CallMachine } from './calls'
 import { withoutHidden } from './closed'
-import { ANSWERING, outcomeOf, type Outcome } from './outcomes'
-import { present, stillSo, type PresentDeps, type Presented } from './present'
+import { ANSWERING, outcomeOf, questionOf, type Outcome } from './outcomes'
+import { freshened, present, stillSo, type PresentDeps, type Presented } from './present'
+import { withoutYes } from './yes'
 
 // A function without an input is called with none, which JSON leaves out: `input` may be absent.
-const undoSchema = z.object({ channel: z.string(), input: z.unknown().optional(), still: z.object({ channel: z.string(), input: z.unknown().optional(), of: z.object({ list: z.string(), id: z.string() }).optional(), value: z.string() }).nullable() })
+const undoSchema = z.object({ channel: z.string(), input: z.unknown().optional(), still: z.object({ channel: z.string(), input: z.unknown().optional(), of: z.object({ list: z.string(), id: z.string() }).optional(), value: z.string() }).nullable(), fresh: z.array(z.string()).optional() })
 
 const changeSchema = z.object({
   id: z.string(),
@@ -43,6 +46,8 @@ const changeSchema = z.object({
   result: z.string().nullable().default(null),
   /** worfy closed while it ran, and it has not run to an end since. */
   interrupted: z.boolean().default(false),
+  /** What its handler asks before it does it, and the fields the person's yes is. */
+  asked: z.object({ text: z.string(), yes: z.record(z.string(), z.unknown()) }).nullable().default(null),
   undo: undoSchema.nullable(),
   undone: z.boolean(),
 })
@@ -112,10 +117,10 @@ const ANSWER_MAX_CHARS = 20_000
 const sentence = (text: string): string => (/[.!?…]$/u.test(text) ? text : `${text}.`)
 const sentences = (changes: readonly Pick<Change, 'reading'>[]): string => changes.map(({ reading }) => sentence(reading.title)).join(' ')
 
-/** What names a reading: the words the person decides by. */
-const seenOf = (changes: readonly Pick<Change, 'id' | 'reading' | 'state'>[]): string =>
+/** What names a reading: the words the person decides by, a question of the handler among them. */
+const seenOf = (changes: readonly Pick<Change, 'id' | 'reading' | 'state' | 'asked'>[]): string =>
   createHash('sha256')
-    .update(JSON.stringify(changes.filter(({ state }) => state !== 'done').map(({ id, reading: { title, rows, list, note } }) => [id, title, rows, list, note])))
+    .update(JSON.stringify(changes.filter(({ state }) => state !== 'done').map(({ id, asked, reading: { title, rows, list, note } }) => [id, title, rows, list, note, asked?.text ?? null])))
     .digest('hex')
     .slice(0, 32)
 
@@ -135,6 +140,12 @@ function readingOf({ title, about, rows, list, note, link, schedule }: Presented
     link,
     schedule: plain ? schedule : null,
   }
+}
+
+/** What stands above the changes of a card: what became of it, and the question that waits for the person. */
+function noticeOf({ state, notice, changes }: Card): string | null {
+  const asked = state === 'waiting' ? changes.find((change) => change.state !== 'done' && change.asked !== null)?.asked?.text : undefined
+  return asked === undefined ? notice : notice === null ? value(asked) : `${notice}\n${value(asked)}`
 }
 
 /** Something of it was done, or may have been: such a card says so until the person is through with it. */
@@ -181,7 +192,7 @@ export class ChangeCards {
       id: card.id,
       at: card.at,
       state: card.state,
-      notice: card.notice,
+      notice: noticeOf(card),
       seen: seenOf(card.changes),
       changes: card.changes.map((change) => ({
         ...change.reading,
@@ -242,7 +253,7 @@ export class ChangeCards {
     const state = this.load()
     if (request.replace === true) state.cards = state.cards.filter((card) => card.state !== 'waiting' || begun(card))
     let card = state.cards.find(waits)
-    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), state: 'waiting', error: null, result: null, interrupted: false, undo: null, undone: false }
+    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), state: 'waiting', error: null, result: null, interrupted: false, asked: null, undo: null, undone: false }
     if (card === undefined) {
       card = { id: this.newId(), at: this.deps.now(), turn, request: this.deps.request()?.slice(0, REQUEST_MAX) ?? null, state: 'waiting', notice: null, changes: [change] }
       state.cards.push(card)
@@ -337,8 +348,14 @@ export class ChangeCards {
     let answer: string | null = null
     try {
       const presented = await this.presentOf(change)
-      const result = await this.deps.functions.run(change.channel, change.input, change.machine?.id ?? null)
-      outcome = result.ok ? outcomeOf(change.channel, withoutHidden(change.channel, result.value), change.input) : { kind: 'refused', text: shownReason(change.channel, result.error) }
+      const { asked } = change
+      let result = await this.runOnce(change, {})
+      outcome = result.outcome
+      // The yes is to the question the person read: asked again, it must be the same one, about the same things.
+      if (outcome.kind === 'asks' && asked !== null && asked.text === outcome.text && same(asked.yes, outcome.yes)) {
+        result = await this.runOnce(change, asked.yes)
+        outcome = result.outcome
+      }
       if (result.ok && outcome.kind === 'done') {
         await this.settle(change, presented, result.value, outcome.note)
         if (ANSWERING.has(change.channel)) answer = answerText(change.channel, result.value)
@@ -347,16 +364,10 @@ export class ChangeCards {
       outcome = { kind: 'refused', text: messageOf(thrown) }
     }
     change.interrupted = false
+    // Its handler did nothing and asks: the change waits again, with the question.
+    change.asked = outcome.kind === 'asks' ? { text: outcome.text, yes: { ...outcome.yes } } : null
     if (outcome.kind === 'asks') {
-      // Its handler did nothing and asks: the change waits again, now with the person's yes in its input.
       change.state = 'waiting'
-      change.input = outcome.input
-      card.notice = value(outcome.text)
-      try {
-        change.reading = readingOf(await this.presentOf(change))
-      } catch (error) {
-        this.deps.log('[assistant] a change of the chat was not read anew', error)
-      }
       this.save()
       return null
     }
@@ -365,6 +376,15 @@ export class ChangeCards {
     this.record(card, change, outcome.kind === 'done' ? change.reading.title : `${change.reading.title}: not done`, change.error)
     this.save()
     return answer
+  }
+
+  /** One call of the handler of `change`, with `yes` in its input, and what its answer says. */
+  private async runOnce({ channel, input, machine }: Change, yes: Readonly<Record<string, unknown>>): Promise<{ ok: boolean; value: unknown; outcome: Outcome }> {
+    const whole = Object.keys(yes).length === 0 ? input : { ...(input as object), ...yes }
+    const result = await this.deps.functions.run(channel, whole, machine?.id ?? null)
+    if (result.ok) return { ok: true, value: result.value, outcome: outcomeOf(channel, withoutHidden(channel, result.value), whole) }
+    const text = shownReason(channel, result.error)
+    return { ok: false, value: undefined, outcome: questionOf(channel, text) ?? { kind: 'refused', text } }
   }
 
   /** What a change that ran left behind, and how to take it back; it stays done when that cannot be told. */
@@ -400,8 +420,9 @@ export class ChangeCards {
       const { undo } = change
       const machine = change.machine?.id ?? null
       if (!(await stillSo(undo, this.presentDeps(machine).read))) throw new Error('It was changed again since: undo would overwrite that')
-      const result = await this.deps.functions.run(undo.channel, undo.input, machine)
-      const outcome: Outcome = result.ok ? outcomeOf(undo.channel, result.value, undo.input) : { kind: 'refused', text: shownReason(undo.channel, result.error) }
+      const input = await freshened(undo, this.presentDeps(machine).read)
+      const result = await this.deps.functions.run(undo.channel, input, machine)
+      const outcome: Outcome = result.ok ? outcomeOf(undo.channel, result.value, input) : { kind: 'refused', text: shownReason(undo.channel, result.error) }
       const error = outcome.kind === 'done' ? null : value(outcome.text)
       this.record(card, change, `Undo: ${change.reading.title}`, error)
       if (error !== null) throw new Error(error)
@@ -533,9 +554,12 @@ function added(first: unknown, second: unknown, now: unknown): unknown {
   )
 }
 
-/** What worfy fills in itself: from where a Schedule was accepted, and the batch of an archive, by which Undo finds it. */
+/**
+ * The input of the model as it goes on the card: without a yes only the person gives (yes.ts), and with what worfy fills in
+ * itself: from where a Schedule was accepted, and the batch of an archive, by which Undo finds it.
+ */
 function completed(channel: string, input: unknown, id: string): unknown {
-  const given = textAsJson(input)
+  const given = withoutYes(channel, textAsJson(input))
   if (!isRecord(given)) return given
   if (channel === 'schedules.create' || channel === 'schedules.accept') return { ...given, from: { kind: 'chat', proposalId: id } }
   if (channel === 'layout.apply' && isRecord(given.op) && given.op.op === 'archive') return { ...given, op: { ...given.op, batch: `chat-${id}` } }
@@ -553,10 +577,10 @@ function answerText(channel: string, output: unknown): string {
 /** What became of a card, for the conversation: worfy's own words around the titles the card showed. */
 function outcomeText(card: Card): string {
   const stopped = card.changes.findIndex(({ state }) => state !== 'done')
-  const became = ({ state, error, result }: Change, index: number): string => {
+  const became = ({ state, error, result, asked }: Change, index: number): string => {
     if (state === 'done') return result === null ? 'Done.' : `Done. ${sentence(result)}`
     if (state === 'failed') return `Not done: ${error ?? 'refused'}`
-    if (index === stopped) return `Not run yet: worfy asks the user once more, and the card waits for it: ${card.notice ?? ''}`
+    if (index === stopped) return `Not run yet: worfy asks the user once more, and the card waits for it: ${asked?.text ?? ''}`
     return `Not run: an earlier change of the card ${card.changes[stopped]?.state === 'failed' ? 'failed' : 'waits'}.`
   }
   return `The user accepted the card. ${card.changes.map((change, index) => `${sentence(change.reading.title)} ${became(change, index)}`).join(' ')}`

@@ -6,8 +6,11 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { closedReason } from '../../src/main/assistant/calls/closed'
 import { effectOf } from '../../src/main/assistant/calls/effects'
-import { ANSWERING, DONE, outcomeOf, OUTCOMES } from '../../src/main/assistant/calls/outcomes'
+import { ANSWERING, DONE, outcomeOf, OUTCOMES, questionOf } from '../../src/main/assistant/calls/outcomes'
+import { YES_FIELDS } from '../../src/main/assistant/calls/yes'
+import { tasksWouldEnd } from '../../src/shared/agent/background-tasks'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
+import { CANVAS_NOT_SAVED } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
 
 const contract = import.meta.glob<Record<string, unknown>>('../../src/shared/ipc/*.ts')
@@ -122,11 +125,35 @@ describe('an answer', () => {
     expect(of('harness.install', { outcome: 'done', status: { state: { kind: 'error', reason: 'no node' } } })).toEqual({ kind: 'refused', text: 'no node' })
   })
 
-  it('that asks once more brings the input of the yes', () => {
-    const asked = of('projects.accounts.set', { status: 'confirm', sessions: [{ sessionId: 'one', name: 'Fix the login' }] }, { id: 'shop', stop: [] })
-    expect(asked).toEqual({ kind: 'asks', text: expect.stringContaining('Fix the login') as unknown, input: { id: 'shop', stop: ['one'] } })
-    expect(of('vendors.removeAccount', { removed: false, projects: [{ name: 'shop' }] }, { accountId: 'a' })).toMatchObject({ kind: 'asks', input: { accountId: 'a', confirmed: true } })
-    expect(of('integrations.remove', { status: 'confirm', projects: ['shop'] }, { id: 'a' })).toMatchObject({ kind: 'asks', input: { id: 'a', confirmed: true } })
+  it('that asks once more brings what the yes is, by the fields the model may not set', () => {
+    const asked = of('projects.accounts.set', { status: 'confirm', sessions: [{ sessionId: 'one', name: 'Fix the login' }] })
+    expect(asked).toEqual({ kind: 'asks', text: expect.stringContaining('Fix the login') as unknown, yes: { stop: ['one'] } })
+    expect(of('vendors.removeAccount', { removed: false, projects: [{ name: 'shop' }] })).toMatchObject({ kind: 'asks', yes: { confirmed: true } })
+    expect(of('integrations.remove', { status: 'confirm', projects: ['shop'] })).toMatchObject({ kind: 'asks', yes: { confirmed: true } })
+    expect(of('autopilot.start', { status: 'stopped', runningElsewhere: { message: 'It runs on mini.' } })).toMatchObject({ kind: 'asks', text: expect.stringContaining('It runs on mini.') as unknown, yes: { override: true } })
+    expect(of('epic.save', { kind: 'already', files: ['docs/plan.md'] })).toMatchObject({ kind: 'asks', text: expect.stringContaining('docs/plan.md') as unknown, yes: { again: true } })
+    const unsaved = `${CANVAS_NOT_SAVED}no space is left. Nothing was removed.`
+    expect(of('projects.removeProject', { status: 'refused', reason: unsaved, workflowFolder: null, canvasNotSaved: true })).toMatchObject({ kind: 'asks', text: expect.stringContaining('is lost') as unknown, yes: { loseCanvas: true } })
+    expect(of('projects.removeProject', { status: 'refused', reason: 'Its folder holds tickets.', workflowFolder: null })).toEqual({ kind: 'refused', text: 'Its folder holds tickets.' })
+  })
+
+  it('that is an error asks only by the words of a question', () => {
+    for (const [channel, what] of [['sessions.close', 'closing it'], ['agent.close', 'closing it'], ['orchestrator.newConversation', 'a new Orchestrator Session']] as const) {
+      expect(questionOf(channel, tasksWouldEnd(1, what))).toMatchObject({ kind: 'asks', yes: { endTasks: 1 } })
+      expect(questionOf(channel, tasksWouldEnd(12, what))).toMatchObject({ kind: 'asks', yes: { endTasks: 12 } })
+      expect(questionOf(channel, 'The Session is in a turn: Interrupt it before closing')).toBeNull()
+    }
+    expect(questionOf('projects.remove', `${CANVAS_NOT_SAVED}no space is left. The Project stays in the list.`)).toMatchObject({ yes: { loseCanvas: true } })
+    expect(questionOf('projects.remove', 'The active Project stays.')).toBeNull()
+    expect(questionOf('projects.pause', tasksWouldEnd(1, 'closing it'))).toBeNull()
+  })
+
+  it('asks for the very fields the model may not set', () => {
+    const asked = changing.flatMap((channel) => answersOf(channel).flatMap((answer) => {
+      const outcome = outcomeOf(channel.name, answer, {})
+      return outcome.kind === 'asks' ? Object.keys(outcome.yes).filter((field) => !Object.hasOwn(YES_FIELDS[channel.name] ?? {}, field)).map((field) => `${channel.name}: ${field}`) : []
+    }))
+    expect(asked).toEqual([])
   })
 
   it('that did it says what is left to know', () => {

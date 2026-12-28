@@ -89,7 +89,7 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 - **Masking:** `agent.maskingTable`, `maskingInput`, `maskPaste`, `maskPiece`, `maskAlways`, `maskPreview`, `maskReview`, `projects.masking.words.get` и `.set`.
 - **Сам чат:** `assistant.open`, `send`, `answer` (ответ на вопрос Claude Code, Ticket 556), `newChat`, `item`, `rate`, `apply`, `undo`, `dismissProposal`, `shown`, `cardClosed`, `summary`, `offer` и всё `assistantChanges.*`.
 - **Между Machine:** `assistantHome.*`, `linked.invoke`, `linked.open`, `link.ping`.
-- **Страница окна о себе самой:** `autopilot.confirm.answer`, `browser.page.live`, `browser.screen`, `browser.frames.watch`, `claudeHome.watchAgentTurn` и `unwatchAgentTurn`, `projects.hold`, `terminal.resize`, `terminal.takeSize`, `terminal.snippet.attach` и `.resize`, `cardApi.confirm`, `diagnostics.rendererLog`, `epic.pdf.*`, `memory.open` и `.close`, `menu.ready`, `menu.library`, `notify.pending`, `results.picture.*`, `results.prototype.*`.
+- **Страница окна о себе самой:** `autopilot.confirm.answer`, `browser.page.live`, `browser.screen`, `browser.frames.watch`, `claudeHome.watchAgentTurn` и `unwatchAgentTurn`, `projects.hold`, `terminal.resize`, `terminal.takeSize`, `terminal.snippet.attach` и `.resize`, `cardApi.confirm`, `diagnostics.rendererLog`, `diagnostics.windowError`, `epic.pdf.*`, `memory.open` и `.close`, `menu.ready`, `menu.library`, `notify.pending`, `results.picture.*`, `results.prototype.*`.
 
 Канал с ключом, token-ом, паролем или кодом в схеме, не решённый ни здесь, ни в `DECIDED_OPEN`, роняет test; новый канал `assistant.*` — тоже.
 
@@ -116,6 +116,18 @@ Review вернул REJECTED: 3 high, 13 med. Исправлены все, и ш
 - **Прерванное изменение** не называется «не выполнено» ни после Dismiss, ни после New chat.
 
 Решено в этом круге: чтения с меткой `write` (`projects.browse`, `projects.connect.accounts`, `projects.connect.check`, `browser.lives.list`, `browser.picture`) отвечают сразу, а Linked machine с Read only отказывает им, как и раньше. `update.check` — изменение: при «Update automatically» он начинает сборку. Снимки сняты со слов `present.ts` в настоящих стилях: девять карточек в обеих темах.
+
+### После второго review
+
+Review вернул REJECTED: 4 med и 5 low. Исправлены все.
+
+- **«Да» говорит только человек.** Поля, которые означают согласие, собраны в `src/main/assistant/calls/yes.ts`; их нет ни во входе от модели, ни в схеме, которую она видит: `confirmed` (`integrations.remove`, `vendors.removeAccount`), `override` (`autopilot.start`), `stop` (`projects.accounts.set`), `loseCanvas` (`projects.remove`, `projects.removeProject`), `endTasks` (`sessions.close`, `agent.close`, `orchestrator.newConversation`), `again` (`epic.save`). Обработчик спрашивает сам, вопрос встаёт на карточку, «да» добавляет следующий Accept. Вопросы, которые обработчик задаёт ошибкой (фоновые задачи, Canvas), теперь тоже вопросы, а не отказ.
+- **Второй Accept — на показанный вопрос.** Перед ним обработчик спрошен ещё раз без «да»; другой вопрос показан заново. Клик из окна, где вопроса не было, ничего не выполняет, и вопрос остаётся на карточке.
+- **Потери, которые ничего не спрашивают, названы словами:** `asIs`, Masking одного сообщения и раскрытые значения («goes as it is, unmasked»), `clearPlaces`, `rebuild`, `removed`, `lose` при выходе из worfy (список Canvas-ов из самого вопроса), worktree с незакоммиченными изменениями.
+- **Undo настроек Project-а** берёт тексты кнопок такими, какие они в момент Undo.
+- **Мелкое:** `modelAlias` Schedule виден; побочный вопрос к Session на Linked machine отказан словами; файл карточек без нечитаемой части пишется сразу, вторая копия не появляется; конец подписок держит test.
+
+Test обходит входы всех меняющих функций: новое поле, похожее на согласие и не решённое ни так, ни так, — красный.
 
 ### Что не проверено
 

@@ -9,7 +9,8 @@
 //
 // Who calls. A client of its own for one call (client.ts); a Terminal belongs to the client that opened it and ends with it,
 // so OF_THE_WINDOW are called as an open window, which keeps it. What a function answers later, by an event (ANSWERS_LATER),
-// is waited for: the chat hears no events.
+// is waited for: the chat hears no events. Those of a Linked machine it does not hear either, so such a function is refused
+// there, in words.
 //
 // Another Machine. With `machine` the call goes over the link (src/main/link/remote-calls.ts), as from a window that shows
 // a Project there: only `project` channels, by the access the Linked machine gives this one, which it checks itself.
@@ -101,6 +102,7 @@ export class ChatFunctions implements IpcMainLike {
   allowed(definition: InvokeChannel, machine: CallMachine | null): void {
     if (machine === null) return
     if (definition.access !== 'project') throw new CallRefused(`${definition.name} works on this Machine only, not on ${machine.name}.`)
+    if (Object.hasOwn(ANSWERS_LATER, definition.name)) throw new CallRefused(`${definition.name} answers later, and an answer from ${machine.name} does not come back to this chat: ask the user to do it in the window that shows the Session there.`)
     if (!machine.online) throw new CallRefused(`${machine.name} is offline.`)
     if (machine.sharing === 'no') throw new CallRefused(`${machine.name} does not let this Machine work with its Projects: its access is off.`)
     // By the mark, as that Machine decides: some functions with the mark `write` only read.

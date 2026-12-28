@@ -11,6 +11,7 @@
 import { z } from 'zod'
 import type { InvokeChannel } from '../../../shared/ipc/channels'
 import { closedReason } from './closed'
+import { schemaWithoutYes } from './yes'
 import { effectOf, type Effect } from './effects'
 
 /** The functions one search answers without a limit, and at most. */
@@ -174,7 +175,7 @@ export class FunctionCatalog {
 
   private found({ channel, about }: Indexed, whole: boolean): FoundFunction {
     const closed = closedReason(channel.name)
-    const schema = inputSchemaOf(channel)
+    const schema = schemaWithoutYes(channel.name, inputSchemaOf(channel))
     const length = JSON.stringify(schema).length
     const max = whole ? SCHEMA_WHOLE_MAX : SCHEMA_MAX
     return {

@@ -291,21 +291,26 @@ What changes something it does not do: it puts a card into the chat, and nothing
   since the card was made. Here is how it is now: press Accept again if it is still right."
 - Several changes of one request stand on one card with one Accept and run in their order; two changes of the settings of
   one Project become one. A refusal stops the rest: its reason stands on the card, and **Try again** runs what has not
-  run. When the function asks something back, as the dialog of the window does ("Projects use this account: …"), nothing
-  of it has run: the card shows the question and waits for a second Accept.
+  run. When the function asks something back, as the dialog of the window does ("Projects use this account: …", the
+  background tasks that end with a Session, a Canvas that cannot be saved), nothing of it has run: the card shows the
+  question and waits for a second Accept. Only that Accept says yes; the Assistant cannot say it in the call. It is a yes to
+  the question shown: worfy asks the function again first, and when more is at stake by then, the new question is shown.
+- What goes to a model past Masking stands on the card as "goes as it is, unmasked": an answer to a question, a message or
+  some of its values.
 - **Dismiss** drops the card. **What should be different?** takes the user's words: they go to the chat as a message, and
   the card is dropped.
 - After Accept the card says "Done" — only when the function says so — leads to the place, and offers **Undo** where worfy can
   take all of the change back; what stayed as it was, such as a Session that runs and was not archived, stands under it.
   An answer worfy does not know is shown as it is: "worfy answered: …". Undo is refused when the same thing was changed
-  again since. The Assistant learns what became of the card with the user's next message, and with it the answer of a
+  again since; Undo of a Project setting leaves the texts of the action buttons as they are now. The Assistant learns what became of the card with the user's next message, and with it the answer of a
   function it was called for, such as a side question to a Session.
 - The cards stay after a restart of worfy; **New chat** takes away those that wait, but not one of which a part ran. A
   change that ran when worfy quit is shown as interrupted: whether it was done, the user checks.
 - A Terminal opened from the chat belongs to the open window. With no window open, what needs one is refused in words.
 - Each change, and each refusal, is a row of Journal with the message that asked for it.
 - With a Linked machine named, the function runs there, by the access that machine gives: with Read only a change is
-  refused, and no card is made.
+  refused, and no card is made. A side question to a Session there is refused too: its answer would not come back to the
+  chat.
 
 Closed to the chat, whatever is asked: what shows or takes a key, a token, a password or the code of "Link a machine";
 the real values and the words of Masking; the chat's own buttons — its messages, New chat, the answers to its questions, Accept —
@@ -520,7 +525,7 @@ works there and still has Full access.
 
 | What | Where |
 |---|---|
-| The functions of worfy for the chat: the search, the call, what reads and what changes, what is closed | `src/main/assistant/calls/` (`catalog.ts`, `calls.ts`, `effects.ts`, `closed.ts`), the tools in `src/main/mcp/calls-server.ts` |
+| The functions of worfy for the chat: the search, the call, what reads and what changes, what is closed | `src/main/assistant/calls/` (`catalog.ts`, `calls.ts`, `effects.ts`, `closed.ts`, and `yes.ts`: the fields only the user's Accept sets), the tools in `src/main/mcp/calls-server.ts` |
 | The cards of changes: what they show, what an answer means, Accept, Undo | `src/main/assistant/calls/present.ts`, `src/main/assistant/calls/outcomes.ts`, `src/main/assistant/calls/cards.ts`, `src/shared/assistant/change-cards.ts`, `src/renderer/assistant/ChangeCards.tsx` |
 | The attention core: items, gluing, "nothing happened", states, storage | `src/main/assistant/core/`, the types in `src/shared/assistant/attention.ts` |
 | The view and every click | `src/main/assistant/window/view.ts`, `src/main/assistant/window/app.ts`, the section's file `src/main/assistant/window/store.ts` |

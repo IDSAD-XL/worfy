@@ -73,7 +73,7 @@ export function effectOf(channel: Pick<InvokeChannel, 'name' | 'access' | 'use'>
 
 ## 5. Accept выполняет то, что человек видел
 
-Code: `src/main/assistant/calls/cards.ts:271-281` · key lines: 272, 276
+Code: `src/main/assistant/calls/cards.ts:282-292` · key lines: 283, 287
 
 ```ts
     // Taken at once: a second click, from this window or another, finds the card at work.
@@ -97,7 +97,7 @@ Code: `src/main/assistant/calls/cards.ts:271-281` · key lines: 272, 276
 
 ## 6. «Done» говорит только ответ обработчика
 
-Code: `src/main/assistant/calls/outcomes.ts:420-426` · key lines: 421, 425
+Code: `src/main/assistant/calls/outcomes.ts:445-451` · key lines: 446, 450
 
 ```ts
 export function outcomeOf(channel: string, value: unknown, input: unknown): Outcome {
@@ -115,7 +115,28 @@ export function outcomeOf(channel: string, value: unknown, input: unknown): Outc
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: test обходит все меняющие каналы и все слова их схем. Отказ в поле с нейтральным именем у функции, помеченной `DONE`, он не узнает.
 
-## 7. Чат — не Linked machine
+## 7. «Да» — только человек и только на показанный вопрос
+
+Code: `src/main/assistant/calls/cards.ts:351-358` · key lines: 352, 355
+
+```ts
+      const { asked } = change
+      let result = await this.runOnce(change, {})
+      outcome = result.outcome
+      // The yes is to the question the person read: asked again, it must be the same one, about the same things.
+      if (outcome.kind === 'asks' && asked !== null && asked.text === outcome.text && same(asked.yes, outcome.yes)) {
+        result = await this.runOnce(change, asked.yes)
+        outcome = result.outcome
+      }
+```
+
+- Что делает: каждый Accept сначала вызывает обработчик без согласия. Он спросил то же и о том же, что было на карточке, — только тогда уходит вызов с «да»; другой вопрос встаёт на карточку заново.
+- Почему здесь: «удалить и у других Project-ов», «запустить всё равно» решает человек; модель такое поле прислать не может, его снимает `yes.ts`.
+- Без него: карточка пережила перезапуск, Integration тем временем включили ещё в двух Project-ах, и один Accept отнял её у всех трёх.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: о фоновых задачах обработчик говорит только числом, как и окно: другие задачи в том же количестве — тот же вопрос. Между двумя вызовами остаётся короткий промежуток.
+
+## 8. Чат — не Linked machine
 
 Code: `src/main/link/caller.ts:26-32` · key lines: 31
 
@@ -135,7 +156,7 @@ export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: правило держится на префиксе id: id клиентов Link начинаются с `link:`, test это проверяет.
 
-## 8. Только чат и только в положении «Everything»
+## 9. Только чат и только в положении «Everything»
 
 Code: `src/main/vendors/claude/assistant-session.ts:162-167` · key lines: 162, 166
 
@@ -154,15 +175,15 @@ Code: `src/main/vendors/claude/assistant-session.ts:162-167` · key lines: 162, 
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: test проверяет имена серверов у всех трёх видов запуска; список tools у настоящего Claude Code проверяет contract test в CI.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Карточки Schedule-ов и «было → станет» от `worfy-app` остались как были: они нужны пробуждениям.
 - `worfy-app` не получил новых tools.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- `test/contract/assistant-calls.test.ts` (58), `test/unit/assistant-calls-outcomes.test.ts` (8), `test/unit/assistant-calls-catalog.test.ts` (12), `test/unit/assistant-change-cards.test.tsx` (12), `test/unit/assistant-change-labels.test.ts` (23): exit 0.
-- После review 22 правила сломаны нарочно, каждый раз test краснел.
+- `test/contract/assistant-calls.test.ts` (67), `test/unit/assistant-calls-outcomes.test.ts` (10), `test/unit/assistant-calls-catalog.test.ts` (15), `test/unit/assistant-change-cards.test.tsx` (12), `test/unit/assistant-change-labels.test.ts` (23): exit 0.
+- После первого review нарочно сломаны 22 правила, после второго — ещё 21: каждый раз test краснел.
 - Снимки девяти карточек в обеих темах, 440 и 300 пикселей, со словами из main и на настоящих стилях в Chromium.
 - Не запускались e2e, собранное приложение, настоящий Claude Code и весь набор test-ов.
 
@@ -174,7 +195,7 @@ Code: `src/main/vendors/claude/assistant-session.ts:162-167` · key lines: 162, 
 
 ### 2. Зачем окно присылает `seen`, если main и так перечитывает состояние?
 Ответ: перечитывание сравнивает карточку с миром, а `seen` — с экраном: модель могла добавить изменение, которого человек ещё не видел.
-Строки: `src/main/assistant/calls/cards.ts:271-281`
+Строки: `src/main/assistant/calls/cards.ts:282-292`
 
 ### 3. Что получит пробуждение, если попросит функцию worfy?
 Ответ: ничего: сервера `worfy-functions` у него нет, options собраны раньше.

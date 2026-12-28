@@ -8,7 +8,8 @@ export const changeCardsPath = (root: string): string => join(root, 'assistant',
 
 /**
  * The cards in `file`. One that cannot be read (another build wrote it) is left out, with a copy of the file set aside, and
- * the others stay; a file that is no list of cards at all readJsonFile sets aside, and the cards start afresh.
+ * the others stay; they are written at once, so the next start finds nothing to set aside again. A file that is no list of
+ * cards at all readJsonFile sets aside, and the cards start afresh.
  */
 export const changeCardsFile = (file: string): ChangeCardsStore => ({
   read: () => {
@@ -18,6 +19,11 @@ export const changeCardsFile = (file: string): ChangeCardsStore => ({
     if (lost > 0) {
       copyAside(file)
       console.warn(`[assistant] ${lost} of the cards of the chat cannot be read and are left out; a copy of their file is kept beside it`)
+      try {
+        writeJsonFile(file, changeCardsFileSchema, state)
+      } catch (error) {
+        console.warn('[assistant] the readable cards of the chat were not written', error)
+      }
     }
     return state
   },

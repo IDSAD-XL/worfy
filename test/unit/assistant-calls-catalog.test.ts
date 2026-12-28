@@ -7,6 +7,8 @@ import { CLOSED, closedReason, DECIDED_OPEN, HIDDEN, withoutHidden } from '../..
 import { commentsIn, FIND_LIMIT_MAX, FunctionCatalog, inputSchemaOf } from '../../src/main/assistant/calls/catalog'
 import { effectOf, MARKED_WRITE_READS, READING, SHOWING } from '../../src/main/assistant/calls/effects'
 import { ANSWERING } from '../../src/main/assistant/calls/outcomes'
+import { present } from '../../src/main/assistant/calls/present'
+import { schemaWithoutYes, withoutYes, YES_FIELDS } from '../../src/main/assistant/calls/yes'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import { ms } from '../time-scale'
 
@@ -113,6 +115,66 @@ describe('the lists of the chat', () => {
   it('leave open only these channels of Assistant itself: a new one may let the chat answer for the user', () => {
     const own = channels.filter(({ name }) => name.startsWith('assistant.') && closedReason(name) === null).map(({ name }) => name)
     expect(own.sort()).toEqual(['assistant.checkNow', 'assistant.configureDuty', 'assistant.forgetRule', 'assistant.pauseAfter', 'assistant.resumeDuty', 'assistant.settings', 'assistant.snooze', 'assistant.start', 'assistant.waiting'])
+  })
+
+  it('leave no field by which the model could say the yes of the person undecided', () => {
+    const yes = /^(?:confirm\w*|force\w*|overrid\w*|overwrit\w*|again|anyway|asIs|reveal\w*|lose\w*|endTasks|stop|clear\w*|restart|rebuild|refresh|replace\w*|agree\w*|allow\w*|accept\w*|discard\w*|removed|ignore\w*|skip\w*|unsafe\w*|dangerous\w*)$/u
+    const shown = [
+      // The card says in words what goes as it is, or what is lost (present.ts).
+      'agent.answerQuestion: asIs',
+      'agent.send: override',
+      'agent.send: reveal',
+      'agent.sideQuestion: override',
+      'agent.sideQuestion: reveal',
+      'prReview.submit: removed',
+      'product.layout: clearPlaces',
+      'projects.removeProject: confirmed',
+      'quitGrace.answer: lose',
+      'stories.make: rebuild',
+      // Nothing is lost: an empty draft, a shell that has ended, another first message.
+      'prReview.start: restart',
+      'projects.reviewer.build: refresh',
+      'terminal.open: restart',
+    ]
+    const fieldsOf = (channel: InvokeChannel): string[] => {
+      const found = new Set<string>()
+      const walk = (value: unknown): void => {
+        if (Array.isArray(value)) return value.forEach(walk)
+        if (typeof value !== 'object' || value === null) return
+        for (const [key, inner] of Object.entries(value)) {
+          if (key === 'properties' && typeof inner === 'object' && inner !== null) Object.keys(inner).forEach((field) => found.add(field))
+          walk(inner)
+        }
+      }
+      walk(schemaWithoutYes(channel.name, inputSchemaOf(channel)))
+      return [...found].filter((field) => yes.test(field)).map((field) => `${channel.name}: ${field}`)
+    }
+    const open = channels.filter((channel) => effectOf(channel) === 'changes' && closedReason(channel.name) === null)
+    expect(open.flatMap(fieldsOf).sort()).toEqual(shown.sort())
+    // The table names fields that are there, and what is left is an input its handler takes.
+    const all = new Map(channels.map((channel) => [channel.name, channel]))
+    for (const [name, fields] of Object.entries(YES_FIELDS)) for (const field of Object.keys(fields)) expect(JSON.stringify(inputSchemaOf(all.get(name) as InvokeChannel)), `${name}: ${field}`).toContain(`"${field}"`)
+  })
+
+  it('say in words what a function without a card of its own loses', async () => {
+    const deps = { read: () => Promise.resolve(null), about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
+    const noteOf = async (name: string, input: object): Promise<string | null> => (await present(channels.find((channel) => channel.name === name) as InvokeChannel, input, deps)).note
+    expect(await noteOf('product.layout', { projectId: 'shop', name: 'plans', clearPlaces: true })).toContain('places of all the nodes of this mind map are dropped')
+    expect(await noteOf('product.layout', { projectId: 'shop', name: 'plans', id: 'n1', collapsed: true })).toBeNull()
+    expect(await noteOf('stories.make', { projectId: 'shop', rebuild: true })).toContain('is replaced by the new one')
+    expect(await noteOf('stories.make', { projectId: 'shop', rebuild: false })).toBeNull()
+    expect(await noteOf('prReview.submit', { projectId: 'shop', removed: [{ body: 'Rename it' }] })).toContain('are not sent')
+    expect(await noteOf('prReview.submit', { projectId: 'shop', removed: [] })).toBeNull()
+  })
+
+  it('take such a field out of the input and of the schema', async () => {
+    expect(withoutYes('integrations.remove', { id: 'a', confirmed: true })).toEqual({ id: 'a' })
+    expect(withoutYes('vendors.removeAccount', { accountId: 'a', confirmed: true })).toEqual({ accountId: 'a', confirmed: false })
+    expect(withoutYes('vendors.removeAccount', { accountId: 'a' })).toEqual({ accountId: 'a', confirmed: false })
+    expect(withoutYes('schedules.pause', { id: 'a', confirmed: true })).toEqual({ id: 'a', confirmed: true })
+    const [found] = (await catalog.find('vendors.removeAccount')).results
+    expect(found?.input).toMatchObject({ properties: { accountId: {} }, required: ['accountId'] })
+    expect(JSON.stringify(found?.input)).not.toContain('confirmed')
   })
 
   it('leave no channel that mentions a key, a token, a password, a secret or a code undecided', () => {

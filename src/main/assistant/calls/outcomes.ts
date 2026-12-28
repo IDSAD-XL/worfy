@@ -5,16 +5,21 @@
 // - A function with no line here, and an answer its line does not know (a Linked machine of another build), is never
 //   «Done»: the card says «worfy answered: …» and leaves it to the person.
 // - `asks`: the handler did nothing and asks the person again, as the dialog of the window does. The change goes back on
-//   its card with their word in its input, and a second Accept runs it.
+//   its card with the question, and the next Accept puts `yes` into its input (cards.ts); the model never does (yes.ts).
+// - Some handlers ask by an error (questionOf): the window reads the same words and asks over them.
 //
 // test/unit/assistant-calls-outcomes.test.ts walks over every function that changes something: one without a line, a line
 // that does not name a word of its schema, and a line DONE for an answer that can refuse are red there.
+
+import { tasksWouldEnd } from '../../../shared/agent/background-tasks'
+import { CANVAS_NOT_SAVED } from '../../../shared/ipc/projects'
 
 export type Outcome =
   /** `note`: what the person should know all the same. */
   | { kind: 'done'; note: string | null }
   | { kind: 'refused'; text: string }
-  | { kind: 'asks'; text: string; input: unknown }
+  /** `yes`: the fields that stand in the input once the person agrees to `text`. */
+  | { kind: 'asks'; text: string; yes: Readonly<Record<string, unknown>> }
   | { kind: 'unknown'; text: string }
 
 type Fields = Readonly<Record<string, unknown>>
@@ -82,10 +87,20 @@ const profileWritten = by('status', {
 const session = by('state', { starting: DONE, busy: DONE, idle: DONE, needs_permission: DONE, error: said('The Session did not start.'), closed: no('The Session is closed.') })
 
 const autopilotRuns = by('status', { running: noted('message'), waiting: noted('message'), stopped: ({ message, reason }) => refused(text(message) ?? `Autopilot does not run${text(reason) === null ? '' : `: ${String(reason)}`}.`) })
+const asks = (words: string, yes: Fields): Outcome => ({ kind: 'asks', text: words, yes })
 const autopilotStarts: OutcomeRule = (answer, input) => {
   const elsewhere = answer.runningElsewhere
   if (!isFields(elsewhere)) return autopilotRuns(answer, input)
-  return { kind: 'asks', text: `${text(elsewhere.message) ?? 'A run of this Epic goes on elsewhere.'} Accept once more to start it here all the same.`, input: { ...input, override: true } }
+  return asks(`${text(elsewhere.message) ?? 'A run of this Epic goes on elsewhere.'} Accept once more to start it here all the same.`, { override: true })
+}
+
+/** A Canvas that cannot be written: `reason`, in the words of the handler, says why and that nothing went. */
+const canvasLost = (reason: string): Outcome => asks(`${reason} Accept once more to remove it all the same: what is not saved of its Canvas is lost.`, { loseCanvas: true })
+
+/** The background tasks that end with a Session (tasksWouldEnd): the yes is to that many of them, and to no more. */
+function tasksEnd(error: string): Outcome | null {
+  const count = Number(/^\d+/u.exec(error)?.[0] ?? 0)
+  return [`closing it`, `a new Orchestrator Session`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
 }
 
 const linkState: OutcomeRule = noted('problem')
@@ -218,7 +233,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
       const kept = [...list(conflicts), ...list(notUtf8)]
       return done(kept.length === 0 ? null : `Not sent, and kept: ${names(kept)}.`)
     },
-    already: no('The same edits were sent before: ask to send them again.'),
+    already: ({ files }) => asks(`The same edits were sent to the Orchestrator before: ${names(list(files))}. Accept once more to send them again.`, { again: true }),
     nothing: no('There is no edit to save.'),
     autopilot: no('Autopilot runs the Orchestrator: nothing was sent.'),
     silent: no('In Silent mode an edit is saved as it is made.'),
@@ -254,7 +269,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'integrations.ghSignIn': integrationIs('signed-in', 'It is not signed in.'),
   'integrations.remove': by('status', {
     removed: DONE,
-    confirm: ({ projects }, input) => ({ kind: 'asks', text: `Other Projects use it: ${names(list(projects))}. Accept once more to remove it from them too.`, input: { ...input, confirmed: true } }),
+    confirm: ({ projects }) => asks(`Other Projects use it: ${names(list(projects))}. Accept once more to remove it from them too.`, { confirmed: true }),
   }),
   'integrations.rename': DONE,
   'integrations.setAccounts': DONE,
@@ -319,11 +334,8 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'profileEdit.write': profileWritten,
   'projects.accounts.set': by('status', {
     changed: DONE,
-    confirm: ({ sessions }, input) => ({
-      kind: 'asks',
-      text: `These Sessions run under the account of now: ${names(list(sessions))}. Accept once more to stop them and change the account.`,
-      input: { ...input, stop: list(sessions).map((each) => fields(each).sessionId) },
-    }),
+    confirm: ({ sessions }) =>
+      asks(`These Sessions run under the account of now: ${names(list(sessions))}. Accept once more to stop them and change the account.`, { stop: list(sessions).map((each) => fields(each).sessionId) }),
     autopilot: no('An Autopilot run of the Project goes on: stop it first.'),
   }),
   'projects.add': by('status', { added: noted('notice'), rejected: said('worfy does not take this folder.') }),
@@ -346,7 +358,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'projects.pause': DONE,
   'projects.pickFolder': ({ path }) => (path === null ? refused('No folder was chosen.') : text(path) === null ? null : done(path)),
   'projects.remove': DONE,
-  'projects.removeProject': by('status', { removed: ({ notes }) => done(names(list(notes))), refused: said('The Project stays.') }),
+  'projects.removeProject': by('status', { removed: ({ notes }) => done(names(list(notes))), refused: (answer, input) => (answer.canvasNotSaved === true ? canvasLost(text(answer.reason) ?? CANVAS_NOT_SAVED) : said('The Project stays.')(answer, input)) }),
   'projects.reviewer.build': DONE,
   'projects.reviewer.delete': by('status', { none: DONE, short: DONE, unavailable: said('The team reviewer was not deleted.'), built: no('The team reviewer is still there.') }),
   'projects.reviewer.later': DONE,
@@ -403,11 +415,24 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'vendors.openSignInTerminal': shell,
   'vendors.removeAccount': by('removed', {
     true: DONE,
-    false: ({ projects }, input) => ({ kind: 'asks', text: `Projects use this account: ${names(list(projects))}. Accept once more to remove it all the same.`, input: { ...input, confirmed: true } }),
+    false: ({ projects }) => asks(`Projects use this account: ${names(list(projects))}. Accept once more to remove it all the same.`, { confirmed: true }),
   }),
   'vendors.renameAccount': DONE,
   'vendors.startLogin': ({ command }) => (text(command) === null ? done() : refused(`You sign in yourself: run ${String(command)} in a Terminal.`)),
   'viewport.set': DONE,
+}
+
+/** Functions whose question is an error, and what a yes to it is; null for any other error. */
+const QUESTIONS: Readonly<Record<string, (error: string) => Outcome | null>> = {
+  'agent.close': tasksEnd,
+  'orchestrator.newConversation': tasksEnd,
+  'sessions.close': tasksEnd,
+  'projects.remove': (error) => (error.startsWith(CANVAS_NOT_SAVED) ? canvasLost(error) : null),
+}
+
+/** The question in the error `channel` failed with, once the person may agree to it; null when it only refuses. */
+export function questionOf(channel: string, error: string): Outcome | null {
+  return Object.hasOwn(QUESTIONS, channel) ? (QUESTIONS[channel]?.(error) ?? null) : null
 }
 
 /** The answer itself, for the card: short, on one line. */

@@ -69,7 +69,24 @@ let machine: CallMachine
 let newCards: () => ChangeCards
 
 /** Functions with a stand-in for their handler: each test says what it answers. */
-const FAKED = ['agent.requests', 'agent.permission', 'agent.sideQuestion', 'firstRun.close', 'sessions.close', 'sessions.new', 'terminal.open', 'update.check', 'vendors.removeAccount']
+const FAKED = [
+  'agent.answerQuestion',
+  'agent.permission',
+  'agent.requests',
+  'agent.send',
+  'agent.sideQuestion',
+  'autopilot.start',
+  'firstRun.close',
+  'integrations.machine',
+  'integrations.remove',
+  'quitGrace.answer',
+  'quitGrace.state',
+  'sessions.close',
+  'sessions.new',
+  'terminal.open',
+  'update.check',
+  'vendors.removeAccount',
+]
 
 /** The cards as they lie in their file. */
 const onDisk = (): ChangeCardsFile => JSON.parse(readFileSync(file, 'utf8')) as ChangeCardsFile
@@ -121,7 +138,7 @@ beforeEach(async () => {
 
   const { defineHandler } = await import('../../src/main/ipc/index')
   const faked = async (): Promise<unknown> => {
-    const contract = await Promise.all([import('../../src/shared/ipc/agent'), import('../../src/shared/ipc/first-run'), import('../../src/shared/ipc/sessions'), import('../../src/shared/ipc/terminal'), import('../../src/shared/ipc/update'), import('../../src/shared/ipc/vendors')])
+    const contract = await Promise.all([import('../../src/shared/ipc/agent'), import('../../src/shared/ipc/autopilot'), import('../../src/shared/ipc/first-run'), import('../../src/shared/ipc/integrations'), import('../../src/shared/ipc/quit-grace'), import('../../src/shared/ipc/sessions'), import('../../src/shared/ipc/terminal'), import('../../src/shared/ipc/update'), import('../../src/shared/ipc/vendors')])
     const channels = contract.flatMap((module) => Object.values(module) as unknown[]).filter((each): each is InvokeChannel => typeof each === 'object' && each !== null && 'kind' in each && each.kind === 'invoke' && 'name' in each && FAKED.includes(String(each.name)))
     return channels.map((channel) =>
       defineHandler(channel as never, ((input: never, { event }: { event: { sender: unknown } }) => {
@@ -580,6 +597,13 @@ describe('a Linked machine', () => {
     expect(journal[0]?.change).toContain('on mini')
   })
 
+  it('is not asked what it would answer later, by an event this chat does not hear', async () => {
+    const result = await tool('worfy_call', { channel: 'agent.sideQuestion', input: { sessionId: 'one', id: 'q1', question: 'Is it fixed?' }, machine: 'mini' })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain('does not come back to this chat')
+    expect(cards.view()).toEqual([])
+  })
+
   it('that is not there, is offline, or has no such function there: said in words', async () => {
     const say = async (args: object): Promise<string> => textOf(await tool('worfy_call', args))
     expect(await say({ channel: 'projects.list', machine: 'studio' })).toContain('Linked: mini')
@@ -624,8 +648,109 @@ describe('what the answer of a handler says', () => {
     expect(told[0]).not.toContain('Done.')
     expect(journal).toEqual([])
     expect(await accept()).toBe(true)
-    expect(asked).toEqual([{ accountId: 'work', confirmed: false }, { accountId: 'work', confirmed: true }])
+    expect(asked).toEqual([{ accountId: 'work', confirmed: false }, { accountId: 'work', confirmed: false }, { accountId: 'work', confirmed: true }])
     expect(card()).toMatchObject({ state: 'done', notice: null })
+  })
+
+  describe('and asks the person', () => {
+    /** What `integrations.remove` got, and the other Projects that use the Integration now. */
+    let got: { confirmed?: boolean }[]
+    let using: string[]
+    const REMOVE = { projectId: PROJECT, id: 'aaaaaaaa' }
+    beforeEach(() => {
+      got = []
+      using = ['shop']
+      fakes.set('integrations.machine', () => ({ items: [], order: [] }))
+      fakes.set('integrations.remove', (input: { confirmed?: boolean }) => {
+        got.push(input)
+        return using.length > 0 && input.confirmed !== true ? { status: 'confirm', projects: using } : { status: 'removed' }
+      })
+    })
+
+    it('a yes the model writes itself is not one: the question comes all the same, and the card names no «Confirmed»', async () => {
+      await ask('integrations.remove', { ...REMOVE, confirmed: true })
+      expect(JSON.stringify(cards.view())).not.toContain('Confirmed')
+      await accept()
+      expect(got).toEqual([REMOVE])
+      expect(card()).toMatchObject({ state: 'waiting', notice: expect.stringContaining('Other Projects use it: shop.') as unknown })
+      await accept()
+      expect(got).toEqual([REMOVE, REMOVE, { ...REMOVE, confirmed: true }])
+      expect(card()).toMatchObject({ state: 'done', notice: null })
+      tool = toolOf('turn-2')
+      const runs: object[] = []
+      fakes.set('autopilot.start', (input: object) => {
+        runs.push(input)
+        return { runningElsewhere: { epic: 'worfy-links', machine: 'mini', message: 'A run of worfy-links goes on on mini.' } }
+      })
+      await ask('autopilot.start', { projectId: PROJECT, epic: 'worfy-links', override: true })
+      await accept()
+      expect(runs).toEqual([{ projectId: PROJECT, epic: 'worfy-links' }])
+      expect(card().notice).toContain('goes on on mini')
+    })
+
+    it('the second Accept is a yes to the question it showed, also after a restart: another one is shown anew', async () => {
+      await ask('integrations.remove', REMOVE)
+      await accept()
+      cards = newCards()
+      expect(card().notice).toContain('shop')
+      using = ['shop', 'site', 'docs']
+      await accept()
+      expect(got.some(({ confirmed }) => confirmed === true)).toBe(false)
+      expect(card()).toMatchObject({ state: 'waiting', notice: expect.stringContaining('shop, site, docs') as unknown })
+      await accept()
+      expect(got.at(-1)).toEqual({ ...REMOVE, confirmed: true })
+      expect(card().state).toBe('done')
+    })
+
+    it('a click from a window that did not show the question answers nothing, and the question stays', async () => {
+      await ask('integrations.remove', REMOVE)
+      const { id, seen } = card()
+      await accept()
+      expect(card().seen).not.toBe(seen)
+      expect(await cards.accept(id, seen)).toBe(false)
+      expect(got).toEqual([REMOVE])
+      expect(card().notice).toContain('changed since')
+      expect(card().notice).toContain('Other Projects use it: shop.')
+      cards.dismiss(id)
+      expect(card().notice).toBeNull()
+    })
+
+    it('a question that is gone by the second Accept needs no yes', async () => {
+      await ask('integrations.remove', REMOVE)
+      await accept()
+      using = []
+      await accept()
+      expect(got).toEqual([REMOVE, REMOVE])
+      expect(card().state).toBe('done')
+    })
+
+    it('by an error: the background tasks of a Session, and a Canvas that cannot be written', async () => {
+      const { tasksWouldEnd } = await import('../../src/shared/agent/background-tasks')
+      keptSession(false)
+      let tasks = 2
+      const closed: object[] = []
+      fakes.set('sessions.close', (input: { endTasks?: number }) => {
+        closed.push(input)
+        if (tasks > (input.endTasks ?? 0)) throw new Error(tasksWouldEnd(tasks, 'closing it'))
+      })
+      await ask('sessions.close', { nodeId: 's1', endTasks: 9 })
+      await accept()
+      expect(card()).toMatchObject({ state: 'waiting', notice: expect.stringContaining('2 background tasks of this Session are still running') as unknown })
+      tasks = 3
+      await accept()
+      expect(card().notice).toContain('3 background tasks')
+      await accept()
+      expect(closed.map((input) => 'endTasks' in input)).toEqual([false, false, false, true])
+      expect(closed.at(-1)).toEqual({ nodeId: 's1', endTasks: 3 })
+      expect(card().state).toBe('done')
+
+      tool = toolOf('turn-2')
+      await ask('projects.remove', { id: PROJECT, loseCanvas: true }, { machine: 'mini' })
+      elsewhere = (channel) => (channel === 'projects.remove' ? { ok: false, error: 'The Canvas of the Project could not be saved: no space is left. The Project stays in the list.' } : undefined)
+      await accept()
+      expect(card()).toMatchObject({ state: 'waiting', notice: expect.stringContaining('what is not saved of its Canvas is lost') as unknown, changes: [{ error: null }] })
+      expect(onDisk().cards.at(-1)?.changes[0]?.input).toEqual({ id: PROJECT })
+    })
   })
 
   it('a function asked for its answer gives it to Assistant after Accept, also one that comes by an event', async () => {
@@ -683,7 +808,12 @@ describe('the file of the cards', () => {
     writeDisk({ cards: [{ id: 'of-tomorrow', state: 'thinking' }, ...state.cards], untold: [...state.untold, { at: 'today' }] })
     cards = newCards()
     expect(cards.view().map(({ state: each }) => each)).toEqual(['done', 'waiting'])
-    expect(readdirSync(join(scratch, 'data', 'assistant')).some((name) => name.startsWith('change-cards.json.unreadable-'))).toBe(true)
+    const copies = (): string[] => readdirSync(join(scratch, 'data', 'assistant')).filter((name) => name.startsWith('change-cards.json.unreadable-'))
+    expect(copies()).toHaveLength(1)
+    // The readable part is written at once: the next start finds nothing to set aside.
+    newCards().view()
+    expect(copies()).toHaveLength(1)
+    expect(onDisk().cards).toHaveLength(2)
     on = true
     cards.flush()
     expect(told).toEqual([expect.stringContaining('Pause the Project demo. Done.')])
@@ -807,14 +937,6 @@ describe('what a card must say', () => {
     expect(card().changes[2]?.rows).toContainEqual({ label: 'Enabled', before: null, after: 'Off' })
   })
 
-  it('a Project removed with its unsaved Canvas', async () => {
-    await ask('projects.remove', { id: PROJECT })
-    expect(card().changes[0]?.note).not.toContain('is lost')
-    tool = toolOf('turn-2')
-    await ask('projects.remove', { id: PROJECT, loseCanvas: true })
-    expect(card().changes[0]?.note).toContain('What is not saved of its Canvas is lost.')
-  })
-
   it('no character that hides or turns the text', async () => {
     const turned = `Answer ${String.fromCodePoint(0x202e)}yfeirb`
     await ask('habits.add', { projectId: PROJECT, text: turned, scope: 'project', source: 'typed' })
@@ -838,6 +960,80 @@ describe('what a card must say', () => {
     expect(await now('projects.settings.get', { id: PROJECT })).not.toHaveProperty('terminalShell')
     await undo()
     expect(await now('projects.settings.get', { id: PROJECT })).toMatchObject({ terminalShell: 'git-bash', masking: { categories: { people: true } } })
+  })
+
+  it('Undo of a setting leaves the texts of the buttons as the person wrote them since', async () => {
+    await now('projects.settings.set', { id: PROJECT, settings: { ...(await now<object>('projects.settings.get', { id: PROJECT })), prInbox: true } })
+    const before = await now<{ actionTemplates: Record<string, string> }>('projects.settings.get', { id: PROJECT })
+    const mine = { ...before.actionTemplates, shipTicket: 'Ship it my way: {NN}' }
+    await ask('projects.settings.set', { id: PROJECT, settings: { ...before, prInbox: false } })
+    await accept()
+    await now('projects.settings.set', { id: PROJECT, settings: { ...before, prInbox: false, actionTemplates: mine } })
+    await undo()
+    const after = await now<object>('projects.settings.get', { id: PROJECT })
+    expect(after).toMatchObject({ actionTemplates: mine, prInbox: true })
+    // A change of those texts themselves is taken back, but not over another one.
+    tool = toolOf('turn-2')
+    await ask('projects.settings.set', { id: PROJECT, settings: { ...after, actionTemplates: before.actionTemplates } })
+    await accept()
+    await undo()
+    expect(await now('projects.settings.get', { id: PROJECT })).toMatchObject({ actionTemplates: mine })
+    tool = toolOf('turn-3')
+    await ask('projects.settings.set', { id: PROJECT, settings: { ...after, actionTemplates: before.actionTemplates } })
+    await accept()
+    await now('projects.settings.set', { id: PROJECT, settings: { ...after, actionTemplates: { ...mine, runWave: 'Run it my way: {epic}' } } })
+    await expect(undo()).rejects.toThrow('changed again since')
+  })
+
+  it('what goes to a model past Masking: an answer as it is, and the choices of one message', async () => {
+    keptSession(false)
+    const question = { type: 'question_request', requestId: 'q1', toolUseId: null, questions: [{ question: 'Which key?', header: 'Key', options: ['Old', 'New'].map((label) => ({ label, description: '', preview: null })), multiSelect: false }] }
+    fakes.set('agent.requests', () => ({ requests: [question] }))
+    const answers = [{ selected: [], other: 'user@example.com' }]
+    const rowsOf = async (channel: string, input: object, turn: string): Promise<unknown> => {
+      tool = toolOf(turn)
+      await ask(channel, { sessionId: 'one', ...input })
+      return card().changes[0]?.rows.filter(({ label }) => label.startsWith('Masking')).map(({ label, after }) => `${label}: ${after}`)
+    }
+    expect(await rowsOf('agent.answerQuestion', { requestId: 'q1', answers }, 'turn-2')).toEqual([])
+    expect(await rowsOf('agent.answerQuestion', { requestId: 'q1', answers, asIs: true }, 'turn-3')).toEqual(['Masking: goes as it is, unmasked'])
+    const off = { override: { level: 'off', mode: 'mask' } }
+    expect(await rowsOf('agent.send', { text: 'Hello' }, 'turn-4')).toEqual([])
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: off }, 'turn-5')).toEqual(['Masking: the whole message goes as it is, unmasked'])
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: { override: { level: 'secrets', mode: 'detect' } } }, 'turn-6')).toEqual(['Masking: the whole message goes as it is, unmasked'])
+    const some = { override: { level: 'secrets', mode: 'mask', categories: { people: false } }, reveal: ['\u2039EMAIL_1\u203a'] }
+    expect(await rowsOf('agent.sideQuestion', { id: 'q1', question: 'Is it fixed?', masking: some }, 'turn-7')).toEqual(['Masking: Secrets, for this message alone', 'Masking: categories: people: Off', 'Masking of these values: \u2039EMAIL_1\u203a: goes as it is, unmasked'])
+    expect(card().changes[0]?.title).toBe('Ask the Session «Fix the login» a side question')
+  })
+
+  it('what a quit loses, by the question worfy asks and not by the call', async () => {
+    const say = async (input: object): Promise<string> => textOf(await tool('worfy_call', { channel: 'quitGrace.answer', input }))
+    fakes.set('quitGrace.state', () => null)
+    expect(await say({ lose: true, seen: [] })).toContain('asks nothing about a quit now')
+    fakes.set('quitGrace.state', () => ({ stage: 'asking', action: 'restart', canvases: [{ projectId: PROJECT, name: 'demo', reason: 'no space is left' }], chat: true }))
+    expect(await say({ lose: true, seen: [] })).toContain('must name the Projects of the question')
+    expect(await say({ lose: true, seen: [PROJECT, 'another'] })).toContain('must name the Projects of the question')
+    await ask('quitGrace.answer', { lose: true, seen: [PROJECT] })
+    expect(card().changes[0]).toMatchObject({ title: 'Restart worfy all the same', list: ['demo: no space is left'], note: 'What is not saved of these Canvases is lost. The answer this chat is writing is cut off. This cannot be undone.' })
+  })
+
+  it('what goes with a worktree of a Schedule, and the alias that leads to its model', async () => {
+    const id = await made({ ...FIELDS, modelAlias: 'opus' })
+    await ask('schedules.removeWorktree', { id, run: 'run-1' })
+    expect(card().changes[0]?.note).toContain('goes with its uncommitted changes')
+    const aliasOf = (): unknown => card().changes[0]?.rows.filter(({ label }) => label === 'Alias of the model').map(({ before, after }) => [before, after])
+    tool = toolOf('turn-2')
+    await ask('schedules.update', { id, fields: { model: 'claude-haiku-5-5', modelAlias: 'haiku' } })
+    expect(aliasOf()).toEqual([['opus', 'haiku']])
+    tool = toolOf('turn-3')
+    await now('schedules.update', { id, fields: { prompt: 'Audit less.' } })
+    await ask('schedules.accept', { id, fields: { ...FIELDS, prompt: 'Audit less.', modelAlias: 'haiku' } })
+    expect(aliasOf()).toEqual([['opus', 'haiku']])
+    tool = toolOf('turn-4')
+    await ask('schedules.create', { fields: { ...FIELDS, modelAlias: 'opus' } })
+    // The ready card of a Schedule has no place for it.
+    expect(card().changes[0]?.schedule).toBeNull()
+    expect(aliasOf()).toEqual([[null, 'opus']])
   })
 
   it('no Undo of a setting that had no value before', async () => {
@@ -981,8 +1177,12 @@ describe('who calls', () => {
     fakes.set('sessions.close', (_input, sender) => {
       senders.push(sender)
       expect(sender.isDestroyed()).toBe(false)
+      sender.once('destroyed', ended)
     })
+    // What a handler began for its caller ends with the caller.
+    const ended = vi.fn()
     await functions.run('sessions.close', { nodeId: 's1' })
+    expect(ended).toHaveBeenCalledTimes(1)
     expect(senders).toHaveLength(1)
     expect(senders[0]?.isDestroyed()).toBe(true)
   })

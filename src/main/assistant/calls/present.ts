@@ -12,6 +12,8 @@
 // - A change with more to it than its fields says so in the note: a Schedule that stops until its next Accept, a Canvas
 //   that is lost. What cannot be written by this function (the Vendor account of a Project among its settings) is
 //   refused with the name of the one that writes it.
+// - A field by which something is lost, or goes out as it is, says so in words: `asIs`, the Masking of one message, LOSES. One
+//   that answers a question of the handler is not here at all: the handler asks, and the card shows its question (yes.ts).
 // - Undo is offered only when it puts back all of it, and `still` holds it to what Accept left.
 import type { z } from 'zod'
 import { consentChanges, limitsWords, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal } from '../../../shared/assistant/schedule-proposal'
@@ -32,6 +34,11 @@ export interface UndoCall {
   input?: unknown
   /** The function that reads what the change wrote, and what it answered of it right after Accept; null when the undo checks for itself. */
   still: Still | null
+  /**
+   * Fields of `settings` in the input that this change did not write, but the function wants: taken from what `still` reads
+   * at the moment of the Undo, so that what the person wrote there since stays.
+   */
+  fresh?: string[] | undefined
 }
 
 /** The fields a change wrote, `value`: of what `channel` answers, or — with `of` — of the one with that id in a list of the answer. */
@@ -112,11 +119,14 @@ async function scheduleChange(deps: PresentDeps, id: string, change: Pick<Schedu
   return { name: schedule.name, rows: scheduleChangeRows(schedule, change, (projectId) => projects.find((project) => project.id === projectId)?.name ?? projectId) }
 }
 
+/** The alias that leads to the model of each run: it may lead to another one than the model beside it. */
+const ALIAS = 'Alias of the model'
+
 /** Save of a Schedule: Undo writes the fields back. Another Prompt, Project, Vendor or model ends the consent, for good. */
 async function scheduleEdit(id: string, fields: Partial<ScheduleFields>, deps: PresentDeps): Promise<Partial<Presented> & { title: string }> {
   const before = await scheduleOf(deps, id)
   const { name, rows } = await scheduleChange(deps, id, { action: 'edit', fields })
-  if (fields.modelAlias !== undefined && fields.model === undefined && !sameValue(fields.modelAlias, before.modelAlias)) rows.push(row('Alias of the model', valueWords(fields.modelAlias), valueWords(before.modelAlias)))
+  if (fields.modelAlias !== undefined && !sameValue(fields.modelAlias, before.modelAlias)) rows.push(row(ALIAS, valueWords(fields.modelAlias), valueWords(before.modelAlias)))
   const keys = Object.keys(fields).filter((key) => fields[key as keyof ScheduleFields] !== undefined)
   const consent = needsAcceptLine(consentChanges(before, fields))
   const stops = consent === null ? null : `${consent}: ${before.state === 'Active' ? 'it stops running until you accept it in Schedules' : 'it runs only once you accept it in Schedules'}. Undo puts the fields back, and that Accept is needed all the same.`
@@ -141,6 +151,7 @@ async function scheduleAccept(id: string, fields: ScheduleFields, deps: PresentD
     field('Project', project, was),
     field('Vendor', vendorLabel(fields.vendor), vendorLabel(before.vendor)),
     field('Model', fields.model, before.model),
+    ...(fields.modelAlias === null && before.modelAlias === null ? [] : [field(ALIAS, valueWords(fields.modelAlias), valueWords(before.modelAlias))]),
     field('When', describeRule(fields.rule), describeRule(before.rule)),
     field('Limits', limitsWords(fields.limits), limitsWords(before.limits)),
     field('Prompt', fields.prompt, before.prompt),
@@ -223,7 +234,7 @@ async function projectSettings(id: string, settings: Parsed<'projects.settings.s
     same: rows.length === 0,
     link: { kind: 'project', projectId: id },
     note: returns ? RETURNS : null,
-    undo: returns ? async () => ({ channel: 'projects.settings.set', input: { id, settings: back }, still: await stillOf(deps, 'projects.settings.get', { id }, ['terminalShell', ...keys]) }) : null,
+    undo: returns ? async () => ({ channel: 'projects.settings.set', input: { id, settings: back }, still: await stillOf(deps, 'projects.settings.get', { id }, ['terminalShell', ...keys]), ...(keys.includes('actionTemplates') ? {} : { fresh: ['actionTemplates'] }) }) : null,
   }
 }
 
@@ -240,13 +251,15 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
         row('Project', project),
         row('Vendor', vendorLabel(fields.vendor)),
         row('Model', fields.model),
+        ...(fields.modelAlias === null ? [] : [row(ALIAS, fields.modelAlias)]),
         row('When', describeRule(fields.rule)),
         row('Limits', limitsWords(fields.limits)),
         row('Prompt', fields.prompt),
       ],
       note: RETURNS,
       link: SCHEDULES,
-      schedule: { ...fields, modelAlias: fields.modelAlias ?? null },
+      // The ready card has no place for an alias: with one the rows are shown.
+      schedule: fields.modelAlias === null ? fields : null,
       undo: async (output) =>
         isRecord(output) && typeof output.id === 'string'
           ? { channel: 'schedules.delete', input: { id: output.id }, still: await listed(deps, 'schedules.list', undefined, 'schedules', output.id, ['name', 'projectId', 'vendor', 'model', 'prompt', 'rule', 'limits']) }
@@ -295,7 +308,7 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     title: `Remove a worktree of the schedule «${(await scheduleOf(deps, id)).name}»`,
     rows: [row('Run', run)],
     link: SCHEDULES,
-    note: STAYS_GONE,
+    note: `The worktree goes with its uncommitted changes, and its branch when it has no commit. ${STAYS_GONE}`,
   }),
 
   'projects.settings.set': ({ id, settings }, deps) => projectSettings(id, settings, deps),
@@ -429,13 +442,13 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       note: 'Its agent goes on with this answer at once. This cannot be undone.',
     }
   },
-  'agent.answerQuestion': async ({ sessionId, requestId, answers }, deps) => {
+  'agent.answerQuestion': async ({ sessionId, requestId, answers, asIs }, deps) => {
     const { session, request } = await openRequest(deps, sessionId, requestId)
     if (request.type !== 'question_request') throw new CallRefused(`The request ${requestId} asks for a permission: agent.permission answers it.`)
     if (answers !== null && answers.length !== request.questions.length) throw new CallRefused(`The Session asks ${request.questions.length} questions, and ${answers.length} are answered.`)
     return {
       title: answers === null ? `Decline the question of the Session «${session.title}»` : `Answer the question of the Session «${session.title}»`,
-      rows: [...session.rows, ...request.questions.map(({ question }, index) => row(question, answers === null ? 'no answer' : [...(answers[index]?.selected ?? []), ...(answers[index]?.other == null ? [] : [answers[index].other])].join(', ')))],
+      rows: [...session.rows, ...request.questions.map(({ question }, index) => row(question, answers === null ? 'no answer' : [...(answers[index]?.selected ?? []), ...(answers[index]?.other == null ? [] : [answers[index].other])].join(', '))), ...(asIs === true ? [row('Masking', UNMASKED)] : [])],
       link: session.link,
       note: 'Its agent goes on with this answer at once.',
     }
@@ -444,9 +457,33 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     const session = await sessionOf(deps, input.sessionId)
     return {
       title: `Send a message to the Session «${session.title}»`,
-      rows: [...session.rows, row('Message', input.text), ...(input.attachments.length === 0 ? [] : [row('Attached', input.attachments.map(({ name }) => name).join(', '))]), ...generalRows(omit(input, ['sessionId', 'text', 'attachments']))],
+      rows: [...session.rows, row('Message', input.text), ...(input.attachments.length === 0 ? [] : [row('Attached', input.attachments.map(({ name }) => name).join(', '))]), ...maskingRows(input.masking)],
       link: session.link,
       note: 'Its agent gets the message as yours.',
+    }
+  },
+
+  'agent.sideQuestion': async ({ sessionId, question, masking }, deps) => {
+    const session = await sessionOf(deps, sessionId)
+    return {
+      title: `Ask the Session «${session.title}» a side question`,
+      rows: [...session.rows, row('Question', question), ...maskingRows(masking)],
+      link: session.link,
+      note: 'It is answered from the conversation of the Session and kept out of it.',
+    }
+  },
+  // The person's answer to «Quitting worfy»: what is lost is read from the question itself.
+  'quitGrace.answer': async ({ lose, seen }, deps) => {
+    const view = await read(deps, 'quitGrace.state', undefined)
+    if (view?.stage !== 'asking') throw new CallRefused('worfy asks nothing about a quit now.')
+    if (!lose) return { title: 'Keep worfy open', note: 'The quit or the restart is called off.' }
+    // Any other list would be a yes to a Canvas that is not named here, now or a moment later.
+    const listed = view.canvases.map(({ projectId }) => projectId)
+    if (!sameValue([...listed].sort(), [...seen].sort())) throw new CallRefused(`quitGrace.answer: seen must name the Projects of the question: ${listed.join(', ') || 'none'}. Read quitGrace.state.`)
+    return {
+      title: { quit: 'Quit worfy all the same', restart: 'Restart worfy all the same', rollback: 'Roll back the Update all the same' }[view.action],
+      list: view.canvases.map(({ name, reason }) => `${name}: ${reason}`),
+      note: [...(view.canvases.length === 0 ? [] : ['What is not saved of these Canvases is lost.']), ...(view.chat === true ? ['The answer this chat is writing is cut off.'] : []), STAYS_GONE].join(' '),
     }
   },
 
@@ -492,19 +529,35 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       undo: async () => ({ channel: 'projects.pause', input: { id, paused: now }, still: await listed(deps, 'projects.list', undefined, 'projects', id, ['paused']) }),
     }
   },
-  'projects.remove': async ({ id, loseCanvas }, deps) => ({
+  'projects.remove': async ({ id }, deps) => ({
     title: `Remove the Project ${await projectName(deps, id)} from the list`,
-    note: `Its repository and its files stay on the disk; you can add it again.${loseCanvas === true ? ` ${CANVAS_LOST}` : ''}`,
+    note: `Its repository and its files stay on the disk; you can add it again.`,
   }),
-  'projects.removeProject': async ({ id, confirmed, loseCanvas }, deps) => ({
+  'projects.removeProject': async ({ id, confirmed }, deps) => ({
     title: `Remove the Project ${await projectName(deps, id)} from worfy and its Harness`,
     rows: [row('Profile', confirmed.profile), ...(confirmed.folderMissing ? [row('Its folder', 'is not there')] : [])],
     list: confirmed.paths,
-    note: `Its Profile and its place in the Harness go; the repository, its files and the Tickets stay.${loseCanvas === true ? ` ${CANVAS_LOST}` : ''} ${STAYS_GONE}`,
+    note: `Its Profile and its place in the Harness go; the repository, its files and the Tickets stay. ${STAYS_GONE}`,
   }),
 }
 
-const CANVAS_LOST = 'What is not saved of its Canvas is lost.'
+const UNMASKED = 'goes as it is, unmasked'
+
+/** The Masking choices of one message, in place of the Project's: what of it goes to the model as it is. */
+function maskingRows(masking: Parsed<'agent.send'>['masking']): CardRow[] {
+  if (masking === undefined) return []
+  const { override, reveal } = masking
+  const choice = override === undefined ? null : override.level === 'off' || override.mode === 'detect' ? `the whole message ${UNMASKED}` : `${valueWords(override.level, ['masking', 'level'])}, for this message alone`
+  const exceptions = override?.categories === undefined ? [] : settingRows({ categories: override.categories }, {}).map(({ label, after }) => row(`Masking: ${label.toLowerCase()}`, after))
+  return [...(choice === null ? [] : [row('Masking', choice)]), ...exceptions, ...(reveal.length === 0 ? [] : [row('Masking of these values', `${reveal.join(', ')}: ${UNMASKED}`)])]
+}
+
+/** What a function without a card of its own loses, by its input; null when nothing. */
+const LOSES: Readonly<Record<string, (input: Record<string, unknown>) => string | null>> = {
+  'product.layout': ({ clearPlaces }) => (clearPlaces === true ? `The places of all the nodes of this mind map are dropped. ${STAYS_GONE}` : null),
+  'prReview.submit': ({ removed }) => (Array.isArray(removed) && removed.length > 0 ? 'The comments under «Removed» are not sent, and go from your draft with it.' : null),
+  'stories.make': ({ rebuild }) => (rebuild === true ? `The story kept before is replaced by the new one. ${STAYS_GONE}` : null),
+}
 
 async function habitOf(deps: PresentDeps, projectId: string, id: string): Promise<InvokeOutput<'habits.list'>['habits'][number]> {
   await projectName(deps, projectId)
@@ -563,6 +616,14 @@ const listed = async (deps: PresentDeps, channel: string, input: unknown, list: 
   value: held(inList(await deps.read(channel, input), { list, id }), keys),
 })
 
+/** The input of `undo` with its `fresh` fields as they are now. Throws when they cannot be read: the Undo would write over them. */
+export async function freshened({ input, still, fresh = [] }: UndoCall, read: PresentDeps['read']): Promise<unknown> {
+  if (fresh.length === 0 || still === null) return input
+  const now = await read(still.channel, still.input)
+  if (!isRecord(input) || !isRecord(now) || !fresh.every((key) => now[key] !== undefined)) throw new Error('What it was changed to since could not be read: nothing was undone')
+  return { ...input, settings: { ...(input.settings as object), ...pick(now, fresh) } }
+}
+
 /** Whether what `undo` puts back is still as Accept left it. */
 export async function stillSo({ still }: UndoCall, read: PresentDeps['read']): Promise<boolean> {
   if (still === null) return true
@@ -616,13 +677,12 @@ async function namedIds(channel: string, input: unknown, projectId: string | nul
     rows.push(row(label, name))
     keys.push(key)
   }
-  const { id, nodeId, sessionId, accountId, stop } = pick(input, ['id', 'nodeId', 'sessionId', 'accountId', 'stop'])
+  const { id, nodeId, sessionId, accountId } = pick(input, ['id', 'nodeId', 'sessionId', 'accountId'])
   const known = IDS.find(({ under }) => channel.startsWith(under))
   if (known !== undefined && typeof id === 'string') add('id', known.label, (await known.name(id, projectId, deps)) ?? id)
   if (typeof nodeId === 'string') add('nodeId', 'On the Canvas', projectId === null ? nodeId : nodeTitle((await nodesOf(deps, projectId)).get(nodeId), nodeId))
   if (typeof sessionId === 'string') add('sessionId', 'Session', (await sessionOf(deps, sessionId)).title)
   if (typeof accountId === 'string') add('accountId', 'Account', await accountName(deps, accountId))
-  if (Array.isArray(stop)) add('stop', 'Stops the Sessions', (await Promise.all(stop.map(async (each) => (await sessionOf(deps, String(each))).title))).join(', '))
   if (channel === 'agent.queueRemove' && typeof id === 'string' && typeof sessionId === 'string') add('id', 'Message', (await read(deps, 'agent.controls', { sessionId }))?.queue.items.find((each) => each.id === id)?.text ?? id)
   return { rows, keys }
 }
@@ -662,7 +722,7 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
     ...generalRows(omit(target, [...ids.keys, ...(projectKey === null ? [] : [projectKey])])),
   ]
   const keys = isRecord(changed) ? Object.keys(changed) : []
-  if (reader === null || !isRecord(now) || keys.length === 0 || !keys.every((key) => key in now)) return { ...base, rows: [...named, ...generalRows(changed)] }
+  if (reader === null || !isRecord(now) || keys.length === 0 || !keys.every((key) => key in now)) return { ...base, note: (isRecord(input) && Object.hasOwn(LOSES, channel.name) ? LOSES[channel.name]?.(input) : null) ?? null, rows: [...named, ...generalRows(changed)] }
   const rows = settingRows(changed, now)
   const before = { ...pick(input, ids.keys), ...target, ...pick(now, keys) }
   if (changedLeaves(changed, now).some((each) => each.before === undefined) || !(await deps.valid(channel.name, before))) return { ...base, rows: [...named, ...rows], same: rows.length === 0 }
