@@ -511,7 +511,8 @@ the old one has exited, killed past a limit, so two processes never continue one
 **The wait goes by the wall clock.** The timer of a wait checks the time at least once a minute instead of using one long timeout,
 so a Machine that slept does not continue late by the time it slept. At each check it also asks whether the wait is over early:
 the window was refused when the wait began, and by newer data no window refuses now ([What ends a
-refusal](transcripts-and-usage.md#limits)); a plan that no longer has the window counts as such data. A wait that goes on after a
+refusal](transcripts-and-usage.md#limits)); a plan that no longer has the window counts as such data, and
+a window reported as refused still never ends the wait early. A wait that goes on after a
 restart of worfy compares the data with the time of the refusal in the journal, so it ends at once when the refusal was lifted
 meanwhile. A 30-minute try that is more than 30 minutes away, because the clock was
 set back, goes at once.

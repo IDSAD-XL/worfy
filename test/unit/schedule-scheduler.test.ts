@@ -149,7 +149,7 @@ function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled' | 'takeBack' |
     stateOf: (schedule) => store.stateOf(schedule),
     markHandled: (id, until) => store.markHandled(id, until),
     takeBack: (id, until) => store.takeBack(id, until),
-    giveBack: (id) => store.giveBack(id),
+    giveBack: (id, until) => store.giveBack(id, until),
     putRun: (id, line) => store.putRun(id, line),
     pause: (id, reason) => store.pause(id, reason),
     history: (id) => store.history(id),
@@ -678,7 +678,7 @@ describe('ScheduleScheduler: the clock is set anew', () => {
       vi.setSystemTime(DATE + 90 * MINUTE)
       await pass(2 * HOUR)
       expect([datesOf(id), history(id).length, items]).toEqual([[], before, []])
-      expect(store.get(id)).toMatchObject({ handledUntil, takenBack: null })
+      expect(store.get(id)).toMatchObject({ handledUntil, takenBack: [] })
       expect(store.get(id).resumedAt).toBe(resumedAt)
       await pass(DAY)
       expect(datesOf(id)).toEqual([DATE + DAY])
@@ -730,6 +730,105 @@ describe('ScheduleScheduler: the clock is set anew', () => {
     await pass(HOUR)
     expect(starts).toEqual([])
     expect(store.get(id).handledUntil).toBeGreaterThan(DATE)
+  })
+
+  // The click is the first change of a Schedule since the clock was set right: it brings the look.
+  it.each<[string, (id: string) => string]>([
+    ['made', () => store.create(fields(), { kind: 'form' }).id],
+    ['resumed', (id) => store.resume(id).id],
+    ['given another rule', (id) => store.update(id, { rule: ONCE }).id],
+    ['accepted anew', (id) => store.accept(id, fields(), { kind: 'form' }).id],
+  ])('a Schedule %s after the clock was set right and before the next look: its next date runs', async (what, act) => {
+    const before = scheduleAt(DATE - 5 * HOUR)
+    if (what === 'resumed') store.pause(before, { kind: 'user' })
+    if (what === 'made') store.remove(before)
+    // It is DATE - 1 hour, and the clock is 3 hours behind.
+    vi.setSystemTime(DATE - 4 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE - 50 * MINUTE)
+    await vi.advanceTimersByTimeAsync(20 * MINUTE)
+    const id = act(before)
+    expect(store.get(id).handledUntil).toBe(DATE - 30 * MINUTE)
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(store.get(id).handledUntil).toBe(DATE - 30 * MINUTE)
+    await pass(HOUR)
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+  })
+
+  it('a click by the clock that was right does not move when the clock comes back to it', async () => {
+    const other = scheduleAt(DATE - 5 * HOUR, { name: 'other', projectId: PAUSED_PROJECT })
+    vi.setSystemTime(DATE - 2 * HOUR)
+    startScheduler()
+    await pass(HOUR)
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(50 * MINUTE)
+    vi.setSystemTime(DATE - 50 * MINUTE)
+    store.update(other, { name: 'renamed' })
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+  })
+
+  it('a click by the clock that was behind moves once, though the mark of another Schedule cannot be written for a while', async () => {
+    const stuck = scheduleAt(DATE + HOUR, { name: 'stuck' })
+    vi.setSystemTime(DATE - 5 * HOUR)
+    let full = true
+    startScheduler(storeFor({
+      giveBack: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.giveBack(schedule, until)
+      },
+    }))
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(3 * HOUR + 30 * MINUTE)
+    // Behind by 3 hours: DATE + 90 minutes, and the click was at DATE - 2 hours.
+    vi.setSystemTime(DATE + 90 * MINUTE)
+    await pass(3 * HOUR)
+    expect(store.get(id).handledUntil).toBe(DATE)
+    full = false
+    await pass(10 * MINUTE)
+    expect(store.get(stuck)).toMatchObject({ handledUntil: DATE + HOUR, takenBack: [] })
+    expect(datesOf(stuck)).toEqual([])
+  })
+
+  it('a click whose mark cannot be moved at once is moved at the next try, by the same jump', async () => {
+    vi.setSystemTime(DATE - 3 * HOUR)
+    let full = true
+    startScheduler(storeFor({
+      markHandled: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.markHandled(schedule, until)
+      },
+    }))
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    await pass(2 * HOUR)
+    full = false
+    await pass(10 * MINUTE)
+    expect(store.get(id).handledUntil).toBe(DATE + 50 * MINUTE)
+    expect(starts).toEqual([])
+  })
+
+  it('a mark kept from a clock ten days ahead does not hide the one of a clock that is behind after it', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR, { projectId: PAUSED_PROJECT })
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(HOUR)
+    vi.setSystemTime(DATE - 2 * HOUR)
+    await pass(4 * HOUR)
+    const skipped = history(id).filter((line) => line.plannedAt === DATE)
+    expect(skipped).toHaveLength(1)
+    scheduler?.stop()
+    vi.setSystemTime(DATE - 2 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + 3 * HOUR)
+    await pass(2 * HOUR)
+    expect(history(id).filter((line) => line.plannedAt === DATE)).toEqual(skipped)
+    expect(store.get(id).takenBack).toHaveLength(1)
   })
 
   it('a date the clock jumps over is caught up for a Schedule that waited for it before', async () => {
@@ -816,9 +915,9 @@ describe('ScheduleScheduler: the clock is set anew', () => {
     vi.setSystemTime(DATE - 90 * MINUTE)
     let full = true
     startScheduler(storeFor({
-      giveBack: (schedule) => {
+      giveBack: (schedule, until) => {
         if (full) throw new Error('ENOSPC')
-        return store.giveBack(schedule)
+        return store.giveBack(schedule, until)
       },
     }))
     await pass(10 * MINUTE)
@@ -827,7 +926,7 @@ describe('ScheduleScheduler: the clock is set anew', () => {
     full = false
     await pass(10 * MINUTE)
     expect(starts).toEqual([])
-    expect(store.get(id)).toMatchObject({ handledUntil: DATE + HOUR, takenBack: null })
+    expect(store.get(id)).toMatchObject({ handledUntil: DATE + HOUR, takenBack: [] })
   })
 
   it('set back twice before it is right: the first mark holds again', async () => {

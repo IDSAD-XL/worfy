@@ -102,10 +102,10 @@ export const scheduleSchema = scheduleFieldsSchema.extend({
    */
   resumedAt: z.number().optional(),
   /**
-   * handledUntil and resumedAt as they were before the Machine's clock was found set back (worfy-polish ticket 528): they
-   * count again when the clock jumps past them, for then it was only behind for a while. Null or absent when not so.
+   * handledUntil and resumedAt as they were each time the Machine's clock was found set back (worfy-polish ticket 528): they
+   * count again when the clock jumps past them, for then it was only behind for a while.
    */
-  takenBack: z.object({ handledUntil: z.number(), resumedAt: z.number().optional() }).nullish().catch(null),
+  takenBack: z.array(z.object({ handledUntil: z.number(), resumedAt: z.number().optional() })).optional().catch([]),
   /** Null when there is none, or what is there cannot be read: Needs Accept. */
   consent: consentSchema.nullable().default(null).catch(null),
 })

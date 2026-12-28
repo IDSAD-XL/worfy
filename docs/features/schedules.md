@@ -664,7 +664,7 @@ paused) and at each change of a Schedule. The difference, when it is more than a
   dates had their run. It holds 50 lines, so a Schedule with more runs than that by the wrong clock may repeat the oldest
   of them.
 - Set ahead: the Schedule kept the mark it had before, and gets it back when the new time is past it. A mark made by a click
-  while the clock was behind moves along with the clock.
+  while the clock was behind moves along with the clock; one made after the correction stays.
 - At a start nothing tells how far the clock was moved. A mark in the future goes back to now, and a kept one that has
   passed holds again. So when the clock was ahead, was set right and worfy was then closed past that mark, the dates up to
   it get neither a catch-up nor a "Missed" line.

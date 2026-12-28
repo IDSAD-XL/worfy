@@ -42,6 +42,9 @@ import { removeFile } from '../storage/remove'
 export const ACTIVE_LIMIT_REFUSAL = `${ACTIVE_SCHEDULES_MAX} active schedules is the limit on this machine. Pause one first.`
 export const NO_DATES_REFUSAL = 'This rule has no dates'
 
+/** How many marks a Schedule keeps from before its clock was set back (takeBack): the newest. */
+const TAKEN_BACK_MAX = 10
+
 const schedulesFileSchema = z.looseObject({ schedules: z.array(z.unknown()) })
 const runsFileSchema = z.looseObject({ runs: z.array(z.unknown()) })
 /** A record about to be written: its rule was checked when it came in. */
@@ -204,7 +207,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
       if (fingerprintOf(saved) !== fingerprintOf(schedule)) saved.consent = null
       if (JSON.stringify(saved.rule) === JSON.stringify(schedule.rule)) return saved
       refuseNoDates(saved.rule)
-      return { ...saved, handledUntil: this.now(), takenBack: null }
+      return { ...saved, handledUntil: this.now(), takenBack: [] }
     })
   }
 
@@ -216,7 +219,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     const accepted = scheduleFieldsSchema.parse(fields)
     refuseNoDates(accepted.rule)
     const now = this.now()
-    return this.change(id, (schedule) => ({ ...schedule, ...accepted, handledUntil: now, takenBack: null, consent: { fingerprint: fingerprintOf(accepted), acceptedAt: now, from } }))
+    return this.change(id, (schedule) => ({ ...schedule, ...accepted, handledUntil: now, takenBack: [], consent: { fingerprint: fingerprintOf(accepted), acceptedAt: now, from } }))
   }
 
   /** The consent is gone, for good: an alias leads to another model now. */
@@ -232,7 +235,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
   /** Ends a pause; the dates that passed in it are not caught up, and the failed runs before it no longer count. */
   resume(id: string): Schedule {
     const now = this.now()
-    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, takenBack: null, resumedAt: now }))
+    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, takenBack: [], resumedAt: now }))
   }
 
   /** The dates up to `until` are dealt with. Never moves back: takeBack does. */
@@ -242,32 +245,36 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
 
   /**
    * The Machine's clock was set back (worfy-polish ticket 528): the dates after `until` are still to come, and a Resume
-   * after it was at `until`. The former marks stay in `takenBack`, for giveBack. Never moves forward.
+   * after it was at `until`. The marks as they were stay in `takenBack`, for giveBack. Never moves forward.
    */
   takeBack(id: string, until: number): Schedule {
     return this.change(id, (schedule) => {
-      const { handledUntil, resumedAt, takenBack } = schedule
+      const { handledUntil, resumedAt, takenBack = [] } = schedule
       if (handledUntil <= until) return schedule
-      const resumed = [resumedAt, takenBack?.resumedAt].filter((at) => at !== undefined)
+      const resumed = resumedAt === undefined ? {} : { resumedAt }
       return {
         ...schedule,
         handledUntil: until,
         ...(resumedAt === undefined ? {} : { resumedAt: Math.min(resumedAt, until) }),
-        takenBack: { handledUntil: Math.max(handledUntil, takenBack?.handledUntil ?? handledUntil), ...(resumed.length === 0 ? {} : { resumedAt: Math.max(...resumed) }) },
+        takenBack: [...takenBack, { handledUntil, ...resumed }].slice(-TAKEN_BACK_MAX),
       }
     })
   }
 
-  /** The clock was only behind for a while: the marks takeBack moved hold again. Never moves back. */
-  giveBack(id: string): Schedule {
+  /**
+   * The clock was only behind for a while: the marks takeBack moved that lie up to `until` hold again. A later one, of a
+   * clock that was ahead, stays kept. Never moves back.
+   */
+  giveBack(id: string, until: number): Schedule {
     return this.change(id, (schedule) => {
-      const { handledUntil, resumedAt, takenBack } = schedule
-      if (takenBack == null) return schedule
+      const { takenBack = [] } = schedule
+      const passed = takenBack.filter((mark) => mark.handledUntil <= until)
+      const resumed = [schedule, ...passed].flatMap(({ resumedAt }) => resumedAt ?? [])
       return {
         ...schedule,
-        handledUntil: Math.max(handledUntil, takenBack.handledUntil),
-        ...(takenBack.resumedAt === undefined ? {} : { resumedAt: Math.max(resumedAt ?? takenBack.resumedAt, takenBack.resumedAt) }),
-        takenBack: null,
+        handledUntil: Math.max(schedule.handledUntil, ...passed.map((mark) => mark.handledUntil)),
+        ...(resumed.length === 0 ? {} : { resumedAt: Math.max(...resumed) }),
+        takenBack: takenBack.filter((mark) => mark.handledUntil > until),
       }
     })
   }
