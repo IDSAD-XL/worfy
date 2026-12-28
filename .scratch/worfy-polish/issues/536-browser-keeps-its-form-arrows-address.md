@@ -28,8 +28,10 @@ Source: поиск ошибок 2026-12-28, область «canvas», head `17d
 - [ ] Пункт 1: test на каждый путь ухода с несохранённой формой и без неё, на молчащую страницу; e2e с настоящей страницей.
 - [ ] Пункты 2–5: test, красный без исправления.
   - evidence: test-run pass · `vitest arrow-nudge browser-node-life browser-layer canvas-tools browser-tools archive-popover` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
+  - evidence: test-run pass · `vitest arrow-nudge history binding-drop-menu browser-node-life browser-layer canvas-tools archive-popover` exit 0 · mac - · 4bec539ce15b3e79f42b4b9e58f226372a16a262
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `vitest trash canvas canvas-menu palette-new-browser session-node-product` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
+  - evidence: test-run pass · `vitest trash history canvas canvas-menu palette-new-browser session-node-product` exit 0 · mac - · 4bec539ce15b3e79f42b4b9e58f226372a16a262
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
