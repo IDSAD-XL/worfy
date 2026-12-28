@@ -166,7 +166,7 @@ test('open Sessions stand as tabs: «All Sessions» and a sidebar row open them,
     // ✕ closes the tab shown: its neighbour shows, and the Session goes on, on the Canvas and in «All Sessions».
     await row.getByRole('tab', { name: /^fix-flaky-test/ }).click()
     await expect(view).toHaveAttribute('data-session-id', FIRST)
-    await row.getByRole('button', { name: 'Close tab: fix-flaky-test' }).click()
+    await row.getByTestId('session-tab').filter({ hasText: 'fix-flaky-test' }).getByTestId('session-tab-close').click()
     await expect(view).toHaveAttribute('data-session-id', SECOND)
     await expect(row.getByRole('tab')).toContainText(['Orchestrator', 'release-notes'])
     await all.click()

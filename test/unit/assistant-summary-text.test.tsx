@@ -195,6 +195,7 @@ describe('the text of Summary on the screen', () => {
 })
 
 describe('main hears whether the tab is on the screen', () => {
+  let revision = 0
   const visibility = (state: DocumentVisibilityState): void => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
     act(() => void document.dispatchEvent(new Event('visibilitychange')))
@@ -236,13 +237,14 @@ describe('main hears whether the tab is on the screen', () => {
   })
 
   it('a collapsed sidebar closes it, though the section stays the chosen one; opened again it is told of (worfy-polish ticket 554)', () => {
-    const collapse = (revision: number, normal: boolean): void => act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision }))
+    // A revision that is not newer than the last one is passed over.
+    const collapse = (normal: boolean): void => act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision: (revision += 1) }))
     useAssistant.setState({ view: view(text()) })
     render(<AssistantPanel view={view(text())} />)
     expect(told()).toEqual(['open'])
-    collapse(1, false)
+    collapse(false)
     expect(told()).toEqual(['open', 'close'])
-    collapse(2, true)
+    collapse(true)
     expect(told()).toEqual(['open', 'close', 'open'])
   })
 

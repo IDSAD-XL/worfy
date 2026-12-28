@@ -241,7 +241,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     settings: () => ({ timeZone: 'UTC' }),
   })
   const state = (machineId: string) => {
-    const to = machineId === MAC ? 'mac' : 'pc'
+    const to = machineId === PC ? 'pc' : 'mac'
     return { name: to === 'mac' ? 'Mac' : 'PC', online: link.online, access: link.level[to], epoch: link.epoch, build: link.online ? link.build[to] : undefined }
   }
   const works = (): boolean => machine.record === null || isHomeHere(machine.record)

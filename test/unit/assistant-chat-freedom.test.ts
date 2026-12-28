@@ -406,6 +406,8 @@ describe('the rules of worfy-app for the two kinds of Session', () => {
   })
 
   it('read a file with Windows line ends the same way', () => {
-    expect(instructionsFor(text.replaceAll('\n', '\r\n'), true)).toBe(instructionsFor(text, true).replaceAll('\n', '\r\n'))
+    // A checkout on Windows may give the file with them already.
+    const unix = text.replaceAll('\r\n', '\n')
+    expect(instructionsFor(unix.replaceAll('\n', '\r\n'), true)).toBe(instructionsFor(unix, true).replaceAll('\n', '\r\n'))
   })
 })

@@ -71,7 +71,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 
 const { AssistantSpeech } = await import('../../src/renderer/assistant/AssistantSpeech')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
-const { useRailBadge } = await import('../../src/renderer/shell/sidebar-scope')
+const { useRailBadge, useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
 
 const item = (id: string, lastAt = 1): WindowItem => ({
   id,
@@ -290,6 +290,8 @@ describe('the speech card at a collapsed sidebar', () => {
 
   beforeEach(() => {
     top = 90
+    // «N more» of the run before opened the section, and its list is shown in place of the card.
+    useSidebarScope.setState({ section: null })
     button.setAttribute('data-section-tab', 'AssistantSection')
     button.getBoundingClientRect = () => new DOMRect(7, top, 34, 34)
     document.body.append(button)

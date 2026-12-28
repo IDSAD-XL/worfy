@@ -86,7 +86,7 @@ function hasClosed(sessionId: string): boolean {
 
 /**
  * The models of a Session; fetched again when the list opens, as it may grow after the first turn, and when `of` changes:
- * the model a Codex Session runs, whose row then names the level the Session took by itself.
+ * the model a Codex Session runs, whose row then names the level the Session took by itself, and the end of its start.
  */
 function useModels(sessionId: string | null, of: string | null): { models: readonly ModelOption[]; refresh: () => void } {
   const [found, setFound] = useState<{ sessionId: string; models: readonly ModelOption[] } | null>(null)
@@ -437,18 +437,21 @@ function lastReported(events: readonly AgentEvent[]): { model: string | null; pe
   return { model: null, permissionMode }
 }
 
+/** `of` of a Session that starts: its agent lists no models and no levels yet. */
+const STARTING = 'starting'
+
 /**
- * What the Session told of itself: its Vendor, its permission mode and the model it runs on — the last init's in the
+ * What the Session told of itself: whether it is still starting, its Vendor, its permission mode and the model it runs on — the last init's in the
  * window's log, else its view's, after a reload of the window or once the init left the log.
  */
-function useReported(sessionId: string | null): { vendor: string | undefined; model: string | null; permissionMode: string | null } {
+function useReported(sessionId: string | null): { starting: boolean; vendor: string | undefined; model: string | null; permissionMode: string | null } {
   const { events } = useSessionLog(sessionId)
   const orchestrators = useOrchestratorViews()
   const nodes = useSessionNodeViews()
   const { model, permissionMode } = useMemo(() => lastReported(events), [events])
-  if (sessionId === null) return { vendor: undefined, model: null, permissionMode: null }
+  if (sessionId === null) return { starting: false, vendor: undefined, model: null, permissionMode: null }
   const view = [...Object.values(orchestrators), ...Object.values(nodes)].find((each) => each.sessionId === sessionId)
-  return { vendor: view?.vendor, model: reportedModel(model, view?.model ?? null), permissionMode }
+  return { starting: view?.state === 'starting', vendor: view?.vendor, model: reportedModel(model, view?.model ?? null), permissionMode }
 }
 
 /** A tooltip of what is known, a line each, none twice; why the picker is inactive comes first. */
@@ -459,8 +462,10 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   const reported = useReported(sessionId)
   // Until a system/init confirms a pick (store.ts, `modelPick`) the Session runs the model before it.
   const running = modelPick === null ? reported.model : null
-  const { models, refresh: refreshModels } = useModels(sessionId, reported.vendor === 'codex' ? reported.model : null)
-  const { capabilities, refresh: refreshCapabilities } = useCapabilities(sessionId)
+  // A new Session shows its chat while its agent starts (worfy-polish ticket 553): what was asked then is asked again.
+  const of = reported.starting ? STARTING : reported.vendor === 'codex' ? reported.model : null
+  const { models, refresh: refreshModels } = useModels(sessionId, of)
+  const { capabilities, refresh: refreshCapabilities } = useCapabilities(sessionId, reported.starting ? STARTING : null)
   const refresh = () => {
     refreshModels()
     refreshCapabilities()

@@ -17,6 +17,8 @@ import { ms } from '../time-scale'
 const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined }))
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined } }))
 vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), dataRoot: () => heard.root, diagnosticsDir: () => join(heard.root, 'diagnostics') }))
+// Its folders come from the login shell of this computer.
+vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), claudeHomes: () => Promise.resolve([heard.root]), codexHomes: () => Promise.resolve([join(heard.root, 'no-codex')]) }))
 vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
 vi.mock('../../src/main/harness/bundled', async (original) => ({ ...(await original<object>()), bundledHarnessVersion: () => '0.4.0+2f35685' }))
 vi.mock('../../src/main/diagnostics/app-log', async (original) => ({

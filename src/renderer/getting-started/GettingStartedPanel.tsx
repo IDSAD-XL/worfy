@@ -86,12 +86,12 @@ const corner: CSSProperties = {
 
 /**
  * The top of the panel and its pill while the window shows the Session view (owner's decision Q22):
- * under the Session's header (44 px, session.css `.w-session__header`) and under the place of its ⌘F
- * find bar (8 px below the header, 32 px high, session.css `.w-session-find`), so Detailed,
- * Interrupt and the find bar stay uncovered. The panel stays there while the find bar is closed: it
+ * under the row of tabs (34 px, session-tabs.css `.w-session-tabs`), the Session's header (44 px,
+ * session.css `.w-session__header`) and the place of its ⌘F find bar (8 px below the header, 32 px
+ * high, session.css `.w-session-find`), so Detailed, Interrupt and the find bar stay uncovered. The panel stays there while the find bar is closed: it
  * does not jump when ⌘F opens it.
  */
-const TOP_IN_SESSION = 'calc(var(--toolbar-height) + 44px + var(--space-2) + 32px + var(--space-2))'
+const TOP_IN_SESSION = 'calc(var(--toolbar-height) + 34px + 44px + var(--space-2) + 32px + var(--space-2))'
 
 const styles = {
   panel: {

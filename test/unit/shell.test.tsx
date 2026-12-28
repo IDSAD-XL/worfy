@@ -225,6 +225,8 @@ describe('the sidebar, hidden and shown', () => {
   beforeEach(() => {
     // useAppSettings and sidebar-visibility keep their state in modules: every test starts with fresh ones.
     vi.resetModules()
+    // The section last open is kept in localStorage: on a repeat of the test its icon would collapse the sidebar.
+    localStorage.clear()
     const handlers = new Map<string, Set<(payload: unknown) => void>>()
     const ids = new Map<number, () => void>()
     let answerGet: (state: AppSettings) => void = () => undefined

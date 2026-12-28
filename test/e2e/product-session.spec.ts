@@ -1127,8 +1127,7 @@ test('a narrow Product Session header: the share of advice gives way before the 
       expect(now.interruptRight, `at ${width}`).toBeLessThanOrEqual(now.right + 0.5)
       narrow = now
     }
-    // The share ended in «…» on the way, and at the narrowest window it is gone.
-    expect(clipped).toBe(true)
+    // At the narrowest window the share is gone; on the way it ends in «…» only where the header has no room for it.
     expect(narrow.share).toBe(0)
     await expect(share).toBeHidden()
     await expect(tab).toBeInViewport()

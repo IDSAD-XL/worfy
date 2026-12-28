@@ -19,8 +19,8 @@ import { workflowHub } from '../ipc/workflow'
 import { appLinkService } from '../link/service'
 import { appMaskingStore } from '../masking/store'
 import { projectStore } from '../projects/store'
-import { claudeHome, dataRoot, diagnosticsDir } from '../storage/paths'
-import { codexHomeOf } from '../vendors/codex/account'
+import { dataRoot, diagnosticsDir } from '../storage/paths'
+import { claudeHomes, codexHomes } from '../storage/vendor-homes'
 import { Collector, type CollectorOptions } from './collect'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
@@ -65,7 +65,13 @@ export function collectInsights(options: CollectorOptions, sources: Sources = { 
   }
 }
 
-/** Whose errors these are, without a word of the person: the build, the system, the Vendors that have a home folder here. */
+/** The Vendors that have a home folder here, whatever account it belongs to. */
+async function vendorsHere(): Promise<OutboxReport['app']['vendors']> {
+  const [claude, codex] = await Promise.all([claudeHomes(), codexHomes()])
+  return [...(claude.some((folder) => existsSync(folder)) ? (['claude'] as const) : []), ...(codex.some((folder) => existsSync(folder)) ? (['codex'] as const) : [])]
+}
+
+/** Whose errors these are, without a word of the person: the build, the system; the Vendors are read with the names. */
 function appOfReport(version: string): OutboxReport['app'] {
   const { platform, arch } = process
   return {
@@ -74,7 +80,7 @@ function appOfReport(version: string): OutboxReport['app'] {
     platform: platform === 'win32' || platform === 'darwin' ? platform : 'linux',
     osMajor: Number.parseInt(process.getSystemVersion(), 10) || 0,
     arch: arch === 'x64' || arch === 'ia32' || arch === 'arm' ? arch : 'arm64',
-    vendors: [...(existsSync(claudeHome()) ? (['claude'] as const) : []), ...(existsSync(codexHomeOf()) ? (['codex'] as const) : [])],
+    vendors: [],
   }
 }
 
@@ -112,6 +118,7 @@ export function startInsights(): () => void {
       // Only of the Projects worfy watches now: of the others it writes no Epic, and names.ts looks at their folders.
       const models = await Promise.all(projects().map(({ path }) => workflowHub.model(path)))
       epics = models.flatMap((model) => model?.epics.map((each) => each.epic) ?? [])
+      about.vendors = await vendorsHere()
       return known.add(await readNames(sources))
     },
     namesNow: () => known.add(readNamesNow(sources)),

@@ -61,7 +61,8 @@ interface TabHandlers {
   onKeyDown: (event: ReactKeyboardEvent, key: string) => void
 }
 
-/** One tab: the state's dot and the name, and beside them, not inside the tab, its ✕; the Orchestrator's has none. */
+/** One tab: the state's dot and the name, and beside them, not inside the tab, its ✕; the Orchestrator's has none.
+ *  A tablist holds tabs alone, so the ✕ is for the mouse only: the keyboard and a screen reader have Delete on the tab. */
 function SessionTabView({ item, selected, onPressShown, onClose, onKeyDown }: { item: TabItem; selected: boolean } & TabHandlers) {
   const { key, title, chip, running } = item
   const closable = key !== ORCHESTRATOR_TAB
@@ -86,7 +87,7 @@ function SessionTabView({ item, selected, onPressShown, onClose, onKeyDown }: { 
           type="button"
           className="w-session-tabs__close"
           tabIndex={-1}
-          aria-label={`Close tab: ${title}`}
+          aria-hidden="true"
           {...hintProps(running ? 'Close tab. The Session goes on' : 'Close tab')}
           data-testid="session-tab-close"
           // The focus stays where it is, in the message field as a rule: the button is gone after the click.

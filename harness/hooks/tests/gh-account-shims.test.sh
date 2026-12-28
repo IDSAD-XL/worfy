@@ -156,7 +156,8 @@ cp "$HOOK" "$HARNESS/hooks/hook-stdin.mjs" "$TP/it's a folder/hooks/"
 : >"$ENVF"
 start_kind assistant-chat "$T/it's a folder/hooks/gh-token-env.mjs"
 got="$(PATH="${PATH#*:}" bash -c 'source "$1"; command -v gh' _ "$ENVF")"
-[ "$got" = "$TP/it's a folder/shims/gh" ] && ok "hook, assistant-chat: a folder with a space and a quote" || bad "hook, a folder with a quote: '$got'"
+# The same file: Git Bash may name the temporary folder in another way (/tmp or /d/a/_temp).
+[ -n "$got" ] && [ "$got" -ef "$TP/it's a folder/shims/gh" ] && ok "hook, assistant-chat: a folder with a space and a quote" || bad "hook, a folder with a quote: '$got'"
 for kind in '' assistant product; do
     : >"$ENVF"
     PATH="${PATH#*:}" start_kind "$kind" "$HOOK"

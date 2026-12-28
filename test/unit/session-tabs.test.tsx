@@ -358,6 +358,8 @@ describe('closing a tab', () => {
     await show({ nodeId: 'done', projectId: A, external: { sessionId: S_DONE } })
     expect(button('one').contains(cross('one'))).toBe(false)
     expect(cross('one')!.tabIndex).toBe(-1)
+    // A tablist may hold tabs alone (axe, aria-required-children).
+    expect(within(row()).queryAllByRole('button')).toEqual([])
     expect(cross('one')!.getAttribute('data-kit-hint')).toBe('Close tab. The Session goes on')
     expect(cross('done')!.getAttribute('data-kit-hint')).toBe('Close tab')
   })

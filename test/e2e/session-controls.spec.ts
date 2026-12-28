@@ -480,7 +480,7 @@ test('on the default model the pickers do not make the bar under the input field
     // And they take no more than their full width: with a short model name the rest is the spacer's.
     await choose(window, model, 'Sonnet')
     await expect(model).toHaveAttribute('data-value', 'sonnet')
-    await expect(model).toHaveAttribute('title', 'Sonnet')
+    await expect(model).toHaveAttribute('title', /^Sonnet\n/u)
     expect(Math.abs((await width(pickers.locator('xpath=..'))) - (await width(pickers)))).toBeLessThan(1)
   } finally {
     await launched.close()

@@ -65,6 +65,7 @@ const CHECK_WORDS = 'checks check source interval sleep outside work hours'
 
 const GENERAL_ROWS = {
   on: { label: SWITCH_LABEL, words: 'turn on off' },
+  chat: { label: 'What the chat may do', words: 'rights access permissions full everything files commands web Masking' },
   days: { label: 'Work days', description: 'Checks that sleep wait outside work hours. Urgent items still reach you.', words: 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday weekend' },
   hours: { label: 'Work hours', words: 'quiet time from to' },
   zone: { label: 'Time zone', words: 'UTC' },
@@ -257,8 +258,8 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
           <SettingSwitch label={SWITCH_LABEL} checked={on} onChange={(next) => choose({ assistant: { on: next } })} testId="settings-assistant-switch" />
         </span>
       </SettingRow>
-      <SettingRow label="What the chat may do" description={CHAT_RIGHTS_TEXT[chat]} testId="settings-assistant-chat">
-        <Select aria-label="What the chat may do" value={chat} options={CHAT_RIGHTS_OPTIONS} onChange={(value) => choose({ assistant: { chat: value } })} />
+      <SettingRow row={GENERAL_ROWS.chat} description={CHAT_RIGHTS_TEXT[chat]} testId="settings-assistant-chat">
+        <Select aria-label={GENERAL_ROWS.chat.label} value={chat} options={CHAT_RIGHTS_OPTIONS} onChange={(value) => choose({ assistant: { chat: value } })} />
       </SettingRow>
       <WorkHoursRows hours={hours} choose={(next) => choose({ assistantSchedule: { workHours: next } })} />
       {shows(...CHECK_KINDS.map((kind) => GENERAL_ROWS[kind])) ? <div className="w-asst-set__group">Checks</div> : null}

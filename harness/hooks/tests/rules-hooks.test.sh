@@ -254,7 +254,7 @@ for kind in '' product plain; do
     expect_silent "kind '$kind': assistant-chat"
 done
 
-# What the part assistant-chat tells the Session (worfy-polish ticket 556, point 5).
+# What the part assistant-chat tells the Session.
 cflat="$(tr '\n' ' ' <"$RULES/assistant-chat.md" 2>/dev/null | tr -s ' ')"
 for p in 'only after an attempt that failed' 'read the skill it calls, whole' 'exists and answers' 'at once, without a question' \
     'goes as a card the user accepts' 'the exact text or command, and where it goes' "after the user's yes" \

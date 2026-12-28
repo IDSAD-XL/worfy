@@ -310,7 +310,7 @@ function startMac(wire: Wire, files = { partner: null as PartnerFile | null, wak
     return () => clearTimeout(timer)
   }
   const partner = new PartnerItems({
-    partner: () => (state.record.home === MAC ? PC : null),
+    partner: () => (MAC === state.record.home ? PC : null),
     link: () => ({ name: 'PC', online: wire.online, refuses: wire.level === 'off', epoch: wire.epoch }),
     call: (_machine, channel, input) => wire.call(channel, input),
     store: { read: () => structuredClone(files.partner), write: (file) => void (files.partner = structuredClone(file)) },

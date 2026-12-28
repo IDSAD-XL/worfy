@@ -1,7 +1,7 @@
 // How src/main/index.ts opens worfy's own log (worfy-insights ticket 01), over a mocked `electron`: only the process that
 // holds the single-instance lock writes <data folder>/diagnostics/app.log, from the first step of its start on, and the
 // quit writes the count of the lines without a label.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 import { parseAppLog } from '../../src/main/diagnostics/app-log'
@@ -50,6 +50,11 @@ const file = (): string => join(diagnosticsDir(), 'app.log')
 
 beforeEach(() => {
   vi.resetModules()
+  // Each test starts main anew: what the one before it left would answer for it.
+  electron.quit.length = 0
+  electron.quits = 0
+  process.removeAllListeners('uncaughtExceptionMonitor')
+  rmSync(file(), { force: true })
   console.warn = () => undefined
   console.error = () => undefined
 })
