@@ -14,6 +14,10 @@
 // The merge condition, on the PR's head commit (profile workflow.ci "pr": CI runs on every PR):
 //   - the PR is not a draft (isDraft): a draft waits with the reason `draft`, whatever its CI and review say, and the
 //     reading under the main-branch lock asks again;
+//   - its base is the main branch (baseRefName): a PR into another branch (a stacked PR) waits with the reason `its base is
+//     <base>, not <branch>: …`; under the lock the base is read again, last right before the merge and once it is merged. A
+//     PR GitHub shows as merged into another branch counts only when its merge commit is on the main branch; else it is
+//     red and its ticket stays open. The documents PRs are held to the same (intoMain);
 //   - no run of the CI workflow (ci_workflow) on the head is queued or in progress — a newer run is coming,
 //     even when an older check of ci_check exists;
 //   - the latest check run named ci_check is completed with conclusion success;
@@ -188,8 +192,8 @@
 // by default; bin/profile --json): the checkout _resolved.checkout, the base branch worktree.base (`origin/main`; without
 // it the branch origin/HEAD points to), the CI check workflow.ci_check, the Check marks of every `check` Stage of the
 // Pipeline (_resolved.pipeline), the tickets root tickets.root, and as the CI workflow the workflow of the run that holds
-// the latest ci_check check run on the head. It fetches the base branch, then reads what a pass reads — not a draft, the
-// CI check and no CI run in progress, the `review` mark (never carried: there is no verified head), the Check marks, the
+// the latest ci_check check run on the head. It fetches the base branch, then reads what a pass reads — not a draft, its base the
+// main branch, the CI check and no CI run in progress, the `review` mark (never carried: there is no verified head), the Check marks, the
 // Code story of the branch's ticket, the main branch not red (docs_only: only the tickets root is
 // documents) — and a conflict or a mergeable GitHub has not computed (UNKNOWN: not ready). A PR with documents only (every
 // path inside the tickets root, as for docs_only null) is read as land merges its own documents PR: the CI check and a
@@ -470,9 +474,28 @@ function ghJson(st, args, what) {
         throw unread(`${what}: gh printed no JSON`)
     }
 }
-// isDraft: a draft never merges; headRefName: the branch names the PR's ticket (tickets.branch, land --check).
-const PR_FIELDS = "number,state,headRefOid,mergeable,mergeStateStatus,mergeCommit,isDraft,headRefName"
+// isDraft: a draft never merges; headRefName: the branch names the PR's ticket (tickets.branch, land --check);
+// baseRefName: the branch the PR merges into (intoMain).
+const PR_FIELDS = "number,state,headRefOid,mergeable,mergeStateStatus,mergeCommit,isDraft,headRefName,baseRefName"
 const prView = (st, n) => ghJson(st, ["pr", "view", String(n), "--json", PR_FIELDS], `gh pr view ${n}`)
+// The PR v (prView) merges into the main branch, or is merged there; else it waits. A PR whose base is another branch (a
+// stacked PR) merges into that branch: its ticket would be marked done with nothing of it on the main branch. Merged
+// into another branch, it counts only once its merge commit is on the main branch (that branch merged with its commits).
+function intoMain(st, v) {
+    const base = v.baseRefName
+    if (base === st.branch) return
+    if (typeof base !== "string" || !base) throw unread(`gh does not name the base branch of #${v.number}`)
+    if (v.state !== "MERGED") throw new Wait(`its base is ${base}, not ${st.branch}: merged now, its change would not be on ${st.branch} — merge ${base} first, then gh pr edit ${v.number} --base ${st.branch}`)
+    const sha = v.mergeCommit && v.mergeCommit.oid
+    if (sha && onMain(st, sha)) return
+    throw new Wait(`it is merged into ${base}, not into ${st.branch}, and its commit ${short(sha || "unknown")} is not on ${st.branch}: its ticket stays open — bring the change to ${st.branch} with a new PR`, "red")
+}
+// Whether the commit sha is on the main branch as the remote has it now.
+function onMain(st, sha) {
+    const remote = st.remote || "origin"
+    git(["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
+    return haveCommit(st, sha) && run([GIT, []], ["merge-base", "--is-ancestor", sha, `refs/remotes/${remote}/${st.branch}`], st.repo).code === 0
+}
 // The commit statuses of a commit, the latest per context: {context: {state, description}}.
 function statuses(st, sha) {
     const s = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${sha}/status?per_page=100`], `the statuses of ${short(sha)}`)
@@ -1221,6 +1244,7 @@ async function mergeOne(st, n, head, verify) {
         let v
         for (let retry = 0; ; retry++) {
             v = prView(st, n)
+            if (v.state === "MERGED" || v.state === "OPEN") intoMain(st, v)
             if (v.state === "MERGED") return (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
             if (v.isDraft) throw new Wait("draft")
@@ -1236,19 +1260,25 @@ async function mergeOne(st, n, head, verify) {
         const behind = v.mergeStateStatus === "BEHIND"
         if (behind) log(`#${n}: BEHIND without a conflict — merging without a rebase`)
         verify()
+        // the base once more, right before the merge: verify asks gh many times, and --match-head-commit holds the head only
+        intoMain(st, prView(st, n))
         const r = gh(st, ["pr", "merge", String(n), "--squash", "--match-head-commit", head])
         if (r.code !== 0 && behind)
             throw new Wait(`BEHIND: the base branch requires an up-to-date branch, rebase — gh pr merge exit ${r.code}: ${firstLine(r.err)}`)
         if (r.code !== 0) throw new Wait(`gh pr merge failed (exit ${r.code}): ${firstLine(r.err)}`)
         for (let read = 1; ; read++) {
             let seen
+            let after = null
             try {
-                const after = prView(st, n)
-                if (after.state === "MERGED") return (after.mergeCommit && after.mergeCommit.oid) || "unknown"
+                after = prView(st, n)
                 seen = `it is ${after.state}`
             } catch (e) {
                 if (!(e instanceof Wait)) throw e
                 seen = e.message
+            }
+            if (after && after.state === "MERGED") {
+                intoMain(st, after)
+                return (after.mergeCommit && after.mergeCommit.oid) || "unknown"
             }
             if (read >= MERGED_READS) throw new Wait(`gh pr merge exited 0, but the PR is not merged yet (${seen}): GitHub may hold it in a merge queue`, "ci")
             log(`#${n}: gh pr merge exited 0, not merged yet (${seen}), reading it again in ${T.retry} s`)
@@ -1264,12 +1294,14 @@ async function landPr(file, st, pr) {
         const v = prView(st, pr.number)
         let sha
         if (v.state === "MERGED") {
+            intoMain(st, v)
             sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             log(`#${pr.number}: GitHub shows it merged already (${sha}), recorded`)
         } else {
             if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
             // a draft is not for merging, whatever its CI and review say
             if (v.isDraft) throw new Wait("draft")
+            intoMain(st, v)
             const head = v.headRefOid
             ready(st, pr, head, true)
             sha = await mergeOne(st, pr.number, head, () => ready(st, pr, head, false))
@@ -1770,6 +1802,7 @@ async function driveDocs(file, st) {
                 v = prView(st, d.pr)
             }
             let sha
+            if (v.state === "MERGED" || v.state === "OPEN") intoMain(st, v)
             if (v.state === "MERGED") sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             else {
                 if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
@@ -1994,6 +2027,7 @@ async function flushDocs(qf) {
                         return
                     }
                     let sha
+                    if (v.state === "MERGED" || v.state === "OPEN") intoMain(q, v)
                     if (v.state === "MERGED") sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
                     else {
                         if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
@@ -2406,6 +2440,7 @@ async function checkOne(argv) {
         const { st, profile, checks, view: v } = set
         if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
         if (v.isDraft) return say(1, "waits: draft")
+        intoMain(st, v)
         const head = v.headRefOid
         const ticket = ticketOfBranch(v.headRefName, field(profile, "tickets", "branch"))
         const pr = { number: Number(n), checks, ...(ticket ? { epic: ticket.epic, ticket: ticket.nn } : {}) }
