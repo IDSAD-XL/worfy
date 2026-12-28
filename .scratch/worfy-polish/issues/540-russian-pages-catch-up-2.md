@@ -23,8 +23,11 @@ Source: чтение русских страниц 2026-12-28, head `17d054100`:
 ## Готово, когда
 
 - [ ] Каждая русская страница говорит то, что английская в главной ветке: `node scripts/feature-docs-lag.mjs` не называет ни одной.
+  - evidence: test-run pass · `node scripts/feature-docs-lag.mjs` exit 0, 0 behind, on the squash of this branch over main · mac - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
 - [ ] `node scripts/check-feature-docs.mjs`, `node scripts/check-personal.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs`, `node scripts/check-personal.mjs` exit 0 · mac - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
 - [ ] Семь страниц пункта 4 прочитаны от первой строки до последней.
+  - evidence: commit pass · docs: carry over what the English pages gained up to batch 60, and read seven pages whole · - - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
