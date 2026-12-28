@@ -11,6 +11,7 @@ import { CPU_PROFILE_MS, type BlockDay, type RecentLine } from '../../shared/ipc
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
 import { SettingRow } from './controls'
+import { useSettingsShown, type SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 42
@@ -19,6 +20,20 @@ export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'activity'
 
 export const EMPTY_TEXT = 'No blocks over 200 ms and no frames of 100 ms or more'
+
+export const searchRows = {
+  blocks: {
+    label: 'Main thread blocks and long frames',
+    description:
+      'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The logs stay on this Machine.',
+    words: 'open log folder freeze slow performance',
+  },
+  profile: {
+    label: 'CPU profile',
+    description: `Records what worfy’s main process and this window run for ${CPU_PROFILE_MS / 1000} s, into two .cpuprofile files in the log folder.`,
+    words: 'record slow performance',
+  },
+} satisfies SettingsRows
 
 type Read = { state: 'reading' } | { state: 'read'; days: BlockDay[]; rendererDays: BlockDay[]; recent: RecentLine[] } | { state: 'failed'; problem: string }
 
@@ -59,6 +74,8 @@ function DayRows({ days, rendererDays }: { days: BlockDay[]; rendererDays: Block
 }
 
 export default function DiagnosticsSection(): ReactElement {
+  // The log itself is no setting: a search that finds one of the two rows leaves it out.
+  const { whole } = useSettingsShown()
   const [read, setRead] = useState<Read>({ state: 'reading' })
   const [problem, setProblem] = useState<string>()
   const [profile, setProfile] = useState<Profile>({ state: 'idle' })
@@ -87,11 +104,9 @@ export default function DiagnosticsSection(): ReactElement {
   return (
     <div data-testid="settings-diagnostics">
       <SettingRow
-        label="Main thread blocks and long frames"
+        row={searchRows.blocks}
         description={
-          problem === undefined ? (
-            'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The logs stay on this Machine.'
-          ) : (
+          problem === undefined ? undefined : (
             <span role="alert">The folder did not open: {problem}</span>
           )
         }
@@ -99,7 +114,7 @@ export default function DiagnosticsSection(): ReactElement {
         <Button onClick={openFolder}>Open log folder</Button>
       </SettingRow>
       <SettingRow
-        label="CPU profile"
+        row={searchRows.profile}
         description={
           profile.state === 'recording' ? (
             `Recording for ${CPU_PROFILE_MS / 1000} s what worfy’s main process and this window run…`
@@ -107,14 +122,12 @@ export default function DiagnosticsSection(): ReactElement {
             `${plural(profile.saved, 'CPU profile')} saved in the log folder.`
           ) : profile.state === 'failed' ? (
             <span role="alert">The CPU profile was not saved: {profile.problem}</span>
-          ) : (
-            `Records what worfy’s main process and this window run for ${CPU_PROFILE_MS / 1000} s, into two .cpuprofile files in the log folder.`
-          )
+          ) : undefined
         }
       >
         <Button onClick={recordProfile}>{profile.state === 'recording' ? 'Stop and save' : 'Record CPU profile'}</Button>
       </SettingRow>
-      {read.state === 'reading' ? null : read.state === 'failed' ? (
+      {read.state === 'reading' || !whole ? null : read.state === 'failed' ? (
         <p role="alert" className="w-setting-row__description">
           The log could not be read: {read.problem}
         </p>

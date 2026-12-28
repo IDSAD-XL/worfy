@@ -1,0 +1,238 @@
+/* The row of tabs over the Session view (SessionTabs.tsx, worfy-polish ticket 552): 34 px over the header of the Session
+   shown. Every colour and size comes from tokens.css. The line under the row is drawn inside it, so the tab shown covers
+   it with the header's own ground and the two read as one surface; no tab has a frame of its own. */
+
+.w-session-view {
+  --w-session-tabs-fade: 24px;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.w-session-view__panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.w-session-tabs {
+  flex: none;
+  display: flex;
+  height: 34px;
+  min-width: 0;
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+/* A Product Session's header stands on the toolbar's ground (session.css): its row takes that header's line and ground. */
+.w-session-view:has(> .w-session-view__panel > .w-session--product) .w-session-tabs {
+  box-shadow: inset 0 -1px 0 var(--toolbar-border);
+}
+
+/* Scrolls sideways by the wheel; no scrollbar: the edges say there is more. */
+.w-session-tabs__row {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: var(--w-session-tabs-fade);
+}
+
+.w-session-tabs__row[data-more-left] {
+  mask-image: linear-gradient(to right, transparent, black var(--w-session-tabs-fade));
+}
+
+.w-session-tabs__row[data-more-right] {
+  mask-image: linear-gradient(to left, transparent, black var(--w-session-tabs-fade));
+}
+
+.w-session-tabs__row[data-more-left][data-more-right] {
+  mask-image: linear-gradient(to right, transparent, black var(--w-session-tabs-fade), black calc(100% - var(--w-session-tabs-fade)), transparent);
+}
+
+.w-session-tabs__tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  min-width: 96px;
+  max-width: 220px;
+  box-sizing: border-box;
+}
+
+/* A short line between two tabs, none beside the one shown. */
+.w-session-tabs__tab:not([data-selected])::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.w-session-tabs__tab:has(+ .w-session-tabs__tab[data-selected])::after {
+  display: none;
+}
+
+.w-session-tabs__tab[data-selected] {
+  background: var(--surface);
+  box-shadow: inset 0 2px 0 var(--accent), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border);
+}
+
+.w-session-tabs__tab[data-selected]:first-child {
+  box-shadow: inset 0 2px 0 var(--accent), inset -1px 0 0 var(--border);
+}
+
+.w-session-view:has(> .w-session-view__panel > .w-session--product) .w-session-tabs__tab[data-selected] {
+  background: var(--toolbar);
+}
+
+.w-session-tabs__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  /* On the right the room of the ✕, which lies over the tab, beside it in the page. */
+  padding: 0 32px 0 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  text-align: left;
+}
+
+.w-session-tabs__tab:not(:has(.w-session-tabs__close)) .w-session-tabs__open {
+  padding-right: 14px;
+}
+
+.w-session-tabs__tab[data-selected] .w-session-tabs__open {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The ring inside the tab: outside, the row would cut it. */
+.w-session-tabs__open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.w-session-tabs__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The state's word: the tooltip shows it, a screen reader reads it after the name. */
+.w-session-tabs__state {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ✕: on the tab shown and on the one under the pointer or in focus, as in an IDE; its room is always kept. */
+.w-session-tabs__close {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+.w-session-tabs__tab[data-selected] .w-session-tabs__close,
+.w-session-tabs__tab:hover .w-session-tabs__close,
+.w-session-tabs__tab:focus-within .w-session-tabs__close {
+  opacity: 1;
+}
+
+.w-session-tabs__close:hover {
+  color: var(--text);
+}
+
+.w-session-tabs__all {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.w-session-tabs__all[aria-expanded='true'] {
+  background: var(--selected);
+}
+
+/* The state of a Session as a dot, in the colours of its Node's chip (theme/chip.css). Each state has its own shape as
+   well: one that waits for the person has a ring around it, a finished one is hollow. */
+.w-session-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--ready-dot);
+}
+
+.w-session-dot[data-status='working'] {
+  background: var(--working-dot);
+}
+
+.w-session-dot[data-status='blocked'] {
+  background: var(--blocked-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blocked-ring) 30%, transparent);
+}
+
+.w-session-dot[data-status='done'],
+.w-session-dot[data-status='stopped'] {
+  border: 1.5px solid var(--text-muted);
+  background: transparent;
+}
+
+/* «All Sessions». A long name ends in «…», its whole text in the tooltip (worfy-polish ticket 51). */
+.w-session-all {
+  min-width: 240px;
+  max-width: min(480px, calc(100vw - 16px));
+}
+
+.w-session-all__item[aria-checked='true'] {
+  background: var(--selected);
+}
+
+.w-session-all__item .w-row__trailing {
+  padding-left: var(--space-2);
+}
+
+.w-session-all__line {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--border);
+}

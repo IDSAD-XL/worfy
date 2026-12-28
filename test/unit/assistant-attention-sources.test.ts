@@ -142,6 +142,15 @@ describe('the seven sources', () => {
     stop()
   })
 
+  it('a `Waits: owner` left in a Ticket set to open or done by hand is no item (worfy-polish ticket 543)', async () => {
+    const left = (num: number, state: 'open' | 'done'): Ticket => ({ ...owner('worfy-x', num), state, statusRaw: state })
+    const h = harness({ [ALPHA.path]: model(ALPHA.path, [left(1, 'open'), left(2, 'done'), owner('worfy-x', 3)]) })
+    const { core, stop } = installAttentionCore(h.sources)
+    await settle()
+    expect(core.items(ALPHA.id).map((item) => item.subject.id)).toEqual(['worfy-x/3'])
+    stop()
+  })
+
   it('a scheduled run (worfy-schedules ticket 06): its Session gives no item of its own, the Schedule does; one of no Project is the Machine\'s', async () => {
     const h = harness({})
     // No `scheduled` of its own: the core asks the runs' list (run-sessions.ts), as the app's does.

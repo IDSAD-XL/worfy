@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useState, type ComponentType, type Key
 import { useNodes, useReactFlow, useStore, useStoreApi, ViewportPortal, type ReactFlowState } from '@xyflow/react'
 import { create } from 'zustand'
 import { SOURCE_NODE_KINDS } from '../../../shared/layout/derived'
-import { EMPTY_LAYOUT, type LayoutNode } from '../../../shared/layout/types'
+import type { LayoutNode } from '../../../shared/layout/types'
 import { SHORTCUTS } from '../../../shared/shortcuts'
 import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
 import { focusModeActive } from '../../focus/focus-state'
@@ -35,7 +35,7 @@ import { isFieldTarget, matches } from '../../shortcuts/match'
 import { useEdgeFocus } from '../edge-focus'
 import { familyOf } from '../family'
 import { takeCamera } from '../follow-request'
-import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash, named } from '../history'
+import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash } from '../history'
 import type { CanvasFlowNode } from '../nodes'
 import {
   canvasSizeOf,
@@ -56,7 +56,8 @@ import { escapeFoldsDoneStack, foldLastDoneStack } from '../sources/epics'
 import { BINDING_ANCHOR_KIND } from '../sources/workflow-bindings'
 import { addTagOps, normalizeTag, removeTagOps, selectionTags } from '../tags'
 import { useElementSize } from '../use-element-size'
-import { currentLayout, screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
+import { refusalWords } from '../said-refusal'
+import { screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
 import './selection-toolbar.css'
 
 export const order = 20
@@ -78,9 +79,7 @@ async function applyAll(ops: LayoutOps, selection: readonly LayoutNode[], list: 
   await grouped(async (group) => {
     for (const op of list) {
       const refusal = await ops.apply(op, group)
-      if (typeof refusal !== 'string') continue
-      const { projectId } = ops
-      refusals.add(projectId === undefined ? refusal : named(refusal, op, currentLayout(projectId) ?? EMPTY_LAYOUT, screenChannel(projectId)))
+      if (typeof refusal === 'string') refusals.add(refusalWords(ops.projectId, op, refusal))
     }
   })
   useRefusals.setState({ refusals: [...refusals], key: selectionKey(selection) })

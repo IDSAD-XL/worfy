@@ -24,6 +24,7 @@ import { canvasSize, centreOn, type CanvasSize } from '../canvas/centre-on'
 import { centredAt, centresOn, endRequest, followsRead, isOpen, takeCamera } from '../canvas/follow-request'
 import { nodeTypes, type CanvasFlowNode } from '../canvas/nodes'
 import { createItems, newNodeData } from '../canvas/overlays/create-items'
+import { applySaid } from '../canvas/said-refusal'
 import { useLayout, useLayoutOps } from '../canvas/useLayout'
 import { useDocs, useDocText } from '../docs/useDocs'
 import { focusModeActive } from '../focus/focus-state'
@@ -33,7 +34,7 @@ import { label, matches as matchesShortcut } from '../shortcuts/match'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { closeFind, drawnUnderTagFilter, openFind, useCanvasRequests } from './canvas-requests'
 import { rectOf, type Rect } from './node-rect'
-import { FIND_LIMIT, findDocs, FindIndex, MIN_FIND_QUERY, orderMatches, selectionScope, snippet, stepMatch, type FindField, type FindMatch } from './search-index'
+import { FIND_LIMIT, findDocs, FindIndex, kindLabel, MIN_FIND_QUERY, orderMatches, selectionScope, snippet, stepMatch, type FindField, type FindMatch } from './search-index'
 
 export const order = 60
 
@@ -135,10 +136,8 @@ function useCreateRequests(projectId: string): void {
         return
       }
       const center = flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 })
-      void ops.apply({
-        op: 'create',
-        node: { kind: type.kind, x: Math.round(center.x - type.defaultWidth / 2), y: Math.round(center.y - type.defaultHeight / 2), w: type.defaultWidth, h: type.defaultHeight, data: newNodeData(type.kind, projectId) },
-      })
+      const node = { kind: type.kind, x: Math.round(center.x - type.defaultWidth / 2), y: Math.round(center.y - type.defaultHeight / 2), w: type.defaultWidth, h: type.defaultHeight, data: newNodeData(type.kind, projectId) }
+      void applySaid(ops, { op: 'create', node }, `create the ${kindLabel(type.kind)}`)
     }
     attempt()
     return () => cancelAnimationFrame(frame)

@@ -17,16 +17,23 @@ session that opens the PR itself writes it now. A PR that only adds or changes p
 `F code_stories.exempt_paths` needs no story.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create` when `F code_stories.pr` prints `on` and the story is not on the branch yet: where it lies, what it says, how `story-check` checks it.
 
+The PR goes into the main branch of the profile, named with `--base`: without it `gh` takes the default branch of
+GitHub, or the branch this one was cut from. `land --main-branch` prints the name by `F worktree.base`, without the
+remote. `land` merges and closes only a PR into the main branch; one that stands on another PR's branch waits until
+`gh pr edit <N> --base <main branch>`.
+
 ```bash
-gh pr create --fill
-gh pr view <N> --json mergeStateStatus
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch -C <repo>) && git push -u origin HEAD:<branch> && gh pr create --fill --base "$MAIN"; echo "EXIT=$?"   # without a terminal gh pushes nothing itself
+gh pr view <N> --json mergeStateStatus,baseRefName
 ```
 
 **The link to the story** — right after `gh pr create`, with `F code_stories.pr` `on`: the PR description gets the
 section `## Code story` with the story's path and a link to it on the branch, through `--body-file`, as the
 cross-machine checks section below. `<story path>` is the story's path from the root of the repository. In Silent
 mode the story is in the Workflow folder and the description gets nothing. A description that already has the
-section keeps it as it is; `ERROR:` — `gh` or the profile failed: run the block again, never take it for a skip:
+section keeps it as it is; `ERROR:` — `gh` or the profile failed: run the block again, never take it for a skip.
+The first block writes the new description into a file. The Bash guard reads such a file before the command runs,
+so a file the same command writes is refused where the project checks its texts:
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
@@ -41,9 +48,15 @@ else
   elif tr -d '\r' <"$B" | grep -qxF "## Code story"; then echo "story section: already there"
   else
     printf '\n## Code story\n\n[`%s`](%s) on the branch; after the merge the same path on the main branch.\n' "<story path>" "$url" >>"$B"
-    gh pr edit <N> --body-file "$B"; echo "EXIT=$?"
+    echo "story section: written, not sent yet"
   fi
 fi
+```
+
+Only when it prints `story section: written, not sent yet`, send the file with a command of its own:
+
+```bash
+gh pr edit <N> --body-file <scratchpad>/pr-<N>-story-body.md; echo "EXIT=$?"
 ```
 
 **The cross-machine label** (`F cross_machine_gate`; exit code 4 or `null` — the
@@ -56,7 +69,7 @@ and the section, through `--body-file`. The section lists the commands of the ti
 items (`F tickets.done_section`) that run on the machine with `serve` beyond its `check` — the ticket
 marks them itself, the skill does not decide which — one line each, with its expected result:
 ``- `<command>` — <expected result>``. No such item — the single line `none`. Write those lines into
-`<section file>` first; the block prints `label` or `no-label`, or a line starting with `ERROR:`
+`<section file>` first; the block prints `label` (the new description is written, not sent yet) or `no-label`, or a line starting with `ERROR:`
 when `gh` failed or listed no files (right after `gh pr create` the list can still be empty): run the
 block again then, never take that for `no-label`. A broken profile (`bin/profile` exit 1) is an
 `ERROR:` too, not an absent field:
@@ -89,10 +102,17 @@ FILES
     if ! gh pr view <N> --json body --jq .body >"$B"; then echo "ERROR: gh pr view <N> --json body failed: run the block again"
     else
       tr -d '\r' <"$B" | grep -qxF "## $sec" || { printf '\n## %s\n\n' "$sec"; cat <section file>; } >>"$B"
-      gh pr edit <N> --add-label "$(F cross_machine_gate.label)" --body-file "$B"; echo "EXIT=$?"
     fi
   fi
 fi
+```
+
+After `label` with no `ERROR:` line, put the label and the description on the PR with a command of its own, for the
+same reason as the link to the story:
+
+```bash
+F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
+gh pr edit <N> --add-label "$(F cross_machine_gate.label)" --body-file <scratchpad>/pr-<N>-body.md; echo "EXIT=$?"
 ```
 
 A description that already has the section keeps it as it is, so a second run adds nothing. The

@@ -411,12 +411,18 @@ export function AcceptanceView() {
     or: () => ['.w-acc-row[data-selected="true"]', '.w-acc-group__title button', '.w-acc__heading'].map((each) => frame.current?.querySelector<HTMLElement>(each)).find((each) => each != null),
   })
   const empty = state !== null && state.groups.every((group) => group.rows.length === 0)
+  const unread = state?.unread ?? []
   return (
     <div ref={frame} className="w-acc" data-testid="acceptance-view">
       <h1 className="w-acc__heading" tabIndex={-1}>Acceptance</h1>
       {error !== null ? <p className="w-acc-error">{error}</p> : null}
       {state === null && error === null ? <p className="w-acc-muted">Reading the Tickets…</p> : null}
-      {empty ? <p className="w-acc-muted" data-testid="acceptance-empty">No check waits for you</p> : null}
+      {unread.map(({ projectId, projectName, reason }) => (
+        <p key={projectId} className="w-acc-error" data-testid="acceptance-unread">
+          The Tickets of {projectName} could not be read: {reason}
+        </p>
+      ))}
+      {empty && unread.length === 0 ? <p className="w-acc-muted" data-testid="acceptance-empty">No check waits for you</p> : null}
       {state !== null && !empty ? (
         <div className="w-acc__panes">
           <GroupList selected={selected} />

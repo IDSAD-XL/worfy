@@ -435,15 +435,17 @@ export class Orchestrators {
 
   /**
    * "New Orchestrator Session" (ticket 18): the current Session closes and stays in the history as its
-   * transcript; a new Session becomes the Project's Orchestrator, with its cost from zero. Refused
-   * during a turn, like closing any Session (resume.ts).
+   * transcript; a new Session becomes the Project's Orchestrator, with its cost from zero. Refused like closing any
+   * Session (closeRefusal, resume.ts): during a turn, and while more background tasks live — the agents of a Wave — than
+   * the `endTasks` the person agreed to end.
    */
-  async newConversation(projectId: string): Promise<OrchestratorView> {
+  async newConversation(projectId: string, endTasks = 0): Promise<OrchestratorView> {
     await this.open(projectId)
     const entry = this.entries.get(projectId)
     if (entry === undefined) throw new Error(`the Orchestrator of ${projectId} was stopped`)
     if (entry.launch.unattended) throw new Error(AUTOPILOT_OWNS_ORCHESTRATOR)
-    const refusal = closeRefusal(this.current(entry).state)
+    const session = entry.run?.session ?? null
+    const refusal = session === null ? null : closeRefusal(session, 'a new Orchestrator Session', endTasks)
     if (refusal !== null) throw new Error(refusal)
     const old = entry.run
     if (old) {
@@ -1055,6 +1057,7 @@ export class Orchestrators {
         }
         break
       case 'background_tasks':
+        next.backgroundTasks = event.tasks.length
         // A task still alive, or the last one ending outside a turn: the turn its task-notification starts is still to come.
         run.turnSinceTasks = event.tasks.length === 0 && inTurn(this.current(entry).state)
         // The last task ended: its task-notification starts a turn, which the relaunch waits for;
@@ -1349,6 +1352,7 @@ function sameView(a: Omit<OrchestratorView, 'version'>, b: Omit<OrchestratorView
     a.vendor === b.vendor &&
     a.model === b.model &&
     a.costUsd === b.costUsd &&
-    a.statusBlock === b.statusBlock
+    a.statusBlock === b.statusBlock &&
+    a.backgroundTasks === b.backgroundTasks
   )
 }

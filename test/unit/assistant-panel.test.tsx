@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
+import { CHAT_DOES_MORE, CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
+import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -20,7 +21,9 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
 const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDialog')
-const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { ASSISTANT_SECTION, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { acceptAppSettings } = await import('../../src/renderer/settings/useAppSettings')
+const { useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
 const { useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
 const { ASSISTANT_DRAFT, clearDraft } = await import('../../src/renderer/session/drafts')
 
@@ -84,6 +87,7 @@ beforeEach(() => {
   ipc.invoke.mockReset()
   ipc.invoke.mockResolvedValue({ ok: true, value: {} })
   useAssistant.setState({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null })
+  useSidebarScope.setState({ section: ASSISTANT_SECTION })
 })
 
 afterEach(() => {
@@ -142,6 +146,62 @@ describe('Chat is one conversation that goes on (worfy-polish ticket 371)', () =
     rerender(<AssistantPanel view={view({ conversation })} />)
     expect(screen.getByTestId('assistant-message').textContent).toBe('')
     screen.getByLabelText('Assistant is writing')
+  })
+})
+
+describe('the Chat that may do everything (worfy-polish ticket 556)', () => {
+  beforeEach(() => useAssistant.setState({ tab: 'chat' }))
+  const message = (id: string, text: string) => ({ id, at: NOW, who: 'assistant' as const, text, state: 'done' as const, reason: 'user' as const, rating: null })
+  const question: NonNullable<AssistantView['questions']>[number] = {
+    type: 'permission_request',
+    requestId: 'r-1',
+    toolUseId: 'toolu_1',
+    suggestions: [],
+    toolName: 'Bash',
+    subject: 'cd /work/shop/build && rm -rf *',
+    title: 'Claude wants to run a command',
+    description: 'Delete the build',
+    input: { command: 'cd /work/shop/build && rm -rf *' },
+    options: [
+      { id: 'o-allow', kind: 'allow', label: 'Allow' },
+      { id: 'o-deny', kind: 'deny', label: 'Deny' },
+    ],
+    blockedPath: null,
+  }
+
+  it('shows what Claude Code asks with the whole command, and sends the answer that was clicked', async () => {
+    ipc.invoke.mockResolvedValue({ ok: true, value: { answered: true } })
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [message('m1', 'Hello')], questions: [question] })} />)
+    const asked = screen.getByTestId('assistant-question')
+    expect(within(asked).getByTestId('permission-input').textContent).toContain('cd /work/shop/build && rm -rf *')
+    expect(within(asked).getAllByRole('button').map((each) => each.textContent)).toEqual(['Allow', 'Deny'])
+    await act(async () => fireEvent.click(within(asked).getByRole('button', { name: 'Deny' })))
+    expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.answer')).toEqual([['assistant.answer', { requestId: 'r-1', optionId: 'o-deny' }]])
+    rerender(<AssistantPanel view={view({ conversation: [message('m1', 'Hello')] })} />)
+    expect(screen.queryByTestId('assistant-question')).toBeNull()
+  })
+
+  it('a question marks the tab of the chat, whichever tab is open', () => {
+    useAssistant.setState({ tab: 'waits' })
+    const { rerender } = render(<AssistantPanel view={view({ questions: [question] })} />)
+    expect(within(screen.getByRole('tab', { name: /^Chat/u })).getByTestId('assistant-chat-asks').textContent).toBe('1')
+    expect(screen.queryByTestId('assistant-question')).toBeNull()
+    rerender(<AssistantPanel view={view()} />)
+    expect(screen.queryByTestId('assistant-chat-asks')).toBeNull()
+  })
+
+  it('says so when the question was over before the click', async () => {
+    ipc.invoke.mockResolvedValue({ ok: true, value: { answered: false } })
+    render(<AssistantPanel view={view({ questions: [question] })} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow' })))
+    expect(screen.getByRole('alert').textContent).toBe('This request is no longer open')
+  })
+
+  it('a note of worfy is no message of the Assistant and has no rating', () => {
+    render(<AssistantPanel view={view({ conversation: [message('m1', 'Hello'), { ...message('n1', CHAT_DOES_MORE), note: true }] })} />)
+    expect(screen.getByTestId('assistant-chat-note').textContent).toBe(CHAT_DOES_MORE)
+    expect(within(screen.getByTestId('assistant-chat-note')).queryAllByRole('button')).toEqual([])
+    expect(screen.getAllByTestId('assistant-message')).toHaveLength(1)
   })
 })
 
@@ -380,7 +440,7 @@ describe('the introduction in the section (worfy-assistant ticket 16)', () => {
     render(<AssistantPanel view={view({ on: false, offer: { owed: true, notice: false } })} />)
     const offer = screen.getByRole('region', { name: 'Meet Assistant' })
     expect(offer.textContent).toContain('It does')
-    expect(offer.textContent).toContain('It never')
+    expect(offer.textContent).toContain('On its own it never')
     expect(offer.textContent).toMatch(/uses your Claude Limits/u)
     expect(offer.textContent).not.toMatch(/[$€]|USD|price/iu)
     expect(offer.textContent).toContain('worfy asks once')
@@ -572,6 +632,52 @@ describe('the Chat tab with a scroll that returns a value (worfy-polish ticket 1
       if (original === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
       else Object.defineProperty(Element.prototype, 'scrollIntoView', original)
     }
+  })
+})
+
+describe('the Chat tab out of sight (worfy-polish ticket 554: the sections of a collapsed sidebar stay mounted)', () => {
+  type Said = AssistantView['conversation'][number]
+  const said = (id: string, state: Said['state'] = 'done'): Said => ({ id, at: NOW, who: 'assistant', text: `Message ${id}`, state, reason: 'user', rating: null })
+  const scroll = vi.fn()
+  let revision = 0
+  const sidebarOpen = (normal: boolean): void => {
+    revision += 1
+    act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision }))
+  }
+  const section = (id: string): void => act(() => useSidebarScope.setState({ section: id }))
+  const leave: Record<string, [() => void, () => void]> = {
+    'a collapsed sidebar': [() => sidebarOpen(false), () => sidebarOpen(true)],
+    'another section in the panel': [() => section('ProjectsSection'), () => section(ASSISTANT_SECTION)],
+  }
+
+  beforeEach(() => {
+    scroll.mockClear()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scroll })
+    useAssistant.setState({ tab: 'chat' })
+  })
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    sidebarOpen(true)
+  })
+
+  it.each(Object.keys(leave))('%s: a message that came meanwhile is in sight once it is back; with nothing new the place stays', (name) => {
+    const [away, back] = leave[name]!
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [said('m1'), said('m2', 'pending')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    away()
+    back()
+    expect(scroll).toHaveBeenCalledTimes(1)
+    // The answer in place of its dots: no message more, and still news.
+    away()
+    rerender(<AssistantPanel view={view({ conversation: [said('m1'), said('m2')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    back()
+    expect(scroll).toHaveBeenCalledTimes(2)
+    away()
+    rerender(<AssistantPanel view={view({ conversation: [said('m1'), said('m2'), said('m3')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    back()
+    expect(scroll).toHaveBeenCalledTimes(3)
   })
 })
 

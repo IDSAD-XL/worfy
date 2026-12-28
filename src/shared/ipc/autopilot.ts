@@ -13,6 +13,7 @@ import { RUN_MODES, WINDOW_WAIT_REASONS } from '../autopilot/run-mode'
 import { DURATION_WAVES } from '../autopilot/wave-duration'
 import { epicNameSchema, ticketNumSchema } from '../binding/resolve'
 import { visible } from '../visible'
+import { ticketNumberSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
 import { runIdSchema } from './runs'
 
@@ -128,6 +129,13 @@ export const autopilotStateSchema = z.object({
    */
   resumable: z.array(ticketNumSchema),
   /**
+   * Once stopped: the Tickets earlier runs left on Epics other than `epic`, as `resumable` is for that one. A run of another
+   * Epic neither takes them nor drops them; the next run of theirs takes those still in work (worfy-polish ticket 535). Read from
+   * the journals of the Project's recent runs, so a restart keeps them. Absent when there are none, while a run goes on or waits for
+   * Resume or Discard (`cutOff`), and in states of builds before the ticket.
+   */
+  left: z.array(z.object({ epic: z.string().min(1), tickets: z.array(ticketNumSchema).min(1) })).optional(),
+  /**
    * While a Wave that continues stuck Tickets runs (worfy-stuck-agents ticket 05): their numbers, and the attempt
    * of the one nearest the ceiling `of`; the status line says `continuing 05 (1 of 2)`. Absent otherwise, and in
    * states of builds before the ticket.
@@ -207,7 +215,7 @@ export const autopilotStateSchema = z.object({
    * resumable again. Absent when there is none, and while the Run waits for Resume or Discard (`cutOff`).
    */
   unknownSideEffects: z
-    .array(z.object({ epic: z.string().min(1), ticket: z.number().int().positive(), actions: z.array(z.string().min(1)).min(1) }))
+    .array(z.object({ epic: z.string().min(1), ticket: ticketNumberSchema, actions: z.array(z.string().min(1)).min(1) }))
     .optional(),
   revision: z.number().int().nonnegative(),
 })
@@ -315,7 +323,7 @@ export const autopilotDiscard = invokeChannel('autopilot.discard', z.object({ pr
  */
 export const autopilotInclude = invokeChannel(
   'autopilot.include',
-  z.object({ projectId, epic: z.string().min(1), ticket: z.number().int().positive() }),
+  z.object({ projectId, epic: z.string().min(1), ticket: ticketNumberSchema }),
   autopilotStateSchema,
   'project',
   'write',

@@ -7,7 +7,7 @@ import { Popover } from '@base-ui/react/popover'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { escapeBelongsToPopup, isOpenLayer, KIT_POPUP_ATTRIBUTE, layerOf, openLayers, WINDOW_ESCAPE_ATTRIBUTE } from '../../src/renderer/theme/open-layers'
+import { isOpenLayer, layerOf, openLayers } from '../../src/renderer/theme/open-layers'
 
 const added: Element[] = []
 
@@ -114,59 +114,6 @@ describe('open layers', () => {
     expect(layerOf(outside)).toBeNull()
     expect(layerOf(window)).toBeNull()
     expect(layerOf(null)).toBeNull()
-  })
-})
-
-describe('whether Esc in a field belongs to an open kit popup (ticket 03)', () => {
-  const field = (): HTMLElement => {
-    const element = document.body.appendChild(document.createElement('textarea'))
-    added.push(element)
-    return element
-  }
-  const kitPopup = (role = 'dialog', parent: Element = document.body): HTMLElement => {
-    const popup = put(role, parent)
-    popup.setAttribute(KIT_POPUP_ATTRIBUTE, '')
-    return popup
-  }
-
-  it('an open kit popup elsewhere takes the press; a popup of any role, or none, counts', () => {
-    const input = field()
-    const tooltip = document.body.appendChild(document.createElement('div'))
-    tooltip.setAttribute(KIT_POPUP_ATTRIBUTE, '')
-    added.push(tooltip)
-    expect(escapeBelongsToPopup(input)).toBe(true)
-  })
-
-  it('a shown surface that closes on an Esc anywhere in the window takes it too, a hidden one does not', () => {
-    const input = field()
-    const panel = put('dialog')
-    panel.setAttribute(WINDOW_ESCAPE_ATTRIBUTE, '')
-    expect(escapeBelongsToPopup(input)).toBe(true)
-    panel.hidden = true
-    expect(escapeBelongsToPopup(input)).toBe(false)
-  })
-
-  it('a closing, hidden or removed kit popup does not', () => {
-    const input = field()
-    const closing = kitPopup('menu')
-    closing.setAttribute('data-ending-style', '')
-    const hidden = kitPopup()
-    hidden.hidden = true
-    kitPopup().remove()
-    expect(escapeBelongsToPopup(input)).toBe(false)
-  })
-
-  it("the kit popup the field is in does not: the press is that popup's own", () => {
-    const popup = kitPopup()
-    const input = popup.appendChild(document.createElement('input'))
-    expect(escapeBelongsToPopup(input)).toBe(false)
-  })
-
-  it('a layer that is not a kit popup does not: its own Esc sits on the layer, not on the document', () => {
-    const input = field()
-    put('dialog')
-    put('listbox')
-    expect(escapeBelongsToPopup(input)).toBe(false)
   })
 })
 

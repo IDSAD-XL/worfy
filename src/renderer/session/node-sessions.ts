@@ -12,9 +12,11 @@ interface ViewsStore {
   byNode: Readonly<Record<string, SessionNodeView>>
   /** The version of the last view taken of each Node. */
   versions: Readonly<Record<string, number>>
+  /** The Projects whose views main has answered for, or refused to. */
+  answered: Readonly<Record<string, true>>
 }
 
-const useViewsStore = create<ViewsStore>(() => ({ byNode: {}, versions: {} }))
+const useViewsStore = create<ViewsStore>(() => ({ byNode: {}, versions: {}, answered: {} }))
 
 /** Equal plain data: the fields of a view are strings, numbers, null and plain objects of them. */
 function same(a: unknown, b: unknown): boolean {
@@ -70,7 +72,13 @@ export function ensureProject(projectId: string): void {
       asked.delete(projectId)
       console.error('sessions.views failed:', result.error)
     } else for (const view of result.value.views) acceptSessionNodeView(view)
+    useViewsStore.setState(({ answered }) => ({ answered: { ...answered, [projectId]: true } }))
   })
+}
+
+/** Whether main has answered for the Project's views once: before that, no view says nothing of whether a Session runs. */
+export function useViewsAnswered(projectId: string): boolean {
+  return useViewsStore((store) => store.answered[projectId] === true)
 }
 
 /** main's view of the Session behind a Node; undefined while main has none (it never ran in this run of the app). */

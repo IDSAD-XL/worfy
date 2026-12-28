@@ -181,7 +181,7 @@ Ticket-а. Если Profile изменили вне worfy после того, �
 | ---- | ----- |
 | Кнопка и меню Modes, вопрос перед All | `src/renderer/session/composer/Modes.tsx`, `src/renderer/session/modes/ApproveAllDialog.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
-| Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
+| Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts`, `src/shared/autopilot/auto-approval-words.ts` |
 | Как причина называет Machine Project-а | `src/renderer/session/modes/project-machine.ts` |
 | Auto-continue, настройка и каналы ожидания | `src/main/ipc/auto-continue.ts`, `src/shared/ipc/auto-continue.ts`, `src/main/settings/store.ts`, `src/shared/settings/app-settings.ts`, `src/renderer/session/modes/auto-continue.ts` |
 | Продолжение ручного turn-а | `src/main/agent/orchestrator-continue.ts`, подключён в `src/main/agent/app-orchestrators.ts` |

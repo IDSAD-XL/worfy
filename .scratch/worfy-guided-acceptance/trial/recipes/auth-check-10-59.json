@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "ticket": "worfy-auth-check/10",
+  "number": 59,
+  "item": "90661e9d74cab00b",
+  "title": "Сама перепроверяется только строка GitHub access",
+  "place": "text",
+  "open": {
+    "file": "../../../worfy-auth-check/issues/09-документы-перевод-adr-context.md",
+    "section": "Итог",
+    "quote": "**Повторная проверка.**"
+  },
+  "look": [
+    {
+      "do": "Прочитай отмеченный пункт",
+      "see": "После сбоя и когда окно получает фокус worfy сама проверяет только GitHub access. Остальные строки ждут «Check again». Yes — согласен. Something is wrong — нужно иначе."
+    }
+  ],
+  "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+  ],
+  "not_real": "Этому пункту экран не нужен.",
+  "written_for": "17d05410"
+}

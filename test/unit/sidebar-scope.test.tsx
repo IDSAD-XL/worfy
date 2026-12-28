@@ -234,14 +234,14 @@ describe('the rail and the panel', () => {
     expect(within(tab).queryByTestId('sidebar-rail-badge')).toBeNull()
   })
 
-  it('has the button that hides the sidebar in its strip at the top when given one', async () => {
+  it('has the button that collapses the sidebar in its strip at the top when given one', async () => {
     const onToggle = vi.fn()
     const first = await drawSidebar(onToggle)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     expect(onToggle).toHaveBeenCalledTimes(1)
     first.unmount()
     await drawSidebar()
-    expect(screen.queryByRole('button', { name: 'Hide sidebar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Collapse sidebar' })).toBeNull()
   })
 
   it('lays out the top as the owner chose: the strip holds the wordmark, then the button at its end; the switcher has a row of its own under it, before the rail', async () => {
@@ -249,7 +249,7 @@ describe('the rail and the panel', () => {
     const nav = container.querySelector('nav')
     const strip = container.querySelector('.w-sidebar__titlebar')
     expect([...(nav?.children ?? [])].map((child) => child.className)).toEqual(['w-sidebar__titlebar', 'w-sidebar__switcher', 'w-sidebar__body'])
-    expect([...(strip?.children ?? [])].map((child) => child.getAttribute('data-testid') ?? child.getAttribute('aria-label') ?? child.className)).toEqual(['sidebar-wordmark', 'w-sidebar__titlebar-gap', 'Hide sidebar'])
+    expect([...(strip?.children ?? [])].map((child) => child.getAttribute('data-testid') ?? child.getAttribute('aria-label') ?? child.className)).toEqual(['sidebar-wordmark', 'w-sidebar__titlebar-gap', 'Collapse sidebar'])
     expect(screen.getByTestId('sidebar-wordmark').textContent).toBe('worfy')
     expect(screen.getByTestId('sidebar-wordmark').closest('a')).toBeNull()
     expect(container.querySelector('.w-sidebar__switcher [data-testid="project-switcher"]')).not.toBeNull()

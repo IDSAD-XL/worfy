@@ -164,16 +164,17 @@ export function newSessionLabel(facts: CacheFacts): { label: string; title: stri
 
 /**
  * The project of a Session the window shows: an Orchestrator's or a Session Node's; null when it knows neither. With
- * its Vendor: a view without one, or a Session the window knows no view of, is Claude Code's (UNNAMED_VENDOR).
+ * its Vendor: a view without one, or a Session the window knows no view of, is Claude Code's (UNNAMED_VENDOR). `tasks`:
+ * the background tasks of an Orchestrator that live now.
  */
-export function useSessionProject(sessionId: string | null): { projectId: string | null; orchestrator: boolean; vendor: VendorId } {
+export function useSessionProject(sessionId: string | null): { projectId: string | null; orchestrator: boolean; vendor: VendorId; tasks: number } {
   const orchestrators = useOrchestratorViews()
   const nodes = useSessionNodeViews()
-  if (sessionId === null) return { projectId: null, orchestrator: false, vendor: UNNAMED_VENDOR }
+  if (sessionId === null) return { projectId: null, orchestrator: false, vendor: UNNAMED_VENDOR, tasks: 0 }
   const orchestrator = Object.values(orchestrators).find((view) => view.sessionId === sessionId)
-  if (orchestrator !== undefined) return { projectId: orchestrator.projectId, orchestrator: true, vendor: orchestrator.vendor ?? UNNAMED_VENDOR }
+  if (orchestrator !== undefined) return { projectId: orchestrator.projectId, orchestrator: true, vendor: orchestrator.vendor ?? UNNAMED_VENDOR, tasks: orchestrator.backgroundTasks ?? 0 }
   const node = Object.values(nodes).find((view) => view.sessionId === sessionId)
-  return { projectId: node?.projectId ?? null, orchestrator: false, vendor: node?.vendor ?? UNNAMED_VENDOR }
+  return { projectId: node?.projectId ?? null, orchestrator: false, vendor: node?.vendor ?? UNNAMED_VENDOR, tasks: 0 }
 }
 
 /** How long an answer of `ledger.cache` serves every line of a Session: they mount together, and k moves slowly. */

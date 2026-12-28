@@ -98,6 +98,8 @@ interface WebviewElement extends HTMLElement {
   goBack(): void
   goForward(): void
   reload(): void
+  /** The address of the page, or of the one it is loading. */
+  getURL(): string
   /** The id of the page's web contents; throws until the guest is attached. */
   getWebContentsId(): number
 }
@@ -129,7 +131,10 @@ function BrowserPage({
   const readOnly = useReadOnly()
   const view = useRef<WebviewElement>(null)
   const [src] = useState(page.url ?? 'about:blank')
-  /** The Node's address, as last drawn: a navigation to it is not written again. */
+  /**
+   * The Node's address, as last drawn: a navigation to it is not written again. Null once the address bar sent the page
+   * elsewhere, until the Node has that address: a redirect back to the older one is then written too.
+   */
   const kept = useRef(page.url)
   useEffect(() => {
     kept.current = page.url
@@ -186,6 +191,7 @@ function BrowserPage({
     element.addEventListener('did-navigate-in-page', onNavigated)
     const unregister = registerBrowserPage(page.id, {
       navigate: (url) => {
+        if (url !== kept.current) kept.current = null
         if (ready) load(url)
         else waiting = url
       },
@@ -240,17 +246,34 @@ function BrowserPage({
   useEffect(() => {
     const element = view.current
     if (element === null || readOnly !== null) return
-    const onNavigate = (event: Event) => {
-      const { url, isMainFrame } = event as NavigationEvent
-      if (isMainFrame === false || url === kept.current) return
+    const write = (url: string) => {
+      if (url === kept.current) return
       const address = webAddress(url)
       if (address === null) return
       kept.current = address
       void ops.apply({ op: 'patchData', id: page.id, data: { url: address } })
     }
+    const onNavigate = (event: Event) => {
+      const { url, isMainFrame } = event as NavigationEvent
+      if (isMainFrame !== false) write(url)
+    }
+    // A load that never became a page — a download, an answer without content, a page that would not be left — says no
+    // did-navigate: the page stays where it was, and so does its address (worfy-polish ticket 536).
+    const onSettled = () => {
+      let url: string
+      try {
+        url = element.getURL()
+      } catch {
+        // The guest is gone already.
+        return
+      }
+      write(url)
+    }
     element.addEventListener('did-navigate', onNavigate)
     element.addEventListener('did-navigate-in-page', onNavigate)
+    element.addEventListener('did-stop-loading', onSettled)
     return () => {
+      element.removeEventListener('did-stop-loading', onSettled)
       element.removeEventListener('did-navigate', onNavigate)
       element.removeEventListener('did-navigate-in-page', onNavigate)
     }

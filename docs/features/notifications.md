@@ -40,7 +40,8 @@ The rules:
 - **One Session shows at most one notification in 10 seconds.** A note held back by focus does not count. A Ticket's note is
   counted the same way, by Project and Ticket.
 - **A Ticket's wait notifies once**, and only for a wait worfy saw begin: what already waited at the first read of a Project
-  gives nothing. `team` and `agent` waits give nothing. A new wait of the same Ticket notifies again.
+  gives nothing. `team` and `agent` waits give nothing, nor does a `Waits:` line left in a Ticket that is `open` or `done`. The three words are
+  read without regard to case (`Owner` is `owner`); a Machine's name is compared whole. A new wait of the same Ticket notifies again.
 - **A PR of the gate queue notifies once per last commit.** A new commit, a report or a merge ends that wait. The queue's read
   is looked at every minute, and while a window has focus the PR waits for the next read.
 - **A PR inbox event notifies once per PR and event.** An event is a review request, or the last comment of an unresolved

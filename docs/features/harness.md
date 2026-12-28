@@ -161,9 +161,11 @@ back" was the consent to that copy's Harness. At the first start of the new copy
 installed one is outdated or missing, through the same installer and commands as above, but never over a marketplace
 `worfy-harness` [added by hand](#a-harness-installed-by-hand). It does so once: the record of
 the restart is marked as used first, so a failed install is not tried again until the user presses the button. A
-failure is the usual error state with Retry, and the Update state marks it for a notice. An install started from the
+failure is the usual error state with Retry, and the Update state marks it for a notice; the mark goes once worfy sees the
+Harness of this copy installed, whoever installed it. An install started from the
 version popover at that moment is shared, and Cancel in its dialog leaves the Harness as it was. When the copy that starts is not the one
-the restart named, because the swap did not happen, nothing is installed. Claude Code takes the new Harness from the
+the restart named, because the swap did not happen or worfy was opened before it, nothing is installed, and the record stays
+unused for the copy it names. Claude Code takes the new Harness from the
 next Session on. The Update itself is described in [Updates](updates.md).
 
 **Harness out of date.** While Update is on, worfy also checks whether the installed Harness is behind this copy's. A
@@ -574,8 +576,9 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   `~/Library`, `%APPDATA%`, worfy's data folder and the Harness home; also a direct write into `.git/hooks/` or
   `.git/config`, a command that changes the settings of the OS, and a downloaded script piped into a shell. A Session no
   person is at and every Codex Session get a refusal; a manual Claude Code Session gets a question to the person. Reads
-  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open; so does
-  the Session's own Project with its worktrees when it is kept in a cloud folder of `~/Library` (iCloud Drive, Dropbox).
+  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open; so do
+  the default Workflow folder of a Silent mode Project (`projects/<name>/workflow/` in the Harness home, where agents write
+  Tickets and specs, while the Profile and the rules beside it stay closed) and the Session's own Project with its worktrees when it is kept in a cloud folder of `~/Library` (iCloud Drive, Dropbox).
 - **Merge only through `land`.** An agent's `gh pr merge <N>` goes on only when `land --check <N>` answers ready;
   `--admin`, `--auto`, a merge through the API, a push into the main branch, a force push without a lease and the
   commit statuses `review`, `check/*` and `deploy` are refused to every agent Session. A Subagent's `ticket mark` and
@@ -640,10 +643,10 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `ticket` | The one writer of a Ticket's status lines. Also writes the marks |
 | `epic-status` | The Stage line of an Epic, or every Ticket as JSON. An Epic it does not find, or a Project without a Tickets folder when an Epic is named, is exit 1 |
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
-| `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers. Without a remote `origin` it counts from the local main branch, found in the order worfy reads it by |
+| `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers. Without a remote `origin` it counts from the local main branch, found in the order worfy reads it by. A `worktree.base` written in full (`refs/heads/develop`, `refs/remotes/upstream/dev`) is read as worfy reads it |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
-| `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready and writes nothing |
-| `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only. Its count of a PR's CI checks leaves out a cancelled run that a newer one replaced, by the rule of the CI chip ([Gate and GitHub](gate-and-github.md)) |
+| `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready and writes nothing. `land --carry-review` gives a rebased PR the `review` mark of its old head when the change is the same |
+| `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. It writes one file at most: `--save <run folder>` puts the brief into the run folder of that Epic's Wave and into no other place. Its count of a PR's CI checks leaves out a cancelled run that a newer one replaced, by the rule of the CI chip ([Gate and GitHub](gate-and-github.md)) |
 | `decision-log` | Adds one row to the log of a Wave: its start and end markers, and each decision made without a person |
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |
 | `review-draft-lint` | Checks a review draft before a person sees it: the length of each comment by its tier, traces of the workflow in any mode, AI authorship lines, personal data and the project's forbidden words. With `--skill`, checks that every rule of a generated review skill points at a section of its `research.md`. With `--reply`, checks the draft of replies of skill `pr-reply`: the same rules for each reply still in draft, named `items[<i>]`, an empty reply, one length limit for every reply (the largest tier of `--rules`, else of the template's `lint.json`), and exit 2 for a file of the wrong shape; `--reply -` reads the draft from stdin |
@@ -776,8 +779,8 @@ Machine.
   no `version`: the build writes it. `harness/.mcp.json` names the server.
 - `harness/bin/` holds the scripts, with the glossary of Tickets in `harness/bin/TICKETS.md`. `harness/lib/` holds what
   they share: the rules of a Pipeline in `harness/lib/pipeline.cjs`, the words of other languages in
-  `harness/lib/input-words.json`, where the Tickets are and which Ticket a branch names in
-  `harness/lib/tickets-place.cjs`, and the protected areas of the guard in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
+  `harness/lib/input-words.json`, where the Tickets are, which branch is the main one and which Ticket a branch names in
+  `harness/lib/tickets-place.cjs`, the GitHub repository of a git remote in `harness/lib/github-remote.cjs`, and the protected areas of the guard in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` is the contract of a Profile, and `harness/profiles/draft.schema.json` the schema of a
   draft.
 - In the Harness home: `projects/<name>/` holds a Profile (`profile.json`, `rules.md`), `gate/config.json` the registry,

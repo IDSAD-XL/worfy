@@ -3,7 +3,8 @@ import { sameProjectRoot } from '../../../shared/paths'
 import { openAcceptance } from '../../acceptance/open'
 import { useAcceptanceKnown } from '../../acceptance/useAcceptance'
 import { invoke, readableReason, subscribe, windowMachine } from '../../ipc'
-import { activeProject, addressFor, navigation, openProject, useProjects } from '../../projects/useProjects'
+import { mayLeaveMachine } from '../../projects/leave-question'
+import { activeProject, addressFor, navigation, openProject, projectsNow, useProjects } from '../../projects/useProjects'
 import { openPipelineOf } from '../../pipeline/open'
 import { openPrInboxOf } from '../../pr-inbox/open'
 import { openSession } from '../../session/navigation'
@@ -91,8 +92,13 @@ export default function NotificationTarget() {
     const wanted = noteMachine(note)
     if (wanted !== machine) {
       dropNote(pending)
-      void projectToLoad(note, wanted).then((projectId) => {
+      void projectToLoad(note, wanted).then(async (projectId) => {
         // A newer click came meanwhile: it decides where the window goes.
+        if (latest.current !== pending) return
+        // Back on this Machine the window shows its active Project, so no page closes; the Session's own Project is opened after.
+        // The Project on screen now: another may have come there while that Machine answered.
+        const free = wanted === null ? null : mayLeaveMachine(projectsNow()?.activeId ?? null)
+        if (free !== null && !(await free)) return
         if (latest.current !== pending) return
         // The note waits across the load of this window on its Machine.
         carryNote(pending)

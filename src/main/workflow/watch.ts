@@ -48,6 +48,13 @@
 // A Workflow folder that is gone is looked for with them. Each find is told to whoever else reads those folders
 // (`onProjectFolder`): the documents, HANDOFF.md and the ADRs, look for no folder of their own (worfy-polish ticket 322).
 //
+// The Profile may change while the Project is watched: `worktree.base`, `workflow.finish`, `tickets.root` (worfy-polish
+// ticket 517). Its file is looked at every PROFILE_LOOK_MS (`followProfile`), by its stat and with no handle kept: Windows
+// renames no folder a watch holds one in, and the Harness renames the Profile folder. A file that changed has the layout
+// asked again, and one that says something else ends this watch: the hub starts another for the same subscribers
+// (`WorkflowHub`, `profileChanged`). A Profile that is gone or does not answer, half written say, changes nothing: the one
+// before it holds.
+//
 // On Windows the Tickets root is not watched by chokidar (worfy-windows ticket 20): chokidar calls
 // realpath and stat on every link in a folder it watches, and a link to a share in a checked-out
 // repository would make the system contact that host when the Project is opened. There
@@ -62,6 +69,7 @@ import { execFile } from 'node:child_process'
 import { realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { watch, type FSWatcher } from 'chokidar'
 import { diffModels, onlyTextChanged, type WorkflowDelta, type WorkflowModel } from '../../shared/workflow/types'
 import type { HarnessScriptEnvRequest, HarnessScriptEnvSource } from '../harness/script-env'
@@ -69,7 +77,7 @@ import { LinkSafeWatch, type WatchFs } from '../link-safe-watch'
 import { closeForGood } from '../chokidar-close'
 import { namesTheFolder } from '../watch-gone'
 import type { LinkFs, PathRules } from '../remote-links'
-import { readProjectLayout, type ProjectLayout } from './folder'
+import { failedLayout, readProjectLayout, type ProjectLayout } from './folder'
 import { FetchSchedule, NoRemoteBranch, type FetchRunner } from './fetch'
 import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
@@ -91,6 +99,12 @@ export const TICKETS_ROOT_RETRY_MS = 2000
 
 /** The waits before each retry of a failed layout: 10 s, 30 s, 60 s, then every 5 minutes. */
 export const LAYOUT_RETRY_MS: readonly number[] = Object.freeze([10_000, 30_000, 60_000, 300_000])
+
+/** The time between two looks at the file of the Profile. */
+export const PROFILE_LOOK_MS = 2000
+
+/** How much older than the ask of the Profile its file may say it is and still have been written after it: the clock of a file system is coarser than ours. */
+const FILE_CLOCK_MS = 100
 
 /** The branches of origin a watch keeps fetched: the one it reads, and the one the Profile names while there is none here (MainRef.fetchToo). */
 interface FetchTarget {
@@ -146,6 +160,12 @@ export interface WatchOptions {
    * is gone; this system's rule by default. Tests give path.win32's to run the Windows case anywhere.
    */
   isAbsolute?: (name: string) => boolean
+  /** Called once, when the Profile says something else than this watch was started with; not given, its file is not looked at. */
+  onProfileChange?: () => void
+  /** The time between two looks at the file of the Profile (default PROFILE_LOOK_MS). */
+  profileLookMs?: number
+  /** What the first read that has the folders of the Project says of them (`projectFolderFound`); 'there' by default. */
+  folderFound?: FolderFound
   /** The time between two looks for a Tickets root that is not a folder (default TICKETS_ROOT_RETRY_MS). */
   ticketsRootRetryMs?: number
   /** Whether the Tickets root is a folder now; replaced in tests. */
@@ -293,6 +313,14 @@ function folderIdentity(path: string): Promise<string | null> {
   )
 }
 
+/** What tells one content of the file at `path` from the next, and when it last changed; null when it is no file or cannot be looked at. */
+function fileState(path: string): Promise<{ key: string; changedAt: number } | null> {
+  return stat(path, { bigint: true }).then(
+    (stats) => (stats.isFile() ? { key: `${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`, changedAt: Number(stats.ctimeMs) } : null),
+    () => null,
+  )
+}
+
 /**
  * Calls `fire` once `quietMs` pass without a new `trigger`, but no later than `maxWaitMs` after the
  * first `trigger` of a series. Without the cap, events closer together than `quietMs` would put
@@ -335,8 +363,8 @@ export class Debounce {
 }
 
 /**
- * How a watcher found the folders of its Project: 'there' at its start, or 'back' — they were gone, or the Harness had
- * not said where the workflow lives until now — so what was read of them, and of their place, before is out of date.
+ * How a watcher found the folders of its Project: 'there' at its start, or 'back' — they were gone, the Harness had
+ * not said where the workflow lives until now, or the Profile changed — so what was read of them, and of their place, before is out of date.
  */
 export type FolderFound = 'there' | 'back'
 
@@ -400,7 +428,7 @@ export class WorkflowWatcher {
   private folderLook: NodeJS.Timeout | null = null
   private awaitingFolder = false
   /** What the next read that has the folders says of them (`projectFolderFound`); null once it is said. */
-  private folderFound: FolderFound | null = 'there'
+  private folderFound: FolderFound | null
   /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
   private refsKnown = false
   /** The timer of the next ask for the git folder of such a Project, and the asks so far, for the pause before the next. */
@@ -410,6 +438,11 @@ export class WorkflowWatcher {
   private rootErrorSaid = false
   private readonly debounce: Debounce
   private layout: ProjectLayout | null = null
+  /** When the layout was asked last. */
+  private layoutAskedAt = 0
+  /** The timer of the next look at the file of the Profile, and the look that runs (`followProfile`). */
+  private profileTimer: NodeJS.Timeout | null = null
+  private profileLook: Promise<void> | null = null
   /** Set when the failed layout is to be asked again before the next read. */
   private layoutStale = false
   /**
@@ -445,6 +478,7 @@ export class WorkflowWatcher {
   private constructor(private readonly options: WatchOptions & { root: string; run: EpicStatusRunner }) {
     this.debounce = new Debounce(options.debounceMs ?? 300, options.maxWaitMs ?? 1000, () => this.request())
     this.fetching = options.fetching ?? false
+    this.folderFound = options.folderFound ?? 'there'
     this.closing = new Promise((done) => {
       this.markClosed = done
     })
@@ -505,7 +539,9 @@ export class WorkflowWatcher {
     if (this.folderLook) clearTimeout(this.folderLook)
     this.folderLook = null
     this.stopRefsRetry()
-    await Promise.all([this.unwatch(), this.stopFetch()])
+    if (this.profileTimer) clearTimeout(this.profileTimer)
+    this.profileTimer = null
+    await Promise.all([this.unwatch(), this.stopFetch(), this.profileLook])
     if (this.running) await this.running
     // A read that ran may have started the fetch after the stop above.
     await this.stopFetch()
@@ -602,17 +638,70 @@ export class WorkflowWatcher {
   }
 
   /** Reads the layout; after a failure, `fresh` says when the environment is to be captured again. */
-  private readLayout(request?: HarnessScriptEnvRequest): Promise<ProjectLayout> {
+  private readLayout(request?: HarnessScriptEnvRequest, log?: (message: string) => void): Promise<ProjectLayout> {
     const { options } = this
+    this.layoutAskedAt = Date.now()
     if (options.layout) return options.layout(options.root, request)
-    return (async () => readProjectLayout({ root: options.root, claudeHome: options.claudeHome, env: await options.env(request) }))()
+    return (async () => readProjectLayout({ root: options.root, claudeHome: options.claudeHome, env: await options.env(request), log }))()
+  }
+
+  /** The wait before retry `n` (from 0) of a layout that failed. */
+  private layoutWait(n: number): number {
+    const waits = this.options.layoutRetryMs ?? LAYOUT_RETRY_MS
+    return typeof waits === 'number' ? waits : (waits[Math.min(n, waits.length - 1)] ?? LAYOUT_RETRY_MS[0]!)
+  }
+
+  /**
+   * Looks at the file of the Profile every `profileLookMs`, the first time at once, and asks the layout again when it
+   * changed since the layout held was asked. Another layout is told (`onProfileChange`) and ends the looks. The same one, after a
+   * change of a field this watch does not read, is not. A Profile that is gone or does not answer keeps the one before it: its file is asked
+   * again once it changes, or after the waits of a failed layout.
+   */
+  private followProfile(): void {
+    const { onProfileChange, profileLookMs = PROFILE_LOOK_MS } = this.options
+    const layout = this.layout
+    const path = layout?.profileFile
+    if (path === undefined || onProfileChange === undefined || this.closed) return
+    const askedAt = this.layoutAskedAt
+    /** The file the layout held was read from; null until the first look tells. */
+    let read: string | null = null
+    let refused: { key: string; times: number; until: number } | null = null
+    /** Whether the looks go on. */
+    const look = async (): Promise<boolean> => {
+      const file = await fileState(path)
+      if (this.closed) return false
+      if (file === null) return true
+      // Written between that ask and this look, it may be another one.
+      if (read === null && file.changedAt < askedAt - FILE_CLOCK_MS) read = file.key
+      if (file.key === read || (refused?.key === file.key && Date.now() < refused.until)) return true
+      const next = await this.readLayout(undefined, () => undefined).catch((error: unknown) => failedLayout(this.options.root, error instanceof Error ? error.message : String(error)))
+      if (this.closed) return false
+      if (next.failed || next.profileFile === undefined) {
+        const times = refused?.key === file.key ? refused.times + 1 : 0
+        if (times === 0) console.warn(`[workflow] ${this.options.root}: the changed Profile does not answer, so the one before it holds: ${next.reason ?? 'no reason given'}`)
+        refused = { key: file.key, times, until: Date.now() + this.layoutWait(times) }
+        return true
+      }
+      read = file.key
+      if (isDeepStrictEqual(next, layout)) return true
+      onProfileChange()
+      return false
+    }
+    const run = (): void => {
+      this.profileLook = look().then((goesOn) => {
+        this.profileLook = null
+        if (!goesOn || this.closed) return
+        this.profileTimer = setTimeout(run, profileLookMs)
+        this.profileTimer.unref?.()
+      })
+    }
+    run()
   }
 
   /** Asks the failed layout again after the next wait of `layoutRetryMs`, with a read; one timer at a time. */
   private retryLayout(): void {
     if (this.retry || this.closed) return
-    const waits = this.options.layoutRetryMs ?? LAYOUT_RETRY_MS
-    const wait = typeof waits === 'number' ? waits : (waits[Math.min(this.retries, waits.length - 1)] ?? LAYOUT_RETRY_MS[0]!)
+    const wait = this.layoutWait(this.retries)
     this.retries += 1
     this.retry = setTimeout(() => {
       this.retry = null
@@ -640,6 +729,7 @@ export class WorkflowWatcher {
   private async watch(): Promise<void> {
     const { root } = this.options
     const layout = this.layout!
+    this.followProfile()
     // `ready` is awaited through a promise made right away: it may fire while git answers below.
     const ready: Promise<void>[] = []
     if ((this.options.ticketsWatch ?? (sep === '\\' ? 'links-read-first' : 'chokidar')) === 'links-read-first') {
@@ -1184,6 +1274,8 @@ interface HubProject {
   subscribers: Map<number | string, WorkflowSubscriber>
   /** How many holds (`WorkflowHub.hold`) keep the watch closed now. */
   held: number
+  /** The Profile changed: the watch started next is another one's, and tells who reads by the Profile. */
+  profileChanged: boolean
   /** While held: the model the subscribers were last sent, which the change after the hold is measured from. */
   sent: WorkflowModel | null
 }
@@ -1206,13 +1298,15 @@ function deliver(project: Pick<HubProject, 'subscribers'>, delta: WorkflowDelta,
 export class WorkflowHub {
   private readonly projects = new Map<string, HubProject>()
 
-  constructor(private readonly options: Omit<WatchOptions, 'root' | 'onChange'>) {}
+  constructor(private readonly options: Omit<WatchOptions, 'root' | 'onChange' | 'onProfileChange' | 'folderFound'>) {}
 
   /** Starts the watcher of `key` for the subscribers of `project`. */
-  private start(key: string, project: Pick<HubProject, 'subscribers'>): Promise<WorkflowWatcher> {
+  private start(key: string, project: Pick<HubProject, 'subscribers'>, folderFound: FolderFound = 'there'): Promise<WorkflowWatcher> {
     return WorkflowWatcher.start({
       ...this.options,
       root: key,
+      folderFound,
+      onProfileChange: () => void this.profileChanged(key).catch((error: unknown) => console.error(`[workflow] ${key}: the changed Profile was not taken`, error)),
       fetching: wantsFetch(project.subscribers),
       onChange: (delta, textOnly) => deliver(project, delta, textOnly),
     })
@@ -1232,7 +1326,7 @@ export class WorkflowHub {
     let project = this.projects.get(key)
     if (!project) {
       const subscribers = new Map<number | string, WorkflowSubscriber>()
-      const fresh: HubProject = { subscribers, held: 0, sent: null, watcher: this.start(key, { subscribers }) }
+      const fresh: HubProject = { subscribers, held: 0, profileChanged: false, sent: null, watcher: this.start(key, { subscribers }) }
       this.projects.set(key, fresh)
       this.forgetOnFailure(key, fresh)
       project = fresh
@@ -1272,13 +1366,29 @@ export class WorkflowHub {
       if (project.held > 0 || this.projects.get(key) !== project) return
       const sent = project.sent
       project.sent = null
-      project.watcher = this.start(key, project)
+      const { profileChanged } = project
+      project.profileChanged = false
+      project.watcher = this.start(key, project, profileChanged ? 'back' : 'there')
       this.forgetOnFailure(key, project)
       const fresh = await project.watcher.catch(() => null)
       if (fresh === null || this.projects.get(key) !== project) return
+      // The new watch has no source before its first to see main move from: another branch may be main now.
+      if (profileChanged) mainRefMoved(key)
       const delta = diffModels(sent, fresh.current)
       if (delta) deliver(project, delta, sent !== null && onlyTextChanged(sent, fresh.current))
     }
+  }
+
+  /**
+   * The Profile of `key` says something else than its watch was started with (worfy-polish ticket 517): a new watch, by the
+   * Profile as it is now, takes its place for the same subscribers, who get what changed.
+   */
+  private async profileChanged(key: string): Promise<void> {
+    const project = this.projects.get(key)
+    if (!project) return
+    project.profileChanged = true
+    const watchAgain = await this.hold(key)
+    await watchAgain()
   }
 
   /**

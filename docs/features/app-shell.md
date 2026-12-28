@@ -31,14 +31,14 @@ The column on the left of the window, 264 pixels wide until you drag its right e
 top:
 
 - **The strip**, as high as the toolbar. On macOS the traffic lights sit on its left. Then comes the wordmark "worfy" and,
-  at the right edge, the button that hides the sidebar (⌘B, Ctrl+B on Windows). Dragging the strip moves the window.
+  at the right edge, the button "Collapse sidebar" (⌘B, Ctrl+B on Windows). Dragging the strip moves the window.
 - **The Project switcher**, a row of its own under the strip, as wide as the sidebar: the name of what the sidebar shows
   and a chevron at its right end. A long Project name has the whole row.
 - **The rail**, a column of icons, one per section: first the Assistant, in its own colour and above a rule, then
   Projects, Sessions, Pull requests, Acceptance, Pipeline, Epics, ADR, and at its foot Health check, Machines and Settings. Under
   the sections of the top, after a thin line, stand the View buttons of the Sidebar zone, Pull requests, Jira and Acceptance by
   default (see [View buttons](#view-buttons)). The chosen section has an accent bar. A section's icon carries a badge that shows while
-  another section is open: the number of busy Sessions of the Projects the switcher shows, in the colour of work, the
+  its panel is not on screen, so while another section is open or the sidebar is collapsed: the number of busy Sessions of the Projects the switcher shows, in the colour of work, the
   number of pull requests that need you (review, answer or fix), the number of checks in Ready to check of
   [Acceptance](acceptance.md), in the colour of work, a dot while a Ticket in work is blocked or waits for
   someone, and the dot of the Linked machines.
@@ -51,16 +51,32 @@ dragged. Dragging it changes the width of the whole sidebar, live. The width is 
 go; Escape during a drag puts the width back where the drag started and saves nothing. The handle is a Tab stop: ← and →
 move it by 16 pixels, Home and End to its bounds, and a key that moves it saves. A double click puts the default 264
 pixels back. A press without a move, a drag back to where it started and a key against a bound save nothing; the drag
-is also cancelled when the window loses focus, at the next press if a release was missed, and when the sidebar is hidden
-mid-drag.
+is also cancelled when the window loses focus, at the next press if a release was missed, and when the sidebar is collapsed
+or hidden mid-drag.
 The width stays between 220 and 640 pixels, and never wider than leaves the rest of the window 480 pixels; a window made
 narrower only shows the sidebar narrower, never below 264 pixels, and a wider one shows the saved width again. The width
-is one per Machine, the same in the normal view and in focus mode, and a sidebar shown again after hiding comes back at
+is one per Machine, the same in the normal view and in focus mode, and a sidebar opened again after it was collapsed or hidden comes back at
 it. It counts in pixels of the page, so the interface scale enlarges it as it enlarges the rest of the window.
 
 The rail is one Tab stop. ↑ and ↓ walk it and wrap round, Home and End go to its ends, and the section under the focus
 opens at once. The section that is open is remembered for the window. A window that never chose a section opens on
 Projects, not on the Assistant above it.
+
+**The collapsed sidebar.** ⌘B and the button "Collapse sidebar" leave the rail in its place and take away the rest: the
+panel, the Project switcher and the handle of the width. The toolbar then takes the whole width of the window, with the
+button "Expand sidebar" at its left, and the rail, 48 pixels wide, stands under it down to the footer. The icons keep
+their distance from the left edge of the window.
+
+- **A click on an icon** of a section opens the sidebar on that section. A click on the icon of the section that is already
+  open collapses the sidebar, in the normal view only.
+- **No icon is chosen** while the sidebar is collapsed, and every section shows its number or dot, the last open one too.
+- **The keys.** ↑, ↓, Home and End move only the focus; Enter or Space opens the section under it.
+- **The focus** never gets lost: from the panel, the switcher or the handle it goes to the icon of the section that was open, and
+  on an icon it stays there both ways.
+- The View buttons, the card of the Assistant beside its icon, the tooltips, Health check and Settings work as in the open sidebar.
+  The sections stay mounted, so what was typed in one is there when the sidebar opens.
+
+The sidebar is hidden whole, with its rail, only in [focus mode](focus-mode.md), which has an answer of its own.
 
 **The [Assistant](assistant.md)** (worfy-assistant ticket 14) is a section of its own: what waits over every Project of this Machine,
 each item with its reason, its source and its duty, and Open, Prepare, Snooze and Dismiss; like and dislike on each of
@@ -140,6 +156,11 @@ over every Project, so the click opens no Project. With no row in any of those g
 check". Its rail badge is the number of Ready to check of the Projects the switcher shows: under "All Projects" it is
 the number the Acceptance View button counts.
 
+**The Sessions section** lists the live Sessions, then the finished ones of the open Project in the group "Finished", each
+with Archive: see [Sessions](sessions.md#session). "New session" and "Product Session" open the new Session at once.
+In a sidebar narrower than 264 pixels "All Projects" or the Project's name takes a line of its own under the heading, and
+the two buttons stand under each other once they do not fit side by side, so each reads whole.
+
 In another Project's group, a Session shows the name Claude Code gives it, else "Session <id>", and "terminal" or
 "desktop". That Project's Canvas is not read, so its worfy Sessions are not marked "worfy" there. "New session", "Product
 Session" and History work with the open Project.
@@ -148,11 +169,11 @@ The answer is remembered for the window, as the open section is. A new window an
 made in any window. On one Project with no Project open, the sections show every Project. With no Project open, Epics,
 Sessions and ADR keep their header and say "Open a Project to see its …".
 
-While the sidebar is hidden, the button that shows it again is at the left of the toolbar. In focus mode the bar of focus
-mode has that button, and the sidebar's strip has none. The keyboard focus follows the button: hidden from its strip, the
-focus is on the toolbar's button; shown from the toolbar, it is on the button in the strip. The toolbar's title names the open
-Project alone while the sidebar shows the wordmark ("No Project open" with none), and "worfy — <Project>" while the sidebar
-is hidden.
+While the sidebar is collapsed, the button that opens it again is at the left of the toolbar. In focus mode the bar of focus
+mode has a button that hides and shows the sidebar whole, and the sidebar's strip has none. The keyboard focus follows the
+button: collapsed from its strip, the focus is on the toolbar's button; opened from the toolbar, it is on the button in the
+strip. The toolbar's title names the open Project alone while the sidebar shows the wordmark ("No Project open" with none),
+and "worfy — <Project>" while the sidebar is collapsed.
 
 ### How it works
 
@@ -174,7 +195,7 @@ compares may have been read up to 30 seconds before, so a reused number is told 
 Project inside the open one is listed and counted once, under its own Project. A Linked machine gets no Project that
 is kept on this Machine only. It takes the pull requests from the PR inbox as last read, so it makes no GitHub call of its own. It
 takes the waits from the Stages it already computes for the windows. A window subscribes once and stays subscribed until
-it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel, with no
+it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel or a collapsed sidebar opens on it, with no
 watcher. Only the open Project's documents are watched.
 
 ### Implementation
@@ -196,7 +217,7 @@ watcher. Only the open Project's documents are watched.
 | What a part that fails to render shows | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; placed in `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` and `src/renderer/main.tsx` |
 | Rail entries of the sections | `src/renderer/shell/registry.ts` |
 
-Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
+Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/sidebar-collapse.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
 `test/e2e/sidebar-sections.spec.ts`.
 
 ## View buttons
@@ -250,9 +271,9 @@ icons alone in a window 1400 pixels wide or less, and with any number at 1100 pi
 show in a window wider than 1100 pixels; at 1100 or less a button shows its icon and badge, and its tooltip names it. On
 the rail a button always shows its icon alone.
 
-**The sidebar hidden.** While the sidebar is hidden (⌘B), the rail is not drawn, and its View buttons stand at the end of
-the toolbar's group after a thin line. The layout does not change. Their menu and keys work as on the rail (⌥← and ⌥→
-move them within the rail's order), but they are no place to drop a button on.
+**The sidebar collapsed.** The rail stays in a [collapsed sidebar](#sidebar), and its View buttons stay on it: their menu,
+their keys and a drag work as in the open one. Only where there is no rail, with the sidebar hidden in focus mode, do they
+belong to the end of the toolbar's group after a thin line, and there the layer of focus mode covers them.
 
 **Focus mode.** The layer of [focus mode](focus-mode.md) covers the toolbar with the main area. The View buttons of the
 rail and of the footer are inert while it is on: the view under the layer is not seen, so there is nothing to switch.
@@ -264,8 +285,7 @@ The version chip of the footer keeps working.
   button opens its menu. Under the heading "Move to" come **Header**, **Sidebar** and **Footer** as a choice of one: the
   zone the button stands in is checked and inactive. "Move to" is a heading, not a submenu. Then a line and **Reset
   layout**, inactive while the layout is the default one. Move to puts the button at the end of that zone, and the focus
-  follows it there. While the sidebar is hidden, Sidebar puts it at the end of the rail, and it shows at the end of the
-  toolbar after the line.
+  follows it there, on the rail of a collapsed sidebar too.
 - **The keys.** ⌥← and ⌥→ in the toolbar and the footer, ⌥↑ and ⌥↓ on the rail, move the focused button within its zone,
   and the focus stays on it. At the edge of a zone the keys do nothing: only the menu or a drag takes a button to another
   zone. A key pressed again before the last move is saved steps on from the place that move asked for.
@@ -332,40 +352,69 @@ Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`
 
 ### Behaviour
 
-On the left of the Jira view, under the field **Key or link** and the group **In work**, stands the group **Open epics**: the
-epics of the site that are not closed, so nobody has to look up a key. First come those the person is the assignee, the
-reporter or a watcher of, then the others, the newest first by the time of creation. A row has the title, the key, the status in the team's
-words and the time of the last change; a press opens the epic as its key in the field does. An epic In work stands in that
-group alone. An epic is told by the level of its type in Jira, and an open one by the category of its status: a team may
-call both as it likes.
+On the left of the Jira view, under the field **Key, link or words** and the group **In work**, stands the group **Open
+epics**, so nobody has to look up a key. Its switch has two sides:
 
-The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. The
-first Start work chooses the site of the Project, and the list is read once more after it in three cases: it failed and
-has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
+- **Mine**, which is there first: the open epics the person is the assignee of, and those with an open issue assigned to the
+  person, since an epic is often nobody's. A row of an epic that is not the person's says why it is there: "2 of your
+  issues". The reporter and the watchers do not count.
+- **All**: every epic of the site that is not closed.
+
+The choice is one for all Projects of the window; after a restart of worfy it is Mine again. When Mine has no epic, the
+group says so and offers **Show all**.
+
+The newest epic stands first, by the time of creation. A row has the title, the key, the status in the team's words and the
+time of the last change; a press opens the epic as its key in the field does. An epic In work stands in that group alone. An
+epic is told by the level of its type in Jira, and an open one by the category of its status: a team may call both as it likes.
+
+**Search by words.** Words in the field, then Enter or **Search**, look for open epics of the whole site by their title,
+whatever the switch says. An epic is found when every word is the start of a word of its title. Jira does not index small
+words such as "the" and "of": beside whole words they are passed over, and alone they find nothing. So with a small word among
+them only the last word may be unfinished: "export of rep" finds "Export of reports", "exp of reports" does not. A word with an apostrophe has to be whole too: "customer's". Jira tells the Russian letters "ё" and
+"е" apart: "отчет" does not find "отчёт".
+
+What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the
+person types nothing is searched for. A key or an address in the same field opens its issue, and the button then says
+**Open**. An address may stand without `https://`: it has no space, and a dot or a port before its first `/`; "search/browse"
+is words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
+emoji is not looked for. A search takes 40 words and 255 characters at most, so a whole title can be pasted, and no tab or
+line break.
+
+A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
+by **Refresh**; never by a timer. The first Start work chooses the site of the Project, and a list is read once more after it
+in three cases: it failed and has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
 go at once; while the site is not known the rows stay until the new list is there.
 **Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
-most. An epic opened after it was closed in Jira leaves the list.
+most. An epic opened after it was closed in Jira leaves the lists.
 
 When Jira does not answer, the group says why and offers **Try again**, with **Sign in to Jira** for an ended sign-in. What was
 read stays, and an issue still opens by its key. **Try again** goes on where the reading stopped; when Jira refused the
-page, or nothing was read yet, it begins anew. With no open epic the group says so.
+page, or nothing was read yet, it begins anew. A failure of one list is not under another. With no epic to show the group says so,
+and a search says what it looked for.
 
 The right side of the view says it too when the failure stops more than the list: Jira does not answer or asks to wait, the
 sign-in ended, a tool is closed. The epic that is open stays there, and the line goes when Jira answers the list again. A
 failed call of the right side keeps its own line.
 
-**Limits.** An epic this account may not see is not in the list. A site without levels of types has no list, and the group
+**Limits.** Mine does not look for the epic of a sub-task: that stands under a story, and only what an issue stands under
+directly counts. It looks at the 500 newest open issues of the person at most, in five pages; when there are more, a line under the list says how many it saw.
+An epic this account may not see is not in the list. A site without levels of types has no list, and the group
 says that an issue opens by its key. A sign-in that reaches several sites has none before the first Start work, which
 chooses the site. A window on a Linked machine shows no Jira yet.
 
 ### How it works
 
-The window has the list in memory alone: nothing of it is written, and no model gets it. Titles are shown as Jira gives them, as in
+The window has the lists in memory alone: nothing of it is written, and no model gets it. Titles are shown as Jira gives them, as in
 In work: Masking stands before a model, not before the person at the Machine of the Project.
 
-- Two searches, one after the other: the person's own open epics, then all open ones; the window drops what it has already.
-  Their text is a constant of the code, and nothing a person typed goes into it. worfy checks the level and the category
-  once more in each answer.
+- Mine takes two searches: the open issues assigned to the person, for what each stands under, then the open epics that are
+  theirs or have one of those keys. "Show more" goes on with the second alone. All and a search by words take one. worfy
+  checks the level and the category once more in each answer.
+- One place in the code makes every one of these searches. Of an answer of Jira only a key of the right form goes into it.
+  Of what a person typed only words do, letters, digits and the signs inside a word, in lower case and in quotes. A search has three forms joined by OR: every word unfinished, only the last one, and none. The words go to
+  Jira and nowhere else: worfy writes them into no file and no log.
+- An answer goes to the list it was asked for, also when the person has turned to the other one. An answer to a search that
+  was cleared, or replaced by another, is dropped.
 - The calls stand in the one line of the Integration, and the pause Jira asks for holds here too. Between two of its calls
   the list lets an epic go first that is asked for by its key or by Start work: the issue, its stories and the team's fields,
   and of an epic that is not In work its pages too, 50 at the most. The call under way is not cut off: the epic waits for it,
@@ -380,8 +429,9 @@ In work: Masking stands before a model, not before the person at the Machine of 
 | What | Where |
 |---|---|
 | The group | `src/renderer/jira/OpenEpics.tsx`, inside `src/renderer/jira/JiraView.tsx` |
-| The searches and their pages | `src/main/jira/open-epics.ts`; the form of an answer — `src/main/jira/client.ts` |
+| The searches, their JQL and their pages | `src/main/jira/open-epics.ts`; the form of an answer — `src/main/jira/client.ts` |
 | Whose turn it is, and what a change of the place does | `src/main/jira/pace.ts`, `src/main/jira/link.ts` |
+| The field, and what in it is a key, an address or words | `src/renderer/jira/JiraView.tsx`, `src/shared/jira/types.ts`, `src/shared/jira/open-epics.ts` |
 | The channel `jira.openEpics`, and how the pages are put together | `src/shared/ipc/jira.ts`, `src/shared/jira/open-epics.ts` |
 
 Tests: `test/contract/jira-open-epics.test.ts`, `test/unit/jira-open-epics-view.test.tsx`.
@@ -561,6 +611,7 @@ model is asked for it.
 - **Stories** stand in three columns, and the stories of the open question are marked. A story has its class, S, M, L or XL, and
   no number of lines; when an answer changed the class, "M → L". One the model said nothing about is XL and says so. A press on the title
   shows its place in the code, a note, and **Leave out of the plan** or **Take into the plan**; a press on "question 2" opens that question.
+  When Jira has no story in the epic, one sentence stands in place of the columns, until an answer adds a story; it speaks of such an answer only when there is one.
 - **Risks**, **Contradictions**, **Similar work** (past changes of this Project with their lines), **Not read** and
   **Assumptions** are tabs, each with how many there are.
 - **At the foot** stands what can start by class, "3 stories: 1 S, 2 M", and **Questions for the team**.
@@ -591,15 +642,20 @@ answer comes, it is chosen on the screen.
 **Research again** reads the epic from Jira once more and gives the model the last questions with the answers. Until it ends,
 all of the screen stays and works, and a Stop or a failure changes neither the result nor the answers. An answer stays when its question has the same stories
 and the same words of its options. Else the question is open again, and the earlier answer is shown beside it. So it is with a wish of the text to loosen
-something, when the text now says it in other words.
+something, when the text now says it in other words. When the text had several such wishes about one story, nobody can tell which of them became which: beside
+the changed one stand the earlier answers to all of them, each with the words it was given to, but for those that still count.
+
+A story that left the epic opens no question: the answer goes on counting for the stories that stay. When the model itself names other stories, the question is open
+again. What the answer does to a story that left is kept, and holds once more when the story comes back, though the model hears of it only while the story is there. A question the model gives back word for word, with the same stories and options, is the one of before even when the model does not say so, and stands on the
+screen once; so do two new ones that ask the same, and of two old ones the one answered last stays. When Masking hides more than before, the answers are compared after the same Masking, so they stay too.
 
 What a chosen answer does stays with it, whatever the model says this time: the stories it took out stay out, those it added stay, and a
-story it lets wait goes on waiting, as long as they are in the epic. A question with such an answer stays on the screen even when the model does not
+story it lets wait goes on waiting, while they are in the epic. A question with such an answer stays on the screen even when the model does not
 ask it again. The answer is the proposed one now, so it does not move the size any more. A class it changed is now the class of the
 story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
-not kept: the screen shows what holds now, what changed, and what was not kept. Own words stay in their field as they were typed. When an
+not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an
 answer could not be kept and the person is at another epic by then, a toast says so.
 
 **A damaged file.** When worfy cannot read the file with the answers, it sets it aside, every question is open again, and the screen says so until the
@@ -629,10 +685,11 @@ cannot be written, all three stay as they were. `scoping.md` holds what Research
 What the answers change is said by Research beforehand, for each option. So the screen and the main process count by the same pure
 functions, `planOf` and `decided`, and nothing is sent. The answers are in `answers.json` with a number that grows with each write: a write names the number and the Research it was decided on, and
 is refused when either is another one. An answer is kept with the stories and the options of its question, and counts only while they are the same. An answer in the
-person's own words passes Masking before it is kept, and again before it is sent.
+person's own words passes Masking before it is kept, and again before it is sent. A Research made again writes `answers.json` only when a story of an answer left the
+epic, or Masking changed a text in it: in one step with the result, under the next number.
 
 A Research made again gets the questions with their ids, and gives back the id of one that means the same. The code takes an id
-only when it was given, and once; a new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
+only when it was given, and once. The words come before the id: a question with the text, the stories and the options of one of before gets the id of that one. A new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
 by its story. The model gets what each option does too, but `withAnswers` carries it over at the end, by the answers of that moment. The table of placeholders is that
 of the epic, so a secret keeps its placeholder; two texts of one epic are masked one after the other. The files of accepted plans, `plans/<Epic>.json`, are read here and never written.
 
@@ -757,7 +814,7 @@ row of the running command says "Running…" there too and does nothing until th
 | Group | Rows |
 |---|---|
 | Action | New session; New Product Session; a "New …" for each item of the Canvas menu; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, while an Update waits for the quiet |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Jira, with a Project; Library, with a Project; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Jira, with a Project; Library, with a Project; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Search settings; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>`, for each other Project |
 | Go to | Orchestrator; each Epic, Ticket and ADR; each Node of the Layout, except those worfy draws from the workflow and binding anchors |
 | Manual check | Each unchecked manual check of a Ticket. These rows appear only after typing |
@@ -770,6 +827,8 @@ Some rows exist only in some states:
 
 - Process gate queue: only on the Machine whose Profile gives it the role `serve` of the cross-machine gate. Its detail
   counts the waiting PRs and the age of the oldest.
+- New session and New Product Session: the new Session opens in the Session view with the focus in its field
+  ([Sessions](sessions.md#session)).
 - Run wave and Ship ticket: only where the Epic frame or the Ticket has that button.
 - Open changes `<epic>/<NN>`: for a Ticket with a worktree branch, a `Branch:` line or in work, the Ticket in the detail.
   It opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window, as the button Changes of the
@@ -787,7 +846,7 @@ Some rows exist only in some states:
   Available update, or checks for one, and its detail says which: see [Updates](updates.md).
 
 A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first. A Ticket of a
-collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. With the sidebar hidden, the ADR opens when the sidebar is shown. The Orchestrator row
+collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. It opens with the sidebar collapsed too; with the sidebar hidden in focus mode, it opens when the sidebar is shown. The Orchestrator row
 opens the Session view and starts the Orchestrator if it does not run. "Acceptance" opens the
 [Acceptance](acceptance.md) view, with or without a Project. A Manual check row opens the Acceptance view on that item
 when the item is in its queue, and otherwise goes to its Ticket; it ticks nothing. Picking an "In transcripts" row opens that Session in the Session view.
@@ -876,7 +935,7 @@ primary key is Ctrl, where macOS has ⌘.
 |---|---|---|---|
 | Window | Search or run a command | ⌘K | Ctrl+K |
 | Window | Settings | ⌘, | Ctrl+, |
-| Window | Hide or show the sidebar | ⌘B | Ctrl+B |
+| Window | Collapse or open the sidebar | ⌘B | Ctrl+B |
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, outside a text field | ? | ? |
 | Window | Bigger, Smaller, Actual size of the interface | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
@@ -890,13 +949,15 @@ primary key is Ctrl, where macOS has ⌘.
 | Find | Find on the Canvas, or in the Session | ⌘F | Ctrl+F |
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
+| Find | Search settings, in the Settings window | ⌘F | Ctrl+F |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
+| Session | Next Session tab, Previous Session tab | ⌃Tab, ⌃⇧Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
-| Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
 | Session | Choose the slash command | ⏎ | Enter |
 | Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
 | Session | Save the comment | ⌘↩ | Ctrl+Enter |
+| Session | Send the answers of a poll | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh with Terminal AI) | ⌘I | none |
 
 The zoom keys also answer to `+` and `_`.
@@ -911,7 +972,8 @@ the shortcuts" shows that section, and Settings opening over the window closes t
 and BÉPO. With a layout of another script, the letter comes from the place of the key: the Cyrillic letter on the key of K
 is K. `[` of Back is also read by place when the layout has a letter there. For other punctuation Shift is not counted,
 because it only picks the character: `?` works wherever the layout puts it. A press with the other modifier held matches no
-entry: Ctrl on macOS, the Windows key on Windows.
+entry: Ctrl on macOS, the Windows key on Windows. The Session tabs alone are on Ctrl on macOS too, and inside a terminal
+their keys stay with the shell on both systems.
 
 #### Windows
 
@@ -970,8 +1032,8 @@ The app menu is built on Electron's default menu, plus worfy's own items.
 - **Bigger and Smaller** change the interface scale of the Machine by a tenth, from 80 % to 150 %, and **Actual size** sets it
   to 100 %, in every window. They stand where Electron's zoom items stand and do not zoom one window. Their keys carry ⌥ (Alt), because ⌘= and ⌘- zoom
   the Canvas. Bigger is disabled at 150 % and Smaller at 80 %, also when the scale changed in Settings.
-- **Toggle Sidebar** (⌘B) hides or shows the sidebar, wherever the focus is. The one exception is inside a Terminal on Windows,
-  below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
+- **Toggle Sidebar** (⌘B) collapses the sidebar to its rail or opens it, wherever the focus is; in focus mode it hides the
+  sidebar whole or shows it. The one exception is inside a Terminal on Windows, below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
   chosen for shows now. Both answers are settings of the Machine: every window in that mode follows, and they outlive a
   restart. The button in the toolbar and in the focus mode bar does the same.
 - **Library** (⇧⌘L) opens the Library of the Project the window shows, wherever the focus is: on the Canvas, in a Session
@@ -1029,11 +1091,11 @@ Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`
 
 Settings are the settings of worfy itself on this Machine. The window opens from "Settings…" of the app menu (⌘,) and from
 the palette. It is modal, with its sections in a column on the left, under the headings of four groups: App, Agents,
-Workflow and Workspace. Each row has an icon before its name. The column scrolls when the rows are taller than the window.
+Workflow and Workspace. Each row has an icon before its name. The list scrolls under the search field when the rows are taller than the window.
 Esc or Close closes it, and the focus goes back where it was; over the unsaved edits of Pipeline it asks first
 ([Workflow](workflow.md)). ↑ and ↓ move through the sections from one group into the next,
 and Tab goes round the controls of the window. A group heading is a label: it takes no click and no focus. While it is
-open, ⌘K, ⌘F and ⌘↩ do nothing. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
+open, ⌘K and ⌘↩ do nothing, and ⌘F goes to the search field. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
 Guide are one modal window of the app's own kit: the app behind it is hidden from a screen reader, the toasts are not, and
 they stay above the window.
 
@@ -1057,6 +1119,22 @@ they stay above the window.
 | Workspace | Canvas | The automatic archive of finished Sessions |
 | Workspace | Browser | When a Live Browser goes to sleep |
 | Workspace | Integrations | Every Integration of the Machine, its status and the Projects that use it, with Sign in, Sign out, Remove and Clean up: see [Integrations](integrations.md#settings--integrations) |
+
+**Search.** The field "Search settings" stands above the list of sections. ⌘F (Ctrl+F) goes to it from anywhere in the window,
+a letter typed on a section begins a search, and "Search settings" of the palette opens the window with the focus in it.
+
+- **What it finds.** Every word of the query has to be in the name of a setting, its description, the name of its section or
+  its hidden synonyms ("font size" finds Interface scale), whatever the case and the form of a quote or an ellipsis. A mistyped word finds nothing. The live
+  data of a section, such as the names of Linked machines or the lines of a log, is not searched.
+- **On the left** only the sections with something found stay, under their groups, each with its number of found settings.
+  The section on screen stays while it has something found; else the first found one is shown.
+- **On the right** the section shows only the found settings, and they work as always. A section found by its own name
+  shows whole, and so do Health, Shortcuts, Machines and Vendors, which are not made of rows that stand alone. In Assistant
+  only the tabs with something found stay. The found words are highlighted in the section and in the names of the list.
+- **Nothing found** says "Nothing found for “…”", with a button that clears the search.
+- **Keys.** ↓ goes from the field to the section shown. Esc clears the field, and in an empty one closes the window. After
+  the search is cleared, the section on screen stays, whole.
+- **Unsaved edits** of Pipeline keep the section on screen, whole, whatever is searched; leaving it asks first, as always.
 
 A change reaches every window of the Machine at once. When main cannot save it, the section says so with the reason, and the
 setting stays as it was. Most sections word it "Not saved: …".
@@ -1117,7 +1195,7 @@ setting stays as it was. Most sections word it "Not saved: …".
   reserve and the thresholds of Schedules.
 
 The sidebar has three more settings of the same kind and no row in this window: whether the «Older» Epics of a Project are
-folded, whether the sidebar is shown (separately for the normal view and focus mode), and its width (dragged at its right
+folded, whether the sidebar is open (separately for the normal view, where the other answer is collapsed, and focus mode, where it is hidden), and its width (dragged at its right
 edge, see [Sidebar](#sidebar)).
 
 Settings of a Project, such as its Terminal shell, are not here. They are in "Project settings…": see
@@ -1168,14 +1246,20 @@ settings are applied in worfy on the Machine of the Project.
 | The window and its state | `src/renderer/settings/SettingsDialog.tsx`, `src/renderer/settings/settings-window.ts` |
 | The modal window, its focus and the keys of the app while it is open | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/kit/layer.ts` |
 | The list of sections, their groups and icons: each `*Section.tsx` exports `order`, `title`, `group` and `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
+| The search: what a query finds, the field, the highlight | `src/renderer/settings/search.ts`, `src/renderer/settings/SettingsSearch.tsx`, `src/renderer/settings/found-words.ts` |
 | The scale on `<html>` | `src/renderer/settings/interface-scale.ts` |
 
 A section is one file `src/renderer/settings/<Name>Section.tsx` that default-exports a component and exports `order`,
 `title`, `group` and `icon`. Adding the file is all it takes: the window finds it with `import.meta.glob`, and a file without those exports stops
 the renderer with its path. The rows share `src/renderer/settings/controls.tsx`.
 
+The search reads no section on screen, because Health and others start checks when they are drawn. Each section exports its
+settings as `searchRows`, and its rows take their name and description from there; `searchWords` holds synonyms of the
+section's name, and `searchWhole` says that a found section shows whole. `test/unit/settings-search-index.test.tsx` draws every
+section and fails when a row on screen is not in the list or the other way round.
+
 Main tests: `test/contract/app-settings.test.ts`, `test/unit/use-app-settings.test.tsx`, `test/unit/settings-dialog.test.tsx`,
-`test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. Each section has its own
+`test/unit/settings-search.test.tsx`, `test/unit/settings-search-index.test.tsx`, `test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. Each section has its own
 test, such as `test/unit/settings-sessions.test.tsx`.
 
 ## worfy Guide
@@ -1268,7 +1352,7 @@ Terminal included.
 #### macOS
 
 No title bar. The traffic lights sit in the sidebar's top strip, at the toolbar's height, before the wordmark, and over
-the toolbar while the sidebar is hidden. The sidebar is translucent, so the system's vibrancy shows through it.
+the toolbar while the sidebar is collapsed, as they are wider than its rail. The sidebar is translucent, so the system's vibrancy shows through it.
 
 #### Windows
 

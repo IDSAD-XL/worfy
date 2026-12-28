@@ -20,8 +20,8 @@ import { helperScript, restartFile, restartRecordSchema, Restarts, resultFile, t
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import { boundaryMessageOver, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
 import { waveBoundaryText } from '../../src/shared/agent/continue-plan'
-import { parseLiveSessions } from '../../src/shared/agent/live-sessions'
 import { maskedSession } from './masked-session'
+import { parseLiveSessions } from '../live-sessions'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { assertTemporaryStableCopy } from '../update-stub'
@@ -1331,7 +1331,8 @@ describe('the Orchestrators told of an Update whose restart does not come (worfy
     expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: { expired: false }, lastRestart: null })
     waveRecord(update.dir, START + MINUTE)
     updateAtBoundary(quietSignal(false), { offline: false, running: BUILT_SHA }).restarts.settle()
-    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: null, lastRestart: null })
+    // The build of the restart runs, so the restart took place (worfy-polish ticket 531).
+    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: null, lastRestart: { ok: true, action: 'install' } })
   })
 
   for (const [minutes, goes] of [

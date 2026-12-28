@@ -5,12 +5,15 @@
 // Linked machine is refused, whatever its access.
 import { z } from 'zod'
 import { actionJournalLineSchema } from '../assistant/actions'
-import { attentionItemSchema, attentionStateSchema } from '../assistant/attention'
+import { attentionItemSchema, attentionStateSchema, ITEM_CLOSE_WHY_MAX } from '../assistant/attention'
 import { projectRuleSchema } from '../assistant/duties'
 import { eventChannel, invokeChannel } from './channels'
 
-/** A moment another Machine names: within what a Date can hold, for main writes it as ISO 8601 for the model. */
-const moment = z.number().min(0).max(8.64e15)
+/**
+ * A moment another Machine names: within what a Date can hold, for main writes it as ISO 8601 for the model. Before 1970
+ * too: a source may name a wrong year, and one item must not cost the whole answer.
+ */
+const moment = z.number().min(-8.64e15).max(8.64e15)
 
 /**
  * The items of the Projects of a Machine for the other one of its pair. No raw id of an item and no revision, for both may
@@ -41,11 +44,14 @@ export const MARK_STATES = ['new', 'seen', 'snoozed', 'dismissed'] as const
 
 /**
  * Changes the state of an item from `from` to `to`, and answers its state after that. An item in another state than `from`
- * stays as it is: so the same mark sent twice, after a lost answer, changes nothing the second time.
+ * stays as it is: so the same mark sent twice, after a lost answer, changes nothing the second time. `closed` is the
+ * Assistant's (`item_close` of worfy-app), with its why: only for an item worfy cannot check again itself.
  */
 export const assistantHomeMark = invokeChannel(
   'assistantHome.mark',
-  z.object({ itemId: z.string().min(1).max(100), from: attentionStateSchema, to: z.enum(MARK_STATES) }),
+  z
+    .object({ itemId: z.string().min(1).max(100), from: attentionStateSchema, to: z.enum([...MARK_STATES, 'closed']), why: z.string().min(1).max(ITEM_CLOSE_WHY_MAX).optional() })
+    .refine(({ to, why }) => (to === 'closed') === (why !== undefined), 'why goes with closed, and with nothing else'),
   z.object({ state: attentionStateSchema }),
   'project',
   'write',

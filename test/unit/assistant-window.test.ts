@@ -12,9 +12,9 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent } from '../../src/shared/assistant/attention'
-import type { LinkedMachineWaits, LinkedWaits } from '../../src/shared/assistant/linked'
+import { linkedItemOf, type LinkedMachineWaits, type LinkedWaits } from '../../src/shared/assistant/linked'
 import type { AssistantProposal } from '../../src/shared/assistant/proposals'
-import { ASSISTANT_NOTE_TITLE, isUrgentItem, SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
+import { ASSISTANT_NOTE_TITLE, CHAT_DOES_MORE, isUrgentItem, SUMMARY_HOURS, type AssistantView, type ChatQuestion } from '../../src/shared/assistant/window'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { sessionAttention } from '../../src/main/assistant/core/sources'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
@@ -57,7 +57,7 @@ interface World {
   book: ProposalBook
   journal: ActionJournalLine[]
   started: { projectId: string; text: string }[]
-  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
+  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
   /** How many new conversations the window asked for, and what it told the user's conversation (worfy-polish 371). */
   newChats: number
   told: { reason: string; text: string }[]
@@ -148,6 +148,19 @@ const slack = (revision = '1'): AttentionEvent =>
     kind: 'message',
     text: 'Teammate A asks you to look at the rate-limit change before 15:00',
     message: { source: 'slack', id: 'C1/1', author: 'teammate A', at: '2026-11-24T09:02:00Z', url: 'https://acme.slack.com/archives/C1/p1', concernsUser: true, urgent: false, project: 'shop-api', ticket: null },
+    at: T0 - 58 * MIN,
+  })
+
+/** A change of a Jira issue: its id stays and its time moves on, where a Slack id holds the time itself. */
+const jira = (revision: string): AttentionEvent =>
+  event({
+    source: 'jira',
+    id: 'SHOP-7',
+    revision,
+    subject: { kind: 'message', id: 'jira:SHOP-7', label: 'teammate A' },
+    kind: 'message',
+    text: 'SHOP-7 moved to Review',
+    message: { source: 'jira', id: 'SHOP-7', author: 'teammate A', at: revision, url: 'https://acme.atlassian.net/browse/SHOP-7', concernsUser: true, urgent: false, project: 'shop-api', ticket: 'SHOP-7' },
     at: T0 - 58 * MIN,
   })
 
@@ -269,11 +282,11 @@ describe('the speech card closes as a whole (worfy-polish 161)', () => {
 
   it('a told item that turns urgent is not told any more', () => {
     const w = world()
-    w.core.ingest(slack())
+    w.core.ingest(jira('2026-11-24T09:02:00.000Z'))
     const [item] = w.window.view().items
     w.window.cardClosed([item!])
     expect(told(w.window.view())).toHaveLength(1)
-    const urgent = slack('2')
+    const urgent = jira('2026-11-24T09:12:00.000Z')
     w.core.ingest({ ...urgent, message: { ...urgent.message!, urgent: true } })
     const view = w.window.view()
     expect(view.items[0]?.urgent).toBe(true)
@@ -390,6 +403,61 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     stop()
   })
 
+  it('a Project whose items cannot be read costs the section nothing else, and what is kept of them stays (worfy-polish 519)', () => {
+    const log = vi.fn()
+    let broken = false
+    const file = memoryWindowState()
+    const w: World = world({}, { log, store: file, core: () => ({ items: (scope) => (broken && scope === SHOP ? raise() : w.core.items(scope)), mark: (scope, id, state) => w.core.mark(scope, id, state), subscribe: (listener) => w.core.subscribe(listener) }) })
+    const raise = (): never => {
+      throw new Error('assistant-items.json: EACCES')
+    }
+    const [own, shop] = [w.core.ingest(question())!, w.core.ingest(runStopped())!]
+    w.window.cardClosed([{ id: shop.id }])
+    w.window.keepNoticed([shop.id])
+    broken = true
+    expect(w.window.view().items.map((item) => item.id)).toEqual([own.id])
+    expect(w.window.openItems().map((item) => item.id)).toEqual([own.id])
+    w.window.cardClosed([{ id: own.id }])
+    w.window.keepNoticed([own.id])
+    expect(log).toHaveBeenCalledTimes(1)
+    broken = false
+    expect(w.window.view().items.map((item) => [item.id, item.cardSeen])).toEqual(expect.arrayContaining([[own.id, true], [shop.id, true]]))
+    expect(w.window.noticed()).toEqual([shop.id, own.id])
+  })
+
+  it('an answer the file of the section does not take ends the wait in the chat all the same (worfy-polish 519)', async () => {
+    const file = memoryWindowState()
+    let full = false
+    const log = vi.fn()
+    const w = world({}, { log, store: { read: () => file.read(), write: (state) => (full ? raise() : file.write(state)) } })
+    const raise = (): never => {
+      throw new Error('no space')
+    }
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'answered', text: 'Two wait.' }) }
+    w.window.send('What waits?')
+    full = true
+    // The windows hear of it: they draw the view anew only then.
+    const drawn: unknown[] = []
+    w.window.subscribe(() => drawn.push(w.window.view().conversation.map(({ text, state }) => [text, state])))
+    await vi.waitFor(() => expect(drawn.at(-1)).toEqual([['What waits?', 'done'], ['Two wait.', 'done']]))
+    expect(log).toHaveBeenCalledTimes(1)
+    // So does the text of a wake: its items count as told.
+    w.window.noteWakeRun({ reason: 'morning', outcome: 'answered', text: 'Good morning.' })
+    await vi.waitFor(() => expect(drawn.at(-1)).toContainEqual(['Good morning.', 'done']))
+    full = false
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'answered', text: 'A Run stopped.' })
+    expect(file.read().conversation.map((message) => message.text)).toEqual(['What waits?', 'Two wait.', 'Good morning.', 'A Run stopped.'])
+  })
+
+  it('the Chat says that the wakes break: which item, with its words as they are, or that they all do', () => {
+    const w = world()
+    const item = w.core.ingest({ ...question(), text: 'Fix the `cut` [link](https://example.com)' })!
+    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId } })
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: null })
+    const texts = w.window.view().conversation.map((message) => message.text)
+    expect(texts).toEqual([expect.stringContaining('tell you of `` Fix the `cut` [link](https://example.com) ``.'), expect.stringContaining('tell you of one item.'), expect.stringContaining('several times in a row')])
+  })
+
   it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {
     const file = memoryWindowState()
     let full = false
@@ -418,13 +486,14 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
   })
 
   it('Snooze until something changes wakes the item when a new event is glued into it', () => {
-    expect(w.window.snooze(id, 'change')).toBeNull()
+    const issue = w.core.ingest(jira('2026-11-24T09:02:00.000Z'))!.id
+    expect(w.window.snooze(issue, 'change')).toBeNull()
     w.clock.now = T0 + 3 * HOUR
     w.window.tick()
-    expect(w.window.view().snoozed.map((item) => item.id)).toEqual([id])
-    w.core.ingest({ ...slack('2'), text: 'Teammate A: the release moved to 16:00' })
+    expect(w.window.view().snoozed.map((item) => item.id)).toEqual([issue])
+    w.core.ingest({ ...jira('2026-11-24T09:12:00.000Z'), text: 'SHOP-7 moved to Done' })
     w.window.tick()
-    expect(w.window.view().items.find((item) => item.id === id)?.state).toBe('new')
+    expect(w.window.view().items.find((item) => item.id === issue)?.state).toBe('new')
   })
 
   it('Snooze to the next work hours, from inside them, is the start of the next work day', () => {
@@ -544,6 +613,13 @@ describe('like and dislike', () => {
     expect(counters('source:slack').liked).toBe(1)
     w.window.rate({ kind: 'item', id }, 'dislike')
     expect(counters('source:slack')).toMatchObject({ liked: 0, disliked: 1 })
+  })
+
+  it('a change the user accepted on a card of the chat reads in main’s words, with the reason when it was refused (worfy-polish ticket 557)', () => {
+    const line = { at: T0 - MIN, action: 'layout.archive', by: 'user', item: 'card-1', duty: null, projectId: SHOP, itemKind: null, itemText: 'archive the old ones', mode: null, sessionId: null } as const
+    w.journal.push({ ...line, outcome: 'done', change: 'Archived 2 Sessions' }, { ...line, at: T0, outcome: 'refused', change: 'Not done: archive 1 Session', detail: 'it is pinned' })
+    const texts = w.window.view().journal.map(({ text }) => text)
+    expect(texts).toEqual(expect.arrayContaining(['Archived 2 Sessions', 'Not done: archive 1 Session: it is pinned']))
   })
 
   it('Undo of one dislike keeps the rule another dislike still holds: the item and a journal row of it (review round 2)', () => {
@@ -765,7 +841,7 @@ describe('the conversation', () => {
     const w = world({}, { store: left })
     expect(w.window.view().conversation.map((message) => [message.id, message.state, message.text])).toEqual([
       ['old-1', 'done', 'Why did the Orchestrator stop?'],
-      ['old-2', 'failed', 'I was turned off before I answered.'],
+      ['old-2', 'failed', 'I was turned off before I answered. What I did until then stays.'],
     ])
     // An answer of this process stays pending while its run goes on; the closed one is saved with the next change.
     w.assistant = { said: [], answer: () => new Promise(() => undefined) }
@@ -873,6 +949,43 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     w.assistant = answering('Hello.', false)
     await say(w, 'Second')
     expect(w.window.view().conversation.filter((message) => message.line !== undefined)).toEqual([])
+  })
+
+  // worfy-polish ticket 556.
+  it('a conversation from before the chat could do everything gets one note of worfy above the message, and no line', async () => {
+    const file = windowStatePath(mkdtempSync(join(temp, 'note-')))
+    const w = world({}, { store: windowStateFile(file) })
+    w.assistant = answering()
+    await say(w, 'First')
+    w.assistant = {
+      said: [],
+      answer: (_text, onNew) => {
+        onNew({ lost: false, doesMore: true })
+        return Promise.resolve({ outcome: 'answered', text: 'Yes.' })
+      },
+    }
+    await say(w, 'Second')
+    const { conversation } = w.window.view()
+    expect(conversation.map((message) => (message.note === true ? 'note' : message.text))).toEqual(['First', 'Yes.', 'note', 'Second', 'Yes.'])
+    expect(conversation[2]).toMatchObject({ text: CHAT_DOES_MORE, who: 'assistant', state: 'done' })
+    expect(conversation.some((message) => message.line !== undefined)).toBe(false)
+    // Kept, and a worfy that does not know the note reads the rest of the file: every other key is a message's.
+    const [, , note] = windowStateFile(file).read().conversation
+    expect(Object.keys(note!).sort()).toEqual(['at', 'id', 'note', 'rating', 'reason', 'state', 'text', 'who'])
+  })
+
+  it('the view has what Claude Code asks in the chat while it is open, and the answer goes to it (worfy-polish 556)', () => {
+    const asked: ChatQuestion[] = [
+      { type: 'permission_request', requestId: 'r-1', toolUseId: 'toolu_1', suggestions: [], toolName: 'Bash', subject: 'rm -rf *', title: 'Claude wants to run rm -rf *', description: null, input: { command: 'rm -rf *' }, options: [{ id: 'o-1', kind: 'deny', label: 'Deny' }], blockedPath: null },
+    ]
+    const answer = vi.fn((requestId: string) => requestId === 'r-1')
+    const w = world({}, { questions: { open: () => asked, answer } })
+    expect(w.window.view().questions).toEqual(asked)
+    expect(w.window.answerQuestion('r-1', 'o-1')).toBe(true)
+    expect(answer).toHaveBeenCalledWith('r-1', 'o-1')
+    asked.splice(0)
+    expect(w.window.view()).not.toHaveProperty('questions')
+    expect(world().window.answerQuestion('r-1', 'o-1')).toBe(false)
   })
 
   it('an older worfy reads the line as a message, and this one reads a file with no lines', () => {
@@ -1278,6 +1391,10 @@ describe('two machines (worfy-assistant ticket 18)', () => {
       expect([ticket.title, ticket.subject.label]).toEqual(['Needs ‹WORD_1› and ‹API_KEY_1›', 'pay 04 ‹WORD_1›'])
       expect(items.map((item) => item.outside?.author)).toContain('‹WORD_1›')
       expect(JSON.stringify(items)).not.toMatch(/kestrel/iu)
+      // A rule of the Project is the person's own words (worfy-polish ticket 523).
+      const shown = w.window.view().items.find((item) => item.subject.kind === 'ticket')!
+      const mask = (text: string): string => text.replace(/kestrel/giu, '‹WORD_1›')
+      expect(linkedItemOf({ ...shown, duty: { ...shown.duty, id: 'rule', title: 'Tell me of Kestrel' } } as typeof shown, mask).duty).toBe('Tell me of ‹WORD_1›')
     })
   })
 

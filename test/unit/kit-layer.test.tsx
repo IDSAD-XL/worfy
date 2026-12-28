@@ -329,20 +329,19 @@ describe('the chat field keeps the focus while a kit popup is open', () => {
     return { interrupt, field }
   }
 
-  it('Esc in the field closes the popup and does not interrupt the turn; the next Esc interrupts it', async () => {
+  it('Esc in the field closes the popup; neither it nor the next ten interrupt the turn', async () => {
     const { interrupt, field } = await mount()
     await open()
     field.focus()
     await flush()
     expect(document.activeElement).toBe(field)
     expect(popupOpen()).toBe(true)
-    // React sees the press before Base UI's listener on the document marks it: the field asks the
-    // open-layers helper instead of reading defaultPrevented.
+    // The field leaves the press alone, and Base UI's listener on the document closes the popup.
     fireEvent.keyDown(field, { key: 'Escape' })
     await flush()
-    expect(interrupt).not.toHaveBeenCalled()
     expect(popupOpen()).toBe(false)
-    fireEvent.keyDown(field, { key: 'Escape' })
-    expect(interrupt).toHaveBeenCalledTimes(1)
+    for (let press = 0; press < 10; press++) fireEvent.keyDown(field, { key: 'Escape' })
+    expect(interrupt).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(field)
   })
 })

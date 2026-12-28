@@ -38,6 +38,10 @@ describe('who made a call', () => {
     expect(isRemoteCall({})).toBe(false)
     expect(isRemoteCall({ sender: linkSender })).toBe(true)
     expect(isRemoteCall({ sender: { id: 'link:machine-b/1' } })).toBe(true)
+    // The chat of the Assistant calls for the person at this screen (worfy-polish ticket 557); a name that only begins so does not.
+    expect(isRemoteCall({ sender: { id: 'assistant:1' } })).toBe(false)
+    expect(isRemoteCall({ sender: { id: 'assistant-of-another:1' } })).toBe(true)
+    expect(isRemoteCall({ sender: { id: 'link:assistant:1' } })).toBe(true)
   })
 })
 

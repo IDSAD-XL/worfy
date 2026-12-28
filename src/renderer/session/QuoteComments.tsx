@@ -2,14 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import type { Attachment } from '../../shared/agent/attachments'
-import { invoke } from '../ipc'
+import { invoke, windowMachine } from '../ipc'
 import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts/match'
 import { dismissToast, showToast } from '../toast/toasts'
 import { WAIT_FOR_IMAGES } from './attach-files'
 import { readCommentImage } from './comment-image'
 import type { OutgoingMessage } from './MessageInput'
 import { MoveAllToBackground } from './MoveToBackground'
-import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, NOT_WAITING, onMessages, overlapping, squash, trimRange, type CommentImage, type QuoteComment } from './quote-comments'
+import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, NOT_WAITING, onMessages, overlapping, squash, trimRange, type CommentImage, type PendingRound, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
 import { quoteOffset, quoteRange, quoteText } from './quote-text'
@@ -50,6 +50,22 @@ const FLASH_MS = 1300
 const UNDO_MS = 6000
 /** How far a prompt's time may be before its round was sent and still be its prompt, in ms (two clocks of one Machine, a transcript's rounding). */
 const PROMPT_SKEW_MS = 60_000
+
+/** The prompts with the text of a round. */
+const withText = (prompts: QuoteCommentsOptions['prompts'], text: string): QuoteCommentsOptions['prompts'] => prompts.filter((prompt) => typedText(prompt.text) === text)
+
+/**
+ * Whether the prompt of `round` is among `prompts`. In this Machine's window it is told from an earlier message with the
+ * same text by its time. The transcript of a Linked machine has the times of that Machine's clock, which may be minutes
+ * off: there it is one more message with that text than the transcript showed when the round went (worfy-polish ticket 523).
+ * shortcut: an earlier message with the very same text and quotes that the transcript shows only after the round went, or
+ * no longer shows after a reload (it is read from its tail), miscounts by one; know the messages by their ids when seen.
+ */
+function hasPrompt(round: PendingRound, prompts: QuoteCommentsOptions['prompts']): boolean {
+  const same = withText(prompts, round.message)
+  if (windowMachine() !== null) return same.length > (round.before ?? 0)
+  return same.some((prompt) => prompt.at === null || prompt.at >= round.at - PROMPT_SKEW_MS)
+}
 
 /** The sha256 of base64 bytes in hex: the ref main names its copy of an image by (agent/attachments.ts, imageRef). */
 async function refOf(data: string): Promise<string> {
@@ -123,7 +139,7 @@ export interface QuoteCommentsLayer {
   /** Comments in the round. */
   count: number
   /** The message as it goes with the round's comments, its images read back from main, or why it cannot go. */
-  compose: (message: OutgoingMessage) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
+  compose: (message: OutgoingMessage, to?: string) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
   /** The round went in a message with this text: it leaves the tray and waits for its prompt, under `key` (followQuotes). */
   sent: (round: readonly QuoteComment[], text: string, key?: string | null) => void
   /** For the Transcript: the row to bring into view, and what to do once it is there. */
@@ -627,12 +643,15 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   }, [logRef, readSelection])
 
   // ── sending ─────────────────────────────────────────────────────────────────────────────────
+  /** The prompts the transcript showed when the message with the last round was put together, before it went. */
+  const promptsBefore = useRef<QuoteCommentsOptions['prompts']>([])
   const compose = useCallback(
-    async (message: OutgoingMessage): Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }> => {
+    async (message: OutgoingMessage, to: string | null = sessionId): Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }> => {
+      promptsBefore.current = prompts
       // The bytes of images this window did not read (before a restart) come back from main's copies.
       const missing = all.flatMap((each) => each.images).filter((image) => imageDataOf(image.ref) === undefined)
-      if (missing.length > 0 && sessionId !== null) {
-        const result = await invoke('agent.attach', { sessionId, sources: missing.map((image) => ({ kind: 'kept' as const, name: image.name, ref: image.ref, mediaType: image.mediaType })) })
+      if (missing.length > 0 && to !== null) {
+        const result = await invoke('agent.attach', { sessionId: to, sources: missing.map((image) => ({ kind: 'kept' as const, name: image.name, ref: image.ref, mediaType: image.mediaType })) })
         if (!result.ok) return { error: result.error }
         for (const [index, answer] of result.value.results.entries()) {
           const image = missing[index]
@@ -647,13 +666,14 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       }
       return composeRound(all, message, imageOf)
     },
-    [all, sessionId],
+    [all, sessionId, prompts],
   )
 
   const markRoundSent = useCallback(
     (round: readonly QuoteComment[], text: string, key: string | null = storeKey) => {
       if (key === null || round.length === 0) return
-      markPending(key, { id: newId(), message: text, at: Date.now(), comments: [...round] })
+      const before = windowMachine() === null ? {} : { before: withText(promptsBefore.current, text).length }
+      markPending(key, { id: newId(), message: text, at: Date.now(), ...before, comments: [...round] })
       say(`Sent with ${plural(round.length, 'quote')}.`)
     },
     [storeKey, say],
@@ -666,7 +686,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   useEffect(() => {
     if (storeKey === null) return
     for (const round of quotes.pending) {
-      if (prompts.some((prompt) => typedText(prompt.text) === round.message && (prompt.at === null || prompt.at >= round.at - PROMPT_SKEW_MS))) settlePending(storeKey, round.id, 'sent')
+      if (hasPrompt(round, prompts)) settlePending(storeKey, round.id, 'sent')
     }
   }, [storeKey, quotes.pending, prompts])
   useEffect(() => {

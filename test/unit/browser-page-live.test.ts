@@ -4,7 +4,7 @@
 // never registered, so no window hands main a page a Session would then drive. Nor is a guest on the
 // partition of another Browser profile or Project: its page holds other logins.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { browserPageLive } from '../../src/shared/ipc/browser'
+import { browserLeaving, browserPageLive } from '../../src/shared/ipc/browser'
 
 interface FakeContents {
   id: number
@@ -20,11 +20,13 @@ const ADMIN = 'persist:worfy-browser-0a1b2c3d-admin'
 
 const fake = vi.hoisted(() => ({
   contents: new Map<number, unknown>(),
+  leaving: vi.fn<(...asked: unknown[]) => object[]>(() => []),
   registered: [] as [string, string, number][],
   /** The Session object of each partition: Electron answers the same one for a partition every time. */
   sessions: new Map<string, object>(),
   nodes: [] as { id: string; kind: string; data: Record<string, unknown> }[],
   profiles: [] as { id: string }[],
+  active: null as string | null,
 }))
 const sessionOf = (partition: string): object => {
   const known = fake.sessions.get(partition) ?? { partition }
@@ -39,9 +41,11 @@ vi.mock('electron', () => ({
   session: { fromPartition: (partition: string) => sessionOf(partition) },
 }))
 vi.mock('../../src/main/layout/store', () => ({ layoutStore: () => ({ get: () => ({ layout: { nodes: fake.nodes } }) }) }))
+vi.mock('../../src/main/projects/store', () => ({ projectStore: () => ({ active: () => (fake.active === null ? undefined : { id: fake.active }) }) }))
 vi.mock('../../src/main/browser/profiles', () => ({ browserProfileStore: () => ({ list: () => fake.profiles }) }))
 vi.mock('../../src/main/browser/live', () => ({
   liveBrowsers: () => ({
+    leaving: (...asked: unknown[]) => Promise.resolve(fake.leaving(...asked)),
     register: (projectId: string, nodeId: string, contents: { id: number }) => fake.registered.push([projectId, nodeId, contents.id]),
   }),
 }))
@@ -111,5 +115,33 @@ describe('browser.page.live', () => {
       [PROJECT, 'browser-1', 10],
       [PROJECT, 'browser-1', 10],
     ])
+  })
+})
+
+describe('browser.leaving (worfy-polish ticket 536)', () => {
+  const BROWSER = { nodeId: 'b1', profile: 'admin', address: null, unsaved: true }
+  async function leaving(input: { projectId: string | null; to: string | null; here: boolean }): Promise<unknown> {
+    const handlers = (await import('../../src/main/ipc/browser')).default
+    const handler = handlers.find((each) => each.channel === browserLeaving)!
+    return handler.handle(input as never, { event: { sender: { id: 7 } } as never })
+  }
+  beforeEach(() => {
+    fake.active = PROJECT
+    fake.leaving.mockReset().mockReturnValue([BROWSER])
+  })
+
+  it('asks the pages of the Project left, in every window, or in the calling one', async () => {
+    expect(await leaving({ projectId: PROJECT, to: 'site-1', here: false })).toEqual({ browsers: [BROWSER] })
+    expect(await leaving({ projectId: PROJECT, to: null, here: true })).toEqual({ browsers: [BROWSER] })
+    expect(fake.leaving.mock.calls).toEqual([[PROJECT, undefined], [PROJECT, 7]])
+  })
+
+  it('no Project named: the active one, and no page is asked when that is the one to open, or there is none', async () => {
+    expect(await leaving({ projectId: null, to: 'site-1', here: false })).toEqual({ browsers: [BROWSER] })
+    expect(fake.leaving.mock.calls).toEqual([[PROJECT, undefined]])
+    expect(await leaving({ projectId: null, to: PROJECT, here: false })).toEqual({ browsers: [] })
+    fake.active = null
+    expect(await leaving({ projectId: null, to: 'site-1', here: false })).toEqual({ browsers: [] })
+    expect(fake.leaving).toHaveBeenCalledTimes(1)
   })
 })

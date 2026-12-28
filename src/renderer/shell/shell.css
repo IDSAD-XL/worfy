@@ -6,6 +6,8 @@
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
+  /* The rail of the sidebar, and all of a collapsed one: its 1 px border is in it. */
+  --sidebar-rail-width: 48px;
 }
 /* The row of the sidebar and the main area: all the height the footer leaves. */
 .w-shell__body {
@@ -30,7 +32,22 @@
   background: var(--sidebar-translucent);
   border-right: 1px solid var(--toolbar-border);
 }
-/* The traffic lights sit on its left; they do not move with the interface scale (see .w-toolbar[data-sidebar='hidden']). */
+/*
+ * Collapsed (worfy-polish ticket 554): the rail alone, down to the footer. The traffic lights are wider than it, so it
+ * stands under the toolbar, which then runs over it across the whole window (.w-toolbar[data-sidebar='collapsed']). The
+ * border of the sidebar is the rail's right edge now, in the place of the rail's own: the icons keep their column.
+ */
+.w-sidebar[data-collapsed] {
+  width: var(--sidebar-rail-width);
+  margin-top: var(--toolbar-height);
+}
+.w-sidebar[data-collapsed] .w-sidebar__rail {
+  width: auto;
+  flex: 1;
+  padding-top: var(--space-2);
+  border-right: 0;
+}
+/* The traffic lights sit on its left; they do not move with the interface scale (see .w-toolbar below). */
 .w-sidebar__titlebar {
   position: relative;
   flex: none;
@@ -87,7 +104,7 @@
 }
 .w-sidebar__rail {
   flex: none;
-  width: 48px;
+  width: var(--sidebar-rail-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -264,6 +281,10 @@
   flex-direction: column;
   padding: 0 6px;
 }
+/* Collapsed: every section stays mounted, out of sight. */
+.w-sidebar__sections[hidden] {
+  display: none;
+}
 
 /* The Project switcher in its row under the strip (ProjectSwitcher.tsx): the whole width of the sidebar. */
 .w-project-switcher {
@@ -304,7 +325,7 @@
 }
 /* A Project the window opens for the first time, while the one before it is still on screen (projects/switch-hold.ts):
    a ring that turns in place of the icon, in its size, and the pointer of a wait over the views, which
-   is the sign while the sidebar is hidden. */
+   is the sign while the sidebar is collapsed. */
 .w-project-switcher__opening {
   box-sizing: border-box;
   width: 13px;
@@ -494,10 +515,14 @@
     width: auto;
   }
 }
-/* Without the sidebar the traffic lights sit over the toolbar: keep clear of them. They do not move
+/* The rail of a collapsed sidebar stands under the toolbar, which begins at the edge of the window, over it. */
+.w-toolbar[data-sidebar='collapsed'] {
+  margin-left: calc(-1 * var(--sidebar-rail-width));
+}
+/* Without the sidebar's strip the traffic lights sit over the toolbar: keep clear of them. They do not move
    with the interface scale, so the room (--traffic-lights-room of theme/tokens.css, 92 px) is pixels of
    the window, not CSS px (settings/interface-scale.ts writes --interface-scale on <html>). */
-.w-toolbar[data-sidebar='hidden'] {
+.w-toolbar:is([data-sidebar='collapsed'], [data-sidebar='hidden']) {
   padding-left: calc(var(--traffic-lights-room) / var(--interface-scale, 1));
 }
 /*
@@ -513,8 +538,8 @@ html[data-platform='windows'] .w-sidebar,
 html[data-platform='linux'] .w-sidebar {
   background: var(--sidebar);
 }
-html[data-platform='windows'] .w-toolbar[data-sidebar='hidden'],
-html[data-platform='linux'] .w-toolbar[data-sidebar='hidden'],
+html[data-platform='windows'] .w-toolbar:is([data-sidebar='collapsed'], [data-sidebar='hidden']),
+html[data-platform='linux'] .w-toolbar:is([data-sidebar='collapsed'], [data-sidebar='hidden']),
 html[data-platform='windows'] .w-sidebar__titlebar,
 html[data-platform='linux'] .w-sidebar__titlebar {
   padding-left: var(--space-2);
@@ -865,8 +890,8 @@ html[data-platform='linux'] .w-sidebar__titlebar {
 
 /*
  * The View buttons (ViewZone.tsx, ViewButton.tsx; worfy-layout ticket 04). In the header they are the segments of the
- * group the View switch was (theme/primitives.css); after the header's own, the rail's buttons follow a line while the
- * sidebar is hidden.
+ * group the View switch was (theme/primitives.css); after the header's own, the rail's buttons follow a line while
+ * there is no rail.
  */
 .w-view-zone__line {
   flex: none;
