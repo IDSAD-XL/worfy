@@ -663,8 +663,17 @@ h3.w-jira__label {
   background: var(--blocked-bg);
   color: var(--blocked-text);
 }
-.w-jira-question__earlier .w-jira-muted {
+.w-jira-question__earlier .w-jira-muted,
+.w-jira-question__earlier .w-jira-question__then {
   color: inherit;
+}
+.w-jira-question__before {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
 }
 .w-jira-question__answers,
 .w-jira-question__options,

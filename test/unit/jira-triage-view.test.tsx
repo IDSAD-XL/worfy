@@ -436,8 +436,11 @@ describe('«Not now»', () => {
       fireEvent.keyDown(screen.getByRole('textbox', { name: 'Why not now?' }), { key: 'Escape' })
     })
     expect(buttons()).toEqual(['Not now'])
+    // The form had the focus and is gone: it stays in the section.
+    await focused(() => within(part()).getByRole('heading', { name: 'Triage' }))
     await press('Not now')
     await press('Cancel')
+    await focused(() => within(part()).getByRole('heading', { name: 'Triage' }))
     expect(buttons()).toEqual(['Not now'])
     expect(sent('jira.notNow')).toEqual([])
   })
