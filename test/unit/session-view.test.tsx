@@ -1669,6 +1669,11 @@ describe('SessionPanel', () => {
       expect(effort()).toBe(runsAt('low'))
       // Main is asked again: the row of the model the Session runs names the level it took when it started.
       await vi.waitFor(() => expect(askedModels()).toBeGreaterThan(before))
+      // Another model picked, no init yet: its default level, though the Session has not run it.
+      emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.5', effort: null, permissionMode: 'bypassPermissions' } })
+      expect(effort()).toBe(runsAt('medium'))
+      emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.4', effort: null, permissionMode: 'bypassPermissions' } })
+      expect(effort()).toBe(runsAt('low'))
       // A level picked: the button shows it, the tooltip whose word it is.
       emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.4', effort: 'high', permissionMode: 'bypassPermissions' } })
       expect(effort()).toBe('The level worfy asked Codex for')

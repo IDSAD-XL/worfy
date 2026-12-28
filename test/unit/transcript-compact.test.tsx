@@ -117,6 +117,13 @@ describe('the rows of Compact', () => {
     expect(words(timed(toolUse('t1', 'Bash'), task('t1', 'local_bash'), toolUse('t2', 'Workflow'), task('t2', 'local_workflow')))).toEqual(['work: t1', 'cards: t2'])
   })
 
+  it('the call that asked a question is a step beside its question card, and a row of its own where there is no card (a transcript read from a file)', () => {
+    const card: AgentEvent = { type: 'question_request', requestId: 'q-1', toolUseId: 't1', questions: [{ question: 'Which?', header: 'Way', options: [{ label: 'a', description: '', preview: null }, { label: 'b', description: '', preview: null }], multiSelect: false }] }
+    const events = timed(thinking(), toolUse('t1', 'AskUserQuestion'), card, toolResult('t1'), toolUse('t2', 'Read'))
+    expect(words(events)).toEqual(['work: thinking t1', 'extension', 'work: t2'])
+    expect(words(events.filter((event) => event.type !== 'question_request'))).toEqual(['work: thinking', 'cards: t1', 'work: t2'])
+  })
+
   it('a key belongs to the first event of its row, grows down the transcript, and stays as steps come', () => {
     const events = timed(text('a'), thinking(), toolUse('t1', 'Bash'), ...agent('a1'), hook('SubagentStart'), toolResult('t1'), toolUse('t2', 'Read'), text('b'), toolUse('t3', 'Read'), turnEnd)
     const whole = rowsOf(events)
