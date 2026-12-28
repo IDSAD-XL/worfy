@@ -1858,6 +1858,28 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
+  it('Checked, include fails after a stop, and another run goes and stops: the Ticket included then does not bring back what the run before said (worfy-polish 517)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, HELD, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'Wave 2')
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(1)
+    expect(h.state().message).toContain('Wave 2 started without the window check')
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer'))
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().message).toContain('Could not include Ticket 02: ')
+    await h.start()
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(2)
+    expect(h.state()).toMatchObject({ message: null, unknownSideEffects: [{ ticket: 2 }] })
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().unknownSideEffects).toBeUndefined()
+    expect(h.state().message).toBeNull()
+  })
+
   it('a task of a stopped run ends after Checked, include: the state stays as the press left it, with no mark (worfy-polish 517)', async () => {
     const h = run({ scripts: [HELD, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
     await markedInTheWait(h)
