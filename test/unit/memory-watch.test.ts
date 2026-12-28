@@ -96,17 +96,27 @@ describe('the warning', () => {
     expect(told).toHaveLength(1)
   })
 
-  it('goes to another Session when the one it named has ended what it did, not in a pause between two turns', async () => {
+  it('stays with the Session it named in a pause between two turns', async () => {
     const { state, told, pass } = watching()
     state.free = 4
     await pass(LOW_TICKS)
     state.sessions = [second]
+    state.rows = [row(200, 1, 12, '/opt/claude')]
     await pass(CALM_TICKS - 1)
     state.sessions = [first, second]
-    await pass(1)
+    state.rows = BUSY
+    await pass(LIST_MS / WATCH_MS)
     expect(told).toHaveLength(1)
+  })
+
+  it('goes to another Session at once when the one it named works no more', async () => {
+    const { state, told, pass } = watching()
+    state.free = 4
+    await pass(LOW_TICKS)
     state.sessions = [second]
     state.rows = [row(200, 1, 1, '/opt/claude'), row(201, 200, 12, 'cargo build')]
+    // Sooner than the next list would come by itself.
+    expect(CALM_TICKS * WATCH_MS).toBeLessThan(LIST_MS)
     await pass(CALM_TICKS)
     expect(told).toHaveLength(2)
     expect(told[1]).toMatchObject({ sessionId: 'session-2', programs: [{ name: 'cargo', count: 1 }, { name: 'claude', count: 1 }] })

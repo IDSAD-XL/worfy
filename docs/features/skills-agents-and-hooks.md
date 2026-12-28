@@ -572,7 +572,7 @@ Harness lets them run one after another, over all Sessions and Projects of the c
   kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out.
 - **The exit code** is the check's own. Without a place in 9 minutes (`--wait <seconds>` sets another limit) the check does
   not run and the code is 75; the same line started again within 5 minutes goes on from its place in the queue.
-- The queue is the folder `heavy` in the Harness home. A folder that cannot be written means no queue, and one line says so.
+- The queue is the folder `heavy-checks` in the Harness home. A folder that cannot be written means no queue, and one line says so.
 
 Short of memory means here what it means for [the warning of the app](storage-and-diagnostics.md#when-the-computer-runs-out-of-memory):
 less than 15 % available, and on macOS its own word that this is not normal. Then the guard refuses a heavy check past the

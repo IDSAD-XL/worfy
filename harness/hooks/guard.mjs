@@ -864,7 +864,7 @@ function heavyCheck(w) {
     return HEAVY_PROGRAMS.test(prog()) ? prog() : null
 }
 if (tool === "Bash" && /tsc|eslint|lint|type|build|check|verify|test/.test(cmd)) {
-    let heavy = null
+    let heavy
     let memory = null
     try {
         heavy = firstOf(cmd, heavyCheck, false)

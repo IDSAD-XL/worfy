@@ -16,7 +16,7 @@
 // 48 GB four); beyond them a quarter of the memory must stay free as well, so a computer with much free memory holds
 // nobody back. Where the memory cannot be read the places alone decide.
 //
-// The queue is a folder, <Harness home>/heavy, with one file per check and no process of its own:
+// The queue is a folder, <Harness home>/heavy-checks, with one file per check and no process of its own:
 //   w-<since>-<id>.json   one that waits; it touches the file each time it looks
 //   h-<since>-<id>.json   one that holds a place: { pid, child, label }
 //   admit.lock            held while a waiter counts the others and takes its place (lib/write-lock.cjs)
@@ -35,7 +35,7 @@
 // WORFY_HEAVY_POLL_MS how often a waiter looks.
 "use strict"
 
-const crypto = require("node:crypto")
+const { createHash, randomBytes } = require("node:crypto")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -68,7 +68,7 @@ function admits(ages, memory, total) {
     return room >= NEED + (beyond ? memory.total / 4 : 0)
 }
 
-const heavyFolder = (env = process.env) => env.WORFY_HEAVY_DIR || path.join(harnessHome(undefined, env), "heavy")
+const heavyFolder = (env = process.env) => env.WORFY_HEAVY_DIR || path.join(harnessHome(undefined, env), "heavy-checks")
 
 /** "pnpm lint" of `/opt/bin/pnpm --silent lint src`: no path and no option, which may name a Project or hold a secret. */
 function labelOf(words) {
@@ -150,8 +150,8 @@ async function takePlace({ label, waitMs, tellMs = 60_000, say, env = process.en
     const folder = heavyFolder(env)
     const poll = Number(env.WORFY_HEAVY_POLL_MS) || POLL_MS
     // The same folder and command again: a check that gave up goes on from where it was.
-    const key = crypto.createHash("sha1").update(`${process.cwd()}\n${label}`).digest("hex").slice(0, 10)
-    const id = `${key}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`
+    const key = createHash("sha1").update(`${process.cwd()}\n${label}`).digest("hex").slice(0, 10)
+    const id = `${key}-${process.pid}-${randomBytes(3).toString("hex")}`
     const nameOf = (kind, since) => `${kind}-${String(since).padStart(15, "0")}-${id}.json`
     const started = Date.now()
     let waiting = null

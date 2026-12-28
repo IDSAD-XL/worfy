@@ -15,7 +15,7 @@ import { ms } from '../time-scale'
 
 const HARNESS = join(import.meta.dirname, '..', '..', 'harness')
 const HEAVY = join(HARNESS, 'bin', 'heavy')
-const WAIT = { timeout: ms(20_000), interval: 25 }
+const WAIT = { timeout: ms(10_000), interval: 25 }
 
 const require = createRequire(import.meta.url)
 interface Memory {
@@ -69,8 +69,10 @@ function kill(pid: number): void {
 }
 
 const env = (memory: string, more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
-  const { WORFY_HEAVY_PLACE: _held, ...rest } = process.env
-  return { ...rest, WORFY_HEAVY_DIR: queue, WORFY_MEMORY_GB: memory, WORFY_HEAVY_POLL_MS: '30', ...more }
+  const all: NodeJS.ProcessEnv = { ...process.env, WORFY_HEAVY_DIR: queue, WORFY_MEMORY_GB: memory, WORFY_HEAVY_POLL_MS: '30' }
+  // A place of the queue this very run of the tests holds is not one of the queue under test.
+  delete all.WORFY_HEAVY_PLACE
+  return { ...all, ...more }
 }
 
 interface Run {
@@ -164,6 +166,8 @@ describe('heavy <command>', () => {
   it('keeps the place of a killed holder while its check still runs, and frees it when that ends', async () => {
     const first = check('a', '16:5')
     const pid = await begun('a')
+    // The check runs a moment before its holder has noted it.
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(join(queue, files('h')[0]!), 'utf8'))).toMatchObject({ child: pid }), WAIT)
     first.child.kill('SIGKILL')
     await vi.waitFor(() => expect(first.code()).toBeNull(), WAIT)
     if (process.platform !== 'win32') {
