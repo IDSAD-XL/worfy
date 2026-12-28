@@ -38,6 +38,7 @@ import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
 import { appAcceptance } from './ipc/acceptance'
+import { startInsights } from './insights'
 import { integrationStore } from './integrations/store'
 import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
@@ -263,6 +264,13 @@ function start(): void {
         // the app's link once it has started.
         app.on('will-quit', followAppLinkPauses(onAppLinkStart, appLinkService))
       })
+      // The daily Report of worfy's own errors (worfy-insights ticket 02, ADR-0130): counted on this computer only, and
+      // only with the address of a server in WORFY_INSIGHTS_URL. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', startInsights())
+      } catch (error) {
+        console.error('[insights] the count of errors did not start', error)
+      }
       // The automatic archive of finished Sessions (worfy-canvas ticket 07, ADR-0076): main runs it
       // for a Project of this Machine when it first reads the Project's Layout — the first window
       // below opens the active one — and then every 10 minutes. A Project nobody opens stays unread.

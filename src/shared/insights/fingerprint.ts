@@ -11,7 +11,8 @@
 // <project> or placeholders of Masking. No DOM, no Node API; the hash comes in, for SHA-256 of the Web Crypto API answers
 // only later and that of Node is not here.
 import type { AutopilotStopReason } from '../autopilot/cycle'
-import { PLACEHOLDER } from '../masking/placeholders'
+import { VALUE_TYPES } from '../masking/categories'
+import { parsePlaceholder, PLACEHOLDER } from '../masking/placeholders'
 import { FUNCTION_MAX, FUNCTIONS_MAX, TEXT_MAX, type ErrorGroup, type ErrorKind } from './schema'
 
 /** The number of this set of rules: a change of any of them that changes a fingerprint raises it. */
@@ -110,21 +111,28 @@ export function worfyFunctions(text: string): string[] {
 }
 
 const QUOTED = [/"[^"\n]*(?:"|$)/g, /`[^`\n]*(?:`|$)/g, /(?<![\p{L}\p{N}])'[^'\n]*(?:'(?![\p{L}\p{N}])|$)/gu, /\u201c[^\u201d\n]*(?:\u201d|$)/g, /\u00ab[^\u00bb\n]*(?:\u00bb|$)/g]
-/** A run of letters and digits of eight characters or more with both: an id, a hash, a time. */
-const ID = /(?<![A-Za-z0-9_<-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[A-Za-z0-9_-]{8,}/g
+/** A run of letters and digits of six characters or more with both: an id, the short hash of a commit. */
+const ID = /(?<![A-Za-z0-9_<-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[A-Za-z0-9_-]{6,}/g
 /** Two or more of the same tag in a row: how many there were differs from case to case. */
 const REPEATED = /(<[a-z]+>)(?:(?:, | and |, and | |,)\1)+/g
+
+/** The tag of a value Masking hid: which detector found a key first differs with what stands around it. */
+function tagOf(placeholder: string): string {
+  const type = parsePlaceholder(placeholder)?.type
+  if (type === undefined) return '<text>'
+  const category = VALUE_TYPES[type]
+  return category === 'secrets' ? '<secret>' : category === 'identifiers' ? '<id>' : `<${type.replaceAll('_', '').toLowerCase()}>`
+}
 
 /** A cleaned text with what differs from case to case replaced by its kind; the first line only. */
 export function templateOf(text: string): string {
   let template = text.split('\n', 1)[0] ?? ''
   for (const pattern of QUOTED) template = template.replace(pattern, '<text>')
   return template
-    .replace(PLACEHOLDER, (placeholder) => `<${placeholder.slice(1, placeholder.lastIndexOf('_')).toLowerCase().replaceAll('_', '-')}>`)
-    .replace(/\d{4}-\d\d-\d\dT[\d:.-]+Z?/g, '<time>')
+    .replace(PLACEHOLDER, tagOf)
+    .replace(/\d{4}-\d\d-\d\dT[\dA-Za-z:.-]*/g, '<time>')
     .replace(ID, '<id>')
     .replace(/\d+(?:[.,:]\d+)*/g, '<n>')
-    .replace(/<([a-z]+)-[a-z-]+>/g, '<$1>')
     .replace(REPEATED, '$1')
     .replace(/\s+/g, ' ')
     .trim()

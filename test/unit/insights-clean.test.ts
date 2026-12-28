@@ -1,0 +1,225 @@
+// The cleaning of the texts of a Report (src/main/insights/clean.ts, worfy-insights ticket 02): what belongs to the person
+// is in neither the text nor the key, whatever form it is written in; what worfy says of itself stays. The people are
+// invented (test/insights-people.ts). The Russian texts are input: names and titles of a Russian-speaking person.
+import { describe, expect, it } from 'vitest'
+import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
+import { linesOf, LINUX, MAC, secretsOf, WINDOWS } from '../insights-people'
+import { ms } from '../time-scale'
+
+const NOBODY: PrivateNames = { folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }
+const APP = '/Applications/worfy.app/Contents/Resources/app.asar'
+const named = (names: Partial<PrivateNames['names']>, folders: string[] = []): PrivateNames => ({ folders, names: { ...NOBODY.names, ...names }, ownWords: [] })
+const clean = (text: string, names: PrivateNames = NOBODY, app = APP): string => new Cleaner(names, app).clean(text).text
+const keyOf = (text: string, names: PrivateNames = NOBODY): string => new Cleaner(names, APP).clean(text).key
+
+describe('nothing of the person is left', () => {
+  it.each([
+    ['macOS', MAC],
+    ['Windows', WINDOWS],
+    ['Linux', LINUX],
+  ])('in the lines worfy writes on %s', (_system, person) => {
+    const cleaner = new Cleaner(person.names, person.app)
+    for (const line of linesOf(person)) {
+      const { text, key } = cleaner.clean(line)
+      for (const secret of secretsOf(person)) {
+        expect(text.toLowerCase(), line).not.toContain(secret.toLowerCase())
+        expect(key.toLowerCase(), line).not.toContain(secret.toLowerCase())
+      }
+    }
+  })
+
+  const shop = named({ project: ['Velvet Lantern', 'Velvet Lantern-0a1b2c3d'], branch: ['fix/lantern_price', 'lantern_price'], user: ['annika', 'Jo'] }, ['/Users/annika', '/Users/annika/Client Work/Velvet Lantern', 'C:\\Users\\Annika Storm', 'D:\\Work of Art'])
+
+  it.each([
+    // The name in other spellings.
+    ['the case of the letters', 'the VELVET LANTERN is gone', /velvet|lantern/i],
+    ['dashes', 'velvet-lantern is gone', /velvet|lantern/i],
+    ['underscores', 'velvet_lantern_backup is gone', /velvet|lantern/i],
+    ['one word', 'VelvetLantern is gone', /velvet|lantern/i],
+    ['the escapes of a URL', 'Velvet%20Lantern is gone', /velvet|lantern/i],
+    ['the escapes of a shell', 'cannot read ./Velvet\\ Lantern/a', /velvet|lantern/i],
+    ['a colour code of a terminal in it', 'Velvet \u001b[1mLan\u001b[0mtern is gone', /velvet|lan|tern/i],
+    ['an invisible character in it', 'Vel\u200bvet Lan\u00adtern is gone', /vel|vet|lan|tern/i],
+    ['the part of a branch without its folder', 'lantern-price does not merge', /lantern|price/i],
+    ['the id of a Project', 'Velvet Lantern-0a1b2c3d: no layout', /velvet|lantern|0a1b2c3d/i],
+    ['the id of a Project that left the list', 'old-client-0a1b2c3d: no layout', /old|client|0a1b2c3d/i],
+    ['the id of such a Project with a dot in it', 'Old.Client-0a1b2c3d: no layout', /old|client/i],
+    ['a name of two letters, as a word', 'stopped by Jo.', /jo/i],
+    // Paths.
+    ['a home folder of macOS', 'ENOENT /Users/somebody/x.txt', /somebody|x\.txt/],
+    ['a home folder of Linux', 'ENOENT /home/somebody/x.txt', /somebody|x\.txt/],
+    ['a home folder of Windows', 'ENOENT C:\\Users\\Somebody\\x.txt', /somebody|x\.txt/i],
+    ['a home folder of Windows with slashes', 'ENOENT c:/Users/Somebody/x.txt', /somebody|x\.txt/i],
+    ['a path of Windows in JSON', '{"cwd":"C:\\\\Users\\\\Annika Storm\\\\Tax 2026\\\\a.txt"}', /annika|storm|tax|2026/i],
+    ['a network path', 'busy: \\\\nas\\Somebody Files\\x.txt', /nas|somebody|files/i],
+    ['a path from the home folder', 'cannot read ~/Tax Papers/x.txt', /tax|papers/i],
+    ['a path with spaces, no quotes and words behind it', '/Volumes/Big Secret Client/repo could not be read', /big|secret|client|repo/i],
+    ['a path that ends with spaces in it', '/Volumes/Big Secret Client: EACCES', /big|secret|client/i],
+    ['a path in quotes that is cut', "open '/Volumes/Big Secret Cli", /big|secret|cli/i],
+    ['two paths', 'moved /a/first secret to /b/second secret', /first|second|secret/],
+    ['a relative path', 'cannot parse .scratch/big-deal/issues/01-fire-bob.md', /big|deal|fire|bob/],
+    ['an owner and a repository', 'gh: no access to bigcorp/secretrepo', /bigcorp|secretrepo/],
+    ['the folder of the transcripts', 'watching -Users-annika-Client-Work-Velvet-Lantern', /annika|client|velvet/i],
+    ['the src folder of a Project', 'cannot read /srv/bigcorp/src/main/payments.ts:12', /bigcorp|payments/],
+    ['a file of a person', 'cannot read severance-plan.docx', /severance/],
+    ['a folder with a word of worfy in its name', 'cannot read /Volumes/Work of Fine Art/repo', /work|fine|art|repo/i],
+    ['a folder of the person with such a word, at the end', 'busy: D:\\Work of Art', /work|art/i],
+    ['the same, escaped in JSON', 'busy: D:\\\\Work of Art', /work|art/i],
+    ['a path escaped as in a URL', '%2FUsers%2Fsomebody%2FTax%20Papers failed', /somebody|tax|papers/i],
+    // Addresses.
+    ['a URL with a query', 'GET https://shop.example.com/orders?customer=somebody&id=7#top failed', /shop|orders|somebody/],
+    ['a URL with brackets and marks in it', 'GET https://shop.example.com/find?q=(Fire),Bob;Monday failed', /shop|fire|bob|monday/i],
+    ['a URL of a file', 'cannot load file:///Users/somebody/My%20Tax/a.html', /somebody|tax/i],
+    ['a socket address', 'ws://somebody:pw@10.1.2.3:80/x closed', /somebody|pw|10\.1/],
+    ['a host', 'getaddrinfo ENOTFOUND intranet.bigcorp.com', /intranet|bigcorp/],
+    ['a host of one word', 'ssh: connect to host nasty port 22', /nasty/],
+    ['a host of one word that is not found', 'getaddrinfo EAI_AGAIN nasty', /nasty/],
+    ['somebody by a handle', 'the review of @bob-smith is late', /bob|smith/],
+    ['the key of an issue', 'BIGCO-142 was refused', /bigco/i],
+    ['an email', 'mail to some.body+x@example.org', /some|body|example/],
+    ['an email that is cut', 'mail to somebody@bigco', /somebody|bigco/],
+    ['an address of git', 'cloning git@git.bigcorp.com:team/repo.git', /bigcorp|team|repo/],
+    ['an IPv4 address', 'refused 100.101.102.103', /100\.101/],
+    ['an IPv6 address', 'refused fd7a:115c:a1e0:ab12:4843:cd96:6263:1', /fd7a|6263/],
+    ['the name of a Linked machine', '[link] Machine abc (Grandmas iMac) went away', /grandma|imac/i],
+    // Texts of people.
+    ['a title in quotes', 'the title "Fire Bob on Monday" was refused', /fire|bob|monday/i],
+    ['a title in single quotes', "the title 'Fire Bob' was refused", /fire|bob/i],
+    ['a title in curly quotes', 'the title \u201cFire Bob\u201d was refused', /fire|bob/i],
+    ['a title in inline code', 'the title `Fire Bob` was refused', /fire|bob/i],
+    ['a quote nobody closes', 'the title "Fire Bob on Mon', /fire|bob|mon/i],
+    ['a quote over two lines', 'the prompt "Fire Bob\non Monday" was refused', /fire|bob|monday/i],
+    ['a single quote over two lines', "the prompt 'Fire Bob\nand don't tell Carol' was refused", /fire|bob|carol/i],
+    ['a quote with escaped quotes in it', 'the command "echo \\"Fire Bob\\" to Carol" ended', /fire|bob|carol/i],
+    ['a quote with an escaped quote that is cut', 'the command "echo \\"Fire Bob\\" to Carol', /fire|bob|carol/i],
+    ['escaped quotes with no quote around them', '{\\"title\\":\\"Fire Bob\\"}', /fire|bob/i],
+    ['a URL in escaped quotes', '"go \\"https://shop.example.com\\" Fire Bob"', /fire|bob|shop/i],
+    ['a possessive in curly quotes', 'the title \u2018Bob\u2019s plan\u2019 was refused', /bob|plan/i],
+    ['quotes of other languages', '\u201eFire Bob\u201c \u201aFire Bob\u2018 \u00abFire Bob\u00bb \u300cFire Bob\u300d', /fire|bob/i],
+    ['Russian text', 'не найден файл Отчёт для Ивана', /\p{Script=Cyrillic}/u],
+    ['Russian text with Latin words in it', 'the Ticket Договор с Bigcorp до мая Final could not be read', /\p{Script=Cyrillic}|bigcorp|final/iu],
+    ['a name with a diacritic', 'by Zoë Müller', /zo|m.ller/i],
+  ])('%s', (_what, text, left) => {
+    expect(clean(text, shop)).not.toMatch(left)
+    expect(keyOf(text, shop)).not.toMatch(left)
+  })
+
+  it('hides a name inside a longer word, but for the key, which is only hashed', () => {
+    const { text, key } = new Cleaner(shop, APP).clean('myvelvetlanternshop is gone')
+    expect(text).toBe('my<project>shop is gone')
+    expect(key).toBe('myvelvetlanternshop is gone')
+  })
+
+  it('hides a name written in the other form of Unicode', () => {
+    const name = 'Каталог Йоги'
+    expect(clean(`${name.normalize('NFD')} gone`, named({ project: [name] }))).toBe('<project> gone')
+    expect(clean(`${encodeURIComponent('Йоги')} gone`, named({ project: ['Йоги'.normalize('NFD')] }))).toBe('<project> gone')
+  })
+
+  it('does not look for a name in what already stands for something', () => {
+    const names = named({ project: ['secret', 'Email'] })
+    expect(clean('Bearer abc of a@example.org', names)).toBe('Bearer <secret> of ‹EMAIL_1›')
+  })
+
+  it('replaces the longer name before the shorter one, in one pass', () => {
+    expect(clean('lantern-shop and lantern', named({ project: ['lantern'], branch: ['lantern-shop'] }))).toBe('<branch> and <project>')
+    // A tag of the first name is no text for the second.
+    expect(clean('acme one', named({ project: ['acme'], branch: ['project'] }))).toBe('<project> one')
+  })
+})
+
+describe('secrets', () => {
+  // Invented, each in two parts.
+  const secrets = {
+    'a token of GitHub': ['ghp_', 'Zk3tQ9wLm2Xv7Rb5Yc8Nd1Hf6Js4Pg0TaEuW'].join(''),
+    'a fine-grained token of GitHub': ['github_pat_', '11ABCDEFG0aBcDeFgHiJkL_mNoPqRsTuVwXyZ012345'].join(''),
+    'a key of Anthropic': ['sk-ant-', 'api03-Uw8Kd2Lp6Qz1Xn5Vb9Mc3Rt7Yh4Gj0Se'].join(''),
+    'a key of AWS': ['AKIA', 'Q7W3E9R5T1Y8U2I6'].join(''),
+    'a token of Slack': ['xoxb-', '914820375516-Hq7Wn3Zt9Lk5'].join(''),
+    'a JWT': ['eyJ', 'hbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.dBjftJeZ4CVPmB92K27uhbUJU1p1r'].join(''),
+    'a key of Google': ['AIza', 'SyB3x9Kq7Lm2Wn5Rt8Yv1Zc4Df6Gh0Jk2Pq'].join(''),
+  }
+
+  it.each(Object.entries(secrets))('hides %s wherever its text was cut', (_what, secret) => {
+    for (const before of ['refused: ', 'x=', '(', '"']) {
+      // `github` alone is no key yet.
+      for (let length = secret.startsWith('github') ? 12 : 6; length <= secret.length; length += 1) {
+        const left = clean(`[update] ${before}${secret.slice(0, length)}`)
+        expect(left, `cut at ${length}`).not.toContain(secret.slice(0, 6))
+        // Nor any piece of it.
+        for (let from = 4; from + 5 <= length; from += 1) expect(left, `cut at ${length}`).not.toContain(secret.slice(from, from + 5))
+      }
+    }
+  })
+
+  it.each([
+    ['a password cut to a word', 'DB_PASSWORD=sunsh', 'sunsh'],
+    ['a password behind an option', 'mysqldump --password sunshine now', 'sunshine'],
+    ['a word for a password', 'password=hunt', 'hunt'],
+    ['a password in JSON', '{"password":"sun"', 'sun"'],
+    ['a token behind Bearer', 'Authorization: Bearer abc', 'abc'],
+    ['a credential behind Basic', 'sent Basic YWJj', 'YWJj'],
+  ])('%s', (_what, text, secret) => expect(clean(text)).not.toContain(secret))
+
+  it('hides a private key that is cut, over its lines, and the lines of one without its head', () => {
+    const body = ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7', 'x1Yb3Kq9Lm5Wn2Rt8Yv4Zc6Df0Gh1Jk7Pq3Xs5Vb9Nd2Hf8Js6Pg'].join('\n')
+    const key = `${['-----BEGIN', 'PRIVATE KEY-----'].join(' ')}\n${body}`
+    for (const text of [key, body, key.slice(0, 70)]) expect(clean(`[agent] refused\n${text}`)).not.toMatch(/MII|x1Yb/)
+    // Its last line is short.
+    expect(clean(`[agent] refused\n${key}\nAbCd==`)).not.toContain('AbCd')
+  })
+
+  it('knows the code behind an error is no secret', () => {
+    expect(clean('could not read the token: EACCES')).toBe('could not read the token: EACCES')
+  })
+})
+
+describe('what worfy says of itself stays', () => {
+  it.each([
+    'the build number 3522 failed after 3 tries, exit code 1',
+    "it doesn't fit, the users' data stays",
+    'getaddrinfo ENOTFOUND api.github.com',
+    "TypeError: Cannot read properties of undefined (reading 'shape')",
+    'main was busy for 45.2 s at 10:30',
+    '[project-panel] settings.json could not be read',
+    'the Job is a major one',
+    'sent as UTF-8 at 2026-12-28T10:00:00.000Z',
+  ])('%s', (text) => expect(clean(text, named({ project: ['worfy'], branch: ['main', 'master'], user: ['Jo'] }))).toBe(text))
+
+  it('the places in its own code, without the folder it lies in, on each system', () => {
+    const stack = (code: string): string => `at Autopilot.write (${code}:12:3)`
+    expect(clean(stack(`${MAC.app}/out/main/index.js`), MAC.names, MAC.app)).toBe(stack('out/main/index.js'))
+    expect(clean(stack(`file://${MAC.app}/src/main/a.ts`), MAC.names, MAC.app)).toBe(stack('src/main/a.ts'))
+    expect(clean(stack(`${WINDOWS.app}\\out\\main\\index.js`), WINDOWS.names, WINDOWS.app)).toBe(stack('out/main/index.js'))
+    expect(clean(stack(`file:///${encodeURI(WINDOWS.app.replaceAll('\\', '/'))}/out/main/index.js`), WINDOWS.names, WINDOWS.app)).toBe(stack('out/main/index.js'))
+  })
+
+  it('a path in quotes is one path, whatever words are in it', () => {
+    expect(clean("ENOENT: no such file or directory, open '/Volumes/Work of Art/x'")).toBe("ENOENT: no such file or directory, open '<path>'")
+  })
+
+  it('but no path that only looks like one', () => {
+    for (const path of ['/srv/other.app/out/main/index.js', `${APP}/out/../../../../bigcorp/a.js`, 'src/main/bigcorp.ts']) expect(clean(`(${path}:12:3)`)).toBe('(<path>)')
+  })
+})
+
+describe('the key of the fingerprint', () => {
+  it('is without a name only where it is a word: «ann» is in «cannot» on every computer', () => {
+    const ann = named({ user: ['ann'] })
+    const { text, key } = new Cleaner(ann, APP).clean('ann cannot plan')
+    expect(text).toBe('<user> c<user>ot plan')
+    expect(key).toBe('<user> cannot plan')
+  })
+})
+
+it('is linear: 50,000 equal characters take no time', () => {
+  // Beyond what a record holds (8,000): a quadratic pattern takes minutes here.
+  const names = named({ project: ['aaaaaaaa b'], branch: ['x'.repeat(20)] }, ['/Users/annika'])
+  for (const char of ['a', '1', '/', '\\', '"', "'", '-', '.', ' ', ':', '@', '%', '<', '(', 'ж', '=', '‹', '\n', 'a.', 'a-', 'a/', '\\"', '"\\"', '@a', 'A-1 ', '%2F', 'a ', 'A ', 'ж ', '/a ', 'a:', '-----BEGIN ']) {
+    const text = char.repeat(Math.floor(50_000 / char.length))
+    const start = performance.now()
+    clean(text, names)
+    const took = performance.now() - start
+    expect(took, JSON.stringify(char)).toBeLessThan(ms(1_000))
+  }
+})
