@@ -56,7 +56,7 @@ function take(packed: Packed, label: string, resolve: (answer: unknown) => void,
 /** What the Limits ledger, Work track, the Flight Recorder, the readers of Subagents and Bindings and the Sequence view (an old turn) ask the transcript index. */
 export type TranscriptIndexPort = PortAnswers
 
-const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'readRun', 'runGrew', 'runTimeline', 'runClose', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile', 'agentTurn']
+const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'readRun', 'runGrew', 'runTimeline', 'runClose', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile', 'sessionBranches', 'agentTurn']
 
 /** A port whose every question goes through `go`. */
 function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']>): TranscriptIndexPort {

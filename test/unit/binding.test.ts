@@ -10,7 +10,7 @@ import {
   type BindingRule,
   type BindingWorkflow,
 } from '../../src/shared/binding/resolve'
-import { emptySignalState, extendSignals } from '../../src/shared/binding/signals'
+import { BRANCHES_KEPT, emptySignalState, extendSignals } from '../../src/shared/binding/signals'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 
 // The Binding of a Session or a Subagent (ticket 16): which Ticket or Epic it works on, from the
@@ -402,6 +402,20 @@ describe('extendSignals', () => {
     expect(resolveBinding({ signals: scout.signals, subagent: true }, workflow)).toBeNull()
     // The Session's own file keeps them.
     expect(extendSignals(emptySignalState(), [userText('hi', { ...inherited, isSidechain: false })], { subagent: false }).signals).toMatchObject({ cwd: inherited.cwd, gitBranch: inherited.gitBranch })
+  })
+
+  it('keeps every branch a Session was on, the last one last, up to a limit; it binds by the last one alone', () => {
+    const on = (gitBranch: string, more: Record<string, unknown> = {}): string => userText('go on', { gitBranch, ...more })
+    let state = extendSignals(emptySignalState(), [on('main'), on('fix-price'), on('fix-price')], { subagent: false })
+    state = extendSignals(state, [on('main'), on('of-a-subagent', { isSidechain: true })], { subagent: false })
+    expect(state.branches).toEqual(['fix-price', 'main'])
+    expect(state.signals.gitBranch).toBe('main')
+    expect(extendSignals(emptySignalState(), [on('main')], { subagent: true }).branches).toEqual([])
+
+    const many = extendSignals(state, Array.from({ length: BRANCHES_KEPT }, (_none, index) => on(`try-${index}`)), { subagent: false })
+    expect(many.branches).toHaveLength(BRANCHES_KEPT)
+    expect(many.branches).not.toContain('main')
+    expect(many.branches.at(-1)).toBe(`try-${BRANCHES_KEPT - 1}`)
   })
 
   it('survives lines that are not JSON or not records', () => {

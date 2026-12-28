@@ -182,6 +182,7 @@ function askOfALongSession(session: LongSession): Asked[] {
     { method: 'subagents', args: [session.transcript, null] },
     { method: 'bindingSignals', args: [session.transcript, null] },
     { method: 'bindingFile', args: [session.transcript, false] },
+    { method: 'sessionBranches', args: [session.transcript] },
   ]
 }
 

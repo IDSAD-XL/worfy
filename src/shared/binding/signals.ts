@@ -23,7 +23,15 @@ export interface SignalState {
    * order and the claim before the call, which comes back when the result refuses all of them.
    */
   pendingClaim: { id: string; claims: NonNullable<AgentSignals['claim']>[]; previous: AgentSignals['claim'] } | null
+  /**
+   * Every git branch the records of a Session name, the one named last at the end, at most BRANCHES_KEPT of them. No signal
+   * of a Binding, which goes by the last one alone: the merged lines are found by it (src/main/insights/usage/sessions.ts).
+   */
+  branches: readonly string[]
 }
+
+/** The most branches kept of one Session; past it the one named longest ago goes. */
+export const BRANCHES_KEPT = 100
 
 export interface SignalOptions {
   /**
@@ -34,7 +42,7 @@ export interface SignalOptions {
   subagent: boolean
 }
 
-export const emptySignalState = (): SignalState => ({ signals: EMPTY_AGENT_SIGNALS, promptSeen: false, pendingClaim: null })
+export const emptySignalState = (): SignalState => ({ signals: EMPTY_AGENT_SIGNALS, promptSeen: false, pendingClaim: null, branches: [] })
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -99,7 +107,7 @@ function promptText(record: Json): string | null {
 /** Folds one record into the signals. */
 function extendOne(state: SignalState, record: Json, options: SignalOptions): SignalState {
   if (!options.subagent && record.isSidechain === true) return state
-  let { signals, promptSeen, pendingClaim } = state
+  let { signals, promptSeen, pendingClaim, branches } = state
   const set = (change: Partial<AgentSignals>) => {
     signals = { ...signals, ...change }
   }
@@ -108,7 +116,11 @@ function extendOne(state: SignalState, record: Json, options: SignalOptions): Si
   // Subagent, and the Session's checkout branch would beat the Ticket path in its task.
   if (!options.subagent) {
     if (typeof record.cwd === 'string' && record.cwd !== '') set({ cwd: cap(record.cwd, PATH_MAX) })
-    if (typeof record.gitBranch === 'string' && record.gitBranch !== '') set({ gitBranch: cap(record.gitBranch, BRANCH_MAX) })
+    if (typeof record.gitBranch === 'string' && record.gitBranch !== '') {
+      const gitBranch = cap(record.gitBranch, BRANCH_MAX)
+      set({ gitBranch })
+      if (branches.at(-1) !== gitBranch) branches = [...branches.filter((each) => each !== gitBranch), gitBranch].slice(-BRANCHES_KEPT)
+    }
   }
 
   if (options.subagent && !promptSeen && record.type === 'user') {
@@ -147,7 +159,7 @@ function extendOne(state: SignalState, record: Json, options: SignalOptions): Si
       if (name) set({ skill: { name, args: event.args.trim() } })
     }
   }
-  return { signals, promptSeen, pendingClaim }
+  return { signals, promptSeen, pendingClaim, branches }
 }
 
 /** Folds transcript lines (JSONL, in file order) into the state; lines that are not records are skipped. */
