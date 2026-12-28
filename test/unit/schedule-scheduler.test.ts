@@ -465,9 +465,30 @@ describe('ScheduleScheduler: the clock was ahead and is set back', () => {
     await pass(HOUR)
     expect(datesOf(id)).toEqual([DATE])
     vi.setSystemTime(DATE - 2 * HOUR)
-    await pass(6 * HOUR)
+    await pass(HOUR)
+    expect(store.nextOf(store.get(id))).toBe(DATE + DAY)
+    await pass(5 * HOUR)
     expect(datesOf(id)).toEqual([DATE])
     expect(store.nextOf(store.get(id))).toBe(DATE + DAY)
+  })
+
+  it('dates that passed while worfy was closed, one of them run by the clock that was ahead: that one is neither run again nor counted as Missed', async () => {
+    const id = scheduleAt(DATE, { rule: HOURLY })
+    const first = DATE + 20 * MINUTE
+    startScheduler()
+    vi.setSystemTime(DATE + 3 * HOUR)
+    await pass(20 * MINUTE)
+    expect(datesOf(id)).toEqual([first + 3 * HOUR])
+    scheduler?.stop()
+    vi.setSystemTime(DATE)
+    startScheduler()
+    scheduler?.stop()
+    vi.setSystemTime(first + 3 * HOUR + 10 * MINUTE)
+    startScheduler()
+    await pass(10 * MINUTE)
+    expect(datesOf(id)).toEqual([first + 3 * HOUR, first + 2 * HOUR])
+    expect(history(id).filter((line) => line.outcome?.kind === 'missed').map(({ outcome }) => outcome)).toEqual([{ kind: 'missed', reason: 'Mac asleep', count: 2 }])
+    expect(store.nextOf(store.get(id))).toBe(first + 4 * HOUR)
   })
 
   it('a date that waits its turn as the clock is set back gets one run', async () => {

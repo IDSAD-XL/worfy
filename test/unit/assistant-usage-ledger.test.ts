@@ -300,4 +300,14 @@ describe('the days of a wake', () => {
     clock = NOW
     expect(ledger.automaticWakesToday()).toBe(1)
   })
+
+  it('does not count what a clock ten days ahead stamped against the days until then (worfy-polish ticket 528)', () => {
+    let clock = NOW + 240 * HOUR
+    const ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
+    ledger.noteWake('ahead', false)
+    ledger.noteCall(call({ kind: 'summary' }, 500))
+    expect([ledger.automaticWakesToday(), ledger.summaryRequestsToday()]).toEqual([1, 1])
+    clock = NOW
+    expect([ledger.automaticWakesToday(), ledger.summaryRequestsToday()]).toEqual([0, 0])
+  })
 })

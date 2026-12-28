@@ -253,8 +253,8 @@ export class LimitsWait {
 
   /**
    * What tells, at each look at the clock, that the wait until `at` is over before its time (worfy-polish ticket 528):
-   * - the window it waits for was refused when it began, and is not any more by newer data, while its reset is still ahead,
-   *   and no other window refuses: the Limits were reset early, or the plan was raised (mergeLimits lifts a refusal). A
+   * - the window it waits for was refused when it began, and by newer data neither it nor another window refuses, while its
+   *   reset is still ahead: the Limits were reset early, or the plan was raised (mergeLimits lifts a refusal). A
    *   window the store never knew as refused ends no wait early: nothing there says that the refusal is over;
    * - a try again that is more than RECHECK_MS away: the clock was set back meanwhile.
    */
@@ -269,7 +269,7 @@ export class LimitsWait {
       if (now >= resetsAt) return false
       const state = this.deps.state(this.projectId)
       const known = state.windows[window]
-      return known !== undefined && known.status !== 'rejected' && known.receivedAt > refused.receivedAt && limitsCheck(state, 'on-demand', now).ok
+      return known !== undefined && known.receivedAt > refused.receivedAt && limitsCheck(state, 'on-demand', now).ok
     }
   }
 

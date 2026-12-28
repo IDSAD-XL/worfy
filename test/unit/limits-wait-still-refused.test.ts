@@ -123,8 +123,11 @@ describe('LimitsWait: a wait that is over before its time', () => {
     expect(fired).toHaveBeenCalledTimes(1)
   })
 
-  it('a refusal the store never knew ends by its time alone', async () => {
-    const { state, fired } = waiting({})
+  it.each<[string, LimitsState['windows']]>([
+    ['nothing', {}],
+    ['a share alone', { five_hour: { utilization: 0.96, resetsAt: RESET / 1000, status: null, receivedAt: NOW, source: 'statusline' } }],
+  ])('a refusal the store never knew, with %s of the window, ends by its time alone', async (_what, windows) => {
+    const { state, fired } = waiting(windows)
     state.windows = { five_hour: free({ receivedAt: NOW + MINUTE }) }
     await vi.advanceTimersByTimeAsync(10 * MINUTE)
     expect(fired).not.toHaveBeenCalled()
