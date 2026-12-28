@@ -1379,7 +1379,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     try {
       writeFileSync(
         join(h.folder, `${SESSION.id}.jsonl`),
-        `${JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: `mail ${emailPlaceholder}, then ${emailPlaceholder}` } })}\n`,
+        `${JSON.stringify({ type: 'user', uuid: 'u1', cwd: repo, message: { role: 'user', content: `mail ${emailPlaceholder}, then ${emailPlaceholder}` } })}\n`,
       )
       const find = (query: string, more: object = {}) => ({ projectRoot: repo, sessionId: SESSION.id, query, before: 1_000_000, ...more })
       const name = emailPlaceholder.slice(1, -1)

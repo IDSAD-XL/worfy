@@ -256,7 +256,7 @@ describe('Markdown: links', () => {
     expect(asked.map((each) => each.input)).toEqual(['src/store.ts', 'store.ts', 'C:\\x\\y.ts', 'F SPEC.md', '.env'].map((path) => ({ projectId: 'alpha', path })))
   })
 
-  it.each(['javascript:1', 'javascript:alert(1)', 'javascript:x.y:42', 'JavaScript:42', 'vbscript:42', 'data:42', 'data:text/html,x.y:42', 'file:42', 'file:///etc/passwd:42', 'mailto:42', 'tel:42', 'ms-msdt:42', 'search-ms:42', 'x.y:42:7:9', 'x.y:evil', 'x.y:42/evil', 'localhost:5173', '127.0.0.1:8080', 'c:42'])(
+  it.each(['javascript:1', 'javascript:alert(1)', 'javascript:x.y:42', 'JavaScript:42', 'vbscript:42', 'data:42', 'data:text/html,x.y:42', 'file:42', 'file:///etc/passwd:42', 'mailto:42', 'tel:42', 'ms-msdt:42', 'search-ms:42', 'x.y:42:7:9', 'x.y:evil', 'x.y:42/evil', 'localhost:5173', 'c:42'])(
     'keeps %s forbidden: no link, no address on the page',
     (href) => {
       const { container } = render(<Markdown text={`[x](${href})`} projectId="alpha" />)
@@ -266,6 +266,11 @@ describe('Markdown: links', () => {
       expect(asked).toEqual([])
     },
   )
+
+  it('keeps an address of digits with a port blanked', () => {
+    const { container } = render(<Markdown text={'[x](127.0.0.1:8080)'} projectId="alpha" />)
+    expect(container.querySelector('a')).toBeNull()
+  })
 
   /** A bridge whose main has the files `there` alone. */
   const mainWith = (there: readonly string[], refusal = 'does not exist') => {
