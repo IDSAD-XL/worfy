@@ -1509,7 +1509,7 @@ done
 ev "$REPORT" "implementer-report.md, the Code story" '`Code story: <story path>`'
 ev "$IM" "implementer (as read in full), the Code story" '`Code story: <story path>`'
 for p in 'The Code story of the PR comes first.' 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create`' \
-    'the section `## Code story`' 'through `--body-file`' 'gh pr edit <N> --body-file "$B"'; do
+    'the section `## Code story`' 'through `--body-file`' 'gh pr edit <N> --body-file <scratchpad>/pr-<N>-story-body.md'; do
     ev "$STEP8" "ship-ticket step 8, the link to the story" "$p"
 done
 ev "$SILENT_IM" "implementer Silent mode, the Code story" 'it lies in the Workflow folder, the branch never gets it'

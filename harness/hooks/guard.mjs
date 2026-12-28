@@ -883,8 +883,10 @@ if (tool === "Bash") {
 // Windows); a file that cannot be read is refused, and so is one an earlier part of the same command may write
 // (mayWriteText), but for a heredoc by cat or tee, whose body is checked. The folder a command runs in is read the same
 // way (foldersIn: cd, pushd, popd, git -C, a subshell); one that cannot be told is checked from the Session's own folder too.
-// Not seen: --git-dir and --work-tree, `gh issue`, a tag or merge message, the name in `git push HEAD:<branch>`, a text
-// piped into `git commit -F -`.
+// Checks of one folder are asked in one go, and a text once for a project, however many repositories it has.
+// Not seen: --git-dir and --work-tree, `gh issue`, a tag or merge message, `git commit --trailer`, the name in `git push
+// HEAD:<branch>`, a text piped into `git commit -F -` or `gh pr comment -F -`, one read by a substitution (`--body
+// "$(cat f)"`), and a text or a branch name in a variable (`B=…; gh pr edit 3 --body "$B"`, `git switch -c "$B"`).
 // bin/silent-check gets one try of SILENT_TRY_MS; a try that does not answer in time is repeated once. All the
 // checks of one command share a budget of two tries, so the hook ends within its own limit in hooks.json (30 s)
 // even when every try times out: a hook that overruns its limit is stopped, and the command runs unchecked.
@@ -1143,18 +1145,20 @@ const capLines = (text, max) => {
     return lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more lines`].join("\n") : text
 }
 
-// The folder a command runs in, as the `cd`, `pushd` and `popd` before it leave it: {dir, sure, prev, stack}. sure false —
+// The folder a command runs in, as the `cd`, `pushd` and `popd` before it leave it: {dir, sure, prev, stack}; stack — {top, rest} of pushd. sure false —
 // the shell is in a folder the guard cannot tell (`cd "$X"`, `cd "$(…)"`, a pattern), and dir is the one it names as
 // written: nearestFolder gives what is known of it.
 const CHANGES_FOLDER = /^(cd|chdir|pushd|popd)$/
 function startAt(dir) {
-    return { dir, sure: true, prev: null, stack: [] }
+    return { dir, sure: true, prev: null, stack: null }
 }
 // `at` moved into the folder a word names, read as its shell reads it (expandPath, `$PWD`).
 function intoFolder(at, word) {
     const p = expandPath(word.replace(/^(?:\$PWD\b|\$\{PWD\}|~\+(?=\/|$))/, () => at.dir.replace(/\\/g, "/")))
     if (p === "") return at
     const dir = path.resolve(at.dir, p)
+    // longer than any path a system opens: that `cd` fails, and thousands of them would fill the memory of the hook
+    if (dir.length > 4096) return { ...at, sure: false }
     return { ...at, dir, sure: /[$`*?[{]|^~/.test(p) && !fs.existsSync(dir) ? false : at.sure || path.isAbsolute(p) }
 }
 // The folder `dir`, or its nearest parent there is.
@@ -1194,14 +1198,14 @@ function foldersIn(flat, start) {
 }
 function changeFolder(at, prog, args) {
     const back = { dir: at.dir, sure: at.sure }
-    if (prog === "popd") return at.stack.length ? { ...at, ...at.stack[at.stack.length - 1], stack: at.stack.slice(0, -1), prev: back } : at
+    if (prog === "popd") return at.stack ? { ...at, ...at.stack.top, stack: at.stack.rest, prev: back } : at
     // the stack turned (`pushd +1`), or the folder before when the command made none
     if (args.some((a) => /^[+-]\d+$/.test(a))) return { ...at, sure: false, prev: back }
-    const stack = prog === "pushd" ? [...at.stack, back] : at.stack
+    const stack = prog === "pushd" ? { top: back, rest: at.stack } : at.stack
     if (args.includes("-")) return at.prev ? { ...at, ...at.prev, prev: back, stack } : { ...at, sure: false, prev: back, stack }
     // cmd's `cd /d <folder>` changes the drive too
     const to = operands(/^\/d$/i.test(args[0] ?? "") && args[1] !== undefined ? args.slice(1) : args)[0]
-    if (to === undefined && prog === "pushd") return at.stack.length ? { ...at, ...at.stack[at.stack.length - 1], stack: [...at.stack.slice(0, -1), back], prev: back } : at
+    if (to === undefined && prog === "pushd") return at.stack ? { ...at, ...at.stack.top, stack: { top: back, rest: at.stack.rest }, prev: back } : at
     return { ...intoFolder(at, to ?? "~"), prev: back, stack }
 }
 
@@ -2504,8 +2508,8 @@ function protectedSection() {
         // a pattern in it may go through a link: each name it matches; past a ".." or with too many, the folder stays closed
         const pattern = bash && /[*?[]/.test(t.abs) && inWorkflow(t.abs)
         const matches = pattern && !HAS_PARENT.test(t.from[1]) ? matchesOf(t.abs) : null
-        // nor when the folder a relative path starts from cannot be told
-        const closed = (pattern && matches === null) || /[$`]/.test(t.abs) || t.cds?.lost === true
+        // nor when the folder a relative path starts from cannot be told, or the command goes through too many
+        const closed = (pattern && matches === null) || /[$`]/.test(t.abs) || t.cds?.lost === true || t.cds?.places.size > 50
         let opened = false
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel, ...(matches ?? []).map((m) => realTarget(m).real)]) {
             const at = { platform, folder: t.folder === true }

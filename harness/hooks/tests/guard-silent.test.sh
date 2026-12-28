@@ -412,6 +412,28 @@ gh pr create --title Fix --body-file
 CASES
 expect "heredoc into another file, a gh pr edit that sends no text -> allow" allow "$S" "cat > $T/note.md <<'EOF'"$'\nTicket 05\nEOF\n'"gh pr edit 5 --add-label ready"
 
+# No block of a skill writes a file and sends it in one command, which the guard would refuse the agent that runs it.
+# blocks.cjs <folder> <out>: the bash blocks that send a text file, one JSON string a line, `<name>` made a plain word.
+cat >"$T/blocks.cjs" <<'EOF'
+const fs = require("node:fs"), path = require("node:path")
+const [, , root, out] = process.argv
+const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith(".md") ? [path.join(dir, e.name)] : []))
+const lines = []
+for (const f of ["skills", "agents"].flatMap((d) => files(path.join(root, d))))
+    for (const [, block] of fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n").matchAll(/^[ \t]*```(?:bash|sh)\n([^]*?)^[ \t]*```/gm))
+        if (/--body-file|--input|--file|commit .*-F|=@/.test(block))
+            lines.push(JSON.stringify({ name: path.basename(f), command: block.replace(/<([A-Za-z][^<>\n]*)>/g, (_m, name) => name.replace(/[^\w/.-]+/g, "-")) }))
+fs.writeFileSync(out, lines.join("\n") + "\n")
+EOF
+node "$T/blocks.cjs" "$HARNESS" "$T/blocks.jsonl"
+blocks=0
+while IFS= read -r line; do
+    blocks=$((blocks + 1))
+    got="$(printf '%s' "$line" | jq -c --arg d "$S" '{tool_name: "Bash", tool_input: {command: .command}, cwd: $d}' | node "$GUARD" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')"
+    [[ "$got" != *"$SPLIT"* ]] && ok "a block of $(jq -r .name <<<"$line") sends no file it writes itself" || bad "a block of $(jq -r .name <<<"$line") writes a file and sends it: ${got:0:300}"
+done <"$T/blocks.jsonl"
+[ "$blocks" -ge 6 ] && ok "blocks of the skills that send a text file: $blocks" || bad "only $blocks blocks of the skills send a text file"
+
 # --- the patterns of a case ---------------------------------------------------------------------------
 expect "case: a commit in a pattern's commands is read -> deny" deny "$S" 'case "$1" in go) git commit -m "Ticket 05" ;; esac' 'Ticket 05'
 while IFS= read -r c; do
