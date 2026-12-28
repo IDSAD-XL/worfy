@@ -3,6 +3,7 @@
 // sight, the speech cards the user closed, the item whose dislike just hid it. Every click goes to main through the
 // functions at the end of this file; an error says why in a toast.
 import { create } from 'zustand'
+import { foreignOf } from '../../shared/assistant/foreign'
 import type { OfferAnswer } from '../../shared/assistant/intro'
 import type { AssistantView, Rating, SnoozeChoice, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
@@ -90,8 +91,8 @@ export function showSummary(shown: boolean): void {
 
 /** «Update now» of a text of Summary that could not be written. */
 export async function updateSummary(): Promise<void> {
-  const result = await invoke('assistant.summary', { op: 'again' })
-  if (!result.ok) refused('Update now', result.error)
+  const result = await once('summary', () => invoke('assistant.summary', { op: 'again' }))
+  if (result?.ok === false) refused('Update now', result.error)
 }
 
 let followers = 0
@@ -182,11 +183,12 @@ export async function rate(target: RatingTarget, rating: Rating | null, item?: W
 
 /** Undo of a dislike: its rule is deleted, and the item waits again. */
 export async function undoDislike(gone: GoneItem): Promise<void> {
-  const result = await invoke('assistant.rate', { target: { kind: 'item', id: gone.item.id }, rating: null })
-  if (!result.ok) {
-    const forgot = await invoke('assistant.forgetRule', { ruleId: gone.rule.id })
-    if (!forgot.ok) return refused('Undo', forgot.error)
-  }
+  const result = await once(gone.item.id, async () => {
+    const taken = await invoke('assistant.rate', { target: { kind: 'item', id: gone.item.id }, rating: null })
+    return taken.ok ? taken : invoke('assistant.forgetRule', { ruleId: gone.rule.id })
+  })
+  if (result === null) return
+  if (!result.ok) return refused('Undo', result.error)
   useAssistant.setState((state) => ({ gone: state.gone.filter((each) => each.item.id !== gone.item.id) }))
 }
 
@@ -229,7 +231,9 @@ export async function startPrepared(request: PrepareRequest, text: string): Prom
     refused('Start Session', result.value.problem)
     return 'textless'
   }
-  showToast({ kind: 'success', key: `assistant:started:${result.value.sessionId}`, text: `Session started in ${request.projectName ?? 'the Project'}.` })
+  const home = useAssistant.getState().view?.home
+  const there = home !== undefined && foreignOf(request.projectId)?.machine === home.machine.id ? ` on ${home.machine.name}` : ''
+  showToast({ kind: 'success', key: `assistant:started:${result.value.sessionId}`, text: `Session started in ${request.projectName ?? 'the Project'}${there}.` })
   return 'started'
 }
 
@@ -258,8 +262,8 @@ export async function sendMessage(text: string): Promise<boolean> {
 
 /** New chat: the user's next message begins a new conversation (worfy-polish 371). */
 export async function newChat(): Promise<void> {
-  const result = await invoke('assistant.newChat')
-  if (!result.ok) refused('New chat', result.error)
+  const result = await once('chat', () => invoke('assistant.newChat'))
+  if (result?.ok === false) refused('New chat', result.error)
 }
 
 let lastShown = ''

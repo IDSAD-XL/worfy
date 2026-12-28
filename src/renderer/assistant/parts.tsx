@@ -73,22 +73,16 @@ function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): React
       <Icon name="chev" size={12} />
     </>
   )
-  // Inactive: a button with its reason, and no menu.
-  if (acts['aria-disabled'] !== undefined) {
-    return (
-      <button type="button" className="w-asst-button" data-action="snooze" {...acts}>
-        {face}
-      </button>
-    )
-  }
+  // Inactive, it is the same button with its reason, and its menu does not open: the focus a choice gave back to it stays.
+  const held = acts['aria-disabled'] !== undefined
   return (
     <Menu
-      open={open}
-      onOpenChange={setOpen}
+      open={open && !held}
+      onOpenChange={(next) => setOpen(next && !held)}
       label="Snooze until"
       className="w-asst-menu"
       trigger={
-        <button type="button" className="w-asst-button" data-action="snooze">
+        <button type="button" className="w-asst-button" data-action="snooze" {...(held ? acts : {})}>
           {face}
         </button>
       }

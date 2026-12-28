@@ -11,6 +11,8 @@
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import type { AssistantView, HomeTrouble, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
+import { windowMachine } from '../ipc'
+import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
 import { rowTimeOf, useToday } from '../session/row-time'
@@ -21,7 +23,7 @@ import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { shortTime } from './format'
-import { heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
+import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
@@ -100,7 +102,10 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
   const acts = useActs(proposal.id)
   const home = useContext(HomeContext)
   if (proposal.change !== null) return <ChangeCard proposal={proposal} change={proposal.change} />
-  if (proposal.schedule != null) return <ScheduleProposalCard proposal={proposal} schedule={proposal.schedule} />
+  // The card of a Schedule works with the Schedules and the Projects of the window's Machine: in a window of the other
+  // Machine's Projects it would read, and make, a Schedule there.
+  const here = windowMachine() === null
+  if (proposal.schedule != null && here) return <ScheduleProposalCard proposal={proposal} schedule={proposal.schedule} />
   return (
     <article className="w-asst-item" data-testid="assistant-proposal">
       <div className="w-asst-item__top">
@@ -117,6 +122,18 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
         <div className="w-asst-source w-asst-source--note">
           <Icon name="clock" size={12} />
           <span>A Schedule of {worksOn(home) ?? 'the other machine'}: look at it and accept it there</span>
+        </div>
+      ) : proposal.schedule != null ? (
+        <div className="w-asst-source w-asst-source--note">
+          <Icon name="clock" size={12} />
+          <span>A Schedule of this machine: open one of its Projects to look at it and accept it</span>
+        </div>
+      ) : proposal.prepare !== null && home !== undefined ? (
+        <div className="w-asst-source w-asst-source--note" data-testid="assistant-starts-on">
+          <Icon name="term" size={12} />
+          <span>
+            Starts in {proposal.prepare.projectName ?? proposal.prepare.projectId}, on {canvasOf(proposal.prepare.projectId, home)}
+          </span>
         </div>
       ) : null}
       <div className="w-asst-actions">
@@ -467,7 +484,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
         )
       })}
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
-      {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ScheduleProposalCard key={proposal.id} proposal={proposal} schedule={proposal.schedule} />]))}
+      {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ProposalCard key={proposal.id} proposal={proposal} />]))}
       <div ref={end} />
     </div>
   )
@@ -522,7 +539,10 @@ function Composer({ on }: { on: boolean }): ReactElement {
   const home = useContext(HomeContext)
   const hint = heldHint(home)
   const [sending, setSending] = useState(false)
-  const writable = on && hint === null
+  const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
+  /** Why nothing can be sent now; null: it can. */
+  const held = off ?? hint
+  const writable = held === null
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
   const field = useRef<HTMLTextAreaElement>(null)
   useGrowingField(field, draft)
@@ -549,14 +569,14 @@ function Composer({ on }: { on: boolean }): ReactElement {
         ref={field}
         rows={1}
         aria-label="Message to Assistant"
-        placeholder={!on ? `Assistant is off on ${worksOn(home) ?? 'this machine'}` : (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
+        placeholder={off ?? (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
         title={hint ?? undefined}
         disabled={!writable}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <button type="button" className="w-asst-send" aria-label="Send" title="Send (Enter)" disabled={!writable || sending || draft.trim() === ''} onClick={send}>
+      <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, 'Send (Enter)')}>
         <Icon name="send" />
       </button>
     </div>
@@ -577,7 +597,8 @@ function Status({ view }: { view: AssistantView }): ReactElement {
           <span className="w-asst-status__hours" data-in={view.workHours ? '' : undefined}>
             {view.workHours ? 'Work hours' : 'Outside work hours'}
           </span>
-          {there === null ? null : <span data-testid="assistant-home">Works on {there}</span>}
+          {/* Off, the line above has named its Machine, and it works on none. */}
+          {there === null || !view.on ? null : <span data-testid="assistant-home">Works on {there}</span>}
           <span>{view.on ? 'It tells you of what waits, here and next to its icon.' : 'The list still shows what waits.'}</span>
         </div>
       </div>

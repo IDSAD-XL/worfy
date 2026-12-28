@@ -38,9 +38,11 @@ export function speechCard(view: AssistantView | null, queue: readonly WindowIte
 /**
  * The ids this window still keeps off the card after a click, of a fresh view: an id goes once main's view does the
  * same — the card told of the item, it left the state `new`, or it left the list — so a new event on it later tells again.
+ * While the home of a pair cannot be seen (`trouble`) its items are not in the list, and nothing goes: a Machine that may
+ * only look tells main of no click, so this window alone knows what was closed.
  */
 export function stillClosed(closed: readonly string[], view: AssistantView | null): string[] {
-  if (view === null) return [...closed]
+  if (view === null || view.home?.trouble !== undefined) return [...closed]
   const waiting = new Set(view.items.filter((item) => item.state === 'new' && item.cardSeen !== true).map((item) => item.id))
   return closed.filter((id) => waiting.has(id))
 }

@@ -36,9 +36,14 @@ export function useActs(id: string): (onClick: () => void, title?: string) => Bu
   return (onClick, title) => (hint === null && busy ? { onClick: () => undefined, title, 'aria-disabled': 'true', 'data-busy': '' } : writeAction(hint, onClick, title))
 }
 
-/** The name of the Machine an item or a line of the journal is of, when it is of the other one. */
+/** The name of the Machine an item, a line of the journal or a Project is of, when it is of the other one. */
 export function machineNameOf(id: string, home: HomeView | undefined): string | null {
   return home !== undefined && foreignOf(id)?.machine === home.machine.id ? home.machine.name : null
+}
+
+/** The Canvas a Session of the Project starts on: with a pair, by its Machine as this window sees it. */
+export function canvasOf(projectId: string, home: HomeView | undefined): string {
+  return home === undefined ? 'the Canvas' : `the Canvas of ${machineNameOf(projectId, home) ?? 'this machine'}`
 }
 
 /** What a card of the other Machine's item says of itself: as of when it is, and why its Snooze does not end. Null: nothing. */

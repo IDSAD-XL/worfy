@@ -5,11 +5,12 @@
 // Over an edited text Esc and Cancel ask first (projects/useDiscardQuestion.ts; worfy-polish ticket 400) and a press beside
 // the window does not close it; the text as it came is closed at once. While the Session starts nothing closes the window:
 // a refused start leaves the text in it.
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { canvasOf, HomeContext } from './home'
 import { Icon, Spark } from './icons'
 import { startPrepared, useAssistant, type PrepareRequest } from './useAssistant'
 
@@ -29,6 +30,7 @@ export function PrepareDialog(): ReactElement | null {
 }
 
 function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
+  const canvas = canvasOf(request.projectId, useContext(HomeContext))
   const [text, setText] = useState(request.text)
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -72,7 +74,7 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
         <span>Where</span>
         <span>Agent</span>
         <b className="w-mono">{request.projectName ?? request.projectId}</b>
-        <b>New Session on the Canvas</b>
+        <b>New Session on {canvas}</b>
         <b>Claude Code</b>
       </div>
       <div className="w-asst-prepare__exact-head">
@@ -113,7 +115,7 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
           <>
             <span className="w-asst-prepare__hint">
               {made ? (
-                'The Session is on the Canvas. Check it, and send this text there if it has none.'
+                `The Session is on ${canvas}. Check it, and send this text there if it has none.`
               ) : (
                 <>
                   Nothing starts until you press Start.

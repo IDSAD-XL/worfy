@@ -5,7 +5,7 @@
 // and components are real. What main sends is checked in test/contract/assistant-home-view.test.ts.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssistantView, HomeTrouble, HomeView, OpenTarget, WindowItem } from '../../src/shared/assistant/window'
+import type { AssistantView, HomeTrouble, HomeView, OpenTarget, WindowItem, WindowProposal } from '../../src/shared/assistant/window'
 import { MAY_HAVE_BEEN_SENT } from '../../src/shared/ipc/linked'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(), machine: null as string | null, openProject: vi.fn() }))
@@ -25,7 +25,9 @@ const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantP
 const { AssistantSpeech } = await import('../../src/renderer/assistant/AssistantSpeech')
 const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDialog')
 const { default: AssistantSection } = await import('../../src/renderer/shell/sidebar/AssistantSection')
+const { HomeContext } = await import('../../src/renderer/assistant/home')
 const { openTarget } = await import('../../src/renderer/assistant/open')
+const { stillClosed } = await import('../../src/renderer/assistant/speech')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
 const { shortTime } = await import('../../src/renderer/assistant/format')
 const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
@@ -84,6 +86,15 @@ const card = (id: string): HTMLElement => screen.getAllByTestId('assistant-item'
 const hintOf = (button: HTMLElement): string => button.title || (button.getAttribute('aria-description') ?? '')
 const names = (within_: HTMLElement): string[] => within(within_).queryAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent!.trim())
 
+/** The section with the window Prepare over it, as the shell draws them. */
+const renderWithPrepare = (shown: AssistantView) =>
+  render(
+    <HomeContext.Provider value={shown.home}>
+      <AssistantPanel view={shown} />
+      <PrepareDialog />
+    </HomeContext.Provider>,
+  )
+
 beforeEach(() => {
   clearDraft(ASSISTANT_DRAFT)
   ipc.machine = null
@@ -123,8 +134,8 @@ describe('the states of the second Machine', () => {
       act(() => useAssistant.setState({ tab }))
       shown.rerender(<AssistantPanel view={{ ...all }} />)
       if (tab === 'waits') fireEvent.click(screen.getByRole('button', { name: 'Show' }))
-      // Open, the ways to a tab and the settings of this window change nothing; Send is off with the box.
-      const free = (each: HTMLElement) => each.dataset.action === 'open' || each.matches('.w-asst-banner, .w-asst-link, .w-asst-filters button, .w-asst-cause__item') || ['Send', 'Assistant settings'].includes(each.getAttribute('aria-label') ?? '')
+      // Open, the ways to a tab and the settings of this window change nothing.
+      const free = (each: HTMLElement) => each.dataset.action === 'open' || each.matches('.w-asst-banner, .w-asst-link, .w-asst-filters button, .w-asst-cause__item') || each.getAttribute('aria-label') === 'Assistant settings'
       for (const button of within(document.body).queryAllByRole<HTMLButtonElement>('button').filter((each) => !free(each))) {
         expect(hintOf(button), button.outerHTML).toBe(READ_ONLY)
         expect(button.getAttribute('aria-disabled')).toBe('true')
@@ -134,7 +145,7 @@ describe('the states of the second Machine', () => {
       const box = screen.getByRole<HTMLTextAreaElement>('textbox')
       expect([box.disabled, box.placeholder, hintOf(box)]).toEqual([true, 'Mac: read-only access', READ_ONLY])
     }
-    expect([...new Set(held)].sort()).toEqual(['Dislike', 'Dismiss', 'Like', 'New chat', 'Prepare', 'Show again', 'Snooze', 'Update now'])
+    expect([...new Set(held)].sort()).toEqual(['Dislike', 'Dismiss', 'Like', 'New chat', 'Prepare', 'Send', 'Show again', 'Snooze', 'Update now'])
     // Nothing reached main but what the section tells of by itself.
     expect(ipc.invoke.mock.calls.map(([channel]) => channel as string).filter((channel) => !['assistant.shown', 'assistant.summary'].includes(channel))).toEqual([])
   })
@@ -163,6 +174,10 @@ describe('the states of the second Machine', () => {
     expect(screen.getByText('Assistant is off on Mac')).toBeDefined()
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').placeholder).toBe('Assistant is off on Mac')
     expect(screen.getByTestId('assistant-section').textContent).toContain('Off on Mac')
+    // It works on no Machine now, and Send says why it does nothing.
+    expect(screen.queryByTestId('assistant-home')).toBeNull()
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+    expect([hintOf(send), send.getAttribute('aria-disabled'), send.disabled]).toEqual(['Assistant is off on Mac', 'true', false])
   })
 
   it('a window without a pair is as before: no Machine is named, and its buttons act', () => {
@@ -280,16 +295,11 @@ describe('a call on its way, and an answer lost', () => {
 
   it('a Session made without its text: the text stays to copy, and Start is off, so no second Session comes', async () => {
     ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'assistant.start' ? { ok: true, value: { projectId: `${MAC}/shop`, nodeId: 'n', sessionId: 's', problem: 'The Session was made, but the text did not reach it: signed out' } } : { ok: true, value: {} }))
-    render(
-      <>
-        <AssistantPanel view={view({ items: [THERE] })} />
-        <PrepareDialog />
-      </>,
-    )
+    renderWithPrepare(view({ items: [THERE] }))
     await act(async () => fireEvent.click(within(card(THERE.id)).getByRole('button', { name: 'Prepare' })))
     const start = () => screen.getByRole<HTMLButtonElement>('button', { name: /Start/u })
     await act(async () => fireEvent.click(start()))
-    expect(screen.getByRole('dialog').textContent).toContain('The Session is on the Canvas. Check it, and send this text there if it has none.')
+    expect(screen.getByRole('dialog').textContent).toContain('The Session is on the Canvas of Mac. Check it, and send this text there if it has none.')
     expect(screen.getByTestId('assistant-prepare-text').textContent).toBe('Find why.')
     expect(start().disabled).toBe(true)
     await act(async () => fireEvent.click(start()))
@@ -297,7 +307,115 @@ describe('a call on its way, and an answer lost', () => {
   })
 })
 
+describe('where a prepared Session starts', () => {
+  const proposal = (id: string, projectId: string, over: Partial<WindowProposal> = {}): WindowProposal => ({ id, title: `Title of ${id}`, why: 'red', prepare: { projectId, projectName: 'shop', text: 'Go', by: 'assistant' }, change: null, createdAt: NOW, rating: null, ...over })
+
+  it.each([
+    ['of the other Machine', `${MAC}/shop`, 'the Canvas of Mac', ' on Mac'],
+    ['of this Machine', 'shop', 'the Canvas of this machine', ''],
+  ])('a proposal and its Prepare name the Machine of a Project %s, and so does the word that it started', async (_name, projectId, canvas, there) => {
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'assistant.start' ? { projectId, nodeId: 'n', sessionId: 's' } : {} }))
+    const shown = view({ items: [], proposals: [proposal('p-1', projectId)] })
+    useAssistant.setState({ view: shown })
+    renderWithPrepare(shown)
+    expect(screen.getByTestId('assistant-starts-on').textContent).toBe(`Starts in shop, on ${canvas}`)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Prepare' })))
+    expect(screen.getByRole('dialog').querySelector('.w-asst-prepare__facts')!.textContent).toContain(`New Session on ${canvas}`)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Start/u })))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([`Session started in shop${there}.`])
+  })
+
+  it('without a pair nothing names a Machine', async () => {
+    const alone = view({ items: [], proposals: [proposal('p-1', 'shop')] })
+    delete alone.home
+    renderWithPrepare(alone)
+    expect(screen.queryByTestId('assistant-starts-on')).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Prepare' })))
+    expect(screen.getByRole('dialog').querySelector('.w-asst-prepare__facts')!.textContent).toMatch(/New Session on the CanvasClaude/u)
+  })
+
+  it('in a window of the other Machine’s Projects a card of a Schedule reads and changes none there: it says where to look at it, in Waits and in Chat', async () => {
+    const schedule = { kind: 'change', scheduleId: '00000000-0000-4000-8000-000000000001', action: 'pause' } as const
+    const shown = view({ items: [], proposals: [proposal('p-1', 'shop', { prepare: null, schedule })], home: home({ here: true }) })
+    ipc.machine = MAC
+    const page = render(<AssistantPanel view={shown} />)
+    for (const tab of ['waits', 'chat'] as const) {
+      act(() => useAssistant.setState({ tab }))
+      expect(screen.getByTestId('assistant-proposal').textContent, tab).toContain('A Schedule of this machine: open one of its Projects to look at it and accept it')
+      expect(screen.queryByTestId('assistant-schedule-change'), tab).toBeNull()
+    }
+    expect(ipc.invoke.mock.calls.map(([channel]) => channel as string).filter((channel) => channel.startsWith('schedules.') || channel.startsWith('projects.'))).toEqual([])
+    page.unmount()
+    ipc.machine = null
+    // The card itself is in assistant-schedule-card.test.tsx: here nobody answers it.
+    ipc.invoke.mockResolvedValue({ ok: false, error: 'none' })
+    act(() => useAssistant.setState({ tab: 'waits' }))
+    render(<AssistantPanel view={shown} />)
+    await waitFor(() => expect(screen.getByTestId('assistant-schedule-change')).toBeDefined())
+  })
+})
+
+describe('one press at a time', () => {
+  it.each([
+    ['New chat', 'chat', 'assistant.newChat'],
+    ['Update now', 'summary', 'assistant.summary'],
+    ['Undo', 'waits', 'assistant.rate'],
+  ] as const)('%s, pressed twice before its answer, asks once', async (name, tab, channel) => {
+    let answer: (value: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation((asked: string, input?: { op?: string }) => (asked === channel && input?.op !== 'open' && input?.op !== 'close' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true, value: {} })))
+    useAssistant.setState({ tab, gone: [{ item: THERE, rule: { id: 'r-1', text: 'no such items' } }] })
+    render(
+      <AssistantPanel
+        view={view({
+          items: [],
+          hidden: [{ item: THERE, rule: { id: 'r-1', text: 'no such items' } }],
+          conversation: [{ id: 'm-1', at: NOW, who: 'you', text: 'Hello', state: 'done', reason: 'user', rating: null }],
+          summary: { ...view().summary, text: { shown: null, writing: false, problem: { kind: 'failed', until: null }, rating: null } },
+        })}
+      />,
+    )
+    const button = () => screen.getByRole('button', { name })
+    await act(async () => {
+      fireEvent.click(button())
+      fireEvent.click(button())
+    })
+    await act(async () => fireEvent.click(button()))
+    const asked = () => ipc.invoke.mock.calls.filter(([each, input]) => each === channel && !['open', 'close'].includes((input as { op?: string } | undefined)?.op ?? '')).length
+    expect([asked(), button().getAttribute('aria-disabled')]).toEqual([1, 'true'])
+    await act(async () => answer({ ok: true, value: { rule: null } }))
+    expect(screen.queryByRole('button', { name })?.getAttribute('aria-disabled') ?? null).toBeNull()
+  })
+
+  it('Snooze keeps the focus while its answer is on its way, and after a refusal', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation((channel: string) => (channel === 'assistant.snooze' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true, value: {} })))
+    render(<AssistantPanel view={view({ items: [THERE] })} />)
+    const snooze = screen.getByRole('button', { name: 'Snooze' })
+    snooze.focus()
+    await act(async () => fireEvent.click(snooze))
+    await act(async () => fireEvent.click(screen.getByTestId('assistant-snooze-hour')))
+    await waitFor(() => expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.snooze')).toHaveLength(1))
+    await waitFor(() => expect(document.activeElement).toBe(snooze))
+    expect(snooze.getAttribute('aria-disabled')).toBe('true')
+    // Held, it opens no menu.
+    await act(async () => fireEvent.click(snooze))
+    expect(screen.queryByTestId('assistant-snooze-hour')).toBeNull()
+    await act(async () => answer({ ok: false, error: 'assistant.snooze: Mac did not answer' }))
+    expect([document.activeElement, snooze.getAttribute('aria-disabled'), snooze.isConnected]).toEqual([snooze, null, true])
+  })
+})
+
 describe('the speech card', () => {
+  it('under Read only a card the person closed stays closed after a break of the link', () => {
+    const all = view({ items: [item(THERE.id, { ...THERE, events: 1 })], home: home({ access: 'read' }) })
+    const closed = stillClosed([THERE.id], all)
+    const broken = stillClosed(closed, away({ kind: 'offline' }, { access: 'read', online: false }))
+    const reading = stillClosed(broken, away({ kind: 'reading' }, { access: 'read' }))
+    expect(stillClosed(reading, all)).toEqual([THERE.id])
+    // Gone from the list of the home, it goes here too.
+    expect(stillClosed(reading, view({ items: [OWN] }))).toEqual([])
+  })
+
   it('stands in a window of the pair, and in none of a third Machine; under Read only its buttons are held', async () => {
     const speaks = view({ items: [item(THERE.id, { ...THERE, urgent: true, events: 1 })], home: home({ access: 'read' }) })
     ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'assistant.open' ? { view: speaks, reveal: false } : {} }))
