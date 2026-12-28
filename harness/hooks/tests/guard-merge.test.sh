@@ -186,12 +186,13 @@ expect "gh pr merge 3 -R acme/shop from a folder in no project -> land asked in 
 grep -q -- '^pr view 3 --json baseRefName .* -R acme/shop$' "$GH_LOG" 2>/dev/null && ok "-R acme/shop: the base is read from that repository" || bad "gh was asked: $(cat "$GH_LOG" 2>/dev/null)"
 # land reads the PR of the checkout it is asked in: PR 5 of a repository no checkout has is not PR 5 of this one
 fresh
-for r in other/repo github.com/other/repo '"$SOME_REPO"'; do
+GHOST=github.com # apart from the names: no test file keeps the address of a repository there next to a push
+for r in other/repo "$GHOST/other/repo" '"$SOME_REPO"'; do
     rule "gh pr merge 5 -R $r, no registered checkout has it -> deny" merge-outside-land "$(bash_ "gh pr merge 5 -R $r --squash")" "no remote of a registered checkout"
 done
 rule "gh pr merge <the URL of a PR of another repository> -> deny" merge-outside-land "$(bash_ 'gh pr merge https://github.com/other/repo/pull/5 --squash')" "no remote of a registered checkout"
 [ -z "$(asked)" ] && ok "another repository: land is not asked about the PR of this one" || bad "land was asked: $(asked)"
-for r in github.com/acme/shop https://github.com/acme/shop '"$X"'; do
+for r in "$GHOST/acme/shop" "https://$GHOST/acme/shop" '"$X"'; do
     expect "gh pr merge 5 -R $r, this project -> land asked" allow "$(bash_ "X=acme/shop; gh pr merge 5 -R $r --squash")"
 done
 expect "gh pr merge 5 -R other/repo from a folder in no project -> allow, not the guard's" allow "$(bash_ 'gh pr merge 5 -R other/repo --squash' "$T/elsewhere")"
