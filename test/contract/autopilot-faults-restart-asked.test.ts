@@ -1213,6 +1213,28 @@ describe('a far wait for the Limits a restart overtook (worfy-polish ticket 315)
     await autopilot.forceStop(PROJECT)
   })
 
+  it('the 7-day window was reset early while worfy was closed: the Run goes on at once; refused still, it waits', async () => {
+    const { h } = await farWait()
+    await leave(h)
+    let free = false
+    const { limits } = depsOf(h)
+    const refusedAt = h.clock.now
+    const state = limits!.state
+    depsOf(h).limits = { ...limits!, state: (projectId) => (free ? { windows: { seven_day: { utilization: 0.1, resetsAt: null, status: null, receivedAt: refusedAt + 1_000, source: 'usage' } } } : state(projectId)) }
+    const first = await startApp(h)
+    await until(() => first.autopilot.state(PROJECT).status === 'waiting', 'the wait after the first start')
+    h.clock.advance(60_000)
+    await settled()
+    expect(first.autopilot.state(PROJECT).status).toBe('waiting')
+    await leave(h)
+    free = true
+    const { autopilot } = await startApp(h)
+    await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the second start')
+    h.clock.advance(60_000)
+    await waveSent(h, 2)
+    await autopilot.forceStop(PROJECT)
+  })
+
   it('a second restart during the wait: it stays far', async () => {
     const { h, awake, resumesAt } = await farWait()
     await leave(h)

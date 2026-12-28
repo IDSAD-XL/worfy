@@ -31,9 +31,11 @@
 // - Its review drafts (worfy-polish 372; reviews.ts): a run on Claude Code may start review drafts in Review mode. The line
 //   lists them; no draft is started past the end of the run, whatever that end is, and each is ended with it. A Done
 //   run that started any is told of, once, with their number.
-// - The outcome (RunWatch): the end of the turn is Done; a request in park, a failed sign-in, Limits that ran out are
+// - The outcome (RunWatch): the end of the turn is Done; a request in park and a failed sign-in are
 //   Needs you — the Attention item and the notification go out at once, and a park without an answer ends the run as
-//   Needs you, with its 60 minutes as the reason only when they passed; an error of the turn or of the Session is
+//   Needs you, with its 60 minutes as the reason only when they passed; a turn the Limits refused is Needs you at its end,
+//   by the check Autopilot uses (refusalOf, worfy-polish 528): a window used up while extra usage pays refuses nothing; an
+//   error of the turn or of the Session is
 //   Error. The run's hook on a push and on any other write to GitHub (src/main/vendors/claude/push-guard.ts) waits for the owner through the same park.
 // - Background tasks (worfy-polish 316; ADR-0029, as Autopilot counts them: the Session's `background_tasks`): while any
 //   lives, the end of a turn is not the end of the run, an error's neither. The turn that the end of a task starts judges
@@ -93,6 +95,8 @@ import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, scheduleOfRun, 
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
+import { sessionLimitsStatusOf, type SessionLimitsStatus } from '../agent/limits'
+import { refusalOf } from '../agent/limits-refusal'
 import { CONTINUED_WINDOW_MS, TOUCH_MS, type MessageWaits } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import { ScheduledTurnRefused, within } from '../agent/session/process'
@@ -575,8 +579,9 @@ const wordsOf = (error: string | null, otherwise: string): string => (error === 
 const PARK_SLACK_MS = 1_000
 
 /**
- * The outcome of a run from the events of its Session: the end of the turn is Done; a request in park, a failed
- * sign-in or Limits that ran out need a person at once (the signal) and make the end Needs you; an error is Error. While
+ * The outcome of a run from the events of its Session: the end of the turn is Done; a request in park or a failed
+ * sign-in needs a person at once (the signal) and makes the end Needs you, and so does a turn the Limits refused, at its
+ * end (refusalOf: a `rejected` of a turn that went through is none); an error is Error. While
  * background tasks live, or once one ended in the turn, its end is kept, not judged: the next turn's end takes its place,
  * or noTurnCame() ends the run by it. A turn that was interrupted, and a message of a person, make the end Needs you: the
  * Session is theirs. worfy's own Interrupt (Timed out) and its quit never come here (ScheduledRuns.event). Nothing counts
@@ -596,6 +601,9 @@ export class RunWatch {
   /** Whether the Session stands at a request, and whether a background task ended since the turn began. */
   private asking = false
   private taskEnded = false
+  /** The Limits status the Session was last told, and whether it came in this turn. */
+  private limits: SessionLimitsStatus | null = null
+  private limitsFresh = false
   /** How the last turn ended, while its background tasks hold the run; null once another turn starts. */
   private kept: RunOutcome | null = null
 
@@ -620,8 +628,14 @@ export class RunWatch {
     switch (event.type) {
       case 'account':
         return event.loggedIn ? [] : this.need(`${this.vendor} is signed out`)
-      case 'limit_reached':
-        return this.need('the Limits ran out')
+      case 'limits':
+      case 'limit_reached': {
+        const status = sessionLimitsStatusOf(event)
+        if (status === null) return []
+        this.limits = status
+        this.limitsFresh = true
+        return []
+      }
       case 'permission_request':
         if (event.parked === undefined) return []
         this.parked.set(event.requestId, { tool: event.toolName, since: this.now() })
@@ -649,6 +663,8 @@ export class RunWatch {
         return this.end({ kind: 'done' })
       case 'result': {
         if (event.interrupted) this.needs ??= INTERRUPTED
+        this.refused(event.isError, event.interrupted, event.error ?? event.text)
+        this.limitsFresh = false
         const outcome: RunOutcome = event.isError ? { kind: 'error', reason: wordsOf(event.error, 'The turn ended with an error') } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
         if ((this.tasks === 0 && !this.taskEnded) || this.needsPerson(outcome) || this.queued > 0) return this.end(outcome)
@@ -660,8 +676,10 @@ export class RunWatch {
         if (event.state === 'busy' && !this.asking) {
           this.taskEnded = false
           this.kept = null
+          this.limitsFresh = false
         }
         this.asking = event.state === 'needs_permission'
+        if (event.state === 'error' || event.state === 'closed') this.refused(true, false, event.error)
         if (event.state === 'error') return this.end({ kind: 'error', reason: wordsOf(event.error, 'The Session stopped with an error') })
         if (event.state !== 'closed') return []
         // Nobody can go on in a closed Session, whatever its queue holds.
@@ -670,6 +688,12 @@ export class RunWatch {
       default:
         return []
     }
+  }
+
+  /** A turn, or its Session, ended: needs a person when the Limits refused it. */
+  private refused(isError: boolean, interrupted: boolean, message: string | null): void {
+    const hit = refusalOf({ isError, interrupted, message }, this.limits, this.limitsFresh)
+    if (hit !== null && hit.rateLimited !== true) this.needs ??= 'the Limits ran out'
   }
 
   private need(reason: string): RunSignal[] {

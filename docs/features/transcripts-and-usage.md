@@ -407,6 +407,8 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **Passive sources first.** The usage request goes at most every 30 minutes, and is skipped while the passive sources are fresh. It
   costs no tokens: its process keeps no session and has no settings, MCP servers, tools or API keys
   ([ADR-0058](../adr/0058-terminal-ai-assist-process.md)). It times out after 30 seconds. Autopilot can ask for a fresher value.
+  A window that is refused never counts as fresh, so worfy asks about it every 30 minutes until the refusal ends. The answer
+  counts as of the moment of the ask: a refusal that came while the answer was on its way is newer than it.
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.
@@ -417,6 +419,13 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   it never creates the copy and never follows a status line command of the user's own.
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
   still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart.
+- **What ends a refusal.** A window the Vendor refused stays refused until its reset, or for an hour when no reset time is
+  known. Three things end it earlier: a share below 100 % from the SDK's event or from the usage request (the Limits were
+  reset early, or the plan was raised), a status of that window that allows work, and a reset time more than an hour later,
+  which is a new window. News without a share ends nothing, nor does news of another window. The status line ends nothing
+  either: a terminal draws again the numbers of its own last answer, which may be older than the refusal. With terminals
+  alone, worfy learns of an early reset from the usage request, within 30 minutes.
+- **A clock that was ahead.** Data stamped in the future counts as received now, so newer data replaces it.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does
   not have, and `limits.json` keeps that in `absent`. A window the answer leaves out says nothing: when the usage endpoint fails,
   Claude Code answers from earlier data and leaves out a window whose reset has passed. The other two sources leave out a window

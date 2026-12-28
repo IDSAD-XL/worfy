@@ -92,6 +92,16 @@ const BOTH_WINDOWS = {
 }
 
 describe('LimitsTracker', () => {
+  it('keeps the first answer after a clock that was ahead is set right, though it is stamped with the time of the ask (worfy-polish ticket 528)', () => {
+    let now = NOW + 10 * 24 * 3_600_000
+    const limits = new LimitsTracker({ dataDir, now: () => now })
+    const share = (utilization: number, receivedAt: number) => ({ window: 'five_hour', state: { utilization, resetsAt: null, status: null, receivedAt, source: 'usage' } })
+    limits.record([share(0.95, now)])
+    now = NOW
+    limits.record([share(0.1, NOW - 2_000)])
+    expect(limits.snapshot().windows.five_hour?.utilization).toBe(0.1)
+  })
+
   it('records the rate_limit_event of every query from the observed factory and passes every message on unchanged', async () => {
     const limits = tracker()
     const messages = recorded('init.jsonl')
