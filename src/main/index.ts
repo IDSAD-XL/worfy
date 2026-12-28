@@ -515,7 +515,7 @@ function installAutoArchive(): () => void {
     running: () => new Set(sharedRegistry().list().filter((session) => session.state !== 'closed').flatMap((session) => (session.sdkSessionId === null ? [session.sessionId] : [session.sessionId, session.sdkSessionId]))),
     // Read from live-sessions.json at the first question, so the first run knows them, before continuity.ts decides.
     waiting: (projectId) => sharedLiveSessions().waitingNodes(projectId),
-    messageWaits: (projectId, nodeId) => sharedLiveSessions().messageWaits(projectId, nodeId),
+    messageWaits: (projectId, nodeId) => sharedLiveSessions().messageWaits(projectId, nodeId) !== false,
     workflow: async (project) => bindingWorkflowOf(await workflowHub.open(project.path, { id: ARCHIVE_WORKFLOW_SUBSCRIBER, send: () => undefined })),
     bindings: (project, sessionIds, workflow) => {
       vendorAsked.delete(project.id)

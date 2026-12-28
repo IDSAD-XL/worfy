@@ -21,6 +21,7 @@ import { useLinked } from '../projects/useProjects'
 import { Select, type SelectOption } from '../theme/Select'
 import { machineAccessLines, setKeepAwake, setMachineAccess, setProjectsAccess, setTailscale, useMachines } from '../machines/useMachines'
 import { SettingRow, SettingSwitch } from './controls'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 40
@@ -36,6 +37,15 @@ const ACCESS_HINT = 'Work already started from a Linked machine keeps running'
 const NEEDS_ACCESS = `Turn on "${ACCESS_LABEL}" first`
 const TAILSCALE_LABEL = 'Link through Tailscale'
 const TAILSCALE_HINT = 'Lets a Linked machine reach this computer at its Tailscale address. Turn it on on both computers. Off closes the links that came through Tailscale'
+
+/** Whole: the row of a Linked machine depends on the switches around it. */
+export const searchWhole = true
+export const searchWords = 'link linked computer remote access'
+export const searchRows = {
+  access: { label: ACCESS_LABEL, description: ACCESS_HINT, words: 'off read only full access remove' },
+  keepAwake: { label: KEEP_AWAKE_LABEL, words: 'sleep' },
+  tailscale: { label: TAILSCALE_LABEL, description: TAILSCALE_HINT, words: 'VPN network' },
+} satisfies SettingsRows
 
 const LEVEL_OPTIONS: readonly SelectOption<AccessLevel>[] = [
   { value: 'off', label: 'Off' },
@@ -78,7 +88,7 @@ export default function MachinesSection() {
 
   return (
     <>
-      <SettingRow label={ACCESS_LABEL} description={ACCESS_HINT} disabled={noMachine} testId="settings-machines-access-row">
+      <SettingRow row={searchRows.access} disabled={noMachine} testId="settings-machines-access-row">
         <SettingSwitch label={ACCESS_LABEL} testId="link-access-switch" checked={access} disabled={noMachine} onChange={(on) => run(setProjectsAccess(on))} />
       </SettingRow>
       {(state?.linked ?? []).map((machine) => {
@@ -125,7 +135,7 @@ export default function MachinesSection() {
           </SettingRow>
         )
       })}
-      <SettingRow label={KEEP_AWAKE_LABEL} disabled={keepAwakeIdle} testId="settings-machines-keep-awake-row">
+      <SettingRow row={searchRows.keepAwake} disabled={keepAwakeIdle} testId="settings-machines-keep-awake-row">
         <SettingSwitch
           label={KEEP_AWAKE_LABEL}
           testId="link-keep-awake-switch"
@@ -135,7 +145,7 @@ export default function MachinesSection() {
           onChange={(on) => run(setKeepAwake(on))}
         />
       </SettingRow>
-      <SettingRow label={TAILSCALE_LABEL} description={TAILSCALE_HINT} disabled={noMachine} testId="settings-machines-tailscale-row">
+      <SettingRow row={searchRows.tailscale} disabled={noMachine} testId="settings-machines-tailscale-row">
         <SettingSwitch label={TAILSCALE_LABEL} testId="link-tailscale-switch" checked={tailscale} disabled={noMachine} onChange={(on) => run(setTailscale(on))} />
       </SettingRow>
       {error ? (

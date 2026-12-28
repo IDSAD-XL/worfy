@@ -8,6 +8,7 @@ import { scheduleThresholdsOf, type AppSettingsPatch } from '../../shared/settin
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 73
@@ -17,6 +18,15 @@ export const icon: SettingsIconName = 'clock'
 
 export const FIVE_HOUR_LABEL = '5-hour window threshold'
 export const WEEK_LABEL = 'Weekly threshold'
+
+export const searchRows = {
+  fiveHour: {
+    label: FIVE_HOUR_LABEL,
+    description: 'A scheduled run does not start while this much of the 5-hour window is used, and its history says why. A run that has started goes on.',
+    words: 'Limits percent',
+  },
+  week: { label: WEEK_LABEL, description: 'The same for the weekly window. A schedule can have thresholds of its own in place of both.', words: 'Limits percent 7-day' },
+} satisfies SettingsRows
 
 /** The offered thresholds, percent of a window. */
 const SHARES = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100] as const
@@ -37,14 +47,10 @@ export default function SchedulesSection() {
 
   return (
     <>
-      <SettingRow
-        label={FIVE_HOUR_LABEL}
-        description="A scheduled run does not start while this much of the 5-hour window is used, and its history says why. A run that has started goes on."
-        testId="settings-schedules-five-hour-row"
-      >
+      <SettingRow row={searchRows.fiveHour} testId="settings-schedules-five-hour-row">
         <Select aria-label={FIVE_HOUR_LABEL} value={String(fiveHour)} options={shareOptions(fiveHour)} onChange={(value) => choose({ fiveHour: Number(value) })} data-testid="settings-schedules-five-hour" />
       </SettingRow>
-      <SettingRow label={WEEK_LABEL} description="The same for the weekly window. A schedule can have thresholds of its own in place of both." testId="settings-schedules-week-row">
+      <SettingRow row={searchRows.week} testId="settings-schedules-week-row">
         <Select
           aria-label={WEEK_LABEL}
           value={week === null ? OFF : String(week)}
