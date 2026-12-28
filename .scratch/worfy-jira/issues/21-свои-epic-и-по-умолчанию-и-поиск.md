@@ -43,15 +43,19 @@ Source: слова владельца 2026-12-28 о виде Jira на наст�
 - [ ] Contract test: Mine — свой epic и ничей epic со своей задачей; epic, где человек только автор или наблюдатель, не стоит; закрытых нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
 - [ ] Contract test: слова с кавычкой, `\`, скобкой, `OR`, кириллицей уходят одним безопасным запросом; tools — только из списка чтения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
 - [ ] Component test: переключатель, поиск и Clear, пустой Mine с «Show all», ошибка в каждом списке, старый ответ после переключения; клавиатура.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 5` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
 - [ ] Ключ и адрес в том же поле открывают epic, как раньше; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 5` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
 - [ ] Снимки в обеих темах: Mine, All, найденное, пусто; узкая левая колонка.
 - [ ] CI PR-а зелёный.
 
@@ -77,9 +81,9 @@ Source: слова владельца 2026-12-28 о виде Jira на наст�
 
 **После review, раунд 2**
 
-- **Все слова стоят в одном условии,** `summary ~ "w1* w2* w3*"`, а не каждое в своём, как написано в Ticket-е. Jira не индексирует английские служебные слова, и условие
-  из одного такого слова никогда не верно: название с «the», «of» или «to» не находилось. В одном условии Jira их пропускает, а остальные слова нужны все. Проверено
-  Orchestrator-ом на тестовом сайте. Fake server теперь знает эти слова.
+- **Слова ищутся в трёх формах сразу:** `(summary ~ "w1* w2* w3*" OR summary ~ "w1 w2 w3*" OR summary ~ "w1 w2 w3")`, строчными буквами, а не каждое в своём условии, как
+  написано в Ticket-е. Служебных слов («of», «to», «the») в индексе Jira нет: без звёздочки Jira пропускает их рядом с другими, а со звёздочкой такое слово не находит
+  ничего. Orchestrator измерил это на тестовом сайте 2026-12-28; fake server ведёт себя так же.
 - Emoji и цифра в рамке — не слова; слово начинается с буквы или цифры.
 - Те же слова ещё раз, пока их ищут, второго чтения не начинают. После ответа Enter читает найденное заново, прежние строки стоят до нового ответа.
 - Адрес без `https://` открывает свою задачу. Текст с `/browse/`, в котором задачи нет, по словам не ищется.
@@ -88,10 +92,12 @@ Source: слова владельца 2026-12-28 о виде Jira на наст�
 
 **Вне списка файлов:** `src/main/ipc/jira.ts` (новое поле `list`), `src/shared/jira/types.ts` (комментарии), `test/e2e/jira.spec.ts` (название поля).
 
-**Mutant-ы:** в первом раунде 28, красных 27. Выжил один, лишнее условие в окне; условие убрано. Во втором раунде 12, все красные, первым — прежняя форма поиска.
+**Mutant-ы:** в первом раунде 28, красных 27. Выжил один, лишнее условие в окне; условие убрано. Во втором раунде 12, все красные, первым — прежняя форма поиска. После проверки на сайте ещё 6, все красные.
 
 **Известные ограничения**
 
+- Если среди слов есть служебное, недописанным может быть только последнее: «export of rep» находит «Export of reports», «exp of reports» — нет.
+- Одни служебные слова (`of`, `the`) не находят ничего, ошибки нет. Группа предлагает целые слова и говорит, что короткие по одному не ищутся.
 - Слово, похожее на ключ (`utf-8`), открывается как ключ. `utf 8` ищет слова.
 - Epic подзадачи не ищется: в Mine он стоит, только если назначен на человека или в нём есть другая его задача.
 - В самой узкой колонке (200 px) «Reading…» на время чтения занимает ещё одну строку.
@@ -100,7 +106,4 @@ Source: слова владельца 2026-12-28 о виде Jira на наст�
 
 - Настоящую Jira я не вызывал. Запросы Mine и поиск Orchestrator выполнил на тестовом сайте; `ORDER BY created DESC` у первого запроса, поле
   `assignee` с человеком и длинный список ключей там не проверены.
-- **Поиск полного слова в другой форме.** Jira может хранить слова названия по основе (`report` для `reports`), а слово со звёздочкой по основе не приводит. Тогда `reports`
-  не найдёт «Export of reports», хотя `report` найдёт. Это надо попробовать на тестовом сайте.
-- Поиск из одних служебных слов (`the`): по проверенному правилу он не находит ничего, на сайте отдельно не проверен.
 - Полный `pnpm test`, gate fast, e2e и Windows не запускались. Снимки сделаны из разметки без Electron.

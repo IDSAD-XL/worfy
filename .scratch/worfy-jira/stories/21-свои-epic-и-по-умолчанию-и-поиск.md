@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-jira · Ticket: 21 · PR: - · Language: ru
 
 ## 2. Весь JQL составляет одно место
 
-Code: `src/main/jira/open-epics.ts:21-36` · key lines: 23, 26, 35
+Code: `src/main/jira/open-epics.ts:21-40` · key lines: 23, 26, 37
 
 ```ts
 export const OPEN_EPICS_JQL = Object.freeze({
@@ -24,19 +24,23 @@ export const OPEN_EPICS_JQL = Object.freeze({
   },
   all: `${OPEN} ${NEWEST}`,
   /**
-   * The open epics with every one of `words` in the title, each the start of a word there. All of them are one condition:
-   * Jira does not index small words such as «the» and passes over them beside others, but a condition of such a word alone
-   * is never true. The star makes a word of `OR` and `NOT` too.
+   * The open epics with every one of `words` in the title, each the start of a word there. Tried on a real site on
+   * 2026-12-28: Jira does not index small words such as «of». It passes over one beside others, but with a star nothing
+   * matches it. So three forms are asked for: every word unfinished, the last one alone, none. In lower case `OR` and `NOT` are words.
    */
-  found: (words: readonly string[]): string => `${OPEN} AND summary ~ ${quoted(words.map((word) => `${word}*`).join(' '))} ${NEWEST}`,
+  found: (words: readonly string[]): string => {
+    const whole = words.join(' ').toLowerCase()
+    const forms = new Set([`${whole.replaceAll(' ', '* ')}*`, `${whole}*`, whole])
+    return `${OPEN} AND (${[...forms].map((form) => `summary ~ ${quoted(form)}`).join(' OR ')}) ${NEWEST}`
+  },
 })
 ```
 
-- Что делает: составляет четыре запроса: задачи человека, его epic-и вместе с epic-ами по ключам, все открытые, найденные по словам. Ключ проверяет `jiraKeySchema`, а все слова стоят в одном условии, в одних кавычках.
+- Что делает: составляет четыре запроса: задачи человека, его epic-и вместе с epic-ами по ключам, все открытые, найденные по словам. Ключ проверяет `jiraKeySchema`, а слова человека идут в кавычках, в трёх формах, соединённых OR: недописано каждое слово, только последнее, ни одного.
 - Почему здесь: Ticket называет этот файл и велит: из ответа Jira в JQL идут только проверенные ключи, а слова человека — в кавычках и с экранированием.
-- Без него: ключ неверного вида или слово с кавычкой могли бы дописать в запрос своё условие. А если дать каждому слову отдельное условие, название с «the» или «of» не найдётся: этих слов в индексе Jira нет.
+- Без него: ключ неверного вида или слово с кавычкой могли бы дописать в запрос своё условие. А с одной формой, где звёздочка у каждого слова, не нашлось бы полное название с «of»: этого слова в индексе Jira нет, и со звёздочкой оно ничего не находит.
 - Требование: [Что строить](../issues/21-свои-epic-и-по-умолчанию-и-поиск.md#что-строить)
-- Риски и пробелы test-ов: fake server понимает эти запросы и знает служебные слова, но сам он не Jira. Как Jira ищет слово в другой форме, на настоящем сайте не проверено.
+- Риски и пробелы test-ов: fake server понимает эти запросы и знает служебные слова, но сам он не Jira. Три формы Orchestrator выполнил на тестовом сайте. Недописанное слово не на последнем месте рядом со служебным не находится: «exp of reports».
 
 ## 3. Из набранного остаются только слова
 
@@ -61,7 +65,7 @@ export function searchWords(text: string): { words: string[] } | { problem: stri
 
 ## 4. Epic находится по задачам человека
 
-Code: `src/main/jira/open-epics.ts:87-104` · key lines: 92, 95, 102, 103
+Code: `src/main/jira/open-epics.ts:91-108` · key lines: 96, 99, 106, 107
 
 ```ts
 async function assignedWork(client: JiraClient, site: JiraSite): Promise<AssignedWork> {
@@ -92,7 +96,7 @@ async function assignedWork(client: JiraClient, site: JiraSite): Promise<Assigne
 
 ## 5. Одна страница одного списка
 
-Code: `src/main/jira/open-epics.ts:122-138` · key lines: 124, 129, 135
+Code: `src/main/jira/open-epics.ts:126-142` · key lines: 128, 133, 139
 
 ```ts
 export async function readOpenEpics(client: JiraClient, site: JiraSite, list: OpenEpicsList, from: OpenEpicsAt | null): Promise<OpenEpicsRead> {
@@ -167,10 +171,10 @@ Code: `src/renderer/jira/JiraView.tsx:198-206` · key lines: 200, 201, 203, 205
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` и `… test/unit/jira-open-epics-view.test.tsx --repeats 5`: exit 0. С `--repeats 9` второму файлу не хватает памяти: каждый test загружает модули заново, около 6,5 МБ.
+- `jira-open-epics.test.ts` и `jira-open-epics-view.test.tsx`, каждый отдельно с `--repeats 9`: exit 0. Вместе им один раз не хватило 4 ГБ памяти: каждый test загружает модули заново, около 6,5 МБ.
 - Все test-ы Jira и `link-access`: exit 0, 844. Все test-ы, которые читают таблицы стилей: exit 0, 2014.
-- Первый раунд: 28 mutant-ов, 27 красных, условие выжившего убрано из кода. Второй: 12, все красные.
-- Orchestrator на тестовом сайте: одно условие со всеми словами находит название с «the», а отдельные условия — нет.
+- Первый раунд: 28 mutant-ов, 27 красных, условие выжившего убрано из кода. Потом 18, все красные.
+- Orchestrator на тестовом сайте: полное название с «of», «to» и «and» находят формы без звёздочки у этих слов; «reports» и «expor repor csv» находит первая форма.
 - Проверка типов всех четырёх проектов и `pnpm lint`: exit 0.
 - Не запускались: весь `pnpm test`, gate fast, e2e, Windows.
 
@@ -178,10 +182,10 @@ Code: `src/renderer/jira/JiraView.tsx:198-206` · key lines: 200, 201, 203, 205
 
 1. Почему Mine не обходится одним запросом про исполнителя epic-а?
    - Ответ: epic часто ничей. worfy сначала берёт задачи человека и по их ключам `parent` находит epic-и.
-   - Строки: `src/main/jira/open-epics.ts:101-103`
+   - Строки: `src/main/jira/open-epics.ts:105-107`
 2. Что будет, если Jira пришлёт `parent` с ключом, в котором есть кавычка?
    - Ответ: ответ не пройдёт проверку формы, а место, где составляется JQL, проверяет ключ ещё раз и не пропустит его. В запрос он не попадёт.
    - Строки: `src/main/jira/open-epics.ts:26`
 3. Человек нажал «Show more» в Mine, а перед этим ему назначили ещё одну задачу. Появится ли её epic на следующей странице?
    - Ответ: нет. Следующая страница относится к тому же запросу с прежними ключами. Новый epic придёт по Refresh.
-   - Строки: `src/main/jira/open-epics.ts:124-129`
+   - Строки: `src/main/jira/open-epics.ts:128-133`
