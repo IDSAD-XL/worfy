@@ -1005,6 +1005,29 @@ next "Check again" or a restart of worfy. One exception: the `codex app-server` 
 environment, so with no gh login for the Project's account a variable of launchd reaches it too. A notice for that is a later
 Ticket (worfy-auth-check 08).
 
+**git that worfy runs itself goes as the Project's account too.** The fetch and the checkout of a [scheduled
+run](schedules.md#scheduled-run), the fetch of the main branch and the look for a release tag ([Workflow](workflow.md)) take
+the same token when the Profile names an account and the repository's address is https, on the usual port and without a password
+in it, on github.com or on a GitHub Enterprise Server gh has a login of that account for. Any other address, ssh among them, and a
+Project without an account go by your own git settings, as before.
+
+- The token stands in the environment of that one git command and of what it starts, never in its arguments, a log, an error or a
+  settings file. git gives it to that host alone: not after a redirect to another host, nor to a submodule or a second remote
+  elsewhere, nor through `url.<base>.insteadOf`. Your credential helpers are not asked for that host then, so none of them
+  stores it. git's trace variables of your shell, the hooks of the repository and git's background maintenance are off for that
+  command, and as you set them for the second one below.
+- Refused with that token, the same command runs once more by your own git settings, in what is left of its time limit: a
+  repository or a submodule your own login opens still opens when the token of the account was revoked or does not see it. The
+  checkout of a scheduled run starts with the login that opened its fetch. No other failure is tried again.
+- When the server refuses that too, the reason names the repository (the submodule, when it was one), the account and the step:
+  check the account in Edit profile, or run `gh auth login`. A refusal of another server is told by git's own words. With no login of the account in gh, or a Profile that could not be read, git goes by your own settings, which
+  is enough for a public repository, and the reason comes only with a refusal.
+- An entry for the same host in `~/.netrc`, or an `http.extraHeader` in your git settings, still goes before the account.
+- Not under the account: an Update of worfy, which goes to its own repository. git in a Session is the Session's: a hook of the
+  Harness gives it the `GH_TOKEN` of the account on github.com, also in a scheduled run, and `gh auth git-credential` hands
+  that to git; on a GitHub Enterprise Server a Session goes as gh's active account
+  ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+
 **GitHub accounts names the source.** The row reads every entry of `gh auth status` and its state, not only whether a login is
 there. When gh takes a token from a variable it says so: `alice (keyring), GH_TOKEN from the environment (alice) overrides it`.
 When that token does not work the row fails — gh itself exits 1 then — even though a stored account works, and gives the
@@ -1075,6 +1098,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 | What | Where |
 |---|---|
 | Whose token gh takes, the answer of `gh api -i`, the commands to copy | `src/main/github/auth-diagnosis.ts` |
+| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | The entries of `gh auth status` with their source | `src/main/github/auth-text.ts` |
 | The rows `GitHub accounts` and `GitHub access`, the one login with push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
@@ -1084,6 +1108,8 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 
 **Main tests.** `test/contract/health-github-access.test.ts`: the cases of the table on the gh stand-in, `Use <login>` through a
 recording `bin/profile-set`, `GitHub accounts` with `GH_TOKEN`, and a known token looked for in every row, message and log line.
+`test/contract/git-under-project-account.test.ts`: git against a server on this machine, and the token looked for in every
+argument, log, error, trace, settings file and request to another host; `test/unit/account-git.test.ts`: which addresses count.
 `test/unit/auth-diagnosis.test.ts` and `test/unit/gh-auth-text.test.ts`: the answers gh 2.97 printed, in `test/fixtures/gh-auth/`.
 `test/unit/github-health.test.ts`: which reasons are a refused sign-in, and when a refusal is over;
 `test/unit/github-health-app.test.ts`: the repositories by the layout. A feature's message: `test/contract/pr-inbox.test.ts`,

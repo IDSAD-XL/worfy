@@ -1010,6 +1010,29 @@ Harness, где registry ещё нет, нет и Profile, и gh работае�
 worfy, поэтому без входа gh для аккаунта Project-а до него доходит и переменная launchd. Notice об этом — более поздний Ticket
 (worfy-auth-check 08).
 
+**git, который worfy запускает сам, тоже идёт от аккаунта Project-а.** Fetch и checkout [scheduled
+run-а](schedules.md#scheduled-run), fetch главной ветки и поиск tag-а release ([Workflow](workflow.md)) берут тот же token, когда
+Profile называет аккаунт, а адрес репозитория — https, на обычном порту и без пароля внутри, на github.com или на GitHub Enterprise
+Server, для которого у gh есть логин этого аккаунта. Любой другой адрес, в том числе ssh, и Project без аккаунта идут по вашим
+собственным настройкам git, как раньше.
+
+- Token стоит в окружении одной этой команды git и того, что она запускает, но никогда в её аргументах, в log-е, ошибке или файле
+  настроек. git отдаёт его только этому host-у: ни после redirect на другой host, ни submodule-ю или второму remote в другом месте,
+  ни через `url.<base>.insteadOf`. Ваши credential helper-ы для этого host-а тогда не спрашиваются, поэтому ни один его не сохранит.
+  Переменные трассировки git из вашего shell-а, hook-и репозитория и фоновое обслуживание git для этой команды выключены,
+  а для второй, о которой ниже, остаются вашими.
+- Если с этим token-ом сервер отказал, та же команда идёт ещё раз по вашим собственным настройкам git, за остаток своего предела
+  времени: репозиторий или submodule, который открывает ваш логин, открывается и тогда, когда token аккаунта отозван или не видит
+  его. Checkout scheduled run-а начинает с того логина, который открыл fetch. Другие ошибки не повторяются.
+- Если сервер отказал и тогда, причина называет репозиторий (или submodule, если отказ был в нём), аккаунт и шаг: проверить
+  аккаунт в Edit profile или выполнить `gh auth login`. Отказ другого сервера сказан словами самого git.
+  Когда у gh нет логина этого аккаунта или Profile не прочитан, git идёт по вашим собственным настройкам — публичному репозиторию
+  этого хватает, — и причина появляется только при отказе.
+- Запись того же host-а в `~/.netrc` или `http.extraHeader` в ваших настройках git по-прежнему идут раньше аккаунта.
+- Не под аккаунтом: Update worfy, который ходит в собственный репозиторий. git в Session — дело Session: hook Harness-а даёт ей
+  `GH_TOKEN` аккаунта на github.com, в том числе в scheduled run-е, а `gh auth git-credential` передаёт его git; на GitHub
+  Enterprise Server Session идёт от активного аккаунта gh ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+
 **GitHub accounts называет источник.** Строка читает каждую запись `gh auth status` и её состояние, а не только то, есть ли
 логин. Когда gh берёт token из переменной, она так и говорит: `alice (keyring), GH_TOKEN from the environment (alice) overrides it`.
 Когда этот token не работает, строка падает — gh сам тогда выходит с 1, — даже если сохранённый аккаунт работает, и даёт для
@@ -1085,6 +1108,7 @@ Profile, который не удалось прочитать, делает с�
 | Что | Где |
 |---|---|
 | Чей token берёт gh, ответ `gh api -i`, команды для копирования | `src/main/github/auth-diagnosis.ts` |
+| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | Записи `gh auth status` с их источником | `src/main/github/auth-text.ts` |
 | Строки `GitHub accounts` и `GitHub access`, единственный логин с push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
@@ -1099,3 +1123,5 @@ log-а. `test/unit/auth-diagnosis.test.ts` и `test/unit/gh-auth-text.test.ts`: 
 кончился; `test/unit/github-health-app.test.ts`: репозитории по layout-у. Сообщение фичи:
 `test/contract/pr-inbox.test.ts`, `test/contract/gate-queue.test.ts`, `test/contract/flight-recorder-github.test.ts`,
 `test/contract/pr-inbox-send.test.ts`, `test/contract/review-offer.test.ts`, `test/unit/read-checks.test.ts`.
+`test/contract/git-under-project-account.test.ts`: git против сервера на этой машине и поиск token-а в каждом аргументе, log-е,
+ошибке, trace-е, файле настроек и запросе к другому host-у; `test/unit/account-git.test.ts`: какие адреса считаются.

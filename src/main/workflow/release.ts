@@ -3,6 +3,8 @@
 // - `tag` — the tag is in the remote `origin` of the library's checkout: `git ls-remote --tags origin refs/tags/<tag>`;
 // - `package` — the version is published: `npm view <name>@<version> version` in the consumer's checkout, so its
 //   `.npmrc` and registry settings apply.
+// The tag is asked for under the GitHub account the Project's Profile names (src/main/github/account-git.ts; worfy-polish
+// ticket 578).
 // A remote or a registry that does not answer, and a line that cannot be asked about, is `not checked`, never
 // `released`. Only reads: neither command writes to the checkouts (ADR-0005).
 //
@@ -18,6 +20,7 @@
 import type { ReleaseFact } from '../../shared/workflow/pipeline'
 import type { TicketRelease } from '../../shared/workflow/types'
 import { runTool, type Env, type ToolRun } from '../first-run/tools'
+import { withAccess, type GitAccountAccess } from '../github/account-git'
 import { gitEnv } from './main-ref'
 import { isTopLevel } from './reader'
 
@@ -42,6 +45,8 @@ export interface ReleaseReaderOptions {
   /** The environment the programs start with: the login shell's (harnessScriptEnv), as for the Harness scripts. */
   env: () => Promise<Env>
   run?: ReleaseToolRunner
+  /** The Project's GitHub account for the question about a tag; without it git goes by its own configuration. */
+  access?: GitAccountAccess
   /** How long an answer other than `released` is kept before the line is asked about again; 5 min by default. */
   intervalMs?: number
   now?: () => number
@@ -190,8 +195,18 @@ export class ReleaseReader {
     // A folder inside another repository would give that repository's remote.
     if (!(await isTopLevel(library, git))) return notChecked(`${library} is not the top level of its repository`)
     const ref = `refs/tags/${release.ref}`
-    const run = await this.run('git', ['-C', library, 'ls-remote', '--tags', 'origin', ref], library, env, GIT_TIMEOUT_MS)
-    if (run.code !== 0) return notChecked(failure('git ls-remote', run))
+    // A repository without origin has no address, and git says so itself below.
+    const url = this.options.access === undefined ? null : await git(library, ['remote', 'get-url', 'origin']).then(lastLine, () => null)
+    const as = await this.options.access?.(library, url, env)
+    const attempt = async (each: Env, limitMs: number): Promise<ToolRun & { ok: boolean; stopped: boolean }> => {
+      const one = await this.run('git', ['-C', library, 'ls-remote', '--tags', 'origin', ref], library, each, limitMs)
+      return { ...one, ok: one.code === 0, stopped: one.timedOut === true }
+    }
+    const { run, refusal } = as === undefined ? { run: await attempt(env, GIT_TIMEOUT_MS), refusal: null } : await withAccess(as, GIT_TIMEOUT_MS, attempt)
+    if (run.code !== 0) {
+      const said = failure('git ls-remote', run)
+      return notChecked(refusal === null ? (as?.clean(said) ?? said) : `${refusal}. ${as?.clean(said)}`)
+    }
     // The pattern matches the tail of a ref, so `refs/tags/x/refs/tags/<tag>` would be listed too: only the ref itself counts.
     const listed = run.stdout.split(/\r?\n/u).map((line) => line.split('\t')[1]?.trim())
     return { state: listed.some((name) => name === ref || name === `${ref}^{}`) ? 'released' : 'waiting', reason: null }

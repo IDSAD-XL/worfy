@@ -188,7 +188,10 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   sits on a detached HEAD or another branch, or holds untracked files does not change the list. While a window shows the
   Project, worfy runs `git fetch --prune origin <main>` when the window opens it, every 2 minutes, and when a window gets
   the focus (at most once in 30 s); a Project only Autopilot or the notices follow is not fetched, and a fetch from a
-  terminal is seen too. A fetch asks nothing: no password prompt, no credential window, ssh in batch mode
+  terminal is seen too. From GitHub it goes as the account the Profile names
+  ([Gate and GitHub](gate-and-github.md#github-access)); when GitHub refuses it and your own login, the line about the failed fetch names
+  the account.
+  A fetch asks nothing: no password prompt, no credential window, ssh in batch mode
   (`-o BatchMode=yes` goes only to a command that runs ssh itself, after any leading `NAME=value` words and `env`; plink, TortoiseGitPlink and other programs are left as
   they are). `<main>` may have any name git takes, with letters outside ASCII, `+` or `#`; a name that starts with `-` is
   refused. A failed fetch keeps the list as it was. When git cannot read the main branch for `HANDOFF.md` and the ADRs,
@@ -549,7 +552,9 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   `npm view <name>@<version> version` prints the version; it runs in the checkout of the Ticket's first other repository,
   the consumer, so that checkout's `.npmrc` and registry settings apply. A version npm does not find (no output, or the
   E404 error `No match found for version` with exit code 1 that npm 11 gives) waits. Both run with the login shell's
-  environment. A remote or registry that does not answer, a package npm does not find at all (E404 `Not Found - GET …`:
+  environment; the question about a tag goes to GitHub as the account the Profile names
+  ([Gate and GitHub](gate-and-github.md#github-access)).
+  A remote or registry that does not answer, a package npm does not find at all (E404 `Not Found - GET …`:
   no access to the registry, or a typo in the name), a folder that is not the top level of its repository, and a ref that is not a
   plain tag name (letters, digits and `._/+-@`, so the changesets form `@scope/name@1.4.0` counts) or `<name>@<version>`
   with a plain version (`1.4.0`, `1.4.0-rc.1`; not `latest`, `v1.4.0` or

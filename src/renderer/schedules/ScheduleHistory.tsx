@@ -67,11 +67,13 @@ export function ScheduleHistory({ schedule, timeZone, onRemoveWorktree }: Schedu
 
 /**
  * The Session of a run: live on its Node while the run goes on, else its transcript. `missing`: the run had one to have,
- * or has one no Project of the list holds; null: no Session is expected — a date without a run, or a run that starts now.
+ * or has one no Project of the list holds; `none`: the run ended before it started one (worfy-polish 578); null: no Session
+ * is expected — a date without a run, or a run that starts now.
  */
-function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean): OpenedSession | 'missing' | null {
+function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean): OpenedSession | 'missing' | 'none' | null {
   if (run.startedAt === null) return null
   const running = run.outcome === null
+  if (!running && run.sessionId === null && run.nodeId === null) return 'none'
   if (!projectKnown || (run.sessionId === null && !running)) return 'missing'
   if (running && run.nodeId !== null) return { nodeId: run.nodeId, projectId }
   if (run.sessionId === null) return null
@@ -194,9 +196,9 @@ function RunLine({ run, projectId, projectKnown, schedule, timeZone, onRemoveWor
       ) : null}
       {run.reviews !== undefined && run.reviews.length > 0 ? <RunReviews reviews={run.reviews} running={run.outcome === null} projectId={projectId} projectKnown={projectKnown} /> : null}
       <div className="w-sch-run__links">
-        {session === 'missing' ? (
+        {session === 'missing' || session === 'none' ? (
           <span className="w-sch-muted" data-testid="run-no-session">
-            Session not found
+            {session === 'none' ? 'No Session was started' : 'Session not found'}
           </span>
         ) : session !== null ? (
           <Button variant="link" onClick={() => openRunSession(session)}>

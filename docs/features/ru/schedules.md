@@ -151,8 +151,9 @@ run: строка истории — «Skipped: Limits (5-hour window 84 % ≥ 8
 #### История
 
 History карточки хранит 50 последних run-ов Schedule, новые сверху. В строке — плановое время, откуда run взялся
-(«Scheduled», «Catch-up for 07:40», «Run now»), длительность, исход с причиной, **Open Session** («Session not found»,
-если у строки нет id Session или Project-а этого run-а больше нет), ветка, PR этой ветки («PR #41», открывает его),
+(«Scheduled», «Catch-up for 07:40», «Run now»), длительность, исход с причиной, **Open Session** («No Session was
+started», если run кончился до своей Session; «Session not found», если строка потеряла id Session
+или Project-а этого run-а больше нет), ветка, PR этой ветки («PR #41», открывает его),
 «offline», если до сервера не удалось достучаться и run начат от локальной основной ветки, и «worktree kept» с **Remove
 worktree**, если run оставил свой worktree. «Without the project's skills: <причина>» говорит, что [собственные
 skill-ы](#собственные-skill-ы-project-а) Project-а не удалось прочитать. PR попадает в строку, как только [PR
@@ -266,6 +267,14 @@ Schedule-а на Claude Code берётся как записана: Claude Code
   ветки с полным именем `upstream/dev`: тогда первой идёт она. Когда `origin` не отвечает, она идёт первой, только если
   есть в вашем clone. Offline `dev` из `upstream` — та, что пришла с последним fetch, и никогда не ваша локальная `dev`.
   Push в `dev` run-у не разрешён ни в одном remote.
+
+**Под аккаунтом GitHub Project-а.** Когда Profile называет аккаунт GitHub (`github.account`), git делает fetch с GitHub или с
+GitHub Enterprise Server, в который вошёл gh, от этого аккаунта, какой бы аккаунт ни был у gh активным на компьютере
+([Gate and GitHub](gate-and-github.md#github-access)). Команда, которой отказали, идёт ещё раз по вашим собственным настройкам git.
+Если сервер отказал и тогда, run сразу кончается Error, и причина называет репозиторий, аккаунт и что сделать: «GitHub did not show acme/shop to alice: check the account of the Project (Edit profile,
+GitHub account)», а за ней идут слова самого git. Когда у gh нет логина этого аккаунта, причина даёт команду входа. Так же идёт
+checkout worktree: в partial clone или с Git LFS он тоже может брать файлы с сервера. Адрес ssh, другой сервер и Project без
+аккаунта идут по вашим собственным настройкам git.
 
 У ветки нет upstream, поэтому простой `git push` сам по себе никуда не ведёт. Ни одна git-команда run-а не запускает hook
 репозитория. На Canvas Project-а появляется новый Node Session: Session Vendor-а и модели Schedule, с папкой в worktree,
@@ -623,6 +632,7 @@ run-а и остаётся полным при выходе worfy, на нём �
 | Основную ветку на сервере переименовали, а Profile ветку не называет | Worktree от новой | — | — | — |
 | Ветки из Profile (`worktree.base`) на сервере нет | Run-а нет | Error (ветка) | — | Да |
 | Сервер отказывает в ветке | Run-а нет | Error (ветка и причина от git) | — | Да |
+| GitHub отказывает и аккаунту Project-а, и вашему логину, или у gh нет логина аккаунта, а вашему отказано | Run-а нет | Error (репозиторий, аккаунт, что сделать и причина от git) | — | Да |
 | Сервер сбоит | Run-а нет; в три сбоя не входит | Error (ветка и причина от git) | — | Да |
 
 Пояснения к таблице:
@@ -714,6 +724,7 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 | Сборка в приложении, PR inbox, за которым она следит | `src/main/schedules/app.ts`, его запускает `src/main/index.ts`; `appPrInboxSource` в `src/main/ipc/pr-inbox.ts` |
 | Waits for you, которая показывает пункты | `BUILTIN_DUTIES` в `src/shared/assistant/duties.ts` |
 | Run в Project-е над несколькими репозиториями: его worktree-ы, их удаление, инструкции для Codex | `src/main/schedules/repositories.ts` |
+| git под аккаунтом GitHub Project-а | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | Ветка, которую называет Profile; на месте ли сервер `origin` и не сбоит ли он | `readBaseBranch` и `basePlaces` в `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
 | Строка про MCP tools у run-а на Codex | `codexToolsLine` в `src/shared/schedules/acceptance.ts` |
 | Называют ли два пути одну папку run-а | `src/main/schedules/same-folder.ts` |
@@ -733,7 +744,8 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/unit/scheduled-rule-build.test.ts`,
 `test/contract/scheduled-run-writes.test.ts`, `test/contract/schedule-accept-place.test.ts`,
-`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-base-branch.test.ts`,
+`test/contract/schedule-worktree.test.ts`, `test/contract/git-under-project-account.test.ts`,
+`test/contract/schedule-base-branch.test.ts`,
 `test/unit/schedule-reach.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`,
 `test/contract/schedule-claude-push.test.ts`, `test/contract/schedule-run-handover.test.ts`,
