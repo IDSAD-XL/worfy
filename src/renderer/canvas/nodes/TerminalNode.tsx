@@ -277,7 +277,10 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
   // This view among those of the shell (terminal-views.ts): one for as long as the Node is mounted, whatever shell it
   // opens meanwhile. The effect below, which opens the shell, says what it does.
   const place = useRef<ShellView>({ takeSize: () => undefined, size: () => SIZE_BEFORE_LAYOUT })
-  useEffect(() => (projectId === undefined ? undefined : addView(`${projectId} ${id}`, place.current)), [projectId, id])
+  useEffect(() => {
+    if (projectId === undefined) return
+    return addView(`${projectId} ${id}`, place.current)
+  }, [projectId, id])
   // The corrected command is in the line: the focus goes to the terminal, where Enter runs it, when the
   // user is still where the press left them. The button loses the focus as it goes disabled: then it is
   // on nothing. The field of this Terminal's own panel keeps it: the user may be typing there.

@@ -150,7 +150,7 @@ describe('TerminalModes: the state xterm.js is left in', () => {
   const SETS = [(mode: number) => `[?${mode}h`, (mode: number) => `[?${mode}l`, (mode: number) => `[${mode}h`, (mode: number) => `[${mode}l`]
   /** What may stand between: text, other sequences, strings that hold what looks like a mode, sequences cut off. */
   const REST = [
-    'plain text ', 'ünï 漢字 🙂', '\r\n', '\x07', '\x0e\x0f', `${ESC}[1;31m`, `${ESC}[5;7H`, `${ESC}[2J`, `${ESC}[3;9r`, `${ESC}[?6n`, `${ESC}[?2004$p`, `${ESC}(0`, `${ESC}(B`, `${ESC}7`, `${ESC}8`,
+    'plain text ', '\u00fcn\u00ef \u6f22\u5b57 \u{1f642}', '\r\n', '\x07', '\x0e\x0f', `${ESC}[1;31m`, `${ESC}[5;7H`, `${ESC}[2J`, `${ESC}[3;9r`, `${ESC}[?6n`, `${ESC}[?2004$p`, `${ESC}(0`, `${ESC}(B`, `${ESC}7`, `${ESC}8`,
     `${ESC}]0;title [?1049h\x07`, `${ESC}]8;;http://example.com${ESC}\\`, `${ESC}P1$r[?1h${ESC}\\`, `${ESC}_a [?25l${ESC}\\`, `${ESC}X[?7l\x9c`, `${ESC}^[?1h\x18`,
     `${ESC}[?1;`, `${ESC}[?10\x18`, `${ESC}[?10\x1a`, `${ESC}`, `${ESC}[`, `${ESC}(`, `${ESC}]2;cut`, `${ESC}P`, `${ESC}[?1\r;2004h`, `${ESC}[?\x7f25l`, `${ESC}[1?25l`, `${ESC}[>4;2m`, `${ESC}[? 25h`,
     '\x85', `${ESC}\x85`, `${ESC}#8`, `${ESC}[;2004h`, `${ESC}[?25:1l`, `${ESC}[?002004h`,

@@ -34,7 +34,7 @@ interface Registry {
 }
 
 const wire = vi.hoisted(() => ({
-  invoke: (_channel: string, _input: unknown): Promise<unknown> => Promise.reject(new Error('no registry')),
+  invoke: (channel: string, input: unknown): Promise<unknown> => Promise.reject(new Error(`no registry for ${channel} ${String(input)}`)),
   handlers: new Map<string, Set<(payload: unknown) => void>>(),
 }))
 /** What each view's xterm.js sends as the person's input, in the order the views were made. */
@@ -227,24 +227,32 @@ const reach = (...expected: string[]) => waitFor(() => expect(states()).toEqual(
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)))
 const restart = (within_: HTMLElement) => fireEvent.click(within(within_).getByRole('button', { name: 'Restart' }))
 
-/** The Node on the Canvas and, over it, its tile in focus mode. */
+/** The Node on the Canvas and, over it when `tile`, its tile in focus mode: one tree, whose views change in one commit. */
+const Both = ({ tile }: { tile: boolean }) => (
+  <>
+    <TerminalNode {...nodeProps} />
+    {tile ? (
+      <FocusTileContext.Provider value={true}>
+        <div data-tile="" data-testid="tile">
+          <TerminalNode {...nodeProps} />
+        </div>
+      </FocusTileContext.Provider>
+    ) : null}
+  </>
+)
+
+/** Opens focus mode over the Node; answers what leaves it. */
 async function inFocusMode() {
-  render(<TerminalNode {...nodeProps} />)
+  const { rerender } = render(<Both tile={false} />)
   await reach('running')
-  const tile = render(
-    <FocusTileContext.Provider value={true}>
-      <div data-tile="" data-testid="tile">
-        <TerminalNode {...nodeProps} />
-      </div>
-    </FocusTileContext.Provider>,
-  )
+  rerender(<Both tile />)
   await reach('running', 'running')
-  return tile
+  return () => rerender(<Both tile={false} />)
 }
 
 describe('the size of a new shell of a Terminal in focus mode', () => {
   it('Restart in the tile: the size of the tile, and after focus mode that of the Node on the Canvas', async () => {
-    const tile = await inFocusMode()
+    const leave = await inFocusMode()
     expect(ptys[0]?.size).toEqual(TILE)
     act(() => ptys[0]?.exit())
     await reach('exited', 'exited')
@@ -254,7 +262,7 @@ describe('the size of a new shell of a Terminal in focus mode', () => {
     expect(ptys).toHaveLength(2)
     expect(ptys[1]?.size).toEqual(TILE)
 
-    tile.unmount()
+    leave()
     await settle()
     expect(ptys[1]?.size).toEqual(CANVAS)
   })
@@ -339,7 +347,7 @@ describe('input', () => {
     render(<TerminalNode {...nodeProps} />)
     await reach('running')
     // A character of two units over the border of the first piece.
-    const paste = `${'a'.repeat(TERMINAL_INPUT_LIMIT - 1)}🙂${'b'.repeat(TERMINAL_INPUT_LIMIT)}end`
+    const paste = `${'a'.repeat(TERMINAL_INPUT_LIMIT - 1)}\u{1f642}${'b'.repeat(TERMINAL_INPUT_LIMIT)}end`
     act(() => {
       typing.at(-1)?.(paste)
       typing.at(-1)?.('\r')
