@@ -596,12 +596,13 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
     expect(Object.keys(store.useSessionLogs.getState().logs).filter((each) => each.startsWith('other-'))).toHaveLength(store.KEEP_ENDED_LOGS)
   })
 
-  it('stays while its last message had no turn, or messages wait in the queue; goes once neither is so', async () => {
+  it('stays while its last message had no turn, it has only the reason of its end, or messages wait in the queue; goes once none is so', async () => {
     const { store, accept, logOf } = await open()
     accept('unanswered', prompt('one'), init, whole('answer'), result, prompt('two'), failed)
+    accept('no message', failed)
     accept('queued', prompt('one'), init, whole('answer'), result, { type: 'queue', items: [{ id: 'q1', text: 'two' }], paused: true, at: 1 }, closed)
     await endOthers(accept, store.KEEP_ENDED_LOGS + 5)
-    expect([logOf('unanswered'), logOf('queued')]).not.toContain(undefined)
+    expect([logOf('unanswered'), logOf('no message'), logOf('queued')]).not.toContain(undefined)
     accept('unanswered', init, closed)
     accept('queued', { type: 'queue', items: [], paused: false, at: 1 })
     await endOthers(accept, store.KEEP_ENDED_LOGS)

@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 520 · PR: - · Language: ru
 
 ## 2. Ближайшее место без списка всех пар
 
-Code: `src/shared/layout/free-place.ts:398-422` · key lines: 399, 404, 420
+Code: `src/shared/layout/free-place.ts:403-427` · key lines: 404, 409, 425
 
 ```ts
     for (const dx of xs) {
@@ -50,11 +50,12 @@ Code: `src/shared/layout/free-place.ts:398-422` · key lines: 399, 404, 420
 
 ## 3. Дотягивается ли изменение до дерева
 
-Code: `src/shared/layout/free-place.ts:433-445` · key lines: 436, 444
+Code: `src/shared/layout/free-place.ts:439-452` · key lines: 441, 443, 451
 
 ```ts
-export function rightDownShiftHolds(moving: readonly Rect[], shift: Shift, changed: readonly Rect[], gap: number): boolean {
+export function rightDownShiftHolds(moving: readonly Rect[], shift: RightDownShift, changed: readonly Rect[], gap: number): boolean {
   if (moving.length === 0 || changed.length === 0) return true
+  if (shift.fallback === true) return false
   const { left, top } = cornerOf(moving)
   const reach = Math.hypot(shift.dx, shift.dy)
   const swept: Rect = {
@@ -68,11 +69,11 @@ export function rightDownShiftHolds(moving: readonly Rect[], shift: Shift, chang
 }
 ```
 
-- Что делает: отвечает, верен ли прежний сдвиг. Изменившийся Node мешает, если даёт новый сдвиг не дальше прежнего или лежит на пути дерева к нему.
+- Что делает: отвечает, верен ли прежний сдвиг. Изменившийся Node мешает, если даёт новый сдвиг не дальше прежнего или лежит на пути дерева к нему. Запасной ответ, «правее всех», не берётся никогда: его меняет и далёкий Node.
 - Почему здесь: правило следует из того, как поиск выбирает сдвиги, и должно меняться вместе с ним.
 - Без него: далёкий Card, сдвинутый на 10 px, снова запускал бы поиск для каждого дерева.
 - Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
-- Риски и пробелы test-ов: ответ «нет» бывает лишним, тогда идёт обычный поиск. Опасен только лишний ответ «да»: его ловит test на 1500 случайных изменений.
+- Риски и пробелы test-ов: ответ «нет» бывает лишним, тогда идёт обычный поиск. Опасен только лишний ответ «да»: его ловят test на 1500 случайных изменений и test с дробными координатами, где бывает запасной ответ. У деревьев worfy он не встречается: их верхний край равен 0, и сдвиг вниз точен.
 
 ## 4. Прежний сдвиг остаётся
 
@@ -83,7 +84,7 @@ Code: `src/renderer/canvas/sources/subagents.ts:311-315` · key lines: 312, 313
     const holds = known !== undefined && rightDownShiftHolds(places.filter(shifts), known.shift, changedRects(known.around, around), CLEARANCE)
     const shift = holds ? known.shift : shiftOf(places, around)
     let part: LaidOut
-    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around }
+    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around, shift }
 ```
 
 - Что делает: сравнивает Node вокруг дерева с прошлым разом. Если изменения не мешают, берёт прошлый сдвиг, иначе ищет.
@@ -94,7 +95,7 @@ Code: `src/renderer/canvas/sources/subagents.ts:311-315` · key lines: 312, 313
 
 ## 5. Log-и закрытых Session
 
-Code: `src/renderer/session/store.ts:462-479` · key lines: 465, 467, 468
+Code: `src/renderer/session/store.ts:477-498` · key lines: 480, 483, 487
 
 ```ts
 function dropEndedSoon(): void {
@@ -102,7 +103,11 @@ function dropEndedSoon(): void {
   dropAsked = true
   queueMicrotask(() => {
     dropAsked = false
-    const unread = [...endedSessions].filter((sessionId) => !readers.has(sessionId) && !isHeld(sessionId))
+    const { logs } = useSessionLogs.getState()
+    const unread = [...endedSessions].filter((sessionId) => {
+      const log = logs[sessionId]
+      return !readers.has(sessionId) && !isHeld(sessionId) && (log === undefined || !onlyInLog(log))
+    })
     const dropped = unread.slice(0, Math.max(0, unread.length - KEEP_ENDED_LOGS))
     if (dropped.length === 0) return
     useSessionLogs.setState(({ logs }) => {
@@ -121,9 +126,27 @@ function dropEndedSoon(): void {
 - Почему здесь: store знает и читателей, и состояние Session. Вызов отложен до конца текущего кода: когда один view сменяет другой, читателя на миг нет.
 - Без него: 300 закрытых Session держат 60 млн знаков, с ним — 2 млн.
 - Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
-- Риски и пробелы test-ов: открытая снова Session читает transcript, это проверяет test в `session-view.test.tsx`. Session без своего id не трогаем: transcript-а у неё нет.
+- Риски и пробелы test-ов: открытая снова Session читает transcript, это проверяет test в `session-view.test.tsx`. Числа верны без открытого Canvas: он читает log-и своих Session для деревьев Subagent-ов.
 
-## 6. Деревья в main
+## 6. Чего нет в transcript-е
+
+Code: `src/renderer/session/store.ts:467-471` · key lines: 468, 469
+
+```ts
+function onlyInLog({ events, queue }: SessionLog): boolean {
+  if (queue !== null && queue.items.length > 0) return true
+  const last = events.findLast((event) => ofAgent(event) || (event.type === 'notice' && event.kind === 'user'))
+  return last === undefined || !ofAgent(last)
+}
+```
+
+- Что делает: узнаёт log, который прочитать больше негде. В нём ждёт очередь, или после последнего сообщения человека агент ничего не прислал, или нет ни того ни другого, а только причина конца.
+- Почему здесь: id не помогает, новая Session получает его сразу, до запуска агента. Ответ дают сами события.
+- Без него: у новой Session, чей агент не запустился, пропали бы из чата сообщение и причина.
+- Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
+- Риски и пробелы test-ов: окно, перезагруженное посреди turn-а, не видело `init`, поэтому считается любое событие агента. Такие log-и остаются до перезагрузки окна; обычно в них несколько событий.
+
+## 7. Деревья в main
 
 Code: `src/main/usage/transcript-index/agents.ts:636-645` · key lines: 639, 642
 
@@ -146,7 +169,7 @@ Code: `src/main/usage/transcript-index/agents.ts:636-645` · key lines: 639, 642
 - Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
 - Риски и пробелы test-ов: вернувшийся вопрос не называет версию и получает дерево целиком. Время в test-е задано, а не настоящее.
 
-## 7. Чужие сигналы не меняют Map
+## 8. Чужие сигналы не меняют Map
 
 Code: `src/renderer/binding/store.ts:230-241` · key lines: 232
 
@@ -171,7 +194,7 @@ Code: `src/renderer/binding/store.ts:230-241` · key lines: 232
 - Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
 - Риски и пробелы test-ов: сравниваются сами объекты сигналов; новый объект с тем же содержимым даст новый Map.
 
-## 8. Время событий без общего списка
+## 9. Время событий без общего списка
 
 Code: `src/renderer/claude-home/subagents.ts:70-80` · key lines: 75
 
@@ -195,28 +218,28 @@ export function liveSignals(events: readonly AgentEvent[], now = Date.now()): Su
 - Требование: [Что делаем](../issues/520-canvas-with-many-sessions-and-memory-over-days.md#что-делаем)
 - Риски и пробелы test-ов: событие без времени получает «сейчас», как раньше. Store ставит время каждому.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - `signals` в `binding/store.ts`: около 175 знаков на Session, нужны для открытия Project-а без мигания.
 - `cache` в `epics.ts`: растёт с числом Epic-ов, а не со временем.
 - `startedTurns` в `codex/items.ts`: живёт не дольше Session и нужен для позднего расхода turn-а.
 
-## 10. Как проверено
+## 11. Как проверено
 
 - 221 test-файл затронутых модулей и проверок всего репозитория; новые test-ы с `--repeats 9`; проверка типов; eslint; `check-feature-docs`, `check-cyrillic`, `check-personal`: exit 0.
-- 26 mutant-ов: в конце все красные. Для четырёх, которые выжили сначала, усилены или дописаны test-ы.
+- 34 mutant-а: в конце все красные. Для пяти, которые выжили сначала, усилены или дописаны test-ы.
 - Не запускались e2e с бюджетом кадров, окно приложения, Windows и gate fast.
 
 ## Проверить себя
 
 ### 1. Почему первый свободный сдвиг вниз можно не сравнивать со следующими сдвигами вниз?
 Ответ: при том же сдвиге вправо каждый следующий сдвиг вниз дальше. Лучше может быть только другой сдвиг вправо.
-Строки: `src/shared/layout/free-place.ts:398-422`
+Строки: `src/shared/layout/free-place.ts:403-427`
 
 ### 2. Чем опасен лишний ответ «да» в проверке прежнего сдвига?
 Ответ: дерево останется на старом месте, хотя Node лёг на него или освободил место ближе. Лишнее «нет» стоит только одного поиска.
-Строки: `src/shared/layout/free-place.ts:433-445`
+Строки: `src/shared/layout/free-place.ts:439-452`
 
 ### 3. Почему log-и убираются не сразу, когда ушёл последний читатель?
 Ответ: при смене view один читатель уходит раньше, чем приходит другой. Без отсрочки log пропал бы у Session, которую человек видит.
-Строки: `src/renderer/session/store.ts:462-479`
+Строки: `src/renderer/session/store.ts:477-498`

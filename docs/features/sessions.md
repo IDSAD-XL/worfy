@@ -1183,7 +1183,9 @@ a Session's log is taken at once, and so is any other event of the Session, toge
 
 A Session that closed or stopped with an error keeps its log in the window while a view reads it. Of those no view reads, the
 10 that ended last keep theirs (`KEEP_ENDED_LOGS`). One opened after that shows its transcript, as in a window that reloaded.
-A Session that failed before it got an id has no transcript, so its few events stay.
+A log with what no transcript has stays, and takes no place of those 10: messages that wait in the queue, a last message no
+turn of the agent began with (a new Session whose agent did not start), or only the reason a Session ended. An open Canvas
+reads the logs of the Sessions on it for their Subagent trees, so theirs stay while it is open.
 
 A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
 observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
