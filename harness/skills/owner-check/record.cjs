@@ -74,7 +74,8 @@ const ref = `${date}: ${words || `${verdict}, no words`}`
 // A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
 // the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
 // on something else than the owner, its blockers done, every item of its "done" section ticked. A ticket that only looks
-// like one stays open with a note, and the block goes on: the reworked item is still to be recorded.
+// like one stays open with a note, and the block goes on: the reworked item is still to be recorded. One blocked with a
+// `Question:` waits for the answer: `ticket done` would take the question out unanswered.
 const closeWhole = (e, n) => {
     const file = ticketFile(e, n)
     const items = file ? parseDoneSection(fs.readFileSync(file, "utf8"), opts) : []
@@ -87,6 +88,7 @@ const closeWhole = (e, n) => {
     const t = own.find((x) => x.num === Number(n))
     if (!t || t.statusError || t.pr || (t.prs || []).length || t.branch) return
     if (t.state !== "open" && !(t.state === "blocked" && t.waits === "owner")) return
+    if (t.state === "blocked" && t.question) return console.log(`note: ${e} ${n} is not closed: its Question: still waits for the owner's answer`)
     if (!t.blockedParsed) return console.log(`note: ${e} ${n} is not closed: it has no "Blocked by:" line that reads, so what it waits for is not known`)
     if (!t.blockedNums.every((num) => own.some((x) => x.num === num && x.state === "done"))) return
     try { process.stdout.write(script("ticket", ["done", e, n])) } catch (err) {

@@ -798,6 +798,21 @@ describe('Waits for you', () => {
     expect(screen.queryByTestId('acceptance-pass')).toBeNull()
     expect(screen.queryByTestId('acceptance-fail')).toBeNull()
     expect(screen.queryByTestId('acceptance-decision')).toBeNull()
+    expect(screen.queryByTestId('acceptance-question')).toBeNull()
+  })
+
+  it('a Ticket with a question and a check has a row for each, the question whole in its own (worfy-polish ticket 565)', async () => {
+    const blocked = ticket(9, { state: 'blocked', blockedReason: 'two stores fit' })
+    await view(queue({ ready: [item(9, 1, 'Pay with a test card', { ticket: blocked })], waits: [{ kind: 'ticket', ticket: blocked, question: 'Which store keeps the disputes?' }] }))
+    const [check, asked] = screen.getAllByTestId('acceptance-row')
+    expect(textOf(check!)).toContain('Pay with a test card')
+    expect(textOf(asked!)).toContain('Which store keeps the disputes?')
+    fireEvent.click(asked!)
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-question'))).toBe('Question: Which store keeps the disputes?'))
+    expect(textOf(screen.getByTestId('acceptance-reason'))).toBe('Blocked reason: two stores fit')
+    expect(screen.queryByTestId('acceptance-pass')).toBeNull()
+    fireEvent.click(check!)
+    await waitFor(() => expect(screen.getByTestId('acceptance-pass')).toBeTruthy())
   })
 })
 

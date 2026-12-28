@@ -117,6 +117,10 @@ Project panel открывается на Work; после окна Subagent-а 
 | Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules, на этом Schedule |
 | Accept | Ready to check из Acceptance | Один Ask на всю группу, «N checks are ready» | Вид Acceptance, на первой из них |
 
+Ticket с `Question:` и с проверкой в Ready to check даёт обе строки: свой Question и проверку в «N checks are ready». Ответ
+убирает Question и оставляет проверку, Pass и Fail — наоборот. `Action:` или один `Blocked reason:` рядом с проверкой своей
+строки не даёт: чаще всего это и есть сама проверка.
+
 Вопросы и запросы разрешения идут первыми, старшие первыми. Update first, Failed, In work и Older из
 [Acceptance](acceptance.md) — не Ask-и.
 
@@ -147,10 +151,12 @@ check the transcript before sending again»; она уходит и со сле�
 - **Question** — `Question:` и `Options:` Ticket-а. Ask показывает вопрос целиком, с переносом строк и без обрезки,
   варианты — кнопками (рекомендуемый помечен «(recommended)» и обведён) и поле для своего ответа. Вариант или Send
   пишут Orchestrator-у: сначала слова worfy — Ticket, его вопрос и указание записать ответ в Ticket и вернуть его в
-  open, — затем выбранный вариант или ваши слова без изменений.
+  open, — затем выбранный вариант или ваши слова без изменений. Если последняя проверка прошла раньше этого ответа, в
+  Ticket-е больше нечего делать: тогда слова worfy просят и закрыть его, если у него нет PR, который закрыл бы его при merge.
 - **Action** — `Action:` Ticket-а, один шаг. Ask показывает шаг, **Done** и, когда шаг называет ссылку или вид
   Acceptance, Pull requests или Schedules, **Open**, который ведёт туда; поля нет. Done сообщает Orchestrator-у, что шаг
-  сделан, и просит записать это и вернуть Ticket в open; статус worfy не пишет.
+  сделан, и просит записать это и вернуть Ticket в open
+  или, как выше, закрыть; статус worfy не пишет.
 - **Answer** — старый Ticket с `Waits: owner` без этих строк. Ask показывает «No question recorded», его
   `Blocked reason:` и поле; Send пишет Ticket, его `Blocked reason:` и ваши слова, как раньше.
 
@@ -197,7 +203,8 @@ Needs you, то же число, что показывает вкладка Work
 
 - pull request-ы, которым нужны вы, — один Ask, а не по одному на pull request;
 - Ticket считается, только когда он заблокирован и ждёт вас (`Waits: owner`); Ticket, который ждёт team или другую
-  Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline;
+  Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline. Его вопрос — один Ask, а его
+  проверки считаются вместе с остальными из Ready to check, одним Ask-ом на все;
 - вопросы и запросы разрешения Session-ов, Ask-и Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
   Ready to check из Acceptance в него входят.
 

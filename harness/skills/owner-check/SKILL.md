@@ -122,9 +122,14 @@ What its output means:
 - `closed: <epic> <NN>: …` — that was the last open item, and the block ran `ticket done` for the ticket:
   it has no `PR:` and no `Branch:`, nobody claimed it, and its blockers are done. It goes into the same
   documents PR. A ticket it does not close is closed by the merge of its own PR: never run `ticket done`
-  for it yourself. `note: … is not closed: …` — the ticket stays open for the reason named there
-  (`ticket done` refused, no `Blocked by:` line that reads, `epic-status` did not run), and the
-  decision itself is recorded: say so in the report.
+  for it yourself, with one exception, the ticket that waited for an answer (below). `note: … is not closed: …` — the ticket stays open for the reason named there
+  (its `Question:` waits for the owner's answer, `ticket done` refused, no `Blocked by:` line that
+  reads, `epic-status` did not run), and the decision itself is recorded: say so in the report. A Pass
+  is no answer to the question: never answer it from the owner's words of a check.
+  **The exception.** The owner may answer the `Question:` after the last Pass, and this skill does not
+  run again then. Whoever writes the answer into the ticket runs `ticket open`, and after it
+  `ticket done` when the ticket has no `PR:` and no `Branch:`, every item of its "done" section is
+  ticked, its blockers are done and the answer asks for no more work. Otherwise it stays open.
 - `owner words: replaced by a stand-in: <rules>` — the words named a home folder with a user name, a
   machine, an email, an address, a token or a word of the personal list (the privacy check,
   `evidence-check`): the line has `<home>`, `<host>`, `<email>`, `<ip>`, `<uuid>`, `<token>` or

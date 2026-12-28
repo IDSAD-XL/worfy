@@ -63,6 +63,7 @@ import type { Ask } from '../../src/shared/asks/asks'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { VIEW_BUTTON_IDS, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
+import type { Ticket } from '../../src/shared/workflow/types'
 import { setFocusActive } from '../../src/renderer/focus/focus-state'
 import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
 import { AppShell } from '../../src/renderer/shell/AppShell'
@@ -284,6 +285,21 @@ describe('the badges', () => {
       ['checks', 12],
     ])
     expect(askCount(viewAsk('schedule-accept', 'Not accepted yet'))).toBe(1)
+  })
+
+  it('Acceptance counts the check of a Ticket that asks a question too, not the question (worfy-polish ticket 565)', async () => {
+    const { acceptanceQueue } = await import('../../src/shared/acceptance/queue')
+    const { asksOf, needYouCount } = await import('../../src/shared/asks/asks')
+    const check = { index: 1, text: 'The list opens', checked: false, manual: true, needs: null, evidence: [], errors: [], line: 9, state: 'not-verified', reason: 'no evidence' }
+    const both = { epic: 'shop', num: 4, slug: 't', title: 'T', statusRaw: 'blocked', state: 'blocked', statusAt: null, waits: 'owner', blockedReason: null, question: 'Which store?', pr: null, evidence: [check] } as unknown as Ticket
+    const readyToCheck = acceptanceQueue([{ projectId: PROJECT.id, name: 'p', model: { tickets: [both] } }], { now: 0 }).find(({ group }) => group === 'ready')!.rows
+    const made = asksOf({ now: 0, sessions: [], autopilot: null, dismissedRuns: [], tickets: [both], ticketAnswers: [], pullRequests: null, readyToCheck, schedules: [] })
+    expect(needYouCount(made)).toBe(2)
+    ready(1)
+    asks.value = { [PROJECT.id]: made }
+    useLayout({ header: ['canvas', 'acceptance'], rail: [], footer: ['session', 'pipeline', 'history', 'pull-requests'] })
+    render(<AppShell project={PROJECT} />)
+    expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('1')
   })
 
   it('Acceptance and Schedules count the Asks of every Project, Pull requests those of the open one', () => {

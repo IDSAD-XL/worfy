@@ -13,7 +13,7 @@ import { openOrchestrator, setView } from '../session/navigation'
 import { focusAcceptance, useAcceptanceStore, waitsForOwner } from './useAcceptance'
 
 /**
- * Opens the view; with `target`, on that Ticket's item (or its first row). With a target the queue has no row of (or
+ * Opens the view; with `target`, on that Ticket's item (or its own row, else its first item). With a target the queue has no row of (or
  * while the queue is not read yet), it opens nothing and answers false: the caller goes where it went before.
  */
 export function openAcceptance(target?: { projectId: string; epic: string; num: number; item?: number }): boolean {

@@ -12,6 +12,7 @@ import { join, relative } from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { acceptanceQueue } from '../../src/shared/acceptance/queue'
 import { askListSchema, type AskList, type AskSourceSession } from '../../src/shared/asks/asks'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import type { AcceptanceState } from '../../src/shared/ipc/acceptance'
@@ -532,6 +533,27 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
     const refused = await call('asks.dismissRun', linked, { projectId: BETA, runId: 'run-7' })
     expect(refused.ok).toBe(false)
     if (!refused.ok) expect(refused.error).toContain(`No Project with id ${BETA}`)
+  })
+
+  it('takes the answer to a question of a Ticket with a check that waits, and leaves the check; a Linked machine sees both (worfy-polish ticket 565)', async () => {
+    const check = { index: 1, text: 'The list opens', checked: false, manual: true, needs: null, evidence: [], errors: [], line: 9, state: 'not-verified' as const, reason: 'no evidence' }
+    const both = ticket(4, { question: 'Which store?', evidence: [check] })
+    const readyToCheck = acceptanceQueue([{ projectId: ALPHA, name: 'alpha', model: { tickets: [both] } }], { now: T0 }).find((group) => group.group === 'ready')!.rows
+    state.set(ALPHA, { ...empty(), tickets: [both, ticket(5, { action: 'Pass item 1', evidence: [check] })], readyToCheck })
+    const window = makeWindow(1)
+    const linked = makeWindow('link:machine-b/1')
+    const seen = (list: AskList | undefined) => list?.asks.map((ask) => [ask.text, ask.sent?.state ?? null])
+    const before = [['Which store?', null], ['1 check is ready', null]]
+    expect(seen(await asks(window, ALPHA))).toEqual(before)
+    expect(seen(await asks(linked, ALPHA))).toEqual(before)
+
+    expect(await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 4 })).toEqual({ ok: true, value: undefined })
+    await pass(SECOND)
+    const after = [['Which store?', 'sent'], ['1 check is ready', null]]
+    expect(seen(window.sent.at(-1))).toEqual(after)
+    expect(seen(linked.sent.at(-1))).toEqual(after)
+    // The Ticket whose Action is its check has no Ask of its own to answer.
+    await expect(hub.markSent(ALPHA, { epic: 'worfy-memory', num: 5 })).rejects.toThrow('worfy-memory 05 does not wait for your answer')
   })
 
   it('refuses an answer to a Ticket that does not wait for the owner', async () => {

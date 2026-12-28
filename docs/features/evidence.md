@@ -98,7 +98,7 @@ refuses a number whose item has another text now; without it the number alone na
 rework Ticket in the same Epic, with no blockers: its `Source:` line names the Epic, the Ticket, the item and the date, and
 its done section is the same manual item with its `needs:` line. A Pass on that item records `owner-check pass` on the
 item it reworks too, and ticks it. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
-claimed (an Epic's acceptance Ticket) with `ticket done`. A line whose words are "accepted by use, not checked: …" is no check
+claimed (an Epic's acceptance Ticket) with `ticket done`, unless its `Question:` still waits for the owner's answer. A line whose words are "accepted by use, not checked: …" is no check
 somebody made: it comes from [Accept by use](acceptance.md#accept-by-use). In Full mode the lines of one day go into one documents PR, after `evidence-check
 --changed`; when that PR is open already, the skill first merges the base into its branch, and a conflict stops it with
 nothing recorded; in Silent mode into the Workflow folder. The reviewer

@@ -195,6 +195,29 @@ describe('a click on a notification of a Ticket that waits for the owner (worfy-
     expect(main.calls.filter((call) => call.channel === 'projects.select')).toEqual([])
   })
 
+  it('of a Ticket with a question and a check in the queue: its question, not the check above it (worfy-polish ticket 565)', async () => {
+    const queue = queueWith('atalaya-00000002', 'atalaya', 3)
+    const [waits, ...rest] = queue.groups
+    const check = { index: 1, text: 'The list opens', checked: false, manual: true, needs: null, evidence: [], errors: [], line: 9, state: 'not-verified', reason: 'no evidence' }
+    const row = { kind: 'item', ticket: (waits!.rows[0] as { ticket: unknown }).ticket, item: check, prepared: [], sent: null, stable: null }
+    preload({
+      projects: PROJECTS,
+      pipelines: {},
+      models: {},
+      answers: {
+        'sessions.views': () => ({ views: [] }),
+        'acceptance.get': () => ({ groups: [{ group: 'ready', rows: [row] }, waits, ...rest.filter(({ group }) => group !== 'ready')] }),
+        'notify.pending': () => ({ note: { view: 'pipeline', projectRoot: ATALAYA_ROOT, epic: 'atalaya', num: 3 } }),
+      },
+    })
+    const { default: NotificationTarget } = await import('../../src/renderer/canvas/overlays/NotificationTarget')
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { useAcceptanceStore } = await import('../../src/renderer/acceptance/useAcceptance')
+    render(<NotificationTarget />)
+    await waitFor(() => expect(useNavigation.getState().view).toBe('acceptance'))
+    expect(useAcceptanceStore.getState().selected).toBe('atalaya-00000002\natalaya\n3')
+  })
+
   it('of a Ticket the Acceptance queue does not hold: the Pipeline board, as before', async () => {
     preload({
       projects: PROJECTS,

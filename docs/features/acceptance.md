@@ -30,7 +30,8 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
   button is the sum of these Asks over every Project.
 - The Command palette has **Acceptance** in its View group. A Manual check row of the palette (found only by typing)
   opens the view on its item when the item is in the queue, else goes to its Ticket.
-- A click on an "is waiting for you" notification opens the view on that Ticket when the queue holds it, else the
+- A click on an "is waiting for you" notification opens the view on that Ticket when the queue holds it (on its
+  question when it has checks too), else the
   Pipeline board of its Project ([Notifications](notifications.md)). A queue that has not answered by the time the
   notification stops waiting for its page counts as not holding it.
 
@@ -46,7 +47,8 @@ Above the panes there may be cards that offer a whole Epic for one click (see [A
   link lost (see [On a Linked machine](#on-a-linked-machine)). Both go with the item to a new number, and the next
   decision on the item, or a Sent mark on it that comes or goes, takes them away;
 - the start of the item's text as plain text, without its manual mark and Markdown markers; for a row of Failed, the
-  words of its last `fail` line instead; for a row of Waits for you, its `Blocked reason:`;
+  words of its last `fail` line instead; for a row of Waits for you, its `Question:`, else its
+  `Blocked reason:`;
 - the Project.
 
 A click selects a row. **↑** and **↓** move the selection along the open groups from anywhere in the view except a text
@@ -119,8 +121,10 @@ check waits for you"; the Acceptance section of the sidebar names it in place of
 - While Autopilot runs in the item's Project, Pass and Fail are inactive, and the row says why: "Autopilot is running in
   this Project: stop it to record an owner check". On a read-only screen the tooltip of a read-only screen comes first.
 
-**A Ticket of Waits for you** shows "Waits for you", its `Blocked reason:`, **Open Ticket** and **Open Orchestrator**
-(the Session view of the Project's Orchestrator); it has no Pass and no Fail: it waits for a decision, not a check. The
+**A Ticket of Waits for you** shows "Waits for you", its `Question:` when it has one, its `Blocked reason:`, **Open
+Ticket** and **Open Orchestrator** (the Session view of the Project's Orchestrator); it has no Pass and no Fail: it waits
+for a decision, not a check. A Ticket with a question and with checks has both rows; Pass and Fail do not answer the
+question, and the answer decides no check. The
 same Ticket is an Answer Ask in Needs you of the Project panel, whose field sends your words to the Orchestrator, during
 an Autopilot run too, and reads "Sent" until the Ticket changes ([Project panel](project-panel.md#needs-you)).
 
@@ -207,7 +211,9 @@ platform.
   whose last Evidence line is `fail` still waits.
 - A Ticket that waits for the owner by itself: `blocked` with `Waits: owner`. The check of `Waits: owner` is the one
   Autopilot's queue of Epics uses to tell the owner's Tickets apart, one function for both; Autopilot also leaves a
-  Ticket with no status to the owner, the queue does not show one as waiting.
+  Ticket with no status to the owner, the queue does not show one as waiting. When such a Ticket has items that wait too,
+  it is a row of its own only with a `Question:`: an `Action:` or a bare `Blocked reason:` beside a check is most often
+  the check itself ("Open Acceptance and pass item 2").
 - An item that is not manual never waits for the owner. It is shown next to the manual items of its Ticket as what the
   agents and the Orchestrator prepared.
 
@@ -217,7 +223,7 @@ platform.
 |---|---|
 | Ready to check | An item that waits, and its change can be looked at: the Ticket is done in the checkout (merged), or the Ticket itself waits for the owner (the Orchestrator prepared the acceptance). |
 | Update first | The same, but the change is not in the owner's Stable copy yet (see [Stable copy](#stable-copy) below). Only a Project whose repository is worfy's own has a Stable copy. |
-| Waits for you | A Ticket that waits for the owner and has no item waiting: a decision, not a check. The row shows its `Blocked reason:`. |
+| Waits for you | A Ticket that waits for the owner and asks a `Question:`, or has no item waiting: a decision, not a check. The row shows its question, else its `Blocked reason:`. The items of a Ticket with a question stand in their own groups beside it. |
 | Failed | A manual item whose last Evidence line is `fail`, whatever the state of its Ticket. |
 | In work | An item that waits, and its change is not merged: the Ticket is open, claimed, blocked for someone else, or done only in its worktree branch. |
 | Older | An item of a Ticket closed more than 14 days ago (the time of its `Status:` line). A Ticket whose Status has no time readable stays out of Older. |
@@ -382,7 +388,7 @@ begins the count of days again.
 1. The Project's repository is worfy's own: no other Project has a Stable copy.
 2. Every Ticket of it is done in the main branch, except its acceptance Tickets: no `PR:` and no `Branch:`, not claimed (open, or
    blocked on the owner), blockers done, everything the agents prepared ticked. An open rework Ticket is work, not
-   acceptance.
+   acceptance, and a Ticket that asks you a `Question:` waits for your answer first.
 3. No manual item has a `fail` as its last line, a `fail` dated within these days, or one without a date that no `pass`
    followed.
 4. The Stable copy has had the whole Epic for at least 14 days, and worfy was used on at least 7 of them. The first day counts neither as passed nor as used. A day counts once
@@ -406,7 +412,8 @@ too many leaves one check more to look at.
 
 The last Pass on an acceptance Ticket also closes the Ticket: the skill `owner-check` runs `ticket done` for it in the
 same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too. A Ticket without a
-`Blocked by:` line, or one `ticket done` refuses, stays open, and the skill says so. The skill refuses a Pass on the line
+`Blocked by:` line, one `ticket done` refuses, or one whose `Question:` you have not answered stays as it is, and the skill
+says so. When you answer that `Question:` later, your answer asks the Orchestrator to close the Ticket. The skill refuses a Pass on the line
 that the owner accepted the Epic while another manual item of the Epic waits, and names those items; another such line, as
 in the rework Ticket after a Fail of it, does not count.
 

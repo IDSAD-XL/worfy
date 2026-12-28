@@ -3,7 +3,7 @@
 // (In work and Older closed); on the right the selected row: for an item, its Ticket, its text, where to check it, the
 // Stable copy line, its Evidence (the matrix of the one item, with the screenshots and the clip), what the Orchestrator
 // prepared, and the decision row — a comment, where it was checked, Pass and Fail; for a Ticket of Waits for you, its
-// `Blocked reason:` with Open Ticket and Open Orchestrator, no Pass and Fail. ↑ and ↓ move along the list as in Pull
+// `Question:` and `Blocked reason:` with Open Ticket and Open Orchestrator, no Pass and Fail. ↑ and ↓ move along the list as in Pull
 // requests. Pass and Fail send `actions.ownerCheck`; worfy writes nothing into the Ticket (ADR-0002).
 //
 // In a window on a Linked machine (worfy-acceptance ticket 07) the queue is that Machine's: `acceptance.get` and
@@ -74,9 +74,9 @@ function listKey(event: KeyboardEvent, frame: HTMLElement | null): 1 | -1 | null
   return event.key === 'ArrowDown' ? 1 : -1
 }
 
-/** The short line under a row of the list: the item's text, the Ticket's reason, or the words of the last fail. */
+/** The short line under a row of the list: the item's text, the Ticket's question or reason, or the words of the last fail. */
 function rowDetail(group: AcceptanceGroupName, row: AcceptanceRow): string {
-  if (row.kind === 'ticket') return row.ticket.blockedReason ?? 'Waits for you'
+  if (row.kind === 'ticket') return row.question ?? row.ticket.blockedReason ?? 'Waits for you'
   const fail = group === 'failed' ? row.item.evidence.findLast((line) => line.verdict === 'fail') : undefined
   return fail?.ref ?? plainText(row.item)
 }
@@ -352,13 +352,14 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
 }
 
 /** The right pane of a Ticket of Waits for you: a decision, not a check — its reason and where to make it. */
-function TicketPane({ ticket }: { ticket: AcceptanceTicket }) {
+function TicketPane({ ticket, question }: { ticket: AcceptanceTicket; question: string | undefined }) {
   return (
     <article className="w-acc-pane" data-testid="acceptance-pane">
       <h2 className="w-acc-pane__title">
         {ticket.projectName} · {ref(ticket)} — {ticketTitle({ ...ticket, slug: '' })}
       </h2>
       <p className="w-acc-muted">Waits for you</p>
+      {question === undefined ? null : <p data-testid="acceptance-question">Question: {question}</p>}
       <p data-testid="acceptance-reason">Blocked reason: {ticket.blockedReason ?? '—'}</p>
       <p className="w-acc-links">
         <Button variant="link" onClick={() => void openAcceptanceTicket(ticket).then(tell)} data-testid="acceptance-open-ticket">
@@ -433,7 +434,7 @@ export function AcceptanceView() {
       {state !== null && !empty ? (
         <div className="w-acc__panes">
           <GroupList selected={selected} />
-          {row === undefined ? <p className="w-acc-muted w-acc-pane">Select a check</p> : row.kind === 'item' ? <ItemPane row={row} root={root} model={unconfirmed ? undefined : model} /> : <TicketPane ticket={row.ticket} />}
+          {row === undefined ? <p className="w-acc-muted w-acc-pane">Select a check</p> : row.kind === 'item' ? <ItemPane row={row} root={root} model={unconfirmed ? undefined : model} /> : <TicketPane ticket={row.ticket} question={row.question} />}
         </div>
       ) : null}
     </div>
