@@ -110,56 +110,100 @@ Code: `src/main/schedules/run.ts:694-697` · key lines: 695, 696
 
 ## 7. Ожидание кончается раньше срока
 
-Code: `src/main/autopilot/limits-wait.ts:261-274` · key lines: 265, 272
+Code: `src/main/autopilot/limits-wait.ts:266-281` · key lines: 271, 277, 279
 
 ```ts
   private sooner(at: number): () => boolean {
     const { windowValue: window, recheck } = this
     if (recheck) return () => at - this.now() > RECHECK_MS
-    const refused = window === null || this.rateLimitedValue ? undefined : this.deps.state(this.projectId).windows[window]
-    if (window === null || refused?.status !== 'rejected' || refused.resetsAt === null) return () => false
-    const resetsAt = refused.resetsAt * 1000
+    if (window === null || this.rateLimitedValue) return () => false
+    const known = this.deps.state(this.projectId).windows[window]
+    const refusedAt = known?.status === 'rejected' ? known.receivedAt : this.restoredRefusal
+    if (refusedAt === null) return () => false
     return () => {
       const now = this.now()
-      if (now >= resetsAt) return false
+      if (now >= at - RESUME_MARGIN_MS) return false
       const state = this.deps.state(this.projectId)
-      const known = state.windows[window]
-      return known !== undefined && known.receivedAt > refused.receivedAt && limitsCheck(state, 'on-demand', now).ok
+      const told = state.windows[window]?.receivedAt ?? state.absent?.[window]
+      // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
+      return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
     }
   }
 ```
 
-- Что делает: раз в минуту проверяет, не свободны ли Limits уже. Нужны три условия: окно было отказано, когда ожидание началось, данные новее, ни одно окно не отказывает.
+- Что делает: раз в минуту проверяет, не свободны ли Limits уже. Нужны три условия: окно было отказано, когда ожидание началось, данные новее, ни одно окно не отказывает. После restart-а время отказа берётся из журнала.
 - Почему здесь: ticket обещает, что Autopilot пойдёт сразу, а его ожидание знало только время сброса.
 - Без него: новые запуски уже идут, а Autopilot и Auto-continue ждут старого времени.
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
 - Риски и пробелы test-ов: на Codex раньше срока не кончается: его окна читаются заново только в конце ожидания. Файл принадлежит Ticket-у 517, правка сделана отдельным commit-ом.
 
-## 8. Часы вернулись назад
+## 8. На сколько перевели часы
 
-Code: `src/main/schedules/scheduler.ts:529-537` · key lines: 532, 533, 536
+Code: `src/main/schedules/scheduler.ts:547-575` · key lines: 554, 556, 569
 
 ```ts
-  private clockBack(schedule: Schedule, now: number, from: TickSource): Schedule {
-    if (schedule.handledUntil <= now) return schedule
-    const { at, wait } = this.planned
-    const looked = from !== 'timer' ? now : at <= now ? at : now - wait
-    const until = this.pastRuns(schedule, looked, this.ranDates(schedule.id))
-    if (until >= schedule.handledUntil) return schedule
-    this.log(`[schedules] ${schedule.id}: the clock was set back: its dates count from ${new Date(until).toISOString()} again`)
-    return this.deps.store.takeBack(schedule.id, until)
+  private settle(woke = false): void {
+    if (this.settling) return
+    this.settling = true
+    try {
+      const now = this.deps.now()
+      const steady = (this.deps.steady ?? (() => performance.now()))()
+      // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
+      const moved = this.look === null ? null : now - this.look.at - (steady - this.look.steady)
+      const jumped = moved === null || Math.abs(moved) > CLOCK_SLACK_MS
+      const looked = this.look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? this.look.at + moved : now
+      const ahead = moved === null || moved > CLOCK_SLACK_MS
+      this.unsettled.clear()
+      for (const schedule of this.list()) {
+        try {
+          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, looked)
+          else if (ahead) this.wentAhead(schedule, now, woke ? null : moved)
+        } catch (error) {
+          this.unsettled.add(schedule.id)
+          this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
+        }
+      }
+      // A mark not moved yet is moved from this same look at the next try.
+      if (this.unsettled.size > 0) return
+      if (jumped) this.since = now
+      this.look = { at: now, steady }
+    } finally {
+      this.settling = false
+    }
   }
 ```
 
-- Что делает: возвращает отметку «разобрано до» из будущего к последнему взгляду планировщика. Если таймер поставлен по спешащим часам, этот взгляд находится по тому, сколько таймер ждал.
-- Почему здесь: ticket просит вернуть отметку к текущему времени и называет этот файл.
-- Без него: Schedule молчит, пока настоящее время не догонит отметку. С возвратом ровно к текущему времени терялась бы дата между поправкой часов и взглядом.
+- Что делает: сравнивает часы Mac-а с часами, которые никто не переводит. Разница — это сдвиг. Отметка «разобрано до» из будущего возвращается к последнему взгляду, для всех Schedules сразу.
+- Почему здесь: ticket называет этот файл; одно измерение для всех — решение после review, оно записано в «Итоге».
+- Без него: первый Schedule сдвигал общую отметку времени, и второй терял дату между поправкой часов и взглядом.
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
-- Риски и пробелы test-ов: после старта worfy и после сна момент поправки неизвестен, и отметка становится текущим временем.
+- Риски и пробелы test-ов: на старте worfy сдвиг неизвестен, и отметка возвращается к текущему времени.
 
-## 9. Ни одна дата не запускается дважды
+## 9. Часы отставали и поправлены
 
-Code: `src/main/schedules/scheduler.ts:540-543` · key lines: 541, 542
+Code: `src/main/schedules/scheduler.ts:590-598` · key lines: 593, 597
+
+```ts
+  private wentAhead(schedule: Schedule, now: number, moved: number | null): void {
+    const { takenBack, handledUntil, rule } = schedule
+    if (takenBack != null) {
+      if (takenBack.handledUntil <= now + CLOCK_SLACK_MS) this.deps.store.giveBack(schedule.id)
+      return
+    }
+    if (moved === null || handledUntil < this.since || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
+    this.deps.store.markHandled(schedule.id, handledUntil + moved)
+  }
+```
+
+- Что делает: возвращает прежнюю отметку, если она уже позади. Отметку от нажатия, сделанного по отстающим часам, сдвигает вместе с ними.
+- Почему здесь: review нашёл это как регрессию первого круга; решение и цена записаны в «Итоге».
+- Без него: запускалась бы дата до создания Schedule-а, из времени паузы или уже пропущенная.
+- Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
+- Риски и пробелы test-ов: если часы спешили, их поправили и worfy был закрыт дольше прежней отметки, даты до неё не попадут в Missed.
+
+## 10. Ни одна дата не запускается дважды
+
+Code: `src/main/schedules/scheduler.ts:601-604` · key lines: 602, 603
 
 ```ts
   private ranDates(scheduleId: string): ReadonlySet<number> {
@@ -168,13 +212,13 @@ Code: `src/main/schedules/scheduler.ts:540-543` · key lines: 541, 542
   }
 ```
 
-- Что делает: собирает даты, у которых запуск уже был или ждёт очереди. `due` и `clockBack` их пропускают.
+- Что делает: собирает даты, у которых запуск уже был или ждёт очереди. `due` и `takeBack` их пропускают.
 - Почему здесь: ticket требует, чтобы даты не запускались дважды; после возврата отметки только History знает, что уже было.
 - Без него: дата, запущенная по спешащим часам, запустилась бы ещё раз.
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
 - Риски и пробелы test-ов: History хранит 50 строк. Больше 50 запусков по спешащим часам — и самые старые из этих дат могут повториться.
 
-## 10. Дневной счёт Assistant-а
+## 11. Дневной счёт Assistant-а
 
 Code: `src/shared/assistant/budget.ts:226-230` · key lines: 229
 
@@ -192,17 +236,17 @@ export function automaticWakesToday(ledger: UsageLedger, now: number): number {
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
 - Риски и пробелы test-ов: не записано, сколько wake-ов ушло на самом деле в день, когда часы спешили: они в счёт не входят.
 
-## 11. Что сознательно не меняли
+## 12. Что сознательно не меняли
 
 - Новая дата по-прежнему ждёт, пока окно отказано, даже с extra usage: оно стоит денег.
-- `turn-retry.ts` тоже ждёт по часам, но это файл Ticket-а 517.
+- `turn-retry.ts` тоже ждёт по часам, но это файл Ticket-а 517; `planner.ts` Assistant-а меняет Ticket 519.
 - Remove from queue во время Wave только описан в «Итоге».
 
-## 12. Как проверено
+## 13. Как проверено
 
-- 107 test-файлов (все, где назван изменённый модуль, и правила repository): 106 passed, 1 skipped, exit 0.
+- 139 test-файлов (все, где назван изменённый модуль, и правила repository): 138 passed, 1 skipped, exit 0.
 - `pnpm lint` exit 0; проверка типов четырёх проектов TypeScript 7 exit 0.
-- 40 mutant-ов: 36 красные сразу, для трёх дописаны test-ы, четвёртый показал лишнее условие, и оно убрано.
+- 40 mutant-ов первого круга и 37 второго, после review: живых нет, лишнее условие убрано. Новые test-ы красные на прежнем коде.
 - Не запускались gate целиком, e2e, окно приложения, Windows и настоящий ранний сброс.
 
 ## Проверить себя
@@ -217,4 +261,4 @@ export function automaticWakesToday(ledger: UsageLedger, now: number): number {
 
 ### 3. Почему отметка возвращается к прошлому взгляду планировщика, а не к текущему времени?
 Ответ: между поправкой часов и взглядом проходит до часа, и дата из этого промежутка была бы потеряна.
-Строки: `src/main/schedules/scheduler.ts:529-537`
+Строки: `src/main/schedules/scheduler.ts:547-575`
