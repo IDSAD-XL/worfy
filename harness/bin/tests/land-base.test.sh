@@ -123,6 +123,49 @@ git -C "$W/rebase" checkout -q s/1 && git -C "$W/rebase" rebase -q origin/main &
 state 1 2
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && grep -q '^#2 merged ' "$W/out" && ok "stack: the branch of PR 1 rebased before its merge -> PR 2 counts by its change" || bad "stack rebased: exit $rc: $(cat "$W/out")"
+# PR 2 in the branch of PR 1 and what happens to it there: rework <name> <step>… makes the stack, runs the steps on that branch,
+# pushes it and lands PR 1 and PR 2. revert takes the newest commit back, rebase moves the branch onto a new main, push
+# pushes what there is by now (an old commit the origin never had cannot be fetched).
+rework() {
+    local r="$W/rework" x; stack "$1" 1 2 && up 2; r="$W/rework"; shift
+    git clone -q "$W/origin.git" "$r" 2>/dev/null
+    git -C "$r" commit -q --allow-empty -m "main moves" && git -C "$r" push -q origin HEAD:main
+    git -C "$r" checkout -q s/1
+    for x in "$@" push; do
+        case "$x" in
+        revert) git -C "$r" revert --no-edit HEAD >/dev/null ;;
+        rebase) git -C "$r" rebase -q origin/main ;;
+        remove) git -C "$r" rm -q f2.txt && git -C "$r" commit -q -m "without f2" ;;
+        push) git -C "$r" push -q -f origin s/1 HEAD:refs/pull/1/head ;;
+        esac
+    done
+    state 1 2
+    "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+}
+gone() {
+    [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && ! on_branch main f2.txt && grep -q '^#2 waits: it is merged into s/1, not into main: neither its commit' "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
+        && ok "stack: $1 -> red, the ticket of PR 2 stays open" || bad "stack, $1: exit $rc: $(cat "$W/out")"
+}
+back() {
+    [ "$rc" = 0 ] && on_branch main f2.txt && grep -q '^#2 merged ' "$W/out" && ok "stack: $1 -> PR 2 counts" || bad "stack, $1: exit $rc: $(cat "$W/out")"
+}
+rework reverted revert; gone "PR 2 reverted in the branch of PR 1"
+rework reapplied revert revert; back "the revert of PR 2 reverted"
+rework thrice revert revert revert; gone "PR 2 reverted, brought back and reverted again"
+rework rebase-revert rebase revert; gone "the branch rebased, then PR 2 reverted"
+rework revert-rebase revert rebase; gone "PR 2 reverted, then the branch rebased"
+rework reapplied-rebase revert revert push rebase; back "the revert of PR 2 reverted, then the branch rebased"
+rework removed remove; gone "the files of PR 2 removed with no word of a revert"
+rework unread revert revert rebase
+[ "$rc" = 3 ] && grep -q '^#2 waits: whether a change merged into another branch is on main cannot be told: the commit [0-9a-f]* cannot be fetched' "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
+    && ok "stack: a revert names a commit nobody has -> unverified, neither green nor red" || bad "stack, unread revert: exit $rc: $(cat "$W/out")"
+# the branch of PR 1 comes to main with its commits, the revert among them
+stack history 1 2 && up 2
+git clone -q "$W/origin.git" "$W/rework" 2>/dev/null
+git -C "$W/rework" checkout -q s/1 && git -C "$W/rework" revert --no-edit HEAD >/dev/null && git -C "$W/rework" push -q origin s/1 HEAD:main
+echo '{"headRefName":"other"}' >"$GHD/pr-1.json"; state 2
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && not_closed && ok "stack: PR 2 and its revert in the history of main -> red" || bad "stack, history: exit $rc: $(cat "$W/out")"
 # PR 1 is merged first and PR 2 goes into the branch left over: nothing of PR 2 is on main
 stack late 1 2
 state 1
