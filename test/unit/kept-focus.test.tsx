@@ -4,16 +4,13 @@
 // its own beside the tests of its view. That Chromium drops the focus to the page, also from a button turned inactive,
 // was seen in its headless shell; jsdom keeps it on the inactive button.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { useKeptFocus } from '../../src/renderer/theme/kept-focus'
 
 let show: (rows: string[], inactive?: boolean) => void = () => undefined
 let nowhere = false
 
-function List({ start }: { start: string[] }) {
-  const [{ rows, inactive }, set] = useState({ rows: start, inactive: false })
-  show = (next, off = false) => act(() => set({ rows: next, inactive: off }))
+function List({ rows, inactive = false }: { rows: string[]; inactive?: boolean }) {
   useKeptFocus({ in: '.place', rows: '.row', or: () => (nowhere ? null : screen.getByRole('button', { name: 'Fallback' })) })
   return (
     <>
@@ -43,7 +40,8 @@ const where = (): string => {
 }
 const start = (...rows: string[]): void => {
   nowhere = false
-  render(<List start={rows} />)
+  const { rerender } = render(<List rows={rows} />)
+  show = (next, inactive = false) => rerender(<List rows={next} inactive={inactive} />)
 }
 const focus = (element: HTMLElement): void => act(() => element.focus())
 
