@@ -2,17 +2,29 @@
 // src/main/vendors/claude/assistant-session.ts; worfy-polish ticket 371): what of its spec reaches the Agent SDK. The
 // options themselves are test/unit/assistant-session-options.test.ts. The SDK, the login shell and the server are
 // stand-ins: no Claude Code starts.
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 
-const sdk = vi.hoisted(() => ({ calls: [] as { prompt: unknown; options: Record<string, unknown> }[] }))
+const sdk = vi.hoisted(() => ({ calls: [] as { prompt: unknown; options: Record<string, unknown> }[], did: [] as string[], children: [] as { exit: () => void }[] }))
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-query-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
-vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: (params: (typeof sdk.calls)[number]) => (sdk.calls.push(params), { close: () => undefined }) }))
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: (params: (typeof sdk.calls)[number]) => (sdk.calls.push(params), { close: () => sdk.did.push('close'), interrupt: () => Promise.resolve(sdk.did.push('interrupt')) }) }))
+// Where the process of a Claude Code comes from: one that runs until exit().
+vi.mock('../../src/main/vendors/claude/options', async (original) => ({
+  ...(await original<object>()),
+  watchedSpawn: (spawned: (child: unknown) => void) => () => {
+    const events = new EventEmitter()
+    const child = { pid: process.pid, exitCode: null, signalCode: null, kill: () => true, once: (event: string, listener: () => void) => events.once(event, listener) }
+    sdk.children.push({ exit: () => void events.emit('exit') })
+    spawned(child)
+    return child
+  },
+}))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'made-up' }, from: 'login-shell', error: null }) }))
 vi.mock('../../src/main/mcp/app-server', () => ({ worfyAppForSession: ({ sessionId, full }: { sessionId: string; full?: boolean }) => Promise.resolve({ server: { type: 'sdk', name: 'worfy-app', instance: {} }, instructions: `for ${sessionId}${full === true ? ', with every tool' : ''}` }) }))
 vi.mock('../../src/main/assistant/calls/app', () => ({ functionsForChat: (turn: string) => Promise.resolve({ type: 'sdk', name: 'worfy-functions', instance: { turn, connect: () => Promise.resolve() } }) }))
@@ -23,7 +35,7 @@ const { secretFileRules } = await import('../../src/main/vendors/claude/assistan
 const { harnessHome } = await import('../../src/main/storage/paths')
 const { removeTestTree } = await import('../remove')
 
-beforeEach(() => void (sdk.calls.length = 0))
+beforeEach(() => void (sdk.calls.length = sdk.did.length = sdk.children.length = 0))
 afterAll(() => {
   vi.unstubAllEnvs()
   removeTestTree(temp)
@@ -72,4 +84,29 @@ it('the functions of worfy go to the Chat that may do everything alone, for its 
   expect(full!['worfy-functions']).toMatchObject({ instance: { turn: 'wake-1' } })
   expect(Object.keys(own!)).toEqual(['worfy-app'])
   expect(Object.keys(wake!)).toEqual(['worfy-app'])
+})
+
+it.each([
+  ['with every right', true],
+  ["with worfy's own data alone", false],
+])('the Chat %s hands over how its Claude Code ends: the interrupt, and the real exit of its process (worfy-polish ticket 558)', async (_name, full) => {
+  const freedom = { asker: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' as const }) }, directories: [temp] }
+  const query = await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-1', chat: 'resume', ...(full ? { freedom } : {}) }, 'the prompt')
+  const start = sdk.calls[0]!.options.spawnClaudeCodeProcess as (options: unknown) => unknown
+  start({})
+  await query.interrupt!()
+  query.close()
+  expect(sdk.did).toEqual(['interrupt', 'close'])
+  let gone = false
+  const exited = query.exited!().then(() => (gone = true))
+  await new Promise((done) => setImmediate(done))
+  expect(gone).toBe(false)
+  sdk.children[0]!.exit()
+  await exited
+})
+
+it('a wake has no such end: nothing goes on with its Session', async () => {
+  const query = await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-1' }, 'the prompt')
+  expect(query.exited).toBeUndefined()
+  expect(sdk.calls[0]!.options).not.toHaveProperty('spawnClaudeCodeProcess')
 })

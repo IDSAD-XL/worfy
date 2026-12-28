@@ -154,7 +154,7 @@ describe('the Session of the Assistant: each wake is a new Session', () => {
   it('notes each call in the usage ledger: a wake under its id, a message of the user as the conversation', async () => {
     const { runner, calls } = sessions()
     await runner.wake(wakeOf({ id: 'wake-7' }))
-    await runner.wake(wakeOf({ id: 'wake-8', reason: 'user', items: [] }), 'What waits for me?')
+    await runner.message(() => wakeOf({ id: 'wake-8', reason: 'user', items: [] }), 'What waits for me?')
     expect(calls).toEqual([
       { kind: 'wake', source: null, wakeId: 'wake-7', model: 'claude-opus-5-5', usage: { inputTokens: 1200, outputTokens: 300, cacheCreationInputTokens: 10, cacheReadInputTokens: 4000 }, costUsd: 0.12 },
       { kind: 'conversation', source: null, wakeId: null, model: 'claude-opus-5-5', usage: { inputTokens: 1200, outputTokens: 300, cacheCreationInputTokens: 10, cacheReadInputTokens: 4000 }, costUsd: 0.12 },
@@ -394,7 +394,7 @@ describe('the first message of an automatic wake: the open items worfy cannot re
       log: () => undefined,
     })
     await runner.wake(wakeOf({ reason: 'morning', items: [] }))
-    await runner.wake(wakeOf({ reason: 'user', items: [] }), 'Hi')
+    await runner.message(() => wakeOf({ reason: 'user', items: [] }), 'Hi')
     expect(reads).toHaveLength(1)
     expect(started[0]).toContain(SECTION)
     expect(started[1]).not.toContain(SECTION)
@@ -544,7 +544,10 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
   const REST = { newChat: () => undefined, tell: () => undefined, compacting: false }
   function world() {
     const ran: AssistantRun[] = []
-    const woke: { wake: AssistantWake; message: string | undefined }[] = []
+    const woke: { wake: AssistantWake | null; message: string | undefined }[] = []
+    /** The messages of the user whose turn has not come, while `holds`. */
+    const held: (() => void)[] = []
+    const now = { holds: false }
     const ends: [string, WakeEnd][] = []
     let onWake: WakeLoopOptions['onWake'] = () => undefined
     const escalated: string[] = []
@@ -567,9 +570,15 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
       sessions: {
         ...REST,
         stop: () => void stops.push('sessions'),
-        wake: (wake, message) => {
-          woke.push({ wake, message })
+        wake: (wake) => {
+          woke.push({ wake, message: undefined })
           return Promise.resolve({ sessionId: `s-${woke.length}`, wakeId: wake.id, reason: wake.reason, outcome: 'answered' as const, text: 'ok' })
+        },
+        message: async (take, message) => {
+          if (now.holds) await new Promise<void>((done) => held.push(done))
+          const wake = take()
+          woke.push({ wake, message })
+          return { sessionId: `s-${woke.length}`, wakeId: wake?.id ?? null, reason: 'user' as const, outcome: 'answered' as const, text: 'ok' }
         },
       },
       startWake: (handler) => {
@@ -582,7 +591,7 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
       },
       onRun: (run) => void ran.push(run),
     })
-    return { assistant: assistant!, ran, woke, ends, fire: (wake: AssistantWake) => onWake(wake, (end) => void ends.push([wake.id, end])), escalate: (id: string) => escalate?.(id), escalated, stops }
+    return { assistant: assistant!, now, held, ran, woke, ends, fire: (wake: AssistantWake) => onWake(wake, (end) => void ends.push([wake.id, end])), escalate: (id: string) => escalate?.(id), escalated, stops }
   }
 
   it('a wake of the decision starts a Session with no message of the user', () => {
@@ -594,7 +603,7 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
   it("the user's message wakes a Session through the decision (not counted as a wake) and carries the text", async () => {
     const w = world()
     const run = await w.assistant.userMessage('What is stuck?')
-    expect(w.woke.map((each) => [each.wake.reason, each.message])).toEqual([['user', 'What is stuck?']])
+    expect(w.woke.map((each) => [each.wake?.reason, each.message])).toEqual([['user', 'What is stuck?']])
     expect(run).toMatchObject({ wakeId: 'user-1', outcome: 'answered' })
   })
 
@@ -616,6 +625,18 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
     await vi.waitFor(() => expect(w.ends).toEqual([['wake-7', { answered: true }], ['user-1', { answered: true }]]))
   })
 
+  it('the decision makes the wake of a message at its turn, not when it is sent, and hears of it alone how it ended (worfy-polish 558)', async () => {
+    const w = world()
+    w.now.holds = true
+    const run = w.assistant.userMessage('What is stuck?')
+    w.fire(wakeOf({ id: 'wake-7' }))
+    await vi.waitFor(() => expect(w.ends).toEqual([['wake-7', { answered: true }]]))
+    expect(w.woke).toHaveLength(1)
+    w.held[0]!()
+    expect(await run).toMatchObject({ wakeId: 'user-1' })
+    await vi.waitFor(() => expect(w.ends.slice(1)).toEqual([['user-1', { answered: true }]]))
+  })
+
   it('an item the closed list did not help with goes to the decision to wake as urgent', () => {
     const w = world()
     w.escalate('session:orch-1:quiet')
@@ -631,7 +652,7 @@ describe('the Assistant in the app: the decision to wake and the closed list wir
 
   it('nothing starts when the attention core is not running', () => {
     const stopList = vi.fn()
-    expect(composeAssistant({ sessions: { ...REST, wake: () => Promise.reject(new Error('no')), stop: () => undefined }, startWake: () => null, startClosedList: () => stopList })).toBeNull()
+    expect(composeAssistant({ sessions: { ...REST, wake: () => Promise.reject(new Error('no')), message: () => Promise.reject(new Error('no')), stop: () => undefined }, startWake: () => null, startClosedList: () => stopList })).toBeNull()
     expect(stopList).toHaveBeenCalledOnce()
   })
 })

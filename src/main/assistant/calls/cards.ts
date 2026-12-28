@@ -187,11 +187,6 @@ export class ChangeCards {
     return () => void this.listeners.delete(listener)
   }
 
-  /** Whether a card of this turn waits for the person's Accept. */
-  waits(turn: string): boolean {
-    return this.load().cards.some((card) => card.turn === turn && card.state === 'waiting')
-  }
-
   view(): ChangeCardView[] {
     return this.load().cards.map((card) => ({
       id: card.id,

@@ -2,8 +2,8 @@
 // for that long, however long it works. It covers every Claude Code the answer starts, and each start.
 //
 // The time is counted by looks, not by the clock: a Mac that slept did not keep the answer silent, so the time asleep
-// does not count. While the answer waits for the person (a question of Claude Code, a card with Accept) the count
-// stays at nothing.
+// does not count. While a question of Claude Code is open the answer waits for the person, and the count stays at nothing. A
+// card with Accept is no such wait: the call that showed it is over at once, and Claude Code goes on.
 
 /** Why a signal closed a Claude Code (lane.ts): it was silent too long. Any other reason: its caller dropped it. */
 export const SILENT = 'silent'

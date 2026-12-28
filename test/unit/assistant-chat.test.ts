@@ -5,6 +5,7 @@
 // Nothing here starts Claude Code or calls a model: a fake keeps the transcripts and answers a resume as the real one
 // does (test/contract/assistant-session-claude.test.ts). chat.json is the real file, in a temporary folder; the clock
 // and the timers are vitest's.
+import { EventEmitter } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -12,7 +13,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { UsageCallInput } from '../../src/shared/assistant/budget'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
-import { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS, CHAT_COMPACT_MIN_TOKENS, CHAT_COMPACT_TIME_LIMIT_MS, CHAT_CUT_MS, CHAT_EXIT_MS, CHAT_NEWS_MAX } from '../../src/main/assistant/session/chat'
+import { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS, CHAT_COMPACT_MIN_TOKENS, CHAT_COMPACT_TIME_LIMIT_MS, CHAT_EXIT_MS, CHAT_NEWS_MAX } from '../../src/main/assistant/session/chat'
+import { EXIT_WAIT_MS, exitedOrKilled, KILL_EXIT_MS } from '../../src/main/agent/session/process'
+import type { ClaudeCodeProcess } from '../../src/main/agent/session/types'
 import { actionJournalFile, actionJournalPath } from '../../src/main/assistant/actions/journal'
 import { assistantMemoryPath, sessionMemoryStore } from '../../src/main/assistant/duties/memory'
 import { chatStateFile, chatStatePath, type ChatStore } from '../../src/main/assistant/session/chat-store'
@@ -44,6 +47,30 @@ interface Start {
   spec: AssistantSessionSpec
   prompt: string
   closed: boolean
+  /** Its interrupt came, and whether close() had come before it. */
+  interrupted: false | 'before-close' | 'after-close'
+  /** What it did when it was interrupted; 'deaf': nothing, 'refuses': it said no. */
+  onInterrupt: 'ends' | 'deaf' | 'refuses'
+  /** Its process, under `ownProcess` of the world. */
+  child: ClaudeCodeProcess & { exit: () => void; signals: string[] }
+}
+
+/** The process behind one Claude Code: it runs until exit(), whatever signal it gets. */
+function childOf(pid: number): Start['child'] {
+  const events = new EventEmitter()
+  const child: Start['child'] = {
+    pid,
+    exitCode: null,
+    signalCode: null,
+    signals: [],
+    kill: (signal) => child.signals.push(String(signal)) > 0,
+    once: (event: 'exit', listener: () => void) => events.once(event, listener),
+    exit: () => {
+      Object.assign(child, { exitCode: 0 })
+      events.emit('exit', 0, null)
+    },
+  }
+  return child
 }
 
 const EMPTY: MemoryView = { pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: [] }
@@ -81,6 +108,11 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     asks: false,
     /** How often the questions of a Claude Code were closed. */
     over: 0,
+    /** Whether a Claude Code has a process, which lives on after close() until its exit(). */
+    ownProcess: false,
+    onInterrupt: 'ends' as Start['onInterrupt'],
+    /** Lets a start under 'start-hangs' come after all. */
+    comes: (() => undefined) as () => void,
     sessions: undefined as unknown as AssistantSessions,
     store: undefined as unknown as ChatStore,
   }
@@ -182,6 +214,13 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
         start.closed = true
         close()
       },
+      interrupt: () => {
+        start.interrupted = start.closed ? 'after-close' : 'before-close'
+        if (start.onInterrupt === 'refuses') return Promise.reject(new Error('not now'))
+        if (start.onInterrupt === 'ends') close()
+        return Promise.resolve()
+      },
+      ...(w.ownProcess ? { exited: () => exitedOrKilled(start.child, 'the test') } : {}),
       [Symbol.asyncIterator]: messages,
     }
   }
@@ -192,9 +231,9 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     w.sessions = new AssistantSessions({
       start: (spec, prompt) => {
         const act = w.acts.shift() ?? 'answer'
-        const each: Start = { spec, prompt, closed: false }
+        const each: Start = { spec, prompt, closed: false, interrupted: false, onInterrupt: w.onInterrupt, child: childOf(4_000 + w.started.length) }
         w.started.push(each)
-        if (act === 'start-hangs') return new Promise(() => undefined)
+        if (act === 'start-hangs') return new Promise((done) => (w.comes = () => done(claude(each, 'work'))))
         return act === 'start-fails' ? Promise.reject(new Error('refused')) : Promise.resolve(claude(each, act))
       },
       memory: () => w.readMemory(),
@@ -208,12 +247,12 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
   start()
   const wakeOf = (reason: AssistantWake['reason'], at = Date.now()): AssistantWake => ({ type: 'wake', id: `wake-${++wakes}`, reason, at, items: [] })
   return Object.assign(w, {
-    say: (text: string, onNew?: (start: { lost: boolean }) => void) => w.sessions.wake(wakeOf('user'), text, { onNew }),
+    say: (text: string, onNew?: (start: { lost: boolean }) => void) => w.sessions.message(() => wakeOf('user'), text, { onNew }),
     /** A message with what its follower hears, and the Stop of it. */
     follow: (text: string) => {
       const stop = new AbortController()
       const heard: unknown[] = []
-      const run = w.sessions.wake(wakeOf('user'), text, { signal: stop.signal, onStart: () => void heard.push('start'), onSteps: (steps) => void heard.push(...steps) })
+      const run = w.sessions.message(() => wakeOf('user'), text, { signal: stop.signal, onStart: () => void heard.push('start'), onSteps: (steps) => void heard.push(...steps) })
       return { run, heard, stop: () => stop.abort() }
     },
     wake: (reason: 'urgent' | 'batch' | 'morning' = 'batch') => w.sessions.wake(wakeOf(reason)),
@@ -543,7 +582,7 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.started).toHaveLength(2)
     w.acts = ['hang-before-init']
     const third = w.say('Third')
-    await pass(CHAT_CUT_MS)
+    await pass(0)
     w.sessions.stop()
     expect((await third).outcome).toBe('stopped')
     expect(w.started).toHaveLength(3)
@@ -557,12 +596,8 @@ describe('a message is neither lost nor sent twice', () => {
     expect(w.started[0]!.closed).toBe(false)
     await pass(1)
     expect((await first).outcome).toBe('timed-out')
-    const second = w.say('Second')
-    // The process that was closed may still write the transcript: the next one waits for its time to end.
-    await pass(CHAT_CUT_MS - 1)
-    expect(w.started).toHaveLength(1)
-    await pass(1)
-    expect((await second).outcome).toBe('answered')
+    expect(w.started[0]!.interrupted).toBe('before-close')
+    expect((await w.say('Second')).outcome).toBe('answered')
     expect(w.chats().at(-1)).toEqual(['resume', 's-1'])
     expect(w.started.at(-1)!.prompt).toContain('worfy closed your last answer here')
     await w.say('Third')
@@ -693,11 +728,10 @@ describe('an answer while it goes on (worfy-polish ticket 558)', () => {
     const { over } = w
     first.stop()
     expect(await first.run).toMatchObject({ outcome: 'interrupted', text: null, acted: true, sessionId: 's-1' })
-    expect(w.started[0]!.closed).toBe(true)
     // A question it asked waits for nobody.
     expect(w.over).toBeGreaterThan(over)
-    expect(second.heard).toEqual([])
-    await pass(CHAT_CUT_MS)
+    await pass(0)
+    expect(w.started[0]).toMatchObject({ interrupted: 'before-close', closed: true })
     expect(await second.run).toMatchObject({ outcome: 'answered', text: 'Answer to Second' })
     expect(w.chats()).toEqual([
       ['new', 's-1'],
@@ -721,14 +755,117 @@ describe('an answer while it goes on (worfy-polish ticket 558)', () => {
     expect(w.started.at(-1)!.prompt).toContain('The user stopped your last answer here with Stop')
   })
 
-  it('Stop while its Claude Code starts gives up the start', async () => {
-    const w = world()
-    w.acts = ['start-hangs']
-    const first = w.follow('First')
-    await pass(0)
-    first.stop()
-    expect(await first.run).toMatchObject({ outcome: 'interrupted', acted: false })
-    expect((await w.say('Second')).outcome).toBe('answered')
+  describe('the next Claude Code of the conversation waits for the process of the one before it', () => {
+    /** An answer cut by Stop in its work, and a second message behind it, with a process that the system runs until its exit(). */
+    const cutAnswer = async (onInterrupt: Start['onInterrupt'] = 'ends', act: Act = 'work') => {
+      vi.spyOn(process, 'kill').mockReturnValue(true)
+      const w = world()
+      Object.assign(w, { ownProcess: true, onInterrupt })
+      w.acts = [act]
+      const first = w.follow('First')
+      await pass(0)
+      first.stop()
+      expect((await first.run).outcome).toBe('interrupted')
+      const second = w.say('Second')
+      await pass(0)
+      return { w, second }
+    }
+    const warnings = () => vi.spyOn(console, 'warn').mockReturnValue()
+    afterEach(() => void vi.restoreAllMocks())
+
+    it('one that ends late: until its real exit', async () => {
+      const { w, second } = await cutAnswer()
+      expect(w.started[0]).toMatchObject({ interrupted: 'before-close', closed: true })
+      await pass(EXIT_WAIT_MS - 1)
+      expect(w.started).toHaveLength(1)
+      w.started[0]!.child.exit()
+      await pass(0)
+      expect(w.started).toHaveLength(2)
+      expect(w.started[0]!.child.signals).toEqual([])
+      w.started[1]!.child.exit()
+      expect((await second).outcome).toBe('answered')
+    })
+
+    it('one that never ends: until worfy gave up on it, SIGKILL included, with a word in the log', async () => {
+      const warn = warnings()
+      const { w, second } = await cutAnswer()
+      await pass(EXIT_WAIT_MS)
+      expect(w.started[0]!.child.signals).toEqual(['SIGKILL'])
+      await pass(KILL_EXIT_MS - 1)
+      expect(w.started).toHaveLength(1)
+      await pass(1)
+      expect((await second).outcome).toBe('answered')
+      expect(w.started).toHaveLength(2)
+      expect(warn.mock.calls.flat().join('\n')).toContain('did not exit after SIGKILL; going on without it')
+    })
+
+    it('one that does not hear the interrupt is closed after the time to end by itself, one that refuses it at once', async () => {
+      const { w } = await cutAnswer('deaf')
+      await pass(CHAT_EXIT_MS - 1)
+      expect(w.started[0]!.closed).toBe(false)
+      await pass(1)
+      expect(w.started[0]!.closed).toBe(true)
+      expect(w.started).toHaveLength(1)
+      w.started[0]!.child.exit()
+      await pass(0)
+      expect(w.started).toHaveLength(2)
+      const refused = await cutAnswer('refuses')
+      expect(refused.w.started[0]).toMatchObject({ interrupted: 'before-close', closed: true })
+    })
+
+    it('one stopped while it still starts: it ends as any other, and the next one waits for it', async () => {
+      const { w, second } = await cutAnswer('ends', 'start-hangs')
+      await pass(EXIT_WAIT_MS - 1)
+      expect(w.started).toHaveLength(1)
+      w.comes()
+      await pass(0)
+      expect(w.started[0]).toMatchObject({ interrupted: 'before-close', closed: true })
+      await pass(EXIT_WAIT_MS - 1)
+      expect(w.started).toHaveLength(1)
+      w.started[0]!.child.exit()
+      expect((await second).outcome).toBe('answered')
+    })
+
+    it('a start that never comes holds the next one no longer than that, and is closed if it comes after all', async () => {
+      const { w, second } = await cutAnswer('ends', 'start-hangs')
+      await pass(EXIT_WAIT_MS)
+      expect((await second).outcome).toBe('answered')
+      expect(w.logs.join('\n')).toContain('has not started yet: the next one does not wait for it')
+      w.comes()
+      await pass(0)
+      expect(w.started[0]!.closed).toBe(true)
+    })
+
+    it('one that gave its answer, and the compaction that ran out of its time, are waited for too', async () => {
+      vi.spyOn(process, 'kill').mockReturnValue(true)
+      const w = world()
+      w.ownProcess = true
+      const first = w.say('First')
+      const second = w.say('Second')
+      expect((await first).outcome).toBe('answered')
+      await pass(EXIT_WAIT_MS - 1)
+      expect(w.started).toHaveLength(1)
+      w.started[0]!.child.exit()
+      expect((await second).outcome).toBe('answered')
+      expect(w.started[1]!.interrupted).toBe(false)
+      w.started[1]!.child.exit()
+      w.acts = ['hang']
+      await pass(CHAT_COMPACT_AFTER_MS)
+      expect(w.compactions()).toHaveLength(1)
+      const third = w.say('Third')
+      await pass(CHAT_COMPACT_TIME_LIMIT_MS)
+      expect(w.started[2]).toMatchObject({ interrupted: 'before-close', closed: true })
+      expect(w.started).toHaveLength(3)
+      w.started[2]!.child.exit()
+      expect((await third).outcome).toBe('answered')
+    })
+
+    it('the stop of the Assistant holds nothing behind a process that is not gone', async () => {
+      const { w, second } = await cutAnswer()
+      w.sessions.stop()
+      expect((await second).outcome).toBe('stopped')
+      expect(w.started).toHaveLength(1)
+    })
   })
 
   it('a message taken back while it waits goes nowhere, at once; the one before it and the one after it are answered', async () => {

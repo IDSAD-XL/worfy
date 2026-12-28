@@ -63,7 +63,7 @@ async function answer({ starts, throws, limits }: Case): Promise<{ run: Assistan
     newId: () => 's-1',
     log: () => undefined,
   })
-  const run = await sessions.wake({ type: 'wake', id: 'wake-1', reason: 'user', at: NOON, items: [] }, 'Hi')
+  const run = await sessions.message(() => ({ type: 'wake', id: 'wake-1', reason: 'user', at: NOON, items: [] }), 'Hi')
   sessions.stop()
   return { run, text: noAnswerText(run, NOON) }
 }

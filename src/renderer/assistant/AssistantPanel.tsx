@@ -8,7 +8,7 @@
 // Two machines may share one Assistant (worfy-assistant-home ticket 03; ADR-0129): the same section then stands on both. On
 // the one where it does not work, `home` of the view says so: while its screen is there, the section names the Machine; when
 // it is not, one card says why, over the items of this Machine, each with Open alone.
-import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { windowMachine } from '../ipc'
@@ -436,22 +436,43 @@ function Pending({ compacting }: { compacting: boolean }): ReactElement {
   )
 }
 
+/** The field of the message: a button that goes with its click leaves the focus there. */
+type MessageField = RefObject<HTMLTextAreaElement | null>
+
 /** Under the person's message that waits for the answer before it: it says so, and × takes it back. */
-function Waiting({ id }: { id: string }): ReactElement {
+function Waiting({ id, field }: { id: string; field: MessageField }): ReactElement {
+  const remove = () => {
+    field.current?.focus()
+    void unsendMessage(id)
+  }
   const acts = useActs(id)
   return (
     <div className="w-asst-queued">
       <span data-testid="assistant-queued">queued, goes after this answer</span>
-      <button type="button" className="w-asst-queued__remove" aria-label="Remove queued message" {...acts(() => void unsendMessage(id), 'Remove: it is not sent')}>
+      <button type="button" className="w-asst-queued__remove" aria-label="Remove queued message" {...acts(remove, 'Remove: it is not sent')}>
         <Icon name="x" size={12} />
       </button>
     </div>
   )
 }
 
+/** Ends the answer `id`, which is under way. */
+function StopButton({ id, field }: { id: string; field: MessageField }): ReactElement {
+  const acts = useActs(id)
+  const stop = () => {
+    field.current?.focus()
+    void stopAnswer(id)
+  }
+  return (
+    <button type="button" className="w-asst-send w-asst-send--stop" aria-label="Stop" {...acts(stop, 'Stop this answer. The conversation stays, and so does what is done')}>
+      <Icon name="stop" />
+    </button>
+  )
+}
+
 const NO_QUESTIONS: readonly ChatQuestion[] = []
 
-function Chat({ view }: { view: AssistantView }): ReactElement {
+function Chat({ view, field }: { view: AssistantView; field: MessageField }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const stripOf = useChatStrips(view)
@@ -501,7 +522,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
             <div key={message.id} className="w-asst-message w-asst-message--you" data-testid="assistant-your-message" data-waiting={message.waiting}>
               <div className="w-asst-said">
                 <div className="w-asst-bubble">{message.text}</div>
-                {message.waiting === true ? <Waiting id={message.id} /> : <MessageTime at={message.at} now={now} />}
+                {message.waiting === true ? <Waiting id={message.id} field={field} /> : <MessageTime at={message.at} now={now} />}
               </div>
             </div>
           )
@@ -604,17 +625,15 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * is written there by then. While an answer is under way, `answering` is its id: Stop ends it, and a message sent goes
  * after it (worfy-polish ticket 558).
  */
-function Composer({ on, answering }: { on: boolean; answering: string | null }): ReactElement {
+function Composer({ on, answering, field }: { on: boolean; answering: string | null; field: MessageField }): ReactElement {
   const home = useContext(HomeContext)
   const hint = heldHint(home)
-  const acts = useActs(answering ?? '')
   const [sending, setSending] = useState(false)
   const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
   /** Why nothing can be sent now; null: it can. */
   const held = off ?? hint
   const writable = held === null
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
-  const field = useRef<HTMLTextAreaElement>(null)
   useGrowingField(field, draft)
   const send = () => {
     const text = draft.trim()
@@ -646,11 +665,7 @@ function Composer({ on, answering }: { on: boolean; answering: string | null }):
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      {answering === null ? null : (
-        <button type="button" className="w-asst-send w-asst-send--stop" aria-label="Stop" {...acts(() => void stopAnswer(answering), 'Stop this answer. The conversation stays, and so does what is done')}>
-          <Icon name="stop" />
-        </button>
-      )}
+      {answering === null ? null : <StopButton id={answering} field={field} />}
       <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, answering === null ? 'Send (Enter)' : 'Send after this answer (Enter)')}>
         <Icon name="send" />
       </button>
@@ -719,6 +734,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
   const tab = useAssistant((state) => state.tab)
   const focus = useAssistant((state) => state.focus)
   const body = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focus === null) return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
@@ -740,11 +756,11 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
-          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
+          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} field={field} />}
         </ErrorBoundary>
       </div>
       <UsageLine view={view} />
-      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} />
+      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} field={field} />
     </div>
   )
 }

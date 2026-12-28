@@ -80,7 +80,7 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
   const wake = (reason: 'user' | 'batch') => ({ type: 'wake' as const, id: `wake-${++ids}`, reason, at: w.now, items: [] })
   return Object.assign(w, {
     questions,
-    say: (text: string) => sessions.wake(wake('user'), text, { onNew: (start) => void w.news.push(start) }),
+    say: (text: string) => sessions.message(() => wake('user'), text, { onNew: (start) => void w.news.push(start) }),
     wake: () => sessions.wake(wake('batch')),
     last: () => w.started.at(-1)!,
   })

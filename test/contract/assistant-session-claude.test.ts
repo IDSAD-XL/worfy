@@ -237,7 +237,7 @@ async function chat(chains: ScriptedChain[] = []) {
   let sessions = worfy()
   cleanups.unshift(() => Promise.resolve(sessions.stop()))
   return Object.assign(c, {
-    say: (text: string, follow?: MessageFollower) => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'user', at: c.now, items: [] }, text, follow),
+    say: (text: string, follow?: MessageFollower) => sessions.message(() => ({ type: 'wake', id: `wake-${++wakes}`, reason: 'user', at: c.now, items: [] }), text, follow),
     wake: () => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'batch', at: c.now, items: [] }),
     /** Another worfy over the same data. */
     restart: () => {

@@ -4,7 +4,7 @@
 // after the system reported the exit code (CI run 40651661632).
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { exitOf, stopWaiting, waitForExit } from '../../src/main/agent/session/process'
+import { EXIT_WAIT_MS, exitedOrKilled, exitOf, KILL_EXIT_MS, stopWaiting, waitForExit } from '../../src/main/agent/session/process'
 import type { ClaudeCodeProcess } from '../../src/main/agent/session/types'
 
 const PID = 4242
@@ -160,5 +160,53 @@ describe('exitOf and waitForExit', () => {
     child.exit()
     expect(await settledNow(waitForExit(child))).toBe(true)
     expect(kill).not.toHaveBeenCalled()
+  })
+})
+
+describe('exitedOrKilled: one process its owner closed', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('settles at the exit, and sends no signal', async () => {
+    systemRuns(() => true)
+    const child = fakeChild()
+    const kill = vi.spyOn(child, 'kill')
+    const gone = exitedOrKilled(child, 'the test')
+    await vi.advanceTimersByTimeAsync(EXIT_WAIT_MS - 1)
+    expect(await settledNow(gone)).toBe(false)
+    child.exit()
+    expect(await settledNow(gone)).toBe(true)
+    expect(kill).not.toHaveBeenCalled()
+  })
+
+  it('one that outlives the wait gets SIGKILL; one that outlives that too is given up on, and no longer asked after', async () => {
+    const asked = systemRuns(() => true)
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    const child = fakeChild()
+    const kill = vi.spyOn(child, 'kill').mockImplementation(() => {
+      throw new Error('kill EPERM')
+    })
+    const gone = exitedOrKilled(child, 'the test')
+    await vi.advanceTimersByTimeAsync(EXIT_WAIT_MS)
+    expect(kill).toHaveBeenCalledWith('SIGKILL')
+    await vi.advanceTimersByTimeAsync(KILL_EXIT_MS - 1)
+    expect(await settledNow(gone)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await settledNow(gone)).toBe(true)
+    expect(warn.mock.calls.map(([text]) => String(text))).toEqual([
+      `[agent] Claude Code ${PID} of the test did not exit ${EXIT_WAIT_MS} ms after the close; sending SIGKILL`,
+      `[agent] could not kill Claude Code ${PID} of the test`,
+      `[agent] Claude Code ${PID} of the test did not exit after SIGKILL; going on without it`,
+    ])
+    const before = asked.mock.calls.length
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(asked.mock.calls.length).toBe(before)
+  })
+
+  it('one that never started is not waited for', async () => {
+    expect(await settledNow(exitedOrKilled({ ...fakeChild(), pid: undefined }, 'the test'))).toBe(true)
   })
 })

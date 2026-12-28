@@ -27,6 +27,7 @@ import { hiddenIn, hiddenRefusal } from '../assistant/home/start-there'
 import { appAssistantSummary } from '../assistant/summary/app'
 import type { SummaryTeller } from '../assistant/summary/teller'
 import { appAssistantWindow } from '../assistant/window/app'
+import { bareStrip } from '../assistant/window/steps'
 import type { LinkSender } from '../link/ipc-adapter'
 import assistantModule from './assistant'
 import { defineHandler, emit, type HandlerContext, type HandlerModule } from './index'
@@ -193,7 +194,7 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     }),
     defineHandler(assistantHomeSteps, async ({ messageIds, index }, { event }) => {
       caller(event)
-      return { strips: await deps.section().stepsOf(messageIds, index) }
+      return { strips: (await deps.section().stepsOf(messageIds, index)).map(bareStrip) }
     }),
     defineHandler(assistantHomeDo, async ({ op, input }, context) => {
       const client = caller(context.event)

@@ -503,7 +503,13 @@ describe('the same screen on both Machines', () => {
     const rows = (view: AssistantView) => view.conversation.map((message) => `${message.who}:${message.waiting === true ? 'waiting' : message.state}`)
     const wanted = ['you:done', 'assistant:pending', 'you:waiting', 'you:waiting']
     await until(() => expect([rows(mac.window.view()), rows(pc.window.view()), pc.window.view().work?.events.length]).toEqual([wanted, wanted, 2]))
-    expect(pc.window.view().work).toEqual(mac.window.view().work)
+    // The name, the state and the time of the step: the command and its output stay on the Machine it ran on (ADR-0129, point 8).
+    const bare = [
+      { type: 'tool_use', id: 't-1', name: 'Bash', input: {}, parentToolUseId: null, at: T0 },
+      { type: 'tool_result', toolUseId: 't-1', content: '', isError: true, parentToolUseId: null, at: T0 + 1000 },
+    ]
+    expect(pc.window.view().work).toEqual({ messageId: expect.any(String) as unknown, first: 0, bare: true, events: bare })
+    expect(mac.window.view().work).toMatchObject({ events: [{ input: { command: expect.stringContaining('echo') as unknown } }, { content: 'no such file' }] })
     const [, first, , third] = pc.window.view().conversation.map((message) => message.id)
 
     expect(await pc.window.ask('assistant.unsend', { messageId: third })).toEqual({ ok: true, value: { removed: true } })
@@ -513,16 +519,16 @@ describe('the same screen on both Machines', () => {
     mac.chat.follow[1]!.onStart!()
     await until(() => expect(pc.window.view().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending']))
     expect(pc.window.view()).not.toHaveProperty('work')
-    // The strip above an answer that ended, and one step of it whole; with Read only as well.
+    // The strip above an answer that ended, and one step of it, are as bare; with Read only as well.
     link.setLevel('mac', 'read')
     await until(() => expect(pc.window.view().home).toMatchObject({ access: 'read' }))
     const strips = async (window: typeof mac.window, input: object) => ((await window.ask('assistant.steps', input)) as { value: { strips: { first: number; events: StepEvent[] }[] } }).value.strips
     const strip = await strips(pc.window, { messageIds: [first] })
-    expect(strip).toMatchObject([{ messageId: first, first: 0, events: [{ id: 't-1' }, { isError: true }] }])
-    expect(strip).toEqual(await strips(mac.window, { messageIds: [first] }))
-    const [whole] = await strips(pc.window, { messageIds: [first], index: 0 })
+    expect(strip).toEqual([{ messageId: first, first: 0, bare: true, events: bare }])
+    expect(await strips(pc.window, { messageIds: [first], index: 0 })).toEqual(strip)
+    const [whole] = await strips(mac.window, { messageIds: [first], index: 0 })
     expect((whole!.events[0] as { input: { command: string } }).input.command).toContain(long)
-    expect(JSON.stringify([strip, whole, link.heard.pc])).not.toContain(TOKEN)
+    for (const text of [TOKEN, 'word word', 'no such file']) expect(JSON.stringify([strip, link.heard.pc]), text).not.toContain(text)
     expect(await pc.window.ask('assistant.stop', { messageId: 'any' })).toMatchObject({ ok: false, error: expect.stringContaining('read-only access') as unknown })
   })
 

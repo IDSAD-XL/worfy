@@ -186,9 +186,10 @@ export type ConversationMessage = z.output<typeof conversationMessageSchema>
 
 /**
  * The steps of one answer in the chat (worfy-polish ticket 558): the events of an ordinary Session, for the one strip of
- * icons both are drawn by. `first`: the number of the first event among all of the answer's.
+ * icons both are drawn by. `first`: the number of the first event among all of the answer's. `bare`: the events are those
+ * the other Machine of a pair gets, with the name, the state and the time of each step and none of its texts.
  */
-export const chatStripSchema = z.object({ messageId: z.string(), first: z.number().int().nonnegative(), events: z.array(agentEvent) })
+export const chatStripSchema = z.object({ messageId: z.string(), first: z.number().int().nonnegative(), events: z.array(agentEvent), bare: z.literal(true).optional() })
 export type ChatStrip = z.output<typeof chatStripSchema>
 
 /**

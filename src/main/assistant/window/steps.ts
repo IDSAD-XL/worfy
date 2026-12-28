@@ -8,6 +8,7 @@
 //   Session would show.
 // - The window gets two forms. The strip, of every event but its short fields only (lightEvent): what the icons, their
 //   tooltips and the line of what goes on now need. And one step whole, once it is opened.
+// - The other Machine of a pair gets neither (ADR-0129, point 8): the name of each tool, its state and its time (bareStrip).
 import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -54,16 +55,26 @@ export function keptEvent(event: StepEvent): StepEvent {
 
 const light = (text: string): string => (text.length > LIGHT_TEXT ? `${text.slice(0, LIGHT_TEXT)}…` : text)
 
-/** The answer of a hook that blocks or stops the agent, which its step says without a click (work-rows.ts, blockedBy); its output else. */
-function lightOutput(stdout: string): string {
-  if (stdout.length <= LIGHT_TEXT || !stdout.trimStart().startsWith('{')) return light(stdout)
+/** The answer of a hook in JSON; null when its output is none. */
+function answerOf(stdout: string): Record<string, unknown> | null {
+  if (!stdout.trimStart().startsWith('{')) return null
   try {
-    const { decision, reason, continue: goesOn, stopReason } = JSON.parse(stdout) as Record<string, unknown>
-    if (decision !== 'block' && goesOn !== false) return ''
-    return JSON.stringify({ decision, continue: goesOn, ...(typeof reason === 'string' ? { reason: light(reason) } : {}), ...(typeof stopReason === 'string' ? { stopReason: light(stopReason) } : {}) })
+    return JSON.parse(stdout) as Record<string, unknown>
   } catch {
-    return light(stdout)
+    return null
   }
+}
+
+/** Whether such an answer blocks or stops the agent, which its step says without a click (work-rows.ts, blockedBy). */
+const blocks = (answer: Record<string, unknown> | null): boolean => answer !== null && (answer.decision === 'block' || answer.continue === false)
+
+/** The answer of a hook that blocks or stops the agent; its output else. */
+function lightOutput(stdout: string): string {
+  const answer = stdout.length <= LIGHT_TEXT ? null : answerOf(stdout)
+  if (answer === null) return light(stdout)
+  if (!blocks(answer)) return ''
+  const { decision, reason, continue: goesOn, stopReason } = answer
+  return JSON.stringify({ decision, continue: goesOn, ...(typeof reason === 'string' ? { reason: light(reason) } : {}), ...(typeof stopReason === 'string' ? { stopReason: light(stopReason) } : {}) })
 }
 
 /** A kept event with its short fields alone. */
@@ -85,6 +96,28 @@ export function lightEvent(event: StepEvent): StepEvent {
       return { ...event, text: light(event.text) }
   }
 }
+
+/** An event with the name, the state and the time of its step alone. Field by field: one added later stays out until it is named here. */
+function bareEvent(event: StepEvent): StepEvent {
+  const at = event.at === undefined ? {} : { at: event.at }
+  switch (event.type) {
+    case 'tool_use':
+      return { type: event.type, id: event.id, name: event.name, input: {}, parentToolUseId: event.parentToolUseId, ...at }
+    case 'tool_result':
+      return { type: event.type, toolUseId: event.toolUseId, content: '', isError: event.isError, parentToolUseId: event.parentToolUseId, ...at }
+    case 'hook':
+      return { type: event.type, hookEvent: event.hookEvent, hookName: event.hookName, exitCode: event.exitCode, outcome: blocks(answerOf(event.stdout)) ? 'blocked' : event.outcome, stdout: '', stderr: '', ...at }
+    case 'thinking':
+      return { type: event.type, text: '', messageId: event.messageId, parentToolUseId: event.parentToolUseId, ...at }
+    case 'notice':
+      return { type: event.type, kind: event.kind, text: '', ...at }
+    case 'subagent':
+      return { type: event.type, phase: event.phase, taskId: event.taskId, toolUseId: event.toolUseId, description: null, subagentType: null, status: event.status, summary: null, ...(event.taskType === undefined ? {} : { taskType: event.taskType }), ...at }
+  }
+}
+
+/** A strip, or a step, as the other Machine of a pair gets it: what was run there and what came of it stays here. */
+export const bareStrip = ({ messageId, first, events }: ChatStrip): ChatStrip => ({ messageId, first, bare: true, events: events.filter(isStepEvent).map(bareEvent) })
 
 /** Where the events of each answer are kept, oldest first. */
 export interface StepsStore {

@@ -225,13 +225,19 @@ usage](transcripts-and-usage.md)): one icon for each step in its order, the last
 - Secrets in the steps are hidden, as in a Session. A call that still ran when the answer ended says "It was cut off: the
   answer ended first."
 - The work of a Subagent is one icon, with its own steps in its row.
+- On the other Machine of a pair (see "One Assistant for two machines") the line has the name, the state and the time of each
+  step. What was run and what came back stay at the home: a step opened there says "The command and its output are shown on
+  the Machine the Assistant runs on."
 
 **Stop.** While the Assistant works on an answer, a **Stop** button stands beside Send. It stops that answer; the conversation
 goes on with the next message, and the Assistant is told that the answer before it was cut. The message then says "You stopped
-me before I answered. What I did until then stays.", with the steps above it. worfy takes nothing back.
+me before I answered. What I did until then stays.", with the steps above it. worfy takes nothing back. The command that ran
+is ended first, and the next message goes once the stopped Claude Code is gone: mostly at once, in the worst case after some
+20 seconds.
 
 A message written while the Assistant works waits for the end of that answer: it stands under it with a dashed edge and
 "queued, goes after this answer", and × removes it before it is sent. Several go one after another, each with its own answer.
+It takes the items that wait when its turn comes, not when it is written, so until then a wake may tell of them.
 Stop does not touch them: the next one goes. One that still waited when worfy quit is not sent by itself after the next start; it
 says so in place of an answer.
 
@@ -517,7 +523,7 @@ leaves out its local-only Projects and the items of no Project, and masks every 
 
 **The screen on the other Machine of a pair.** The window there asks its own main over `assistant.*`, as everywhere. Main
 goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`, the screen comes over
-`assistantHome.open` and `assistantHome.changed`, the steps of the chat's answers over `assistantHome.steps`, `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
+`assistantHome.open` and `assistantHome.changed`, the steps of the chat's answers over `assistantHome.steps`, of each only its name, state and time (`bareStrip`), `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
 here, and the settings of the home are refused, and so is an answer to a question of the chat: of these only the number goes over, `asks`. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
 at the home. A third Linked machine is refused with Full access too.
 Stop and the × of a waiting message go by `do`, so they need Full access; the steps are seen with Read only too. A home with
@@ -815,7 +821,7 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 | Urgent | At once, at any hour: an Autopilot Run stopped not by the user, or work stands and the closed list did not help |
 | Batch | In work hours: the items that wait go together 15 minutes after the oldest of them began to wait, and not sooner than an hour after the previous wake. Outside work hours they wait for the morning |
 | Morning | For the items that began to wait before the work hours of today: once a work day at most, at the first moment of the work hours worfy sees — at their start, or later when the Mac wakes or worfy starts. With no such item there is no morning wake |
-| The user's message | At once, at any hour |
+| The user's message | At once, at any hour; one written during an answer goes after it, with the items that wait then |
 
 An item is told to the Assistant once: it counts as told when a Session answered the wake, or the user's message, that
 carried it. A new event in it makes it wait again. After any other end its items wait again, and so does the morning wake:
@@ -869,8 +875,18 @@ There are two lanes, the wakes and the messages, and one runs at a time in each:
 message for the answer before it and for a compaction. Both write the memory and the Journal; each write reads the file anew
 and writes it whole at once, so neither loses what the other wrote. All run with the model `opus`, in a folder outside every
 Project. A wake has at most 40 turns and 15 minutes, the start of Claude Code included; an answer in the chat has no limit of
-turns or of time as a whole, and is closed once 15 minutes pass without a step. A question to the user or a card that waits
-for Accept is no silence, and neither is the sleep of the Mac. A wake's Session has no `CLAUDE.md` and no settings of a Project or of the user, and keeps no transcript. Its only
+turns or of time as a whole, and is closed once 15 minutes pass without a step. An open question of Claude Code is no silence,
+and neither is the sleep of the Mac. A card that waits for Accept does not hold the answer, so it does not stop that count
+either.
+
+**The end of an answer.** The next message resumes the conversation from the transcript the Claude Code before it wrote, so it
+waits for the end of that process: 5 seconds to end by itself, then the close by the Agent SDK, 7.5 seconds to the real exit,
+then SIGKILL and 2 seconds more. An answer that is cut, by Stop or for its silence, is interrupted before all that, which ends
+the command that ran in it. One stopped while Claude Code still starts is waited for the same way, 7.5 seconds for the start
+itself. A process that outlives all of it is left with a line in the log, and the next message goes on without it: the
+transcript may then miss its last lines.
+
+A wake's Session has no `CLAUDE.md` and no settings of a Project or of the user, and keeps no transcript. Its only
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the

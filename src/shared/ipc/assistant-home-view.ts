@@ -82,7 +82,7 @@ export const assistantHomeOpen = invokeChannel('assistantHome.open', z.void(), s
 /** The screen after a change, once a second at most: the last one counts. */
 export const assistantHomeChanged = eventChannel('assistantHome.changed', sentScreenSchema, 'project', 'read')
 
-/** The steps of answers in the chat, asked and answered as `assistant.steps`. */
+/** The steps of answers in the chat, asked as `assistant.steps`; each with its name, its state and its time alone (ChatStrip.bare). */
 export const assistantHomeSteps = invokeChannel('assistantHome.steps', assistantSteps.input, assistantSteps.output, 'project', 'read')
 
 /** One operation of the window there: `input` and `value` are those of the channel `assistant.<op>`, whose schemas hold them. */

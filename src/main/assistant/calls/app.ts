@@ -11,7 +11,7 @@ import { worfyFunctionsServer } from '../../mcp/calls-server'
 import { dataRoot } from '../../storage/paths'
 import { claudeMcpServer, type ClaudeMcpServer } from '../../vendors/claude/mcp'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
-import { appAssistant, setCardWaits } from '../session/app'
+import { appAssistant } from '../session/app'
 import { appAssistantWindow } from '../window/app'
 import { ChatFunctions } from './calls'
 import { ChangeCards } from './cards'
@@ -52,8 +52,7 @@ function appCatalog(): FunctionCatalog {
 
 /** The cards of the chat, made on first use. */
 export function appChangeCards(): ChangeCards {
-  if (cards !== null) return cards
-  const made = new ChangeCards({
+  cards ??= new ChangeCards({
     functions: appFunctions(),
     about: (channel) => appCatalog().about(channel),
     store: changeCardsFile(changeCardsPath(dataRoot())),
@@ -70,9 +69,7 @@ export function appChangeCards(): ChangeCards {
     say: (text) => appAssistantWindow().send(text),
     log: (message, error) => console.warn(message, error),
   })
-  setCardWaits((turn) => made.waits(turn))
-  cards = made
-  return made
+  return cards
 }
 
 /** The server `worfy-functions` for one turn of the chat. */

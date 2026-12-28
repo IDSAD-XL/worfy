@@ -7,6 +7,7 @@
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitsHit } from '../../../shared/autopilot/resume-at'
 import { sdkMessageToEvents } from '../../../shared/vendors/claude/events'
+import { EXIT_WAIT_MS, within } from '../../agent/session/process'
 import { ASSISTANT_SESSION_MODEL, type AssistantQuery } from '../../vendors/claude/assistant-session'
 import { SILENT } from './silence'
 
@@ -43,23 +44,26 @@ export interface PlayOptions {
   /** Aborted: this Claude Code is closed, `timed-out` when the reason is SILENT, else `dropped`. */
   signal?: AbortSignal
   /**
-   * How long Claude Code may take to end by itself after its `result` before it is closed, for a Session another
-   * Claude Code goes on with: until it ended, what it writes of the conversation may not be on the disk. The answer does
-   * not wait for it; the next run in the lane does. Absent: closed at once.
+   * How long Claude Code may take to end by itself before it is closed, for a Session another Claude Code goes on with:
+   * until its process is gone, what it writes of the conversation may not be on the disk (leave()). The answer does not
+   * wait for it; the next run in the lane does. Absent: closed at once, and nothing waits for its process.
    */
   exitMs?: number
-  /** The same for one closed before its `result`: how long its process outlives close(), which tells nothing of its end. */
-  cutMs?: number
 }
 
 export class SessionLane {
   private queue: Promise<unknown> = Promise.resolve()
   private current: AssistantQuery | null = null
-  /** The end of a Claude Code whose run is over already (exitMs, cutMs). */
+  /** The end of a Claude Code whose run is over already (exitMs). */
   private leaving: Promise<void> = Promise.resolve()
   private closed = false
+  /** Settles at stop(). */
+  private readonly stopping: Promise<void>
+  private noteStop: () => void = () => undefined
 
-  constructor(private readonly log: (message: string, error?: unknown) => void) {}
+  constructor(private readonly log: (message: string, error?: unknown) => void) {
+    this.stopping = new Promise((done) => (this.noteStop = done))
+  }
 
   /** Whether stop() was called: nothing starts any more. */
   get stopped(): boolean {
@@ -84,6 +88,7 @@ export class SessionLane {
   stop(): void {
     this.closed = true
     this.current?.close()
+    this.noteStop()
   }
 
   /** Runs the Claude Code `start` answers up to its `result`, inside run(), and closes it. */
@@ -104,30 +109,28 @@ export class SessionLane {
     // Stopped, or dropped, while the one before it ended: a second try of the Chat waits here, inside its turn in the lane.
     const before = cut()
     if (before !== null) return ended(before)
-    let started: AssistantQuery | null = null
+    let started: AssistantQuery | null
     let giveUp: () => void = () => undefined
     const late = new Promise<null>((done) => (giveUp = () => done(null)))
-    const drop = (): void => {
-      started?.close()
-      giveUp()
-    }
     const tooLong = (): void => {
       timedOut = true
       this.log(`[assistant] ${options.label} ran past its time limit and is closed`)
-      drop()
+      giveUp()
     }
     const timer = options.timeLimitMs === undefined ? undefined : setTimeout(tooLong, options.timeLimitMs)
-    signal?.addEventListener('abort', drop)
+    signal?.addEventListener('abort', giveUp)
     const release = (): void => {
       clearTimeout(timer)
-      signal?.removeEventListener('abort', drop)
+      signal?.removeEventListener('abort', giveUp)
     }
+    const { exitMs } = options
     try {
       const starting = start()
       started = await Promise.race([starting, late])
       // The start counts too: one that never ends would hold everything behind it. A Claude Code that starts after all is closed.
       if (started === null) {
-        starting.then((query) => query.close()).catch(() => undefined)
+        if (exitMs === undefined) this.closeOnceCome(starting)
+        else this.leaving = this.untilStop(this.leaveStart(starting, exitMs))
         release()
         return ended(cut() ?? 'timed-out')
       }
@@ -139,13 +142,14 @@ export class SessionLane {
     const query = started
     this.current = query
     const messages = query[Symbol.asyncIterator]()
-    let left = false
     try {
       // Stopped or dropped while it was starting.
       const early = cut()
       if (early !== null) return ended(early)
       for (;;) {
-        const { value: message, done } = await messages.next()
+        const next = await Promise.race([messages.next(), late])
+        if (next === null) return ended(cut() ?? 'timed-out')
+        const { value: message, done } = next
         if (done === true) return ended(cut() ?? 'no-result')
         if (!isRecord(message)) continue
         if (message.type === 'system' && message.subtype === 'init' && typeof message.model === 'string') model = message.model
@@ -166,10 +170,6 @@ export class SessionLane {
         }
         if (message.type !== 'result') continue
         const [event] = sdkMessageToEvents(message)
-        if (options.exitMs !== undefined && cut() === null) {
-          left = true
-          this.leaving = this.leave(query, messages, options.exitMs)
-        }
         return event?.type === 'result' ? ended('result', { event, raw: message }) : ended(cut() ?? 'no-result')
       }
     } catch (error) {
@@ -178,26 +178,59 @@ export class SessionLane {
       return ended(why ?? 'broke')
     } finally {
       release()
-      if (!left) {
+      if (exitMs === undefined) {
         this.current = null
         query.close()
-        const { cutMs } = options
-        if (cutMs !== undefined && !this.closed && cut() !== null) this.leaving = new Promise((done) => setTimeout(done, cutMs))
-      }
+      } else this.leaving = this.untilStop(this.leave(query, messages, exitMs, cut() !== null))
     }
   }
 
-  /** Waits for a Claude Code that gave its `result` to end by itself, and closes it after `exitMs` at the latest. */
-  private async leave(query: AssistantQuery, messages: AsyncIterator<unknown>, exitMs: number): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<void>((done) => (timer = setTimeout(done, exitMs)))
-    const end = async (): Promise<void> => {
-      while ((await messages.next()).done !== true);
+  /** `gone`, or stop(): nothing starts after it, so nothing waits for a process any more. */
+  private untilStop(gone: Promise<void>): Promise<void> {
+    return Promise.race([gone, this.stopping])
+  }
+
+  /**
+   * The end of a Claude Code another one goes on with. One that was cut in its work is interrupted first: that ends the
+   * command that runs in it, which outlives a killed process, and Claude Code notes the cut in its transcript. It then
+   * has `exitMs` to end by itself, as one that gave its `result` has, is closed, and its process is waited for to its
+   * real exit: 7.5 s, then SIGKILL, then 2 s (exitedOrKilled). A process that outlives all of it is left with a warning in
+   * the log, and the next message goes on all the same: held for good, the person would have no chat.
+   */
+  private async leave(query: AssistantQuery, messages: AsyncIterator<unknown>, exitMs: number, wasCut: boolean): Promise<void> {
+    if (!this.closed) {
+      this.current = query
+      const end = async (): Promise<void> => {
+        while ((await messages.next()).done !== true);
+      }
+      // How it ends changes nothing.
+      const ended = end().catch(() => undefined)
+      // One that cannot be interrupted is closed at once.
+      const interrupted = async (): Promise<unknown> => query.interrupt?.().then(() => ended)
+      await within(wasCut ? Promise.race([ended, interrupted().catch(() => undefined)]) : ended, exitMs)
+      this.current = null
     }
-    // It gave its answer: how it ends changes nothing.
-    await Promise.race([end().catch(() => undefined), late])
-    clearTimeout(timer)
-    this.current = null
     query.close()
+    await query.exited?.()
+  }
+
+  /**
+   * The end of a start that was given up on: its Claude Code ends as any other that was cut (leave()). One that did not
+   * come within EXIT_WAIT_MS is waited for no longer, only closed when it comes, as a start that never ends would hold the
+   * chat for good.
+   */
+  private async leaveStart(starting: Promise<AssistantQuery>, exitMs: number): Promise<void> {
+    const come = starting.catch(() => null)
+    if (await within(come, EXIT_WAIT_MS)) {
+      const query = await come
+      if (query !== null) await this.leave(query, query[Symbol.asyncIterator](), exitMs, true)
+      return
+    }
+    this.log('[assistant] a Claude Code that was closed while it started has not started yet: the next one does not wait for it')
+    this.closeOnceCome(starting)
+  }
+
+  private closeOnceCome(starting: Promise<AssistantQuery>): void {
+    starting.then((query) => query.close()).catch(() => undefined)
   }
 }

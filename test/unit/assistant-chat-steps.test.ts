@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
-import { AnswerSteps, chatStepsFolder, chatStepsPath, memoryChatSteps, STRIP_EVENTS_MAX } from '../../src/main/assistant/window/steps'
+import { AnswerSteps, bareStrip, chatStepsFolder, chatStepsPath, memoryChatSteps, STRIP_EVENTS_MAX } from '../../src/main/assistant/window/steps'
 import { removeTree } from '../../src/main/storage/remove'
 import { TEXT_LIMIT } from '../../src/shared/transcript/find'
 
@@ -62,6 +62,30 @@ describe('what is kept of a step', () => {
     const [blocks, says] = steps.now('a-1')!.events as Extract<StepEvent, { type: 'hook' }>[]
     expect(JSON.parse(blocks!.stdout)).toEqual({ decision: 'block', reason: `${long.slice(0, 300)}…` })
     expect(says!.stdout).toBe('')
+  })
+
+  it('the other Machine of a pair gets the name, the state and the time of each step, and no text of any', () => {
+    const steps = new AnswerSteps(memoryChatSteps(), quiet)
+    const text = 'WORDS'
+    const agent = { type: 'subagent' as const, taskId: 'k-1', toolUseId: 't-2', subagentType: text, isBackgrounded: false }
+    steps.add('a-1', [
+      { type: 'thinking', text, messageId: 'm-1', parentToolUseId: null, at: AT },
+      call('t-1', { command: text }),
+      { ...result('t-1', text), isError: true, at: AT + 5 } as StepEvent,
+      hook(JSON.stringify({ decision: 'block', reason: text })),
+      { ...hook(text), exitCode: 2, stderr: text } as StepEvent,
+      { type: 'notice', kind: 'synthetic', text, title: text, details: text, at: AT },
+      { ...agent, phase: 'started', description: text, status: null, summary: null, at: AT },
+      { ...agent, phase: 'finished', description: null, status: 'failed', summary: text, result: text, reason: text, at: AT + 9 },
+    ])
+    const bare = bareStrip(steps.now('a-1')!)
+    expect(JSON.stringify(bare)).not.toContain(text)
+    expect(bare).toMatchObject({
+      messageId: 'a-1',
+      first: 0,
+      bare: true,
+      events: [{ type: 'thinking', at: AT }, { name: 'Bash', input: {}, at: AT }, { toolUseId: 't-1', isError: true, at: AT + 5 }, { hookEvent: 'PreToolUse', outcome: 'blocked' }, { exitCode: 2, outcome: 'success' }, { kind: 'synthetic' }, { phase: 'started' }, { phase: 'finished', status: 'failed', at: AT + 9 }],
+    })
   })
 
   it('a strip carries the latest events and says how many came before', () => {

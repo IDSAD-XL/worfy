@@ -127,6 +127,27 @@ describe('the strip above an answer', () => {
     expect(screen.queryByTestId('tool-running')).toBeNull()
   })
 
+  it('on the other Machine of a pair a step opened says where its command is shown, and is not asked for', async () => {
+    const failed = done('t-1', '', 3, true)
+    const thought: AgentEvent = { type: 'thinking', text: '', messageId: 'm', parentToolUseId: null, at: NOW + 4000 }
+    kept.strips = [{ ...strip('a', [use('t-1', 'Bash', {}, 0), failed, thought, use('t-2', 'Read', {}, 5), done('t-2', '', 6)]), bare: true }]
+    await act(async () => void render(<AssistantPanel view={view(ENDED)} />))
+    expect(screen.getAllByTestId('work-step').map((step) => step.getAttribute('data-kind'))).toEqual(['terminal', 'thinking', 'read'])
+    expect(screen.getByTestId('work-error').textContent).toContain('failed')
+    fireEvent.click(screen.getByRole('button', { name: 'Show every step' }))
+    const [bash, read] = screen.getAllByTestId('tool-call')
+    expect(bash!.textContent).not.toContain('shown on')
+    await act(async () => fireEvent.click(within(bash!).getByRole('button')))
+    expect(bash!.textContent).toContain('The command and its output are shown on the Machine the Assistant runs on.')
+    await act(async () => fireEvent.click(within(read!).getByRole('button')))
+    expect(read!.textContent).toContain('The call and its output are shown on')
+    const thinking = screen.getByTestId('thinking')
+    await act(async () => fireEvent.click(within(thinking).getByRole('button')))
+    expect(thinking.textContent).toContain('Its text is shown on')
+    expect(document.querySelector('pre')).toBeNull()
+    expect(calls('assistant.steps')).toEqual([{ messageIds: ['a'] }])
+  })
+
   it('steps that are gone say so; an answer without steps has no strip', async () => {
     await act(async () => void render(<AssistantPanel view={view([...ENDED, message('b', 'assistant')])} />))
     expect(screen.getByText('The steps of this answer are no longer kept.')).toBeTruthy()
@@ -146,6 +167,8 @@ describe('Stop, and a message written meanwhile', () => {
     const { rerender } = render(<AssistantPanel view={view(PENDING)} />)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop' })))
     expect(calls('assistant.stop')).toEqual([{ messageId: 'a' }])
+    // The button goes with the answer: the next words can be typed at once.
+    expect(document.activeElement).toBe(screen.getByLabelText('Message to Assistant'))
     fireEvent.change(screen.getByLabelText('Message to Assistant'), { target: { value: 'And then?' } })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
     expect(calls('assistant.send')).toEqual([{ text: 'And then?' }])
@@ -159,6 +182,7 @@ describe('Stop, and a message written meanwhile', () => {
     expect([within(first!).queryByTestId('assistant-queued'), within(second!).getByTestId('assistant-queued').textContent]).toEqual([null, 'queued, goes after this answer'])
     await act(async () => fireEvent.click(within(second!).getByRole('button', { name: 'Remove queued message' })))
     expect(calls('assistant.unsend')).toEqual([{ messageId: 'q2' }])
+    expect(document.activeElement).toBe(screen.getByLabelText('Message to Assistant'))
   })
 
   it('on the other Machine of a pair with Read only both are seen, and neither does anything', async () => {

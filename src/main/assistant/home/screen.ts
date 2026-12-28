@@ -13,6 +13,7 @@ import type { JournalRow, OpenTarget, PrepareView, WindowItem, WindowProposal } 
 import type { HomeOp, HomeScreen } from '../../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { maskedQuote, type LinkedText } from '../../agent/client-events'
+import { bareStrip } from '../window/steps'
 import { journalId, type AssistantWindow } from '../window/view'
 import { digestOf, journalIdWith, type Names } from './ids'
 import { journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from './texts'
@@ -138,8 +139,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     workHours: view.workHours,
     ...(cardBacklog === undefined ? {} : { cardBacklog }),
     ...(compacting === undefined ? {} : { compacting }),
-    // Kept and shown without its secrets here too (../window/steps.ts).
-    ...(work === undefined ? {} : { work: { messageId: work.messageId, first: work.first, events: work.events } }),
+    // The name, the state and the time of each step. What was run, and what came of it, stays here as a question does.
+    ...(work === undefined ? {} : { work: bareStrip(work) }),
     // What is asked, a command as it is, stays here: only this Machine answers it.
     ...(questions.length === 0 ? {} : { asks: questions.length }),
   }
