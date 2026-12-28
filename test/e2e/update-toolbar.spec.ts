@@ -184,7 +184,7 @@ test('an Available update puts a dot on the version chip; "Update worfy" builds 
   const installRelease = join(root, 'install-release')
   writeFileSync(
     join(bin, 'pnpm'),
-    `#!/bin/sh\nif [ "$*" = "install --frozen-lockfile" ]; then\n  n=0\n  while [ ! -e '${installRelease}' ] && [ $n -lt 2400 ]; do sleep 0.05; n=$((n + 1)); done\n  exit 0\nfi\necho "pnpm stand-in: unsupported: $*" >&2\nexit 2\n`,
+    `#!/bin/sh\nif [ "$1 $2" = "install --frozen-lockfile" ]; then\n  n=0\n  while [ ! -e '${installRelease}' ] && [ $n -lt 2400 ]; do sleep 0.05; n=$((n + 1)); done\n  exit 0\nfi\necho "pnpm stand-in: unsupported: $*" >&2\nexit 2\n`,
   )
   chmodSync(join(bin, 'pnpm'), 0o755)
   const shell = join(root, 'shell', 'sh')
