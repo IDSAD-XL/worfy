@@ -324,9 +324,11 @@ documents PR keeps the same rule.
 
 A PR already merged into the branch of another PR closes its Ticket once that other PR is merged into the main branch
 with it, in a stack of any depth: `land` squashes, so it looks for the commit in the head of the merged PR, by the change
-itself when the branch was rebased. While the other PR is open the first one waits and names it. Merged into a branch
-that no PR brings to the main branch, it is `LAND=red`. When the main branch cannot be fetched, or `gh` does not list the
-PRs, it is unverified, never red.
+itself when the branch was rebased. A change that was reverted there before that merge, or whose files the other PR did
+not bring, does not count; a revert of the revert brings it back. A PR merged with a merge commit into a branch rebased
+afterwards is not found: close its Ticket by hand. While the other PR is open the first one waits and names it. Merged into a branch
+that no PR brings to the main branch, it is `LAND=red`. When the main branch or a commit a revert names cannot
+be fetched, or `gh` does not list the PRs, it is unverified, never red.
 
 `wave-gate check` takes a PR with another base out of the set, and `wave-gate merge` reads each base again before its
 merge. While nothing of the set is merged, another base or no answer of `gh` ends the merge with code 3 and the same set can be

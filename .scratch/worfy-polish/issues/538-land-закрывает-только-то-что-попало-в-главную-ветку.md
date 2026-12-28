@@ -29,6 +29,7 @@ Ticket не становится done, пока его кода нет на гл
 - [ ] Пункт 1: test на stacked PR, на PR, чью base сменили между чтением и merge, и на `worktree.base` вида `origin/release/2.0`.
   - evidence: test-run pass · `bash harness/bin/tests/land-base.test.sh` exit 0 · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
   - evidence: test-run pass · `bash harness/bin/tests/{land-base,land,wave-gate-merge}.test.sh` exit 0 · mac - · 387f1f942d822638c099937baab2b654b7e4be44
+  - evidence: test-run pass · `bash harness/bin/tests/{land-base,land,land-check,wave-gate-merge}.test.sh` exit 0, with a reverted change · mac - · e1c7b25df031a83eb38f31ac9fc67c27ed163b8c
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0; the other suspicions are in the result section · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
 - [ ] CI PR-а зелёный на трёх системах.
@@ -46,6 +47,9 @@ Ticket не становится done, пока его кода нет на гл
    - PR, который уже влит в другую ветку, закрывает Ticket, только когда его правка на главной ветке. После review: `land` делает squash, поэтому
      commit ищется в head влитого PR-а этой ветки, на любой глубине stack-а, а после rebase — по самой правке (`git cherry`). Пока тот PR открыт,
      первый ждёт и называет его. Правка не найдена — `LAND=red`. Не прошёл fetch главной ветки или `gh` не дал список PR-ов — unverified, а не red.
+     После второго review: правка, которую в той ветке отменил `git revert`, не засчитывается, revert этого revert-а её возвращает, и после rebase тоже.
+     Не засчитывается и правка, ни одного файла которой тот PR не принёс. Commit, который называет revert, не найден — unverified.
+     PR, влитый merge commit-ом в ветку, которую потом перебазировали, `land` не находит: Ticket закрывают руками.
    - То же для PR с документами и для docs queue. `wave-gate check` убирает PR с другой базой из набора, `wave-gate merge` спрашивает её ещё раз
      перед каждым merge, до трёх раз. Пока ничего не влито, другая база или молчание `gh` дают exit code 3 без `stopped`: тот же набор можно влить позже.
    - Имя главной ветки skill-ы `ship-ticket`, `continuous-audit` и `overnight-fix-loop` берут одной командой `land --main-branch`. Она читает
@@ -76,7 +80,7 @@ Ticket не становится done, пока его кода нет на гл
 - **`master` без `origin/HEAD`** — не ошибка: `BLOCKED: no ref origin/main` закреплено test-ом 4c в `preflight.test.sh`; выход — `worktree.base` или
   `layout.repos.<repo>.default_branch` в Profile.
 
-Mutant-ы: каждое новое правило ломалось по одному, около 40, и ещё 18 после review, все красные. Живой один: «check без `per_page=100`», он меняет ответ только при 30 и более запусках одного `ci-ok`.
+Mutant-ы: каждое новое правило ломалось по одному, около 40, ещё 18 после первого review и 7 после второго, все красные. Живой один: «check без `per_page=100`», он меняет ответ только при 30 и более запусках одного `ci-ok`.
 Лишний fetch, который нашёл выживший mutant, удалён.
 
 Не проверено: Windows, zsh и bash 5.2 (test-ы шли на bash 3.2), настоящий `gh`, CI на трёх системах, gate fast.

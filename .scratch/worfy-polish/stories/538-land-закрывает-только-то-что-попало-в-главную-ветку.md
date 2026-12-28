@@ -38,7 +38,7 @@ function intoMain(st, v) {
 
 ## 3. База ещё раз, прямо перед merge
 
-Code: `harness/bin/land:1295-1297` · key lines: 1296
+Code: `harness/bin/land:1342-1344` · key lines: 1343
 
 ```js
         // the base once more, right before the merge: verify asks gh many times, and --match-head-commit holds the head only
@@ -54,12 +54,13 @@ Code: `harness/bin/land:1295-1297` · key lines: 1296
 
 ## 4. Squash не прячет влитый stack
 
-Code: `harness/bin/land:506-523` · key lines: 517
+Code: `harness/bin/land:506-525` · key lines: 519
 
 ```js
 function broughtToMain(st, base, sha, seen = new Set()) {
     if (!SHA.test(sha || "")) return {}
-    if (base === st.branch || inHistory(st, sha, `refs/remotes/${st.remote || "origin"}/${st.branch}`)) return { there: true }
+    const main = `refs/remotes/${st.remote || "origin"}/${st.branch}`
+    if (base === st.branch || (inHistory(st, sha, main) && !revertedIn(st, main, sha))) return { there: true }
     if (seen.has(`${base} ${sha}`)) return {}
     seen.add(`${base} ${sha}`)
     const prs = ghJson(st, ["pr", "list", "--head", base, "--state", "all", "--limit", "100", "--json", "number,state,headRefOid,baseRefName,mergeCommit"], `the PRs of ${base}`)
@@ -68,8 +69,9 @@ function broughtToMain(st, base, sha, seen = new Set()) {
         if (p.state === "OPEN") open = open || p.number
         if (p.state !== "MERGED") continue
         if (!haveCommit(st, p.headRefOid, p.number)) throw unread(`the head ${short(p.headRefOid)} of #${p.number}, a merged PR of ${base}, cannot be fetched`)
-        if (!holdsChange(st, p.headRefOid, sha)) continue
-        const next = broughtToMain(st, p.baseRefName, p.mergeCommit && p.mergeCommit.oid, seen)
+        const merged = p.mergeCommit && p.mergeCommit.oid
+        if (!holdsChange(st, p.headRefOid, sha) || !broughtFiles(st, p, merged, sha)) continue
+        const next = broughtToMain(st, p.baseRefName, merged, seen)
         if (next.there) return next
         open = open || next.open
     }
@@ -83,7 +85,42 @@ function broughtToMain(st, base, sha, seen = new Set()) {
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: список PR-ов ветки ограничен 100. Rebase узнаётся по неизменной правке: если при нём решали конфликт в этих строках, ответ будет red.
 
-## 5. То же в merge набора PR-ов
+## 5. Отменённая правка не засчитывается
+
+Code: `harness/bin/land:546-567` · key lines: 560
+
+```js
+function revertedIn(st, head, sha) {
+    const keys = (c) => {
+        needCommit(st, c)
+        const id = readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", c])).split(" ")[0]
+        return id ? [c, id] : [c]
+    }
+    const inside = new Set(keys(sha))
+    const outside = new Set()
+    let reverted = false
+    const log = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "--fixed-strings", "--grep=This reverts commit ", "--format=%H%n%B%x00", `${sha}..${head}`])
+    for (const entry of log.split("\0")) {
+        const commit = entry.trim().slice(0, 40)
+        for (const [, named] of entry.matchAll(/This reverts commit ([0-9a-f]{40})/g)) {
+            const of = keys(named)
+            if (of.some((k) => inside.has(k))) reverted = true
+            else if (of.some((k) => outside.has(k))) reverted = false
+            else continue
+            for (const k of keys(commit)) (reverted ? outside : inside).add(k)
+        }
+    }
+    return reverted
+}
+```
+
+- Что делает: идёт по revert-ам между commit-ом PR-а и head-ом, от старых к новым. Revert правки убирает её, revert этого revert-а возвращает. Commit узнаётся по id или по patch id.
+- Почему здесь: второе review показало, что commit отменённого PR-а остаётся в истории ветки, и `land` закрывал его Ticket. Patch id нужен, потому что после rebase сообщение называет старый id.
+- Без него: Ticket становился бы done, а на главной ветке не было бы ни одного файла его PR-а.
+- Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
+- Риски и пробелы test-ов: правку, вырезанную без слов `This reverts commit`, ловит соседняя проверка: PR должен принести хотя бы один её файл. Частично вырезанная правка засчитывается. Commit, который называет revert, не найден — ответ unverified.
+
+## 6. То же в merge набора PR-ов
 
 Code: `harness/bin/wave-gate:738-748` · key lines: 742
 
@@ -107,7 +144,7 @@ Code: `harness/bin/wave-gate:738-748` · key lines: 742
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: на каждый PR один лишний вызов `gh`.
 
-## 6. Gate видит файлы новой папки
+## 7. Gate видит файлы новой папки
 
 Code: `harness/hooks/gate.mjs:553-561` · key lines: 557
 
@@ -129,7 +166,7 @@ function changedPaths() {
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: в большой папке без `.gitignore` список длинный. Поэтому предупреждение о длинных файлах смотрит только первые 100.
 
-## 7. Две команды `ticket` пишут по очереди
+## 8. Две команды `ticket` пишут по очереди
 
 Code: `harness/bin/ticket:620-629` · key lines: 624
 
@@ -152,7 +189,7 @@ if (writes && !dryRun) {
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: правка файла редактором или самим worfy lock не берёт. `migrate` тоже: ему дано только своё имя временного файла.
 
-## 8. Stop hook без счётчика не держит ход
+## 9. Stop hook без счётчика не держит ход
 
 Code: `harness/hooks/stop.mjs:277-283` · key lines: 282
 
@@ -172,7 +209,7 @@ Code: `harness/hooks/stop.mjs:277-283` · key lines: 282
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: агент может закончить с красным gate; об этом сказано в сообщении. Полный диск заменён в test-е файлом на месте папки.
 
-## 9. Preflight берёт base с его remote
+## 10. Preflight берёт base с его remote
 
 Code: `harness/bin/preflight:551-558` · key lines: 552
 
@@ -193,13 +230,13 @@ Code: `harness/bin/preflight:551-558` · key lines: 552
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: при двух remote-ах, которые не отвечают, ожидание удваивается.
 
-## 10. Что сознательно не меняли
+## 11. Что сознательно не меняли
 
 Red не снимается, когда правки выброшены: gate и Stop hook называют выход, `GATE_SCOPE=all`. Зелёный `fast` по-прежнему снимает red от `full`: нужно решение, что хранить в marker-е. Сводка `after-compact` при `parallel: single` осталась как есть: во входных данных hook-а нет признака Subagent-а.
 
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 
-## 11. Как проверено
+## 12. Как проверено
 
 Test-ы Harness на временных репозиториях со stub-ом вместо `gh`: все `land*.test.sh`, `wave-gate*.test.sh`, `preflight`, `ticket-lock`, `ticket-header`, `gate-scope`, `gate-file-size`, `stop-gate-cycle` — exit code 0. Каждое новое правило ломалось отдельным mutant-ом. `pnpm lint` и проверка типов — exit code 0.
 
@@ -209,7 +246,7 @@ Test-ы Harness на временных репозиториях со stub-ом 
 
 ### 1. Базу stacked PR-а меняют на другую ветку через секунду после того, как `land` её прочитал. Что будет?
 Ответ: Её прочитают ещё раз прямо перед merge, и PR будет ждать. Если смена попала между этим чтением и merge, чтение после merge оставит Ticket открытым.
-Строки: `harness/bin/land:1296-1296`
+Строки: `harness/bin/land:1343-1343`
 
 ### 2. Почему lock берётся до чтения файла, а не перед записью?
 Ответ: Обе команды прочитали бы одно и то же состояние, и вторая записала бы свою копию без строки первой.
