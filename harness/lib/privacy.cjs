@@ -57,7 +57,10 @@
 //   personal(harnessHome) -> { deny: string[] }
 //       The personal list <harnessHome>/user/privacy.json, {"deny": ["…"]}: names the patterns above
 //       cannot know (the other machine of the owner, a nickname). It lives outside every repository.
-//       No file, a broken file or a wrong shape gives { deny: [] }.
+//       No file gives { deny: [] }; a byte order mark, as Windows PowerShell 5 writes one, is passed over.
+//       A file that is there and is no such list throws an Error with a line for the person: a check without
+//       its words would let them through as clean, so the caller refuses, or says that line. The line holds
+//       neither the path (it has the user name) nor any of the content (it is the words).
 //
 // Stand-ins, never a finding: the home folder names test, someone, user, you, runner, runneradmin,
 // RUNNER~1 (the short path of the CI runner), Shared, any <…>, an ellipsis (C:\Users\…) and any
@@ -233,15 +236,25 @@ function maskText(text, options = {}) {
 }
 
 function personal(harnessHome) {
+    const fs = require("node:fs")
+    const path = require("node:path")
+    const broken = (why) => new Error(`the personal list <Harness home>/user/privacy.json ${why}, so its words cannot be checked for: it must be {"deny": ["…"]}`)
+    let text
     try {
-        const fs = require("node:fs")
-        const path = require("node:path")
-        const data = JSON.parse(fs.readFileSync(path.join(String(harnessHome), "user", "privacy.json"), "utf8"))
-        const deny = Array.isArray(data?.deny) ? data.deny.filter((w) => typeof w === "string" && w.trim() !== "") : []
-        return { deny }
-    } catch {
-        return { deny: [] }
+        text = fs.readFileSync(path.join(String(harnessHome), "user", "privacy.json"), "utf8")
+    } catch (e) {
+        if (e.code === "ENOENT" || e.code === "ENOTDIR") return { deny: [] }
+        throw broken(`cannot be read (${e.code})`)
     }
+    let data
+    try {
+        data = JSON.parse(text.replace(/^\uFEFF/, ""))
+    } catch {
+        // The message of JSON.parse quotes the text: left out.
+        throw broken("is not valid JSON in UTF-8")
+    }
+    if (!Array.isArray(data?.deny) || data.deny.some((w) => typeof w !== "string")) throw broken('has no list "deny" of texts')
+    return { deny: data.deny.filter((w) => w.trim() !== "") }
 }
 
 module.exports = { distinctiveHost, findings, hostNeedles, mask, maskText, personal }

@@ -149,7 +149,7 @@ function userName() {
 
 // The personal data of this computer an export must not carry, beyond what privacy.cjs finds by shape:
 // its host name, the user name, the home folder, the root of the worktree `cwd` is in (`repo`, may be
-// null) and the words of the personal list of the Harness home.
+// null) and the words of the personal list of the Harness home; throws while that list cannot be read.
 export function machineContext(io, repo = null) {
     const host = os.hostname()
     const user = userName()

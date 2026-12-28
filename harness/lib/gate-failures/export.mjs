@@ -120,7 +120,13 @@ export function run(argv, io) {
     const parts = groups.map((g, i) => formatPart({ id, at, computer, part: i + 1, parts: groups.length, lines: g.lines }))
 
     // The check, before any output.
-    const ctx = machineContext(io, worktreeRoot(io.cwd))
+    let ctx
+    try {
+        ctx = machineContext(io, worktreeRoot(io.cwd))
+    } catch (error) {
+        io.stderr.write(`gate-failures export: ${error.message}; nothing exported\n`)
+        return 2
+    }
     const found = []
     for (const field of ["name", "platform"]) {
         const rules = leakRules(computer[field], ctx)
