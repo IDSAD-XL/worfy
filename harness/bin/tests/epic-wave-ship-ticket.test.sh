@@ -1647,6 +1647,44 @@ check "epic-wave: step-4-land.md names exit 4 for a missing workflow.ci_check" i
     "$(cat "$(dirname "$EW_SRC")/step-4-land.md")" \
     'the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0'
 
+# The cleanup after the merge (epic-wave, section 4): the block removes a tree with nothing to lose and its branch, and
+# keeps one that holds a file or a commit nobody else has. It runs on a repository with a gh stand-in that gives the PR's head.
+CLEAN_BLOCK="$(skill_block "$EW" 'KEEP: $W could not be checked')"
+check "cleanup: the block is in epic-wave section 4" bash -c '[ -n "$1" ] && [[ "$2" == *"KEEP: \$W could not be checked"* ]]' _ "$CLEAN_BLOCK" "$(section "$EW" 4)"
+check "cleanup: nothing is forced" lacks_re_text "$CLEAN_BLOCK" '--force'
+check "cleanup: ship-ticket step 11 sends a single ticket to the same block" in_flat "$(cat "$(dirname "$ST_SRC")/step-11-close.md")" 'section 4, "Cleanup after the merge" in `step-4-order-deploy-and-documents.md`, which keeps a tree that still holds unsaved work.'
+CR="$T/cleanup"; mkdir -p "$CR/bin"; git init -q -b main "$CR/repo"
+printf '#!/bin/sh\n[ -s "%s/head" ] || exit 1\ncat "%s/head"\n' "$CR" "$CR" >"$CR/bin/gh"; chmod +x "$CR/bin/gh"
+cg() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+echo node_modules/ >"$CR/repo/.gitignore"; cg "$CR/repo" add -A; cg "$CR/repo" commit -q -m init
+clean_case() { # clean_case <shell> <name> <what the tree holds> [detached] -> $cout; the PR's head is the first commit of the branch
+    local w="$CR/wt-$2" b="$CLEAN_BLOCK" br="$2"
+    cg "$CR/repo" worktree add -q -b "$2" "$w" main; cg "$w" commit -q --allow-empty -m work
+    git -C "$w" rev-parse HEAD >"$CR/head"
+    [ "${4:-}" = detached ] && { git -C "$w" checkout -q --detach; br=''; }
+    case "$3" in
+        ignored) mkdir "$w/node_modules"; echo x >"$w/node_modules/x" ;;
+        untracked) echo x >"$w/note.md" ;;
+        changed) echo x >>"$w/.gitignore" ;;
+        commit) cg "$w" commit -q --allow-empty -m later ;;
+        nohead) : >"$CR/head" ;;
+    esac
+    b="${b//<repo>/$CR/repo}"; b="${b//<worktree>/$w}"; b="${b//<branch>/$br}"; b="${b//<N>/7}"
+    cout="$(cd "$CR" && PATH="$CR/bin:$PATH" "$1" -c "$b" 2>&1)"
+}
+has_branch() { git -C "$CR/repo" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
+for sh in "${SHELLS[@]}"; do
+    clean_case "$sh" "$sh-saved" ignored
+    check "$sh: cleanup: a tree with all its work in the PR goes, packages included, and its branch [$cout]" test ! -e "$CR/wt-$sh-saved" -a "$(has_branch "$sh-saved"; echo $?)" = 1
+    clean_case "$sh" "$sh-review" nothing detached
+    check "$sh: cleanup: a verifier's detached tree goes, no branch is deleted [$cout]" test ! -e "$CR/wt-$sh-review" -a "$(has_branch "$sh-review"; echo $?)" = 0
+    for what in untracked changed commit nohead; do
+        clean_case "$sh" "$sh-$what" "$what"
+        check "$sh: cleanup: $what — the tree and its branch stay, and the reason is printed [$cout]" \
+            test -d "$CR/wt-$sh-$what" -a "$(has_branch "$sh-$what"; echo $?)" = 0 -a "${cout#KEEP: }" != "$cout"
+    done
+done
+
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"
 
