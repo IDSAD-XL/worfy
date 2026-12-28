@@ -130,8 +130,8 @@
 //
 // The queue of the heavy checks (lib/heavy-queue.cjs). Each script the gate starts waits for a place among the heavy
 // checks of this computer, one place per script and not per run, and says so on stdout while it waits. In a hook, whose
-// limit is 900 s, the scripts of a run wait 5 minutes together, else 25: a script with no place by then does not run,
-// and the run is not verified, never red. The time of a script is its own, without the wait.
+// limit is 900 s, the scripts of a run wait 5 minutes together, else 9, as an agent's Bash call takes 10 at most
+// (GATE_WAIT_MS): a script with no place by then does not run, and the run is not verified, never red. The time of a script is its own, without the wait.
 // shortcut: a gate killed with SIGKILL frees the place while its script may still run, redo when the start through
 // spawnSync goes, which names the child only once it has ended.
 //
@@ -208,7 +208,7 @@ import { fileURLToPath } from "node:url"
 import { cachedTimes, cacheTimeRecord, playwrightFailures, pruneLogs, runLogDir, stepLine, timingLine, writeScriptLog, writeTimings } from "./gate-log.mjs"
 import { endedBySignal, firstWritten, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag, writeStamps } from "./gate-paths.mjs"
 import { git as GIT } from "./eval-env.cjs"
-import { takePlace } from "../lib/heavy-queue.cjs"
+import { GATE_WAIT_MS, takePlace } from "../lib/heavy-queue.cjs"
 
 const WINDOWS = process.platform === "win32"
 const USAGE = "usage: node gate.mjs [<profile>]   profile: fast (the default), full, or a key of root or workspace in the gate registry\n"
@@ -1205,7 +1205,7 @@ async function main() {
     const logDir = runLogDir(STATE, tag) // named by the time the scripts start, written at the end
     // How long the scripts of this run may still wait for a place, all together.
     // A test may shorten it (CLAUDE_GATE_PLACE_WAIT_MS), never lengthen it.
-    const placeLimit = (/"hook_event_name"\s*:/.test(hookIn) ? 5 : 25) * 60_000
+    const placeLimit = /"hook_event_name"\s*:/.test(hookIn) ? GATE_WAIT_MS.hook : GATE_WAIT_MS.agent
     let placeWaitMs = Math.min(Number(process.env.CLAUDE_GATE_PLACE_WAIT_MS) || placeLimit, placeLimit)
     let around // the fingerprint of the files outside every package, the same for each of them; counted once
     const greens = [] // [cache file, fingerprint] of each package whose scripts all passed
@@ -1257,7 +1257,7 @@ async function main() {
             failuresFile = path.join(STATE, `.run-${tag}-${process.pid}-${number}.failures.jsonl`)
             remove(failuresFile)
             const asked = performance.now()
-            const place = await takePlace({ label: `gate ${script}`, waitMs: Math.max(0, placeWaitMs), say: (text) => say(`[gate] ${label}: ${text}`) })
+            const place = await takePlace({ label: `gate ${script}`, key: `gate ${PROFILE} ${label}`, waitMs: Math.max(0, placeWaitMs), say: (text) => say(`[gate] ${label}: ${text}`) })
             const startedAt = performance.now()
             placeWaitMs -= startedAt - asked
             await stopIfTold()

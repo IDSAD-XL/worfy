@@ -1,7 +1,7 @@
 // The memory of the computer while agents work (worfy-polish ticket 550). About 50 agents, each with its own type check
 // and lint, once took more than the whole memory of a Mac, and macOS stopped every app, worfy too, with no word before.
 // This says it earlier: which Session uses the memory and with which programs. The windows show it as a toast with
-// "Interrupt" and "Open" (src/renderer/memory/pressure-toast.ts), memory-watch-app.ts wires it into the app.
+// "Interrupt" and "Open" (src/renderer/memory/MemoryPressure.tsx), memory-watch-app.ts wires it into the app.
 //
 // What it costs: while a Session works, a read of the system's own numbers every WATCH_MS, with no process started.
 // While no Session works there is no timer. Only when the memory is short is the list of processes read, at most once in
@@ -12,7 +12,8 @@
 // macOS only when macOS does not call its memory normal: a small Mac works for days with a tenth available.
 //
 // No flicker: a warning comes after LOW_TICKS low reads in a row and goes after CALM_TICKS calm ones, and calm begins
-// at CALM_SHARE, above LOW_SHARE. Between the two everything stays as it is. The warning names one Session and stays with
+// at CALM_SHARE, above LOW_SHARE. Between the two everything stays as it is. The word of macOS may go to and fro: a Session
+// a warning has let go is not named again for AGAIN_MS, unless the memory runs out much further. The warning names one Session and stays with
 // it while that Session uses SESSION_SHARE of the memory; no Session does — another program took it, and worfy has
 // nothing to stop, so it says nothing.
 import { randomUUID } from 'node:crypto'
@@ -25,6 +26,10 @@ export const LOW_SHARE = 0.15
 export const CALM_SHARE = 0.2
 export const LOW_TICKS = 2
 export const CALM_TICKS = 3
+/** How long a Session a warning has let go is not named again, unless less than MUCH_LESS is available. */
+export const AGAIN_MS = 5 * 60_000
+/** Under this share there is no time to wait. */
+const MUCH_LESS = LOW_SHARE / 2
 /** Below this share of the memory a Session is not the reason it runs out. */
 export const SESSION_SHARE = 0.1
 /** How many programs a warning names. */
@@ -98,43 +103,81 @@ export function processRows(platform: NodeJS.Platform, listing: string): Process
 const RUNTIMES: ReadonlySet<string> = new Set(['node', 'bun', 'deno', 'python', 'python3'])
 /** File names that say nothing: the package they lie in does. */
 const EMPTY_NAMES: ReadonlySet<string> = new Set(['cli', 'index', 'main', 'bin', 'run', 'start'])
-/** The options of a runtime that take code, not a script. */
-const CODE_OPTIONS: ReadonlySet<string> = new Set(['-e', '-p', '-pe', '--eval', '--print', '-c'])
+/** The options of a runtime with a value in the next word, which is no script. */
+const VALUE_OPTIONS: ReadonlySet<string> = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '-C', '--conditions', '--title', '-W', '-X'])
+/** Its options with no value: any other one may have its value in the next word, or is code. */
+const BARE_OPTIONS: ReadonlySet<string> = new Set(['--no-warnings', '--enable-source-maps', '--expose-gc', '--inspect', '--inspect-brk', '--test', '-B', '-E', '-I', '-O', '-s', '-u'])
 /** What a name of a program may hold: anything else may be a piece of somebody's text. */
 const PLAIN_NAME = /^[\w.@+-]{1,40}$/u
+/** A file in a folder of programs: the path ends there, whatever follows. */
+const IN_BIN = /[\\/]s?bin[\\/][^\\/]+$/u
+/** A script by its extension: a path cut at a space has none. */
+const SCRIPT = /[\\/][^\\/]+\.(?:[cm]?[jt]sx?|py)$/u
 
 /** The name of a program or script at `path`, without its folders and its extension; null for what is no plain name. */
 function nameAt(path: string): string | null {
-  const parts = path.split(/[\\/]/u).filter((part) => part !== '')
-  const name = (parts.at(-1) ?? '').replace(/\.(?:exe|cmd|[cm]?[jt]s|py)$/iu, '')
-  if (EMPTY_NAMES.has(name)) {
-    const at = parts.lastIndexOf('node_modules')
-    const holder = at === -1 ? undefined : parts[at + 1]?.startsWith('@') === true ? parts[at + 2] : parts[at + 1]
-    if (holder !== undefined && PLAIN_NAME.test(holder)) return holder
-  }
+  const name = (path.split(/[\\/]/u).at(-1) ?? '').replace(/\.(?:exe|cmd|[cm]?[jt]sx?|py)$/iu, '')
   return PLAIN_NAME.test(name) ? name : null
+}
+
+/** The program of a package in a `node_modules` folder, wherever the line names it: a path before it may hold a space. */
+function packageIn(command: string): string | null {
+  const tail = /.*?node_modules[\\/]((?!\.pnpm)[^\s"']+)/u.exec(command)?.[1]
+  if (tail === undefined) return null
+  // `.bin/eslint` and `typescript/bin/tsc` are programs; any other file of a package is a piece of it.
+  const program = /(?:^|[\\/])\.?bin[\\/]([^\\/]+)$/u.exec(tail)?.[1]
+  const name = program === undefined ? null : nameAt(program)
+  if (name !== null && !EMPTY_NAMES.has(name)) return name
+  const [scope = '', inScope = ''] = tail.split(/[\\/]/u)
+  return nameAt(scope.startsWith('@') ? inScope : scope)
+}
+
+/** How many words the path of the program takes: `ps` does not quote one with a space in it. */
+function programWords(command: string, words: readonly string[]): number {
+  const first = words[0] ?? ''
+  if (command.startsWith('"') || !/[\\/]/u.test(first) || IN_BIN.test(first)) return 1
+  let taken = 1
+  for (let at = 1; at < Math.min(words.length, 8); at += 1) {
+    const word = words[at] ?? ''
+    // An option or another whole path: the arguments have begun.
+    if (/^(?:[-/\\"(]|[A-Za-z]:[\\/])/u.test(word)) break
+    if (/[\\/]/u.test(word)) taken = at + 1
+  }
+  return taken
+}
+
+/** The script a runtime runs by its arguments; null when that is not sure. */
+function scriptOf(args: readonly string[]): string | null {
+  for (let at = 0; at < args.length; at += 1) {
+    const word = args[at] ?? ''
+    if (!word.startsWith('-')) return SCRIPT.test(word) ? nameAt(word) : null
+    if (word === '-m') return nameAt((args[at + 1] ?? '').split('.')[0] ?? '')
+    if (VALUE_OPTIONS.has(word)) at += 1
+    // `--name=value` holds its value, unless that value is the code; an option not known here may take the next word.
+    else if (!BARE_OPTIONS.has(word) && (!/^--[\w-]+=/u.test(word) || /^--(?:eval|print)=/u.test(word))) return null
+  }
+  return null
 }
 
 /**
  * The program of a command line in one word: `tsc` for `node /repo/node_modules/typescript/bin/tsc --noEmit`. Never an
- * argument, which can hold a token or a person's text.
+ * argument, which can hold a token or a person's text, nor a piece of a path with a space: where the line does not say
+ * for sure, the runtime, or "another program".
  */
 export function programOf(command: string): string {
   const words = [...command.matchAll(/"([^"]*)"|(\S+)/gu)].map((match) => match[1] ?? match[2] ?? '')
-  const program = nameAt(words[0] ?? '') ?? 'another program'
-  if (!RUNTIMES.has(program.toLowerCase())) {
-    // The agent itself, whose path may hold a space (`Application Support`), which `ps` does not quote.
-    const agent = /[\\/](claude|codex)(?:\.exe)?$/iu.exec(command.split(/\s-/u, 1)[0] ?? '')?.[1]
-    return agent?.toLowerCase() ?? program
-  }
+  // The agent itself, before its first option.
+  const agent = /[\\/](claude|codex)(?:\.exe)?"?$/iu.exec(command.split(/\s-/u, 1)[0] ?? '')?.[1]
+  if (agent !== undefined) return agent.toLowerCase()
+  const taken = programWords(command, words)
+  const path = words.slice(0, taken).join(' ')
+  const name = nameAt(path)
+  const runtime = name !== null && RUNTIMES.has(name.toLowerCase())
+  if (name === null || (taken > 1 && !runtime && !IN_BIN.test(path))) return 'another program'
+  if (!runtime) return name
   // A worker of vitest names itself: `node (vitest 3)`.
-  const titled = /^\((\w+)/u.exec(words[1] ?? '')?.[1]
-  if (titled !== undefined) return titled
-  // The first word that is no option and has a folder in it: the script. Code given on the command line is none.
-  const at = words.findIndex((word, index) => index > 0 && !word.startsWith('-'))
-  if (at === -1 || words.slice(1, at).some((word) => CODE_OPTIONS.has(word))) return program
-  const script = words[at] ?? ''
-  return (/[\\/]/u.test(script) ? nameAt(script) : null) ?? program
+  const titled = /^\((\w+)/u.exec(words[taken] ?? '')?.[1]
+  return titled ?? packageIn(command) ?? scriptOf(words.slice(taken)) ?? name
 }
 
 /** A Session whose agent works: what it is called, and the processes worfy started for it. */
@@ -187,6 +230,8 @@ export class MemoryWatch {
   /** Reads in a row in which the Session of the warning did not work: between two turns it does not for a moment. */
   private idleTicks = 0
   private listedAt = Number.NEGATIVE_INFINITY
+  /** The Session a warning named last, and when it let it go; see AGAIN_MS. */
+  private letGo: { sessionId: string; at: number } | null = null
   /** The read under way: one that takes longer than WATCH_MS is not started twice. */
   private ticking: Promise<void> | null = null
   /** What failed last, so that a read that keeps failing is logged once. */
@@ -272,12 +317,14 @@ export class MemoryWatch {
       .sort((a, b) => b.usedKb - a.usedKb)
     if (users.some((user) => user.session.id === this.warningValue?.sessionId)) return
     const [top] = users
-    if (top !== undefined) {
+    const rests = top !== undefined && this.letGo?.sessionId === top.session.id && this.listedAt - this.letGo.at < AGAIN_MS && memory.availableKb >= memory.totalKb * MUCH_LESS
+    if (top !== undefined && !rests) {
       this.tell({ id: randomUUID(), sessionId: top.session.id, who: top.session.who, ...memory, usedKb: top.usedKb, programs: top.programs })
     } else if (this.warningValue !== null) this.tell(null)
   }
 
   private tell(warning: MemoryWarning | null): void {
+    if (this.warningValue !== null) this.letGo = { sessionId: this.warningValue.sessionId, at: (this.deps.now ?? Date.now)() }
     this.warningValue = warning
     this.calmTicks = 0
     this.idleTicks = 0

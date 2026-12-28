@@ -69,5 +69,5 @@ export default [
   ...memoryHandlers(appMemory),
   // The memory of the computer (src/main/diagnostics/memory-watch-app.ts); its events go to every window from there.
   defineHandler(memoryPressure, () => currentMemoryWarning()),
-  defineHandler(memoryInterrupt, async ({ sessionId }) => ({ interrupted: await interruptWork(sharedRegistry(), sessionId) })),
+  defineHandler(memoryInterrupt, async ({ sessionId, endTasks }) => ({ interrupted: await interruptWork(sharedRegistry(), sessionId, endTasks) })),
 ] satisfies HandlerModule

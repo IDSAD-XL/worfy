@@ -7,6 +7,7 @@
 // The memory of the whole computer (src/main/diagnostics/memory-watch.ts, worfy-polish ticket 550) comes through
 // `memory.pressure` and `memory.pressureChanged`: the warning that a Session uses so much that it runs out.
 import { z } from 'zod'
+import { endTasksSchema } from '../agent/events'
 import { memoryUsageSchema, memoryWarningSchema } from '../memory'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -25,8 +26,11 @@ export const memoryPressure = invokeChannel('memory.pressure', z.void(), memoryW
 /** A warning came, or went (null). */
 export const memoryPressureChanged = eventChannel('memory.pressureChanged', memoryWarningSchema.nullable(), 'local')
 
-/** Ends the work of the Session a warning names: its turn, and its background tasks. False: nothing of it ran. */
-export const memoryInterrupt = invokeChannel('memory.interrupt', z.object({ sessionId: z.string().min(1) }), z.object({ interrupted: z.boolean() }), 'local')
+/**
+ * Ends the work of the Session a warning names: its turn, and its background tasks. False: nothing of it ran. Refused while
+ * more background tasks live than `endTasks`, the number the person agreed to end (worfy-polish ticket 561).
+ */
+export const memoryInterrupt = invokeChannel('memory.interrupt', z.object({ sessionId: z.string().min(1), endTasks: endTasksSchema.optional() }), z.object({ interrupted: z.boolean() }), 'local')
 
 declare module './channels' {
   interface IpcContract {

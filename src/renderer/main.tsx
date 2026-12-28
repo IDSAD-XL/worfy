@@ -35,7 +35,7 @@ import { ToastRegion } from './toast/ToastRegion'
 import { installPrInboxDigest } from './pr-inbox/digest'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
-import { installMemoryPressureToast } from './memory/pressure-toast'
+import { MemoryPressure } from './memory/MemoryPressure'
 import { followFirstRunReport } from './shell/first-run-store'
 
 export function App() {
@@ -79,6 +79,8 @@ export function App() {
         history={<RunsView activeProjectId={active?.id} />}
       />
       <ToastRegion projectId={active?.id} />
+      {/* The toast of a computer that runs out of memory, and the question before its Interrupt. */}
+      <MemoryPressure />
       {/* «Quitting worfy» while the quit waits for the agents' external commands (shell/QuittingDialog.tsx). */}
       <QuittingDialog />
       {/* The tooltips of the inactive write actions on a read-only Linked machine (projects/read-only.ts). */}
@@ -115,8 +117,6 @@ if (container) {
   // A failed row "Harness on Claude Code" of Health: the Harness does not hold on a Claude Code version
   // (worfy-harness-guarantees ticket 09).
   installHarnessClaudeToasts()
-  // The computer runs out of memory: which Session uses it (worfy-polish ticket 550).
-  installMemoryPressureToast()
   // The checks shown take the rows that come after a check answered (the same ticket).
   followFirstRunReport()
   // The offer of the team reviewer after a Project is added (worfy-human-review ticket 09), and the

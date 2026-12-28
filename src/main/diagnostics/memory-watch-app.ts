@@ -4,6 +4,7 @@
 // the background are what fills the memory, and an interrupt of the turn alone leaves them.
 import { execFile } from 'node:child_process'
 import { basename } from 'node:path'
+import { tasksWouldEnd } from '../../shared/agent/background-tasks'
 import { memoryUserText, type MemoryWarning } from '../../shared/memory'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
@@ -67,12 +68,22 @@ export function workingSessions(registry: Pick<SessionRegistry, 'list' | 'find'>
   })
 }
 
-/** Ends the work of a Session, as a person's Interrupt does and its background tasks with it; false: nothing of it ran. */
-export async function interruptWork(registry: Pick<SessionRegistry, 'find' | 'noteInput'>, sessionId: string): Promise<boolean> {
+/** What an Interrupt with more background tasks than the person agreed to is refused with (tasksWouldEnd). */
+export const INTERRUPT_ENDS = 'this Interrupt'
+
+/**
+ * Ends the work of a Session, as a person's Interrupt does and its background tasks with it; false: nothing of it ran.
+ * Throws while more background tasks live than `endTasks`, the number the person agreed to end (ticket 561): nothing ended.
+ * A run that waits for this work hears of its end from the Session (stopWork), also from an agent that does not answer in
+ * `timeoutMs`.
+ */
+export async function interruptWork(registry: Pick<SessionRegistry, 'find' | 'noteInput'>, sessionId: string, endTasks = 0, timeoutMs?: number): Promise<boolean> {
   const session = registry.find(sessionId)
   if (session === undefined || !works(session)) return false
-  if (session.interruptible) registry.noteInput(session.id, 'interrupted the turn')
-  await session.stopWork()
+  const tasks = session.backgroundTasks().length
+  if (tasks > endTasks) throw new Error(tasksWouldEnd(tasks, INTERRUPT_ENDS))
+  registry.noteInput(session.id, session.interruptible ? 'interrupted the turn' : 'ended the background tasks')
+  await session.stopWork(timeoutMs)
   return true
 }
 

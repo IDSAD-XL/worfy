@@ -193,6 +193,8 @@ function takeWriteLock(LOCK, { staleMs = 60_000, waitMs = 10_000, deadOwner = fa
         throw new Error(`cannot take the lock ${LOCK}: ${e.message}`, { cause: e })
     }
     const release = () => {
+        // A process that takes many locks one after another keeps no listener for each.
+        process.off("exit", release)
         if (ownerOf(LOCK) !== TOKEN) return
         try {
             fs.rmSync(LOCK, { recursive: true, force: true })

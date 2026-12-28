@@ -846,16 +846,23 @@ export class Session {
     this.endBeforeAgent()
   }
 
-  /**
-   * Ends a turn whose message has reached no process, which is still being started. The `result` is worfy's own, no agent has
-   * one to give: who follows the turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
-   */
+  /** Ends a turn whose message has reached no process, which is still being started. */
   private endBeforeAgent(): void {
+    this.tellInterrupted('The turn was interrupted before the agent started.', true)
+    this.turnEnds(TURN_INTERRUPTED)
+    this.setState('starting')
+  }
+
+  /**
+   * An interrupted `result` of worfy's own, where no agent gives one: who follows the work (the chat, an Autopilot run, a
+   * scheduled run) hears its end as of any interrupted turn. It tells no cost (0). `noRequest`: no turn of the agent ended.
+   */
+  private tellInterrupted(error: string, noRequest: boolean): void {
     this.emit({
       type: 'result',
       subtype: 'interrupted',
       isError: true,
-      error: 'The turn was interrupted before the agent started.',
+      error,
       text: null,
       costUsd: 0,
       durationMs: 0,
@@ -863,10 +870,8 @@ export class Session {
       usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
       terminalReason: 'interrupted',
       interrupted: true,
-      beforeAgent: true,
+      ...(noRequest ? { beforeAgent: true as const } : {}),
     })
-    this.turnEnds(TURN_INTERRUPTED)
-    this.setState('starting')
   }
 
   private turnEnds(failure: string | null): void {
@@ -917,8 +922,9 @@ export class Session {
    * person goes on in it. Their next message reaches the agent; what was in the queue waits for "Send queued". A turn that
    * outlives `timeoutMs`, or a background task this process ever had, would let the agent go on by itself: its process is
    * replaced then, with the same conversation. An ended task counts too: its notification waits in Claude Code's own
-   * queue, an interrupt leaves it there, and it starts a turn. Settles once the work is stopped and that process has
-   * started; a call meanwhile is the same stop.
+   * queue, an interrupt leaves it there, and it starts a turn. Work that ends so, without an interrupted `result` of the
+   * agent, gets worfy's own: a run that waits for it would send its message again, or wait for ever (worfy-polish ticket
+   * 550). Settles once the work is stopped and that process has started; a call meanwhile is the same stop.
    */
   stopWork(timeoutMs = HALT_TURN_MS): Promise<void> {
     this.stopUnderWay ??= this.stopNow(timeoutMs).finally(() => (this.stopUnderWay = null))
@@ -936,6 +942,8 @@ export class Session {
       if (inTurn(this.stateValue)) this.endBeforeAgent()
       return
     }
+    const ended = this.turnsEndedValue.count
+    let untold = this.liveTaskList.length > 0
     if (inTurn(this.stateValue)) {
       this.stopping += 1
       try {
@@ -943,10 +951,11 @@ export class Session {
       } finally {
         this.stopping -= 1
       }
+      untold = this.turnsEndedValue.count === ended || this.turnsEndedValue.failure !== TURN_INTERRUPTED
     }
     // Closed, or its process replaced meanwhile. After a halt (worfy quits) neither line below does anything.
     if (this.run !== run) return
-    if (inTurn(this.stateValue) || run.hadTasks) await this.restartProcess({ atOnce: true })
+    if (inTurn(this.stateValue) || run.hadTasks) await this.restartProcess({ atOnce: true, tell: untold })
     else if (this.stateValue === 'idle') this.next()
   }
 
@@ -1367,9 +1376,9 @@ export class Session {
    * before it ended; the turn stays interrupted and what was in the queue held, as after an Interrupt, and what was sent
    * since goes on in that process. `endTasks`: that
    * many live tasks do not keep it, a person said they may end. `atOnce` (stopWork): no turn is waited for, and live
-   * background tasks end with the process.
+   * background tasks end with the process. `tell`: worfy tells the end of that work, as no agent did.
    */
-  private async restartProcess({ atOnce = false, endTasks = 0 } = {}): Promise<boolean> {
+  private async restartProcess({ atOnce = false, endTasks = 0, tell = false } = {}): Promise<boolean> {
     const run = this.run
     const handle = run?.handle ?? null
     if (run === null || handle === null) throw new Error("The Session's agent is not running")
@@ -1391,8 +1400,11 @@ export class Session {
       if (this.stateValue === 'idle') this.next()
       return false
     }
-    // An interrupt without an answer, or none sent (stopWork): the turn ends with its process, and no result tells of it.
-    if (inTurn(this.stateValue)) this.turnEnds(TURN_INTERRUPTED)
+    // An interrupt without an answer: the turn ends with its process, and no result of the agent tells of it.
+    const cut = inTurn(this.stateValue)
+    if (cut) this.turnEnds(TURN_INTERRUPTED)
+    // Before resetTasks(): a run that hears first that no task lives would take its work for done.
+    if (tell) this.tellInterrupted(cut ? 'The turn was interrupted, and the agent did not answer: worfy ended it.' : 'The background tasks were ended.', !cut)
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null

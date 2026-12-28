@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CALM_TICKS, computerMemory, LIST_MS, LOW_SHARE, LOW_TICKS, MemoryWatch, processRows, programOf, usageUnder, WATCH_MS, type MemoryWatchDeps, type ProcessRow, type WorkingSession } from '../../src/main/diagnostics/memory-watch'
+import { AGAIN_MS, CALM_TICKS, computerMemory, LIST_MS, LOW_SHARE, LOW_TICKS, MemoryWatch, processRows, programOf, usageUnder, WATCH_MS, type MemoryWatchDeps, type ProcessRow, type WorkingSession } from '../../src/main/diagnostics/memory-watch'
 import { interruptWork, workingSessions } from '../../src/main/diagnostics/memory-watch-app'
 import { memoryUserText, memoryWarningSchema, memoryWarningText, type MemoryWarning } from '../../src/shared/memory'
 
@@ -94,6 +94,73 @@ describe('the warning', () => {
     state.free = 8.2
     await pass(5)
     expect(told).toHaveLength(1)
+  })
+
+  it('names the Session that uses the most, not the first of the list', async () => {
+    const { state, told, pass } = watching()
+    state.rows = [...BUSY, row(201, 200, 30, 'cargo build')]
+    state.free = 4
+    await pass(LOW_TICKS)
+    expect(told).toHaveLength(1)
+    expect(told[0]).toMatchObject({ sessionId: 'session-2', usedKb: 31 * GB })
+    state.sessions = [second, first]
+    await pass(LIST_MS / WATCH_MS)
+    expect(told).toHaveLength(1)
+  })
+
+  it('counts calm reads in a row only: reads between the two thresholds among them begin the count anew', async () => {
+    const { state, told, pass } = watching()
+    state.free = 4
+    await pass(LOW_TICKS)
+    for (let round = 0; round < 3; round += 1) {
+      state.free = 20
+      await pass(CALM_TICKS - 1)
+      state.free = 8.2
+      await pass(1)
+    }
+    expect(told).toHaveLength(1)
+    state.free = 20
+    await pass(CALM_TICKS)
+    expect(told).toEqual([expect.anything(), null])
+  })
+
+  it('does not name the same Session again for some minutes, as the word of macOS goes to and fro; much less memory is told at once', async () => {
+    const { state, told, pass } = watching()
+    state.free = 5
+    await pass(LOW_TICKS)
+    const from = state.now
+    while (state.now - from < AGAIN_MS - LIST_MS) {
+      state.normal = true
+      await pass(CALM_TICKS)
+      state.normal = false
+      await pass(LOW_TICKS + 1)
+    }
+    expect(told).toEqual([expect.anything(), null])
+    // Under half of the threshold there is no time to wait.
+    state.free = 3
+    await pass(LIST_MS / WATCH_MS)
+    expect(told).toEqual([expect.anything(), null, expect.objectContaining({ sessionId: 'session-1' })])
+    state.normal = true
+    await pass(CALM_TICKS)
+    state.normal = false
+    state.free = 5
+    await pass(AGAIN_MS / WATCH_MS - LIST_MS / WATCH_MS)
+    expect(told).toHaveLength(4)
+    await pass((2 * LIST_MS) / WATCH_MS)
+    expect(told).toHaveLength(5)
+  })
+
+  it('that pause is of the Session it named: another one is named at once', async () => {
+    const { state, told, pass } = watching()
+    state.free = 5
+    await pass(LOW_TICKS)
+    state.free = 30
+    await pass(CALM_TICKS)
+    state.sessions = [second]
+    state.rows = [row(200, 1, 12, '/opt/claude')]
+    state.free = 5
+    await pass(LIST_MS / WATCH_MS)
+    expect(told).toEqual([expect.anything(), null, expect.objectContaining({ sessionId: 'session-2' })])
   })
 
   it('stays with the Session it named in a pause between two turns', async () => {
@@ -245,6 +312,24 @@ describe('the name of a program', () => {
     ['"C:\\Program Files\\nodejs\\node.exe" "C:\\my repo\\node_modules\\typescript\\bin\\tsc" -p x', 'tsc'],
     ['C:\\Windows\\System32\\cmd.exe /c x', 'cmd'],
     ['(some thing)', 'another program'],
+    // A folder with a space, which `ps` does not quote: never a piece of the path.
+    ['node /home/user/my repo/node_modules/typescript/bin/tsc --noEmit', 'tsc'],
+    ['node /home/user/my repo/scripts/build.js', 'node'],
+    ['/home/user/my own tools/bin/node /repo/node_modules/vitest/vitest.mjs', 'vitest'],
+    ['C:\\Program Files\\nodejs\\node.exe C:\\repo\\node_modules\\eslint\\bin\\eslint.js', 'eslint'],
+    ['/home/user/my own tools/thing/server --port 1', 'another program'],
+    ['/home/user/my own/claude --resume 1', 'claude'],
+    // Never an argument or the value of an option.
+    ['node --eval=fetch("/a/SECRET.js") /b/SECRET.js', 'node'],
+    ['python -uc print("/a/SECRET.py")', 'python'],
+    ['node --env-file /home/user/SECRET.js /repo/tools/serve.js', 'serve'],
+    ['node --env-file=/home/user/SECRET /repo/tools/serve.js', 'serve'],
+    ['node --a-new-option /home/user/SECRET.js /repo/tools/serve.js', 'node'],
+    ['node --require /home/user/SECRET.js /repo/tools/serve.js', 'serve'],
+    ['/usr/bin/cat src/SECRET.ts', 'cat'],
+    ['python3 -m pytest /repo/tests/SECRET.py', 'pytest'],
+    ['python3 -u /repo/tools/audit.py --key SECRET', 'audit'],
+    ['node /repo/node_modules/.pnpm/vitest@4.0.0/node_modules/vitest/dist/workers/forks.js', 'vitest'],
     ['', 'another program'],
   ])('%s: %s', (command, name) => {
     expect(programOf(command)).toBe(name)
@@ -285,6 +370,17 @@ describe('the Sessions of the app', () => {
     ])
   })
 
+  it('Interrupt with more background tasks than the person agreed to ends nothing, and says how many', async () => {
+    const tasks = made('tasks', { turn: true, tasks: 3 })
+    const { registry, noteInput } = registryOf(tasks)
+    const words = '3 background tasks of this Session are still running, and this Interrupt would end them.'
+    await expect(interruptWork(registry, 'tasks')).rejects.toThrow(words)
+    await expect(interruptWork(registry, 'tasks', 2)).rejects.toThrow(words)
+    expect(tasks.stopWork).not.toHaveBeenCalled()
+    expect(noteInput).not.toHaveBeenCalled()
+    expect(await interruptWork(registry, 'tasks', 3)).toBe(true)
+  })
+
   it('Interrupt ends the turn and the background tasks, those of a Session without a turn too', async () => {
     const turn = made('turn', { turn: true })
     const tasks = made('tasks', { tasks: 50 })
@@ -293,7 +389,8 @@ describe('the Sessions of the app', () => {
     expect(await interruptWork(registry, 'turn')).toBe(true)
     expect(turn.stopWork).toHaveBeenCalledTimes(1)
     expect(noteInput).toHaveBeenCalledExactlyOnceWith('turn', 'interrupted the turn')
-    expect(await interruptWork(registry, 'tasks')).toBe(true)
+    expect(await interruptWork(registry, 'tasks', 50)).toBe(true)
+    expect(noteInput).toHaveBeenLastCalledWith('tasks', 'ended the background tasks')
     expect(tasks.stopWork).toHaveBeenCalledTimes(1)
     expect(await interruptWork(registry, 'idle')).toBe(false)
     expect(await interruptWork(registry, 'gone')).toBe(false)
