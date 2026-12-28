@@ -31,14 +31,22 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 ## Готово, когда
 
 - [ ] `worfy_find` находит функцию по словам «schedule», «archive session», «masking level», «github account»; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-calls-catalog.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] По просьбе создать Schedule, поменять настройку Project-а, архивировать Session в чате появляется карточка; до Accept ничего не меняется, после него работает тот же обработчик, что у окна; test на каждый.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-calls.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] Карточка показывает то, что будет выполнено, из входа и текущего состояния; test на расхождение со словами модели и на состояние, которое изменилось до Accept.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-calls.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] Снимки карточек в обеих темах: Schedule, настройка, несколько изменений, общая карточка, после Accept, отказ.
 - [ ] Неверный вход, отказ обработчика, неизвестная и закрытая функция дают понятный текст и ничего не меняют; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-calls.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] Исключения перечислены, test ловит новый нерешённый канал с ключом или token-ом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-calls-catalog.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] Linked machine: только для чтения — изменение отказано, с Full access — сделано; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-calls.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] Журнал и отмена; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-calls.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] `docs/features/assistant.md` и русская страница описывают, что умеет чат.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-feature-docs.test.ts` exit 0 · mac - · ecadae2ce1e92f3e9d97ac1af55a405eb6999bb3
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

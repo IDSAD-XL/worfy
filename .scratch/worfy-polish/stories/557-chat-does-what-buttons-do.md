@@ -1,0 +1,159 @@
+# Code story — worfy-polish 557: Чат Assistant-а делает в worfy всё, что делают кнопки
+
+Kind: pr · Epic: worfy-polish · Ticket: 557 · PR: - · Language: ru
+
+## 1. Что было не так
+
+У чата было около двадцати tools, почти все — предложения. Всё остальное, что умеют кнопки worfy, он мог только описать словами.
+
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+
+## 2. Один вход во все функции
+
+Code: `src/main/mcp/calls-server.ts:86-102` · key lines: 87, 91, 92
+
+```ts
+    const closed = closedReason(name)
+    if (closed !== null) return answer(`${name} is closed to this chat: ${closed}.`, true)
+    const definition = await deps.functions.definition(name)
+    if (definition === undefined) return answer(`worfy has no function ${name}. Search with worfy_find.`, true)
+    const machine = deps.functions.machine(args.machine)
+    deps.functions.allowed(definition, machine)
+    if (effectOf(definition) === 'changes') {
+      const { title, number } = await deps.cards.propose({ turn: deps.turn, definition, input: args.input, machine, ...(args.replace === undefined ? {} : { replace: args.replace }) })
+      return answer({
+        channel: name,
+        state: 'waits for Accept',
+        card: redactSecrets(title),
+        changes: number,
+        note: 'Nothing has changed. The card in the chat shows the user what will happen; it runs when they press Accept. Do not say it is done, and do not call it again.',
+      })
+    }
+    const { input } = await readInput(definition, args.input)
+```
+
+- Что делает: по порядку проверяет, закрыта ли функция, есть ли она, пускает ли туда Linked machine, и только потом решает: изменение уходит на карточку, остальное выполняется.
+- Почему здесь: ticket требует два tool-а вместо одного на каждую просьбу и свой файл рядом с `app-server.ts`.
+- Без него: модель могла бы менять состояние worfy без человека.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: каждая из трёх проверок сломана нарочно: test краснеет. Сам Claude Code с этим сервером локально не запускался.
+
+## 3. Закрыто коротким списком
+
+Code: `src/main/assistant/calls/closed.ts:101-103` · key lines: 102
+
+```ts
+export function closedReason(channel: string): string | null {
+  return CLOSED.find(({ channels }) => channels.some((each) => (each.endsWith('.') ? channel.startsWith(each) : each === channel)))?.reason ?? null
+}
+```
+
+- Что делает: ищет причину, по которой канал закрыт; имя с точкой на конце закрывает всё под ним. Новый канал открыт сам.
+- Почему здесь: ticket просит короткий перечень в одном месте с причиной у каждого.
+- Без него: чат мог бы прочитать код связи Machine, раскрыть Masking или ответить сам себе.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: test читает схемы всех каналов и падает на нерешённом поле с ключом, token-ом, паролем или кодом. Секрет в поле с нейтральным именем он не узнает.
+
+## 4. Изменением считается всё, что не названо чтением
+
+Code: `src/main/assistant/calls/effects.ts:87-90` · key lines: 88
+
+```ts
+export function effectOf(channel: Pick<InvokeChannel, 'name' | 'access' | 'use'>): Effect {
+  if (SHOWING.has(channel.name)) return 'shows'
+  if (channel.access === 'project') return channel.use === 'read' ? 'reads' : 'changes'
+  return READING.has(channel.name) ? 'reads' : 'changes'
+```
+
+- Что делает: канал Project-а говорит о себе меткой `read` или `write`; остальные считаются изменениями, пока их нет в списке читающих.
+- Почему здесь: ticket задаёт это правило: метка, а для остальных «меняет» по умолчанию.
+- Без него: новый канал без метки выполнился бы сразу.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: ошибочная метка `read` у пишущего канала обойдёт карточку: метку ставит автор канала.
+
+## 5. Accept выполняет то, что человек видел
+
+Code: `src/main/assistant/calls/cards.ts:209-218` · key lines: 210, 213
+
+```ts
+    // Taken at once: a second click, from this window or another, finds the card at work.
+    card.state = 'running'
+    this.save()
+    try {
+      if (seen !== seenOf(card.changes) || !(await this.stillShown(card))) {
+        card.state = 'waiting'
+        card.notice = STATE_CHANGED
+        this.save()
+        return false
+      }
+```
+
+- Что делает: занимает карточку до первого ожидания, сверяет показанное (`seen`) и читает состояние заново. Разошлось — ничего не выполняется, карточка показывает новое.
+- Почему здесь: ticket требует, чтобы показанное и выполненное совпадали, а изменившееся состояние карточка перечитывала.
+- Без него: второй клик выполнил бы изменение дважды, а Accept — не то, что на экране.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: между перечитыванием и вызовом остаётся короткое окно, как у кнопок окна.
+
+## 6. Чат — не Linked machine
+
+Code: `src/main/link/caller.ts:26-32` · key lines: 31
+
+```ts
+export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
+  const sender = event.sender
+  if (typeof sender !== 'object' || sender === null) return false
+  // A client of a link connection, like any client without a window, has a string id.
+  const { id } = sender as { id?: unknown }
+  return typeof id === 'string' && !id.startsWith(`${ASSISTANT_CLIENT_KIND}:`)
+}
+```
+
+- Что делает: клиент чата `assistant:<n>` не считается вызовом с другой Machine, хотя окна у него нет.
+- Почему здесь: ticket требует своего клиента, который не притворяется ни окном, ни Linked machine.
+- Без него: проверки путей и Masking отвечали бы человеку у этого экрана отказами для чужой Machine.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: правило держится на префиксе id: id клиентов Link начинаются с `link:`, test это проверяет.
+
+## 7. Только чат и только в положении «Everything»
+
+Code: `src/main/vendors/claude/assistant-session.ts:160-164` · key lines: 160, 164
+
+```ts
+  if (full === null) return query({ prompt, options: assistantSessionOptions(input) })
+  const [{ assistantChatOptions }, { functionsForChat }] = await Promise.all([import('./assistant-chat-options'), import('../../assistant/calls/app')])
+  // Claude Code compares a deny rule with the path it was given and with the real one.
+  const dataFolders = [...new Set([dataRoot(), realpathSync.native(dataRoot())])]
+  return query({ prompt, options: assistantChatOptions({ ...input, ...full, functions: await functionsForChat(spec.wakeId), dataFolders }) })
+```
+
+- Что делает: пробуждение и чат с «Only worfy's own data» уходят раньше, без сервера; полный чат получает его на этот ход.
+- Почему здесь: ticket даёт tools только чату и только в этом положении; место выбора options пришло из Ticket-а 556.
+- Без него: у пробуждения, которое никто не просил, были бы функции worfy.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: test проверяет имена серверов у всех трёх видов запуска; список tools у настоящего Claude Code проверяет contract test в CI.
+
+## 8. Что сознательно не меняли
+
+- Карточки Schedule-ов и «было → станет» от `worfy-app` остались как были: они нужны пробуждениям.
+- `worfy-app` не получил новых tools.
+
+## 9. Как проверено
+
+- `test/contract/assistant-calls.test.ts` (29), `test/unit/assistant-calls-catalog.test.ts` (10), `test/unit/assistant-change-cards.test.tsx` (10), `test/unit/assistant-change-labels.test.ts` (23): exit 0.
+- Восемь правил сломаны нарочно, каждый раз test краснел.
+- Снимки шести карточек в обеих темах, 440 и 300 пикселей, на настоящих стилях в Chromium.
+- Не запускались e2e, собранное приложение, настоящий Claude Code и весь набор test-ов.
+
+## Проверить себя
+
+### 1. Почему канал без метки считается изменением?
+Ответ: ошибка в эту сторону стоит лишнего клика, а в другую — изменения без человека.
+Строки: `src/main/assistant/calls/effects.ts:87-90`
+
+### 2. Зачем окно присылает `seen`, если main и так перечитывает состояние?
+Ответ: перечитывание сравнивает карточку с миром, а `seen` — с экраном: модель могла добавить изменение, которого человек ещё не видел.
+Строки: `src/main/assistant/calls/cards.ts:209-218`
+
+### 3. Что получит пробуждение, если попросит функцию worfy?
+Ответ: ничего: сервера `worfy-functions` у него нет, options собраны раньше.
+Строки: `src/main/vendors/claude/assistant-session.ts:160-164`
