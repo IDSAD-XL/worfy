@@ -5,7 +5,8 @@ import { agentEnv } from '../agent/env'
 import { harnessScriptEnv } from '../harness/script-env'
 import { claudeHome } from '../storage/paths'
 import { accountForGh, readGithubAccount } from '../workflow/profile'
-import { accountGit, type GitAccountAccess } from './account-git'
+import { accountGit } from './account-git'
+import type { GitAccountAccess } from './git-access'
 import { appGhOverride, ghRunner } from './prs'
 
 /** gh as the PR badges run it: WORFY_GH (a stand-in in tests) with the app's own environment, else `gh` with the login shell's. */

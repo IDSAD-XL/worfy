@@ -15,7 +15,7 @@
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
 import { validBranchName } from '../git/branch-name'
-import { withAccess, type GitAccess, type GitAccountAccess } from '../github/account-git'
+import { withAccess, type GitAccess, type GitAccountAccess } from '../github/git-access'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { gitEnv } from './main-ref'
 

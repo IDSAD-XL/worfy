@@ -15,7 +15,8 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { accountGit, GIT_TOKEN_VARIABLE, type GitAccountAccess } from '../../src/main/github/account-git'
+import { accountGit, GIT_TOKEN_VARIABLE } from '../../src/main/github/account-git'
+import type { GitAccountAccess } from '../../src/main/github/git-access'
 import type { GhRunner } from '../../src/main/github/prs'
 import { runTool } from '../../src/main/first-run/tools'
 import { openScheduleApproval, removeScheduleTemp } from '../../src/main/schedules/approval'
@@ -286,9 +287,12 @@ describe('a scheduled run under the account of the Project', () => {
     server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
     const each = worktrees()
     if (several) {
-      const { base } = await each.startOf(project)
+      const { base, login } = await each.startOf(project)
       await each.claim(project, 'work', base)
-      await each.add(project, 'work', join(scratch, 'work'))
+      // Another run starts meanwhile, and the account opens the repository for it.
+      server.tokens.set(TOKEN, ['acme/shop'])
+      await each.startOf(project)
+      await each.add(project, 'work', join(scratch, 'work'), login)
     } else await make(each)
     // The filter fails for nobody, so git would not say that it got the wrong login.
     expect(readFileSync(answer, 'utf8')).toContain(`password=${ACTIVE_TOKEN}`)
@@ -297,6 +301,17 @@ describe('a scheduled run under the account of the Project', () => {
     server.seen.length = 0
     await each.startOf(project)
     expect(passwords()).toEqual([null, TOKEN])
+  })
+
+  it('the login that opened one remote says nothing of another', async () => {
+    // origin opens to the person alone and has no branch `upstream/dev`; `upstream` opens to the account alone and has `dev`.
+    const api = repository('acme/api', join(scratch, 'api'))
+    git(api, 'branch', 'dev')
+    server.publish('acme/api', api)
+    server.tokens.set(TOKEN, ['acme/api'])
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    git(project, 'remote', 'add', 'upstream', `https://${HOST}/acme/api.git`)
+    expect(await make(worktrees(), 'upstream/dev')).toMatchObject({ baseBranch: 'dev', base: git(api, 'rev-parse', 'HEAD') })
   })
 
   it('what a refused checkout could not take back itself goes before the second try, and a folder that is nobody\'s stays', async () => {
@@ -581,14 +596,19 @@ describe('a submodule on the same server', () => {
     expect(await make()).toMatchObject({ base: git(source, 'rev-parse', 'HEAD') })
   })
 
-  it.each<[string, () => Promise<unknown>]>([
-    ['the fetch of the main branch', () => fetchMain()],
-    ['a scheduled run', () => make()],
-  ])('that nobody may see is the one named, not the repository of the Project: %s', async (_what, work) => {
+  it('that nobody may see stops no scheduled run, as it does not without an account', async () => {
     submodule()
     server.tokens.set(TOKEN, ['acme/shop'])
     server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
-    const { message } = await failure(work())
+    expect(await make()).toMatchObject({ base: git(source, 'rev-parse', 'HEAD'), offline: false })
+    expect(inspect(logged)).toContain(`${HOST} did not show acme/part to ${LOGIN}`)
+  })
+
+  it('that nobody may see is the one the fetch of the main branch names, not the repository of the Project', async () => {
+    submodule()
+    server.tokens.set(TOKEN, ['acme/shop'])
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    const { message } = await failure(fetchMain())
     expect(message).toContain(`${HOST} did not show acme/part to ${LOGIN}: check the account of the Project`)
     expect(message).not.toContain('acme/shop')
   })
@@ -608,6 +628,17 @@ describe('what worfy reads by itself', () => {
   it('the fetch of the main branch says who asked when the server refuses', async () => {
     server.tokens.set(TOKEN, [])
     expect((await failure(fetchMain())).message).toMatch(new RegExp(`^${HOST} did not show acme/shop to ${LOGIN}: check the account of the Project .*git said: `, 'u'))
+  })
+
+  it.each([
+    ['gh keeps a token that was revoked', () => void server.tokens.delete(TOKEN), 'did not accept the token gh keeps for'],
+    ['gh has no login of the account', () => void logins.delete(`${LOGIN}@${HOST}`), 'did not show acme/shop: no gh login for'],
+  ])('the fetch names the account and the sign-in where the person has no login of their own: %s', async (_why, close, words) => {
+    close()
+    git(scratch, 'config', '--global', '--unset', 'credential.helper')
+    const { message } = await failure(fetchMain())
+    expect(message).toContain(`${HOST} ${words} ${LOGIN}`)
+    expect(message).toContain(`run \`gh auth login --hostname ${HOST}\``)
   })
 
   it('the fetch stops at the close of the window, whatever gh waits for', async () => {

@@ -24,15 +24,19 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
 - [ ] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
 - [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
 - [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
 - [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
 - [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
   - evidence: commit pass · the table of the git calls over the network in the ticket · - - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
 - [ ] CI green.
@@ -74,6 +78,14 @@ Session, теперь написано «No Session was started».
 - Причина называет submodule, а не repository Project-а. Отказ другого сервера сказан словами git, без аккаунта.
 - Предел команды считается после вопроса Profile и `gh`.
 - Test-ы держат и очистку текста от token-а (сервер повторяет пароль в ответе), и настройки fsmonitor, gc, maintenance.
+
+**После второго review (два med и два low, взяты все).**
+
+- Submodule, который не виден ни одному логину, Schedule не останавливает: сервер спрашивается и fetch повторяется, как без аккаунта. Сразу кончается только запуск, которому отказал сам repository remote-а.
+- Если у человека нет своего логина, слова git «unable to get password from user» тоже считаются отказом: причина с аккаунтом и `gh auth login` не теряется.
+- Какой логин открыл сервер, помнит каждый запуск сам и отдельно для каждого remote.
+- Вторая попытка не открывает окна Git Credential Manager (`GCM_INTERACTIVE=never`, `credential.interactive=false`).
+- `withAccess` вынесен в `src/main/github/git-access.ts` без import-ов: иначе fetch тянул за собой части приложения, и `test/unit/terminal-shell.test.ts` становился красным.
 
 **Все вызовы git по сети:**
 

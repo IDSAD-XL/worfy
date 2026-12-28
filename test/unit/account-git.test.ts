@@ -1,7 +1,8 @@
 // Which address of a repository goes under the Project's GitHub account, and what git gets for it (worfy-polish ticket 578;
 // src/main/github/account-git.ts). No git runs here; test/contract/git-under-project-account.test.ts runs it.
 import { describe, expect, it, vi } from 'vitest'
-import { accountGit, GIT_TOKEN_VARIABLE, withAccess } from '../../src/main/github/account-git'
+import { accountGit, GIT_TOKEN_VARIABLE } from '../../src/main/github/account-git'
+import { withAccess } from '../../src/main/github/git-access'
 import { GhExitError, type GhRunner } from '../../src/main/github/prs'
 
 const TOKEN = 'token-of-alice'
@@ -154,11 +155,18 @@ describe('a git command refused under the account of the Project', () => {
     expect(await run([failed(REFUSAL), done], { takes: 400 })).toEqual({ run: done, refusal: null, byOwn: true, got: [{ token: true, limitMs: 1_000 }, { token: false, limitMs: 600 }] })
   })
 
+  it('opens no window in the second try: nobody is there to answer it', async () => {
+    const seen: Readonly<Record<string, string | undefined>>[] = []
+    await withAccess(await access('alice').of(SHOP), 1_000, (env) => Promise.resolve(seen.push(env) === 1 ? failed(REFUSAL) : done))
+    expect(seen[1]).toMatchObject({ GCM_INTERACTIVE: 'never' })
+    expect(settings(seen[1]!)).toEqual([['credential.interactive', 'false']])
+  })
+
   it('has the second try walk into the submodules the first could not fetch, and into no other', async () => {
     const seen: [string | undefined, string | undefined][][] = []
     const as = await access('alice').of(SHOP, { ...ENV, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'demo' })
     await withAccess(as, 1_000, (env) => Promise.resolve(seen.push(settings(env)) === 1 ? failed(`${REFUSAL}\nErrors during submodule fetch:\n\tpart\n\tlibs/a b\nfatal: more`) : done))
-    expect(seen[1]).toEqual([['user.name', 'demo'], ['submodule.part.fetchRecurseSubmodules', 'true'], ['submodule.libs/a b.fetchRecurseSubmodules', 'true']])
+    expect(seen[1]).toEqual([['user.name', 'demo'], ['credential.interactive', 'false'], ['submodule.part.fetchRecurseSubmodules', 'true'], ['submodule.libs/a b.fetchRecurseSubmodules', 'true']])
   })
 
   it.each([
@@ -179,6 +187,7 @@ describe('a git command refused under the account of the Project', () => {
 
   it.each([
     ['the second try is refused too', [failed(REFUSAL), failed('fatal: Authentication failed')], {}, 2],
+    ['the person has no login of their own', [failed(REFUSAL), failed('fatal: unable to get password from user')], {}, 2],
     ['the second try waits in silence until the limit', [failed(REFUSAL), failed('', true)], {}, 2],
     ['no time is left', [failed(REFUSAL)], { takes: 1_000 }, 1],
     ['what the first try left cannot go', [failed(REFUSAL)], { ready: () => Promise.resolve(false) }, 1],
