@@ -584,9 +584,17 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 | Morning | For the items that began to wait before the work hours of today: once a work day at most, at the first moment of the work hours worfy sees — at their start, or later when the Mac wakes or worfy starts. With no such item there is no morning wake |
 | The user's message | At once, at any hour |
 
-An item goes to the Assistant once; a new event in it makes it wait again. Items the user has seen, snoozed or dismissed
-do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
-Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the settings of a
+An item is told to the Assistant once: it counts as told when a Session answered the wake, or the user's message, that
+carried it. A new event in it makes it wait again. After any other end its items wait again, and so does the morning wake:
+- The Limits refused: until they reset. No network, a service or sign-in that failed, a Session that broke off or ran out of
+  time, worfy closed during the wake: an hour. The next message of the user takes at once the items that the Limits, the
+  network, the service or the sign-in held back.
+- An item on which three wakes broke for another reason counts as told, with a line in the log; a new event in it wakes the
+  Assistant again. An item a Session broke on goes with no message of the user.
+
+Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
+Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
+items of one Project cannot be read, that Project alone is left out, and what the Assistant was told of it stays. While the settings of a
 Project cannot be read, the items of its own rules wait; they go within an hour after worfy can read them. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
 for the batch.
 
@@ -594,7 +602,8 @@ for the batch.
 limit. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
 only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily limit of automatic wakes", 1 to 200),
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
-midnight. A wake counts once it goes, also when its Session fails to start.
+midnight. A wake counts once it goes, also when its Session fails to start or gives no answer. What a request of the
+Assistant, of Summary or of a check of a source is told of the Limits, a refusal above all, holds the next wake too.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is
@@ -610,7 +619,7 @@ Assistant, in the [Limits ledger](limits-ledger.md).
 
 **The Session.** Each automatic wake is a new Session of Claude Code; the user's messages go on in one (see "The chat").
 One runs at a time: a wake or a message during a Session waits for its end. It runs with the model `opus`, at most 40
-turns and 15 minutes a wake or a message, in a folder outside every
+turns and 15 minutes a wake or a message, the start of Claude Code included, in a folder outside every
 Project, without `CLAUDE.md` and without the settings of a Project or of the user. A wake's Session keeps no transcript. Its only
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
@@ -636,7 +645,7 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
 
 - Before the user's words a message carries what the conversation does not know yet: the items handed over, what the
   Assistant wrote in the chat on its wakes (the last 20), and the entries of its memory that are new, changed or gone. The first
-  message, and the first after a compaction, carries the whole memory. All of it is data, as outside-text objects, and
+  message, and the first after a compaction, carries the whole memory. Entries that do not fit into one message come with the next. All of it is data, as outside-text objects, and
   each message says again that other people's text earlier in the conversation, or in its summary, is data too.
 - A message goes to the model once. Only when Claude Code ends by itself before it took the message does the message go
   again: to a new Session at once when Claude Code says there is no transcript to resume, else to the same conversation
@@ -705,6 +714,7 @@ Claude Code restored only part of its total.
 | What | Where |
 |---|---|
 | The decision to wake, its file `assistant/wake.json` | `src/main/assistant/wake/` |
+| The items of each Project, read so that one unreadable file costs only its own | `src/main/assistant/core/scope-reads.ts` |
 | The check before a wake | `src/main/assistant/budget/wake-gate.ts`, `src/main/agent/limits-gate.ts` |
 | The usage ledger `assistant/usage.json`, the estimate | `src/main/assistant/budget/ledger.ts`, `src/shared/assistant/budget.ts` |
 | The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
@@ -718,6 +728,7 @@ Claude Code restored only part of its total.
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
 
 Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`, `test/unit/assistant-wake-app.test.ts`,
+`test/unit/assistant-wake-answer.test.ts`, `test/unit/assistant-refusal.test.ts`, `test/unit/assistant-unreadable-project.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
@@ -816,7 +827,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant-items.json` in a Project's data folder | The items of that Project |
 | `assistant/memory.json` | The duties as the user set them, their counters and pause, the rules from dislikes, the open proposals, the commitments and the user's answers |
 | `assistant/journal.json` | The journal of actions, 14 days |
-| `assistant/wake.json` | What the decision to wake has handed to the Assistant |
+| `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
 | `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries it was told, and the texts of wakes it was not told yet |
