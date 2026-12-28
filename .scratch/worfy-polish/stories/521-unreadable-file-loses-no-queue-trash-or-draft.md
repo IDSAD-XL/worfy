@@ -34,7 +34,7 @@ export function liveSessionsIn(file: z.output<typeof liveSessionsListsSchema>): 
 
 ## 3. Непрочитанный файл не считается пустым
 
-Code: `src/main/agent/live-sessions.ts:367-393` · key lines: 372, 373, 382, 383, 386, 392
+Code: `src/main/agent/live-sessions.ts:376-402` · key lines: 381, 382, 391, 392, 395, 401
 
 ```ts
   private read(projectId: string): void {
@@ -58,7 +58,7 @@ Code: `src/main/agent/live-sessions.ts:367-393` · key lines: 372, 373, 382, 383
     }
     this.left.set(projectId, found.sessions)
     this.leftRuns.set(projectId, found.runs)
-    this.unread.delete(projectId)
+    if (this.unread.delete(projectId)) this.late.add(projectId)
     if (found.aside === null) return
     console.warn(`[agent] ${found.refused.length} of the records in ${LIVE_SESSIONS_FILE} of ${projectId} could not be read and are left out; the file with them is kept as ${found.aside}: ${found.refused.join('; ')}`)
     // Written without them now: the next start would make one more copy.
@@ -74,7 +74,7 @@ Code: `src/main/agent/live-sessions.ts:367-393` · key lines: 372, 373, 382, 383
 
 ## 4. Попытки повторяются сами
 
-Code: `src/main/agent/live-sessions.ts:582-597` · key lines: 586, 588, 590, 593
+Code: `src/main/agent/live-sessions.ts:612-627` · key lines: 616, 618, 620, 623
 
 ```ts
   private async tryAgain(projectId: string): Promise<void> {
@@ -103,7 +103,7 @@ Code: `src/main/agent/live-sessions.ts:582-597` · key lines: 586, 588, 590, 593
 
 ## 5. Сначала запись, потом файлы
 
-Code: `src/main/layout/trash.ts:326-331` · key lines: 327, 329
+Code: `src/main/layout/trash.ts:329-334` · key lines: 330, 332
 
 ```ts
       // Before the files: an entry without it is in no list, so a crash after the first move would hide them.
@@ -122,13 +122,13 @@ Code: `src/main/layout/trash.ts:326-331` · key lines: 327, 329
 
 ## 6. Старт заканчивает оборванное
 
-Code: `src/main/layout/trash.ts:468-485` · key lines: 472, 474, 478, 483
+Code: `src/main/layout/trash.ts:479-496` · key lines: 483, 485, 489, 494
 
 ```ts
-  private finishCut(projectId: string, dir: string, entry: StoredEntry, onCanvas: () => readonly LayoutNode[]): boolean {
+  private finishCut(projectId: string, dir: string, entry: StoredEntry, onCanvas: () => readonly LayoutNode[] | null): boolean {
     const files = this.filesOf(projectId, dir, entry)
     if (files.length === 0) return false
-    const node = onCanvas().find((each) => each.id === entry.node.id)
+    const node = onCanvas()?.find((each) => each.id === entry.node.id)
     if (node === undefined || cardIdOf(node) !== cardIdOf(entry.node) || imageFileOf(node) !== imageFileOf(entry.node)) return false
     const here = files.filter(({ from }) => nodeCardFiles.there(from))
     if (here.some(({ to }) => placeOf(to, this.deps.dataDirOf(projectId)) !== 'free')) return false
@@ -153,16 +153,18 @@ Code: `src/main/layout/trash.ts:468-485` · key lines: 472, 474, 478, 483
 
 ## 7. Невидимое не стирается
 
-Code: `src/main/layout/trash.ts:452-455` · key lines: 453, 454
+Code: `src/main/layout/trash.ts:461-466` · key lines: 462, 463, 465
 
 ```ts
         if (labelTime(label) >= oldest) continue
         if (entry === undefined && !holdsNothing(dir)) throw new Error(`its ${ENTRY_FILE} is missing or cannot be read, so the Trash never showed it`)
+        if (entry !== undefined && this.filesOf(projectId, dir, entry).some(({ from }) => nodeCardFiles.there(from)) && (labelTime(label) <= lostAt || onCanvas() === null))
+          throw new Error(`${LAYOUT_FILE} cannot be read, or was set aside after this deletion: whether a crash cut it short is not known, and its files may be the only copy`)
         this.fs.removeTree(dir)
         done.removed.push(label)
 ```
 
-- Что делает: старую запись без читаемого `entry.json` не удаляет, а называет в `refused`. Удаляется только та, где нет ничего.
+- Что делает: старую запись без читаемого `entry.json` не удаляет, а называет в `refused`, если в ней что-то есть. Запись с файлами остаётся и тогда, когда `layout.json` не читается или был отложен после удаления: Node мог ещё быть на Canvas.
 - Почему здесь: ticket: `purge` не стирает то, что человек не мог увидеть.
 - Без него: через три дня worfy стирал файлы, о которых человек не знал.
 - Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
@@ -170,7 +172,7 @@ Code: `src/main/layout/trash.ts:452-455` · key lines: 453, 454
 
 ## 8. Выход не принимает отказ за отсутствие черновика
 
-Code: `src/main/github/pr-review-draft.ts:806-835` · key lines: 816, 820, 832
+Code: `src/main/github/pr-review-draft.ts:806-841` · key lines: 817, 821, 833, 838
 
 ```ts
   flushSync(): void {
@@ -179,6 +181,7 @@ Code: `src/main/github/pr-review-draft.ts:806-835` · key lines: 816, 820, 832
     const patience = { ms: REFUSED_MS }
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
+      let written = false
       try {
         mkdirSync(dirname(file), { recursive: true })
         withLockSync(file, patience, () => {
@@ -196,8 +199,13 @@ Code: `src/main/github/pr-review-draft.ts:806-835` · key lines: 816, 820, 832
           const tmp = `${file}.${randomUUID()}.tmp`
           writeFileSync(tmp, serialize(draft))
           renameSync(tmp, file)
+          written = true
         })
       } catch (error) {
+        if (written) {
+          this.warn(`[pr-review] ${file} was written at quit, but its lock could not be removed: ${reasonOf(error)}`)
+          continue
+        }
         const lost = pending.changes.length
         this.warn(`[pr-review] ${file} was not written at quit: ${reasonOf(error)}; ${lost} ${lost === 1 ? 'change' : 'changes'} waiting for it ${lost === 1 ? 'is' : 'are'} lost`)
       }
@@ -205,7 +213,7 @@ Code: `src/main/github/pr-review-draft.ts:806-835` · key lines: 816, 820, 832
   }
 ```
 
-- Что делает: пустым черновик считается только при ENOENT. Другой отказ повторяется один раз, потом файл остаётся как был, а log говорит, сколько изменений потеряно.
+- Что делает: пустым черновик считается только при ENOENT. Другой отказ пережидается 0,15 секунды, потом файл остаётся как был, а log говорит, сколько изменений потеряно. Записанный черновик, чей lock не удалился, потерянным не называется.
 - Почему здесь: ticket называет это место: при выходе прежний код считал любую ошибку чтения отсутствием файла.
 - Без него: на диск ложился черновик из одного последнего комментария вместо всех.
 - Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
@@ -213,24 +221,26 @@ Code: `src/main/github/pr-review-draft.ts:806-835` · key lines: 816, 820, 832
 
 ## 9. Отключённый диск не значит «истории нет»
 
-Code: `src/main/masking/store.ts:436-443` · key lines: 441
+Code: `src/main/masking/store.ts:439-448` · key lines: 445
 
 ```ts
-async function tells(home: string): Promise<void> {
+async function tells(folder: string): Promise<boolean> {
   try {
-    await stat(home)
+    await stat(folder)
+    return true
   } catch (error) {
-    const link = await lstat(home).catch(() => null)
-    if (link !== null || (await stat(dirname(home)).catch(() => null)) === null) throw error
+    const link = await lstat(folder).catch(() => null)
+    if (link !== null || (await stat(dirname(folder)).catch(() => null)) === null) throw error
+    return false
   }
 }
 ```
 
-- Что делает: ошибка, если папка истории ведёт в никуда или нет и той папки, где она лежит. Папка, удалённая с подключённого диска, ошибкой не считается.
+- Что делает: ошибка, если папка ведёт в никуда или нет и той папки, где она лежит. Папка, удалённая с подключённого диска, ошибкой не считается. Так проверяется папка Vendor-а, а в ней `projects` у Claude Code, `sessions` и `archived_sessions` у Codex.
 - Почему здесь: подозрение из пункта 5 подтвердилось: такая папка читалась как пустая история.
 - Без него: worfy удалял таблицы Masking живых Session, пока том не подключён.
 - Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
-- Риски и пробелы test-ов: настоящий том не отключали. Если после отключения на месте тома осталась пустая папка, а история лежала прямо в ней, это выглядит как удалённая история, и таблицы удалятся.
+- Риски и пробелы test-ов: настоящий том не отключали. Если после отключения на месте тома осталась пустая папка, а история лежала прямо в ней, это выглядит как удалённая история, и таблицы удалятся. Ссылка без цели глубже, внутри `projects` или `sessions`, тоже читается как «истории нет».
 
 ## 10. Камеры потерянного списка остаются
 
@@ -257,20 +267,41 @@ Code: `src/main/layout/viewports.ts:111-122` · key lines: 113
 - Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
 - Риски и пробелы test-ов: пока отложенный файл лежит на диске, камеры удалённых Project-ов копятся.
 
-## 11. Что сознательно не меняли
+## 11. Неизвестное сообщение держит worktree
+
+Code: `src/main/agent/live-sessions.ts:483-488` · key lines: 484, 487
+
+```ts
+  messageWaits(projectId: string, nodeId: string): MessageWaits {
+    if (this.notRead(projectId)) return 'not read'
+    const waiting = [...this.before(projectId), ...this.runsLeft(projectId), ...(this.held.get(projectId)?.values() ?? [])]
+    if (!waiting.some((record) => record.nodeId === nodeId && record.queue.items.length > 0)) return false
+    return this.late.has(projectId) ? 'next start' : 'continue'
+  }
+```
+
+- Что делает: пока файл не прочитан, отвечает «не прочитан», а не «ничего не ждёт». Прочитанный с опозданием файл отличает: Continue появится на Node только после следующего старта.
+- Почему здесь: это нашёл review. Ответ читает Remove worktree и по нему выбирает слова отказа. При старте о том же спрашивает `waits` из `run-queue.ts`.
+- Без него: worktree scheduled run-а удалялся, хотя в файле ждало сообщение к его Session.
+- Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
+- Риски и пробелы test-ов: пока файл не читается, остаются worktree всех run-ов Project-а, и тех, кому никто не писал.
+
+## 12. Что сознательно не меняли
 
 - Отложенный файл worfy сам обратно не читает: он лежит рядом под именем `.unreadable-<time>`.
 - fsync перед заменой файла не добавлен: потеря питания остаётся как раньше.
 
 - Требование: [Что делаем](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#что-делаем)
 
-## 12. Как проверено
+## 13. Как проверено
 
 - На коде до исправления 28 test-ов из пяти файлов этого ticket-а красные; с исправлением эти файлы: exit 0.
 - 12 изменённых test-файлов после слияния с main: exit 0.
 - 183 test-файла тронутых модулей одним запуском: exit 1 из-за двух файлов, `autopilot-limits` и `jira-context`: в них истекало время под нагрузкой Mac. Каждый отдельно: exit 0.
 - 23 mutant-а: 22 красные сразу, один выжил, для него добавлен test.
-- Проверка типов и `pnpm lint`: exit 0.
+- После review: 8 изменённых test-файлов: exit 0. 235 файлов тронутых модулей одним запуском: exit 1 из-за одного test-а `jira-context`, который не дождался ответа под нагрузкой; отдельно этот файл: exit 0.
+- Ещё 24 mutant-а в исправлениях после review, среди них два, что выжили в нём: все красные.
+- Проверка типов и `pnpm lint` после всех изменений: exit 0.
 
 - Требование: [Готово, когда](../issues/521-unreadable-file-loses-no-queue-trash-or-draft.md#готово-когда)
 
@@ -278,12 +309,12 @@ Code: `src/main/layout/viewports.ts:111-122` · key lines: 113
 
 ### 1. Почему worfy, не прочитав файл, не пишет даже новые записи, а ждёт?
 Ответ: запись заменяет файл целиком. Пока не известно, что в нём, она стёрла бы очереди прошлого запуска; новые записи добавляются, когда файл прочитан, в крайнем случае при выходе.
-Строки: `src/main/agent/live-sessions.ts:367-393`
+Строки: `src/main/agent/live-sessions.ts:376-402`
 
 ### 2. По чему видно при старте, что удаление Card оборвано, а не закончено?
 Ответ: Node уходит с Canvas последним шагом. Если он там и показывает ту же Card, удаление не закончено, и файлы возвращаются.
-Строки: `src/main/layout/trash.ts:468-485`
+Строки: `src/main/layout/trash.ts:479-496`
 
 ### 3. Почему обычные попытки записи уступают «да» на запрос разрешения?
 Ответ: «да» после неудачной записи ещё и удаляет файл. Обычная попытка в тот же миг заняла бы его очередь, и удаление отложилось бы, а с ним и «да».
-Строки: `src/main/agent/live-sessions.ts:582-597`
+Строки: `src/main/agent/live-sessions.ts:612-627`
