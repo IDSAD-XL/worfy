@@ -892,7 +892,6 @@ primary key is Ctrl, where macOS has ⌘.
 | Find | Close the find bar | Esc | Esc |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
-| Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
 | Session | Choose the slash command | ⏎ | Enter |
 | Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |

@@ -122,7 +122,7 @@ The input field keeps about 126 px in a chat as narrow as the agents list leaves
 - The input field is one line, as in the prototype: the attach button, a field in the interface font, and an icon
   Send button (an arrow, named "Send", its tooltip "Send (⏎)"). Both buttons are as tall as the one-line field and stay
   at its bottom edge as the field grows. The line has no Interrupt of its own: the header's Interrupt stops the turn,
-  and so does Esc in the field. Return sends; during a turn it queues the message. It keeps attaching a file or a
+  and no key does. Return sends; during a turn it queues the message. It keeps attaching a file or a
   picture. It has no pickers, context meter, queue chip or hints.
 - A message sent while a turn runs waits in the Session's queue, and the chat shows it at once: the owner's bubble,
   dimmed, with "queued" and no number, last in the chat, below the status line and below whatever the advisor

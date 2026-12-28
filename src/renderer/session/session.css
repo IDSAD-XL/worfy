@@ -288,7 +288,7 @@
   height: var(--w-session-button-height);
   flex: none;
   box-sizing: border-box;
-  padding: 0 5px 0 9px;
+  padding: 0 9px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-button);
   background: var(--surface);
@@ -390,17 +390,6 @@
 .w-tr__fold-line:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-
-.w-session__kbd {
-  font-size: 10.5px;
-  line-height: 15px;
-  font-weight: 400;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-chip);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-raised);
-  color: var(--text-secondary);
 }
 
 /* Body: the transcript column and the rail, or the Project panel, which a narrow window opens over the column */

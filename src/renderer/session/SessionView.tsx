@@ -194,7 +194,6 @@ function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disable
         <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
       </svg>
       Interrupt
-      <kbd className="w-session__kbd w-mono">esc</kbd>
     </button>
   )
 }
