@@ -66,6 +66,7 @@ import { useReadOnly } from '../projects/useProjects'
 import { noteCanvasLaidOut } from '../session/navigation'
 import { held, matches } from '../shortcuts/match'
 import { insideNodePopup } from '../theme/kit/layer'
+import { isShown } from '../theme/open-layers'
 import { dropNodes, edgeSources, edgesOf, edgeTypes, nodeSources, overlays, type NodeSource } from './extensions'
 import { ownedKinds, toFlowNodes } from './flow-nodes'
 import { takeCamera } from './follow-request'
@@ -478,7 +479,9 @@ function Flow({ projectId, state, opening }: FlowProps) {
       activate(null)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || activeRef.current === null) return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || activeRef.current === null) return
+      // An Esc of another view, over the Canvas kept hidden under it, is that view's.
+      if (wrapper.current === null || !isShown(wrapper.current)) return
       if (event.target instanceof Element && event.target.closest('.w-terminal') !== null) return
       activate(null)
     }

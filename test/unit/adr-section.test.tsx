@@ -117,6 +117,9 @@ describe('ADR panel: Esc', () => {
       document.removeEventListener('keydown', takes)
     }
     expect(panelPath()).toBe('docs/adr/0001-a.md')
+    // Nor with the one that drops what an input method was writing in the chat beside it (worfy-polish ticket 530).
+    fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true })
+    expect(panelPath()).toBe('docs/adr/0001-a.md')
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(panelPath()).toBeNull()
   })

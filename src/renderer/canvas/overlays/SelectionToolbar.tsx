@@ -193,7 +193,7 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submit()
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       setDraft('')
       setAdding(false)

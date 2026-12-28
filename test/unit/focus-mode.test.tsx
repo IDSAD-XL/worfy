@@ -319,6 +319,12 @@ describe('inside the window shell', () => {
       expect(screen.getByTestId('focus-mode')).toBeTruthy()
     })
 
+    it('does not leave on the Esc that drops what an input method was writing (worfy-polish ticket 530)', () => {
+      const harness = openInShell()
+      fireEvent.keyDown(layer(), { key: 'Escape', isComposing: true })
+      expect(harness.exits()).toBe(0)
+    })
+
     it('does not leave when somebody took the press before', () => {
       const harness = openInShell()
       const take = (event: Event): void => event.preventDefault()

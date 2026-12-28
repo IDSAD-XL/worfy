@@ -132,6 +132,9 @@ describe('the marks on the frame of a Live Browser', () => {
     fireEvent.change(address, { target: { value: 'http://' } })
     fireEvent.keyDown(address, { key: 'Enter', isComposing: true })
     expect(address.getAttribute('aria-invalid')).not.toBe('true')
+    // Nor does the Escape of the composition leave the bar and drop the address (worfy-polish ticket 530).
+    fireEvent.keyDown(address, { key: 'Escape', isComposing: true })
+    expect(address.value).toBe('http://')
     // Tried now, and refused: it is no whole address.
     fireEvent.keyDown(address, { key: 'Enter' })
     expect(address.getAttribute('aria-invalid')).toBe('true')
