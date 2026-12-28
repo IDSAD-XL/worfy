@@ -1,0 +1,330 @@
+// The arrow keys on the Canvas (src/renderer/canvas/arrow-nudge.ts, worfy-polish ticket 536), on the real Canvas in jsdom
+// over a fake main: a series of presses is one recorded move, lands clear of the other Nodes and survives a Layout that
+// arrives meanwhile; a locked, a pinned Node and the controls inside a Node are left alone.
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { type ComponentType } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NUDGE_REST_MS } from '../../src/renderer/canvas/arrow-nudge'
+import { historyOf } from '../../src/renderer/canvas/history'
+import { isMac } from '../../src/renderer/platform'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LayoutState } from '../../src/shared/layout/types'
+
+vi.mock('elkjs/lib/elk-worker.min.js?url&no-inline', () => ({ default: 'elk-worker.js' }))
+vi.mock('../../src/renderer/canvas/elk/client', () => ({
+  useElkAnswers: Object.assign((pick: (state: object) => unknown) => pick({}), { getState: () => ({}), setState: () => undefined, subscribe: () => () => undefined }),
+  useElkRequests: Object.assign((pick: (state: object) => unknown) => pick({}), { getState: () => ({}), setState: () => undefined, subscribe: () => () => undefined }),
+  elkEngine: () => null,
+  setElkEngine: () => undefined,
+  elkKey: () => '',
+  requestEpicLayout: () => undefined,
+}))
+
+const layoutState = (revision: number, nodes: LayoutState['layout']['nodes'], projectId = 'demo-00000000', viewport = { x: 0, y: 0, zoom: 1 }): LayoutState => ({
+  projectId,
+  revision,
+  layout: { nodes, viewport },
+})
+
+const node = (id: string, kind: string, x: number, data: Record<string, unknown> = {}) => ({
+  id,
+  kind,
+  x,
+  y: 0,
+  w: 200,
+  h: 100,
+  hidden: false,
+  locked: false,
+  pinned: false,
+  tags: [],
+  data,
+})
+type LayoutNodeInput = ReturnType<typeof node>
+
+/**
+ * The Canvas over a fake main: `layout.apply` answers with the Layout the operation makes, corrected
+ * the way main corrects it (src/main/layout/store.ts: the shared freePlace and stopResize, ADR-0038).
+ * Returns every operation the renderer sent; `refuse(op)` makes main refuse every later operation of that kind.
+ * `answers` holds what main answers on other channels; `calls` every call on them.
+ */
+async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 1, answers: Readonly<Record<string, unknown>> = {}) {
+  const { freePlace, obstaclesFor, stopResize } = await import('../../src/shared/layout/free-place')
+  const restore: (() => void)[] = []
+  // A Node's wrapper measures as the size React Flow gives it in its style, the pane as 1200 × 800.
+  // React Flow pans by itself while a drag is near the edge of its pane, which jsdom sizes 0 × 0;
+  // the pane gets the window's size, and the Canvas origin sits PANE_ORIGIN pixels in.
+  const rect = HTMLElement.prototype.getBoundingClientRect
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    return this.classList.contains('react-flow') ? new DOMRect(0, 0, 1200, 800) : rect.call(this)
+  }
+  restore.push(() => {
+    HTMLElement.prototype.getBoundingClientRect = rect
+  })
+  for (const [name, value] of [
+    ['offsetWidth', 1200],
+    ['offsetHeight', 800],
+  ] as const) {
+    const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
+    const side = name === 'offsetWidth' ? 'width' : 'height'
+    Object.defineProperty(HTMLElement.prototype, name, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('react-flow__node') ? parseFloat(this.style[side]) || 0 : value
+      },
+    })
+    restore.push(() => {
+      if (before) Object.defineProperty(HTMLElement.prototype, name, before)
+    })
+  }
+  const globals = globalThis as { ResizeObserver?: unknown; DOMMatrixReadOnly?: unknown; worfy?: WorfyBridge }
+  const observer = globals.ResizeObserver
+  const matrix = globals.DOMMatrixReadOnly
+  // React Flow measures a Node when its observer reports it; this one reports every element once.
+  // Measuring reads the zoom from the viewport's CSS transform, which jsdom cannot parse.
+  globals.DOMMatrixReadOnly = class {
+    readonly m22 = zoom
+  }
+  globals.ResizeObserver = class {
+    constructor(private readonly report: (entries: { target: Element; contentRect: DOMRect }[], observer: unknown) => void) {}
+    observe(target: Element): void {
+      queueMicrotask(() => this.report([{ target, contentRect: target.getBoundingClientRect() }], this))
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  const viewport = { x: PANE_ORIGIN, y: PANE_ORIGIN, zoom }
+  let layout = layoutState(1, nodes, projectId, viewport)
+  const sent: Record<string, unknown>[] = []
+  const calls: [string, unknown][] = []
+  const refused = new Set<string>()
+  const settle = (all: LayoutNodeInput[], id: string, before: LayoutNodeInput | undefined, resize: boolean): LayoutNodeInput[] =>
+    all.map((each) => {
+      if (each.id !== id) return each
+      const obstacles = obstaclesFor(all, new Set([id]))
+      return resize && before ? { ...each, ...stopResize(before, each, obstacles) } : { ...each, ...freePlace(each, obstacles) }
+    })
+  globals.worfy = {
+    invoke: (channel: string, payload: unknown) => {
+      if (channel === 'layout.get') return Promise.resolve({ ok: true, value: layout })
+      if (channel !== 'layout.apply') {
+        calls.push([channel, payload])
+        return Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: 'not in this test' })
+      }
+      const op = (payload as { op: Record<string, unknown> }).op
+      sent.push(op)
+      if (refused.has(op.op as string)) return Promise.resolve({ ok: false, error: `main refuses ${String(op.op)} of Node ${String(op.id)}` })
+      const all = layout.layout.nodes as LayoutNodeInput[]
+      const before = all.find((each) => each.id === op.id)
+      let next = all
+      if (op.op === 'move') next = settle(all.map((each) => (each.id === op.id ? { ...each, x: op.x as number, y: op.y as number } : each)), op.id as string, before, false)
+      if (op.op === 'moveMany') {
+        const places = op.moves as { id: string; x: number; y: number }[]
+        next = all.map((each) => ({ ...each, ...places.find(({ id }) => id === each.id) }))
+      }
+      layout = layoutState(layout.revision + 1, next, projectId, viewport)
+      return Promise.resolve({ ok: true, value: layout })
+    },
+    on: () => 1,
+    off: () => undefined,
+  } as unknown as WorfyBridge
+  const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
+  const view = render(<Canvas projectId={projectId} />)
+  await screen.findAllByTestId('note-node')
+  return {
+    sent,
+    calls,
+    view,
+    layout: () => layout.layout,
+    refuse: (op: string) => void refused.add(op),
+    cleanup() {
+      view.unmount()
+      for (const undo of restore) undo()
+      if (observer === undefined) delete globals.ResizeObserver
+      else globals.ResizeObserver = observer
+      if (matrix === undefined) delete globals.DOMMatrixReadOnly
+      else globals.DOMMatrixReadOnly = matrix
+      delete globals.worfy
+    },
+  }
+}
+
+/** Where the Canvas origin is in the pane, in pixels: far from the edges where React Flow pans by itself. */
+const PANE_ORIGIN = 200
+
+/** React Flow's wrapper of a Node: d3-drag listens on it. */
+const flowNode = (id: string): HTMLElement => document.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement
+
+/** One arrow (or another key) on a Node's wrapper, as the browser sends it; React Flow handles it in the same task. */
+const press = (target: Element, key: string, keys: KeyboardEventInit = {}) =>
+  act(async () => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...keys }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+const presses = async (id: string, key: string, count: number) => {
+  for (let each = 0; each < count; each += 1) await press(flowNode(id), key)
+}
+const select = async (...ids: string[]) => {
+  // The key that adds to a selection, as React Flow picks it for the machine.
+  const key = navigator.userAgent.includes('Mac') ? 'Meta' : 'Control'
+  for (const id of ids) {
+    await act(async () => {
+      if (id !== ids[0]) fireEvent.keyDown(document, { key })
+    })
+    await act(async () => {
+      fireEvent.click(flowNode(id))
+      fireEvent.keyUp(document, { key })
+    })
+  }
+  for (const id of ids) await waitFor(() => expect(flowNode(id).className).toContain('selected'))
+}
+const shownAt = (id: string): string => flowNode(id).style.transform
+/** Any press of the mouse ends a series at once, as the pause after it does. */
+const endSeries = () =>
+  act(async () => {
+    window.dispatchEvent(new Event('pointerdown'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 536)', () => {
+  let canvas: Awaited<ReturnType<typeof renderCanvas>> | undefined
+  afterEach(() => {
+    canvas?.cleanup()
+    canvas = undefined
+  })
+  const open = async (projectId: string, nodes: LayoutNodeInput[]) => (canvas = await renderCanvas(projectId, nodes))
+
+  it('a series of presses is one move, sent by itself a moment after the last press; ⌘Z takes all of it back', async () => {
+    const { sent, layout } = await open('arrows-0000', [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    await presses('n', 'ArrowRight', 3)
+    await press(flowNode('n'), 'ArrowDown', { shiftKey: true })
+    // On the screen at once; nothing is sent while the series goes on.
+    expect(shownAt('n')).toBe('translate(15px,20px)')
+    expect(sent).toEqual([])
+    await waitFor(() => expect(sent).toEqual([{ op: 'move', id: 'n', x: 15, y: 20 }]), { timeout: NUDGE_REST_MS * 10 })
+    expect(shownAt('n')).toBe('translate(15px,20px)')
+    expect(historyOf('arrows-0000').size).toBe(1)
+    await act(async () => void (await historyOf('arrows-0000').undo()))
+    expect(layout().nodes[0]).toMatchObject({ x: 0, y: 0 })
+    expect(shownAt('n')).toBe('translate(0px,0px)')
+  })
+
+  it('any other key but Shift ends the series at once: ⌘Z right after the arrows undoes them', async () => {
+    const { sent } = await open('arrows-0001', [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    await presses('n', 'ArrowRight', 2)
+    await press(flowNode('n'), 'Shift')
+    expect(sent).toEqual([])
+    // The ⌘ of ⌘Z comes first, as from a keyboard: by the Z the step is in the history.
+    await press(flowNode('n'), isMac() ? 'Meta' : 'Control')
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 10, y: 0 }])
+    expect(historyOf('arrows-0001').size).toBe(1)
+    await act(async () => void (await historyOf('arrows-0001').undo()))
+    expect(sent).toHaveLength(2)
+    expect(shownAt('n')).toBe('translate(0px,0px)')
+  })
+
+  it('a press of the mouse, the window losing the focus and the Canvas going away save it at once', async () => {
+    const { sent, view } = await open('arrows-0002', [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    await presses('n', 'ArrowRight', 1)
+    await endSeries()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 5, y: 0 }])
+    await presses('n', 'ArrowRight', 1)
+    await act(async () => void window.dispatchEvent(new Event('blur')))
+    expect(sent.at(-1)).toEqual({ op: 'move', id: 'n', x: 10, y: 0 })
+    await presses('n', 'ArrowRight', 1)
+    view.unmount()
+    expect(sent.at(-1)).toEqual({ op: 'move', id: 'n', x: 15, y: 0 })
+    expect(sent).toHaveLength(3)
+  })
+
+  it('lands clear of a neighbour, on the screen and in the Layout alike', async () => {
+    const { sent, layout } = await open('arrows-0003', [node('n', 'note', 0, { text: '' }), node('m', 'note', 240, { text: '' })])
+    await select('n')
+    await presses('n', 'ArrowRight', 10)
+    await endSeries()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 24, y: 0 }])
+    expect(shownAt('n')).toBe('translate(24px,0px)')
+    // Against the neighbour a press moves nothing: no operation and no step that undoes nothing.
+    await presses('n', 'ArrowRight', 1)
+    await endSeries()
+    expect(shownAt('n')).toBe('translate(24px,0px)')
+    // There and back again.
+    await presses('n', 'ArrowLeft', 2)
+    await presses('n', 'ArrowRight', 2)
+    await endSeries()
+    expect(sent).toHaveLength(1)
+    expect(historyOf('arrows-0003').size).toBe(1)
+    expect(layout().nodes[0]).toMatchObject({ x: 24, y: 0 })
+  })
+
+  it('keeps its place while a Layout arrives in the middle of a series', async () => {
+    const { sent } = await open('arrows-0004', [node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    await select('n')
+    await presses('n', 'ArrowRight', 4)
+    // An agent moves the other Note.
+    act(() => acceptLayoutState(layoutState(9, [node('n', 'note', 0, { text: '' }), node('m', 'note', 1200, { text: '' })], 'arrows-0004')))
+    await waitFor(() => expect(shownAt('m')).toBe('translate(1200px,0px)'))
+    expect(shownAt('n')).toBe('translate(20px,0px)')
+    await presses('n', 'ArrowRight', 1)
+    await endSeries()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 25, y: 0 }])
+  })
+
+  it('a Node taken off the plane in the middle of a series is not moved', async () => {
+    const { sent } = await open('arrows-0005', [node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    await select('n')
+    await presses('n', 'ArrowRight', 4)
+    act(() => acceptLayoutState(layoutState(9, [{ ...node('n', 'note', 40, { text: '' }), locked: true }, node('m', 'note', 900, { text: '' })], 'arrows-0005')))
+    await endSeries()
+    expect(sent).toEqual([])
+    expect(shownAt('n')).toBe('translate(40px,0px)')
+  })
+
+  it('moves a whole selection as one step; a locked and a pinned Node of it stay', async () => {
+    const pinned = { ...node('p', 'note', 600, { text: '' }), y: 300, pinned: true }
+    const { sent, layout } = await open('arrows-0006', [node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' }), { ...node('l', 'note', 800, { text: '' }), locked: true }, pinned])
+    await select('n', 'm', 'l', 'p')
+    const before = { l: shownAt('l'), p: shownAt('p') }
+    await presses('n', 'ArrowDown', 2)
+    expect(shownAt('n')).toBe('translate(0px,10px)')
+    expect({ l: shownAt('l'), p: shownAt('p') }).toEqual(before)
+    await presses('n', 'ArrowDown', 1)
+    await endSeries()
+    expect(sent).toEqual([{ op: 'moveMany', moves: [{ id: 'n', x: 0, y: 15 }, { id: 'm', x: 400, y: 15 }] }])
+    expect(historyOf('arrows-0006').size).toBe(1)
+    expect({ l: shownAt('l'), p: shownAt('p') }).toEqual(before)
+    expect(layout().nodes.find((each) => each.id === 'l')).toMatchObject({ x: 800, y: 0 })
+  })
+
+  it('an arrow pressed in a control inside the Node belongs to the control', async () => {
+    const { sent } = await open('arrows-0007', [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    // Selected and not active: the Canvas draws an active Node anew at every change, whatever else happens.
+    await endSeries()
+    const button = document.createElement('button')
+    flowNode('n').append(button)
+    await press(button, 'ArrowRight')
+    expect(shownAt('n')).toBe('translate(0px,0px)')
+    // React Flow counts from its own copy of the place: the next arrow of the Node starts where the Node is.
+    await press(flowNode('n'), 'ArrowRight')
+    expect(shownAt('n')).toBe('translate(5px,0px)')
+    await endSeries()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 5, y: 0 }])
+  })
+
+  it("a move main refuses puts the Node back at main's place", async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { sent, refuse } = await open('arrows-0008', [node('n', 'note', 0, { text: '' })])
+    refuse('move')
+    await select('n')
+    await presses('n', 'ArrowRight', 2)
+    await endSeries()
+    expect(sent).toHaveLength(1)
+    await waitFor(() => expect(shownAt('n')).toBe('translate(0px,0px)'))
+    quiet.mockRestore()
+  })
+})

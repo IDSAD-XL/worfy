@@ -3,7 +3,7 @@
 // main says it is within it again; «Unsaved changes» likewise. Drawn in React Flow in jsdom with the
 // real frame and the real store of lives (src/renderer/browser/lives.ts); main (ipc) is faked.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFollowBrowserLives } from '../../src/renderer/browser/lives'
@@ -60,10 +60,11 @@ const TYPES = { browser: BrowserNode }
 
 /** A Browser over a Layout of its own: `patchData` changes its address, as main's answer does; `setUrl` is a navigation the Browser layer writes. */
 function drawKept(applied: (op: LayoutOpInput, setUrl: (url: string) => void) => Promise<string | undefined>): { setUrl: (url: string) => void } {
-  const kept = { setUrl: (_url: string): void => undefined }
+  const kept: { setUrl: (url: string) => void } = { setUrl: () => undefined }
+  const drawn = (setUrl: (url: string) => void): void => void (kept.setUrl = setUrl)
   function Canvas() {
     const [url, setUrl] = useState(ADDRESS)
-    kept.setUrl = setUrl
+    useEffect(() => drawn(setUrl), [])
     const [ops] = useState(() => ({ apply: (op: LayoutOpInput) => applied(op, setUrl) }))
     const node: LayoutNode = { id: 'browser-1', kind: 'browser', x: 0, y: 0, w: 640, h: 440, hidden: false, locked: false, pinned: false, tags: [], data: { profile: PROFILE, url } }
     return (

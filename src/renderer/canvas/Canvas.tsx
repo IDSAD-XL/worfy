@@ -21,6 +21,8 @@
 // Every operation sent from here is recorded for ⌘Z / ⇧⌘Z (history.ts); the keys themselves, and
 // Delete to the trash, are handled by overlays/SelectionToolbar.tsx.
 //
+// The arrow keys move the selected Nodes: a series of presses is saved as a drag is (arrow-nudge.ts).
+//
 // Snapping (snapping.ts, worfy-week ticket 06): while a Layout Node or an Epic frame is dragged, it
 // is shown at its snapped place — grid, alignment guides, equal gaps; none with ⌘ held — and the
 // overlay draws the guides and, when the rule "Nodes never overlap" moves it off that place, the
@@ -66,6 +68,7 @@ import { useReadOnly } from '../projects/useProjects'
 import { noteCanvasLaidOut } from '../session/navigation'
 import { held, matches } from '../shortcuts/match'
 import { insideNodePopup } from '../theme/kit/layer'
+import { useArrowNudge } from './arrow-nudge'
 import { dropNodes, edgeSources, edgesOf, edgeTypes, nodeSources, overlays, type NodeSource } from './extensions'
 import { ownedKinds, toFlowNodes } from './flow-nodes'
 import { takeCamera } from './follow-request'
@@ -278,19 +281,6 @@ function Flow({ projectId, state, opening }: FlowProps) {
     [flow, projectId],
   )
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange<CanvasFlowNode>[]) => {
-      // Removing goes through main only: Delete sends the selection to the trash (overlays/SelectionToolbar.tsx).
-      const kept = stopResizes(changes.filter((change) => change.type !== 'remove'))
-      setNodes((current) => applyNodeChanges(kept, current))
-      // The active Node unselected ends its activity for good: selected again some other way (a
-      // rectangle, the keyboard), it is not active.
-      const active = activeRef.current
-      if (active !== null && changes.some((change) => change.type === 'select' && change.id === active && !change.selected)) activate(null)
-    },
-    [stopResizes, activate],
-  )
-
   /**
    * Where the dragged Nodes are shown and where they land (snapping.ts). Undefined when the Node
    * under the mouse does not snap: only a Layout Node on the plane and an Epic frame do (decision 18).
@@ -364,6 +354,33 @@ function Flow({ projectId, state, opening }: FlowProps) {
     [planFor],
   )
 
+  /**
+   * The end of a gesture that moved `released`: each Node goes to its landing place, the place the outline showed, and is
+   * saved. After the arrow keys (`keys`) a Node that lands where the Layout has it is not: a step of ⌘Z would undo nothing.
+   */
+  const land = useCallback(
+    (lead: CanvasFlowNode, released: readonly CanvasFlowNode[], free: boolean, keys = false) => {
+      const plan = planFor(lead, released, free)
+      dragScene.current = null
+      clearSnapGuides()
+      let dragged = released.map((node) => (plan?.landing.has(node.id) ? { ...node, position: plan.landing.get(node.id)! } : node))
+      if (plan !== undefined) {
+        setNodes((current) => current.map((each) => (plan.landing.has(each.id) ? { ...each, position: plan.landing.get(each.id)! } : each)))
+      }
+      const { layout, derived } = latest.current
+      if (keys) dragged = dragged.filter((node) => node.position.x !== node.data.node.x || node.position.y !== node.data.node.y)
+      if (dragged.length === 0) return
+      // One ⌘Z step for the whole drop, the Epic frames in it too (worfy-week ticket 08).
+      const { back } = dropNodes({ projectId, layout, ops, sourceOf: derived.sourceOf }, dragged)
+      // A Node whose source keeps no place for it goes back to where the source has it (ADR-0037).
+      if (back.size > 0) {
+        const at = new Map(derived.nodes.filter((node) => back.has(node.id)).map((node) => [node.id, node.position]))
+        setNodes((current) => current.map((node) => (at.has(node.id) ? { ...node, position: at.get(node.id)!, dragging: false } : node)))
+      }
+    },
+    [ops, planFor, projectId],
+  )
+
   const onNodeDragStop: OnNodeDrag<CanvasFlowNode> = useCallback(
     (event, lead, released) => {
       // Dropped on a Ticket or an Epic frame to bind it: no move, the Node goes back to its place.
@@ -374,24 +391,34 @@ function Flow({ projectId, state, opening }: FlowProps) {
         setNodes((current) => toFlowNodes(layout.nodes, derived.nodes, current, filter))
         return
       }
-      const plan = planFor(lead, released, held(event, SHORTCUTS.dragFree))
-      dragScene.current = null
-      clearSnapGuides()
-      // Every dropped Node at its landing place: the place the outline showed.
-      const dragged = released.map((node) => (plan?.landing.has(node.id) ? { ...node, position: plan.landing.get(node.id)! } : node))
-      if (plan !== undefined) {
-        setNodes((current) => current.map((each) => (plan.landing.has(each.id) ? { ...each, position: plan.landing.get(each.id)! } : each)))
-      }
-      const { layout, derived } = latest.current
-      // One ⌘Z step for the whole drop, the Epic frames in it too (worfy-week ticket 08).
-      const { back } = dropNodes({ projectId, layout, ops, sourceOf: derived.sourceOf }, dragged)
-      // A Node whose source keeps no place for it goes back to where the source has it (ADR-0037).
-      if (back.size > 0) {
-        const at = new Map(derived.nodes.filter((node) => back.has(node.id)).map((node) => [node.id, node.position]))
-        setNodes((current) => current.map((node) => (at.has(node.id) ? { ...node, position: at.get(node.id)!, dragging: false } : node)))
-      }
+      land(lead, released, held(event, SHORTCUTS.dragFree))
     },
-    [ops, planFor, projectId],
+    [land],
+  )
+
+  const nudged = useArrowNudge({
+    wrapper,
+    flow,
+    setNodes,
+    mayMove: (node) => !latest.current.derived.sourceOf.has(node.id) && isParticipant(node.data.node) && !node.data.node.locked,
+    // No snapping: a step of the keys is shorter than the grid's. The Nodes still land clear of the others.
+    land: (moved) => {
+      dragScene.current = null
+      land(moved[0]!, moved, true, true)
+    },
+  })
+
+  const onNodesChange = useCallback(
+    (changes: NodeChange<CanvasFlowNode>[]) => {
+      // Removing goes through main only: Delete sends the selection to the trash (overlays/SelectionToolbar.tsx).
+      const kept = nudged(stopResizes(changes.filter((change) => change.type !== 'remove')))
+      setNodes((current) => applyNodeChanges(kept, current))
+      // The active Node unselected ends its activity for good: selected again some other way (a
+      // rectangle, the keyboard), it is not active.
+      const active = activeRef.current
+      if (active !== null && changes.some((change) => change.type === 'select' && change.id === active && !change.selected)) activate(null)
+    },
+    [nudged, stopResizes, activate],
   )
 
   // The camera this screen last saved; a move that ends where it started (a click on the plane) saves nothing.

@@ -41,6 +41,7 @@ can be moved.
 | Drag on an empty spot | Selects the Nodes it covers |
 | Double click on the empty plane | Creates a Note |
 | Right click on the empty plane | Opens the Canvas menu |
+| Arrow keys on a selected Node, or on the rectangle around a selection | Move the selection by 5, with Shift by 20 |
 
 Zoom goes from 0.2 to 2.5. The background is a dot grid with a step of 16. Nodes off screen are not drawn. With no
 Project, the view says "Add a project to see its canvas." A Layout that cannot be loaded says why: "The canvas could not
@@ -83,6 +84,12 @@ The Focus button under the selection and ⌘↩ open the selection in [focus mod
 text field: Delete and Backspace
 move the selection to the Trash, ⌘Z and ⇧⌘Z undo and redo, and Esc with nothing selected folds the done stack opened
 last.
+
+**Arrow keys.** They move the selection as a drag does, without snapping. A series of presses is one step of ⌘Z: it is
+saved 0.7 s after the last press, or at once with another key, a press of the mouse, another window in front or another
+Project opened. The Nodes then land clear of the others. A locked Node, such as the Orchestrator, and a pinned one stay
+where they are. An arrow pressed in a menu, a button or a field inside a Node belongs to that control. On a read-only
+screen the arrows move nothing.
 
 **Nodes never overlap.** A Node dropped on another lands at the nearest clear place, keeping a gap of 16. The nearer
 place wins, then the one with less vertical shift, then the one further right, then the lower one. A dashed outline
@@ -276,6 +283,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/renderer/canvas/extensions.ts` | The registries of overlays, edges and Node sources |
 | `src/renderer/canvas/wheel-router.ts` | The wheel rules over a Node |
 | `src/renderer/canvas/snapping.ts`, `src/renderer/canvas/NodeResizeClamp.tsx` | Snapping, and the resize stop |
+| `src/renderer/canvas/arrow-nudge.ts` | The arrow keys: a series of presses as one recorded move |
 | `src/renderer/canvas/pinning.ts` | Screen and plane coordinates of a pinned Node, the toolbar's place |
 | `src/renderer/canvas/history.ts` | Undo and redo |
 | `src/renderer/canvas/nodes/note-unsaved.ts` | The text of a Note main did not take: kept, compared with main's, sent again |
@@ -312,6 +320,7 @@ else's change.
   quit is in `test/unit/quit-grace.test.ts` and `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
+- `test/unit/arrow-nudge.test.tsx`: the arrow keys.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
