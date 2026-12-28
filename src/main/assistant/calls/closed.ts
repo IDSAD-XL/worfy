@@ -60,6 +60,7 @@ export const CLOSED: readonly ClosedGroup[] = [
     reason: 'the page of a window calls it about itself, and it does nothing for anybody else',
     channels: [
       'autopilot.confirm.answer',
+      'browser.addressed',
       'browser.frames.watch',
       'browser.page.live',
       'browser.screen',

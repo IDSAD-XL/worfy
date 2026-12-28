@@ -18,7 +18,7 @@
 //   other record. The workflow model and the window never have it.
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
-import { isUrgentItem, SOURCE_LABELS, SUMMARY_HOURS } from '../../../shared/assistant/window'
+import { isUrgentItem, sourceLabelOf, SUMMARY_HOURS } from '../../../shared/assistant/window'
 import type { AutopilotState } from '../../../shared/ipc/autopilot'
 import { PR_INBOX_GROUP_TITLES, type PrInboxGroup } from '../../../shared/ipc/pr-inbox'
 import { ticketKey, type Epic, type Ticket } from '../../../shared/workflow/types'
@@ -82,6 +82,8 @@ export interface SummaryFacts {
   workflows: ReadonlyMap<string, { epics: readonly Epic[]; tickets: readonly Ticket[] }>
   autopilot: ReadonlyMap<string, AutopilotState>
   schedules: readonly ScheduleNote[]
+  /** The name of the site of an item, when more than one is read (worfy-polish 564); never, when absent. */
+  siteOf?(item: AttentionItem): string | null
   /** When the person's answer to a Ticket went to its Orchestrator, while the Ticket has not changed since. */
   answeredAt(projectId: string, ticket: Ticket): number | null
 }
@@ -153,7 +155,7 @@ function sessionEntries(note: SessionNote, projectId: string, project: string, n
   return out
 }
 
-function itemEntry(item: AttentionItem, project: string | undefined, answeredAt: number | null): SummaryEntry {
+function itemEntry(item: AttentionItem, project: string | undefined, answeredAt: number | null, site: string | null): SummaryEntry {
   const { projectId, subject, message } = item
   const owner: EntryOwner = projectId === null ? { kind: 'machine' } : subject.kind === 'session' ? { kind: 'session', id: subject.id, cwd: null, projectId } : { kind: 'project', projectId }
   const text = item.whole ?? item.text
@@ -176,7 +178,8 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
     record: (say) => ({
       kind: answeredAt === null ? WAITS : ANSWERED,
       project,
-      source: SOURCE_LABELS[item.source] ?? item.source,
+      // The name of a company, as any other text of the source.
+      source: sourceLabelOf(item.source, say(site, DIGEST_LINE_MAX) ?? null),
       ...(urgent ? { urgent: true } : {}),
       ...said(say),
       ...(answeredAt === null ? { since: clockText(at) } : { answered_at: clockText(answeredAt) }),
@@ -306,7 +309,7 @@ export function entriesOf(facts: SummaryFacts): SummaryEntry[] {
     if (projectId !== null && !names.has(projectId)) continue
     if (item.source === 'session' && noted.has(item.subject.id) && TOLD_BY_SESSION.has(item.kind)) continue
     const ticket = item.source === 'ticket-waits' && projectId !== null ? facts.workflows.get(projectId)?.tickets.find((each) => ticketKey(each) === item.subject.id) : undefined
-    out.push(itemEntry(item, projectId === null ? undefined : names.get(projectId), ticket === undefined || projectId === null ? null : facts.answeredAt(projectId, ticket)))
+    out.push(itemEntry(item, projectId === null ? undefined : names.get(projectId), ticket === undefined || projectId === null ? null : facts.answeredAt(projectId, ticket), facts.siteOf?.(item) ?? null))
   }
   const itemRuns = new Set(facts.items.flatMap((item) => (item.subject.kind === 'run' ? [item.subject.id] : [])))
   for (const [id, name] of names) {

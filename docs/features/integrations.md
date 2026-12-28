@@ -153,6 +153,9 @@ Under «worfy integrations» each Integration of the Project has a row:
   work of a Project in the Jira view turns All of its Integration Jira and Confluence to Read only, once, and the view says
   so; All set again by hand stays, and a list of names is never changed. An Integration removed and added again gets it
   once more, at the next Start work. A Project with epics In work from before gets the same at the next start of worfy.
+- **Jira site**, a line under the rows: the one site the Project's Jira epics are read from, with **Change the site**, or
+  **Choose the site** while two Integrations or a sign-in with several sites leave it open
+  ([Which Jira site a Project works with](app-shell.md#which-jira-site-a-project-works-with)). Not there when there is nothing to choose.
 - **Enabled** turns the Integration on or off in this Project only; off, the row says «Off in this Project».
   **Autopilot** («Available to Autopilot») is off for a new Integration.
 - **On in**: «Projects that turn it on» (the default) or «All Projects». An Integration on in all Projects stands in

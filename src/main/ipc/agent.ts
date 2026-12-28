@@ -37,7 +37,7 @@ import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, type AttachTarget } from '../agent/attachments'
 import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, NOT_SHOWN, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
 import { dropDraftImages, keepDraftImage, keepImages } from '../agent/draft-images'
-import { closeRefusal } from '../agent/resume'
+import { closeRefusal, queueRefusal } from '../agent/resume'
 import type { McpActionAnswer, Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
@@ -45,6 +45,7 @@ import { toEveryWindow } from '../broadcast'
 import { FollowedCalls } from '../followed-calls'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, setErrorMasking, setSessionFolders } from '../link/caller'
+import { maskedCopiesDir } from '../masking/copies'
 import { appMaskingStore, type MaskingStore } from '../masking/store'
 import { projectOfFolder } from '../projects/project-of-folder'
 import { projectStore } from '../projects/store'
@@ -127,7 +128,7 @@ export const appAttachDeps: AttachDeps = {
   target: (cwd) => {
     const project = projectOfFolder(projectStore().list(), cwd)
     const dataDir = project ? projectStore().dataDir(project.id) : dataRoot()
-    return { projectRoot: project?.path ?? null, cwd, attachmentsDir: join(dataDir, 'attachments') }
+    return { projectRoot: project?.path ?? null, cwd, attachmentsDir: join(dataDir, 'attachments'), maskedDir: maskedCopiesDir(dataRoot()) }
   },
   pickFiles: async (owner) => {
     // Read at call time: e2e runs replace dialog.showOpenDialog to answer without a real dialog.
@@ -497,7 +498,7 @@ export function agentHandlers(
       registry().noteInput(sessionId, 'closed the Session')
       // A turn is interrupted first (ticket 18), and background tasks end only when the person says so; closing with the
       // app is not refused.
-      const refusal = closeRefusal(session, 'closing it', endTasks)
+      const refusal = closeRefusal(session, 'closing it', endTasks) ?? queueRefusal(session)
       if (refusal !== null) throw new Error(refusal)
       session.close()
     }),

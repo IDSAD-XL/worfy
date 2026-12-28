@@ -532,9 +532,10 @@ this version, the table counts as an old one.
   is. The name of a Schedule: the person wrote it to tell one from another. In a run of the Flight Recorder the ids, the
   links and the names worfy gives itself: the window finds the steps by them. The list of runs holds no other text. The
   Canvas with its notes and the titles of its Nodes and Cards, but not the name of a Session on its Node, and the
-  Project's settings: the person put them there, and the Linked machine shows and edits the same Canvas. What a one-shot
-  request of worfy's wrote, such as a Code story or the draft of a Profile: no Session holds it. On the Work track the
-  titles of runs, pull requests, gates and Tickets.
+  Project's settings: the person put them there, and the Linked machine shows and edits the same Canvas. The draft of a
+  Profile, which a one-shot request of worfy's wrote: no Session holds it. The file of a Code story in the Project, as its
+  other files; a story made by the button and the answers about any story show placeholders there. On the Work track the titles of
+  runs, pull requests, gates and Tickets.
 - **A text cut before it was saved.** The journal of a run keeps the first part of a long text, and an Assistant's item
   saved by an earlier version of worfy keeps one line. Half of a value at the cut is no longer known as that value.
 - **A text of no Session.** What names no Session, such as a Ticket, the prompt of a Schedule or an item of the
@@ -549,13 +550,14 @@ this version, the table counts as an old one.
   password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
   goes to the model as it is. The code Triage reads is not masked.
   [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking; made again, it also sends the questions with the person's answers after Masking. When the settings cannot be read, nothing is sent.
-- **A question about lines of a Code story** ([Code stories](code-stories.md)) goes to the model by a request of its own,
-  no Session. The story, the diff, the text and the verdicts of the pull request, the Ticket, the selected lines and the
-  question are masked by the Project's categories and own words; the answer gets the values back, each in the spelling it had, before the person sees
-  it. What the agent reads in the checkout is not masked. When the settings cannot be read, or the diff holds more values
-  than Masking takes, the question is refused with the reason. A text too long to send is cut at the end of a line or a word: no
-  half of a key is left, but the first words of a value with spaces may be, and Masking may not know them for one. A story worfy writes itself is made of the diff as it is,
-  for it quotes the code word for word.
+- **A Code story and a question about its lines** ([Code stories](code-stories.md)) go to the model by requests of their own,
+  no Session. The diff, the changed files with their names, the title, the text and the verdicts of the pull request, the Ticket,
+  the spec of an Epic, the story, the selected lines and the question are masked by the Project's categories and own words, and
+  the model reads no file itself. The answer gets the values back, each in the spelling it had, before the person sees it. The
+  table of placeholders lives in memory, for one request; beside a story worfy keeps only those hidden values that the story and
+  its answers have, for a Linked machine. When the settings cannot be read, or there are more values than Masking takes, nothing is
+  sent, and the reason is shown. A text too long to send is cut at the end of a line or a word: no half of a key is left, but the
+  first words of a value with spaces may be, and Masking may not know them for one.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").
@@ -657,7 +659,7 @@ this version, the table counts as an old one.
 | A table the disk refuses | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, at the quit) |
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The table of a Node's next Session, and which Session was the last | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
-| The Masking of a question about lines of a Code story | `src/main/stories/ask-masking.ts`, `src/main/jira/masking.ts` |
+| The Masking of a Code story and of a question about its lines | `src/main/stories/build-masking.ts`, `src/main/stories/ask-masking.ts`, `src/main/stories/linked.ts`, `src/main/jira/masking.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The choice kept with the draft, and a side question masked by it | `src/renderer/session/drafts.ts`, `src/renderer/session/side-questions.ts`, `src/main/agent/session.ts` |
@@ -669,8 +671,8 @@ this version, the table counts as an old one.
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; the names of secrets in other languages and of two words in
 `test/unit/masking-names.test.ts`; passwords of URLs, phones, document numbers and birth dates in `test/unit/masking-url-phone.test.ts`; own words in every
-Unicode form and of any length in `test/unit/masking-own-words.test.ts`; a question about a Code story in
-`test/contract/story-ask.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
+Unicode form and of any length in `test/unit/masking-own-words.test.ts`; a Code story in
+`test/contract/story-masking.test.ts`, a question about one in `test/contract/story-ask.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
 `test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; that `pairs.ts` only adds to what `detectors.ts` hid before
 it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; values with encoded characters, `sshpass` and `redis-cli` in
 `test/unit/masking-encoded.test.ts`; the life of a masked copy in `test/contract/masking-copies.test.ts`; what reaches the driver of Claude Code and Codex in

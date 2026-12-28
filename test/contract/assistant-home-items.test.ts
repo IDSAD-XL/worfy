@@ -256,6 +256,7 @@ async function pair() {
             journal: () => served.journal,
             followJournal: () => () => undefined,
             sessions: () => served.masking.sessions,
+            siteOf: (item) => (item.source === 'jira' ? 'acme.atlassian.net' : null),
           }),
         ),
     },
@@ -839,6 +840,14 @@ describe('what leaves the other Machine', () => {
     expect([answer.projects.map((project) => project.id), answer.notRead, answer.items.map((item) => item.id)]).toEqual([[SHOP, DOCS], [DOCS], [digestOf(shop!.id)]])
     expect(await world.adapter.call(world.wire.peerOf(MAC, 'all'), 'assistantHome.mark', { itemId: digestOf(shop!.id), from: 'new', to: 'dismissed' }, 'PC')).toEqual({ ok: true, value: { state: 'dismissed' } })
     quiet.mockRestore()
+  })
+
+  it('the name of the Jira site of an item, when this Machine shows it (worfy-polish 564)', async () => {
+    const world = await pair()
+    const id = 'jira:cloud-a:ST-1#created'
+    world.pc.core.ingest(question('m', { source: 'jira', id, subject: { kind: 'message', id, label: 'Kim' }, kind: 'message', message: { source: 'jira', id: 'ST-1#created', author: 'Kim', at: '2026-11-24T09:00:00Z', url: 'https://acme.atlassian.net/browse/ST-1', concernsUser: true, urgent: false, project: null, ticket: 'ST-1' } }))
+    world.pc.core.ingest(question('sess-1'))
+    expect((await answerOf(world)).items.map((item) => item.message?.site)).toEqual(['acme.atlassian.net', undefined])
   })
 
   it('every text with a placeholder in place of what Masking hides: by the Session, by the Project, and split by the cut of a line', async () => {

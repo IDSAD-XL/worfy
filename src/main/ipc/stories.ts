@@ -33,6 +33,9 @@
 // WORFY_STORY_EPIC_SCRIPT ("story-epic" by default), a PR's the build's script. A folder the window names for
 // `stories.build` may be, in a Project over several repositories, one of the repositories its Profile lists or one of
 // their git worktrees.
+//
+// A Linked machine gets each text of a story made by the button, of an answer and of a line of progress as the chat there
+// would show it, and what it sends back is made real again (worfy-polish ticket 563; src/main/stories/linked.ts).
 import { appendFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
@@ -54,28 +57,36 @@ import {
   storiesSaved,
   storiesSelfCheck,
   storiesStop,
+  type StoryAskOutcome,
   type StoryMade,
   type StoryRead,
 } from '../../shared/ipc/stories'
 import { parseStory } from '../../shared/stories/parse'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { FakeReleases, fakeQueryFactory } from '../agent/fake-query'
+import { sharedRegistry } from '../agent/app-registry'
+import { sendToClients, textForLinked } from '../agent/client-events'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { gitWorktrees } from '../claude-home/registry'
 import { remoteRepos } from '../github/inbox'
+import { isRemoteCall } from '../link/caller'
 import { appMaskingStore } from '../masking/store'
 import { projectMaskingSettings, readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
 import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type Remotes, type TicketPr } from '../stories/code'
+import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import type { StoryFile } from '../../shared/stories/schema'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { maskQuestion } from '../stories/ask-masking'
 import { askFolder, gatherMaterial, StoryAsker, storyHeadOf, type AskSources } from '../stories/ask'
 import { profileLanguage, StoryMaker, type PrRead, type StoryRepo } from '../stories/by-button'
+import { maskStory } from '../stories/build-masking'
+import { linkedStory, madeForLinked, realFragment, realStory, StoryForLinked } from '../stories/linked'
+import { filesAt } from '../stories/masked-code'
 import { StoryBuilder, storyFolder } from '../stories/one-shot'
-import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readSavedStory, readStoryAnswers, readStoryMarks, storyAnswersKey, storyDigest } from '../stories/store'
+import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readHiddenValues, readSavedStory, readStoryAnswers, readStoryMarks, storyAnswersKey, storyDigest } from '../stories/store'
 import { assistDir } from '../terminal-ai/options'
 import { claudeOneShotOver } from '../vendors/claude/one-shot'
 import type { OneShot } from '../vendors/one-shot'
@@ -130,12 +141,25 @@ export function storyOneShotFromEnv(env: NodeJS.ProcessEnv = process.env, script
   return (vendor) => (vendor === 'claude' ? claude : vendorDriver(vendor).oneShot)
 }
 
+/** Reads the Masking settings of a Project, anew at each call; throws when they cannot be read. */
+const maskingOf =
+  (projectId: string): (() => ReadMaskingSettings) =>
+  () =>
+    projectMaskingSettings(projectStore().dataDir(projectId), projectId, appMaskingStore())
+
+/** A text of worfy or the Vendor about a story of the Project at `root`, as a Linked machine gets it. */
+const lineForLinked = (root: string, text: string): string => textForLinked(sharedRegistry(), { id: null, cwd: root }, (mask) => mask(text))
+
+/** `outcome` with the reason it has, if any, as a Linked machine gets it. */
+const reasonForLinked = <T extends { status: string }>(root: string, outcome: T): T => ('reason' in outcome ? { ...outcome, reason: lineForLinked(root, String(outcome.reason)) } : outcome)
+
 let shared: StoryBuilder | undefined
 const builder = (): StoryBuilder =>
   (shared ??= new StoryBuilder({
     oneShot: storyOneShotFromEnv(),
     capabilities: (vendor) => vendorDriver(vendor).capabilities(),
     runDir: () => assistDir(dataRoot()),
+    mask: (request, check) => maskStory(projectStore().get(request.projectId).path, maskingOf(request.projectId), request, check),
   }))
 
 /** The folders of the Project's repositories: those its Profile lists, or its root for a Project of one repository. */
@@ -323,9 +347,20 @@ const asker = (): StoryAsker =>
           : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: async (_folder, epic, num) => (await ticketPr(root, epic, num, false))?.number ?? null, ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
       return gatherMaterial(request.folder, request.story, request.about, sources)
     },
-    mask: (request, texts, check) => maskQuestion(projectStore().get(request.projectId).path, () => projectMaskingSettings(request.dataDir, request.projectId, appMaskingStore()), texts, check),
+    mask: (request, texts, check) =>
+      maskQuestion(
+        projectStore().get(request.projectId).path,
+        maskingOf(request.projectId),
+        texts,
+        check,
+        async (paths) => {
+          const head = await headOf(request.folder).catch(() => null)
+          return head === null ? null : filesAt(request.folder, head, paths)
+        },
+        readHiddenValues(request.dataDir, request.key),
+      ),
     commit: headOf,
-    save: (dataDir, key, answer) => addStoryAnswer(dataDir, key, answer),
+    save: addStoryAnswer,
   }))
 
 /** The Project's GitHub account (its profile's github.account): the author of its review verdicts; throws when the Profile could not be read. */
@@ -438,6 +473,13 @@ export const ghPrCommits: PrCommits = async (root, pr) => {
 const prCommits = cachedPrCommits(ghPrCommits)
 const ticketPr = ticketPrFromModel(async (root) => (await readWorkflow({ root, claudeHome: claudeHome(), env: harnessScriptEnv })).model)
 
+/** `made`, how a build by the button ended in Project `projectId`, as a Linked machine gets it. */
+const madeHere = (projectId: string, made: StoryMade): StoryMade => {
+  const store = projectStore()
+  const { id, path } = store.get(projectId)
+  return madeForLinked(() => linkedStory(path, maskingOf(id), store.dataDir(id), made.key), made, (text) => lineForLinked(path, text))
+}
+
 /**
  * Where the lines and the end of build `storyId` by the button go: to every client of the app (src/main/broadcast.ts),
  * not only the window that pressed — a build outlives its window (worfy-polish 122). Each client's hook takes only the
@@ -445,8 +487,8 @@ const ticketPr = ticketPrFromModel(async (root) => (await readWorkflow({ root, c
  */
 export function buttonBuildEvents(storyId: string, projectId: string): { activity: (text: string) => void; end: (made: StoryMade) => void } {
   return {
-    activity: (text) => toEveryWindow((client) => emit(client, storiesActivity, { storyId, text })),
-    end: (made) => toEveryWindow((client) => emit(client, storiesMadeEvent, { storyId, projectId, made })),
+    activity: (text) => sendToClients(toEveryWindow, storiesActivity, { storyId, text }, () => ({ storyId, text: lineForLinked(projectStore().get(projectId).path, text) })),
+    end: (made) => sendToClients(toEveryWindow, storiesMadeEvent, { storyId, projectId, made }, () => ({ storyId, projectId, made: madeHere(projectId, made) })),
   }
 }
 
@@ -458,7 +500,13 @@ const handlers: HandlerModule = [
     const chosen = storyFolder(project.path, folder, folder === undefined ? [] : await storyCheckouts(project.path))
     if (!chosen.ok) return { status: 'failed' as const, reason: chosen.reason }
     const vendor = readProjectSettings(store.dataDir(project.id)).defaultVendor ?? 'claude'
-    return builder().build({ storyId, folder: chosen.folder, vendor, input }, (text) => toSender(event.sender, (target) => emit(target, storiesActivity, { storyId, text })))
+    const remote = isRemoteCall(event)
+    const built = await builder().build({ storyId, folder: chosen.folder, vendor, input, projectId: project.id }, (text) =>
+      toSender(event.sender, (target) => emit(target, storiesActivity, { storyId, text: remote ? lineForLinked(project.path, text) : text })),
+    )
+    if (built.status !== 'story') return remote ? reasonForLinked(project.path, built) : built
+    const { story, hidden } = built
+    return { status: 'story' as const, story: remote ? new StoryForLinked(project.path, maskingOf(project.id), story, hidden, story.header.language).story(story) : story }
   }),
 
   // One Stop for every request of the window (stories.build, stories.make, stories.ask): the maker's Stop goes on to the
@@ -474,23 +522,40 @@ const handlers: HandlerModule = [
   // A build runs to its end whatever view is open (worfy-polish 122): its lines and its end go to every client, so a button
   // that took it up in another window (one opened anew from the Dock) or on a Linked machine hears them too, and the end
   // reaches the window's toast when no button followed it.
-  defineHandler(storiesMake, ({ storyId, projectId, target, rebuild }) => {
+  defineHandler(storiesMake, async ({ storyId, projectId, target, rebuild }, { event }) => {
     const events = buttonBuildEvents(storyId, projectId)
-    return maker().make({ storyId, projectId, target, rebuild: rebuild === true }, events.activity, events.end)
+    const made = await maker().make({ storyId, projectId, target, rebuild: rebuild === true }, events.activity, events.end)
+    return isRemoteCall(event) ? madeHere(projectId, made) : made
   }),
 
   // Every "Code story" button asks on mount: with no maker yet no build runs, and none is made here — making it makes the
   // fake agent's story releases, which would take globalThis.worfyFakeRelease from the Sessions' fake agent in e2e runs.
-  defineHandler(storiesRunning, ({ projectId, target }) => (sharedMaker === undefined ? null : sharedMaker.runningOf(projectId, target))),
+  defineHandler(storiesRunning, async ({ projectId, target }, { event }) => {
+    const running = sharedMaker === undefined ? null : await sharedMaker.runningOf(projectId, target)
+    if (running === null || !isRemoteCall(event)) return running
+    const { path } = projectStore().get(projectId)
+    return { ...running, lines: running.lines.map((text) => lineForLinked(path, text)) }
+  }),
 
-  defineHandler(storiesAsk, async ({ questionId, projectId, folder, story, about, code, question, key: madeKey, follow }, { event }) => {
+  defineHandler(storiesAsk, async ({ questionId, projectId, folder, story: shown, about, code, question, key: madeKey, follow }, { event }) => {
     // Made before the first wait: under WORFY_AGENT=fake the asker's fake agent puts its release on globalThis when it
     // is made, and an e2e test releases the answer as soon as the progress bar shows.
     const answering = asker()
-    // The link lost the answer to the window (worfy-polish 201): the end of the same question, and no second one.
-    if (follow === true) return (await answering.follow(questionId)) ?? { status: 'failed' as const, reason: `The question ${questionId} is not known here: its answer is lost. Ask it again.` }
     const store = projectStore()
     const project = store.get(projectId)
+    const dataDir = store.dataDir(project.id)
+    const remote = isRemoteCall(event)
+    /** The kept story as the Linked machine that asks is shown it, with the values kept by now. */
+    const there = async (): Promise<StoryForLinked> => linkedStory(project.path, maskingOf(project.id), dataDir, madeKey ?? (await answersKey(project.path, shown)))
+    const ended = async (outcome: StoryAskOutcome): Promise<StoryAskOutcome> => {
+      if (!remote) return outcome
+      return outcome.status === 'answer' ? { status: 'answer', answer: (await there()).answer(outcome.answer) } : reasonForLinked(project.path, outcome)
+    }
+    // The link lost the answer to the window (worfy-polish 201): the end of the same question, and no second one.
+    if (follow === true) return ended((await answering.follow(questionId)) ?? { status: 'failed' as const, reason: `The question ${questionId} is not known here: its answer is lost. Ask it again.` })
+    const linked = remote ? await there() : null
+    const open = (text: string): string => linked?.open(text) ?? text
+    const story = linked === null || madeKey === undefined ? shown : realStory(linked, dataDir, madeKey, shown)
     // A story made by the button names the key it was kept under: the repository of its PR (ticket 11), whose clone
     // and worktrees are the checkouts, and where gh reads the PR. Otherwise the Project's root and its worktrees.
     const made = madeKey === undefined ? null : await madeStoryRepo(project.path, madeKey, story)
@@ -499,27 +564,38 @@ const handlers: HandlerModule = [
     // The checkout the story's code was read from, as for a build (storyFolder): the PR's worktree when it is checked out.
     const chosen = await askFolder(base, folder, storyHeadOf(story, about), await gitWorktrees(base), (one) => headOf(one).catch(() => null))
     if (!chosen.ok) return { status: 'failed' as const, reason: chosen.reason }
-    const vendor = readProjectSettings(store.dataDir(project.id)).defaultVendor ?? 'claude'
+    const vendor = readProjectSettings(dataDir).defaultVendor ?? 'claude'
     const key = madeKey ?? (await answersKey(project.path, story))
     const where = made === null ? {} : { made: { repo: made.repo?.slug ?? null, root: project.path } }
-    return answering.ask({ questionId, folder: chosen.folder, dataDir: store.dataDir(project.id), projectId: project.id, key, vendor, story, about, code, question, ...where }, (text) =>
-      toSender(event.sender, (target) => emit(target, storiesActivity, { storyId: questionId, text })),
+    const asked = { story, about: { ...about, path: open(about.path) }, code: open(code), question: open(question) }
+    return ended(
+      await answering.ask({ questionId, folder: chosen.folder, dataDir, projectId: project.id, key, vendor, ...asked, ...where }, (text) =>
+        toSender(event.sender, (target) => emit(target, storiesActivity, { storyId: questionId, text: remote ? lineForLinked(project.path, text) : text })),
+      ),
     )
   }),
 
-  defineHandler(storiesAnswers, async ({ projectId, story, key }) => {
+  defineHandler(storiesAnswers, async ({ projectId, story, key: madeKey }, { event }) => {
     const store = projectStore()
     const project = store.get(projectId)
+    const dataDir = store.dataDir(project.id)
     // A story made by the button: the key it was kept under (stories.ask keeps its answers there).
-    return { digest: storyDigest(story), answers: readStoryAnswers(store.dataDir(project.id), key ?? (await answersKey(project.path, story))) }
+    const key = madeKey ?? (await answersKey(project.path, story))
+    const answers = readStoryAnswers(dataDir, key)
+    if (!isRemoteCall(event)) return { digest: storyDigest(story), answers }
+    const there = linkedStory(project.path, maskingOf(project.id), dataDir, key)
+    return { digest: storyDigest(realStory(there, dataDir, key, story)), answers: answers.map((answer) => there.answer(answer)) }
   }),
 
-  defineHandler(storiesMarks, async ({ projectId, story, key: madeKey }) => {
+  defineHandler(storiesMarks, async ({ projectId, story, key: madeKey }, { event }) => {
     const store = projectStore()
     const project = store.get(projectId)
     // A story made by the button: the key it was kept under, the same as its answers'.
     const key = madeKey ?? (await answersKey(project.path, story))
-    return { key, ...readStoryMarks(store.dataDir(project.id), key) }
+    const { read, checks } = readStoryMarks(store.dataDir(project.id), key)
+    if (!isRemoteCall(event)) return { key, read, checks }
+    const there = linkedStory(project.path, maskingOf(project.id), store.dataDir(project.id), key)
+    return { key, read, checks: checks.map((check) => there.check(check)) }
   }),
 
   defineHandler(storiesMarkRead, ({ projectId, key, mark }) => {
@@ -527,11 +603,15 @@ const handlers: HandlerModule = [
     return { kept: addStoryReadMark(store.dataDir(store.get(projectId).id), key, mark) }
   }),
 
-  defineHandler(storiesSelfCheck, ({ projectId, key, answer }) => {
+  defineHandler(storiesSelfCheck, ({ projectId, key, answer: { question, answer } }, { event }) => {
     const store = projectStore()
-    const kept = { at: new Date().toISOString(), ...answer }
-    keepSelfCheck(store.dataDir(store.get(projectId).id), key, kept)
-    return kept
+    const project = store.get(projectId)
+    const dataDir = store.dataDir(project.id)
+    const there = isRemoteCall(event) ? linkedStory(project.path, maskingOf(project.id), dataDir, key) : null
+    const open = (text: string): string => there?.open(text) ?? text
+    const kept = { at: new Date().toISOString(), question: open(question), answer: answer === null ? null : open(answer) }
+    keepSelfCheck(dataDir, key, kept)
+    return there?.check(kept) ?? kept
   }),
 
   defineHandler(storiesRead, async ({ projectId, path }) => {
@@ -539,14 +619,21 @@ const handlers: HandlerModule = [
     return readStoryFile(await projectLayouts().get(root), path)
   }),
 
-  defineHandler(storiesCode, async ({ projectId, at, fragment }) => {
-    const root = projectStore().get(projectId).path
-    return storyFragmentCode(await projectLayouts().get(root), at, fragment, { prCommits, ticketPr })
+  defineHandler(storiesCode, async ({ projectId, at, fragment }, { event }) => {
+    const store = projectStore()
+    const project = store.get(projectId)
+    // Only a story worfy keeps, read at its head, is masked there: the code found is the story's own, so its masked form is the answer.
+    const real = isRemoteCall(event) && 'commit' in at ? realFragment(project.path, maskingOf(project.id), store.dataDir(project.id), at.commit, fragment) : fragment
+    const found = await storyFragmentCode(await projectLayouts().get(project.path), at, real, { prCommits, ticketPr })
+    return real === fragment ? found : { ...found, code: fragment.code }
   }),
 
-  defineHandler(storiesSaved, ({ projectId, key }) => {
+  defineHandler(storiesSaved, ({ projectId, key }, { event }) => {
     const store = projectStore()
-    return readSavedStory(store.dataDir(store.get(projectId).id), key)
+    const project = store.get(projectId)
+    const saved = readSavedStory(store.dataDir(project.id), key)
+    if (saved === null || !isRemoteCall(event)) return saved
+    return { ...saved, story: linkedStory(project.path, maskingOf(project.id), store.dataDir(project.id), key).story(saved.story) }
   }),
 ]
 

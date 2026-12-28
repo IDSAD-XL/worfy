@@ -750,3 +750,88 @@ describe('the Session view field keeps its draft', () => {
     })
   })
 })
+
+describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', () => {
+  const load = async () => {
+    const drafts = await import('../../src/renderer/session/drafts')
+    const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+    const key = drafts.draftKey('node', 'p1', 'n1')
+    const file = (name: string) => chipOf({ attachment: { kind: 'file', name, path: `/data/${name}`, size: 1, copied: true }, ref: undefined })
+    const shown = (from: string) => ({ text: drafts.readDraft(from), files: drafts.readAttachments(from).map((chip) => chip.attachment.name) })
+    return { drafts, key, file, shown }
+  }
+
+  it('come back in their order before what is typed, with their files, and are in the storage at once', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.keepDraft(key, 'typed')
+    drafts.returnQueue(key, [{ text: 'first\nin two lines', chips: [file('a.txt')] }, { text: 'second', chips: [] }, { text: '', chips: [file('b.txt')] }])
+    expect(shown(key)).toEqual({ text: 'first\nin two lines\n\nsecond\n\ntyped', files: ['a.txt', 'b.txt'] })
+    expect(stored()).toEqual({ [key]: 'first\nin two lines\n\nsecond\n\ntyped' })
+    expect(drafts.readMayBeSent(key)).toBeUndefined()
+  })
+
+  it('a command, and a message whose files the field has no room for, wait beside it: each goes alone, none is lost', async () => {
+    const { drafts, key, file, shown } = await load()
+    const many = Array.from({ length: 15 }, (_, index) => file(`f${String(index)}`))
+    drafts.returnQueue(key, [{ text: 'first', chips: many }, { text: '/compact', chips: [] }, { text: 'third', chips: many }, { text: 'fourth', chips: [] }])
+    expect(shown(key)).toEqual({ text: 'first\n\nfourth', files: many.map((chip) => chip.attachment.name) })
+    expect(shown(`${key}#apart-1`)).toEqual({ text: '/compact', files: [] })
+    expect(shown(`${key}#apart-2`)).toEqual({ text: 'third', files: many.map((chip) => chip.attachment.name) })
+  })
+
+  it('of a close whose answer the link lost: marked as maybe sent, and not put in twice by a second try', async () => {
+    const { drafts, key, shown } = await load()
+    for (let press = 0; press < 2; press += 1) drafts.returnQueue(key, [{ text: 'first', chips: [] }, { text: '/compact', chips: [] }], true)
+    expect(shown(key).text).toBe('first')
+    expect(shown(`${key}#apart-1`).text).toBe('/compact')
+    expect(shown(`${key}#apart-2`).text).toBe('')
+    expect(drafts.readMayBeSent(key)).toEqual(['first'])
+  })
+
+  it('two equal messages both come back, from a close whose answer was lost too; one the person typed is none of them', async () => {
+    const { drafts, key, shown } = await load()
+    const twice = [{ text: 'continue', chips: [] }, { text: 'continue', chips: [] }]
+    for (let press = 0; press < 2; press += 1) drafts.returnQueue(key, twice, true)
+    expect(shown(key).text).toBe('continue\n\ncontinue')
+    // One more was queued before the next close: that one comes.
+    drafts.returnQueue(key, [...twice, twice[0]!])
+    expect(shown(key).text).toBe('continue\n\ncontinue\n\ncontinue')
+    const other = drafts.draftKey('node', 'p1', 'n2')
+    drafts.keepDraft(other, 'continue')
+    drafts.returnQueue(other, twice)
+    expect(shown(other).text).toBe('continue\n\ncontinue\n\ncontinue')
+  })
+
+  it('a text the storage has no room for waits beside the field, so none of it is cut', async () => {
+    const { drafts, key } = await load()
+    const long = `${'b'.repeat(60_000)}END`
+    drafts.keepDraft(key, 'typed')
+    drafts.returnQueue(key, [{ text: 'a'.repeat(60_000), chips: [] }, { text: long, chips: [] }])
+    expect(stored()[key]).toBe(`${'a'.repeat(60_000)}\n\ntyped`)
+    expect(stored()[`${key}#apart-1`]).toBe(long)
+  })
+
+  it('«Put back» waits until the field has room for the files of the message, and says so', async () => {
+    const { drafts, key, file, shown } = await load()
+    const many = (from: string) => Array.from({ length: 15 }, (_, index) => file(`${from}${String(index)}`))
+    drafts.returnQueue(key, [{ text: 'first', chips: many('a') }, { text: 'second', chips: many('b') }])
+    const { ApartMessages } = await import('../../src/renderer/session/ApartMessage')
+    render(<ApartMessages draft={key} />)
+    const button = screen.getByTestId('apart-message-back')
+    expect([button.getAttribute('aria-disabled'), button.title]).toEqual(['true', 'No room for it in the field: send or remove what is there first'])
+    act(() => fireEvent.click(button))
+    expect(shown(key).files).toHaveLength(15)
+    act(() => drafts.clearDraft(key))
+    act(() => fireEvent.click(screen.getByTestId('apart-message-back')))
+    expect(shown(key).text).toBe('second')
+    expect(shown(key).files).toHaveLength(15)
+    expect(screen.queryByTestId('apart-message')).toBeNull()
+  })
+
+  it('of such a close: a message whose words stand inside another text is not taken for one that is back already', async () => {
+    const { drafts, key, shown } = await load()
+    drafts.keepDraft(key, 'look at it')
+    drafts.returnQueue(key, [{ text: 'ok', chips: [] }], true)
+    expect(shown(key).text).toBe('ok\n\nlook at it')
+  })
+})

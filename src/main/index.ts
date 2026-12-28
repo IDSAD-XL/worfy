@@ -20,7 +20,7 @@ import { chatWorking, onChatWork } from './assistant/session/chat-work'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
 import { startCheckScheduler } from './assistant/schedule/app'
-import { appSourceCheck, sourceChecks } from './assistant/sources/app'
+import { appJiraCheck, appSourceCheck, sourceChecks } from './assistant/sources/app'
 import { registerSlackCheck } from './assistant/sources/slack'
 import { registerJiraCheck } from './assistant/sources/jira'
 import { toEveryWindow } from './broadcast'
@@ -31,6 +31,7 @@ import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
 import { openAppLog } from './diagnostics/app-log'
 import { ignoreStdioErrors } from './diagnostics/closed-stdio'
+import { installMemoryWatch } from './diagnostics/memory-watch-app'
 import { installProcessGone } from './diagnostics/process-gone'
 import { reportUncaughtToStderr } from './diagnostics/uncaught-stderr'
 import { BindingSignalReader } from './claude-home/binding-signals'
@@ -284,6 +285,13 @@ function start(): void {
       } catch (error) {
         console.error('[insights] the count of errors did not start', error)
       }
+      // The memory of the computer while Sessions work (worfy-polish ticket 550): a warning that names the Session that
+      // uses it, before the system stops apps. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', installMemoryWatch())
+      } catch (error) {
+        console.error('[memory] the watch did not start', error)
+      }
       // The automatic archive of finished Sessions (worfy-canvas ticket 07, ADR-0076): main runs it
       // for a Project of this Machine when it first reads the Project's Layout — the first window
       // below opens the active one — and then every 10 minutes. A Project nobody opens stays unread.
@@ -340,7 +348,7 @@ function start(): void {
       // The Jira check (worfy-assistant ticket 13): changes in the user's issues through their claude.ai connector, once
       // an hour by default and only once the person turns it on. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', registerJiraCheck(sourceChecks(), (recipe) => appSourceCheck(recipe)))
+        app.on('will-quit', registerJiraCheck(sourceChecks(), appJiraCheck()))
       } catch (error) {
         console.error('[assistant] the Jira check was not registered', error)
       }

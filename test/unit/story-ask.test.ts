@@ -44,7 +44,7 @@ describe('the answer of the invisible agent', () => {
     code: 'x',
     question: 'Why?',
   }
-  const mask: StoryAskerDeps['mask'] = (_request, texts, check) => maskQuestion('/checkout', () => ({ ...DEFAULT_MASKING, ownWords: [] }), texts, check)
+  const mask: StoryAskerDeps['mask'] = (_request, texts, check) => maskQuestion('/checkout', () => ({ ...DEFAULT_MASKING, ownWords: [] }), texts, check, () => Promise.resolve(null))
   const material = () => Promise.resolve({ diff: null, prText: null, ticket: null, verdicts: [], missing: [] })
 
   it('answers a failure with the reason for an answer that does not fit, and keeps nothing', async () => {

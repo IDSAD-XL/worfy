@@ -39,6 +39,7 @@ import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
 import { appAssistant, onAssistantRun, onChatCompacting } from '../session/app'
 import { appChatQuestions } from '../session/question'
+import { appJiraSiteOf } from '../sources/jira-sites-app'
 import { appAssistantSummary, startAssistantSummary } from '../summary/app'
 import { AssistantNotices } from './notices'
 import { LinkedWaits } from './linked'
@@ -144,6 +145,7 @@ export function appAssistantWindow(): AssistantWindow {
     startThere: appStartThere,
     hasNode: appHasNode,
     nodeThere: appNodeThere,
+    siteOf: appJiraSiteOf,
     projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
     log: (message, error) => console.warn(message, error),
     linked: () => appLinkedWaits().snapshot(),

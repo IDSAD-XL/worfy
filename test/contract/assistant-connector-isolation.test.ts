@@ -10,9 +10,11 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SourceCheckKind } from '../../src/shared/assistant/schedule/settings'
-import { JIRA_RECIPE } from '../../src/main/assistant/sources/jira'
+import { isJiraConnector, JIRA_SEARCH_TOOL, jiraRecipe } from '../../src/main/assistant/sources/jira'
+import { jiraCheckRun } from '../../src/main/assistant/sources/jira-check'
+import { JiraSites } from '../../src/main/assistant/sources/jira-sites'
 import { slackRecipe } from '../../src/main/assistant/sources/slack'
-import { sourceCheckRun, type ConnectorRecipe } from '../../src/main/assistant/sources/connector-check'
+import { sourceCheckRun, type ConnectorRecipe, type SourceCheckDeps } from '../../src/main/assistant/sources/connector-check'
 import { askConnector, connectorCheckOptions, connectorsOf, mcpToolName, type ConnectorQuery, type ConnectorQueryStarter } from '../../src/main/vendors/claude/connector-check'
 
 interface Server {
@@ -82,19 +84,21 @@ function fakeClaude(servers: readonly Server[], adminTier: boolean): Fake {
   return fake
 }
 
+const depsOf = (ask: SourceCheckDeps['ask'], log: string[], listed: readonly Server[]): SourceCheckDeps => ({
+  listConnectors: () => Promise.resolve(connectorsOf(listed)),
+  ask,
+  core: { ingest: () => null, rewrite: () => undefined },
+  ledger: { noteCall: () => undefined },
+  projects: () => [],
+  log: (line) => log.push(line),
+})
+
 const run = (recipe: ConnectorRecipe, kind: SourceCheckKind, fake: Fake, log: string[] = [], listed: readonly Server[] = SERVERS): Promise<unknown> =>
-  sourceCheckRun(recipe, {
-    listConnectors: () => Promise.resolve(connectorsOf(listed)),
-    ask: (spec, text) => askConnector(fake.start, spec, text, { settleMs: 0, pollMs: 0 }),
-    core: { ingest: () => null, rewrite: () => undefined },
-    ledger: { noteCall: () => undefined },
-    projects: () => [],
-    log: (line) => log.push(line),
-  })({ kind, since: null, now: NOW })
+  sourceCheckRun(recipe, depsOf((spec, text) => askConnector(fake.start, spec, text, { settleMs: 0, pollMs: 0 }), log, listed))({ kind, since: null, now: NOW })
 
 const CHECKS = [
   { kind: 'slack', recipe: slackRecipe, name: 'claude.ai Slack', tools: ['slack_search_public_and_private', 'slack_read_thread', 'slack_read_user_profile'] },
-  { kind: 'jira', recipe: JIRA_RECIPE, name: 'claude.ai Atlassian', tools: ['atlassianUserInfo', 'getAccessibleAtlassianResources', 'searchJiraIssuesUsingJql', 'getJiraIssue'] },
+  { kind: 'jira', recipe: jiraRecipe({ id: 'cloud-made-up', url: 'https://example.atlassian.net' }), name: 'claude.ai Atlassian', tools: ['atlassianUserInfo', 'getAccessibleAtlassianResources', 'searchJiraIssuesUsingJql', 'getJiraIssue'] },
 ] as const
 
 describe.each(CHECKS)('the $kind check of a user with several claude.ai connectors', ({ kind, recipe, name, tools }) => {
@@ -121,15 +125,24 @@ describe.each(CHECKS)('the $kind check of a user with several claude.ai connecto
   })
 })
 
-describe('two connectors of one source', () => {
-  it('the check reads the first, and the second is off like every other connector', async () => {
+describe('two connectors of Jira', () => {
+  it('each is read by a call of its own, with the other one off like every other connector', async () => {
     const second: Server = { name: 'claude.ai Jira', status: 'connected', scope: 'claudeai', source: 'claudeai', config: { type: 'claudeai-proxy', url: 'https://mcp.jira.example/mcp', id: 'mcpsrv_01jiramadeup' }, tools: [{ name: 'getJiraIssue' }] }
-    expect(JIRA_RECIPE.isConnector(second.name)).toBe(true)
+    expect(isJiraConnector(second.name)).toBe(true)
     const servers = [...SERVERS, second]
-    const fake = fakeClaude(servers, true)
-    await run(JIRA_RECIPE, 'jira', fake, [], servers)
-    expect(fake.denied).toEqual(['claude.ai Slack', 'claude.ai Acme Metrics', 'claude.ai Acme Flags', 'claude.ai Jira'])
-    expect(fake.listed).toEqual(['claude.ai Atlassian'])
-    expect(fake.prompts).toHaveLength(1)
+    const fakes = [fakeClaude(servers, true), fakeClaude(servers, true)]
+    const sites = new JiraSites({ read: () => undefined, write: () => undefined }, () => NOW)
+    sites.found('claude.ai Atlassian', [{ id: 'c1', url: 'https://example.atlassian.net' }])
+    sites.found('claude.ai Jira', [{ id: 'c2', url: 'https://second.atlassian.net' }])
+    let call = 0
+    // The fake answers without a tool: that each search was made is said to the check beside it.
+    await jiraCheckRun({ ...depsOf((spec, text) => (spec.heard?.(JIRA_SEARCH_TOOL, '{}', { jql: 'assignee = currentUser()' }), askConnector(fakes[call++]!.start, spec, text, { settleMs: 0, pollMs: 0 })), [], servers), sites, tellSites: () => undefined })({ kind: 'jira', since: null, now: NOW })
+    const others = ['claude.ai Slack', 'claude.ai Acme Metrics', 'claude.ai Acme Flags']
+    expect(fakes.map((fake) => fake.denied)).toEqual([
+      [...others, 'claude.ai Jira'],
+      ['claude.ai Atlassian', ...others],
+    ].map((names) => expect.arrayContaining(names) as string[]))
+    expect(fakes.map((fake) => fake.listed)).toEqual([['claude.ai Atlassian'], ['claude.ai Jira']])
+    expect(fakes.map((fake) => fake.prompts.map((text) => /whose cloud id is (\w+)/u.exec(text)?.[1]))).toEqual([['c1'], ['c2']])
   })
 })

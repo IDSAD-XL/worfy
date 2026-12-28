@@ -129,6 +129,15 @@
 // replaced nor removed. The gate tries for half a second (see `patiently`); a file held longer
 // than that stays as it is and tells the outcome of the run before.
 //
+// The queue of the heavy checks (lib/heavy-queue.cjs). Each script the gate starts waits for a place among the heavy
+// checks of this computer, one place per script and not per run, and says so on stdout while it waits. In a hook, whose
+// limit is 900 s, the scripts of a run wait 5 minutes together. Else a script waits until 9 minutes after the run began,
+// the time of the scripts before it counted, as an agent's Bash call takes 10 at most. bin/wave-gate, which runs by itself,
+// asks for 25 minutes together with GATE_LONG_WAIT=1; no script sees that variable (GATE_WAIT_MS).
+// A script with no place by then does not run, and the run is not verified, never red. The time of a script is its own, without the wait.
+// shortcut: a gate killed with SIGKILL frees the place while its script may still run, redo when the start through
+// spawnSync goes, which names the child only once it has ended.
+//
 // A script that a signal ended is a failed script: an out-of-memory kill (SIGKILL), a crash of
 // native code (SIGSEGV, SIGABRT), a SIGTERM, SIGINT or SIGHUP the script got or sent itself. The
 // run is red like any other failed script — code 2, the red marker, a red verdict file — and the
@@ -202,6 +211,7 @@ import { fileURLToPath } from "node:url"
 import { cachedTimes, cacheTimeRecord, playwrightFailures, pruneLogs, runLogDir, stepLine, timingLine, writeScriptLog, writeTimings } from "./gate-log.mjs"
 import { endedBySignal, firstWritten, gateConfigFile, gateStateDir, harnessHome, isRedFull, readRedMarker, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag, writeStamps } from "./gate-paths.mjs"
 import { git as GIT } from "./eval-env.cjs"
+import { GATE_WAIT_MS, takePlace } from "../lib/heavy-queue.cjs"
 
 const WINDOWS = process.platform === "win32"
 const USAGE = "usage: node gate.mjs [<profile>]   profile: fast (the default), full, or a key of root or workspace in the gate registry\n"
@@ -1201,6 +1211,12 @@ async function main() {
     const logs = [] // [log file name, output] of each script that ran
     const failures = [] // [label, log file name, lines of its GATE_FAILURES_FILE, ms] of each script that failed; the output is in `logs`
     const logDir = runLogDir(STATE, tag) // named by the time the scripts start, written at the end
+    // How long the scripts of this run may still wait for a place, all together.
+    // A test may shorten it (CLAUDE_GATE_PLACE_WAIT_MS), never lengthen it.
+    const starter = /"hook_event_name"\s*:/.test(hookIn) ? "hook" : process.env.GATE_LONG_WAIT === "1" ? "long" : "agent"
+    delete process.env.GATE_LONG_WAIT
+    const placeLimit = Math.min(Number(process.env.CLAUDE_GATE_PLACE_WAIT_MS) || Infinity, GATE_WAIT_MS[starter])
+    let waitedMs = 0
     let around // the fingerprint of the files outside every package, the same for each of them; counted once
     const greens = [] // [cache file, fingerprint] of each package whose scripts all passed
     for (const { dir: wsdir, name: pkgname = "", scripts, fingerprint: fpscope = [], outside } of plan) {
@@ -1250,12 +1266,19 @@ async function main() {
             // soon as it ends, as `captured` does with its output.
             failuresFile = path.join(STATE, `.run-${tag}-${process.pid}-${number}.failures.jsonl`)
             remove(failuresFile)
+            const asked = performance.now()
+            const place = await takePlace({ label: `gate ${script}`, key: `gate ${PROFILE} ${label}`, waitMs: Math.max(0, placeLimit - (starter === "agent" ? asked - began : waitedMs)), say: (text) => say(`[gate] ${label}: ${text}`) })
             const startedAt = performance.now()
+            waitedMs += startedAt - asked
+            await stopIfTold()
             let result
             let rows
             try {
-                result = await runScript(pkgname, wsdir, script, { GATE_FAILURES_FILE: failuresFile })
+                result = place.refused
+                    ? { rc: 126, out: place.refused, refused: place.refused }
+                    : await runScript(pkgname, wsdir, script, { GATE_FAILURES_FILE: failuresFile, ...place.env })
             } finally {
+                place.release?.()
                 rows = takeLines(failuresFile)
                 failuresFile = null
             }

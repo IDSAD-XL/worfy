@@ -52,6 +52,12 @@ export async function setPauseAfter(count: number): Promise<void> {
   if (!result.ok) refused('Change of the pause', result.error)
 }
 
+/** The switch of one Jira site. */
+export async function setJiraSite(siteId: string, on: boolean): Promise<void> {
+  const result = await invoke('assistant.jiraSite', { siteId, on })
+  if (!result.ok) refused('Change of the Jira site', result.error)
+}
+
 /** Check now; says why, as main gives it, when the check did not start. */
 export async function checkNow(kind: CheckKind): Promise<void> {
   const result = await invoke('assistant.checkNow', { kind })

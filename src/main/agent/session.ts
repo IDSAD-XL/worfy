@@ -166,7 +166,7 @@ import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
-import { MessageQueue, promptMarks, type QueuedMarks, type QueueEntry, type TakenQueue } from './queue'
+import { MessageQueue, personsOf, promptMarks, waveMark, type QueuedMarks, type QueuedMessage, type QueueEntry, type TakenQueue } from './queue'
 import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
@@ -602,7 +602,7 @@ export class Session {
    * waits for the new process meanwhile. Throws MaskingUnreadable, and nothing goes, when the Masking settings cannot be
    * read; the chat says so too of a message of worfy's own, which nobody sees refused (worfy-polish ticket 427).
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, run, beside, update, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, beside, update, wave, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -623,7 +623,7 @@ export class Session {
     // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
     const masking: CarriedMasking | undefined =
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
-    const marks = { own, run, beside, update }
+    const marks = { own, run, beside, update, ...(wave === undefined ? {} : { wave }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
       this.queue.add(text, attachments, masking, marks)
@@ -730,9 +730,14 @@ export class Session {
    * The person's messages shown as sent whose turn the agent has not begun, oldest first, as the queue shows a message:
    * they wait for the process, or it got them and has not answered. The record of live Sessions keeps them (live-sessions.ts).
    */
-  unconfirmed(): string[] {
+  unconfirmed(): Omit<QueuedMessage, 'id'>[] {
     const { given = [], waiting = [] } = this.run ?? {}
-    return [...given, ...waiting].filter((message) => message.own !== true).map((message) => messageText(message.text, message.attachments))
+    return [...given, ...waiting].filter((message) => message.own !== true).map((message) => ({ text: messageText(message.text, message.attachments), ...waveMark(message) }))
+  }
+
+  /** How many messages of a person wait, in the queue or for a process still being started: what a close would lose. */
+  get personsWaiting(): number {
+    return personsOf(this.run?.waiting ?? []).length + this.queue.persons
   }
 
   /** Takes a queued message out before it is sent; false when it is not in the queue (any more). */
@@ -846,16 +851,23 @@ export class Session {
     this.endBeforeAgent()
   }
 
-  /**
-   * Ends a turn whose message has reached no process, which is still being started. The `result` is worfy's own, no agent has
-   * one to give: who follows the turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
-   */
+  /** Ends a turn whose message has reached no process, which is still being started. */
   private endBeforeAgent(): void {
+    this.tellInterrupted('The turn was interrupted before the agent started.', true)
+    this.turnEnds(TURN_INTERRUPTED)
+    this.setState('starting')
+  }
+
+  /**
+   * An interrupted `result` of worfy's own, where no agent gives one: who follows the work (the chat, an Autopilot run, a
+   * scheduled run) hears its end as of any interrupted turn. It tells no cost (0). `noRequest`: no turn of the agent ended.
+   */
+  private tellInterrupted(error: string, noRequest: boolean): void {
     this.emit({
       type: 'result',
       subtype: 'interrupted',
       isError: true,
-      error: 'The turn was interrupted before the agent started.',
+      error,
       text: null,
       costUsd: 0,
       durationMs: 0,
@@ -863,10 +875,8 @@ export class Session {
       usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
       terminalReason: 'interrupted',
       interrupted: true,
-      beforeAgent: true,
+      ...(noRequest ? { beforeAgent: true as const } : {}),
     })
-    this.turnEnds(TURN_INTERRUPTED)
-    this.setState('starting')
   }
 
   private turnEnds(failure: string | null): void {
@@ -917,8 +927,9 @@ export class Session {
    * person goes on in it. Their next message reaches the agent; what was in the queue waits for "Send queued". A turn that
    * outlives `timeoutMs`, or a background task this process ever had, would let the agent go on by itself: its process is
    * replaced then, with the same conversation. An ended task counts too: its notification waits in Claude Code's own
-   * queue, an interrupt leaves it there, and it starts a turn. Settles once the work is stopped and that process has
-   * started; a call meanwhile is the same stop.
+   * queue, an interrupt leaves it there, and it starts a turn. Work that ends so, without an interrupted `result` of the
+   * agent, gets worfy's own: a run that waits for it would send its message again, or wait for ever (worfy-polish ticket
+   * 550). Settles once the work is stopped and that process has started; a call meanwhile is the same stop.
    */
   stopWork(timeoutMs = HALT_TURN_MS): Promise<void> {
     this.stopUnderWay ??= this.stopNow(timeoutMs).finally(() => (this.stopUnderWay = null))
@@ -936,6 +947,8 @@ export class Session {
       if (inTurn(this.stateValue)) this.endBeforeAgent()
       return
     }
+    const ended = this.turnsEndedValue.count
+    let untold = this.liveTaskList.length > 0
     if (inTurn(this.stateValue)) {
       this.stopping += 1
       try {
@@ -943,10 +956,11 @@ export class Session {
       } finally {
         this.stopping -= 1
       }
+      untold = this.turnsEndedValue.count === ended || this.turnsEndedValue.failure !== TURN_INTERRUPTED
     }
     // Closed, or its process replaced meanwhile. After a halt (worfy quits) neither line below does anything.
     if (this.run !== run) return
-    if (inTurn(this.stateValue) || run.hadTasks) await this.restartProcess({ atOnce: true })
+    if (inTurn(this.stateValue) || run.hadTasks) await this.restartProcess({ atOnce: true, tell: untold })
     else if (this.stateValue === 'idle') this.next()
   }
 
@@ -1367,9 +1381,9 @@ export class Session {
    * before it ended; the turn stays interrupted and what was in the queue held, as after an Interrupt, and what was sent
    * since goes on in that process. `endTasks`: that
    * many live tasks do not keep it, a person said they may end. `atOnce` (stopWork): no turn is waited for, and live
-   * background tasks end with the process.
+   * background tasks end with the process. `tell`: worfy tells the end of that work, as no agent did.
    */
-  private async restartProcess({ atOnce = false, endTasks = 0 } = {}): Promise<boolean> {
+  private async restartProcess({ atOnce = false, endTasks = 0, tell = false } = {}): Promise<boolean> {
     const run = this.run
     const handle = run?.handle ?? null
     if (run === null || handle === null) throw new Error("The Session's agent is not running")
@@ -1391,8 +1405,11 @@ export class Session {
       if (this.stateValue === 'idle') this.next()
       return false
     }
-    // An interrupt without an answer, or none sent (stopWork): the turn ends with its process, and no result tells of it.
-    if (inTurn(this.stateValue)) this.turnEnds(TURN_INTERRUPTED)
+    // An interrupt without an answer: the turn ends with its process, and no result of the agent tells of it.
+    const cut = inTurn(this.stateValue)
+    if (cut) this.turnEnds(TURN_INTERRUPTED)
+    // Before resetTasks(): a run that hears first that no task lives would take its work for done.
+    if (tell) this.tellInterrupted(cut ? 'The turn was interrupted, and the agent did not answer: worfy ended it.' : 'The background tasks were ended.', !cut)
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
@@ -1434,7 +1451,7 @@ export class Session {
     const marks = promptMarks(message)
     if (marks.own !== true) this.interruptValue = null
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
-    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...marks })
+    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...marks, ...waveMark(message) })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
@@ -1946,7 +1963,8 @@ export class Session {
           const from = this.current
           this.current = event.sdkSessionId
           this.onRenamed(from, this.current)
-          this.emit({ type: 'renamed', from, newConversation: conversation !== null && conversation !== event.sdkSessionId })
+          const began = conversation !== null && conversation !== event.sdkSessionId
+          this.emit({ type: 'renamed', from, newConversation: began, ...(began && conversation !== from ? { after: conversation } : {}) })
         }
         // /clear: what the conversation before it asked waits no longer.
         if (conversation !== null && conversation !== event.sdkSessionId) this.permissions.cancelAll()

@@ -9,6 +9,7 @@
 //   ESC ] 633 ; C ; <nonce> BEL              the command starts
 //   ESC ] 633 ; D ; <exit code> ; <nonce> BEL  the command finished
 //   ESC ] 633 ; P ; Cwd=<folder> ; <nonce> BEL  the current folder (escaped)
+//   ESC ] 633 ; P ; Jobs=<pids> ; <nonce> BEL   the shell's jobs in the background, by commas (worfy's own)
 //
 // Unlike VS Code, every sequence carries the nonce of its shell as its last parameter: a program
 // that runs in the Terminal does not know it, so it cannot forge the end of a command or a command
@@ -162,6 +163,13 @@ type Signal =
   | { code: 'D'; exitCode: number | null }
   | { code: 'E'; command: string }
   | { code: 'P'; cwd: string }
+  | { code: 'P'; jobs: number[] }
+
+/** A process of a job of the shell; `hidden` when the line that started it began with a space, and is not to be shown. */
+export interface ShellJob {
+  pid: number
+  hidden: boolean
+}
 
 /** The state of one shell, read out of its output; `nonce` is the one the shell was started with. */
 export class ShellTracker {
@@ -185,6 +193,9 @@ export class ShellTracker {
   /** The line of the running command, from its C until its D. */
   private runningCommand: string | null = null
   private output: TailText | null = null
+  private jobList: readonly ShellJob[] = []
+  /** The command that finished last began with a space: its line is not known, and its jobs are hidden. */
+  private hidden = false
 
   constructor(
     private readonly nonce: string,
@@ -203,6 +214,16 @@ export class ShellTracker {
       commands: [...this.commands],
       lastOutput: this.lastOutput,
     }
+  }
+
+  /** The command that runs now (between C and D), its line null when it started with a space; null when none runs. */
+  get running(): { command: string | null } | null {
+    return this.commandRunning ? { command: this.runningCommand } : null
+  }
+
+  /** The shell's jobs, running or stopped, as of its last prompt: one may have ended since. */
+  get jobs(): readonly ShellJob[] {
+    return this.jobList
   }
 
   /** Reads one chunk of output; answers the events it brought, in order. */
@@ -356,7 +377,9 @@ export class ShellTracker {
       case 'E':
         return args.length === 1 && arg !== undefined ? { code, command: decodeValue(arg) } : undefined
       case 'P':
-        return args.length === 1 && arg?.startsWith('Cwd=') === true ? { code, cwd: decodeValue(arg.slice('Cwd='.length)) } : undefined
+        if (args.length !== 1 || arg === undefined) return undefined
+        if (arg.startsWith('Cwd=')) return { code, cwd: decodeValue(arg.slice('Cwd='.length)) }
+        return /^Jobs=(?:\d{1,9}(?:,\d{1,9})*)?$/.test(arg) ? { code, jobs: (arg.match(/\d+/g) ?? []).map(Number) } : undefined
       default:
         return undefined
     }
@@ -375,7 +398,8 @@ export class ShellTracker {
         this.pendingCommand = signal.command
         return undefined
       case 'P':
-        this.cwd = signal.cwd
+        if ('jobs' in signal) this.jobList = signal.jobs.map((pid) => this.jobList.find((job) => job.pid === pid) ?? { pid, hidden: this.hidden })
+        else this.cwd = signal.cwd
         return undefined
       case 'C': {
         // A line that starts with a space is not kept, as zsh's HIST_IGNORE_SPACE does not keep it;
@@ -403,6 +427,7 @@ export class ShellTracker {
         // screen (ssh lost its connection) holds the Terminal no more.
         this.altScreen = false
         this.runningCommand = null
+        this.hidden = command === null
         return { type: 'command-finished', command, exitCode: signal.exitCode }
       }
     }

@@ -348,6 +348,39 @@ Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
+## Which Jira site a Project works with
+
+### Behaviour
+
+A Project works with one Jira site, and worfy reads the epics of that one alone. With one Integration Jira and Confluence on,
+whose sign-in reaches one site, there is nothing to choose. When two such Integrations are on, or one reaches
+several sites, the Jira view asks once: **Which Jira is this Project's?** Each site stands there by its address with the
+label of its Integration, and none is marked for the person. An Integration that does not answer is named with the reason, and
+**Ask again** asks once more; the sites of the others can be chosen. Until **Use this site** worfy reads no epic, and
+two Integrations are not asked for anything but their sites.
+
+The choice is kept with the Project. It stands in Project settings → Integrations as the line **Jira site**, where
+**Change the site** opens the same question. While an epic is In work only its own site is taken: worfy says to unlink the
+epics first. After a change the lists and the epic of the site before leave the window, a read that was going on ends, and
+the words in the field and the search for them are cleared: they were for the other site. The same when another Integration
+or another sign-in takes the place of the one before, though no site was chosen yet, and when worfy asks whose Jira it is. A
+search goes only to the Jira its words were typed for.
+
+The address of an issue names its site, so with one Integration that reaches several sites an issue also opens by its
+address, and its Start work makes that site the Project's. When the chosen Integration is turned off or
+removed, nothing is In work and one other is on, that one is read; with several others on worfy asks again.
+A window on a Linked machine shows neither the view nor the line.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| When to ask, the sites of each Integration, the choice | `siteNow`, `sites` and `chooseSite` of `src/main/jira/link.ts` |
+| The question and the line in Project settings | `src/renderer/jira/SiteChoice.tsx` |
+| The channels `jira.sites` and `jira.chooseSite`; the state `choose-site` | `src/shared/ipc/jira.ts`, `src/shared/jira/state.ts` |
+
+Tests: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view-site.test.tsx`, `test/unit/integrations-section.test.tsx`.
+
 ## Open epics of Jira
 
 ### Behaviour
@@ -399,8 +432,8 @@ failed call of the right side keeps its own line.
 **Limits.** Mine does not look for the epic of a sub-task: that stands under a story, and only what an issue stands under
 directly counts. It looks at the 500 newest open issues of the person at most, in five pages; when there are more, a line under the list says how many it saw.
 An epic this account may not see is not in the list. A site without levels of types has no list, and the group
-says that an issue opens by its key. A sign-in that reaches several sites has none before the first Start work, which
-chooses the site. A window on a Linked machine shows no Jira yet.
+says that an issue opens by its key. While the Project's site is not chosen there is no list: the
+view asks for it first ([above](#which-jira-site-a-project-works-with)). A window on a Linked machine shows no Jira yet.
 
 ### How it works
 

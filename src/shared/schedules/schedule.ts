@@ -102,8 +102,14 @@ export const scheduleSchema = scheduleFieldsSchema.extend({
    */
   resumedAt: z.number().optional(),
   /**
-   * handledUntil and resumedAt as they were each time the Machine's clock was found set back (worfy-polish ticket 528): they
-   * count again when the clock jumps past them, for then it was only behind for a while.
+   * The person's last click handledUntil starts from (Create, Accept, Resume, another rule), ms, by the clock of that
+   * moment (worfy-polish ticket 570). Absent in a record of a build before it.
+   */
+  clickedAt: z.number().optional(),
+  /**
+   * handledUntil and resumedAt as they were when a clock that may be wrong took their place (worfy-polish tickets 528, 570):
+   * the Machine's clock was found set back or ahead, or worfy started. The newest of them that has passed holds again when
+   * the clock jumps ahead, for then it was only behind for a while.
    */
   takenBack: z.array(z.object({ handledUntil: z.number(), resumedAt: z.number().optional() })).optional().catch([]),
   /** Null when there is none, or what is there cannot be read: Needs Accept. */

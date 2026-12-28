@@ -1,7 +1,7 @@
 // The Masking table of a Node's next Session (worfy-polish ticket 308). The draft of an input field and a queue stay with
 // the Node and hold placeholders, so a new Session there goes on from the table of the last one: a placeholder keeps its
-// value, and a new value gets a number of its own. Three ways: a new Session in the place of the current one, a Session
-// that had no turn before a restart of worfy, and a queue handed over. Over the real Orchestrators, NodeSessions, Layout
+// value, and a new value gets a number of its own. Four ways: a new Session in the place of the current one, a Session
+// that had no turn before a restart of worfy, a queue handed over, and one that Close gave back to the field (ticket 568). Over the real Orchestrators, NodeSessions, Layout
 // store and Session registry, Claude Code on the fake agent and Codex on the fake app-server, each over its real driver.
 // A second app() over the same folder stands for a restart of worfy. What a draft is here: a text main masked for the
 // field (SessionMasker.paste), kept by the test as the renderer keeps it.
@@ -10,6 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { recheck } from '../../src/main/agent/attachments'
+import { returnedForLinked } from '../../src/main/agent/client-events'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
@@ -340,6 +342,72 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     expect(readFileSync(attachedPath(notes!), 'utf8')).toBe('client: ‹EMAIL_1›\n')
     expect(notes).toContain(withLine('read the notes'))
     expect(plan).not.toContain(MODEL_LINE)
+  })
+
+  // worfy-polish ticket 568.
+  it('a queue that «New Orchestrator Session» takes along keeps its values, its files and its Send as is; nothing of it goes before «Send queued»', async () => {
+    const h = app(vendor)
+    await h.orchestrators.open(PROJECT)
+    const first = h.orchestrator()
+    await h.turn(first, () => first.send(`mail ${ALICE}`))
+    const { masker, id } = masking(first)
+    const notes = masker.message(`read the notes for ${ALICE}`, [attachedFile(`client: ${BOB}\n`)], id)
+    first.adoptQueue({
+      items: [
+        { id: 'q1', ...notes },
+        { id: 'q2', text: 'and write to ‹EMAIL_1›', attachments: [], masking: { reveal: ['‹EMAIL_1›'], maskedIn: { masker, id } } },
+      ],
+      paused: true,
+    })
+    const before = h.given().length
+    await h.orchestrators.newConversation(PROJECT)
+    const next = h.orchestrator()
+    expect(next).not.toBe(first)
+    expect(next.queued()).toMatchObject({ paused: true, items: [{ id: 'q1' }, { id: 'q2', text: 'and write to ‹EMAIL_1›' }] })
+    await vi.waitFor(() => expect(next.state).toBe('idle'), WAIT)
+    expect(h.given()).toHaveLength(before)
+    next.sendQueued()
+    await vi.waitFor(() => expect(h.given()).toHaveLength(before + 2), WAIT)
+    const [read, write] = h.given().slice(before)
+    expect(read).toContain('read the notes for ‹EMAIL_1›')
+    expect(readFileSync(attachedPath(read!), 'utf8')).toBe('client: ‹EMAIL_2›\n')
+    expect(write).toBe(`and write to ${ALICE}`)
+    expect(shown(next)).toEqual({ '‹EMAIL_1›': ALICE, '‹EMAIL_2›': BOB })
+  })
+
+  it('a queue that Close gives back holds placeholders, and its masked file goes with the message to the next Session of the Node', async () => {
+    const h = app(vendor)
+    const { nodeId } = await h.nodes.open(PROJECT)
+    const first = h.onNode(nodeId)
+    await vi.waitFor(() => expect(first.state).toBe('idle'), WAIT)
+    const { masker, id } = masking(first)
+    first.adoptQueue({ items: [{ id: 'q1', ...masker.message(`read the notes for ${ALICE}`, [attachedFile(`client: ${BOB}\n`)], id) }], paused: true })
+    const [returned] = h.nodes.close(nodeId, 0, (_session, waiting) => waiting.map(({ text, attachments }) => ({ text, attachments: attachments.map((attachment) => ({ attachment })) })))
+    expect(first.state).toBe('closed')
+    expect(returned!.text).toBe('read the notes for ‹EMAIL_1›')
+    // What agent.send does with what the window hands back.
+    const attachment = await recheck(returned!.attachments[0]!.attachment, { projectRoot: repo, cwd: repo, attachmentsDir: join(scratch, 'elsewhere'), maskedDir: join(scratch, 'data', 'attachments', 'masked') })
+    await h.nodes.start(PROJECT, nodeId)
+    const again = h.onNode(nodeId)
+    const given = await h.turn(again, () => again.send(returned!.text, [attachment]))
+    expect(given).toContain(withLine('read the notes for ‹EMAIL_1›'))
+    expect(readFileSync(attachedPath(given), 'utf8')).toBe('client: ‹EMAIL_2›\n')
+    expect(shown(again)).toEqual({ '‹EMAIL_1›': ALICE, '‹EMAIL_2›': BOB })
+  })
+
+  it('a queue that Close gives back to a Linked machine names no value: a file whose path has one is named in the text', async () => {
+    const h = app(vendor)
+    const { nodeId } = await h.nodes.open(PROJECT)
+    const session = h.onNode(nodeId)
+    await vi.waitFor(() => expect(session.state).toBe('idle'), WAIT)
+    const image = { kind: 'image', name: `${ALICE}.png`, mediaType: 'image/png', size: 8, data: 'iVBORw0KGgo=' } as const
+    const plain = { kind: 'file', name: 'plan.txt', path: join(repo, 'plan.txt'), size: 1, copied: false } as const
+    const named = { kind: 'file', name: 'notes.txt', path: join(repo, CAROL, 'notes.txt'), size: 1, copied: false } as const
+    const [message] = returnedForLinked(h.registry, session, [{ text: `ask ${BOB}`, attachments: [image, plain, named].map((attachment) => ({ attachment })) }])
+    expect(JSON.stringify(message)).not.toMatch(/made-up/u)
+    expect(message!.attachments.map(({ attachment }) => attachment.kind)).toEqual(['image', 'file'])
+    expect(message!.attachments[1]).toEqual({ attachment: plain })
+    expect(message!.text).toMatch(/^ask ‹EMAIL_\d›\n\nAttached files: .*‹EMAIL_\d›/u)
   })
 
   it('a queue a restart kept: a message whose attached file alone was masked has the line, one with a file as it is has none', async () => {

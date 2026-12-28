@@ -12,7 +12,8 @@
 // statuses the merge condition reads (review, check/*, deploy) are refused. Section 7 refuses EnterWorktree to a
 // subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
 // implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks); section 9 refuses the main
-// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Section 10, the
+// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep); section 11 refuses
+// a heavy check outside the queue of bin/heavy while the computer is short of memory. Section 10, the
 // first a shell command meets, refuses a scheduled run on Codex whatever writes to GitHub. Every other section reads
 // a command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
@@ -34,7 +35,7 @@
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
 // merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
-// ci-poll-implementer; section 9: foreground-wait; section 10: scheduled-push, scheduled-write.
+// ci-poll-implementer; section 9: foreground-wait; section 11: heavy-queue; section 10: scheduled-push, scheduled-write.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -80,6 +81,8 @@ const require = createRequire(import.meta.url)
 const { protectedAreas, withRealPaths, openPlaces, inWorkflowFolder, projectFolders, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 // The main branch a profile names (section 6): one reading with bin/land.
 const { baseBranch } = require("../lib/tickets-place.cjs")
+// The memory of this computer (section 11).
+const { memoryIsLow, readMemory, sayMemory } = require("../lib/computer-memory.cjs")
 
 let raw = ""
 process.stdin.setEncoding("utf8")
@@ -751,7 +754,7 @@ function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
     if (wide) spans.push(...loopsOf(maskQuotes(flat)))
     for (const words of cmds) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
-        const found = judge(pastRunners(words), inLoop)
+        const found = judge(pastRunners(words), inLoop, words)
         if (found) return found
         if (depth < 3)
             for (const s of wide ? carried(words) : [...words.substs.map((text) => ({ text })), givenScript(words) ?? []].flat()) {
@@ -831,6 +834,105 @@ if (
                 "command gets 30 minutes: for a longer wait pass timeout: 7200000 (2 hours, the most).",
             "foreground-wait"
         )
+}
+
+// --- 11. A heavy check takes its turn while memory is short -------------------------------------------------------------
+// The rules name the queue (bin/heavy) for a type check, lint, a build and a whole test run, so that many agents do not
+// take all the memory of the computer. An agent that forgets it is refused only while the memory is short already
+// (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with its own line to run instead,
+// bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
+// and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
+// file. The memory is read only for a command that names one of them.
+// Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
+// itself).
+// A failure inside lets the call through.
+const HEAVY_PROGRAMS = /^(tsc|vue-tsc|eslint)$/
+const HEAVY_SCRIPTS = /^(lint|type-?check|types|build|check|verify)(:[\w:-]+)?$/
+// The options of a package manager with a value in the next word; `-w web` is npm's, pnpm's `-w` has none.
+const MANAGER_VALUES = ["-C", "--dir", "--cwd", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "-p", "--package", "--project", "--config", "--root", "--reporter"]
+const heavyProgram = (word, rest) => {
+    const prog = programName(word ?? "").replace(/\.(cmd|exe)$/, "")
+    if (prog === "vitest") return rest.length === 0 || (rest.length === 1 && rest[0] === "run")
+    return HEAVY_PROGRAMS.test(prog) || (/^(vite|electron-vite|next)$/.test(prog) && rest[0] === "build")
+}
+function isHeavy(w) {
+    if (w.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return false
+    const prog = programName(w[0] ?? "").replace(/\.cmd$/, "")
+    if (prog === "corepack") return isHeavy(w.slice(1))
+    let words = operands(w.slice(1), prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES)
+    if (prog === "yarn" && words[0] === "workspace") words = words.slice(2)
+    if (/^(npx|pnpx|bunx)$/.test(prog)) return heavyProgram(words[0], words.slice(1))
+    if (!/^(pnpm|npm|yarn|bun)$/.test(prog)) return heavyProgram(w[0], words)
+    // The first operand is what the package manager does: a script comes after `run` or stands for itself.
+    if (/^(exec|dlx|x)$/.test(words[0])) return heavyProgram(words[1], words.slice(2))
+    const [script = "", ...rest] = /^(run|run-script)$/.test(words[0]) ? words.slice(1) : words
+    if (/^(t|tst|test(:[\w:-]+)?)$/.test(script)) return rest.length === 0
+    return HEAVY_SCRIPTS.test(script) || (prog !== "npm" && heavyProgram(script, rest))
+}
+// Whether the command `words` is a heavy check; `w`: its words past the assignments and the wrappers.
+function heavyCheck(w, _inLoop, words) {
+    const before = words.slice(0, words.length - w.length)
+    const asks = before.findIndex((a) => programName(a) === "command")
+    return !(asks >= 0 && before.slice(asks + 1).some((a) => /^-[pvV]*[vV]$/.test(a))) && isHeavy(w)
+}
+// The refused line as a whole with bin/heavy before the program of each heavy check, its folder, conditions, loops and
+// pipes kept; null where that is not sure: a here-document, a script or a substitution with a check in it, a function or
+// an alias of the line, a long line. The new line is read again: it must hold the same commands but for those words.
+function heavyLine(src) {
+    if (src.length > 600 || flattenHeredocs(src).flat !== src || /(^|[\s;&|({])((alias|function)\s|[\w.-]+\s*\(\s*\))/.test(src)) return null
+    const HEAVY = path.join(BIN, "heavy")
+    const lead = `node "${HEAVY}" `
+    const shape = (words) => JSON.stringify([[...words], words.redirects, words.substs])
+    const expected = []
+    let line = ""
+    let done = 0
+    for (const words of lex(src)) {
+        const w = pastRunners(words)
+        for (const script of [...words.substs, givenScript(words)?.text ?? ""]) if (firstOf(script, heavyCheck, false)) return null
+        if (!heavyCheck(w, false, words)) {
+            expected.push(shape(words))
+            continue
+        }
+        const before = words.slice(0, words.length - w.length)
+        const want = shape(Object.assign([...before, "node", HEAVY, ...w], { redirects: words.redirects, substs: words.substs }))
+        // The place of the program: where bin/heavy before it gives those words and no others.
+        const piece = src.slice(words.at, words.end)
+        const fits = (at) => lex(piece.slice(0, at) + lead + piece.slice(at)).map(shape).join("\n") === want
+        let at = -1
+        for (let k = piece.indexOf(w[0]); k >= 0 && at < 0; k = piece.indexOf(w[0], k + 1)) at = [k, k - 1].find((each) => each >= 0 && fits(each)) ?? -1
+        if (at < 0) return null
+        line += src.slice(done, words.at + at) + lead
+        done = words.at + at
+        expected.push(want)
+    }
+    line += src.slice(done)
+    return line !== src && lex(line).map(shape).join("\n") === expected.join("\n") ? line : null
+}
+if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) {
+    let heavy
+    let memory = null
+    try {
+        heavy = firstOf(cmd, heavyCheck, false)
+        if (heavy) memory = readMemory()
+        if (!memoryIsLow(memory)) heavy = null
+    } catch {
+        heavy = null
+    }
+    if (heavy) {
+        let line = null
+        try {
+            line = heavyLine(cmd)
+        } catch {}
+        deny(
+            `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. ` +
+                (line === null
+                    ? `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
+                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n"
+                    : `Run the same line through it, with a timeout of 600000:\n  ${line}\n`) +
+                "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
+            "heavy-queue"
+        )
+    }
 }
 
 if (tool === "Bash") {

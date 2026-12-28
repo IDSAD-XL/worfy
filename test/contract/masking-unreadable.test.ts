@@ -811,7 +811,7 @@ const ATTACHMENTS = [
 ]
 /** An event of every type, with every field its schema has: a type or a field added later fails here until it is in. */
 const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } = {
-  prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS, own: true, update: '0.8.0' },
+  prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS, own: true, update: '0.8.0', wave: OWN.words },
   queue: { type: 'queue', at: 1, items: [{ id: 'q1', text: OWN.words, run: 'r1' }], paused: true, interrupted: true },
   settings: { type: 'settings', at: 1, settings: { model: 'claude-opus-5-6', effort: 'high', permissionMode: 'plan' } },
   context: {
@@ -873,7 +873,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
     plugins: [{ name: 'kestrel', path: OWN.path }],
     pluginErrors: [{ plugin: 'kestrel', type: 'manifest', message: OWN.words }],
   },
-  renamed: { type: 'renamed', at: 1, from: 'conversation-0', newConversation: true },
+  renamed: { type: 'renamed', at: 1, from: 'pending-0', newConversation: true, after: 'conversation-0' },
   account: { type: 'account', at: 1, loggedIn: true, subscriptionType: 'max', apiProvider: null, tokenSource: OWN.words },
   text: { type: 'text', at: 1, text: OWN.words, messageId: 'm1', parentToolUseId: 't1', synthetic: false, recordUuid: 'u1' },
   thinking: { type: 'thinking', at: 1, text: OWN.words, messageId: 'm1', parentToolUseId: null },
@@ -1015,6 +1015,15 @@ describe('an event for a Linked machine', () => {
     expect(agentMcp.output.parse(answers[1])).toEqual(answers[1])
     expect(answers.map(shownKeys)).toEqual([controls, servers].map((each) => keysOf(each)))
     expect(JSON.stringify([asked, answers])).not.toMatch(/kestrel/iu)
+  })
+
+  it('the messages Close would give back are refused: the field would get worfy\'s words in the place of the person\'s', async () => {
+    const { returnedForLinked } = await import('../../src/main/agent/client-events')
+    const h = await running()
+    const messages = [{ text: OWN.words, attachments: [] }]
+    expect(returnedForLinked(h.registry, h.session, messages)).toHaveLength(1)
+    damage()
+    expect(() => returnedForLinked(h.registry, h.session, messages)).toThrow('The queued messages cannot be shown on this Machine')
   })
 
   describe('the wait for a file the system refuses', () => {

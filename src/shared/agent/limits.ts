@@ -42,6 +42,11 @@ export const limitWindowStateSchema = z.object({
    * and the next write leaves it for the newer build. This build counts it as a passive source.
    */
   source: z.string(),
+  /**
+   * A refusal of the window was lifted before its time, which was this moment (ms): until then the status line may still
+   * draw the numbers of before the lift (mergeLimits, worfy-polish ticket 570). Absent for any other window.
+   */
+  liftedUntil: z.number().optional(),
 })
 export type LimitWindowState = z.infer<typeof limitWindowStateSchema>
 
@@ -280,7 +285,8 @@ function clean(state: LimitWindowState): LimitWindowState {
  * a refusal (`rejected`) may come without `resetsAt`, and Autopilot then waits by the time kept
  * here (worfy-daily ticket 05). An update without a status keeps the known one in the same window
  * (keepKnownStatus): the status line bridge has no status, and an SDK `allowed_warning` must not
- * vanish when the bridge writes (worfy-daily ticket 26); a refusal goes by afterRefusal. A word that the plan has no such window
+ * vanish when the bridge writes (worfy-daily ticket 26); a refusal goes by afterRefusal. An update of a window that
+ * ended before the known one changes nothing, however late it came (ofAnEarlierWindow). A word that the plan has no such window
  * (`absentAt`) removes the window known before it, and data received before that word is dropped;
  * data received after it brings the window back. Returns `state` itself when nothing changed.
  */
@@ -300,7 +306,8 @@ export function mergeLimits(state: LimitsState, updates: readonly LimitUpdate[])
     }
     if (known !== undefined && known.receivedAt > update.state.receivedAt) continue
     if (absentAt !== undefined && absentAt > update.state.receivedAt) continue
-    const next = keepKnownStatus(known, keepKnownReset(known, update.state))
+    if (known !== undefined && ofAnEarlierWindow(known, update.state)) continue
+    const next = keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state)))
     if (known !== undefined && sameWindow(known, next)) continue
     windows = { ...windows, [window]: next }
     if (absentAt !== undefined) absent = Object.fromEntries(Object.entries(absent).filter(([id]) => id !== window))
@@ -340,6 +347,37 @@ function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowS
   return Math.abs(next.resetsAt - known.resetsAt) <= SAME_WINDOW_RESET_GAP_S ? { ...next, status: known.status } : next
 }
 
+/**
+ * Whether `next`, though received later, tells of the numbers of before `known`, whose reset is still ahead:
+ * - its own reset had passed as it came (worfy-polish ticket 576): a window that is over;
+ * - from the status line, which a terminal draws anew with its own last answer (worfy-polish ticket 570): a reset more
+ *   than SAME_WINDOW_RESET_GAP_S before the known one, or any numbers while a lifted refusal would have lasted. The known
+ *   one counts whoever told it: after a new window began, the first terminal that has its numbers hides the live source.
+ * The usage request asks about a window the status line no longer keeps fresh.
+ */
+function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
+  const live = LIVE_SOURCES.includes(next.source)
+  if (!live && !beganSince(known, next) && known.liftedUntil !== undefined && known.liftedUntil > next.receivedAt) return true
+  if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return false
+  return next.resetsAt * 1000 <= next.receivedAt || (!live && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+}
+
+/**
+ * Whether `next` is of a window that began after `known`: news, whatever was lifted before it. While a lifted refusal would
+ * have lasted, its reset is to be later than that too: the lift may have told an earlier one (a larger plan, another account).
+ */
+function beganSince(known: LimitWindowState, next: LimitWindowState): boolean {
+  if (known.resetsAt === null || next.resetsAt === null) return false
+  return next.resetsAt - Math.max(known.resetsAt, (known.liftedUntil ?? 0) / 1000) > SAME_WINDOW_RESET_GAP_S
+}
+
+/** `next`, with until when the refusal it lifts, or one lifted before it, would have lasted (LimitWindowState.liftedUntil). */
+function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
+  if (known === undefined || next.status === 'rejected' || beganSince(known, next)) return next
+  const until = known.status === 'rejected' ? refusedUntil(known) : known.liftedUntil
+  return until === undefined || until <= next.receivedAt ? next : { ...next, liftedUntil: until }
+}
+
 /** How long a status without a reset time counts after it came: it may belong to a window that no longer blocks. */
 export const LIMITS_STATUS_TTL_MS = 60 * 60 * 1000
 
@@ -359,9 +397,8 @@ const LIVE_SOURCES: readonly string[] = ['sdk', 'usage']
  * window: its update is dropped whole, so the window grows old and the usage request asks about it.
  */
 function afterRefusal(known: LimitWindowState, next: LimitWindowState): LimitWindowState {
-  const until = known.resetsAt !== null ? known.resetsAt * 1000 : known.receivedAt + LIMITS_STATUS_TTL_MS
-  if (until <= next.receivedAt) return next
-  if (known.resetsAt !== null && next.resetsAt !== null && next.resetsAt - known.resetsAt > SAME_WINDOW_RESET_GAP_S) return next
+  if (refusedUntil(known) <= next.receivedAt) return next
+  if (beganSince(known, next)) return next
   if (!LIVE_SOURCES.includes(next.source)) return known
   if (next.utilization !== null && next.utilization < 1) return next
   // Without any reset time the refusal keeps its own hour: an update that says nothing new must not make it longer.
@@ -370,6 +407,9 @@ function afterRefusal(known: LimitWindowState, next: LimitWindowState): LimitWin
   const earlier = known.resetsAt !== null && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S
   return { ...next, status: known.status, resetsAt: earlier ? known.resetsAt : next.resetsAt }
 }
+
+/** Until when a refusal counts (ms): the reset of its window, or LIMITS_STATUS_TTL_MS after it came without one. */
+const refusedUntil = (refused: LimitWindowState): number => (refused.resetsAt !== null ? refused.resetsAt * 1000 : refused.receivedAt + LIMITS_STATUS_TTL_MS)
 
 /** How far after the clock a stamp may be before the clock counts as set back: a file's time and the clock differ by a little. */
 export const CLOCK_SLACK_MS = 60_000
@@ -385,13 +425,23 @@ export function limitsStampedBy(state: LimitsState, now: number, to = now): Limi
   if (!Object.values(state.windows).some((window) => ahead(window.receivedAt)) && !Object.values(absent).some(ahead)) return state
   return {
     ...state,
-    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? { ...window, receivedAt: to } : window])),
+    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? stampedAt(window, to) : window])),
     ...(state.absent === undefined ? {} : { absent: Object.fromEntries(Object.entries(absent).map(([id, at]) => [id, ahead(at) ? to : at])) }),
   }
 }
 
+/**
+ * `window`, stamped `to` instead. The hour of a refusal without a reset time was counted by the clock of the stamp, so
+ * what is left of it moves too. A time further off than that hour, or the reset the window has, is the Vendor's: it stays.
+ */
+function stampedAt(window: LimitWindowState, to: number): LimitWindowState {
+  const until = window.liftedUntil
+  if (until === undefined || until > window.receivedAt + LIMITS_STATUS_TTL_MS || until === (window.resetsAt ?? 0) * 1000) return { ...window, receivedAt: to }
+  return { ...window, receivedAt: to, liftedUntil: to + until - window.receivedAt }
+}
+
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {
-  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source
+  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil
 }
 
 // ---------------------------------------------------------------------------------------------

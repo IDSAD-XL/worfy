@@ -17,6 +17,7 @@ import {
   assistantCardClosed,
   assistantChanged,
   assistantCheckNow,
+  assistantJiraSite,
   assistantConfigureDuty,
   assistantDismissProposal,
   assistantForgetRule,
@@ -188,6 +189,10 @@ export function assistantHandlers(
     }),
     defineHandler(assistantPauseAfter, ({ count }) => {
       settings().setPauseAfter(count)
+      return {}
+    }),
+    defineHandler(assistantJiraSite, ({ siteId, on }) => {
+      settings().setJiraSite(siteId, on)
       return {}
     }),
     defineHandler(assistantCheckNow, ({ kind }) => settings().checkNow(kind)),

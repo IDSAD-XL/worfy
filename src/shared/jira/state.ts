@@ -22,6 +22,8 @@ export const jiraStateSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ready'), access }),
   /** The Project has no Integration «Jira and Confluence» turned on. */
   z.object({ kind: z.literal('no-integration'), access }),
+  /** The Project reaches several Jira sites, and nobody said yet which one is its own (worfy-polish ticket 564). */
+  z.object({ kind: z.literal('choose-site'), access }),
   /** The last read or write failed, or a pause holds: one line, and what to press. */
   z.object({
     kind: z.literal('failed'),
@@ -38,3 +40,10 @@ export const jiraStateSchema = z.discriminatedUnion('kind', [
   }),
 ])
 export type JiraState = z.output<typeof jiraStateSchema>
+
+/** The Jira a Project works with now: the Integration with its sign-in, and the site once it is known (worfy-polish ticket 564). */
+export const jiraPlaceSchema = z.object({ source: z.string().max(200), siteId: z.string().optional() })
+export type JiraPlaceNow = z.output<typeof jiraPlaceSchema>
+
+/** Whether the Jira of `before` is the one of `now`. The first Start work makes the site known, which changes nothing; a site that is gone does. */
+export const samePlace = (before: JiraPlaceNow, now: JiraPlaceNow): boolean => before.source === now.source && (before.siteId === undefined || before.siteId === now.siteId)

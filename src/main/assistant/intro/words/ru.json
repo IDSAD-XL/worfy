@@ -11,6 +11,8 @@
   "noSetup": "Напишите мне, и я предложу изменение.",
   "setupTitle": "Настроить Assistant",
   "setupWhy": "Первая настройка: ваши work hours и проверки источников, подключённых в claude.ai.",
+  "jiraSites": "Ваши connectors claude.ai дают больше одного сайта Jira, и я проверяю каждый: {list}. Отключить сайт можно в Settings → Assistant.",
+  "jiraSitesNew": "В ваших connectors claude.ai появился новый сайт Jira, и его я тоже проверяю: {list}. Отключить его можно в Settings → Assistant.",
   "and": "и",
   "machineMac": "этом Mac",
   "machinePC": "этом PC"

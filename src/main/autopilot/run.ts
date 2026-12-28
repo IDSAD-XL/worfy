@@ -2190,7 +2190,7 @@ export class Autopilot {
 
   /**
    * Changes the queue of the Project's run (worfy-autopilot-queue ticket 14): `add` an Epic of the Project at its
-   * end, one not in it; `remove` an Epic not started yet (or one whose adding still waits). Never reorders.
+   * end, one not in it (or one whose removal still waits: it keeps its place); `remove` an Epic not started yet (or one whose adding still waits). Never reorders.
    * While the run waits between Waves — for its Orchestrator, for the budget or for the Start window — the change
    * applies at once; otherwise it waits for the end of the Wave (applyEdits). Throws the refusal: no run, a Stop
    * asked, the gate queue's turn under way, nothing named, the Epic in the queue already or not in it, the queue full, an Epic the Project has not,
@@ -2216,7 +2216,9 @@ export class Autopilot {
     if (run.gateQueue !== null) return ENDING_MESSAGE
     const { add, remove } = edit
     if (add === undefined && remove === undefined) return NO_EDIT_MESSAGE
-    if (add !== undefined) {
+    // An Epic whose removal waits for the end of the Wave is still in the queue: it keeps its place (worfy-polish ticket 570).
+    const kept = add !== undefined && run.edits.remove.includes(add)
+    if (add !== undefined && !kept) {
       if (run.cycle.named !== undefined) return NAMED_QUEUE_MESSAGE
       if (run.queue.includes(add) || run.edits.add.includes(add)) return queueRefusals.queued(add)
       if (run.queue.length + run.edits.add.length >= MAX_QUEUE_EPICS) return queueRefusals.full()
@@ -2237,7 +2239,8 @@ export class Autopilot {
     }
     if (takenBack) run.edits.add = run.edits.add.filter((epic) => epic !== remove)
     else if (remove !== undefined && !run.edits.remove.includes(remove)) run.edits.remove.push(remove)
-    if (add !== undefined) run.edits.add.push(add)
+    if (kept) run.edits.remove = run.edits.remove.filter((epic) => epic !== add)
+    else if (add !== undefined) run.edits.add.push(add)
     // Between Waves — waiting for the Orchestrator, the budget or the Start window, or a continued run for the Limits
     // before its first Wave — the change is made now. During a Wave the journal keeps what waits, over a restart too.
     if (run.wait !== null || run.boundary !== null || run.cycle.phase === 'starting') await this.applyEdits(run)

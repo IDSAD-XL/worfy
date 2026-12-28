@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { typedText } from '../../shared/agent/attachments'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { failureReason } from '../../shared/ipc/channels'
@@ -36,7 +37,7 @@ import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './Product
 import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
-import { bringCode, followQuotes, isTemporaryId, quoteKey } from './quote-store'
+import { bringCode, bringWaiting, followQuotes, isTemporaryId, quoteKey } from './quote-store'
 import { transcriptRecords, useFork, withRecords } from './fork'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
@@ -139,6 +140,33 @@ function OrchestratorRefused({ reason, onRetry }: { reason: string; onRetry: () 
         The Orchestrator did not start: <span data-testid="orchestrator-start-reason">{readableReason(reason)}</span>
       </p>
       <Button variant="primary" onClick={onRetry} data-testid="orchestrator-start-retry">
+        Retry
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * The Session of a Node that did not start: why, and Retry (worfy-polish ticket 568). The input field takes no message
+ * meanwhile, so no send tries again; another refusal comes as the reason on main's view.
+ */
+function NotStarted({ reason, onRetry }: { reason: string; onRetry: () => Promise<{ sessionId: string } | { error: string }> }) {
+  const readOnly = useReadOnly()
+  const [trying, setTrying] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const retry = () => {
+    setTrying(true)
+    void onRetry().then((result) => {
+      setTrying(false)
+      setRefused('error' in result ? result.error : null)
+    })
+  }
+  return (
+    <div className="w-session__unseen w-session__not-started" role="alert" data-testid="session-not-started">
+      <span>
+        The Session did not start: <span data-testid="session-not-started-reason">{refused ?? readableReason(reason)}</span>
+      </span>
+      <Button data-testid="session-not-started-retry" disabled={trying} {...writeAction(readOnly, retry)}>
         Retry
       </Button>
     </div>
@@ -323,6 +351,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   useEffect(() => {
     if (quotesKey !== null && readOnly === null) bringCode(quotesKey)
   }, [quotesKey, readOnly])
+  // Its queue came along: so do the comments of the messages in it.
+  useEffect(() => {
+    if (quotesKey !== null && readOnly === null && queue !== null) bringWaiting(quotesKey, queue.items.map((item) => typedText(item.text)))
+  }, [quotesKey, readOnly, queue])
   const quotes = useQuoteComments({
     storeKey: quotesKey,
     sessionId,
@@ -345,7 +377,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     const channel = orchestrator === undefined ? 'sessions.start' : 'orchestrator.open'
     const result = await (orchestrator === undefined ? invoke('sessions.start', { projectId, nodeId }) : invoke('orchestrator.open', { projectId }))
     if (!result.ok) return { error: readableReason(failureReason(channel, result.error)) }
-    return result.value.sessionId === null ? { error: 'The Session is not running' } : { sessionId: result.value.sessionId }
+    const { sessionId, error } = result.value
+    // The Orchestrator answers a Session that did not start as its view: the reason is on it.
+    if (sessionId === null) return { error: error === null ? 'The Session is not running' : readableReason(error) }
+    return { sessionId }
   }
 
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
@@ -485,6 +520,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           {REQUEST_UNREAD}
         </p>
       ) : null}
+      {sessionId === null && state === 'error' && view?.error ? <NotStarted reason={view.error} onRetry={startClosed} /> : null}
       <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} conversation={claudeSessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
     </MoveToBackgroundContext.Provider>

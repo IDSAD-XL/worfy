@@ -244,7 +244,7 @@ those sent before a restart of worfy too, as far back as the chat is loaded. A v
 A command run in the terminal with `!`, its output and the agent's summary of a compaction are no messages to walk to. The walk starts once worfy has read the Session's Masking table.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
 attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
-a space in the one-line field of a Session Node on the Canvas. Two refused messages come back in the order they were sent,
+also in the field of a Session Node on the Canvas, which grows with its text as this one does. Two refused messages come back in the order they were sent,
 while the first one stands in the field as it came; once it was edited, the second one comes before it. A message that may
 have been sent (the link to the Linked machine lost the answer) does not join another text: that text stays alone, and a
 line speaks of the previous message. Its files come back beside that text, and the field says "May have been sent: check
@@ -304,9 +304,21 @@ removes a message; Esc or a click elsewhere closes the list. An Interrupt or a c
 goes until "Send queued". The list title is "Held after Interrupt" then, or "Held" when nobody interrupted: after a crash, a
 restart of worfy, or while a scheduled run gives you its Session. Two queues put together, for example yours after an Autopilot run and the
 one from before it, say "Held after Interrupt" when an Interrupt held one of them. A queue an older worfy left says "Held". One message goes all the same: yours to a run you took over, when it waits for the report of a
-background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
-Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
-back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
+background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue ends with its Session, but your messages in it do not:
+
+- **"New Orchestrator Session"** gives them to the new Session, in their order, with their files, what Masking hides in them and
+  "Send as is". They are held there, as they were written for the conversation before: "Send queued" sends them. When
+  the new Session does not start, the next one gets them, also after a restart of worfy. Comments on messages that wait with
+  them go along.
+- **Close** gives them back to the Node's field, in their order, before what is typed there, each with its files. A command, and a
+  message whose text or files the field has no room for (100,000 characters, 20 files), wait beside it: "Put back" takes one
+  into the field once there is room. A value Masking hides stays a placeholder there, also one
+  that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent".
+- **Autopilot** hands the Orchestrator's queue to the new process when it gives the Orchestrator back.
+- **A restart of worfy** brings a queue back with its Session (see "After a restart" above): its texts and files, but not the
+  images, which a notice line counts. A message that held only images is not sent.
+
+What worfy itself put into the queue goes with the Session in the first two cases: it spoke of the old conversation.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
 has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
@@ -357,9 +369,16 @@ is a Session in `busy`, and one in `needs_permission` whose turn works on beside
 turn that only waits for the user's answer ends with the Session. The Node has Interrupt in both states. Live background
 tasks end with the agent's process, so Close asks first: "2 background tasks of this Session are still running, and closing
 it would end them." **Close anyway** closes, so a task that hangs keeps no Session open; when more tasks live by then than the
-question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. worfy's own closes
+question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. With your messages in the
+queue the question says what becomes of them too: "2 running background tasks would end. 2 queued messages go back to the field of this Node", or "… go to the new Session, held".
+It fills the Node, its text scrolls and its two buttons stay in view on the smallest Node too; while the Session
+closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
+in the queue: send or remove them before closing the Session". worfy's own closes
 do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
 of Codex that work after the turn, so there Close asks nothing.
+
+**An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
+fails too leaves the line there with its own reason.
 
 Closing a live Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node, or in
 its Session view, resumes it first, and so does a file dropped on the Node. The process of a closed Session may live on for some
@@ -799,7 +818,8 @@ the text as a new comment.
   comment on code leaves no dim light in the transcript. Comments kept before comments on code read as they were. A kept
   comment that no longer reads back is dropped alone: the other comments of the tray and of a waiting round stay. When
   another Session takes the place of one on its Node ("New Orchestrator Session"), the comments on code not sent yet go to
-  the new one; the comments on messages stay with the Session whose messages they are on. So they do after `/clear`, also
+  the new one; the comments on messages stay with the Session whose messages they are on, except those sent with a message
+  that waits in its queue: they go with the message. So they do after `/clear`, also
   when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
@@ -1019,8 +1039,9 @@ cost in its tooltip as `API-equivalent`) and its status block.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused while a turn works and while Autopilot runs, and
-  asks first while background tasks live, such as the agents of a Wave: **Start anyway** ends them (see Closing). The
-  old Session stays in the history, and the cost starts from zero.
+  asks first while background tasks live, such as the agents of a Wave: **Start anyway** ends them (see Closing). Your
+  messages in the queue go to the new Session, held (see Queue). The old Session stays in the history, and the cost starts from
+  zero.
 - When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts. The start
   waits while worfy looks for the model and the last status block in the transcript, so it reads no further back than the
   last 4 MB of it: further back there is no model name and no block until the Session gives them.
@@ -1279,7 +1300,9 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   the draft of a field, its attachments and the copies of its images.
 - `test/unit/interrupt-question.test.tsx`: the question before an Interrupt while agents or commands work in the background.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
-  "New Orchestrator Session" during a turn and with live background tasks, and the start that waits for a closed process.
+  "New Orchestrator Session" during a turn, with live background tasks and with messages in the queue, and the start that
+  waits for a closed process. `test/contract/app-orchestrators-set-aside.test.ts`: that queue over a restart of worfy;
+  `test/contract/masking-next-session.test.ts`: what Masking hides in it.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`: the
   lines before a cache loss and the hooks they read.

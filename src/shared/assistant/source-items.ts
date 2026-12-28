@@ -4,7 +4,7 @@
 // entry only in this form, from the source it asked, with a link it can open, and the Assistant's Session gets it as
 // data.
 import { z } from 'zod'
-import type { SourceMessage } from './attention'
+import type { AttentionItem, SourceMessage } from './attention'
 
 /**
  * The most items one answer may carry. When more came, the call reports the oldest ones, the check covers its time only
@@ -41,6 +41,12 @@ export type SourceItem = z.output<typeof sourceItemSchema>
 
 /** The host of a message's link: the site it was written on; null for a link that cannot be read. */
 export const siteOf = (message: Pick<SourceMessage, 'url'>): string | null => (URL.canParse(message.url) ? new URL(message.url).host : null)
+
+/** The name of the Jira site of `item` to show, by its host; null when nothing asks for it here (`shown`) nor on the Machine it came from. */
+export function jiraSiteOf(item: Pick<AttentionItem, 'source' | 'message'>, shown: boolean): string | null {
+  if (item.source !== 'jira' || item.message === undefined) return null
+  return item.message.site ?? (shown ? siteOf(item.message) : null)
+}
 
 /**
  * What a message belongs to in its source: the Jira issue on its site, the Slack thread by the time of its first message;
@@ -88,9 +94,10 @@ const fieldsOf = (error: z.ZodError): string => [...new Set(error.issues.map((is
  * Checks the form of an answer of the check of `source`. An answer outside the envelope gives null: no item of it is
  * taken. Inside, each entry is checked alone, and one from another source is refused: a message cannot speak for a
  * source it was not read from. Of the entries that pass, the SOURCE_ITEMS_MAX oldest are taken, oldest first: an
- * answer past the cap the schema sets leaves its newer messages to the next check, not lost.
+ * answer past the cap the schema sets leaves its newer messages to the next check, not lost. `ofSite` says whether an
+ * entry is of the one site the call was for (worfy-polish 564): any other is refused too.
  */
-export function sourceItemsOf(answer: unknown, source: string): SourceItemsCheck | null {
+export function sourceItemsOf(answer: unknown, source: string, ofSite: (item: SourceItem) => boolean = () => true): SourceItemsCheck | null {
   const envelope = envelopeSchema.safeParse(answer)
   if (!envelope.success) return null
   const passed: SourceItem[] = []
@@ -100,6 +107,7 @@ export function sourceItemsOf(answer: unknown, source: string): SourceItemsCheck
     const item = sourceItemSchema.safeParse(entry)
     if (!item.success) return void refused.push(`item ${number} fails the form: ${fieldsOf(item.error)}`)
     if (item.data.source !== source) return void refused.push(`item ${number} names another source than ${source}`)
+    if (!ofSite(item.data)) return void refused.push(`item ${number} links to another site than the one asked`)
     passed.push(item.data)
   })
   passed.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))

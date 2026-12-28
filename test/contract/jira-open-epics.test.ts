@@ -572,9 +572,9 @@ describe('what stops the list, and what the list must not stop', () => {
     expect((await list).state).toEqual({ kind: 'ready' })
   })
 
-  it('several sites and nothing In work: the group says what to do', async () => {
+  it('several sites and nothing In work: the person is asked which one', async () => {
     jira.sites = [SITE, OTHER_SITE]
-    expect(message(await part())).toContain('Paste the address of the issue')
+    expect((await part()).state).toEqual({ kind: 'choose-site' })
     expect(searches()).toEqual([])
   })
 })

@@ -4,17 +4,22 @@
 //
 // - The settings are the Project's, read anew for each question. When they cannot be read, nothing goes: the masker
 //   throws, and the question fails with that reason. Masking that is off, or on «Detect only», changes nothing.
-// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): two readings, so a password the diff names
-//   is hidden in the question that repeats it bare; the event loop runs between two texts, and there is a bound.
+// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): over the whole request at once
+//   (./request-masking.ts), so a password the diff names is hidden in the question that repeats it bare; there is a bound.
 // - The table lives as long as the question, in memory only. What the agent answers gets the values back (`open`), each
 //   exactly as it stood, before the person sees it or it is kept beside the story. For that `Halcyon` and `halcyon`, one own
-//   word, have a placeholder each: the path of a quoted file names another folder in another case.
-// - What the agent reads in the checkout with its own tools is not masked, as the files a Session reads.
+//   word, have a placeholder each: the path of a quoted file names another folder in another case. A damaged placeholder gets
+//   its value too, and one that names none is shown as `…` (./hidden.ts). The caller keeps with the answer the values it has.
+// - With Masking on the agent reads no file itself (worfy-polish ticket 563; ADR-0094, Amendment 2026-12-28): the file of the
+//   selected lines and those of the diff go in the request, masked, as in the build of a story (./masked-code.ts).
 import { MODEL_LINE } from '../../shared/masking/model-line'
-import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
 import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import { JiraMasker, type TextPath, type TextPlace } from '../jira/masking'
 import type { AskMaterial, AskRequest } from './ask'
+import { hiddenOf, NO_VALUE, opener, type HiddenValue } from './hidden'
+import { diffFiles, numbered, readableDiff } from './masked-code'
+import type { GivenFiles } from './one-shot'
+import { maskRequest } from './request-masking'
 
 /** What a question and its material are made of: the texts the model gets. */
 export interface AskTexts {
@@ -23,11 +28,16 @@ export interface AskTexts {
 }
 
 export interface MaskedAsk extends AskTexts {
-  /** The line for the model about the placeholders; null when nothing was hidden. */
-  note: string | null
+  /** The files of the request, which then reads none itself; null when Masking hides nothing, and the agent reads the checkout. */
+  given: GivenFiles | null
   /** A text of the agent with the values back in place of their placeholders. */
   open(text: string): string
+  /** The values the request hid. */
+  hidden: HiddenValue[]
 }
+
+/** The text files of `paths` in the commit the answer quotes; null when git cannot read it. */
+export type ReadFiles = (paths: readonly string[]) => Promise<ReadonlyMap<string, string> | null>
 
 const WHOLE = { name: 'this question', full: 'Ask about a smaller PR: Masking then has less to look for.', spelled: true as const }
 
@@ -36,15 +46,38 @@ const NAMES: Readonly<Record<string, string>> = { diff: 'the diff of the PR', pr
 /** What the person can do about a text that is too much for Masking. */
 const placeOf = (path: TextPath): TextPlace => ({ what: NAMES[String(path[0])] ?? 'the question', way: 'Ask about a smaller PR' })
 
-/** `texts` masked by the settings `read` gives for the Project at `root`; throws when they cannot be read. `check` throws once the question is stopped. */
-export async function maskQuestion(root: string, read: () => ReadMaskingSettings, { request, material }: AskTexts, check: () => void): Promise<MaskedAsk> {
-  const table = new PlaceholderTable()
+/**
+ * `texts` masked by the settings `read` gives for the Project at `root`; throws when they cannot be read. `check` throws once the
+ * question is stopped. `known`: what was hidden when the story was made: the story has it bare, without the name that told it.
+ */
+export async function maskQuestion(root: string, read: () => ReadMaskingSettings, { request, material }: AskTexts, check: () => void, readFiles: ReadFiles, known: readonly HiddenValue[] = []): Promise<MaskedAsk> {
+  const masker = new JiraMasker(root, read, WHOLE)
+  const goes = masker.textGoes()
+  if (goes.kind === 'nothing') throw new Error(goes.reason)
+  if (goes.kind !== 'masked') return { request, material, given: null, open: (text) => text, hidden: [] }
+
   const { story, code, question, about } = request
-  const masked = await new JiraMasker(root, read, WHOLE).masked({ table: () => table, saveTable: () => undefined }, request.questionId, { ...material, story, code, question, path: about.path }, [], check, placeOf)
+  const paths = [about.path, ...diffFiles(material.diff ?? '').map(({ path }) => path)]
+  const texts = await readFiles(paths)
+  check()
+  const diff = material.diff === null ? null : readableDiff(material.diff)
+  const { table, originals, masked } = await maskRequest(
+    masker,
+    request.questionId,
+    { material: { ...material, diff, story, code, question, path: about.path }, diff: diff ?? '', files: { paths, texts, first: about.path }, known },
+    placeOf,
+    check,
+  )
+  const open = opener(table, originals)
   return {
     request: { ...request, story: masked.story, code: masked.code, question: masked.question, about: { ...about, path: masked.path } },
     material: { diff: masked.diff, prText: masked.prText, ticket: masked.ticket, verdicts: masked.verdicts, missing: masked.missing },
-    note: Object.keys(table.snapshot().values).length === 0 ? null : MODEL_LINE,
-    open: (text) => text.replace(PLACEHOLDER, (placeholder) => table.valueOf(placeholder) ?? placeholder),
+    given: {
+      files: masked.files.map(({ path, text }) => ({ path, text: numbered(text, (placeholder) => table.valueOf(placeholder)) })),
+      left: masked.left,
+      note: Object.keys(table.snapshot().values).length === 0 ? null : MODEL_LINE,
+    },
+    open: (text) => open(text, NO_VALUE).text,
+    hidden: hiddenOf(table),
   }
 }

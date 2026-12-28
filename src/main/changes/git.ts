@@ -48,6 +48,8 @@ export interface GitReadOptions {
   timeoutMs?: number
   /** What git reads on stdin (`check-attr --stdin`, `hash-object --stdin-paths`). */
   input?: string
+  /** Takes stdout as it comes: nothing of it is kept then, and `maxBytes` does not stop it (src/main/insights/usage/merged.ts). */
+  onChunk?: (chunk: Buffer) => void
 }
 
 /** Runs one reading git command in `cwd`; never throws. A refused command answers code null with the reason in stderr. */
@@ -153,6 +155,11 @@ export function changesGitRunner(gitBinary = 'git', start: SpawnGit = spawn, env
         child.kill()
       }, options.timeoutMs ?? GIT_TIMEOUT_MS)
       child.stdout?.on('data', (chunk: Buffer) => {
+        if (options.onChunk !== undefined) {
+          bytes += chunk.length
+          options.onChunk(chunk)
+          return
+        }
         if (truncated) return
         const room = maxBytes - bytes
         if (chunk.length > room) {

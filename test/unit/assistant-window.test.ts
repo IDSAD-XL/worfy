@@ -1659,6 +1659,8 @@ describe('two machines (worfy-assistant ticket 18)', () => {
       const shown = w.window.view().items.find((item) => item.subject.kind === 'ticket')!
       const mask = (text: string): string => text.replace(/kestrel/giu, '‹WORD_1›')
       expect(linkedItemOf({ ...shown, duty: { ...shown.duty, id: 'rule', title: 'Tell me of Kestrel' } } as typeof shown, mask).duty).toBe('Tell me of ‹WORD_1›')
+      // The name of a Jira site is the person's company (worfy-polish ticket 564).
+      expect(linkedItemOf({ ...shown, sourceLabel: 'Jira · kestrel.atlassian.net' } as typeof shown, mask).sourceLabel).toBe('Jira · ‹WORD_1›.atlassian.net')
     })
   })
 

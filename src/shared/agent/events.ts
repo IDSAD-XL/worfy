@@ -36,9 +36,14 @@ const stringMap = z.custom<Record<string, string>>(
  * A message waiting in a Session's queue; `id` tells two messages with the same text apart.
  * `run`: the id of the Autopilot run that put the message there (a continuation, a Wave, the text of a Stop), by which the
  * run takes it out when it stops (worfy-polish ticket 298); absent for every other sender, a person among them.
+ * `own`: worfy sent it by itself: it neither goes to another conversation nor back to a person (worfy-polish ticket 568).
+ * `wave`: the Epic whose Wave a person sent with "Run wave" it is, for the Binding of the conversation it runs in.
  */
-export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional() })
+export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional(), own: z.literal(true).optional(), wave: z.string().min(1).optional() })
 export type QueuedMessage = z.output<typeof queuedMessageSchema>
+
+/** The messages of a queue a person sent: what a close gives back, and a new Orchestrator Session takes along. */
+export const personsQueued = (queue: { items: readonly QueuedMessage[] } | null): QueuedMessage[] => queue?.items.filter(({ own, run }) => own !== true && run === undefined) ?? []
 
 /**
  * A Session's queue: its messages, oldest first, and whether it is held; `interrupted`: by an Interrupt. Without it the
@@ -216,9 +221,10 @@ export const agentEvent = z.discriminatedUnion('type', [
    * user typed; `attachments`, what went with it, shown without paths or bytes (worfy-ui ticket 28). `own`: worfy goes on
    * with the work the Session has already (its "continue", a message of before a restart given back) or asks for something
    * beside it (to save docs/product), so no person and no Autopilot run sent it now; not for one a person let go with "Send
-   * queued". `update`, beside it: the version of the Update the message is the word of (worfy-polish ticket 462).
+   * queued". `update`, beside it: the version of the Update the message is the word of (worfy-polish ticket 462). `wave`: as
+   * in the queue (queuedMessageSchema).
    */
-  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional() }),
+  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional(), wave: z.string().optional() }),
   /** The Session's message queue (src/main/agent/queue.ts) changed; the whole queue, oldest first. */
   timed({ type: z.literal('queue'), ...queueSnapshotSchema.shape }),
   /** The model, effort and permission mode the Session now runs with, as worfy set them. */
@@ -343,9 +349,10 @@ export const agentEvent = z.discriminatedUnion('type', [
    * The Session got another id; `from` is the old one. `newConversation`: false — its temporary id was replaced by the
    * Vendor's, the conversation is the same; true — another conversation began in the Session (`/clear`, also as the first
    * message after a restart). What was written on the messages of the old one stays with it (worfy-polish ticket 359).
-   * Absent: an older main, which does not say.
+   * Absent: an older main, which does not say. `after`: the conversation the new one took the place of, where `from` is the
+   * temporary id of a Session resumed (worfy-polish ticket 568).
    */
-  timed({ type: z.literal('renamed'), from: z.string(), newConversation: z.boolean().optional() }),
+  timed({ type: z.literal('renamed'), from: z.string(), newConversation: z.boolean().optional(), after: z.string().optional() }),
   /** Login of Claude Code, from accountInfo() (ADR-0009). */
   timed({
     type: z.literal('account'),
@@ -527,7 +534,10 @@ export const agentEvent = z.discriminatedUnion('type', [
     terminalReason: nullableString,
     /** The turn was stopped by agent.interrupt. */
     interrupted: z.boolean(),
-    /** worfy ended the turn before its agent had started (Session.interruptStart): no request was made, so it is no response of the model. */
+    /**
+     * worfy ended the turn before its agent had started (Session.interruptStart), or background tasks between two turns
+     * (Session.stopWork): no request was made, so it is no response of the model.
+     */
     beforeAgent: z.literal(true).optional(),
   }),
   timed({ type: z.literal('state'), state: sessionState, error: nullableString }),

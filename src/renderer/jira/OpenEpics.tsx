@@ -5,7 +5,7 @@
 // the view.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { openRows, siteOf, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsList, type OpenEpicsNext } from '../../shared/jira/open-epics'
-import type { JiraState } from '../../shared/jira/state'
+import type { JiraPlaceNow, JiraState } from '../../shared/jira/state'
 import type { JiraEpic, JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
@@ -26,6 +26,8 @@ const WHOSE: readonly SegmentOption<Whose>[] = [
 /** A search by words; each one the person starts is another object, one for the same words too. */
 export interface Search {
   words: string
+  /** The Jira the words were typed for: main asks no other one. */
+  place?: JiraPlaceNow | undefined
 }
 
 interface List extends Pick<Part, 'state' | 'next' | 'looked'> {
@@ -132,7 +134,7 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
   }
 
   const read = async (from: OpenEpicsNext | null): Promise<void> => {
-    const asked: OpenEpicsList = search === null ? { kind: whose } : { kind: 'found', words: search.words }
+    const asked: OpenEpicsList = search === null ? { kind: whose } : { kind: 'found', words: search.words, ...(search.place === undefined ? {} : { place: search.place }) }
     last.current[kind] += 1
     const mine = last.current[kind]
     const more = from !== null

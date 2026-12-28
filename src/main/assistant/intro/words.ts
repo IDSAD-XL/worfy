@@ -37,6 +37,12 @@ const NAMES: Readonly<Record<SourceCheckKind, string>> = Object.freeze({ slack: 
 /** Where a connector is connected, as claude.ai names it in every language. */
 export const CONNECT_WHERE = 'claude.ai → Settings → Connectors'
 
+/** What the Assistant says once of Jira sites it checks from now on (worfy-polish 564); `first`: there was none before them. */
+export function jiraSitesWords(language: GuideLanguage, names: readonly string[], first: boolean): string {
+  const words = WORDS[language]
+  return fill(first ? words.jiraSites : words.jiraSitesNew, { list: names.join(', ') })
+}
+
 const fill = (text: string, values: Readonly<Record<string, string>>): string => text.replace(/\{(\w+)\}/gu, (whole, key: string) => values[key] ?? whole)
 
 /** The introduction in the language of the Guide. */

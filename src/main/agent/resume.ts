@@ -81,3 +81,9 @@ export function closeRefusal(session: Pick<Session, 'turnWorks' | 'backgroundTas
   const count = session.backgroundTasks().length
   return count > endTasks ? tasksWouldEnd(count, what) : null
 }
+
+/** Why a Session with messages of a person in its queue may not close when nobody takes them back; null when none wait (worfy-polish ticket 568). */
+export function queueRefusal({ personsWaiting }: Pick<Session, 'personsWaiting'>): string | null {
+  if (personsWaiting === 0) return null
+  return personsWaiting === 1 ? '1 message waits in the queue: send or remove it before closing the Session' : `${personsWaiting} messages wait in the queue: send or remove them before closing the Session`
+}

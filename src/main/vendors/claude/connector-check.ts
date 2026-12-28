@@ -41,7 +41,7 @@ import { PLAIN_PROMPT_ENV } from './attachments'
 import { serverUrlPattern } from './mcp-addresses'
 import { beforeLimit, INVENTORY_POLL_MS, INVENTORY_SETTLE_MS, silentInput, type InventoryQueryStarter } from './mcp-inventory'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
-import { claudeExecutablePath, type RuntimeInfo } from './options'
+import { claudeExecutablePath, toolUseHooks, type RuntimeInfo } from './options'
 import { HAIKU_MODEL_ID } from './terminal-ai'
 
 /** The model of every check: Haiku 5.5 by its id, so the model stays when the alias moves. */
@@ -148,6 +148,18 @@ export interface ConnectorCallSpec {
   readTools: readonly string[]
   /** The shape of the answer (SDK option `outputFormat`). */
   outputSchema: Record<string, unknown>
+  /**
+   * Why the call may not use `tool` of the connector with `input`; null when it may (worfy-polish 564: only the site it is
+   * for). A hook asks it before every call: Claude Code does not ask canUseTool about an allowed tool.
+   */
+  guard?: ((tool: string, input: Record<string, unknown>) => string | null) | undefined
+  /**
+   * Told of each result of the connector's tools as Claude Code got it, with the input of its call: the source's own text, not
+   * the model's words. A call that failed has none.
+   */
+  heard?: ((tool: string, text: string, input: Record<string, unknown>) => void) | undefined
+  /** Ends the call: Claude Code is closed. */
+  signal?: AbortSignal | undefined
 }
 
 export interface ConnectorCheckOptionsInput {
@@ -184,6 +196,11 @@ export function connectorCheckOptions(input: ConnectorCheckOptionsInput): Option
         ? { behavior: 'allow', updatedInput: toolInput }
         : { behavior: 'deny', message: 'A check of a source only reads, with the read tools of its connector.' },
     )
+  const { guard } = input.spec
+  const refusal = (toolName: string, toolInput: unknown): string | null => {
+    const tool = read.find((each) => mcpToolName(connector.name, each) === toolName)
+    return guard === undefined || tool === undefined ? null : guard(tool, isRecord(toolInput) ? toolInput : {})
+  }
   const executable = claudeExecutablePath(input.runtime)
   return {
     cwd: input.cwd,
@@ -197,6 +214,14 @@ export function connectorCheckOptions(input: ConnectorCheckOptionsInput): Option
     disallowedTools: [...ONE_SHOT_DISALLOWED_TOOLS, ...others],
     permissionMode: 'dontAsk',
     canUseTool,
+    ...(guard === undefined
+      ? {}
+      : {
+          hooks: toolUseHooks(undefined, (toolName, toolInput) => {
+            const reason = refusal(toolName, toolInput)
+            return reason === null ? { allow: true } : { allow: false, reason }
+          }),
+        }),
     maxTurns: CONNECTOR_CHECK_MAX_TURNS,
     persistSession: false,
     systemPrompt: CONNECTOR_CHECK_SYSTEM_PROMPT,
@@ -423,6 +448,23 @@ function heldMessage(text: string, released: Promise<boolean>): AsyncIterable<SD
   }
 }
 
+/** Tells `heard` of the results of the tools of `connector` in the messages it is given, one by one. */
+function resultsOf(connector: Connector, heard: NonNullable<ConnectorCallSpec['heard']>): (message: Record<string, unknown>) => void {
+  const names = new Map(connector.tools.map((tool) => [mcpToolName(connector.name, tool.name), tool.name]))
+  const asked = new Map<unknown, { name: string; input: Record<string, unknown> }>()
+  return ({ type, message }) => {
+    const content = isRecord(message) && Array.isArray(message.content) ? message.content.filter(isRecord) : []
+    for (const block of content) {
+      const name = type === 'assistant' && block.type === 'tool_use' ? names.get(String(block.name)) : undefined
+      if (name !== undefined) asked.set(block.id, { name, input: isRecord(block.input) ? block.input : {} })
+      const call = type === 'user' && block.type === 'tool_result' && block.is_error !== true ? asked.get(block.tool_use_id) : undefined
+      if (call === undefined) continue
+      const parts = Array.isArray(block.content) ? block.content.filter(isRecord).map((part) => part.text) : [block.content]
+      heard(call.name, parts.filter((part) => typeof part === 'string').join('\n'), call.input)
+    }
+  }
+}
+
 /** The usage of a call that reached the model but gave no result to read it from: unknown, so zero. */
 const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }
 
@@ -432,7 +474,8 @@ const NO_USAGE: CallUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInpu
  * while they may still be starting, up to `timing.settleMs`; otherwise the call is refused with no message sent. Then
  * reads up to the result. Once the message went, the call ends as an answer or a `no-answer` — Claude Code failing or
  * ending without a result too, with zero usage — so the caller notes what was spent. Of the result's errors only their
- * count is told: a retry of the structured answer may quote what the source wrote. Claude Code is closed in every case.
+ * count is told: a retry of the structured answer may quote what the source wrote. Claude Code is closed in every case,
+ * and at once when `spec.signal` ends the call.
  * Rejects with a ConnectorStepError when it fails before the message, or does not answer in time.
  */
 export async function askConnector(start: ConnectorQueryStarter, spec: ConnectorCallSpec, text: string, timing: ConnectorTiming = CONNECTOR_TIMING): Promise<ConnectorCallEnd> {
@@ -440,6 +483,8 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
   let release: (go: boolean) => void = () => undefined
   const released = new Promise<boolean>((done) => (release = done))
   let query: ConnectorQuery | null = null
+  const stop = (): void => closeQuietly(query)
+  spec.signal?.addEventListener('abort', stop, { once: true })
   try {
     const asked = await atStep('starting Claude Code', () => startedInTime(start(spec, heldMessage(text, released)), timing))
     query = asked
@@ -449,11 +494,16 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
       return servers ?? contextLook(spec, await atStep('reading the context of the call', () => beforeLimit(asked.getContextUsage({ detail: 'summary' }), limit)))
     }, timing)
     if ('reason' in limit) return { kind: 'refused', reason: limit.reason }
+    // Ended while Claude Code was starting: nothing is sent.
+    if (spec.signal?.aborted === true) return { kind: 'refused', reason: 'its time was over' }
     release(true)
+    const hear = spec.heard === undefined ? null : resultsOf(spec.connector, spec.heard)
     const lost = (detail: string): ConnectorCallEnd => ({ kind: 'no-answer', detail, usage: NO_USAGE, costUsd: 0, model: CONNECTOR_CHECK_MODEL, toolTokens: limit.tokens })
     try {
       for await (const message of asked) {
-        if (!isRecord(message) || message.type !== 'result') continue
+        if (!isRecord(message)) continue
+        hear?.(message)
+        if (message.type !== 'result') continue
         const [event] = sdkMessageToEvents(message)
         if (event?.type !== 'result') break
         const cost = { usage: event.usage, costUsd: event.costUsd, model: CONNECTOR_CHECK_MODEL, toolTokens: limit.tokens }
@@ -467,6 +517,7 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
     }
     return lost('Claude Code ended before the result')
   } finally {
+    spec.signal?.removeEventListener('abort', stop)
     release(false)
     closeQuietly(query)
   }

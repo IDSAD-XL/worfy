@@ -56,6 +56,7 @@ function world({
       usage: () => usageSummary(ledger, NOW),
       shares: () => [{ window: 'five_hour', estimate: true, method: 'cost-share', utilization: 0.34, share: 0.05, since: NOW - 60 * MINUTE }],
       wakesToday: () => 1,
+      jira: () => null,
     })
   return { duties, checks, view, store }
 }

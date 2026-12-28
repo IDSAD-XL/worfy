@@ -377,5 +377,8 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   jira: 'Jira',
 })
 
+/** The source of an item in words, with its site when that is told (worfy-polish 564): «Jira · example.atlassian.net». */
+export const sourceLabelOf = (source: string, site: string | null): string => `${SOURCE_LABELS[source] ?? source}${site === null ? '' : ` · ${site}`}`
+
 /** The title of a notification of the Assistant outside the window (spec, UI): never a Project's or a Session's name. */
 export const ASSISTANT_NOTE_TITLE = 'worfy Assistant'

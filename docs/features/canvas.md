@@ -156,7 +156,8 @@ the next ⌘Z takes the step before it. The reason names a Node by the title it 
 for a deletion it gives both ("Note “Buy milk” is on the Canvas again; delete it, then restore this one from the
 Trash"). ⌘Z of Remove does not put a second Node of a Session on the Canvas: when it got another Node since, the toast
 says where that one is, as Restore of the Trash does. Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
-back ([Cards](cards.md)).
+back ([Cards](cards.md)). A step that would take a Terminal with a running command off the Canvas asks first, and so does
+a deletion ([Terminal](terminal.md#behaviour)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator
 and HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the

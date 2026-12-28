@@ -30,6 +30,7 @@ c=$(gate_count)
 [ "$c" -ge 3 ] && [ "$c" -le 5 ] && ok "red set: $c gate runs (at most 2+ceil(log2 5) = 5)" || bad "red set: $c gate runs"
 [ "$(q "$S" 's.runs.filter(r=>r.role==="retry").length')" = 1 ] && [ "$(q "$S" 's.runs[1].size')" = 5 ] \
     && ok "red set: the whole set is run again before the bisection" || bad "red set: no repeat of the whole set: $(q "$S" 's.runs.map(r=>r.role+r.size)')"
+! grep -qv " wait=1$" "$GATE_DIR/log" && ok "red set: every run asks for the long wait for a place" || bad "red set: the wait: $(cat "$GATE_DIR/log")"
 grep -q "scope=all arg=full" "$GATE_DIR/log" && ! grep -qv "scope=all arg=full" "$GATE_DIR/log" \
     && ok "red set: every run is GATE_SCOPE=all gate full" || bad "red set: gate args: $(cat "$GATE_DIR/log")"
 [ ! -e "$(TMPW_OF)" ] && ok "red set: the temporary worktree is removed" || bad "red set: worktree left at $(TMPW_OF)"

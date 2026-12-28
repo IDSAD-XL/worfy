@@ -97,15 +97,16 @@ const autopilotStarts: OutcomeRule = (answer, input) => {
 /** A Canvas that cannot be written: `reason`, in the words of the handler, says why and that nothing went. */
 const canvasLost = (reason: string): Outcome => asks(`${reason} Accept once more to remove it all the same: what is not saved of its Canvas is lost.`, { loseCanvas: true })
 
-/** The background tasks that end with a Session (tasksWouldEnd): the yes is to that many of them, and to no more. */
+/** The background tasks that end with a Session, or with an Interrupt of all its work (tasksWouldEnd): the yes is to that many of them, and to no more. */
 function tasksEnd(error: string): Outcome | null {
   const count = Number(/^\d+/u.exec(error)?.[0] ?? 0)
-  return [`closing it`, `a new Orchestrator Session`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
+  return [`closing it`, `a new Orchestrator Session`, `this Interrupt`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
 }
 
 const linkState: OutcomeRule = noted('problem')
 
-const jiraScreen: OutcomeRule = ({ state }, input) => by('kind', { ready: DONE, 'no-integration': no('The Project has no Jira Integration that is on.'), failed: said('Jira was not read.') })(fields(state), input)
+const jiraScreen: OutcomeRule = ({ state, epic }, input) =>
+  by('kind', { ready: DONE, 'choose-site': epic === null || epic === undefined ? no('The Project reaches several Jira sites, and the user has not chosen its own: Jira was not read.') : DONE, 'no-integration': no('The Project has no Jira Integration that is on.'), failed: said('Jira was not read.') })(fields(state), input)
 /** A Triage or a Research that was to begin. */
 const jiraBegins: OutcomeRule = ({ run, goes, result }, input) => {
   if (isFields(run)) return by('kind', { running: DONE, waiting: () => done('It waits for you: a text of the epic reads like an instruction to an agent.'), failed: said('It failed.') })(run, input)
@@ -185,6 +186,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'assistant.checkNow': by('started', { true: DONE, false: ({ refused: why }) => refused(`The check did not start: ${CHECK_REFUSALS[String(why)] ?? 'it runs already, or Assistant is off'}.`) }),
   'assistant.configureDuty': DONE,
   'assistant.forgetRule': DONE,
+  'assistant.jiraSite': DONE,
   'assistant.pauseAfter': DONE,
   'assistant.resumeDuty': DONE,
   'assistant.snooze': DONE,
@@ -284,6 +286,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'integrations.signInOpenAgain': flag('opened', 'No sign-in went on.'),
   'integrations.signOut': integrationIs('needs-sign-in', 'It is still signed in.'),
   'jira.cancel': DONE,
+  'jira.chooseSite': DONE,
   'jira.chooseStories': jiraBegins,
   'jira.decide': flag('kept', 'The plan changed since: nothing was kept.'),
   'jira.field': jiraScreen,
@@ -295,7 +298,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'jira.triageContinue': jiraBegins,
   'jira.triageStart': jiraBegins,
   'jira.triageStop': DONE,
-  'jira.unlink': ({ state }, input) => (fields(state).kind === 'no-integration' ? done() : jiraScreen({ state }, input)),
+  'jira.unlink': ({ state }, input) => (['no-integration', 'choose-site'].includes(String(fields(state).kind)) ? done() : jiraScreen({ state }, input)),
   'layout.apply': DONE,
   'layout.restoreBatch': DONE,
   'link.reconnect': linkState,
@@ -305,6 +308,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'link.setKeepAwake': linkState,
   'link.setMachineAccess': linkState,
   'link.setTailscale': linkState,
+  'memory.interrupt': flag('interrupted', 'Nothing of the Session ran.'),
   'orchestrator.newConversation': session,
   'orchestrator.open': session,
   'pinnedCard.set': DONE,
@@ -427,6 +431,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
 /** Functions whose question is an error, and what a yes to it is; null for any other error. */
 const QUESTIONS: Readonly<Record<string, (error: string) => Outcome | null>> = {
   'agent.close': tasksEnd,
+  'memory.interrupt': tasksEnd,
   'orchestrator.newConversation': tasksEnd,
   'sessions.close': tasksEnd,
   'projects.remove': (error) => (error.startsWith(CANVAS_NOT_SAVED) ? canvasLost(error) : null),

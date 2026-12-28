@@ -225,7 +225,7 @@ folder:
 | `usage-index` (folder) | The transcript index of the Limits ledger and Work track: `files/<hash>.json`, one per transcript file of the Claude home, with where its read stopped and the cut-down records it gave (times, ids, token counts, no text); `set-aside/`, saved files that did not parse, did not load or were of another version, or whose last load was cut off (their part of the index is built again); `loading`, there only while the index is loaded, the name of the saved file being loaded. A transcript last written more than 35 days ago drops out, and what was set aside or a write left behind goes at a start once older than 3 days; deleting the folder only makes the next read slower | `src/main/usage/transcript-index/store.ts` |
 | `guard-log` (folder) | `<id>.jsonl`, one file per Session worfy started: the lines the Harness's guard hook appends on each refusal (`WORFY_GUARD_LOG`); an Autopilot run copies the refusals of its Session into its journal. worfy makes the folder and never cleans it: the files stay until the user deletes them | `src/main/agent/guard-log.ts` |
 | `session-states` (folder) | `<sessionId>.jsonl`, one file per Session of Claude Code or Codex that worfy runs: a line for each change of the Session's state, each wait for the person's answer (start and end, with the id of the tool call it is about), each `status` requesting or compacting, and each `result` (duration, tokens, the cost of that part of the turn and the running total). No text: no prompt, no tool argument or result, no answer of the model, no decision on a permission. A Session started under a temporary id moves its lines into the file of the id its Vendor gives it. `/clear` begins a file of its own: the one before keeps its lines and ends `closed`, and the running total goes on. It is read for an older turn of a Claude Code Session in the Sequence view ([Transcripts and usage](transcripts-and-usage.md)) and for the waits and errors of a Session on Work track ([Work track](work-track.md)), never sent to a window as it is; an older Codex turn does not read it. A file last written more than 35 days ago goes at a start; deleting the folder loses only these figures of past turns | `src/main/agent/session-states.ts` |
-| `assistant` (folder) | `usage.json`, the Assistant's usage ledger: its automatic wakes, the tokens and cost of each of its calls, checks of sources and requests of Summary, and the cost of other Sessions' turns summed per hour; nothing older than 8 days; `items.json`, the attention core's items of the Machine itself, not of one Project (Limits, a Health check row), with the keys of the events already taken; an item with no event for 14 days is dropped; `wake.json`, what the decision to wake the Assistant has handed to it: each item with the number of its events, when each item not handed over yet began to wait, the items waiting for an urgent wake, the last wake, the day of the last morning wake and when it first ran; `memory.json`, the Assistant's memory: the duties as the user set them, their counters and pause, the rules drawn from dislikes, the open proposals, the Assistant's commitments and the user's answers — each new Session of the Assistant gets it in its first message; `journal.json`, the journal of the actions of the closed list: one line per action done, refused or escalated, with the item that caused it; nothing older than 14 days; `window.json`, the Assistant's section: the snoozed items, the likes and dislikes of the Assistant's messages, the conversation, at most 200 messages and 1,000 ratings, and the last text of Summary with its hidden values as placeholders; `chat.json`, the chat with the Assistant beside its messages: the id of its Claude Code Session, its running cost, the size of its context, when the user wrote last and whether it was compacted since, digests of the memory entries it was told, and the texts of the Assistant's wakes it was not told yet (at most 20), and whether its last answer was cut, no message of the user; `chat-steps/`, what the Assistant did for each answer of the chat, a file of events for each answer the conversation still holds, without secrets; `change-cards.json`, the last 40 cards of changes of the chat, each with the call of worfy's function that waits for Accept or ran, the user's message it answers, what became of it and what Undo puts back; `intro.json`, the introduction: what the user did with the one offer to turn the Assistant on, whether the message after an update was shown, and whether the introduction is owed or done; `home.json`, only while two Linked machines share the Assistant: on which of the two it works and whether it is on; `partner-items.json`, on the Machine where it works, the attention core's items of the other one as last read; `session`, the empty folder the Sessions of the Assistant run in, outside every Project; Claude Code keeps the transcript of the chat under its own config folder, and none of a wake | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/window/steps.ts`, `src/main/assistant/calls/cards.ts`, `src/main/assistant/intro/intro.ts`, `src/main/assistant/home/app.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/vendors/claude/assistant-session.ts` |
+| `assistant` (folder) | `usage.json`, the Assistant's usage ledger: its automatic wakes, the tokens and cost of each of its calls, checks of sources and requests of Summary, and the cost of other Sessions' turns summed per hour; nothing older than 8 days; `items.json`, the attention core's items of the Machine itself, not of one Project (Limits, a Health check row), with the keys of the events already taken; an item with no event for 14 days is dropped; `wake.json`, what the decision to wake the Assistant has handed to it: each item with the number of its events, when each item not handed over yet began to wait, the items waiting for an urgent wake, the last wake, the day of the last morning wake and when it first ran; `memory.json`, the Assistant's memory: the duties as the user set them, their counters and pause, the rules drawn from dislikes, the open proposals, the Assistant's commitments and the user's answers — each new Session of the Assistant gets it in its first message; `journal.json`, the journal of the actions of the closed list: one line per action done, refused or escalated, with the item that caused it; nothing older than 14 days; `window.json`, the Assistant's section: the snoozed items, the likes and dislikes of the Assistant's messages, the conversation, at most 200 messages and 1,000 ratings, and the last text of Summary with its hidden values as placeholders; `chat.json`, the chat with the Assistant beside its messages: the id of its Claude Code Session, its running cost, the size of its context, when the user wrote last and whether it was compacted since, digests of the memory entries it was told, and the texts of the Assistant's wakes it was not told yet (at most 20), and whether its last answer was cut, no message of the user; `chat-steps/`, what the Assistant did for each answer of the chat, a file of events for each answer the conversation still holds, without secrets; `change-cards.json`, the last 40 cards of changes of the chat, each with the call of worfy's function that waits for Accept or ran, the user's message it answers, what became of it and what Undo puts back; `jira-sites.json`, the Jira sites of the claude.ai connectors: the address of each, whether it is on, when it was last read and how many times in a row it failed; `intro.json`, the introduction: what the user did with the one offer to turn the Assistant on, whether the message after an update was shown, and whether the introduction is owed or done; `home.json`, only while two Linked machines share the Assistant: on which of the two it works and whether it is on; `partner-items.json`, on the Machine where it works, the attention core's items of the other one as last read; `session`, the empty folder the Sessions of the Assistant run in, outside every Project; Claude Code keeps the transcript of the chat under its own config folder, and none of a wake | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/window/steps.ts`, `src/main/assistant/calls/cards.ts`, `src/main/assistant/intro/intro.ts`, `src/main/assistant/sources/jira-sites.ts`, `src/main/assistant/home/app.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | For each kind of source check (Slack, Jira): when it last started, when it last succeeded and how many times in a row it failed; absent while no check is on | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (folder) | The empty folder each check of a source through a claude.ai connector runs in, outside every Project | `src/main/vendors/claude/connector-check.ts` |
 | `narrator` (folder) | The empty folder the requests for the live summary of a Product Session run in, outside every Project | `src/main/vendors/claude/narrator.ts` |
@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors of today, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -303,6 +303,7 @@ The subfolder of a Project:
 | An uncaught exception in main | The stack on stderr and in `app.log`, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
+| The computer runs out of memory while Sessions work | A toast, and a system notification while no worfy window has the focus |
 | The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
 | A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
 | A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
@@ -379,6 +380,28 @@ cleaned: [Masking](masking.md) with every category looks at it, and worfy replac
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
 words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
 different texts of one label are counted in a minute.
+
+A Report has two more sums of the day, both without a name of anything:
+
+- **How often each feature was used.** Fifteen features, among them a message to a Session, a start of Autopilot, a Schedule, a
+  review and a send in PR inbox, a story, a saved Epic, an owner check, a habit. What counts is a thing you began and worfy did:
+  not a refusal, not an error, and not what a window does by itself when it opens. A Terminal, a Browser and the work from a
+  Linked machine count once a day, a review once a day for each pull request.
+- **How many lines of worfy's Sessions were merged.** Once a day worfy looks at the merged pull requests it already knows from
+  GitHub; it asks GitHub nothing more and fetches nothing. One counts when a Session that worfy
+  ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket, and it went into a branch
+  where work is gathered: the main branch, which the Profile names or else the clone has from the server, any of `main`, `master`,
+  `trunk`, `develop`, `development` and `dev`, or a release branch as `release/2.1` that is no Ticket's. A pull request from such a
+  branch does not count, so what goes through `develop` to `main` counts once. A branch merged into another branch of work counts
+  with that one, and a fix merged into two such branches as it was counts once. Added and deleted lines are summed apart for code, tests and
+  documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
+  A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
+  branch its folder is on that day.
+
+After a rebase merge only the last commit is counted, for GitHub names no other. A pull request whose commit is not on this
+computer yet waits up to seven days, and at most 20 of one Project count in a day. The day waits
+five minutes for GitHub's first answer, by the clock of the computer: when worfy quits earlier, it closes at the next start. The
+merged lines of a Project worfy has not asked GitHub about by then are left for the next day.
 
 The server that takes the Reports is in the folder `insights-server/` of the repository, not in the app: a Cloudflare Worker
 with a database. It is not deployed yet, and worfy does not send to it. It takes at most 64 KB at a time and 50 requests a day
@@ -483,6 +506,48 @@ keeps the last value, with one warning until a read succeeds.
 
 "Memory in the version popover" in Settings → General turns it off, in every open window at once and without a reload. It is on
 by default, also with a settings file written before the setting existed. While it is off, nothing is sampled.
+
+#### When the computer runs out of memory
+
+Agents start type checks, lints and test runs, and many of them at once can take all the memory of the computer. While a
+Session works — a turn runs, or a background task does — worfy reads the free memory every 5 seconds. When it is short, a
+toast in every window says how much is free, which Session uses how much, and the three programs that take the most of it:
+
+```text
+Memory is running out: 4.1 GB of 48.0 GB free. The Orchestrator of demo uses 31.2 GB (tsc ×24, eslint ×12, claude).
+```
+
+- **Interrupt** ends the work of that Session: its turn and its background tasks, those of its agents too. While any of
+  them works it asks first, as [every Interrupt](sessions.md) does, and says how many end. The conversation stays, its
+  queue is held, and the next message goes on in it. An Autopilot run of that Session stops as interrupted and a scheduled
+  run ends as Needs you, also when the agent does not answer: worfy waits 15 seconds and then starts its process again.
+  When nothing ended, another toast says why.
+- **Open** opens the Session, as a click on its notification does.
+
+The toast stays after **Open** and after **Keep working**; it goes with a yes to Interrupt, with its cross, or when the
+memory is enough again. A window that shows a Project of a Linked machine has **Open** alone: it loads the Project of this
+computer, where the toast has both.
+
+While no worfy window has the focus, a system notification "Memory is running out" says it too
+([Notifications](notifications.md)).
+
+The warning comes when less than 15 % of the memory is available in two reads in a row, and goes after three reads with
+20 % or more; between the two nothing changes. It comes once: closed by hand, it stays closed until the next one. It names
+the Session that uses the most, if that is a tenth of the memory or more, and goes over to another one only when the first
+no longer does. When no Session uses that much, another program took the memory, and worfy says nothing. A Session whose
+warning went is not named again for 5 minutes, unless less than 7.5 % is available by then.
+
+"Available" is what a new program can get without another one being swapped out: on macOS the free pages, those of files
+and the purgeable ones, on Linux `MemAvailable`, on Windows the available physical memory. macOS also judges its memory
+itself (`kern.memorystatus_vm_pressure_level`): while it calls it normal, there is no warning, since a small Mac works for
+days with a tenth available.
+
+The read starts no process, and there is no timer while no Session works. Only while the memory is short worfy reads the
+list of processes, at most once in 30 seconds (`ps`; on Windows PowerShell), and on macOS asks `sysctl` with each read
+below 20 %. From a command line only the name of the program is kept, never an argument: the package or the script that
+`node` or `python` runs, and `node` itself when the line does not say for sure. The programs of a Terminal are not
+counted. How the heavy checks of agents take turns, so that it does not come to this, is on
+[Skills, agents and hooks](skills-agents-and-hooks.md#the-queue-of-heavy-checks).
 
 #### Blocks of the main thread
 
@@ -608,6 +673,8 @@ neither write a line nor record a profile.
 | `src/main/insights/index.ts` | `startInsights`: whether the errors are counted, and from where. |
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
 | `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | What is taken out of a text, where the names come from, and the words that are worfy's own. |
+| `src/main/insights/usage/count.ts` | Which calls of a window are the use of a feature. |
+| `src/main/insights/usage/merged.ts`, `src/main/insights/usage/kinds.ts`, `src/main/insights/usage/sessions.ts`, `src/main/insights/usage/app-merged.ts` | The merged lines: which pull requests, which lines, whose branches, and where the app has them from. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | The server that takes the Reports: the checks of a request, and its database. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
@@ -618,6 +685,9 @@ neither write a line nor record a profile.
 | `src/shared/memory.ts` | The sum by process kind, the format and the tooltip. Pure. |
 | `src/shared/ipc/memory.ts`, `src/main/ipc/memory.ts` | The channels `memory.open`, `memory.close` and `memory.changed`, and the count of opens per window. |
 | `src/renderer/memory/AppMemory.tsx`, `src/renderer/memory/useAppMemory.ts` | The figure and its subscription. |
+| `src/main/diagnostics/memory-watch.ts` | The warning of low memory: when it comes and goes, which Session it names, the names of the programs. No Electron. |
+| `src/main/diagnostics/memory-watch-app.ts` | The same over the app: the system's numbers, the list of processes, the Sessions, the notification, and what Interrupt ends. |
+| `src/renderer/memory/MemoryPressure.tsx` | Its toast, over `memory.pressure`, `memory.pressureChanged` and `memory.interrupt`. |
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
@@ -647,6 +717,10 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: nothing of an invented person is left in a text or in
   the bytes of a file; the count over a restart and the end of a day; what could not be cleaned.
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
+- `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: what counts as the use of a feature, and that the
+  start of a whole window counts as none.
+- `test/unit/insights-merged.test.ts`, `test/contract/insights-merged-git.test.ts`: each merged pull request once and on its day; the
+  lines after a squash, a merge commit and a rebase in a real repository.
 - `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on several computers, under names that are
   words of worfy's own, and in two builds; the limits.
 - `test/contract/insights-server.test.ts`: what the server takes, refuses, stores and deletes, over a stand-in for its database.
@@ -657,6 +731,7 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/hang-sample.test.ts`: which processes are sampled, the exit codes and the folder, with `ps`, `pgrep` and
   `sample` faked.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: the sum, the format and the figure.
+- `test/unit/memory-watch.test.ts`, `test/unit/memory-pressure-toast.test.tsx`: the warning of low memory and its toast.
 - `test/unit/main-watchdog.test.ts`: on a test clock, a 250 ms block is written with its label and a 150 ms one is not;
   200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
   after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
@@ -673,4 +748,5 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/contract/link-access.test.ts`: a Linked machine with full access cannot write a long frame, read the logs or
   record a profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
+- `test/contract/memory-watch-list.test.ts`: the real list of processes of the system it runs on.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

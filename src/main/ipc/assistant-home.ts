@@ -19,6 +19,7 @@ import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf } from '../assistant/home/ids'
 import type { HomeRecord } from '../assistant/home/record'
 import { cut, journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from '../assistant/home/texts'
+import { appJiraSiteOf } from '../assistant/sources/jira-sites-app'
 import { ITEM_GONE } from '../assistant/window/view'
 import { appNow } from '../clock'
 import type { LinkSender } from '../link/ipc-adapter'
@@ -45,6 +46,8 @@ export interface AssistantHomeDeps {
   /** Told after each line the journal took. */
   followJournal(listener: () => void): () => void
   sessions(): MaskedSessions
+  /** The name of the site of an item, when more than one is read here (worfy-polish 564); never, when absent. */
+  siteOf?(item: AttentionItem): string | null
 }
 
 /** Why a mark was not made: the item may be of a Project whose items cannot be read now. */
@@ -52,7 +55,7 @@ export const NOT_READ_THERE = 'The items of a Project there cannot be read now: 
 
 type OwnProject = ReturnType<AssistantHomeDeps['projects']>[number]
 
-const messageOf = (message: SourceMessage, hide: Hide): SourceMessage => ({
+const messageOf = (message: SourceMessage, site: string | null, hide: Hide): SourceMessage => ({
   source: message.source,
   // Of the source: a digest, as the item's id.
   id: digestOf(message.id),
@@ -63,9 +66,10 @@ const messageOf = (message: SourceMessage, hide: Hide): SourceMessage => ({
   urgent: message.urgent,
   project: message.project === null ? null : hide(message.project),
   ticket: message.ticket === null ? null : hide(message.ticket),
+  ...(site === null || hide(site) !== site ? {} : { site }),
 })
 
-function itemOf(item: AttentionItem, hide: Hide): AttentionItem {
+function itemOf(item: AttentionItem, site: string | null, hide: Hide): AttentionItem {
   const { subject, whole, lastAt, pr, condition, message, stopReason, closedBy, closedWhy } = item
   return {
     id: digestOf(item.id),
@@ -86,7 +90,7 @@ function itemOf(item: AttentionItem, hide: Hide): AttentionItem {
     ...(pr === undefined ? {} : { pr: { repo: pr.repo, number: pr.number, title: hide(pr.title) } }),
     events: item.events,
     ...(condition === undefined ? {} : { condition: digestOf(condition) }),
-    ...(message === undefined ? {} : { message: messageOf(message, hide) }),
+    ...(message === undefined ? {} : { message: messageOf(message, site, hide) }),
     ...(stopReason === undefined ? {} : { stopReason }),
     ...(closedBy === undefined ? {} : { closedBy }),
     ...(closedWhy === undefined ? {} : { closedWhy: cut(hide(closedWhy), ITEM_CLOSE_WHY_MAX) }),
@@ -191,7 +195,7 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
     return {
       readAt: deps.now(),
       projects: projects.map(({ id, name }) => ({ id, name })),
-      items: [...items.values()].map(({ item, project }) => itemOf(item, hideOf(sessionOfItem(item), project))),
+      items: [...items.values()].map(({ item, project }) => itemOf(item, deps.siteOf?.(item) ?? null, hideOf(sessionOfItem(item), project))),
       ...(notRead.length === 0 ? {} : { notRead }),
       rules: projects.flatMap((project) => {
         const rules = rulesOf(project)
@@ -245,4 +249,5 @@ export default assistantHomeHandlers({
   journal: () => actionJournalFile(actionJournalPath(dataRoot()), appNow).lines(),
   followJournal: onActionJournalLine,
   sessions: sharedRegistry,
+  siteOf: appJiraSiteOf,
 }) satisfies HandlerModule

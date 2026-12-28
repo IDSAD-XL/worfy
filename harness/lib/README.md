@@ -13,6 +13,10 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   git: Silent mode, a root outside it), the base branch (`worktree.base` in every spelling the worfy app reads, else
   origin/HEAD), and `ticketOfBranch`, the ticket a branch names by the template `tickets.branch`: `bin/land` takes them
   from here, and `hooks/guard.mjs` the base branch, which no agent pushes into.
+- `computer-memory.cjs` — how much memory of the computer is free, and whether that is short: the queue below, the guard
+  and `hooks/memory-line.mjs` ask it.
+- `heavy-queue.cjs` — the queue of the heavy checks of one computer: who gets a place, what frees it. `bin/heavy` runs a
+  command in a place, `hooks/gate.mjs` each script of a run.
 - `github-remote.cjs` — the GitHub repository a git remote names, also by a name of the ssh config
   (`git@github.com-work:<owner>/<repo>`), which `ssh -G` resolves: `bin/ticket mark` and `bin/review-history` read origin
   by it.

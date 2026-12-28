@@ -47,6 +47,7 @@ export const HOME_ROUTES = {
   'assistant.resumeDuty': 'refused',
   'assistant.pauseAfter': 'refused',
   'assistant.checkNow': 'refused',
+  'assistant.jiraSite': 'refused',
   'assistant.offer': 'refused',
 } as const satisfies Record<AssistantChannel, HomeRoute>
 

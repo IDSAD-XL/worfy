@@ -347,6 +347,39 @@ Drag — нативный HTML5 drag and drop, без библиотеки, ка
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
+## С какой Jira работает Project
+
+### Behaviour
+
+Project работает с одним site Jira, и worfy читает epic-и только оттуда. Если включена одна Integration Jira and
+Confluence и её вход ведёт на один site, выбирать нечего. Когда таких Integration включено две или одна ведёт на несколько
+site, вид Jira один раз спрашивает: **Which Jira is this Project's?** Каждый site стоит там по своему адресу с label своей
+Integration, и ни один не отмечен за человека. Integration, которая не отвечает, названа с причиной, а **Ask again**
+спрашивает ещё раз; site остальных можно выбрать. До **Use this site** worfy не читает ни одного epic-а, а две Integration
+спрашивает только об их site.
+
+Выбор хранится вместе с Project-ом. В Project settings → Integrations он стоит строкой **Jira site**, где **Change the
+site** открывает тот же вопрос. Пока какой-то epic In work, принимается только его site: worfy говорит сначала отвязать
+epic-и. После смены списки и epic прежнего site уходят из окна, чтение, которое шло, кончается, а слова в
+поле и поиск по ним стираются: они были для другого site. То же, когда на место прежней Integration или прежнего входа
+приходят другие, хотя site ещё не выбран, и когда worfy спрашивает, чья это Jira. Поиск идёт только в ту Jira, для которой
+набраны его слова.
+
+Адрес issue называет свой site, поэтому с одной Integration, которая ведёт на несколько site, issue открывается и по адресу,
+а его Start work делает этот site выбором Project-а. Когда выбранную Integration выключили или убрали, а In work
+ничего нет и включена одна другая, читается она; если других включено несколько, worfy спрашивает снова.
+Окно на Linked machine не показывает ни вида, ни строки.
+
+### Implementation
+
+| Что | Где |
+|---|---|
+| Когда спрашивать, site каждой Integration, выбор | `siteNow`, `sites` и `chooseSite` в `src/main/jira/link.ts` |
+| Вопрос и строка в Project settings | `src/renderer/jira/SiteChoice.tsx` |
+| Каналы `jira.sites` и `jira.chooseSite`; состояние `choose-site` | `src/shared/ipc/jira.ts`, `src/shared/jira/state.ts` |
+
+Test-ы: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view-site.test.tsx`, `test/unit/integrations-section.test.tsx`.
+
 ## Open epics в Jira
 
 ### Behaviour
@@ -397,8 +430,8 @@ site, о котором известно, что он другой, уходят
 **Ограничения.** Epic подзадачи Mine не ищет: подзадача стоит под story, а считается только то, под чем issue стоит прямо.
 Mine смотрит не больше 500 самых новых открытых issue человека, пятью страницами; если их больше, строка под списком
 говорит, сколько она посмотрела. Epic-а, который этому аккаунту не виден, в списке нет. У site без уровней типов списка нет, и группа
-говорит, что issue открывается по key. У входа, который ведёт на несколько site, списка нет до первого Start work,
-который выбирает site. Окно на Linked machine Jira пока не показывает.
+говорит, что issue открывается по key. Пока site Project-а не выбран, списка нет:
+сначала вид спрашивает о нём (см. выше). Окно на Linked machine Jira пока не показывает.
 
 ### How it works
 

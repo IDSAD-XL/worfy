@@ -1380,6 +1380,16 @@ describe('comments on the messages of a Session', () => {
     expect(screen.getByTestId('quote-tray').textContent).toContain('1 comment · 1 on code')
   })
 
+  it('«New Orchestrator Session»: comments sent with a message that waits in its queue go to the new Session with the queue (worfy-polish ticket 568)', async () => {
+    const { store } = await mountNode('node-a')
+    const [old, now] = [store.quoteKey('alpha', 'node-a', 'live-a'), store.quoteKey('alpha', 'node-a', 'live-2')]
+    act(() => store.markPending(old, { id: 'waits', message: 'then the docs', at: 1, comments: [{ id: 'q1', anchor: 'a', start: 0, end: 4, quote: 'Keep', text: 'Keep it.', images: [], messageAt: null, at: 1 }] }))
+    answers['agent.controls'] = () => ({ settings: DEFAULTS, queue: { items: [{ id: 'q1', text: 'then the docs' }], paused: true } })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'live-2', version: 2 })))
+    await vi.waitFor(() => expect(store.readQuotes(now).pending.map((each) => each.id)).toEqual(['waits']), { timeout: ms(10_000) })
+    expect(store.readQuotes(old).pending).toEqual([])
+  })
+
   it('a read-only screen, which has no tray to show them in, takes no comments on code', async () => {
     vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<typeof import('../../src/renderer/projects/useProjects')>()), useReadOnly: () => 'Mini gives this Machine read-only access' }))
     try {
@@ -1568,6 +1578,32 @@ describe('SessionPanel', () => {
       expect(screen.getByRole('alert').textContent).toBe('no orchestrator.open')
       expect(field.value).toBe('go on')
       expect(given('agent.send')).toEqual([])
+    })
+
+    // worfy-polish ticket 568: the field said «The Session is not running», and nothing said why.
+    it('one that does not start answers its reason: the field says it and keeps the message; then the view shows it, with Retry', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      const failed = view({ sessionId: null, state: 'error', error: 'The login of Claude Code has expired', version: 2 })
+      answers['orchestrator.open'] = () => failed
+      const field = await type('Message Orchestrator', 'go on')
+      expect(screen.getByRole('alert').textContent).toBe('The login of Claude Code has expired')
+      expect(field.value).toBe('go on')
+      expect(given('agent.send')).toEqual([])
+
+      act(() => handlers.get('orchestrator.changed')?.(failed))
+      expect(screen.getByTestId('session-not-started').textContent).toContain('The Session did not start: The login of Claude Code has expired')
+      // Tried again, it fails for another reason: that one stands there.
+      const again = view({ sessionId: null, state: 'error', error: 'no network', version: 3 })
+      answers['orchestrator.open'] = () => again
+      const before = given('orchestrator.open').length
+      await act(async () => void fireEvent.click(screen.getByTestId('session-not-started-retry')))
+      expect(given('orchestrator.open')).toHaveLength(before + 1)
+      act(() => handlers.get('orchestrator.changed')?.(again))
+      expect(screen.getByTestId('session-not-started-reason').textContent).toBe('no network')
+      act(() => handlers.get('orchestrator.changed')?.(view({ sessionId: 'pending-2', state: 'idle', version: 4 })))
+      expect(screen.queryByTestId('session-not-started')).toBeNull()
+      expect((screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement).value).toBe('go on')
     })
 
     it('a Session Node is resumed first, as its Node on the Canvas does', async () => {

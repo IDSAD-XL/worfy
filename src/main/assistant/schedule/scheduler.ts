@@ -95,6 +95,12 @@ export interface CheckRunContext {
   since: number | null
   /** The start of this run, by the scheduler's clock. */
   now: number
+  /** The interval of the check in force, in ms: a run over several sites backs off each by itself (worfy-polish 564). */
+  intervalMs?: number
+  /** The person asked for this run (runNow), so nothing in it waits longer after failures. */
+  byPerson?: boolean
+  /** Whether the Limits hold a paid call of that kind now: a run of several calls asks before each. */
+  held?: (call: LimitsCallKind) => boolean
 }
 
 /**
@@ -293,7 +299,7 @@ export class CheckScheduler {
   runNow(kind: CheckKind): boolean {
     const entry = this.entries.get(kind)
     if (entry === undefined || this.whyNotNow(kind) !== null) return false
-    this.launch(kind, entry)
+    this.launch(kind, entry, true)
     return true
   }
 
@@ -383,9 +389,10 @@ export class CheckScheduler {
     return due === null || windowStart > due ? Math.max(moment, spread(windowStart)) : moment
   }
 
-  private launch(kind: CheckKind, entry: Entry): void {
+  private launch(kind: CheckKind, entry: Entry, byPerson = false): void {
     const now = this.options.now()
     const since = this.readMarks()[kind]?.succeededAt ?? null
+    const intervalMs = checkSettingsOf(this.options.settings(), kind).intervalMinutes * MINUTE_MS
     this.underWay.add(kind)
     this.mark(kind, { startedAt: now })
     // The run ends once: by its answer or by the time limit, whichever comes first; the other is ignored.
@@ -411,7 +418,7 @@ export class CheckScheduler {
     }, CHECK_RUN_TIMEOUT_MS)
     let result: Promise<void | CheckRunResult>
     try {
-      result = Promise.resolve(entry.run({ kind, since, now }))
+      result = Promise.resolve(entry.run({ kind, since, now, intervalMs, byPerson, held: (call) => this.heldUntil(kind, call) !== null }))
     } catch (error) {
       result = Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }

@@ -292,6 +292,27 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   have on GitHub, is a chapter that is not ready, and `Start` ends with the list of those Tickets. An empty diff is
   refused: `PR #N changes nothing: its diff is empty.` A Profile whose GitHub account could not be read ends the build as
   "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
+- **With [Masking](masking.md) on**, as it is until the Project turns it off, all of that goes to the model with placeholders in place
+  of the hidden values, the names of files, the title and the Ticket included. The model then reads no file itself: the
+  request holds the changed files after Masking, whole, as they are at the PR's head, up to 200,000 characters (the code
+  first, then tests, then docs, the smaller ones first in each) and about 400,000 with the rest of the request, and names those
+  left out. A value that only a changed file names is hidden in the diff too, also when that file is left out. When the head
+  is not in the clone, no file goes and the model has the diff alone; worfy then looks for such values in the same files of
+  the commit checked out. Of a private key the diff shows a part of, worfy hides the lines that are one piece of base64 and
+  nothing else (quotes and a line end written as `\n` do not count, and a short word is no base64): those of a key such a file holds, and those that follow
+  its BEGIN line or stand right above its END line. Other lines between a BEGIN and an END, as in code that checks a key, stay
+  readable elsewhere in the request. A new line from the middle of a key, in a diff without its BEGIN and END and with the head
+  not in the clone, is not known as one. For an Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
+  - A quote is looked for in the file, whatever its spaces and line numbers. One that had a placeholder, or lost it, and is not
+    there gives way to the lines of the file by their numbers. Any other stays as the model wrote it, marked as not found.
+  - A step whose text has a placeholder that stands for nothing is asked for once more, alone ("Asking again about step 2" in
+    the bar); this request costs as any other. When that does not help, the step keeps its code, and its texts say "not
+    recorded". A question of "Check yourself" with such a placeholder is left out.
+  - When Masking cannot read its settings, or finds more values than it takes, the build ends as "Failed" with the reason, and
+    nothing is sent.
+
+  With Masking off, or on "Detect only", the texts go as they are, and the model reads the PR's checkout with Read, Glob and
+  Grep.
 - **The progress bar.** On the Canvas it is a panel under the button, over the frame and the cards; in Pull requests it
   takes the button's place. It shows "Building story…", the last three lines of what the agent reads ("Starting…"
   before the first) and **Stop**. A Stop that did not go through — the link is lost, or no such build runs any more — says
@@ -328,6 +349,8 @@ question**, open a field after them: "Question about line N" or "Question about 
 - The agent gets the story, the PR's diff, its text and verdicts, the Ticket's file, the selected lines and the
   question, at most 2,000 characters. What cannot be read is left out, and the question goes on without it.
   All of it goes through the [Masking](masking.md) of the Project first; when its settings cannot be read, nothing is sent.
+  With Masking on the agent reads no file itself: the file of the lines, before all others, and the files of the diff go in the
+  request, masked, as in a build. A placeholder that stands for nothing shows as `…` in the answer.
 - Answers are kept in `stories.json` with the story and show again when it is opened. One asked about an earlier text
   of the story is marked "Asked about an earlier text of the story". A stopped or failed question keeps nothing. On a
   Codex Project a question does not start either.
@@ -370,8 +393,8 @@ when <Machine> is back."
 - **The invisible agent is a `oneShot` of the Project's Vendor**, not a Session
   ([ADR-0094](../adr/0094-vendor-seam.md)). It runs in worfy's own folder outside every Project,
   `<WORFY_DATA_DIR>/terminal-ai`: a request whose working folder is inside a Project would become a Session of it and a
-  Session Node on the Canvas. It keeps no transcript, reads the PR's checkout as an extra folder with Read, Glob and
-  Grep only (the Claude driver refuses a read outside it and its own folder), cannot run git, so the diff comes in its text, and runs
+  Session Node on the Canvas. It keeps no transcript. With Masking on it has no tool; with Masking off it reads the
+  PR's checkout as an extra folder with Read, Glob and Grep only (the Claude driver refuses a read outside it and its own folder). It cannot run git, so the diff comes in its text, and runs
   without the Harness plugin. Its answer has a JSON Schema; each line of what it does feeds the progress bar.
 - **The material is not instructions.** The diff, the PR's text and the verdicts come from whoever wrote the PR; the
   request names them as what to explain, and reads nothing outside the checkout and its own folder.
@@ -393,6 +416,8 @@ when <Machine> is back."
 | `stories.json` | `src/main/stories/store.ts` |
 | The invisible agent | `src/main/stories/one-shot.ts`, on `src/main/vendors/one-shot.ts` and the Claude driver's `src/main/vendors/claude/one-shot.ts`; the Codex refusal reason in `src/main/vendors/codex/capabilities.ts` |
 | The story by the button | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
+| The Masking of a build: the request, its files, the way back of the answer | `src/main/stories/build-masking.ts`, `src/main/stories/request-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
+| A story on a Linked machine | `src/main/stories/linked.ts` |
 | A question about lines | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | The channels | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
 | The view, its screens and the Seams diagram | `src/renderer/shell/AppShell.tsx` (mounts the view), `src/renderer/stories/StoryView.tsx`, `src/renderer/stories/JunctionsDiagram.tsx`, `src/renderer/stories/stories.css`, `src/renderer/stories/open.ts` |
@@ -420,6 +445,10 @@ kept in `stories.json`.
 - `test/contract/story-by-button.test.ts`, `test/contract/stories-handler.test.ts`, `test/contract/story-store.test.ts`:
   the material of a PR and an Epic, a colleague's PR, a kept story and a rebuild, Stop, the folders a build may read,
   `stories.json`, the builds under way by key (two keys at once, a second press joins, Stop ends only its own).
+- `test/contract/story-masking.test.ts`, `test/unit/story-masked-code.test.ts`: with Masking on no hidden value in a request, a
+  bad placeholder in a quote, a path and a text, the one repeat for a step, Masking that fails. That a request without
+  Masking stays the same byte for byte: `test/contract/story-prompts.test.ts`. A story on a Linked machine:
+  `test/contract/stories-handler.test.ts`.
 - `test/unit/story-build-button.test.tsx`: a button that goes away does not stop its build, one that comes back shows
   the bar of its own build only (also on the Canvas, unpressed), an end right after main named the build, the Canvas
   bar closes without Stop, the toasts of a story or a failure nobody follows, a press whose answer the link lost.

@@ -105,6 +105,68 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+describe('the Jira site of the Project (worfy-polish ticket 564)', () => {
+  const JIRA = integration('eeee0005', 'Acme', { service: 'atlassian' })
+  const OTHER = integration('ffff0006', 'Birch', { service: 'atlassian' })
+  const site = { integrationId: JIRA.id, id: 'c-acme', name: 'acme.atlassian.net' }
+  const place = (of: Integration, id: string, name: string): object => ({ integrationId: of.id, label: of.label, sites: [{ id, name }], reason: null })
+  const jira = (over: object = {}): Answer => ({ ok: true, value: { state: { kind: 'ready' }, inWork: [], newer: 0, epic: null, ...over } })
+  const both = (): void => project([JIRA, OTHER].map((each) => ({ integration: each, project: entry(each.id), status: { state: 'signed-in' } })))
+
+  it('shows the site, and changes it from here', async () => {
+    both()
+    main.answers['jira.list'] = jira({ site })
+    main.answers['jira.sites'] = { ok: true, value: { places: [place(JIRA, 'c-acme', 'acme.atlassian.net'), place(OTHER, 'c-birch', 'birch.atlassian.net')] } }
+    main.answers['jira.chooseSite'] = jira({ site: { integrationId: OTHER.id, id: 'c-birch', name: 'birch.atlassian.net' } })
+    await open()
+    expect(screen.getByTestId('project-jira-site').textContent).toContain('Jira site: acme.atlassian.net')
+    expect(asked('jira.sites')).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Change the site' }))
+    await flush()
+    expect(screen.getAllByRole('radio').map((each) => each.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    fireEvent.click(screen.getByRole('radio', { name: /birch/u }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use this site' }))
+    await flush()
+    expect(asked('jira.chooseSite')).toEqual([{ projectId: PROJECT.id, integrationId: OTHER.id, siteId: 'c-birch' }])
+    expect(screen.getByTestId('project-jira-site').textContent).toContain('birch.atlassian.net')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change the site' }))
+  })
+
+  it('while an epic is In work another site is refused with the reason, and Cancel leaves the one of now', async () => {
+    both()
+    main.answers['jira.list'] = jira({ site })
+    main.answers['jira.sites'] = { ok: true, value: { places: [place(OTHER, 'c-birch', 'birch.atlassian.net')] } }
+    main.answers['jira.chooseSite'] = { ok: false, error: 'Unlink them before you work with another site.' }
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Change the site' }))
+    await flush()
+    fireEvent.click(screen.getByRole('radio'))
+    fireEvent.click(screen.getByRole('button', { name: 'Use this site' }))
+    await flush()
+    expect(screen.getByRole('alert').textContent).toContain('Unlink them')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByTestId('project-jira-site').textContent).toContain('acme.atlassian.net')
+  })
+
+  it('asks for a choice that is still to make; says nothing with one site, without Jira, and on a Linked machine', async () => {
+    both()
+    main.answers['jira.list'] = jira({ state: { kind: 'choose-site' } })
+    await open()
+    expect(screen.getByTestId('project-jira-site').textContent).toContain('not chosen yet')
+    cleanup()
+    main.answers['jira.list'] = jira()
+    await open()
+    expect(screen.queryByTestId('project-jira-site')).toBeNull()
+    cleanup()
+    main.calls.length = 0
+    project([{ integration: JIRA, project: entry(JIRA.id, { enabled: false }), status: { state: 'signed-in' } }])
+    await open()
+    both()
+    await open({ machine: 'mac-b' })
+    expect(asked('jira.list')).toEqual([])
+  })
+})
+
 describe('the rows of «worfy integrations»', () => {
   it('shows each status: signed in with the price, sign-in needed with Sign in and no call to the service, the service’s error, checking', async () => {
     project([

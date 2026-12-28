@@ -25,6 +25,8 @@ export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy:
   const now = useClockPast(coldAt(state))
   const readOnly = useReadOnly()
   const [problem, setProblem] = useState<string | null>(null)
+  // The request is on its way: it goes once, or a second one would replace the new Session.
+  const [starting, setStarting] = useState(false)
   const cause = busy || sessionId === null ? null : causeAt(state, now)
   const text = cause === null ? null : idleLine(state, facts, cause)
   if (cause === null || text === null) return null
@@ -32,7 +34,9 @@ export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy:
   const newSession = () => {
     if (projectId === null) return
     setProblem(null)
+    setStarting(true)
     void invoke('orchestrator.newConversation', { projectId }).then((result) => {
+      setStarting(false)
       if (!result.ok) setProblem(readableReason(failureReason('orchestrator.newConversation', result.error)))
     })
   }
@@ -47,7 +51,7 @@ export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy:
           {tasks === 1 ? '1 background task runs' : `${tasks} background tasks run`}: no new Session now
         </span>
       ) : orchestrator && projectId !== null ? (
-        <button type="button" className="w-session__button" data-testid="cache-line-new-session" {...writeAction(readOnly, newSession, offer.title)}>
+        <button type="button" className="w-session__button" data-testid="cache-line-new-session" disabled={starting} {...writeAction(readOnly, newSession, offer.title)}>
           {offer.label}
         </button>
       ) : null}

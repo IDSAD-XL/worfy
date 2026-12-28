@@ -11,7 +11,7 @@ after a stop, and the Fault scenarios that test the recovery. New to the terms: 
 
 When the Limits refuse a turn of the Wave, the Wave does not end. The run waits until the refused window resets, plus
 2 minutes: the window the refusal names, or else the latest refused window known to worfy. Nothing depends on the 5-hour
-window: on a plan without it the run waits for the 7-day window. If no reset time is known, it tries again every 30
+window: on a plan without it the run waits for the 7-day window. If no reset time is known, or the one named has passed and no window is known to be used up, it tries again every 30
 minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
 
 When Claude's Limits are reset early or the plan is raised, the wait ends within a minute of the moment worfy learns of it: from an

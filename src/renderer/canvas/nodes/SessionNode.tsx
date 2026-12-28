@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
-import type { AgentEvent } from '../../../shared/agent/events'
+import { personsQueued, type AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
-import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
+import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
@@ -30,14 +30,14 @@ import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
-import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, returnQueue, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
 import { useInterruptQuestion } from '../../session/useInterruptQuestion'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
-import { useSessionLog } from '../../session/store'
+import { useSessionControls, useSessionLog } from '../../session/store'
 import { EndTasksQuestion } from '../../session/EndTasksQuestion'
 import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { VendorBadge } from '../../session/VendorBadge'
@@ -117,6 +117,8 @@ const styles = {
   },
   title: { flex: 1, minWidth: 0, fontSize: 'var(--text-13)', fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', padding: 'var(--space-2) var(--space-3)' },
+  // With a message that waits beside the field: what the low Node has no room for is cut, and not seen under the message.
+  bodyCut: { padding: 'var(--space-1) var(--space-3) 0', overflow: 'hidden' },
   line: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   // From a zero basis: the source takes the room left on its line and gives it all up before the label beside it.
   source: { flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -186,7 +188,7 @@ const styles = {
     userSelect: 'text',
     cursor: 'text',
   },
-  quiet: { flex: 1, minHeight: 0, fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
+  quiet: { flex: 1, minHeight: 0, overflow: 'hidden', fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
   // The status line of a running turn (worfy-agent-activity ticket 03): one line of its own, the Node's width at most.
   status: { flex: 'none', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   // The same line while the open request is not known here: its text only, cut as the line's is (SubagentStatusLine).
@@ -196,19 +198,29 @@ const styles = {
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
   chips: { flex: 'none', maxHeight: 64, overflow: 'auto', paddingBottom: 'var(--space-1)' },
-  form: { flex: 'none', display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
+  // With a message that waits beside the field, the files give way to it on a low Node, down to one row of them that begins at the row above.
+  chipsCut: { flex: '0 1 auto', minHeight: 32, marginTop: -8 },
+  // The text gives way too, down to one line.
+  form: { flex: '0 1 auto', minHeight: 24, display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
   input: {
     flex: 1,
     minWidth: 0,
-    height: 24,
-    padding: '0 6px',
+    boxSizing: 'border-box',
+    minHeight: 24,
+    maxHeight: 60,
+    fieldSizing: 'content',
+    resize: 'none',
+    padding: '3px 6px',
     border: '1px solid var(--border)',
     borderRadius: 'var(--radius-button)',
     background: 'var(--bg)',
     color: 'var(--text)',
     font: 'inherit',
     fontSize: 'var(--text-12)',
+    lineHeight: '16px',
   },
+  // The placeholder takes one line, as in a one-line field: fieldSizing counts it for the height.
+  emptyInput: { whiteSpace: 'nowrap', overflow: 'hidden' },
 } satisfies Record<string, CSSProperties>
 
 /** The Node's accessible name names its kind (kind-icons.tsx), unless its title already does ("New session", "Session 1a2b3c4d"). */
@@ -222,9 +234,6 @@ const productSessionLabel = (title: string): string => {
 
 /** What a Product Session's Node is called before its Session has an id, where a plain one says «New session». */
 const NEW_PRODUCT_SESSION = 'New Product Session'
-
-/** The field of a Node has one line: a space parts the texts in it. */
-const BETWEEN = ' '
 
 /** A drag that carries files, not text or a Node. */
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
@@ -682,7 +691,7 @@ function LiveSessionNode({
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
     const back = whereBack(draftId, text, lost)
-    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier, between: BETWEEN })
+    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier })
     outgoing.settle()
     if (!failure.named) setProblem(!lost ? failure.problem : text !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
@@ -750,9 +759,26 @@ function LiveSessionNode({
   // Close with live background tasks asks first (worfy-polish ticket 539); with none left there is nothing to ask.
   const [asksToEnd, setAsksToEnd] = useState(false)
   if (asksToEnd && tasks === 0) setAsksToEnd(false)
+  // A close is on its way: it goes once.
+  const [closing, setClosing] = useState(false)
+  // Asked of main here: with no background task nothing else on the Node does, and a window loaded again knows no queue.
+  const { queue } = useSessionControls(running ? view.sessionId : null)
+  const waits = useApart(draftId).length > 0
+  // The messages that wait in the queue come back into this field (worfy-polish ticket 568).
   const close = (endTasks?: number) => {
-    setAsksToEnd(false)
-    act(() => invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }) }))
+    // For an answer that does not bring them: an older worfy on the Linked machine, or a link that lost it.
+    const waiting = personsQueued(queue).map(({ text }) => ({ text, chips: [] }))
+    setProblem(null)
+    setClosing(true)
+    void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
+      setClosing(false)
+      setAsksToEnd(false)
+      if (result.ok) returnQueue(draftId, result.value?.messages.map(({ text, attachments }) => ({ text, chips: attachments.map(({ attachment, ref }) => chipOf({ attachment, ref })) })) ?? waiting)
+      else {
+        if (LINK_LOST_ANSWER.test(result.error)) returnQueue(draftId, waiting, true)
+        setProblem(result.error)
+      }
+    })
   }
   const { ask, question } = useInterruptQuestion(running ? view.sessionId : null, turn)
   const interrupt = () => ask('Interrupt', (sessionId) => act(() => interruptTurn(sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))))
@@ -765,7 +791,7 @@ function LiveSessionNode({
           testId: 'session-node-close',
           run: () => (tasks > 0 ? setAsksToEnd(true) : close()),
           hint: busy ? 'Interrupt the turn before closing the Session' : 'Close the Session; the Node stays',
-          disabled: busy,
+          disabled: busy || closing,
         },
       ]
     : cutOff !== null
@@ -824,7 +850,22 @@ function LiveSessionNode({
         tools={tools}
         readOnly={readOnly}
       />
-      <div style={styles.body}>
+      {asksToEnd ? (
+        // Alone in the Node, which may be as low as 140 px: what stands here else comes back with the answer.
+        <EndTasksQuestion
+          sessionId={running ? view.sessionId : null}
+          count={tasks}
+          what="closing it"
+          queued={(count) => `${count === 1 ? 'goes' : 'go'} back to the field of this Node`}
+          confirm="Close anyway"
+          busy={closing}
+          onCancel={() => setAsksToEnd(false)}
+          onConfirm={() => close(tasks)}
+          style={styles.body}
+        />
+      ) : (
+      <>
+      <div style={waits ? { ...styles.body, ...styles.bodyCut } : styles.body}>
         <div style={styles.line}>
           {/* On the line under the header, not in it: the header's chip and buttons leave the title no room for it. */}
           {product ? (
@@ -864,13 +905,12 @@ function LiveSessionNode({
             {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
           </div>
         )}
-        {asksToEnd ? <EndTasksQuestion count={tasks} what="closing it" confirm="Close anyway" onCancel={() => setAsksToEnd(false)} onConfirm={() => close(tasks)} /> : null}
         {problems.length > 0 ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">
             {problems.join('\n')}
           </div>
         ) : null}
-        {subject !== null && badges.length && !asksToEnd ? (
+        {subject !== null && badges.length ? (
           <div style={styles.badges}>
             {badges.map(({ id: badgeId, Component }) => (
               <Component key={badgeId} subject={subject} />
@@ -879,14 +919,17 @@ function LiveSessionNode({
         ) : null}
       </div>
       {chips.length > 0 ? (
-        <div className="nodrag nowheel" style={styles.chips}>
+        <div className="nodrag nowheel" style={waits ? { ...styles.chips, ...styles.chipsCut } : styles.chips}>
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
-      <ApartMessages draft={draftId} between={BETWEEN} compact />
+      <ApartMessages draft={draftId} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
-        <input
-          style={styles.input}
+        {/* Several lines when a message of the Session view's field came back from the queue: one line would lose their ends. */}
+        <textarea
+          rows={1}
+          className="nowheel"
+          style={draft === '' ? { ...styles.input, ...styles.emptyInput } : styles.input}
           data-testid="session-node-input"
           aria-label="Message to the Session"
           placeholder={readOnly ?? (running ? 'Message the Session' : saved === undefined ? 'Start the Session' : 'Resume with a message')}
@@ -894,6 +937,11 @@ function LiveSessionNode({
           title={readOnly ?? undefined}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.currentTarget.form?.requestSubmit()
+          }}
         />
         <button
           type="submit"
@@ -905,6 +953,8 @@ function LiveSessionNode({
           Send
         </button>
       </form>
+      </>
+      )}
       {question}
     </div>
   )

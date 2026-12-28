@@ -35,6 +35,7 @@ import { ToastRegion } from './toast/ToastRegion'
 import { installPrInboxDigest } from './pr-inbox/digest'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
+import { MemoryPressure } from './memory/MemoryPressure'
 import { followFirstRunReport } from './shell/first-run-store'
 
 export function App() {
@@ -78,6 +79,8 @@ export function App() {
         history={<RunsView activeProjectId={active?.id} />}
       />
       <ToastRegion projectId={active?.id} />
+      {/* The toast of a computer that runs out of memory, and the question before its Interrupt. */}
+      <MemoryPressure />
       {/* «Quitting worfy» while the quit waits for the agents' external commands (shell/QuittingDialog.tsx). */}
       <QuittingDialog />
       {/* The tooltips of the inactive write actions on a read-only Linked machine (projects/read-only.ts). */}

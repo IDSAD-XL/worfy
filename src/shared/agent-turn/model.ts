@@ -320,6 +320,8 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
         break
       }
       case 'result': {
+        // The end of background tasks between two turns (Session.stopWork): no section of its own.
+        if (event.beforeAgent === true && turns.at(-1)?.sections.at(-1)?.closed === true) break
         const section = currentSection(at)
         section.result = { subtype: event.subtype, isError: event.isError, durationMs: event.durationMs, interrupted: event.interrupted }
         touch(at)

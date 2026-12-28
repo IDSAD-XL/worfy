@@ -694,7 +694,8 @@ rail. Снова действует автоматический Binding. Bindin
 для которого он сделан, как и Binding-и Subagent-ов этого разговора: новый разговор связывает его собственная работа, а
 ручной Binding сильнее и claim-а нового разговора. Прежний разговор сохраняет свои Binding-и в истории. Wave от «Run
 wave», которая ждёт в очереди, связывается, когда начинается её turn, поэтому после `/clear` перед ней её Binding называет
-разговор, в котором Wave идёт. Session
+разговор, в котором Wave идёт. Так и после перезапуска worfy, и в Session, которую начинает «New Orchestrator Session»: сообщение
+хранит свой Epic в очереди, и второй Run wave этого Epic-а отклоняется, пока оно там ждёт. Session
 Orchestrator-а, начатая заново, не получает Binding прежней: «New Orchestrator Session», следующая Wave Autopilot, другой
 Vendor или аккаунт Project-а.
 
@@ -787,6 +788,7 @@ process уже есть. Автоматический Archive и Limits ledger �
 - `test/contract/node-sessions.test.ts`, `test/contract/app-node-sessions-binding.test.ts`,
   `test/contract/sessions-vendor.test.ts`: с чем связан Session Node после `/clear`, перезапуска и другого thread Codex.
 - `test/contract/app-orchestrators-binding.test.ts`: то же для Node-а Orchestrator-а и для Session, начатой заново.
+- `test/contract/run-wave-again.test.ts`: Wave, которая ждёт в очереди, её Binding и второй клик, в том числе после перезапуска.
 - `test/unit/binding-drop-menu.test.tsx`: меню с «Remove binding», в том числе когда `/clear` кончается, пока оно открыто.
 - `test/contract/codex-binding.test.ts`: Session Codex на fake app-server, связанная по её ветке, чтения только новых
   событий, `bindings.signals` и автоматический Archive.

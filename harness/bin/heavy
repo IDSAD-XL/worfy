@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// heavy — runs a memory-hungry check (a type check, lint, a build, a whole test run, a headless browser) in a place of
+// the queue this computer has for them, and exits with the check's own code.
+//
+//   heavy [--wait <seconds>] <command> [<argument>...]
+//
+// Many agents that check at the same moment take all the memory of a computer. The queue lets as many run as there is
+// memory for; the others wait. lib/heavy-queue.cjs says who gets a place and what frees it.
+//
+// While it waits it says on stderr what it waits for, after some seconds and then every minute. The output of the command is its
+// own: nothing is added to stdout. The command is a program and its arguments, without a shell: `cd`, `&&`, a pipe or a
+// redirect stand outside, around `heavy`.
+//
+// Exit codes: the command's own; 128 + n when a signal ended it; 127 when it could not be started; 75 when no place came
+// free within --wait seconds (540 by default, below the 10 minutes a Bash call may take): the command did NOT run, and
+// the same line started again within 5 minutes goes on from its place in the queue; 2 for a usage error.
+"use strict"
+
+const { spawn } = require("node:child_process")
+const os = require("node:os")
+const path = require("node:path")
+const { SIGNALS, stopChild } = require(path.join(__dirname, "..", "lib", "e2e-lock.cjs"))
+const { labelOf, takePlace } = require(path.join(__dirname, "..", "lib", "heavy-queue.cjs"))
+
+const USAGE = "usage: heavy [--wait <seconds>] <command> [<argument>...]\n"
+const NO_PLACE = 75
+const WAIT_S = 540
+const say = (text) => process.stderr.write(`heavy: ${text}\n`)
+
+// `pnpm` is a .cmd file on Windows, and Node starts none without a shell: there cmd.exe reads the words, each quoted
+// when it holds a character cmd.exe reads, as lib/e2e-lock.cjs does.
+// shortcut: cmd.exe still expands %NAME% inside the quotes, redo when a check carries a percent sign.
+function start([command, ...args], env) {
+    const opts = { stdio: "inherit", windowsHide: true, env }
+    if (process.platform !== "win32") return spawn(command, args, opts)
+    const quoted = [command.replace(/\//g, "\\"), ...args].map((w) => (/^[\w.:\\/@=+-]+$/.test(w) ? w : `"${w.replace(/"/g, '""')}"`))
+    return spawn(quoted.join(" "), { ...opts, shell: true })
+}
+
+async function main(argv) {
+    if (argv[0] === "-h" || argv[0] === "--help") {
+        process.stdout.write(USAGE)
+        return 0
+    }
+    let command = argv
+    let wait = WAIT_S
+    if (command[0] === "--wait") {
+        wait = command[1] === undefined || command[1] === "" ? NaN : Number(command[1])
+        command = command.slice(2)
+    }
+    if (command[0] === "--") command = command.slice(1)
+    if (!(wait >= 0) || command.length === 0 || command[0].startsWith("-")) {
+        process.stderr.write(USAGE)
+        return 2
+    }
+    const place = await takePlace({ label: labelOf(command), key: command.join("\0"), waitMs: wait * 1000, say })
+    if (place.refused) {
+        say(`${place.refused}. The check did NOT run. Start the same line again to go on waiting from here.`)
+        return NO_PLACE
+    }
+    let child
+    // The signal goes on to the check, and its place is free only when it has ended.
+    for (const sig of Object.keys(SIGNALS)) process.on(sig, () => stopChild(child, sig))
+    try {
+        return await new Promise((resolve) => {
+            child = start(command, { ...process.env, ...place.env })
+            child.on("error", (e) => {
+                say(`${command[0]} did not start: ${e.message}`)
+                resolve(127)
+            })
+            child.on("exit", (code, signal) => resolve(code ?? 128 + (os.constants.signals[signal] || 0)))
+            if (child.pid !== undefined) place.child(child.pid)
+        })
+    } finally {
+        place.release()
+    }
+}
+
+main(process.argv.slice(2)).then(
+    (code) => {
+        process.exitCode = code
+    },
+    (e) => {
+        say(e.message)
+        process.exitCode = 1
+    }
+)

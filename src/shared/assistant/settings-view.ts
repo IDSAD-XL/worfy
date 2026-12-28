@@ -53,6 +53,23 @@ export const settingsCheckSchema = z.object({
 })
 export type SettingsCheck = z.output<typeof settingsCheckSchema>
 
+/** The Jira sites of the person's claude.ai connectors (worfy-polish ticket 564): each checked, or not, by its own switch. */
+export const jiraSitesViewSchema = z.object({
+  sites: z.array(
+    z.object({
+      id: z.string(),
+      /** The host of its address. */
+      name: z.string(),
+      on: z.boolean(),
+      /** Why it is not read now: its last check failed, or its connector is not connected; null when it is, and for one that is off. */
+      reason: z.string().nullable(),
+    }),
+  ),
+  /** The connectors whose sites worfy could not learn, by their names in claude.ai, with why. */
+  waiting: z.array(z.object({ name: z.string(), reason: z.string() })),
+})
+export type JiraSitesView = z.output<typeof jiraSitesViewSchema>
+
 /**
  * Why a Check now started nothing (CheckScheduler.whyNotNow): the check does not run on this Mac (its duty or source is
  * not there), the checks are stopped or the Mac sleeps, the Assistant or the check is turned off, it runs already, or the
@@ -93,6 +110,8 @@ export const assistantSettingsViewSchema = z.object({
   /** The rules the user's dislikes wrote, oldest first. */
   rules: z.array(z.object({ id: z.string(), text: z.string(), duty: z.string(), createdAt: z.number() })),
   checks: z.array(settingsCheckSchema),
+  /** Absent in a view of a build before worfy-polish ticket 564. */
+  jira: jiraSitesViewSchema.optional(),
   /** The automatic wakes since the local midnight. */
   wakesToday: z.number().int().nonnegative(),
   usage: z.object({

@@ -997,6 +997,19 @@ describe('the edits of the queue a restart overtook (worfy-polish ticket 315)', 
     })
   }
 
+  it('a removal taken back before the restart leaves the Epic in the queue (worfy-polish ticket 570)', async () => {
+    const h = faultRun({ ...CLAIMED, secondEpic: true })
+    await inWave1(h, [EPIC, EPIC_B])
+    await h.autopilot.editQueue(PROJECT, { remove: EPIC_B })
+    await h.autopilot.editQueue(PROJECT, { add: EPIC_B })
+    await depart(h, 'crash')
+    const { autopilot } = await startApp(h)
+    await waveSent(h, 2)
+    expect(queueOf(autopilot.state(PROJECT))).toEqual([EPIC, EPIC_B])
+    expect(h.kinds(1)).not.toContain('queue-changed')
+    await autopilot.forceStop(PROJECT)
+  })
+
   it('an edit taken back before the restart does not come back', async () => {
     const h = faultRun({ ...CLAIMED, secondEpic: true })
     await inWave1(h)

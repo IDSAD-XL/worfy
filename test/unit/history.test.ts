@@ -1353,6 +1353,28 @@ describe('history: one gesture, one step', () => {
     await short.undo()
     expect(calls).toEqual(['second'])
   })
+
+  it('a change that ends while the person is asked about a Terminal: the step asked about is undone, the new one stays; a redo asked about is gone (worfy-polish ticket 562)', async () => {
+    const calls: string[] = []
+    const step = (name: string) => ({
+      undo: () => (calls.push(`undo ${name}`), Promise.resolve(undefined)),
+      redo: () => (calls.push(`redo ${name}`), Promise.resolve(undefined)),
+      closes: () => [name],
+    })
+    /** The person answers "Close terminal" once this change has ended. */
+    let made = step('second')
+    const asked: History = new History(HISTORY_DEPTH, undefined, undefined, () => {
+      asked.push(made)
+      return Promise.resolve(true)
+    })
+    asked.push(step('first'))
+    await asked.undo()
+    expect([calls, asked.size, asked.canRedo]).toEqual([['undo first'], 1, true])
+    expect(asked.latest).toBe(made)
+    made = step('third')
+    expect(await asked.redo()).toBe(false)
+    expect([calls, asked.size, asked.canRedo]).toEqual([['undo first'], 2, false])
+  })
 })
 
 describe('history: deleting to the trash', () => {

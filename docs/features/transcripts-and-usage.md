@@ -458,13 +458,17 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   Each start of the installed app replaces that copy with its own when they differ, so an Update brings a fixed script;
   it never creates the copy and never follows a status line command of the user's own.
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
-  still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart.
+  still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart. An
+  update of a window whose reset had passed when it was received says nothing about now: it does not replace a window
+  whose reset is still ahead. Neither does a status line whose reset is more than an hour before the known one:
+  a terminal left open since the week before draws that week's numbers again.
 - **What ends a refusal.** A window the Vendor refused stays refused until its reset, or for an hour when no reset time is
   known. Three things end it earlier: a share below 100 % from the SDK's event or from the usage request (the Limits were
   reset early, or the plan was raised), a status of that window that allows work, and a reset time more than an hour later,
   which is a new window. News without a share ends nothing, nor does news of another window. The status line ends nothing
   either: a terminal draws again the numbers of its own last answer, which may be older than the refusal. With terminals
-  alone, worfy learns of an early reset from the usage request, within 30 minutes.
+  alone, worfy learns of an early reset from the usage request, within 30 minutes. Until the time the ended refusal would
+  have lasted, the status line does not bring its share back either.
 - **A clock that was ahead.** Data stamped in the future counts as received now, so newer data replaces it.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does
   not have, and `limits.json` keeps that in `absent`. A window the answer leaves out says nothing: when the usage endpoint fails,

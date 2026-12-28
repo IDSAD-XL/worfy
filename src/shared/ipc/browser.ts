@@ -253,6 +253,12 @@ export const browserInput = invokeChannel('browser.input', z.object({ projectId,
 /** The address bar of a screen that shows frames: the page of Browser `nodeId` goes to `url` (http or https). */
 export const browserNavigate = invokeChannel('browser.navigate', z.object({ projectId, nodeId: nodeIdSchema, url: z.string().min(1).max(4000) }), z.object({}), 'project', 'write')
 
+/**
+ * The person sent the page of a Browser this window draws to an address: Enter in the address bar, or "Open" in the Open
+ * bar. Main does not see it otherwise, and only counts it (src/main/insights/usage/count.ts); the address stays here.
+ */
+export const browserAddressed = invokeChannel('browser.addressed', z.object({}), z.object({}), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'browser.page.live': typeof browserPageLive
@@ -273,6 +279,7 @@ declare module './channels' {
     'browser.frame': typeof browserFrame
     'browser.input': typeof browserInput
     'browser.navigate': typeof browserNavigate
+    'browser.addressed': typeof browserAddressed
     'browser.profiles.list': typeof browserProfilesList
     'browser.profiles.create': typeof browserProfilesCreate
     'browser.profiles.update': typeof browserProfilesUpdate

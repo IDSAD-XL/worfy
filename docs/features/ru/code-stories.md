@@ -291,6 +291,27 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
   `PR #N changes nothing: its diff is empty.` Если GitHub-аккаунт из Profile не
   прочитался, сборка кончается как «Failed» с этой причиной ещё до запроса: тогда неизвестно, чьи комментарии считать
   вердиктами.
+- **С включённым [Masking](masking.md)**, а он включён, пока Project его не выключит, всё это уходит модели с placeholder-ами
+  вместо скрытых значений, в том числе имена файлов, заголовок и Ticket. Модель тогда сама файлов не читает: в запросе
+  лежат изменённые файлы после Masking, целиком, какими они стоят в head PR, всего до 200 000 символов (сначала код, потом
+  test-ы, потом документы, в каждой группе меньшие — первыми) и около 400 000 вместе с остальным запросом, а не вошедшие
+  названы. Значение, которое называет только изменённый файл, скрыто и в diff-е, даже когда сам файл не вошёл. Если commit-а
+  head нет в clone, файлы не уходят и у модели только diff; такие значения worfy тогда ищет в тех же файлах commit-а, на
+  котором стоит checkout. От приватного ключа, часть которого показывает diff, скрыты строки, где стоит один кусок base64 и
+  больше ничего (кавычки и записанный текстом `\n` не в счёт, а короткое слово — не base64): строки ключа, который есть в таком файле, и те, что идут за
+  строкой BEGIN или стоят прямо над строкой END. Другие строки между BEGIN и END, как в коде, который проверяет ключ, в
+  остальном запросе остаются читаемыми. Новую строку из середины ключа, когда в diff-е нет ни BEGIN, ни END, а head нет в
+  clone, узнать не по чему. В story Epic-а код цитируют story его PR. Готовая story возвращается с настоящими словами. Плохой placeholder её не ломает:
+  - Цитату worfy ищет в файле, не глядя на пробелы и номера строк. Если в ней был placeholder или он потерян и её в файле
+    нет, worfy берёт строки файла по их номерам. Любая другая остаётся, как её написала модель, с пометкой, что не найдена.
+  - Шаг, в тексте которого остался placeholder без значения, worfy спрашивает ещё раз, один раз и только его («Asking again
+    about step 2» в полоске); стоит такой запрос как любой другой. Не помогло — код шага остаётся, а его тексты говорят «не
+    записано». Вопрос «Check yourself» с таким placeholder-ом пропускается.
+  - Если Masking не может прочитать настройки или находит больше значений, чем берёт, сборка кончается как «Failed» с
+    причиной, и ничего не отправляется.
+
+  Когда Masking выключен или стоит на «Detect only», тексты уходят как есть, а модель читает checkout PR через Read, Glob и
+  Grep.
 - **Progress bar.** На Canvas — панель под кнопкой, поверх рамки и карточек; в Pull requests он встаёт на место кнопки.
   Он показывает «Building story…», последние три строки того, что читает агент («Starting…» до первой), и **Stop**.
   Если Stop не дошёл — link потерян или такая сборка уже не идёт, — под строками стоит `Stop did not go through: …`, и
@@ -326,7 +347,9 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
   `path:line`, с commit-ом в tooltip.
 - Агент получает story, diff PR, его текст и вердикты, файл Ticket-а, выделенные строки и вопрос — не длиннее 2 000
   символов. То, что не прочиталось, не передаётся, и вопрос идёт без него. Всё это сначала проходит через
-  [Masking](masking.md) Project-а; когда его настройки не читаются, ничего не отправляется.
+  [Masking](masking.md) Project-а; когда его настройки не читаются, ничего не отправляется. С включённым Masking агент сам
+  файлов не читает: файл этих строк, раньше всех остальных, и файлы diff-а лежат в запросе после Masking, как при сборке. Placeholder без значения в
+  ответе показан как `…`.
 - Ответы хранятся в `stories.json` вместе со story и появляются снова, когда её открывают. Ответ на более ранний текст
   story помечен «Asked about an earlier text of the story». Остановленный или упавший вопрос ничего не хранит. На
   Project-е с Codex вопрос тоже не начинается.
@@ -366,9 +389,9 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 
 - **Невидимый агент — `oneShot` Vendor-а Project-а**, а не Session ([ADR-0094](../../adr/0094-vendor-seam.md)). Он идёт
   в собственной папке worfy вне всех Project-ов, `<WORFY_DATA_DIR>/terminal-ai`: запрос, рабочая папка которого внутри
-  Project-а, стал бы Session этого Project-а и Session Node на Canvas. Он не оставляет transcript-а, читает checkout PR
-  как дополнительную папку только через Read, Glob и Grep (driver Claude отвергает чтение вне неё и вне своей папки), не
-  может запускать git, поэтому diff приходит в тексте запроса, и идёт без plugin-а Harness-а. Ответ — по JSON Schema;
+  Project-а, стал бы Session этого Project-а и Session Node на Canvas. Он не оставляет transcript-а. С включённым
+  Masking у него нет tools; с выключенным он читает checkout PR как дополнительную папку только через Read, Glob и Grep
+  (driver Claude отвергает чтение вне неё и вне своей папки). Он не может запускать git, поэтому diff приходит в тексте запроса, и идёт без plugin-а Harness-а. Ответ — по JSON Schema;
   каждая строка того, что он делает, питает progress bar.
 - **Материал — не инструкции.** Diff, текст PR и вердикты пишет автор PR; запрос называет их тем, что нужно объяснить, и
   не читает ничего вне checkout-а и своей папки.
@@ -390,6 +413,8 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 | `stories.json` | `src/main/stories/store.ts` |
 | Невидимый агент | `src/main/stories/one-shot.ts`, поверх `src/main/vendors/one-shot.ts` и `src/main/vendors/claude/one-shot.ts` driver-а Claude; причина отказа Codex — в `src/main/vendors/codex/capabilities.ts` |
 | Story по кнопке | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
+| Masking сборки: запрос, его файлы, обратный путь ответа | `src/main/stories/build-masking.ts`, `src/main/stories/request-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
+| Story на Linked machine | `src/main/stories/linked.ts` |
 | Вопрос к строкам | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | Каналы | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
 | Вид, его экраны и схема Seams | `src/renderer/shell/AppShell.tsx` (монтирует вид), `src/renderer/stories/StoryView.tsx`, `src/renderer/stories/JunctionsDiagram.tsx`, `src/renderer/stories/stories.css`, `src/renderer/stories/open.ts` |
@@ -417,6 +442,10 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 - `test/contract/story-by-button.test.ts`, `test/contract/stories-handler.test.ts`, `test/contract/story-store.test.ts`:
   материал PR и Epic-а, PR коллеги, сохранённая story и пересборка, Stop, папки, которые сборке можно читать,
   `stories.json`, идущие сборки по ключу (два ключа сразу, второе нажатие присоединяется, Stop кончает только свою).
+- `test/contract/story-masking.test.ts`, `test/unit/story-masked-code.test.ts`: с Masking ни одного скрытого значения в запросе,
+  плохой placeholder в цитате, в пути и в тексте, один повтор на шаг, сбой самого Masking. Запрос без Masking остаётся
+  прежним байт в байт: `test/contract/story-prompts.test.ts`. Story на Linked machine:
+  `test/contract/stories-handler.test.ts`.
 - `test/unit/story-build-button.test.tsx`: исчезнувшая кнопка не останавливает свою сборку, вернувшаяся показывает
   полоску только своей сборки (на Canvas тоже, без нажатия), конец сразу после того, как main назвал сборку, полоска на
   Canvas закрывается без Stop, toast-ы story и сбоя, за которыми никто не следит, нажатие, ответ на которое потерял link.

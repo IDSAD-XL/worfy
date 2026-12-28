@@ -218,6 +218,8 @@ export interface WorfyAppDeps {
   items(): readonly AttentionItem[]
   /** The Projects the last items() left out, for their items could not be read; null: the Machine's own. None, when absent. */
   leftOut?(): readonly (string | null)[]
+  /** The name of the site of an item, when more than one is read (worfy-polish 564); never, when absent. */
+  siteOf?(item: AttentionItem): string | null
   /** Closes an open item of the attention core by the Assistant, with why (AttentionCore.close; worfy-polish 172). */
   closeItem(item: AttentionItem, why: string): void
   duties: { look(items: readonly AttentionItem[], options?: { countShown?: boolean }): DutyLook }
@@ -412,8 +414,11 @@ export function compactItemView(item: AttentionItem, actions?: DutyLook['shown']
   }
 }
 
+/** The site of an item, beside its source: two sites may have an issue of the same key (worfy-polish 564). */
+const siteField = (site: string | null): { site?: string } => (site === null ? {} : { site })
+
 /** The record of an item the first message of a Session carries: its short record, secrets hidden. */
-export const wakeItemRecord = (item: AttentionItem): { id: string } => redacted(compactItemView(item)) as { id: string }
+export const wakeItemRecord = (item: AttentionItem, site: string | null = null): { id: string } => redacted({ ...compactItemView(item), ...siteField(site) }) as { id: string }
 
 /** An item of a Linked machine, short: read-only, its title cut, as outside text. */
 function compactLinkedItemView(machine: AppMachine, item: LinkedItem) {
@@ -471,10 +476,11 @@ function handlers(deps: WorfyAppDeps): Handlers {
   const fullAccess = (there: AppPartner, what: string): void => {
     if (there.access !== 'full') throw new ToolError(`${NO_ACTION_THERE[there.access](there.name)}. ${what}`)
   }
-  /** What the agent reads of an item beside the item: the other Machine of the pair, when the item is there. */
-  const placeOf = (item: AttentionItem): { machine?: string; access?: PartnerAccess; readOnly?: boolean } => {
+  /** What the agent reads of an item beside the item: its site when there are several, and the other Machine of the pair, when the item is there. */
+  const placeOf = (item: AttentionItem): { site?: string; machine?: string; access?: PartnerAccess; readOnly?: boolean } => {
     const there = partnerOf(item.projectId)
-    return there === null ? {} : { machine: there.name, access: there.access, readOnly: there.access !== 'full' }
+    const site = siteField(deps.siteOf?.(item) ?? null)
+    return there === null ? site : { ...site, machine: there.name, access: there.access, readOnly: there.access !== 'full' }
   }
   const isOwn = (projectId: string): boolean => deps.projects().some((project) => project.id === projectId)
   const ownProject = (projectId: string, what: string): void => {
@@ -1065,6 +1071,7 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { scheduleStore },
     { appJoinedCore, appJoinedItems, appJoinedLeftOut, appPartnerItems },
     { appActThere, appPartner },
+    { appJiraSiteOf },
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
@@ -1088,6 +1095,7 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../schedules/store'),
       import('../assistant/home/joined-app'),
       import('../assistant/home/serve-app'),
+      import('../assistant/sources/jira-sites-app'),
     ])
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
@@ -1114,6 +1122,7 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       }
     },
     leftOut: () => appJoinedLeftOut(),
+    siteOf: appJiraSiteOf,
     closeItem: (item, why) => {
       const core = appAttentionCore()
       if (core === null || core.close(item.projectId, item.id, { by: 'assistant', why }) === null) throw new Error(`The item could not be closed: the attention core is not running or the item is no longer open`)

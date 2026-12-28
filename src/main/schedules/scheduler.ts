@@ -19,7 +19,10 @@
 //   every Schedule at once. A handledUntil that lies in the future then goes back to the last look, by the clock as it is
 //   now, and the dates from then on go by the rules above; the Schedule keeps the marks from before (Schedule.takenBack). When
 //   the clock jumps ahead and has such a mark behind it, the clock was only behind for a while: the mark is given back, so
-//   no date runs that the Schedule was made after, was paused at or skipped. A date with a run in the history, or one
+//   no date runs that the Schedule was made after, was paused at or skipped. So that the mark from before a clock that was
+//   ahead is known too, the first date dealt with after a start or a jump ahead keeps the mark it replaces (ticket 570).
+//   No date runs that lies before the person's click by the clock as it is now, however often it was moved since
+//   (clicks), and none a run by the clock that was behind stood for (wentAhead). A date with a run in the history, or one
 //   waiting its turn, gets no second one, whatever clock it ran by. At a start nothing tells how far the clock was moved:
 //   a mark in the future goes back to now, and a former one that has passed counts again. The scheduler looks at least
 //   once an hour while any Schedule is not paused, a Finished one too: only a look finds its mark in the future.
@@ -114,7 +117,7 @@ export interface RunKeepAwake {
 }
 
 export interface ScheduleSchedulerDeps {
-  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'takeBack' | 'giveBack' | 'putRun' | 'pause' | 'history'>
+  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'takeBack' | 'moveOn' | 'putRun' | 'pause' | 'history'>
   runs: SchedulerRuns
   /** Whether the Project is paused (readPaused); never throws. */
   projectPaused(projectId: string): boolean
@@ -241,11 +244,23 @@ interface Deadline {
   timingOut: boolean
 }
 
-/** One look at the clocks: the wall clock, the steady one, and since when, by the wall clock, it was not moved (the start of main, or the last jump). */
+/** One look at the clocks: the wall clock, the steady one, and since when, by the steady one, the wall clock was not set back (the start of main, or the last time it was). */
 interface Look {
   at: number
   steady: number
   since: number
+}
+
+/** A click of the person on a Schedule (Schedule.clickedAt), and when it was by the steady clock; null when it was before this start of main. */
+interface Click {
+  at: number | undefined
+  steady: number | null
+}
+
+/** Dates no run was started for as the clock jumped ahead, after `from` and up to `to`, by the clock as it is now (wentAhead). */
+interface Skipped {
+  from: number
+  to: number
 }
 
 export class ScheduleScheduler {
@@ -255,6 +270,12 @@ export class ScheduleScheduler {
   private settling = false
   /** The Schedules whose mark could not be moved as the clock was, each with the look it is to be moved from: their dates wait for the next try. */
   private unsettled = new Map<string, Look | null>()
+  /** The last click on each Schedule. */
+  private clicks = new Map<string, Click>()
+  /** What each Schedule skipped as the clock jumped ahead: a clock set back after that takes it back too. */
+  private readonly skipped = new Map<string, Skipped>()
+  /** The Schedules whose mark is of before this start of main, or before the clock last jumped ahead: it stays kept once it is replaced. */
+  private readonly earlier = new Set<string>()
   private started = false
   private asleep = false
   /** The runs under way, by Schedule. */
@@ -557,54 +578,95 @@ export class ScheduleScheduler {
       const steady = (this.deps.steady ?? (() => performance.now()))()
       const movedSince = (look: Look): number => now - look.at - (steady - look.steady)
       const before = this.look
-      this.look = { at: now, steady, since: before === null || Math.abs(movedSince(before)) > CLOCK_SLACK_MS ? now : before.since }
+      const jump = before === null ? null : movedSince(before)
+      // What the steady clock said before a sleep it may have stood in tells nothing any more.
+      const lost = before === null || (woke && Math.abs(jump!) > CLOCK_SLACK_MS)
+      this.look = { at: now, steady, since: lost || jump! < -CLOCK_SLACK_MS ? steady : before.since }
       const left = new Map<string, Look | null>()
+      const clicks = new Map<string, Click>()
       for (const schedule of this.list()) {
+        const known = this.clicks.get(schedule.id)
+        // Every click is followed by a look at once: a new one was made by the clock as it is now.
+        const click: Click = lost ? { at: schedule.clickedAt, steady: null } : known !== undefined && known.at === schedule.clickedAt ? known : { at: schedule.clickedAt, steady: schedule.clickedAt === undefined ? null : steady - (now - schedule.clickedAt) }
+        clicks.set(schedule.id, click)
+        if (known?.at !== click.at) this.skipped.delete(schedule.id)
+        if (lost || jump! > CLOCK_SLACK_MS) this.earlier.add(schedule.id)
         // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
         const look = this.unsettled.has(schedule.id) ? (this.unsettled.get(schedule.id) ?? null) : before
         const moved = look === null ? null : movedSince(look)
+        const clicked = click.steady === null ? null : { steady: click.steady, now: Math.round(now - (steady - click.steady)) }
         try {
-          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? look.at + moved : now)
-          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0)
+          if (moved !== null && moved < -CLOCK_SLACK_MS) this.setBack(schedule, Math.max(look!.at + moved, clicked?.now ?? 0), moved)
+          else if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.setBack(schedule, now, 0)
+          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0, clicked)
         } catch (error) {
           left.set(schedule.id, woke ? null : look)
           this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
         }
       }
       this.unsettled = left
+      this.clicks = clicks
     } finally {
       this.settling = false
     }
   }
 
-  /** The clock was set back, or was ahead when worfy ran last: the dates after `looked` are still to come, but for those that had their run. */
-  private takeBack(schedule: Schedule, looked: number): void {
-    const until = this.pastRuns(schedule, looked, this.ranDates(schedule.id))
-    if (until >= schedule.handledUntil) return
-    this.log(`[schedules] ${schedule.id}: the clock was set back: its dates count from ${new Date(until).toISOString()} again`)
-    this.deps.store.takeBack(schedule.id, until)
+  /**
+   * The clock was set back by `moved` (negative), or was ahead when worfy ran last (0: by how much is not known): the dates
+   * after `looked`, the last look or a click since by the clock as it is now, are still to come, but for those that had
+   * their run. So are those the Schedule skipped as the clock jumped ahead (wentAhead), as far as the clock went back again,
+   * but for those that passed while it ran by the clock ahead: each of its runs stands for the time it ran in.
+   */
+  private setBack(schedule: Schedule, looked: number, moved: number): void {
+    const { id, rule, handledUntil } = schedule
+    const ran = this.ranDates(id)
+    let back = Math.min(handledUntil, looked)
+    const skipped = this.skipped.get(id)
+    const to = skipped === undefined ? 0 : Math.max(skipped.from, Math.max(skipped.to, this.ranUntil(schedule, ran)) + moved)
+    if (skipped !== undefined && datesUpTo(rule, to, Math.min(skipped.to, back), ran) !== null) back = to
+    const until = this.pastRuns(schedule, back, ran)
+    if (until < handledUntil) {
+      this.log(`[schedules] ${id}: the clock was set back: its dates count from ${new Date(until).toISOString()} again`)
+      this.deps.store.takeBack(id, until)
+    }
+    if (skipped !== undefined) this.skipped.set(id, { from: skipped.from, to })
   }
 
   /**
-   * The clock jumped ahead by `moved` since `look` (null: not known). A mark taken back that has passed by the new clock
-   * holds again: the clock was behind for a while. One the person made by the clock that was behind (a new Schedule, a
-   * Resume, another rule) moves along with it: the dates in between were before their click. Every click is followed by a
-   * look at once, so a mark after `look` was made by the clock as it is now, and stays.
+   * The clock jumped ahead by `moved` since `look` (null: not known). It was behind for a while, so these dates get no run:
+   * - up to a mark the Schedule keeps that has passed by the new clock: it was the mark before the clock went back;
+   * - before the person's last click, `clicked.now` by the new clock (null: not known);
+   * - of a Schedule clicked by the clock that was behind (not set back since), those that passed until its last date dealt
+   *   with, though it names an earlier one: a run by that clock stands for them (worfy-polish ticket 570), or the Schedule
+   *   would run once more for time it has had its runs for.
+   * What the last two skip is taken back when the clock is (setBack): it was right before, and jumped ahead by mistake.
    */
-  private wentAhead(schedule: Schedule, now: number, look: Look | null, moved: number): void {
-    const { takenBack = [], handledUntil, rule } = schedule
-    if (takenBack.length > 0) {
-      if (takenBack.some((mark) => mark.handledUntil <= now + CLOCK_SLACK_MS)) this.deps.store.giveBack(schedule.id, now + CLOCK_SLACK_MS)
-      return
-    }
-    if (look === null || handledUntil < look.since || handledUntil > look.at || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
-    this.deps.store.markHandled(schedule.id, handledUntil + moved)
+  private wentAhead(schedule: Schedule, now: number, look: Look | null, moved: number, clicked: { steady: number; now: number } | null): void {
+    const { id, takenBack = [], handledUntil, clickedAt, resumedAt } = schedule
+    const former = Math.max(handledUntil, ...takenBack.map((mark) => mark.handledUntil).filter((at) => at <= now + CLOCK_SLACK_MS))
+    const behind = look !== null && clicked !== null && clicked.steady >= look.since && clicked.steady <= look.steady
+    const until = Math.max(former, clicked?.now ?? 0, behind ? handledUntil + moved : 0)
+    if (until <= handledUntil) return
+    this.deps.store.moveOn(id, until, resumedAt === clickedAt ? clicked?.now : undefined)
+    if (until > former) this.skipped.set(id, { from: Math.min(former, this.skipped.get(id)?.from ?? former), to: until })
+  }
+
+  /** The dates of the Schedule up to `until` are dealt with; the first time after a start or a jump of the clock ahead the mark before stays kept. */
+  private markHandled(id: string, until: number): void {
+    this.deps.store.markHandled(id, until, this.earlier.has(id))
+    this.earlier.delete(id)
   }
 
   /** The dates of the Schedule that had their run, or wait for its turn. */
   private ranDates(scheduleId: string): ReadonlySet<number> {
     const waiting = [...this.launching].flatMap((each) => (each.scheduleId === scheduleId ? [each.plannedAt] : []))
     return new Set([...waiting, ...this.deps.store.history(scheduleId).filter(ranItsDate).map(({ plannedAt }) => plannedAt)])
+  }
+
+  /** The time the runs of the dates dealt with stand up to, by the clock they went by: the last date, or its later start. 0 without one. */
+  private ranUntil({ id, handledUntil }: Schedule, ran: ReadonlySet<number>): number {
+    const starts = this.deps.store.history(id).flatMap((line) => (ran.has(line.plannedAt) && line.plannedAt <= handledUntil && line.startedAt !== null ? [line.startedAt] : []))
+    return Math.max(0, ...[...ran].filter((date) => date <= handledUntil), ...starts)
   }
 
   /** `until`, moved past the dates right after it that had their run: the next date is one still to run. */
@@ -627,7 +689,7 @@ export class ScheduleScheduler {
     const until = this.pastRuns(schedule, passed.latest, ran)
     const dates = datesUpTo(schedule.rule, schedule.handledUntil, now, ran)
     if (dates === null) {
-      this.deps.store.markHandled(schedule.id, until)
+      this.markHandled(schedule.id, until)
       return
     }
     // In flight before the date is marked dealt with: a Once is Finished from then on, while its run is still to come
@@ -646,7 +708,7 @@ export class ScheduleScheduler {
     // Dealt with only after what may fail (the history, the «Missed» line), or the date would be lost; and right before
     // its run is queued, which cannot fail: a mark that fails queues nothing, so a date never gets a second run.
     const handled = (): void => {
-      this.deps.store.markHandled(schedule.id, until)
+      this.markHandled(schedule.id, until)
       this.reasons.delete(schedule.id)
     }
     // A try after a failed one comes from the timer: the reason is the one its first try found.

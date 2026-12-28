@@ -45,7 +45,7 @@ export const LIST_LIMIT = 100
 /** Branch searches started in one read, so a Project with many branches does not burst gh. */
 export const SEARCHES_PER_READ = 10
 
-export const FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt'
+export const FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName'
 
 /** Variables a gh call gets on top of the runner's environment, e.g. GH_TOKEN of the Project's account. */
 export type GhEnv = Readonly<Record<string, string>>
@@ -246,6 +246,7 @@ const ghPullSchema = z
     reviewDecision: z.string().nullish().catch(null),
     mergeCommit: z.object({ oid: z.string() }).loose().nullish().catch(null),
     mergedAt: z.string().nullish().catch(null),
+    baseRefName: z.string().nullish().catch(null),
   })
   .loose()
 
@@ -414,6 +415,8 @@ export interface TrackedPull extends PullRequest {
   /** The oid of `mergeCommit`. */
   mergeCommit: string | null
   mergedAt: string | null
+  /** `baseRefName`: the branch it goes into. */
+  baseBranch: string | null
   /** The CI checks, the agents' marks left out. */
   checks: CheckFact[]
   /** The agents' marks among the commit statuses of the head commit. */
@@ -481,6 +484,7 @@ export function parsePrList(stdout: string): TrackedPull[] {
       reviewDecision: pull.reviewDecision || null,
       mergeCommit: pull.mergeCommit?.oid || null,
       mergedAt: realTime(pull.mergedAt),
+      baseBranch: pull.baseRefName || null,
       checks: checksOf(pull.statusCheckRollup),
       markStatuses,
     })
@@ -569,6 +573,14 @@ export class PrTracker {
       current.running = null
     })
     return current.running
+  }
+
+  /** What the reads of `root` found so far, without a read: gh never runs for it. Null before the first answer. */
+  known(root: string): readonly TrackedPull[] | null {
+    const state = this.projects.get(root)
+    if (state === undefined || (state.running !== null && state.error === null && state.listed.length === 0)) return null
+    const pulls = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
+    return [...new Map(pulls.reverse().map((pull) => [pull.number, pull])).values()]
   }
 
   /**

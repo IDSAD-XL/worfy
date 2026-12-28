@@ -2,7 +2,7 @@
 // goes to the window (src/main/jira/open-epics.ts → src/renderer/jira/OpenEpics.tsx), and how the window puts the parts
 // together. A list lives in the memory of the window alone: nothing of it is written, and no model gets it.
 import { z } from 'zod'
-import { jiraStateSchema } from './state'
+import { jiraPlaceSchema, jiraStateSchema } from './state'
 import { isJiraClosed, jiraKeySchema, jiraRowSchema, type JiraRow } from './types'
 
 /** The most characters and words a search takes: a whole title can be pasted, and Jira lets one have 255 characters. */
@@ -11,12 +11,13 @@ export const MAX_SEARCH_WORDS = 40
 
 /**
  * `mine` — the open epics the person is the assignee of, and those with an open issue assigned to them; `all` — every open
- * one of the site; `found` — those of them with all of `words`, as the person typed them, in their title.
+ * one of the site; `found` — those of them with all of `words`, as the person typed them, in their title. The words may name what one
+ * company works on: `place` is the Jira they were typed for, and main asks no other one.
  */
 export const openEpicsListSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mine') }),
   z.object({ kind: z.literal('all') }),
-  z.object({ kind: z.literal('found'), words: z.string().min(1).max(MAX_SEARCH_TEXT) }),
+  z.object({ kind: z.literal('found'), words: z.string().min(1).max(MAX_SEARCH_TEXT), place: jiraPlaceSchema.optional() }),
 ])
 export type OpenEpicsList = z.output<typeof openEpicsListSchema>
 

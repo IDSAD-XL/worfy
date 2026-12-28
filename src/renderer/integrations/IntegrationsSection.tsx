@@ -30,6 +30,9 @@
 // worfy-mcp-accounts ticket 01: each row has «On in» and «Accounts» (IntegrationReach), which a Linked machine with full
 // access changes too. An Integration «On in: all» stands here without the Project turning it on, its tick «Off here»;
 // one the Project's account is not allowed for says so: «Off: not allowed for "Personal"».
+//
+// worfy-polish ticket 564: under the rows stands the Jira site of the Project, with its choice (../jira/SiteChoice.tsx).
+// A Linked machine's window has no such line: the channels `jira.*` reach its own Machine alone.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
@@ -48,6 +51,7 @@ import { TOOLS_CHECK_MS, type IntegrationAccountChoice, type IntegrationListItem
 import { LINK_NO_ANSWER } from '../../shared/ipc/linked'
 import { VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, windowMachine } from '../ipc'
+import { ProjectSite } from '../jira/SiteChoice'
 import { useMachineName } from '../machines/useMachines'
 import { useLinked } from '../projects/useProjects'
 import { Button } from '../theme/Button'
@@ -471,6 +475,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
       .find((each) => each.integration.id === id)
       ?.projects.filter((each) => each.enabled)
       .map((each) => each.name) ?? []
+  /** The Integrations «Jira and Confluence» that are on here: the Project's Jira site is read through one of them. */
+  const jiraOn = rows.flatMap(({ integration, project: entry }) => (integration.service === 'atlassian' && entry.enabled ? [integration.id] : [])).join(' ')
   const openOf = (id: string): (IntegrationListItem & { project: ProjectIntegration }) | undefined => rows.find((row) => row.integration.id === id)
 
   return (
@@ -694,6 +700,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                 )
               })}
             </ul>
+            {remote || jiraOn === '' ? null : <ProjectSite projectId={project.id} call={call} integrations={jiraOn} />}
           </>
         )}
         {problem !== undefined ? (

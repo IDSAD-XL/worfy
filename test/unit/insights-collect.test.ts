@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appLogLines, type AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
-import { Collector, WAITING_OF_LABEL_MAX, type CollectorOptions } from '../../src/main/insights/collect'
+import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions } from '../../src/main/insights/collect'
 import { fitted, OUTBOX_FILES, outboxFiles, pruneOutbox, writeReport } from '../../src/main/insights/outbox'
 import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxReportSchema, REPORT_BYTES_MAX, type ErrorGroup, type OutboxReport } from '../../src/shared/insights/schema'
@@ -70,6 +70,169 @@ async function report(made: Collector): Promise<OutboxReport> {
 }
 /** The bytes of every file under the insights folder. */
 const bytes = (): string => (readdirSync(insights(), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8')).join('\n'))
+
+describe('the use of the Features', () => {
+  const usage = (): object[] => (counted() as unknown as { usage: object }[]).map((day) => day.usage)
+  const review = JSON.stringify(['shop-1a2b3c4d', 'example/shop', 7])
+
+  it('is counted by day, kept over a restart, and is in the Report', async () => {
+    const made = collector()
+    for (const feature of ['session', 'session', 'session'] as const) made.use(feature)
+    for (const feature of ['terminal', 'terminal'] as const) made.use(feature, 'day')
+    for (const once of [review, review, JSON.stringify(['shop-1a2b3c4d', 'example/shop', 8])]) made.use('pr-review', once)
+    made.stop()
+    expect(usage()).toEqual([{ session: 3, terminal: 1, 'pr-review': 2 }])
+    expect(bytes()).not.toMatch(/shop|example/)
+
+    const again = collector()
+    again.use('session')
+    again.use('terminal', 'day')
+    again.use('pr-review', review)
+    const first = await report(again)
+    expect(first.usage).toEqual({ session: 4, terminal: 1, 'pr-review': 2 })
+    // The next day: the same terminal and the same pull request count anew.
+    again.use('terminal', 'day')
+    again.use('pr-review', review)
+    again.stop()
+    expect(usage()).toEqual([{ terminal: 1, 'pr-review': 1 }])
+  })
+
+  it('counts each of the first thousand pull requests of a day, and no more', () => {
+    const made = collector()
+    for (let number = 0; number <= ONCE_MAX; number += 1) made.use('pr-review', String(number))
+    made.use('pr-review', '0')
+    made.stop()
+    expect(usage()).toEqual([{ 'pr-review': 1_000 }])
+  })
+
+  it('is written within a minute, and not after the quit', async () => {
+    const made = collector()
+    made.use('habits')
+    await round(() => usage().some((day) => 'habits' in day))
+    made.stop()
+    made.use('habits')
+    expect(usage()).toEqual([{ habits: 1 }])
+  })
+
+  it('begins at nothing in a count an earlier worfy wrote', () => {
+    const made = collector()
+    made.take(record('[update] it failed'))
+    made.stop()
+    const file = JSON.parse(readFileSync(insights('day.json'), 'utf8')) as { days: Record<string, unknown>[]; mergedAsked?: unknown }
+    delete file.mergedAsked
+    for (const day of file.days) {
+      delete day.usage
+      delete day.once
+    }
+    writeFileSync(insights('day.json'), JSON.stringify(file))
+    const next = collector()
+    next.use('jira')
+    next.stop()
+    expect(countOf()).toBe(1)
+    expect(usage()).toEqual([{ jira: 1 }])
+  })
+
+  it('goes on in a count a later worfy wrote, whose own fields are passed over', () => {
+    const made = collector()
+    made.use('jira')
+    made.stop()
+    const file = JSON.parse(readFileSync(insights('day.json'), 'utf8')) as { days: object[] }
+    writeFileSync(insights('day.json'), JSON.stringify({ ...file, later: 1, days: file.days.map((day) => ({ ...day, later: 1 })) }))
+    const next = collector()
+    next.use('jira')
+    next.stop()
+    expect(usage()).toEqual([{ jira: 2 }])
+  })
+})
+
+describe('the merged lines', () => {
+  const CODE: OutboxReport['code'] = { added: { code: 5, tests: 3, docs: 1 }, deleted: { code: 2, tests: 0, docs: 0 }, branches: 2, tickets: 1 }
+
+  it('are counted before the day closes, and are in its Report', async () => {
+    const asked: string[][] = []
+    const made = collector(MAC, { merged: { count: (days) => Promise.resolve(asked.push([...days]) > 0), of: (day) => (day === '2026-12-28' && asked.length > 0 ? CODE : { ...CODE, branches: 0 }) } })
+    expect((await report(made)).code).toEqual(CODE)
+    expect(asked).toEqual([['2026-12-28']])
+  })
+
+  it('that GitHub has not answered for keep the day open, a few minutes only', async () => {
+    let answered = false
+    const count = vi.fn(() => Promise.resolve(answered))
+    const made = collector(MAC, { merged: { count, of: () => CODE } })
+    vi.setSystemTime(Date.now() + DAY)
+    made.look()
+    await round(() => count.mock.calls.length === 1)
+    expect(outboxFiles(insights('outbox'))).toEqual([])
+    answered = true
+    made.look()
+    await round(() => outboxFiles(insights('outbox')).length === 1)
+
+    answered = false
+    vi.setSystemTime(Date.now() + DAY)
+    for (let minutes = 0; minutes <= MERGED_WAIT_MS; minutes += 60_000) {
+      expect(outboxFiles(insights('outbox'))).toHaveLength(1)
+      const calls = count.mock.calls.length
+      made.look()
+      await round(() => count.mock.calls.length > calls)
+    }
+    await vi.waitFor(() => expect(outboxFiles(insights('outbox'))).toHaveLength(2))
+  })
+
+  it('that GitHub answers for within the wait close the day a minute later, without another look at the clock', async () => {
+    let answered = false
+    const count = vi.fn(() => Promise.resolve(answered))
+    const made = collector(MAC, { merged: { count, of: () => CODE } })
+    vi.setSystemTime(Date.now() + DAY)
+    made.look()
+    await round(() => count.mock.calls.length === 1)
+    answered = true
+    await round(() => outboxFiles(insights('outbox')).length === 1)
+    const calls = count.mock.calls.length
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(count).toHaveBeenCalledTimes(calls)
+  })
+
+  it('that GitHub never answers for close each day over a worfy that never runs as long as the wait', async () => {
+    const count = vi.fn(() => Promise.resolve(false))
+    const start = (): Collector => collector(MAC, { merged: { count, of: () => CODE } })
+    start().stop()
+    for (let day = 1; day <= 3; day += 1) {
+      vi.setSystemTime(NOON + day * DAY)
+      const calls = count.mock.calls.length
+      const morning = start()
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+      await vi.waitFor(() => expect(count.mock.calls.length).toBeGreaterThan(calls))
+      morning.stop()
+      expect(outboxFiles(insights('outbox'))).toHaveLength(day - 1)
+      vi.setSystemTime(NOON + day * DAY + 60 * 60_000)
+      const later = start()
+      await round(() => outboxFiles(insights('outbox')).length === day)
+      later.stop()
+    }
+  })
+
+  it('wait from the first look on, also when worfy ends without a quit; a clock set back ends the wait', async () => {
+    const count = vi.fn(() => new Promise<boolean>(() => undefined))
+    const made = collector(MAC, { merged: { count, of: () => CODE } })
+    vi.setSystemTime(NOON + 2 * DAY)
+    made.look()
+    await round(() => count.mock.calls.length === 1)
+    // It is on the disk while git still works.
+    const asked = (JSON.parse(readFileSync(insights('day.json'), 'utf8')) as { mergedAsked: number }).mergedAsked
+    expect(asked).toBeGreaterThanOrEqual(NOON + 2 * DAY)
+    made.stop()
+    vi.setSystemTime(NOON + DAY)
+    collector(MAC, { merged: { count: () => Promise.resolve(false), of: () => CODE } })
+    await round(() => outboxFiles(insights('outbox')).length === 1)
+  })
+
+  it('that could not be counted cost the Report nothing else', async () => {
+    const made = collector(MAC, { merged: { count: () => Promise.reject(new Error('/Users/user/shop broke')), of: () => ({ ...CODE, branches: 0 }) } })
+    made.use('session')
+    expect((await report(made)).usage).toEqual({ session: 1 })
+    expect(warned).toEqual(['the merged lines were not counted: Error'])
+  })
+})
 
 describe('the Report of a day', () => {
   it.each([

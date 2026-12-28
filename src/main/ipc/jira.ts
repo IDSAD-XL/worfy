@@ -11,6 +11,7 @@ import { app } from 'electron'
 import {
   jiraCancel,
   jiraChanged,
+  jiraChooseSite,
   jiraChooseStories,
   jiraDecide,
   jiraField,
@@ -23,6 +24,7 @@ import {
   jiraResearchAgain,
   jiraResearchStart,
   jiraShow,
+  jiraSites,
   jiraStartWork,
   jiraTriage,
   jiraTriageChanged,
@@ -55,6 +57,8 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
     defineHandler(jiraList, ({ projectId }) => links.list(projectId)),
     defineHandler(jiraOpen, ({ projectId, ref }) => links.open(projectId, ref)),
     defineHandler(jiraShow, ({ projectId, id }) => links.show(projectId, id)),
+    defineHandler(jiraSites, async ({ projectId }) => ({ places: await links.sites(projectId) })),
+    defineHandler(jiraChooseSite, ({ projectId, integrationId, siteId }) => links.chooseSite(projectId, integrationId, siteId)),
     defineHandler(jiraStartWork, async ({ projectId, id, url }) => {
       const screen = await links.startWork(projectId, id, url)
       if (screen.state.kind !== 'failed' && screen.inWork.some((row) => row.id === id)) {

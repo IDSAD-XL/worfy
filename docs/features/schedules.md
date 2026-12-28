@@ -529,8 +529,10 @@ line could not be read or written) stays due, and worfy tries it again a minute 
 When the clock of the Machine was ahead and is set back, the dates after the correction run at their time again: worfy
 notices it within the hour. A date that had its run by the wrong clock gets no second one; one that was only Skipped or
 Missed by that clock runs when its time comes. When the clock was behind for a while and is set right, no date runs that lies
-before the Schedule was made or resumed, or that it dealt with already. While the clock is behind, worfy cannot tell that it
-is wrong: a date that comes by it runs, unless the history has a run of it.
+before the Schedule was made or resumed, or that it dealt with already. That holds when the clock was ahead first and then
+too far behind as well. A Schedule made while the clock was behind that has had its run by then starts none for the hours the
+correction jumps over. While the clock is behind, worfy cannot tell that it is wrong: a date that comes by it runs, unless
+the history has a run of it.
 
 A date that comes while worfy is quitting, by a quit or an Update, starts no run and stays due: the next start catches it
 up. Run now is refused in these seconds: "worfy is quitting: the run did not start". A run past its 2 hours is still
@@ -681,8 +683,15 @@ paused) and at each change of a Schedule. The difference, when it is more than a
 - Set back: a mark in the future goes back to the last look, so a date between the two is not lost. The history says which
   dates had their run. It holds 50 lines, so a Schedule with more runs than that by the wrong clock may repeat the oldest
   of them.
-- Set ahead: the Schedule kept the mark it had before, and gets it back when the new time is past it. A mark made by a click
-  while the clock was behind moves along with the clock; one made after the correction stays.
+- Set ahead: the Schedule kept the mark it had before, and gets it back when the new time is past it. It keeps that mark
+  when the clock is found set back, and when it deals with its first date after a start of worfy or after a jump ahead: the
+  clock may have been wrong since then. No date runs that lies before the person's last click on the Schedule (Create,
+  Accept, Resume, another rule) by the new time. The mark of a Schedule clicked while the clock was behind moves along with
+  the clock. If the clock is then set back, the jump was the mistake, and the dates it skipped this way are still to come,
+  but for those that passed while the Schedule had its runs by the clock ahead: these runs stand for them.
+  A click made before worfy started is not moved: how far the clock was off then is not known. In doubt worfy runs
+  nothing: a clock wrong by several different amounts within hours may leave a date with neither a run nor a line. So may a
+  sleep of the computer while the clock was ahead.
 - At a start nothing tells how far the clock was moved. A mark in the future goes back to now, and a kept one that has
   passed holds again. So when the clock was ahead, was set right and worfy was then closed past that mark, the dates up to
   it get neither a catch-up nor a "Missed" line.

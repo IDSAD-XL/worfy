@@ -1,5 +1,6 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
-// in collect.ts, clean.ts, names.ts and outbox.ts. Nothing here goes over the network: the sending is ticket 05.
+// in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
+// (ticket 03). Nothing here goes over the network: the sending is ticket 05.
 //
 // Without the address of a server nothing is taken and no file is made. Until ticket 05 the address comes from
 // WORFY_INSIGHTS_URL alone, so on the computers of others this does nothing. A dev run and a build with uncommitted
@@ -24,6 +25,8 @@ import { claudeHomes, codexHomes } from '../storage/vendor-homes'
 import { Collector, type CollectorOptions } from './collect'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
+import { appMergedLines } from './usage/app-merged'
+import { countUsesInto } from './usage/count'
 
 /** How often the clock is looked at for the end of the day. */
 const LOOK_EVERY_MS = 10 * 60_000
@@ -55,11 +58,13 @@ export function collectInsights(options: CollectorOptions, sources: Sources = { 
       if (line.kind === 'run-stopped') collector.takeStop(line.reason, Date.parse(line.at))
     }),
   ]
+  countUsesInto(collector)
   collector.look()
   const timer = setInterval(() => collector.look(), LOOK_EVERY_MS)
   timer.unref()
   return () => {
     clearInterval(timer)
+    countUsesInto(null)
     for (const stop of stops) stop()
     collector.stop()
   }
@@ -108,8 +113,9 @@ export function startInsights(): () => void {
   }
   learn()
   const forget = projectStore().onChange(learn)
+  const folder = join(dataRoot(), 'insights')
   const stop = collectInsights({
-    folder: join(dataRoot(), 'insights'),
+    folder,
     diagnostics: diagnosticsDir(),
     processGone: processGoneLogPath(),
     appFolder: app.getAppPath(),
@@ -122,6 +128,7 @@ export function startInsights(): () => void {
       return known.add(await readNames(sources))
     },
     namesNow: () => known.add(readNamesNow(sources)),
+    merged: appMergedLines(folder, projects),
   })
   return () => {
     forget()

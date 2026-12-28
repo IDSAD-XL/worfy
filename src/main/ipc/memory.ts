@@ -8,8 +8,10 @@
 // (onNewDocument, src/main/clients.ts), and the new page opens the figure again. A navigation that never commits
 // leaves the old page and its figure as they were.
 import { appMemory, type MemorySampler } from '../diagnostics/memory'
+import { currentMemoryWarning, interruptWork } from '../diagnostics/memory-watch-app'
+import { sharedRegistry } from '../agent/app-registry'
 import { clientOf, onNewDocument, type Client, type NavigatingClient } from '../clients'
-import { memoryChanged, memoryClose, memoryOpen } from '../../shared/ipc/memory'
+import { memoryChanged, memoryClose, memoryInterrupt, memoryOpen, memoryPressure } from '../../shared/ipc/memory'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The handlers over a sampler; tests pass their own. */
@@ -63,4 +65,9 @@ export function memoryHandlers(sampler: () => MemorySampler): HandlerModule {
   ]
 }
 
-export default memoryHandlers(appMemory) satisfies HandlerModule
+export default [
+  ...memoryHandlers(appMemory),
+  // The memory of the computer (src/main/diagnostics/memory-watch-app.ts); its events go to every window from there.
+  defineHandler(memoryPressure, () => currentMemoryWarning()),
+  defineHandler(memoryInterrupt, async ({ sessionId, endTasks }) => ({ interrupted: await interruptWork(sharedRegistry(), sessionId, endTasks) })),
+] satisfies HandlerModule

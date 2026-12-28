@@ -687,7 +687,8 @@ stays with the Node, as the user bound the Node; "Remove binding" then removes i
 ended, and the next `/clear` does not bring it back. A launch Binding stays with the conversation it was made for, and so do
 the Bindings of that conversation's Subagents: the new one is bound by its own work, and the manual Binding is stronger than
 a claim of the new conversation too. The conversation before keeps its Bindings in the history. A Wave of "Run wave" that
-waits in the queue is bound as its turn begins, so behind a `/clear` its Binding names the conversation the Wave runs in. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
+waits in the queue is bound as its turn begins, so behind a `/clear` its Binding names the conversation the Wave runs in. That holds
+after a restart of worfy and in the Session "New Orchestrator Session" starts too: the message carries its Epic in the queue, and a second Run wave of the Epic is refused while it waits there. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
 Session", Autopilot's next Wave, another Vendor or account of the Project.
 
 **The Session rail** has a Binding block: the target with its title, and the reason. "Show on Canvas" centres the Epic's frame.
@@ -779,6 +780,7 @@ the lines between them.
 - `test/contract/node-sessions.test.ts`, `test/contract/app-node-sessions-binding.test.ts`,
   `test/contract/sessions-vendor.test.ts`: what a Session Node is bound to after `/clear`, a restart and another Codex thread.
 - `test/contract/app-orchestrators-binding.test.ts`: the same for the Orchestrator's Node, and a Session started anew.
+- `test/contract/run-wave-again.test.ts`: a Wave that waits in the queue, its Binding and a second click, also after a restart.
 - `test/unit/binding-drop-menu.test.tsx`: the menu with "Remove binding", also when `/clear` ends while it is open.
 - `test/contract/codex-binding.test.ts`: a Codex Session on the fake app-server bound by its branch, the reads of only new
   events, `bindings.signals` and the automatic Archive.

@@ -62,6 +62,7 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
 const { appChangeCards } = await import('../../src/main/assistant/calls/app')
 const { appAssistant, onChatCompacting, startAssistant } = await import('../../src/main/assistant/session/app')
 const { appChatQuestions } = await import('../../src/main/assistant/session/question')
+const { appJiraSites } = await import('../../src/main/assistant/sources/jira-sites-app')
 const { appDuties } = await import('../../src/main/assistant/duties/app')
 const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
 const { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS } = await import('../../src/main/assistant/session/chat')
@@ -125,6 +126,16 @@ describe('the Chat of the running app', () => {
     app.limits = { windows: { five_hour: { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
     app.refused = true
     expect(await say('Hi')).toMatchObject({ outcome: 'no-answer', trouble: { kind: 'limits', until: resetsAt * 1000 } })
+  })
+
+  // worfy-polish ticket 564.
+  it('its Claude Code is started with the refusal of a Jira site that is off', async () => {
+    appJiraSites().found('claude.ai Atlassian', [{ id: 'cloud-a', url: 'https://acme.atlassian.net' }, { id: 'cloud-b', url: 'https://birch.atlassian.net' }])
+    appJiraSites().setOn('cloud-b', false)
+    await say('Hi')
+    const { refuse } = app.started[0]!.spec.freedom!
+    expect(refuse!('mcp__claude_ai_Atlassian__getJiraIssue', { cloudId: 'cloud-b', issueIdOrKey: 'ST-1' })).toContain('birch.atlassian.net off')
+    expect(refuse!('mcp__claude_ai_Atlassian__getJiraIssue', { cloudId: 'cloud-a', issueIdOrKey: 'ST-1' })).toBeNull()
   })
 
   // worfy-polish ticket 558.

@@ -184,10 +184,14 @@ describe('queueAction: what "⋯" of an Epic frame offers for the queue', () => 
     expect(queueAction(THREE, 'other', { add: ['other'], remove: [] })).toBe('remove')
   })
 
-  it('nothing for the Epic running or finished, for a removal that waits, with no run and while stopping', () => {
+  it('Keep in queue: an Epic whose removal waits for the end of the Wave (worfy-polish ticket 570)', () => {
+    expect(queueAction(THREE, 'search', { add: [], remove: ['search'] })).toBe('keep')
+    expect(queueAction({ ...THREE, stopping: true }, 'search', { add: [], remove: ['search'] })).toBeNull()
+  })
+
+  it('nothing for the Epic running or finished, with no run and while stopping', () => {
     expect(queueAction(THREE, 'checkout', NO_EDITS)).toBeNull()
     expect(queueAction(THREE, 'demo', NO_EDITS)).toBeNull()
-    expect(queueAction(THREE, 'search', { add: [], remove: ['search'] })).toBeNull()
     expect(queueAction({ ...THREE, status: 'stopped' }, 'other', NO_EDITS)).toBeNull()
     expect(queueAction({ ...THREE, stopping: true }, 'other', NO_EDITS)).toBeNull()
     expect(queueAction(undefined, 'other', NO_EDITS)).toBeNull()

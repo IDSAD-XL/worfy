@@ -13,7 +13,8 @@ import { claudeHome } from '../../storage/paths'
 import { vendorAccountStore } from '../../vendors/accounts-store'
 import { privateSkillsFolder } from '../../vendors/claude/query'
 import { accountUnreadReason, readGithubAccount, readProfileFolder, readResolvedProfile } from '../../workflow/profile'
-import type { ChatFacts, ProjectFacts, RepositoryFacts } from './facts'
+import { appJiraSites } from '../sources/jira-sites-app'
+import type { ChatFacts, JiraSiteFacts, ProjectFacts, RepositoryFacts } from './facts'
 
 const GIT_TIMEOUT_MS = 3_000
 /** Each Project starts a few short processes; this many Projects at a time. */
@@ -58,11 +59,22 @@ async function projectFacts(project: { id: string; name: string; path: string },
   }
 }
 
+/** The Jira sites as the check knows them; none when their file cannot be read. */
+function jiraSiteFacts(): JiraSiteFacts[] {
+  try {
+    return appJiraSites().list().map(({ id, name, on, connectors }) => ({ site: name, cloudId: id, connectors, on }))
+  } catch (error) {
+    console.warn('[assistant] the Jira sites could not be read', error)
+    return []
+  }
+}
+
 /** The facts of this Machine now; `language`: the name of the Guide's language. */
 export async function gatherChatFacts(language: string): Promise<ChatFacts> {
   const env = await harnessScriptEnv()
   const listed = projectStore().list()
   const projects: ProjectFacts[] = []
   for (let at = 0; at < listed.length; at += PROJECTS_AT_ONCE) projects.push(...(await Promise.all(listed.slice(at, at + PROJECTS_AT_ONCE).map((project) => projectFacts(project, env)))))
-  return { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, language, skills: join(claudeHome(), 'skills'), projects }
+  const jiraSites = jiraSiteFacts()
+  return { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, language, skills: join(claudeHome(), 'skills'), projects, ...(jiraSites.length === 0 ? {} : { jiraSites }) }
 }

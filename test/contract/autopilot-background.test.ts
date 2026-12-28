@@ -19,6 +19,7 @@ import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, STATUS_BY_APP_VARIABLE, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
+import { interruptWork } from '../../src/main/diagnostics/memory-watch-app'
 import { LayoutStore } from '../../src/main/layout/store'
 import { Autopilot, STOP_TEXT } from '../../src/main/autopilot/run'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
@@ -792,6 +793,32 @@ describe('Autopilot waits for the background tasks of its Orchestrator', () => {
     expect(await h.kinds()).not.toContain('wave-finished')
     h.clock.fire(TASKS_GRACE_MS)
     await until(async () => (await h.kinds()).includes('wave-finished'), 'Wave 1 to finish')
+  })
+
+  // "Interrupt" of the warning that the memory runs out (worfy-polish ticket 550): the tasks end, and the Wave is not sent again.
+  it('an Interrupt that ends the background tasks between two turns stops the run as interrupted', async () => {
+    const h = harness()
+    await waveWaitsForTasks(h)
+    expect(await interruptWork(h.registry, (await h.session()).id, 2)).toBe(true)
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ reason: 'interrupted' })
+    h.clock.fire(TASKS_GRACE_MS)
+    h.clock.fire(BACKGROUND_STALL_MS)
+    expect((await h.kinds()).filter((kind) => kind === 'wave-started')).toHaveLength(1)
+    expect(h.results()).toBe(1)
+  })
+
+  it('the same Interrupt in a turn whose agent never answers stops the run as interrupted', async () => {
+    const lines = readFileSync(join(scriptsDir, 'autopilot-background.jsonl'), 'utf8').trim().split('\n')
+    const end = lines.findIndex((line) => (JSON.parse(line) as { type?: string }).type === 'result')
+    writeFileSync(join(scriptsDir, 'silent-turn.jsonl'), `${[...lines.slice(0, end), '{"fake":"wait_release","name":"never"}'].join('\n')}\n`)
+    const h = harness({ script: 'silent-turn' })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(async () => (await taskIds(h)).length === 2, 'the turn with its two tasks')
+    await until(async () => (await h.kinds()).includes('wave-started'), 'Wave 1')
+    expect(await interruptWork(h.registry, (await h.session()).id, 2, HALT_MS)).toBe(true)
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ reason: 'interrupted' })
   })
 
   it('app-quit with live tasks lists them in run-stopped', async () => {

@@ -376,7 +376,7 @@ export class ActionLauncher {
   private autopilot: { running(projectId: string): boolean } | null = null
 
   constructor(private readonly deps: LaunchDeps) {
-    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves)
+    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves, (projectId, epic, sdkId) => this.bind(projectId, sdkId, { kind: 'epic', epic }))
   }
 
   /** Autopilot tells the launcher where it runs, once it exists (src/main/ipc/autopilot.ts). */
@@ -539,8 +539,7 @@ export class ActionLauncher {
   async runWave(projectId: string, epic: string): Promise<RunWaveResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(AUTOPILOT_RUNNING_HINT)
     const key = JSON.stringify([projectId, epic])
-    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
-    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
+    this.refuseUnderWay(projectId, epic, this.sendingWaves.has(key) ? 'sending' : undefined)
     // Taken before the first await: of two clicks that arrive together one sends.
     this.sendingWaves.add(key)
     try {
@@ -549,6 +548,10 @@ export class ActionLauncher {
     } finally {
       this.sendingWaves.delete(key)
     }
+  }
+
+  private refuseUnderWay(projectId: string, epic: string, now: Parameters<typeof waveUnderWayHint>[1] | null = this.waves?.underWay(projectId, epic) ?? null): void {
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
   }
 
   /**
@@ -673,6 +676,8 @@ export class ActionLauncher {
     if (!state.enabled) throw new Error(state.reason)
     const view = await this.deps.orchestrators.open(projectId)
     if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
+    // Asked again: a Session that started now took the queue of the one before, and the same Wave may wait there (worfy-polish 568).
+    if (!autopilot) this.refuseUnderWay(projectId, epic)
     const session = this.deps.registry.get(view.sessionId)
     const wave = continuation === undefined ? state.text : waveWithContinuation(state.text, continuation)
     const text = brief ? waveBriefText(epic, wave) : wave
@@ -682,12 +687,12 @@ export class ActionLauncher {
     // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event. From send() itself: a
     // second masking may come out otherwise, and the run would wait for a turn it does not know (worfy-polish 427).
     let given = text
-    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), ...(autopilot ? {} : { wave: epic }), onText: (masked) => (given = masked) })
     const target: BindingTarget = { kind: 'epic', epic }
     // In the queue it may wait behind a `/clear`: the Binding is of the conversation the Wave runs in, not of the one before
     // (worfy-polish ticket 539). Autopilot's goes to an Orchestrator with nothing in its queue (setUnattended).
     const later = !autopilot && delivery === 'queued' && this.waves !== null
-    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery, { began: later ? (sdkId) => this.bind(projectId, sdkId, target) : null })
+    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery, { binds: later })
     if (!later) this.bindWhenKnown(projectId, session, target)
     return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
   }
