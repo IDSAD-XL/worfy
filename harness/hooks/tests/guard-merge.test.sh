@@ -307,6 +307,8 @@ CASES
 git -C "$R" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 base origin/HEAD
 rule "worktree.base origin/HEAD: a push into the branch it points to -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$W")"
+git -C "$R" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+rule "worktree.base origin/HEAD: a push into its branch from a folder the command makes first -> deny" push-main "$(bash_ 'mkdir -p made && cd made && git push origin HEAD:trunk' "$W")"
 git -C "$R" symbolic-ref -d refs/remotes/origin/HEAD
 rule "worktree.base origin/HEAD that points nowhere: main -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$W")"
 git -C "$R" remote add up git@git.example.test:acme/up.git
