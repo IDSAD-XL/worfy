@@ -8,6 +8,10 @@
 //     (eslint-plugin-react-hooks 7.1.1 says 7.0.0).
 // So eslint.config.js gives its own plugin, which every file has, this version: a hash of the config, of the modules
 // it imports from the repository and of both lock files, the one of the repository and the one of what is installed.
+//
+// What the version does not cure: ESLint takes the hash of a file after it checked it. A file that changes in between, or
+// gets back the text it had before an `eslint --fix` on the same cache, can stay "clean" until its next change. CI starts
+// without a cache.
 
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
