@@ -10,7 +10,6 @@ import { useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label as shortcutLabel } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
-import { escapeBelongsToPopup } from '../theme/open-layers'
 import { attachFiles as attachFilesIn, pastedImages, takeAttached, WAIT_FOR_MASK, WAIT_FOR_PASTE, type FileKind } from './attach-files'
 import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
@@ -34,7 +33,8 @@ import { useSlashMenu } from './SlashMenu'
 // The input field of a Session: Return sends, Shift+Return starts a new line, ↑ and ↓ in an empty
 // field step through the prompts sent before, and the field grows with its text (growing-field.ts). While the
 // Session runs a turn, Return still sends: main puts the message in the Session's queue and sends
-// it after the turn (ticket 19); "Interrupt" (or Escape) stops the turn. Items of the bottom bar
+// it after the turn (ticket 19); only "Interrupt" stops the turn: Escape closes what is open over the
+// field and never stops it (worfy-polish ticket 560). Items of the bottom bar
 // come from composer/ (composer/index.ts): the model, effort and permission pickers and the queue
 // chip (ticket 19).
 //
@@ -63,7 +63,7 @@ import { useSlashMenu } from './SlashMenu'
 // A Product Session's field (`product`; worfy-product-session ticket 19, Q4) is one line under the text:
 // attaching and an icon Send. Its bar has no MCP chip, context meter, queue, pickers or hints
 // (PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS), and no Interrupt: the view's header has one (worfy-polish ticket 133).
-// Return still sends, while a turn runs main still queues, and Escape still interrupts.
+// Return still sends, and while a turn runs main still queues.
 //
 // What is typed and not sent is the field's draft (`draft`, drafts.ts; worfy-polish ticket 95): a field
 // made again — another Session picked and back, another Project, a restart — opens with it, and a
@@ -525,16 +525,6 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       void send()
       return
     }
-    // A press a popup of the field already took (it called preventDefault) closed that popup: one
-    // press, one action, so the turn goes on (worfy-ui-kit ticket 02). The native event, because a
-    // listener outside React may have taken it before React saw the press. An open kit popup takes
-    // the press later, in Base UI's listener on the document, so the field asks the open-layers
-    // helper about it (ticket 03, ADR-0106).
-    if (event.key === 'Escape' && busy && !event.nativeEvent.defaultPrevented && !escapeBelongsToPopup(event.currentTarget)) {
-      event.preventDefault()
-      onInterrupt()
-      return
-    }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       // Only an empty field, or one that still shows a prompt from the history, steps through it.
       if (text !== '' && !browsing) return
@@ -686,7 +676,6 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     <button type="button" className="w-session__button" data-testid="input-interrupt" {...writeAction(readOnly, onInterrupt)}>
       <StopIcon />
       Interrupt
-      <kbd className="w-session__kbd w-mono">esc</kbd>
     </button>
   ) : null
   // A Product Session's Send (worfy-polish ticket 133): a kit icon button with the key in its tooltip. An empty

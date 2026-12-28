@@ -311,10 +311,10 @@ none was moved. Only a Session that worfy runs on Claude Code has
 it: no Codex Session, and no Session of a terminal or of another app. It needs the same access from a Linked machine as
 Interrupt: on a read-only screen it shows inactive and says why.
 
-**Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
-closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, or an ADR open beside the
-chat, only closes it and leaves the turn running; the next Esc in the field interrupts. Interrupt holds
-the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
+**Interrupt.** The buttons in the Session view's header and in its input field work in `busy` and `needs_permission`. No
+key interrupts a turn; from the keyboard, Tab reaches the button. Esc in the field closes what is open over it, such as the
+slash menu, the "N queued" list or an ADR beside the chat, and otherwise does nothing: the turn goes on, and the text and
+the focus stay. Interrupt holds the queue, cancels open permission requests and questions, and asks Claude Code to stop the turn. While worfy
 has not started the agent's process yet, for example as it waits for the one before to exit, the message has reached no
 agent: it goes back to the queue, held, and the chat says that the turn was interrupted. A press that finds no turn to
 stop, because it ended at that moment, says `Nothing to interrupt: no turn runs any more`.
@@ -634,24 +634,21 @@ the original. One message sends 2000 hidden values as they are at most: a paste 
 which says so and still inserts it masked. Only the values whose placeholders stand in the field count. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in
 Detect only. While the sheet
 is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
-a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
-agent then. A shorter paste goes into the field masked at once, with no sheet.
+a click outside the window puts nothing in, also while main is still masking the paste. A shorter paste goes into the field masked at once, with no sheet.
 
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
 to comment". The popover shows the quote, takes a text and up to 3 images (a file from "Add image", ⌘V, or a drop), and
 saves with ⌘↵; Cancel discards it. An Esc, in it or outside it, or a click outside closes a popover left unchanged; with
-a text or an image added it stays, shakes and asks to save or cancel first. An Esc in the input field of a busy Session
-interrupts the turn and leaves the popover as it is. A comment may be images alone. The images of one message's comments are 10
+a text or an image added it stays, shakes and asks to save or cancel first. A comment may be images alone. The images of one message's comments are 10
 at most, and an image's long side is scaled down to 1568 pixels before main checks it. The popover belongs to the Session
 it was opened in: another Session shown does not have it, and it is open again on the way back, with its text and images,
 until the window closes. When the comment of an edit was sent or deleted meanwhile, Save says so, and the next Save adds
 the text as a new comment.
 
 - The quote gets a light green ground and a green underline: the accent in the dark theme, the ready dot's green in the
-  light one. Hovering it shows the comment with Edit and Delete; Delete offers Undo. Esc closes that card, unless the
-  input field of a busy Session takes it to interrupt the turn.
+  light one. Hovering it shows the comment with Edit and Delete; Delete offers Undo. Esc closes that card.
 - A new selection may not overlap a comment not sent yet: the button says "Overlaps a comment · Open it". Right next to
   one, or over a sent quote, it may.
 - The tray above the input field says "N comments on M messages", with a chip per comment in text order and Clear. A

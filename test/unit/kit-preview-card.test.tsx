@@ -7,7 +7,7 @@ import { useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } fr
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PreviewCard, type PreviewCardProps } from '../../src/renderer/theme/kit/PreviewCard'
 import { LAYERS } from '../../src/renderer/theme/layers'
-import { escapeBelongsToPopup, openLayers } from '../../src/renderer/theme/open-layers'
+import { openLayers } from '../../src/renderer/theme/open-layers'
 
 /** Lets Base UI's effects and timers run: the delays below are 10 ms. */
 const flush = (ms = 40) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)))
@@ -205,8 +205,7 @@ describe('the kit PreviewCard', () => {
       enter(trigger())
       await flush()
       expect(card()).not.toBeNull()
-      // The chat's message field interrupting a running turn: it asks first, then takes the press.
-      expect(escapeBelongsToPopup(field)).toBe(false)
+      // As the chat's message field does while its slash menu is open.
       field.addEventListener('keydown', (event) => event.preventDefault())
       act(() => {
         field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))

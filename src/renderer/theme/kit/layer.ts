@@ -15,7 +15,7 @@
  *   press. Base UI 1.9.0 does the same from onKeyDown handlers of its own on the popup and the
  *   trigger, but that is its internal (ADR-0106, item 7); the kit does not rely on it. An Esc
  *   pressed anywhere else Base UI takes only in its listener on the document, after every React
- *   handler: a field that keeps the focus asks `escapeBelongsToPopup` (theme/open-layers.ts);
+ *   handler: a field that keeps the focus and has nothing of its own to close leaves the press alone;
  * - toasts keep clear of it (`data-toast-keep-out`, toast/ToastRegion.tsx);
  * - a popup of a Node on the Canvas carries `nodrag`, `nopan` and `nowheel` for React Flow and the
  *   in-node mark: a press inside it leaves the Node active (canvas/Canvas.tsx).

@@ -1,13 +1,12 @@
 // The popovers of the composer during an agent turn (worfy-ui-kit ticket 10, ADR-0106 item 7): Queued
 // messages (session/composer/Queue.tsx) and Effort (session/composer/Pickers.tsx) are Popovers of the kit
-// under the message field (session/MessageInput.tsx), whose Esc interrupts a busy Session. One press, one
-// action: Esc in an open popover closes it, gives the focus back to its button and does not interrupt
-// the turn; the next Esc in the field does. A press outside closes the list too. The ProductSessionPanel
-// shows neither popover (product-session.ts, PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS), so it has no case here.
-// The popover of a quote comment and the card of a comment (session/QuoteCommentParts.tsx) leave an Esc
-// pressed in the field to the field: it interrupts the turn, and the comment's text stays.
-// The ADR panel (shell/sidebar/AdrSection.tsx) is no popup of the kit, but it closes on an Esc pressed anywhere in
-// the window, so the field leaves it that press as well (worfy-polish ticket 458).
+// under the message field (session/MessageInput.tsx). Esc in an open popover closes it and gives the focus
+// back to its button; no Esc, there or in the field, interrupts the turn (worfy-polish ticket 560). A press
+// outside closes the list too. The ProductSessionPanel shows neither popover (product-session.ts,
+// PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS), so it has no case here.
+// An Esc pressed in the field closes what is open elsewhere, as with the agent idle: the card of a quote
+// comment and an unchanged popover of one (session/QuoteCommentParts.tsx; a changed one asks to save or
+// cancel first), and the ADR panel (shell/sidebar/AdrSection.tsx), which listens on the window.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Popover as QuotePopover } from '../../src/renderer/session/QuoteCommentParts'
@@ -75,7 +74,7 @@ async function mountBusy() {
 }
 
 describe('Esc in a popover of the composer while the agent works', () => {
-  it('Queued messages: the focus goes in; Esc closes the list and gives the focus back to the chip, the turn goes on; the next Esc in the field interrupts', async () => {
+  it('Queued messages: the focus goes in; Esc closes the list and gives the focus back to the chip; the turn goes on, after the next Esc in the field too', async () => {
     const { field, onInterrupt } = await mountBusy()
     const chip = screen.getByTestId('queue-chip')
     act(() => chip.focus())
@@ -91,10 +90,9 @@ describe('Esc in a popover of the composer while the agent works', () => {
     expect(pressed).toBe(false)
     expect(screen.queryByRole('dialog', { name: 'Queued messages' })).toBeNull()
     expect(document.activeElement).toBe(chip)
-    expect(onInterrupt).not.toHaveBeenCalled()
 
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    expect(onInterrupt).not.toHaveBeenCalled()
   })
 
   it('Queued messages: the list itself takes the focus, not the Remove button of a message: Enter pressed twice on the chip takes nothing out', async () => {
@@ -152,7 +150,7 @@ describe('Esc in a popover of the composer while the agent works', () => {
     expect(screen.getByTestId('queue-list').querySelector('.w-queue__title')?.textContent).toBe(title)
   })
 
-  it('Effort: Esc on the slider closes the popover and gives the focus back to the button, the turn goes on; the next Esc in the field interrupts', async () => {
+  it('Effort: Esc on the slider closes the popover and gives the focus back to the button; the turn goes on, after the next Esc in the field too', async () => {
     const { field, onInterrupt } = await mountBusy()
     const button = screen.getByTestId<HTMLButtonElement>('picker-effort')
     await vi.waitFor(() => expect(button.disabled).toBe(false))
@@ -165,17 +163,16 @@ describe('Esc in a popover of the composer while the agent works', () => {
     await settle()
     expect(screen.queryByTestId('effort-popover')).toBeNull()
     expect(document.activeElement).toBe(button)
-    expect(onInterrupt).not.toHaveBeenCalled()
 
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    expect(onInterrupt).not.toHaveBeenCalled()
   })
 })
 
 describe('Esc in the message field while a quote comment is open and the agent works', () => {
   const QUOTE: QuotePopover = { id: null, anchor: 'm1#0', start: 0, end: 4, quote: 'the lint step', messageAt: null, text: 'Not lost.', images: [], reading: 0, error: null, was: { text: '', images: 0 } }
 
-  it('the popover of a comment with its text written: Esc in the field interrupts the turn, the popover and its text stay', async () => {
+  it('the popover of a comment with its text written: Esc in the field asks to save or cancel, the text stays and the turn goes on', async () => {
     const { CommentPopover } = await import('../../src/renderer/session/QuoteCommentParts')
     const { field, onInterrupt } = await mountBusy()
     const onCancel = vi.fn()
@@ -204,13 +201,13 @@ describe('Esc in the message field while a quote comment is open and the agent w
       field.dispatchEvent(pressed)
     })
     await settle()
-    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    expect(onInterrupt).not.toHaveBeenCalled()
     expect(onCancel).not.toHaveBeenCalled()
-    expect(onOutside).not.toHaveBeenCalled()
+    expect(onOutside).toHaveBeenCalledTimes(1)
     expect((screen.getByTestId('quote-popover-text') as HTMLTextAreaElement).value).toBe('Not lost.')
   })
 
-  it('the card of a comment under the pointer: Esc in the field interrupts the turn', async () => {
+  it('the card of a comment under the pointer: Esc in the field closes the card and the turn goes on', async () => {
     const { HoverCard } = await import('../../src/renderer/session/QuoteCommentParts')
     const { field, onInterrupt } = await mountBusy()
     const comment = { id: 'c1', anchor: 'm1#0', start: 0, end: 4, quote: 'the lint step', messageAt: null, text: 'Keep it.', images: [], at: 1 } as QuoteComment
@@ -223,13 +220,13 @@ describe('Esc in the message field while a quote comment is open and the agent w
       field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     })
     await settle()
-    expect(onInterrupt).toHaveBeenCalledTimes(1)
-    expect(onLeave).not.toHaveBeenCalled()
+    expect(onInterrupt).not.toHaveBeenCalled()
+    expect(onLeave).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('Esc in the message field while an ADR is open beside the chat and the agent works', () => {
-  it('the first Esc closes the ADR alone; the next one interrupts the turn', async () => {
+  it('Esc closes the ADR alone; the next one changes nothing, and the turn goes on', async () => {
     const { field, onInterrupt } = await mountBusy()
     const adr = { path: 'docs/adr/0001-a.md', number: '0001', title: 'First', status: null, version: 'v1' }
     const channels: Record<string, unknown> = {
@@ -250,10 +247,9 @@ describe('Esc in the message field while an ADR is open beside the chat and the 
     expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false)
     await settle()
     expect(screen.queryByTestId('adr-panel')).toBeNull()
-    expect(onInterrupt).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
 
-    fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(1)
+    expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(true)
+    expect(onInterrupt).not.toHaveBeenCalled()
   })
 })

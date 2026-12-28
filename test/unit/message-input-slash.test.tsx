@@ -269,15 +269,14 @@ describe('the slash menu', () => {
     await vi.waitFor(() => expect(items()).toEqual(['ship-ticket', 'reship']))
   })
 
-  it('Escape on the open menu during a turn closes the menu and does not interrupt; the next Escape does', async () => {
+  it('Escape on the open menu during a turn closes the menu; neither it nor the next Escape interrupts the turn', async () => {
     const { type, key, interrupt } = await mount(undefined, { busy: true })
     await type('/s')
     await vi.waitFor(() => expect(items()).not.toEqual([]))
     expect(await key('Escape')).toBe(false)
     expect(screen.queryByTestId('slash-menu')).toBeNull()
+    expect(await key('Escape')).toBe(true)
     expect(interrupt).not.toHaveBeenCalled()
-    await key('Escape')
-    expect(interrupt).toHaveBeenCalledTimes(1)
   })
 
   it('↑ and ↓ on the open menu move the selection only: the field keeps its text and the caret stays', async () => {

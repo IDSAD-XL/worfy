@@ -106,7 +106,6 @@ export const SHORTCUTS = {
   back: { id: 'session.back', title: 'Back to what started the Subagent', group: 'Session', scope: 'session view', keys: primary('[') },
   send: { id: 'session.send', title: 'Send the message', group: 'Session', scope: 'composer', keys: { key: 'Enter' } },
   newLine: { id: 'session.new-line', title: 'New line', group: 'Session', scope: 'composer', keys: { shift: true, key: 'Enter' } },
-  interrupt: { id: 'session.interrupt', title: 'Interrupt the turn', group: 'Session', scope: 'composer', keys: { key: 'Escape', name: 'Esc' } },
   history: { id: 'session.history', title: 'Earlier and later messages', group: 'Session', scope: 'composer', keys: { key: 'ArrowUp', also: ['ArrowDown'], name: '↑↓' } },
   slashSelect: { id: 'session.slash-select', title: 'Choose the slash command', group: 'Session', scope: 'slash menu', keys: { key: 'Enter' } },
   // Comments on quotes of an answer (worfy-polish ticket 102): with text of an agent's message selected, and in the comment's box.

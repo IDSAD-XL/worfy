@@ -545,11 +545,11 @@ describe('MessageInput', () => {
     expect(field.value).toBe('typed')
   })
 
-  it('while the Session is busy, shows Interrupt (Escape too) and Return queues the message', async () => {
+  it('while the Session is busy, shows Interrupt (Escape is not its key) and Return queues the message', async () => {
     const { field, onSend, onInterrupt } = await mountInput({ busy: true })
     fireEvent.click(screen.getByTestId('input-interrupt'))
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(2)
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Return to queue')).toBeTruthy()
     expect(screen.getByTestId('input-send').getAttribute('aria-label')).toBe('Queue message')
     fireEvent.change(field, { target: { value: 'later' } })
@@ -1895,18 +1895,20 @@ describe('SessionPanel', () => {
 
     // worfy-polish ticket 133 (owner 2026-11-20): the header's Interrupt stops the turn, so the field's line has no
     // Interrupt of its own; Send is an icon button named «Send» whose tooltip names the key.
-    it('a Product Session\'s field has no Interrupt during a turn: the header has it, Esc in the field still interrupts', async () => {
+    it('a Product Session\'s field has no Interrupt during a turn: the header has it, names no key, and Esc in the field interrupts nothing', async () => {
       await mountKind('product', 'busy')
       const input = screen.getByTestId('message-input')
       expect(within(input).queryByTestId('input-interrupt')).toBeNull()
       expect(within(input).queryByText('Interrupt')).toBeNull()
       const header = within(screen.getByRole('banner')).getByTestId<HTMLButtonElement>('session-interrupt')
       expect(header.disabled).toBe(false)
+      expect(header.textContent).toBe('Interrupt')
+      const interrupts = () => asked.filter((each) => each.channel === 'agent.interrupt')
+      const field = within(input).getByRole('textbox', { name: 'Message Product Session' })
+      for (let press = 0; press < 10; press++) fireEvent.keyDown(field, { key: 'Escape' })
+      expect(interrupts()).toEqual([])
       fireEvent.click(header)
-      expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'live-1' } })
-      const before = asked.filter((each) => each.channel === 'agent.interrupt').length
-      fireEvent.keyDown(within(input).getByRole('textbox', { name: 'Message Product Session' }), { key: 'Escape' })
-      expect(asked.filter((each) => each.channel === 'agent.interrupt').length).toBe(before + 1)
+      expect(interrupts()).toEqual([{ channel: 'agent.interrupt', input: { sessionId: 'live-1' } }])
     })
 
     it.each(['idle', 'busy'] as const)('a Product Session\'s Send (%s) is an icon button named «Send», its tooltip names the key; Return sends (queues during a turn)', async (state) => {
