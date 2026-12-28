@@ -451,7 +451,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Update automatically»: какой Update собирается и ожидание тихого `main` | `src/main/update/auto.ts` |
 | Clone, сборка, `build.log`, недостающие инструменты | `src/main/update/build.ts` |
 | Работает ли что-нибудь и есть ли несохранённый Canvas | `src/main/update/idle.ts`, для чата Assistant-а `src/main/assistant/session/chat-work.ts` |
-| Вопрос о несохранённом Canvas при «Restart now» и при откате | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
+| Вопрос о несохранённом Canvas и о чате Assistant-а, который ещё работает, при «Restart now» и при откате | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | «Restart now», «Restart when idle», откат, итог последнего перезапуска | `src/main/update/restart.ts` |
 | «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |
 | Продолжение Orchestrator-ов после перезапуска на границе Wave | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, тексты в `src/shared/agent/continue-plan.ts` |

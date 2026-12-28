@@ -334,6 +334,7 @@ Machine показывает Project. Без такого окна страни�
 | Sidebar и viewport | `src/renderer/canvas/nodes/BrowserSidebar.tsx`, `src/renderer/canvas/nodes/browser-viewport.ts` |
 | Слой страниц; без мыши для них во время жеста | `src/renderer/canvas/overlays/BrowserLayer.tsx`, `src/renderer/canvas/overlays/browser-pages.ts`, `src/renderer/canvas/nodes/frames-step-aside.ts` |
 | Сторона окна в управлении, кадрах и состояниях | `src/renderer/browser/control.ts`, `src/renderer/browser/frames.ts`, `src/renderer/browser/lives.ts` |
+| Вопрос перед тем, как закроются страницы Project-а | `src/renderer/projects/leave-question.ts`, `src/renderer/projects/LeaveQuestion.tsx`, `leaving` в `src/main/browser/live.ts` |
 | Settings → Browser; Family | `src/renderer/settings/BrowserSection.tsx`, `src/shared/settings/app-settings.ts`, `src/renderer/canvas/family.ts` |
 | Как implementer пользуется Browser | `harness/skills/ship-ticket/implementer-browser-checks.md` |
 
@@ -349,6 +350,8 @@ main guest по `browser.page.live`. Main принимает только guest,
 - `test/e2e/browser.spec.ts`: рамка, адрес, история, перезапуск, Open bar.
 - `test/e2e/browser-layer.spec.ts`, `test/e2e/browser-focus.spec.ts`, `test/e2e/browser-viewport.spec.ts`: страница.
 - `test/e2e/browser-sleep.spec.ts`, `test/unit/browser-sleep.test.ts`: правила и предел.
+- `test/unit/leave-question.test.tsx`: каждый путь из Project-а с несохранёнными изменениями, без них и со страницей,
+  которая не отвечает.
 - `test/e2e/browser-mcp.spec.ts`, `test/contract/browser-tools.test.ts`: инструменты, origin-ы, пароли, перехват, вход.
 - `test/contract/browser-lifecycle.test.ts`, `test/e2e/browser-family.spec.ts`: уход с Session, ⌘Z, Family.
 - `test/contract/session-clear-carries.test.ts`, `test/contract/browser-lifecycle.test.ts`: `/clear`, новая Session

@@ -63,9 +63,10 @@ machine с доступом read-only команда неактивна.
   после ответа, и отказ получает Session, которая просила.
 
 Старт, которому отказали эти проверки, не пишет journal и не держит экран включённым. «Start anyway» запускает run, хотя
-оба run-а будут брать одни и те же Ticket-ы. Другого пути мимо этого отказа нет, и он действует на весь run: об Epic-е, который
-добавили в его очередь позже, тоже не спрашивают. Linked machine, которая не подключена или не ответила за 3 секунды, старт не
-блокирует: chip «on <Machine>» называет её в своём tooltip. Project без remote `origin` никого не спрашивает.
+оба run-а будут брать одни и те же Ticket-ы. Другого пути мимо этого отказа нет, и «Start anyway» действует на весь
+run: об Epic-е, который добавили в его очередь позже, тоже не спрашивают. Linked machine, которая не подключена или не
+ответила за 3 секунды, старт не блокирует: chip «on <Machine>» называет её в своём tooltip. Project без remote `origin`
+никого не спрашивает.
 
 **Пока Orchestrator занят** — в turn-е, с живыми background task-ами или с сообщениями в очереди — старт не получает
 отказ. Run начинается сразу, его journal открывается строками `run-started` и `orchestrator-busy`, а строка состояния говорит
@@ -79,7 +80,8 @@ Session человека после run-а. Затем проверки из с�
 продолженный после перезапуска приложения, вместо этого
 [остаётся оборванным](autopilot-faults.md#после-перезапуска-приложения). keep-awake включается только при
 настоящем старте. **Stop** (и Force stop) на ожидающем run-е его отменяет:
-`start-cancelled`, Orchestrator не трогается. **Start now** (канал `autopilot.startNow`) не ждёт: останавливает turn и
+`start-cancelled`, Orchestrator не трогается. Так же и когда Stop приходит, пока идут проверки, в том числе после
+Start now, и что бы проверки ни ответили. **Start now** (канал `autopilot.startNow`) не ждёт: останавливает turn и
 background task-и Orchestrator-а, пишет их в journal как `tasks-killed` с причиной `start-now` и сразу запускает run.
 Проверки из списка выше идут и здесь, так что Start now тоже может закончить run с `start-refused`.
 Сообщения очереди run-у не уходят: они возвращаются в Session человека после run-а, придержанными, и тогда, когда worfy
@@ -127,13 +129,13 @@ toast ошибки с причиной.
 | `stopping · 2 tickets in work` | Пришёл Stop. Два Ticket-а текущей Wave в работе. Если таких нет, строка говорит `stopping`. |
 | `stopped: no ready wave` | Run окончен, с причиной (см. [Почему run останавливается](autopilot-faults.md#почему-run-останавливается)). |
 | `cut off by restart · 14:05` | Перезапуск приложения оборвал run в 14:05, и тот сам не пошёл дальше: обрыв был больше часа назад, или run уже дважды продолжался за этот час. Рядом стоят **Resume** и **Discard**, и кнопка Autopilot ждёт их ([после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения)). Те же две кнопки стоят в его Ask-е Resume в Needs you Project panel. Если в конце стоит `· goes on`, решать никому не нужно: run скоро сам пойдёт дальше, как только у Linked machines будет время подключиться. |
-| `stopped: turn error · 2 background tasks still run` | Run окончен и сразу отдал Orchestrator человеку; две его фоновые задачи ещё идут там. |
+| `stopped: turn error · 2 background tasks still run` | Run окончен и сразу отдал Orchestrator человеку; два его background task-а ещё идут там. |
 | `Epic 2/3: checkout · Wave 1 · running` | Run над очередью из трёх Epic-ов идёт по второму, `checkout`. Любая строка выше получает такое начало, когда в очереди больше одного Epic-а, и после остановки тоже. |
 
 **В Project panel.** То, что run оставляет вам, — Ask Resume в Needs you Project panel Orchestrator-а
 ([Project panel](project-panel.md#needs-you)): run, оборванный перезапуском, — с Resume и Discard; run, кончившийся
 сбоем, — с причиной из его journal-а, «Start again…» (это окно Start Autopilot над его Epic-ом) и Dismiss; Ticket, оставленный
-из-за неизвестных побочных эффектов, — с «Checked, include». Run, который остановил человек, Ask-а не даёт. Epic, который
+из-за unknown side effects, — с «Checked, include». Run, который остановил человек, Ask-а не даёт. Epic, который
 ведёт run, несёт chip Autopilot в In work той же Project panel.
 
 **Run над очередью Epic-ов** проходит её по порядку, по одному Epic-у за раз, в одном Run mode; названные Ticket-ы
@@ -150,7 +152,7 @@ Ticket-ы для владельца (`blocked` с `Waits: owner`, `blocked` бе
 ([Ticket, который остаётся в работе](autopilot-faults.md#ticket-который-остаётся-в-работе)).
 Любая другая остановка или другие оставшиеся Ticket-ы
 останавливают весь run. Дойдя до следующего Epic-а, run снова спрашивает Linked machines; Epic, который идёт в другом
-месте, пропускается. Когда Epic-ов не осталось, run останавливается с причиной последнего, но сначала отдаёт ход gate
+месте, пропускается. Когда Epic-ов не осталось, run останавливается с причиной последнего, но сначала идёт turn gate
 queue ([Почему run останавливается](autopilot-faults.md#почему-run-останавливается)). Исключение одно: в последнем
 Epic-е остались только Ticket-ы для владельца. Он получает `epic-finished` `waits-owner`, как пропущенный, и run
 останавливается с `waits-owner` (`Epic 3/3: billing · stopped: waits for owner`), так что у одного и того же состояния
@@ -348,7 +350,7 @@ turn, который начался с prompt-а этой Wave, или боле�
 ([ADR-0029](../../adr/0029-autopilot-waits-for-background-tasks.md)).
 
 **Wave называет свои Ticket-ы.** Текст run-а называет Ticket-ы из одного чтения workflow, а journal хранит ровно то, что
-ушло, потому что номер Wave из плана однажды отправил Orchestrator-а в закрытую Wave
+ушло, потому что номер Wave из плана однажды отправил Orchestrator-у закрытую Wave
 ([ADR-0033](../../adr/0033-autopilot-names-wave-tickets.md)).
 
 **Unattended.** В любом режиме, кроме `bypassPermissions`, Claude Code спросил бы перед tool, и никто бы не ответил.
@@ -489,7 +491,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `harness-behind` | Harness в `main` новее: после `run-started` и перед `wave-started`, когда счётчик изменился. |
 | `forecast` | Epic forecast на старте, один раз, после `run-started` и `harness-behind`, перед первой `wave-started`: Run mode, оставшиеся Wave и Ticket-ы, образцы, `low` и `high` (p10 и p90 доли недели, `null` при числе образцов меньше 5), `fit` (сколько Wave помещается до сброса окна на 7 дней с учётом резерва; только когда у run-а есть рекомендация, в Budget-aware или в Start window с включённым бюджетом, иначе `null`), `week` (число окна на 7 дней на старте), p90 длительности Wave с числом её образцов и `window` в Start window. Journal-ы, которые не читаются, дают `samples: 0`; run продолжается. В run-е на Codex `samples`, `fit` и `week` относятся к самому длинному окну Codex и только к прошлым Wave-ам на Codex. |
 | `wave-started`, `wave-finished` | Wave ушла или окончена. В `wave-started` есть отправленный текст, пропущенные Ticket-ы и `session` — id SDK session Orchestrator-а, в которую ушла Wave (имя её transcript-а), а также `account` и `signInFingerprint`, как в `run-started`. `held` называет Ticket-ы в `claimed`, которые оставил прошлый run или одна из Wave этого run-а и которые эта Wave не берёт, потому что в момент её отправки в Session жив background task. В обеих может быть `limits`: `{five_hour, seven_day}` в run-е на Claude Code, `{windows}` с окнами Codex в run-е на Codex. |
-| `ticket-status` | `Status:` Ticket-а Epic-а этого run-а изменился во время run-а: это видно по изменению, о котором сообщил watch workflow, или при последнем чтении прямо перед `run-stopped` (не при Force stop), а когда Wave в работе — прямо перед `run-suspended` (не после выключения системы). Чтение в конце turn-а Wave тоже пишет claim-ы, до `wave-finished`. Ticket, чей файл появился во время run-а, получает статус, с которым его увидели впервые. `claimed` сразу после `run-started` или `run-continued` или прямо перед `side-effects-checked` может повторять прежний claim: он говорит, по какому claim-у Ticket принадлежит run-у ([чей это Ticket](autopilot-faults.md#остановка)). То же верно для строки с `unread`: ветку worktree тогда прочитать не удалось, и в ней может лежать более новый claim. Есть `state` (`claimed`, `blocked`, `done`, `open`), а также `statusAt`, `reason` и `waits`, когда у Ticket-а есть такие строки ([ADR-0092](../../adr/0092-run-history.md)). |
+| `ticket-status` | `Status:` Ticket-а Epic-а этого run-а изменился во время run-а: это видно по изменению, о котором сообщил watch workflow, или при последнем чтении прямо перед `run-stopped` (не при Force stop), а когда Wave в работе — прямо перед `run-suspended` (не после выключения системы). Чтение в конце turn-а Wave тоже пишет claim-ы, до `wave-finished`. Ticket, чей файл появился во время run-а, получает статус, с которым его увидели впервые. `claimed` сразу после `run-started` или `run-continued` или прямо перед `side-effects-checked` может повторять прежний claim: он говорит, по какому claim-у Ticket принадлежит run-у ([чей это Ticket](autopilot-faults.md#остановка)). То же верно для строки с `unread`: ветку worktree тогда прочитать не удалось, и в ней может лежать более новый claim. Сразу после `run-started` строка может быть и о другом Epic-е, не о том, по которому идёт run: это Ticket, который прошлые run-ы оставили там и чей claim не называет ни один journal, со статусом, который у него на этом старте ([что берёт с собой следующий run](autopilot-faults.md#остановка)). Есть `state` (`claimed`, `blocked`, `done`, `open`), а также `statusAt`, `reason` и `waits`, когда у Ticket-а есть такие строки ([ADR-0092](../../adr/0092-run-history.md)). |
 | `narrow-round` | Состояние узкого круга исправления в PR Ticket-а Wave, один раз на Ticket и исход. |
 | `ticket-continued` | Ticket, который держал Wave, продолжается в следующей Wave: `ticket`, `attempt` (с 1), `of` (потолок, 2) и `cause` (`wave-unfinished` или `no-progress`). Идёт прямо перед `wave-started` продолжения, у которого есть `continuation` (`attempt`, `of`, `cause`). |
 | `ticket-set-aside` | Run попросил Orchestrator отложить Ticket после его продолжений: `ticket`, `cause`, `attempts`. |
@@ -508,10 +510,10 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `run-stopping` | Graceful Stop пришёл во время turn-а или task-ов, в том числе у «Process gate queue» (тогда без Ticket-ов), или между Wave (тоже без Ticket-ов). `left` называет Ticket-ы в `claimed`, над которыми никто не работает и которые run оставляет следующему, как и `run-stopped`, который придёт позже: так падение между этими двумя строками их не теряет. Поле пустое, когда к этому времени каждый из них в `done` или его взяли заново. Поля нет, когда таких Ticket-ов нет, при Stop во время Wave, чей turn уже начался, и в journal-ах старых сборок. `held` называет удержанные Ticket-ы, как и в `run-stopped`, который придёт позже. Её пишет и Cancel ожидания в чате Orchestrator-а, с `limits-timeout` или `turn-error`. На run — одна. Run с этой строкой после перезапуска приложения дальше не идёт: следует `run-stopped` с той же причиной, при выходе или при следующем старте. Сборка до этой пропускает строку, у которой Wave — 0. |
 | `gate-queue` | Run отправил «Process gate queue». |
 | `gate-queue-finished` | Turn «Process gate queue» закончился. Дальше идёт `run-stopped`. |
-| `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave; у run-а, который продолжился после перезапуска и кончился до новой Wave, — Ticket-ы оборванной Wave, и с любой другой причиной; для `user-stop` и `main-red` — Ticket-ы в `claimed`, над которыми никто не работает, как в `left` строки `run-stopping`. `held` называет Ticket-ы, удержанные из-за живого background task-а к моменту, когда run закончился, при любой причине: их берёт следующий run; если в строке этого поля нет, читается `held` последней строки `run-stopping` или `wave-started`. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). `cutAt` — когда приложение упало после того, как человек остановил run: строку тогда пишет старт приложения, и Run history кончает run в `cutAt`, на последней строке до падения. |
+| `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave; у run-а, который продолжился после перезапуска и кончился до новой Wave, — Ticket-ы оборванной Wave, и с любой другой причиной; для `user-stop` и `main-red` — Ticket-ы в `claimed`, над которыми никто не работает, как в `left` строки `run-stopping`; для `interrupted` и `send-failed` — такие Ticket-ы той Wave, которая так и не вышла из очереди Session. `held` называет Ticket-ы, удержанные из-за живого background task-а к моменту, когда run закончился, при любой причине: их берёт следующий run; если в строке этого поля нет, читается `held` последней строки `run-stopping` или `wave-started`. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). `cutAt` — когда приложение упало после того, как человек остановил run: строку тогда пишет старт приложения, и Run history кончает run в `cutAt`, на последней строке до падения. |
 | `run-suspended`, `run-continued`, `continue-refused` | Перезапуск приложения оборвал run, run идёт дальше после него или в продолжении отказано: см. [journal как checkpoint](autopilot-faults.md#journal-как-checkpoint-run-а). |
 | `unknown-side-effects`, `side-effects-checked` | У Ticket-а есть вызовы, эффект которых неизвестен, или человек их проверил: см. [Unknown side effects](autopilot-faults.md#unknown-side-effects). |
-| `orchestrator-returned` | Orchestrator снова Session человека, после остановки, которой пришлось ждать, или после Force stop. Остановка по причине самого run-а, не Stop и не Force stop, отдаёт его сразу, без перезапуска: тогда `tasks` перечисляет фоновые задачи, которые идут дальше в Session человека. |
+| `orchestrator-returned` | Orchestrator снова Session человека, после остановки, которой пришлось ждать, или после Force stop. Остановка по причине самого run-а, не Stop и не Force stop, отдаёт его сразу, без перезапуска: тогда `tasks` перечисляет background task-и, которые идут дальше в Session человека. |
 | `tasks-killed` | Task-и, которых ждал run, закончились вместе с процессом, при выходе или Force stop. С причиной `start-now` — task-и Orchestrator-а, которые остановил Start now. |
 
 #### Windows
@@ -536,7 +538,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | Test | Что покрывает |
 |---|---|
 | `test/unit/autopilot-cycle.test.ts` | Цикл: когда Wave считается оконченной и каждая причина остановки. |
-| `test/unit/autopilot-run.test.ts` | Run над скриптованной Session: какой результат заканчивает Wave, обе остановки, узкий круг исправления, gate queue, новая session на Wave, один run на Epic и origin. |
+| `test/unit/autopilot-run.test.ts` | Run над скриптованной Session: какой результат заканчивает Wave, обе остановки, сообщение run-а, убранное из очереди, Cancel во время проверок старта, turn человека, который упал между двумя Wave, узкий круг исправления, gate queue, новая session на Wave, один run на Epic и origin. |
 | `test/unit/autopilot-journal.test.ts` | Формат journal. |
 | `test/unit/autopilot-origin.test.ts` | Ключ origin. |
 | `test/unit/autopilot-power.test.ts` | Keep-awake. |

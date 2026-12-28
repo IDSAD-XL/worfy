@@ -21,7 +21,7 @@ token-ами, сводит их по Session, роли, Ticket-у, раунду,
 | Work track | **Limits by Epic** рядом с Hours by Epic и итог периода с потерями cache; щелчок открывает Where the Limits went за период, с вкладкой Vendors; в панели Span-а — Tokens, Read from cache и Share of the week | [Work track](work-track.md) |
 | Canvas | Chip вида `≈3% · 91% cached` на карточке Ticket-а и на Node Session; Node Orchestrator-а показывает chip там, где были доллары | [Transcripts and usage](transcripts-and-usage.md), «The share of the week on the Canvas» |
 | Session view | Поле шапки **Week**: доля недели этой Session на месте Cost | [Sessions](sessions.md) |
-| Перед потерей cache | Список моделей, строка над полем ввода и отсчёт Auto-continue говорят, что следующий запрос прочитает заново; строка Orchestrator-а предлагает «New Orchestrator Session» с тем, что прочитает новый старт | [Sessions](sessions.md), «Lines before a cache loss» |
+| Перед потерей cache | Список моделей, строка над полем ввода и отсчёт Auto-continue говорят, что следующий запрос прочитает заново; строка Orchestrator-а предлагает «New Orchestrator Session» с тем, что прочитает новый старт, если нет живых background task-ов | [Sessions](sessions.md), «Lines before a cache loss» |
 | Assistant | Его раздел и Settings → Assistant берут долю 7-дневного окна из учёта, пока у учёта есть оценка | [Assistant](assistant.md) |
 | Командная строка | `node scripts/agent-cost.mjs --calibrate` печатает калибровку: `U`, начало окна, `W` по источникам, `k` и его разброс | `scripts/agent-cost.mjs` |
 

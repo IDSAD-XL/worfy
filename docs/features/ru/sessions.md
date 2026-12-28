@@ -121,7 +121,8 @@ Session, которую пользователь запустил вручную
 Autopilot-а начал тем временем другую сессию; при run-е — когда run кончится. Orchestrator, который не продолжает,
 только записывается в log и получает свою очередь обратно придержанной. Тот, который не открылся и очереди не имел,
 пробуется снова при следующем старте worfy. Пока он не может (не открывается, его сессию ведёт другая программа, его занял run
-Autopilot-а), очередь ждёт в `live-sessions.json` снятия паузы, конца run-а или следующего старта worfy. Тот, чей агент ещё
+Autopilot-а), очередь ждёт в `live-sessions.json` снятия паузы, конца run-а или следующего старта worfy. Что происходит,
+когда этот файл не читается: [Storage и диагностика](storage-and-diagnostics.md#behaviour). Тот, чей агент ещё
 не назвал свою сессию, получает свою очередь обратно придержанной и никакого сообщения. Так же и Orchestrator, который
 открывается на новой сессии, потому что его Project называет другой Vendor или другой [аккаунт](projects.md), чем до
 перезапуска: сообщение и очередь принадлежат прежней сессии. Это верно и при снятии паузы Project-а.
@@ -166,10 +167,9 @@ Vendor Node-а. «New session» отклоняет Vendor, который эта
 
 **Новая Session сразу открывается.** «New session» и «Product Session» в sidebar и их команды в Command palette показывают
 Session view новой Session с фокусом в поле ввода. Её Node, как и раньше, стоит на Canvas. Отказ называет причину там, где
-её просили, — в разделе или в Command palette, — и вид не меняет. Если Вы перешли в другой Project раньше, чем Session
-появилась, Вы остаётесь там, а Session ждёт на своём Canvas. Диалог или Command palette, которые Вы открыли тем временем,
-сохраняют фокус. Session, которую запустил Schedule, Autopilot или агент, вид
-не меняет.
+Session просили, — в разделе или в Command palette, — и вид не меняет. Если Вы перешли в другой Project раньше, чем
+Session появилась, Вы остаётесь там, а Session ждёт на своём Canvas. Диалог или Command palette, которые Вы открыли
+тем временем, сохраняют фокус. Session, которую запустил Schedule, Autopilot или агент, вид не меняет.
 
 **Product Session.** Product Session — Session вида `product`, советник Product owner-а, отдельно от Session-ов
 разработки. Её запускают кнопка «Product Session» в разделе Sessions sidebar, рядом с «New session» под его заголовком, и
@@ -291,7 +291,7 @@ Orchestrator-е под Autopilot, run которого об этом не узн
 вопрос стоит над полем с причиной. Так же — с вопросом к Linked machine, которая не ответила вовремя: он мог дойти, и
 поздний ответ всё равно занимает своё место. Вопрос маскируется так же, как сообщение, по уровню, который для него стоит у
 щита, а «Send as is» отдаёт агенту настоящее значение; строка для модели о placeholder-ах вместе с ним не идёт. К
-отклонённому вопросу, который вернулся в поле, возвращается и его выбор.
+отклонённому вопросу, который вернулся в поле, возвращается и выбор Masking для него.
 
 **Черновик.** Набранный и не отправленный текст остаётся в поле как черновик, вместе с приложенными к нему файлами и
 изображениями. Он на месте после другого view, другой Session
@@ -361,9 +361,19 @@ Restart так и не начался. Сам worfy его повторно не
 Orchestrator, сохранённый разговор которого агент больше не находит, начинает новый, и его новая Session получает ждущие
 сообщения в их порядке, придержанными: они написаны для старого разговора, поэтому отправлять ли их, решает человек.
 
-**Закрытие.** Пользователь не может закрыть Session в `busy`: «The Session is in a turn: Interrupt it before closing».
-Закрытие Session у live Session Node оставляет сам Node, и он предлагает Resume. Сообщение, отправленное такому Node, сначала
-делает Resume; так же работает брошенный на него файл.
+**Закрытие.** Пользователь не может закрыть Session, turn которой работает: «The Session is in a turn: Interrupt it
+before closing». Это Session в `busy` и Session в `needs_permission`, turn которой работает дальше, пока вопрос
+Subagent-а в фоне ждёт ответа; turn, который только ждёт ответа пользователя, кончается вместе с Session. Interrupt на
+Node есть в обоих состояниях. Живые background task-и кончаются вместе с процессом агента, поэтому Close сначала
+спрашивает: «2 background tasks of this Session are still running, and closing it would end them.» **Close anyway**
+закрывает, так что зависший task не держит Session открытой; если живых task-ов к этому времени больше, чем назвал
+вопрос, закрытие отклоняется с новым числом. «New Orchestrator Session» следует тому же правилу. Когда закрывает сам
+worfy, вопроса нет: это Autopilot, scheduled run, Remove project, смена аккаунта Vendor-а и Quit. О Subagent-ах Codex,
+которые работают после turn-а, worfy не знает, поэтому там Close ничего не спрашивает.
+
+Закрытие Session у live Session Node оставляет сам Node, и он предлагает Resume. Сообщение, отправленное такому Node или
+в его Session view, сначала делает Resume; так же работает файл, брошенный на Node. Процесс закрытой Session может
+прожить ещё несколько секунд: новый стартует, когда тот завершится, а сообщение ждёт нового.
 
 **Resume.** Продолжается только законченная Session, потому что два процесса не должны писать один transcript. Она
 продолжается в папке, записанной в transcript-е, а если такой нет — в корне Project-а. У отказов такие подписи:
@@ -454,7 +464,7 @@ Project-ов под «All Projects» её нет. Codex thread, который �
 работать в своём терминале.
 
 Иконка коробки рядом со строкой — Archive: Session уходит с Canvas, ничего не удаляется, как при Archive на её Node
-([Canvas](canvas.md#node-and-layout), Archive). Это один шаг ⌘Z, а фокус переходит на следующую строку. «Archive all» в
+([Canvas](canvas.md#node-и-layout), Archive). Это один шаг ⌘Z, а фокус переходит на следующую строку. «Archive all» в
 заголовке группы берёт всех, кого можно, и те строки, которые не показаны, любого возраста, одним шагом ⌘Z и с toast-ом
 «Archived N finished sessions» и Undo. Session, которую автоматический архив оставляет, говорит почему: «kept», «pinned»,
 «Product Session» или «interrupted», если её оборвал перезапуск. Первые две нельзя убрать, пока Вы не снимете Keep или
@@ -752,6 +762,8 @@ Save говорит об этом, а следующий Save добавляет
   возвращает их в tray, и prompt этого сообщения, который придёт позже, ничего не посчитает дважды. Сообщение узнаётся по
   тексту, который main отдал агенту, поэтому комментарий, в котором Masking скрыл значение, не остаётся ждать после отправки. Linked
   machine с более старым worfy этого текста не сообщает: там комментарии со скрытым значением по-прежнему ждут.
+  В окне Linked machine сообщение узнаётся по тому, что сообщений с таким текстом в transcript-е стало на одно больше,
+  чем было при отправке, что бы ни показывали часы той Machine.
 - Сообщение пользователя рисует по блоку на каждую цитату: зелёная полоса, цитата, свёрнутая до трёх строк с «Show all»,
   комментарий и его изображения. Окно, которое отправило сообщение, показывает цитату целиком, а строка источника блока
   ведёт обратно к цитате. Блок читается из собственного текста сообщения, поэтому после перезапуска он такой же.
@@ -790,7 +802,7 @@ Save говорит об этом, а следующий Save добавляет
 иконки, а Week теряет хвостовые слова «this session», так что заголовку остаётся место; если места всё равно мало, шапка
 сокращает заголовок, а уже 700 px прячет Vendor и показывает состояние одним значком. Week —
 доля 7-дневного окна Limits, которую взяла эта Session, у каждой Session: `≈1.6%`, оценка Limits ledger
-([Transcripts and usage](transcripts-and-usage.md), «The share of the week on the Canvas»). Без оценки он показывает токены
+([Transcripts and usage](transcripts-and-usage.md), «Доля недели на Canvas»). Без оценки он показывает токены
 Session (`42K tokens`), а прочерк — пока ledger не посчитал ни одного её ответа. Его tooltip называет доллары API,
 `$0.0125 API-equivalent`: у Orchestrator-а — его собственную стоимость, у другой Session — по ledger. Session на Codex
 показывает только токены, без доли и без долларов. Chip «MCP
@@ -941,7 +953,9 @@ MCP server-ы с их tools, разделы system prompt, skills или тип�
   1-часовой cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. После смены
   модели, до следующего ответа: `New model, nothing cached yet: …`. У строки Orchestrator-а есть кнопка
   «New Orchestrator Session · starts with ≈30K»: первый ответ последней Session Orchestrator-а, а иначе — последней Session
-  Project-а. Пока идёт turn, строки нет. Interrupt до старта агента — не ответ: строка возвращается такой, какой была.
+  Project-а. Пока живы background task-и Orchestrator-а, например агенты Wave, на месте кнопки стоит
+  `2 background tasks run: no new Session now`. Если main отказал в старте, причина остаётся в строке.
+  Пока идёт turn, строки нет. Interrupt до старта агента — не ответ: строка возвращается такой, какой была.
 - На обратном отсчёте Auto-continue, когда к моменту продолжения cache уже пропал:
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
 
@@ -993,7 +1007,9 @@ summary, решает Harness: его правила сжатия идут в Cl
   ответа: worfy его для них не строит, и их процессы стартуют без `WORFY_STATUS_BY_APP`.
 
 - «New Orchestrator Session» заменяет Session Orchestrator-а новой. Tooltip кнопки: «The current Session goes to the history;
-  the Orchestrator starts again with a clean context.» Кнопка отклоняется в `busy` и пока работает Autopilot. Старая Session
+  the Orchestrator starts again with a clean context.» Кнопка отклоняется, пока работает turn и пока работает
+  Autopilot, а пока живы background task-и, например агенты Wave, сначала спрашивает: **Start anyway** их завершает (см.
+  «Закрытие»). Старая Session
   остаётся в истории, а стоимость начинается с нуля.
 - Когда Orchestrator открывается, его сохранённая Session продолжается. Если transcript пропал, стартует новая Session. Старт
   ждёт, пока worfy ищет в transcript-е модель и последний status block, поэтому worfy читает не больше последних 4 MB: если
@@ -1003,7 +1019,9 @@ summary, решает Harness: его правила сжатия идут в Cl
   Сохранённая Session другого Vendor-а тогда не продолжается: на новом Vendor-е стартует новая, с моделью и effort этого
   Vendor-а по умолчанию, а старая остаётся в истории. Permission mode переходит в свой аналог на новом Vendor-е: Bypass
   permissions и Full access, Accept edits и Auto, Ask before tools и Read only (Plan only становится Read only). Node хранит
-  старую Session, пока новая не стартовала: если этот старт не удался, возврат к старому Vendor-у продолжает старую Session.
+  старую Session, пока новая не стартовала: если этот старт не удался, возврат к старому Vendor-у и следующий
+  запуск worfy продолжают старую Session, а «New Orchestrator Session» и там запускает новую, как говорит её имя, и
+  оставляет старую в истории.
   Смена аккаунта Vendor-а Project-а работает так же: сохранённая Session другого аккаунта не продолжается, новая стартует
   под аккаунтом Project-а, а Node до тех пор хранит старую. Orchestrator на Codex показывает свою модель с первого ответа
   после старта, а не из transcript-а; его status block — тот, который worfy строит с самого старта.
@@ -1140,7 +1158,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Session-ы Codex в Project-е, в истории и на Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
 | Окружение процесса | `src/main/agent/env.ts` |
 | Очередь, разрешения, сохранённые настройки | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
-| Правила Resume и закрытия | `src/main/agent/resume.ts` |
+| Правила Resume и закрытия | `src/main/agent/resume.ts`; вопрос: `src/renderer/session/EndTasksQuestion.tsx`; ожидание закрытого процесса: `src/main/agent/session/registry.ts` |
 | Fork from here: копия transcript-а в worker thread, новый Node, пункт | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: вызовы, которые можно перевести, кнопки, вызов к агенту | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Иконки под сообщением: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
@@ -1245,6 +1263,9 @@ Session закрывается или останавливается с ошиб
   из него сохраняется, его клавиши и «All Sessions».
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
+- `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`:
+  Close и «New Orchestrator Session» во время turn-а и при живых background task-ах и старт, который
+  ждёт выхода закрытого процесса.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`:
   строки перед потерей cache и hook-и, которые они читают.
