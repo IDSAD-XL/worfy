@@ -67,7 +67,7 @@ const oneShot = (prompt: string, opts: OneShotOptions) => {
   return Promise.resolve({ text: '', structured: next.structured })
 }
 
-const builderOf = (capabilities: Capabilities = CLAUDE) => new StoryBuilder({ oneShot: () => oneShot, capabilities: () => Promise.resolve(capabilities), runDir: () => join(base, 'run') })
+const builderOf = (capabilities: Capabilities = CLAUDE) => new StoryBuilder({ oneShot: () => oneShot, capabilities: () => Promise.resolve(capabilities), runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
 
 const ticket = (num: number, pr: number | null, extra: Partial<Ticket> = {}): Ticket =>
   ({ epic: 'demo-cart', num, slug: ['', '', '', 'money', 'cart-total', 'coupon', 'receipt'][num] ?? 'x', title: `Ticket ${String(num)}`, state: 'done', pr, ...extra }) as unknown as Ticket
@@ -249,7 +249,7 @@ describe('the story of a PR made by the button', () => {
       requests.push({ prompt, opts })
       return new Promise<{ text: string; structured: unknown }>((resolve) => opts.signal?.addEventListener('abort', () => resolve({ text: '', structured: answer('pr-en') })))
     }
-    const builder = new StoryBuilder({ oneShot: () => late, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run') })
+    const builder = new StoryBuilder({ oneShot: () => late, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
     const maker = new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} }, { builder }))
     const making = make(maker, PR, 's-late')
     await vi.waitFor(() => expect(requests).toHaveLength(1))
@@ -564,10 +564,10 @@ describe('the builder (audit of PR #1890)', () => {
     next.hold = true
     let answerCapabilities: (value: Capabilities) => void = () => undefined
     const capabilities = new Promise<Capabilities>((resolve) => (answerCapabilities = resolve))
-    const builder = new StoryBuilder({ oneShot: () => oneShot, capabilities: () => capabilities, runDir: () => join(base, 'run') })
+    const builder = new StoryBuilder({ oneShot: () => oneShot, capabilities: () => capabilities, runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
     const input = bareInput()
-    const first = builder.build({ storyId: 'same', folder: base, vendor: 'claude', input }, () => undefined)
-    const second = await builder.build({ storyId: 'same', folder: base, vendor: 'claude', input }, () => undefined)
+    const first = builder.build({ projectId: 'p1', storyId: 'same', folder: base, vendor: 'claude', input }, () => undefined)
+    const second = await builder.build({ projectId: 'p1', storyId: 'same', folder: base, vendor: 'claude', input }, () => undefined)
     expect(second).toEqual({ status: 'failed', reason: 'The story same is already being built.' })
     answerCapabilities(CLAUDE)
     await vi.waitFor(() => expect(requests).toHaveLength(1))
@@ -581,8 +581,8 @@ describe('the builder (audit of PR #1890)', () => {
       requests.push({ prompt, opts })
       return new Promise<{ text: string; structured: unknown }>((resolve) => opts.signal?.addEventListener('abort', () => resolve({ text: '', structured: answer('pr-en') })))
     }
-    const builder = new StoryBuilder({ oneShot: () => late, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run') })
-    const building = builder.build({ storyId: 'late', folder: base, vendor: 'claude', input: bareInput() }, () => undefined)
+    const builder = new StoryBuilder({ oneShot: () => late, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
+    const building = builder.build({ projectId: 'p1', storyId: 'late', folder: base, vendor: 'claude', input: bareInput() }, () => undefined)
     await vi.waitFor(() => expect(requests).toHaveLength(1))
     expect(builder.stop('late')).toBe(true)
     expect(await building).toEqual({ status: 'stopped' })
@@ -591,9 +591,9 @@ describe('the builder (audit of PR #1890)', () => {
   it('Stop while the capabilities are read: no request starts', async () => {
     let answerCapabilities: (value: Capabilities) => void = () => undefined
     const capabilities = new Promise<Capabilities>((resolve) => (answerCapabilities = resolve))
-    const builder = new StoryBuilder({ oneShot: () => oneShot, capabilities: () => capabilities, runDir: () => join(base, 'run') })
+    const builder = new StoryBuilder({ oneShot: () => oneShot, capabilities: () => capabilities, runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
     const input = bareInput()
-    const building = builder.build({ storyId: 'early', folder: base, vendor: 'claude', input }, () => undefined)
+    const building = builder.build({ projectId: 'p1', storyId: 'early', folder: base, vendor: 'claude', input }, () => undefined)
     expect(builder.stop('early')).toBe(true)
     answerCapabilities(CLAUDE)
     expect(await building).toEqual({ status: 'stopped' })
@@ -618,7 +618,7 @@ describe('the builds by the button under way, by key (worfy-polish 122)', () => 
         opts.signal?.addEventListener('abort', () => reject(new Error('aborted')))
       })
     }
-    const builder = new StoryBuilder({ oneShot: () => held, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run') })
+    const builder = new StoryBuilder({ oneShot: () => held, capabilities: () => Promise.resolve(CLAUDE), runDir: () => join(base, 'run'), mask: () => Promise.resolve(null) })
     return { maker: new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} }, { builder })), letGo: (index) => answers[index]!() }
   }
 

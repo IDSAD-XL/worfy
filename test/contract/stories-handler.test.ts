@@ -144,7 +144,16 @@ afterEach(async () => {
   await rm(mocks.base, { recursive: true, force: true })
 })
 
+/** The Masking of the Project: on by default, and the agent then reads no folder (worfy-polish ticket 563). */
+function setMasking(masking: { level: 'off' | 'secretsContacts'; mode: 'mask' }): void {
+  const data = join(mocks.base, 'worfy-data', 'projects', 'p1')
+  mkdirSync(data, { recursive: true })
+  writeProjectSettings(data, { ...readProjectSettings(data, 'plugin'), masking }, 'plugin')
+}
+
 describe('stories.build reads only the folder storyFolder checked', () => {
+  beforeEach(() => setMasking({ level: 'off', mode: 'mask' }))
+
   it('a folder outside the Project is refused with its reason, and no request starts', async () => {
     const foreign = join(mocks.base, 'elsewhere')
     mkdirSync(foreign)
@@ -235,6 +244,7 @@ describe('the "read" marks and the answers to "Check yourself" through the handl
 
 describe('a Project over several repositories', () => {
   it('a repository its Profile lists, and a worktree of it, is read; a folder beside them is still refused', async () => {
+    setMasking({ level: 'off', mode: 'mask' })
     // The Project's root is the folder above its repositories, no repository itself.
     mocks.root = join(mocks.base, 'workspace')
     const app = join(mocks.root, 'app')
@@ -363,6 +373,7 @@ describe('stories.stop and a story made by the button (stories.make)', () => {
   // mutation-2026-12-13-r4 10: worktreeOf takes the block of `git worktree list --porcelain` one of whose lines is the
   // branch, never a block that only contains its name: the worktree of `feat-2`, listed first, is not that of `feat`.
   it("a build of a PR reads the worktree of the PR's own branch, not that of a branch whose name starts with it", async () => {
+    setMasking({ level: 'off', mode: 'mask' })
     git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
     const longer = join(mocks.root, '.claude', 'worktrees', 'a-feat-2')
     const own = join(mocks.root, '.claude', 'worktrees', 'b-feat')
@@ -483,8 +494,7 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
   it('stories.ask masks the question by the settings of the Project, and asks nothing when they cannot be read', async () => {
     mocks.structured = { answer: 'It is ‹EMAIL_1›.', source: 'story', lines: [] }
     const data = join(mocks.base, 'worfy-data', 'projects', 'p1')
-    mkdirSync(data, { recursive: true })
-    writeProjectSettings(data, { ...readProjectSettings(data, 'plugin'), masking: { level: 'secretsContacts', mode: 'mask' } }, 'plugin')
+    setMasking({ level: 'secretsContacts', mode: 'mask' })
     const ask = { questionId: `question-${randomUUID()}`, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Who is anna@example.com?' }
     expect(await answering(handle('stories.ask', ask) as Promise<unknown>, () => true)).toMatchObject({ status: 'answer', answer: { answer: 'It is anna@example.com.' } })
     expect(mocks.requests).toHaveLength(1)
@@ -607,6 +617,7 @@ describe('a question about a story made by the button of a PR in a Project over 
   }
 
   it('PR #7 of two repositories: each question reads its own repository and checkout, and its answers are kept apart', async () => {
+    setMasking({ level: 'off', mode: 'mask' })
     // The Project's root is the folder above its repositories, no repository itself.
     mocks.root = join(mocks.base, 'workspace')
     const app = join(mocks.root, 'app')

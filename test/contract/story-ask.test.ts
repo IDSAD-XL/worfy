@@ -29,6 +29,8 @@ const STORY: StoryFile = {
   ...(JSON.parse(readFileSync(join(ANSWERS, 'pr-en.json'), 'utf8')) as PrStoryAnswer),
 }
 
+const off = (): ReadMaskingSettings => ({ ...DEFAULT_MASKING, level: 'off', ownWords: [] })
+
 const SELECTED = '    if (line.quantity <= 0) continue\n    total += toCents(line.price) * line.quantity'
 
 const claudeCan = { oneShotToolFree: true, unsupported: {} } as unknown as Capabilities
@@ -88,6 +90,7 @@ function asker(
   commit: string | null = HEAD,
   masking: () => ReadMaskingSettings = () => ({ ...DEFAULT_MASKING, ownWords: [] }),
   oneShot?: () => OneShot,
+  files: Record<string, string> = {},
 ): StoryAsker {
   const deps: StoryAskerDeps = {
     oneShot: oneShot ?? (() => (prompt, options) => {
@@ -98,7 +101,7 @@ function asker(
     capabilities: () => Promise.resolve(capabilities),
     runDir: () => join(dir, 'terminal-ai'),
     material,
-    mask: (_request, texts, check) => maskQuestion(join(dir, 'checkout'), masking, texts, check),
+    mask: (_request, texts, check) => maskQuestion(join(dir, 'checkout'), masking, texts, check, (paths) => Promise.resolve(new Map(paths.flatMap((path) => (path in files ? [[path, files[path]!]] : []))))),
     commit: () => Promise.resolve(commit),
     save: (dataDir, key, kept) => {
       expect(dataDir).toBe(join(dir, 'data'))
@@ -130,7 +133,7 @@ describe('a question about lines of a Code story', () => {
     const saved: { key: string; answer: StoryAnswer }[] = []
     const lines: string[] = []
     const answer = { answer: 'A line with no items adds nothing and would hide a negative quantity.', source: 'code', lines: [{ path: 'src/cart.ts', from: 13, to: 13 }] }
-    const outcome = await asker(answer, saved, recorded, (req) => gatherMaterial(join(dir, 'checkout'), req.story, req.about, sources(asked))).ask(request(), (text) => lines.push(text))
+    const outcome = await asker(answer, saved, recorded, (req) => gatherMaterial(join(dir, 'checkout'), req.story, req.about, sources(asked)), claudeCan, HEAD, off).ask(request(), (text) => lines.push(text))
 
     // The header names the PR: the Ticket's PR is not looked up.
     expect([...asked].sort()).toEqual(['diff 212', 'ticket demo-cart 04', 'view 212'])
@@ -285,8 +288,8 @@ describe('the Masking of a question', () => {
     expect(prompt).toContain('postgres://app:‹PASSWORD_1›')
     // The model is told what a placeholder is.
     expect(prompt).toContain('Values written as ‹TYPE_N› were hidden by the person on purpose')
-    // The person reads the values, and the question is kept as it was asked; a name of nobody's stays.
-    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `Because ${EMAIL} asked ${WORD}; ‹EMAIL_99› is nobody.`, question: `Why ${PASSWORD} here, ${WORD}?` } })
+    // The person reads the values, and the question is kept as it was asked; a placeholder of nobody's is no word for the person.
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `Because ${EMAIL} asked ${WORD}; … is nobody.`, question: `Why ${PASSWORD} here, ${WORD}?` } })
     expect(saved).toHaveLength(1)
     expect(heard).toEqual(['Read src/cart.ts'])
   })

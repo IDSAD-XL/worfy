@@ -21,6 +21,10 @@
 // The screens of a story read and the person's answers to its "Check yourself" (ticket 13) are kept here as well, under
 // the same key as its answers (`read`, `checks`): a step by its Ticket and its number inside it, an answer by the text
 // of its question. Nothing of them goes to the repository, and nothing depends on them (owner decision 15).
+//
+// What Masking hid from the model in the requests about a story (`hidden`, worfy-polish ticket 563): the values with their
+// types, by the key of the story, for a window on a Linked machine, which gets placeholders for them (linked.ts). Only
+// those that stand in what is kept under the key anyway: no other word of a PR, a colleague's least of all, is written.
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -34,21 +38,26 @@ import {
   type StoryReadMark,
   type StorySelfCheck,
 } from '../../shared/ipc/stories'
+import { VALUE_TYPES, type ValueType } from '../../shared/masking/categories'
 import type { Story, StoryFile } from '../../shared/stories/schema'
+import { mapTexts } from '../jira/masking'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import type { HiddenValue } from './hidden'
 
 export const STORIES_FILE = 'stories.json'
 
 /**
  * The file: the stories made by the button by key, each read against savedStorySchema on its own; the answers to
  * questions by the key of their story (storyAnswersKey), each answer read against storyAnswerSchema on its own; the
- * screens read and the answers to "Check yourself" by the same key, each entry read on its own too.
+ * screens read and the answers to "Check yourself" by the same key, and what Masking hid from the model, each entry read on
+ * its own too.
  */
 const storiesFileSchema = z.object({
   stories: z.record(z.string(), z.unknown()),
   answers: z.record(z.string(), z.unknown()).optional(),
   read: z.record(z.string(), z.unknown()).optional(),
   checks: z.record(z.string(), z.unknown()).optional(),
+  hidden: z.record(z.string(), z.unknown()).optional(),
 })
 type StoriesFile = z.output<typeof storiesFileSchema>
 
@@ -74,12 +83,32 @@ export function readSavedStory(projectDataDir: string, key: string): SavedStory 
   return parsed.success ? parsed.data : null
 }
 
+const hiddenValueSchema = z.object({ type: z.enum(Object.keys(VALUE_TYPES) as [ValueType, ...ValueType[]]), value: z.string().min(1) }).strict()
+
+/** What Masking hid from the model in the requests about the story under `key` and what is kept there has, in the order it was found. */
+export function readHiddenValues(projectDataDir: string, key: string): HiddenValue[] {
+  return entriesOf(readFile(projectDataDir).hidden, key, hiddenValueSchema)
+}
+
+/** `file` with `more` among the hidden values under `key`: each once, and only those that stand in what the file keeps there. */
+function withHidden(file: StoriesFile, key: string, more: readonly HiddenValue[]): StoriesFile {
+  const known = entriesOf(file.hidden, key, hiddenValueSchema)
+  if (known.length === 0 && more.length === 0) return file
+  const texts: string[] = []
+  mapTexts([file.stories[key], file.answers?.[key], file.checks?.[key]], new Set(), (text) => (texts.push(text), text))
+  const kept = new Map([...known, ...more].filter(({ value }) => texts.some((text) => text.includes(value))).map((each) => [`${each.type}:${each.value}`, each]))
+  const hidden = { ...file.hidden }
+  delete hidden[key]
+  if (kept.size > 0) hidden[key] = [...kept.values()]
+  return { ...file, hidden }
+}
+
 /** Writes `entry` under `key`; the other entries stay as they are. Throws, writing nothing, when it does not fit. */
-function write(projectDataDir: string, key: string, entry: SavedStory): SavedStory {
+function write(projectDataDir: string, key: string, entry: SavedStory, hidden: readonly HiddenValue[]): SavedStory {
   const checked = savedStorySchema.safeParse(entry)
   if (!checked.success) throw new Error(`refusing to write ${storiesPath(projectDataDir)}: the story does not match its schema\n${z.prettifyError(checked.error)}`)
   const file = readFile(projectDataDir)
-  writeJsonFile(storiesPath(projectDataDir), storiesFileSchema, { ...file, stories: { ...file.stories, [key]: checked.data } })
+  writeJsonFile(storiesPath(projectDataDir), storiesFileSchema, withHidden({ ...file, stories: { ...file.stories, [key]: checked.data } }, key, hidden))
   return checked.data
 }
 
@@ -90,6 +119,8 @@ const savedListeners = new Set<(projectDataDir: string) => void>()
 export interface StoryToSave {
   story: Story
   colleague: boolean
+  /** What Masking hid from the model: only what the story has is kept. */
+  hidden?: readonly HiddenValue[]
 }
 
 /** The story without a colleague's words: the title of their PR is their text. */
@@ -104,7 +135,7 @@ function withoutColleague(story: Story): Story {
  */
 export function saveStory(projectDataDir: string, key: string, input: StoryToSave, now: Date = new Date()): SavedStory {
   const story = input.colleague ? withoutColleague(input.story) : input.story
-  const saved = write(projectDataDir, key, { savedAt: now.toISOString(), colleague: input.colleague, story })
+  const saved = write(projectDataDir, key, { savedAt: now.toISOString(), colleague: input.colleague, story }, input.hidden ?? [])
   for (const listener of [...savedListeners]) {
     try {
       listener(projectDataDir)
@@ -173,13 +204,13 @@ export function readStoryAnswers(projectDataDir: string, key: string): StoryAnsw
 }
 
 /** Adds `answer` to the answers kept under `key`; the rest of the file stays as it is. Throws, writing nothing, when it does not fit. */
-export function addStoryAnswer(projectDataDir: string, key: string, answer: StoryAnswer): void {
+export function addStoryAnswer(projectDataDir: string, key: string, answer: StoryAnswer, hidden: readonly HiddenValue[] = []): void {
   const checked = storyAnswerSchema.safeParse(answer)
   if (!checked.success) throw new Error(`refusing to write ${storiesPath(projectDataDir)}: the answer does not match its schema\n${z.prettifyError(checked.error)}`)
   const file = readFile(projectDataDir)
   const answers = file.answers ?? {}
   const before = answers[key]
-  writeJsonFile(storiesPath(projectDataDir), storiesFileSchema, { ...file, answers: { ...answers, [key]: [...(Array.isArray(before) ? (before as unknown[]) : []), checked.data] } })
+  writeJsonFile(storiesPath(projectDataDir), storiesFileSchema, withHidden({ ...file, answers: { ...answers, [key]: [...(Array.isArray(before) ? (before as unknown[]) : []), checked.data] } }, key, hidden))
 }
 
 /** The entries kept under `key` in `kept` that `schema` reads; the others are left out, and kept in the file. */

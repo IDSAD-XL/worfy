@@ -19,3 +19,6 @@ build/brand/*.svg text eol=lf
 # The Flight Recorder fixtures are byte for byte as recorded: a later ticket reads the transcripts from a byte
 # offset, which CRLF on a Windows checkout would move.
 test/fixtures/flight-recorder/** -text
+
+# The requests of a Code story are compared byte for byte (test/contract/story-prompts.test.ts).
+test/fixtures/story-prompts/** -text

@@ -131,11 +131,12 @@ const appBuilder = () =>
     oneShot: (vendor) => vendorDriver(vendor).oneShot,
     capabilities: (vendor) => vendorDriver(vendor).capabilities(),
     runDir: () => runDir,
+    mask: () => Promise.resolve(null),
   })
 
 describe('the build of a story leaves no Session Node', () => {
   it('a oneShot for a folder inside a Project registers no Session of the Project and keeps no transcript there', async () => {
-    const outcome = await appBuilder().build({ storyId: 's1', folder: join(root, 'src'), vendor: 'claude', input: input() }, () => undefined)
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: join(root, 'src'), vendor: 'claude', input: input() }, () => undefined)
     expect(outcome.status).toBe('story')
     expect(mocks.calls).toHaveLength(1)
     expect(await registry().sessions(root)).toEqual({ live: [], history: [] })
@@ -146,7 +147,7 @@ describe('the build of a story leaves no Session Node', () => {
   })
 
   it('keeps no transcript anywhere: the request text holds the diff, the PR and its verdicts', async () => {
-    await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(mocks.calls[0]!.options.persistSession).toBe(false)
     expect(existsSync(join(claudeHome(), 'projects'))).toBe(false)
   })
@@ -161,7 +162,7 @@ describe('the build of a story leaves no Session Node', () => {
 
 describe('the request', () => {
   it('reads with Read, Glob and Grep only, runs without Bash, carries the diff in its text and answers in the story schema', async () => {
-    await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     const { options, text } = mocks.calls[0]!
     // The three run through canUseTool, which checks their paths (test/contract/one-shot-read-guard.test.ts).
     expect(options).not.toHaveProperty('allowedTools')
@@ -187,7 +188,7 @@ describe('the request', () => {
   })
 
   it('the checkout is an extra folder of the request, so reads outside the working directory are not cut off', async () => {
-    await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(mocks.calls[0]!.options.cwd).toBe(runDir)
     expect(mocks.calls[0]!.options.additionalDirectories).toEqual([root])
   })
@@ -195,7 +196,7 @@ describe('the request', () => {
   it('a story in Russian is asked for its own "not recorded" word', async () => {
     mocks.answer = answerOf('pr-ru')
     const ru = { ...input(), header: { ...input().header, language: 'ru' as const } }
-    const outcome = await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: ru }, () => undefined)
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: ru }, () => undefined)
     expect(outcome.status).toBe('story')
     expect(await mocks.calls[0]!.text).toContain('"не записано"')
   })
@@ -207,8 +208,8 @@ describe('the request', () => {
   })
 
   it('a story that fits the format comes back with the header worfy knows', async () => {
-    const outcome = await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
-    expect(outcome).toEqual({ status: 'story', story: { kind: 'pr', header: input().header, ...PR_EN } })
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    expect(outcome).toEqual({ status: 'story', story: { kind: 'pr', header: input().header, ...PR_EN }, hidden: [] })
     expect(storySchema.safeParse(outcome.status === 'story' ? outcome.story : null).success).toBe(true)
   })
 })
@@ -319,7 +320,7 @@ describe('an answer that does not fit the format', () => {
     const steps = PR_EN.steps as Record<string, unknown>[]
     const code = steps[1] as { fragment: Record<string, unknown> }
     mocks.answer = { ...PR_EN, steps: [steps[0], { ...code, fragment: { ...code.fragment, keyLines: [40] }, risks: '' }] }
-    const outcome = await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(outcome.status).toBe('failed')
     const reason = outcome.status === 'failed' ? outcome.reason : ''
     expect(reason).toContain('The answer does not fit the Code story format')
@@ -332,16 +333,16 @@ describe('an answer that does not fit the format', () => {
   it('a code step without its fragment, or a "What was wrong" without its Requirement, is refused', async () => {
     const steps = PR_EN.steps as Record<string, unknown>[]
     mocks.answer = { ...PR_EN, steps: [{ ...steps[0], requirement: null }, { ...steps[1], fragment: undefined }] }
-    const outcome = await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(outcome.status === 'failed' ? outcome.reason : '').toContain('steps.1.fragment')
     mocks.answer = { ...PR_EN, steps: [{ ...steps[0], requirement: null }, steps[1]] }
-    const second = await appBuilder().build({ storyId: 's2', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    const second = await appBuilder().build({ projectId: 'p1', storyId: 's2', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(second.status === 'failed' ? second.reason : '').toContain('steps.0.requirement: the frame "What was wrong" carries a Requirement')
   })
 
   it('no answer at all is a failure with the Vendor’s reason', async () => {
     mocks.answer = 'just text'
-    const outcome = await appBuilder().build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+    const outcome = await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
     expect(outcome).toMatchObject({ status: 'failed' })
   })
 })
@@ -372,7 +373,7 @@ describe('the checkout a story reads', () => {
   it('the worktree asked for is the one the request reads and names', async () => {
     const worktree = join(base, 'wt')
     mkdirSync(worktree)
-    await appBuilder().build({ storyId: 's1', folder: worktree, vendor: 'claude', input: input() }, () => undefined)
+    await appBuilder().build({ projectId: 'p1', storyId: 's1', folder: worktree, vendor: 'claude', input: input() }, () => undefined)
     expect(mocks.calls[0]!.options.additionalDirectories).toEqual([worktree])
     expect(await mocks.calls[0]!.text).toContain(`The repository is the folder ${worktree}.`)
   })
@@ -383,7 +384,7 @@ describe('Stop', () => {
     mocks.hold = true
     const builder = appBuilder()
     const lines: string[] = []
-    const building = builder.build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, (text) => lines.push(text))
+    const building = builder.build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, (text) => lines.push(text))
     await vi.waitFor(() => expect(lines).toContain('Grep statusLine'))
     expect(builder.stop('s1')).toBe(true)
     expect(await building).toEqual({ status: 'stopped' })
@@ -400,19 +401,20 @@ describe('on the fake agent (the e2e runs of tickets 11 and 12)', () => {
       oneShot: () => claudeOneShotOver((request) => fakeQueryFactory({ scriptsDir: AGENT_SCRIPTS, script, registryHome: claudeHome(), releases })(request)),
       capabilities: (vendor) => vendorDriver(vendor).capabilities(),
       runDir: () => runDir,
+      mask: () => Promise.resolve(null),
     })
 
   it('plays the story script: the activity lines in order, the story of the script', async () => {
     const lines: string[] = []
-    const outcome = await fakeBuilder('story').build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, (text) => lines.push(text))
+    const outcome = await fakeBuilder('story').build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, (text) => lines.push(text))
     expect(lines).toEqual(['Claude Code started', 'Grep cartTotal', 'Read src/cart.ts', 'The draft is ready'])
-    expect(outcome).toEqual({ status: 'story', story: { kind: 'pr', header: input().header, ...PR_EN } })
+    expect(outcome).toEqual({ status: 'story', story: { kind: 'pr', header: input().header, ...PR_EN }, hidden: [] })
   })
 
   it('while it runs, the Project has no live Session; Stop ends it and the process is gone', async () => {
     const builder = fakeBuilder('story-hold')
     const lines: string[] = []
-    const building = builder.build({ storyId: 's1', folder: join(root, 'src'), vendor: 'claude', input: input() }, (text) => lines.push(text))
+    const building = builder.build({ projectId: 'p1', storyId: 's1', folder: join(root, 'src'), vendor: 'claude', input: input() }, (text) => lines.push(text))
     await vi.waitFor(() => expect(lines).toContain('Grep cartTotal'))
     expect(await registry().sessions(root)).toEqual({ live: [], history: [] })
     expect((await registry().liveAll()).map((session) => session.cwd)).toEqual([runDir])
@@ -427,8 +429,8 @@ describe('on the fake agent (the e2e runs of tickets 11 and 12)', () => {
 describe('a Project on Codex', () => {
   it('starts no request and answers the reason of the Codex capabilities', async () => {
     const oneShot = vi.fn()
-    const builder = new StoryBuilder({ oneShot, capabilities: (vendor) => vendorDriver(vendor).capabilities(), runDir: () => runDir })
-    const outcome = await builder.build({ storyId: 's1', folder: root, vendor: 'codex', input: input() }, () => undefined)
+    const builder = new StoryBuilder({ oneShot, capabilities: (vendor) => vendorDriver(vendor).capabilities(), runDir: () => runDir, mask: () => Promise.resolve(null) })
+    const outcome = await builder.build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'codex', input: input() }, () => undefined)
     expect(outcome).toEqual({ status: 'unavailable', reason: CODEX_CAPABILITIES.unsupported.oneShotToolFree })
     // The text the progress bar test shows (test/unit/story-progress.test.tsx).
     expect(CODEX_CAPABILITIES.unsupported.oneShotToolFree).toBe('One-off requests (the Project profile draft, Terminal AI, a Code story) run on Claude Code only.')

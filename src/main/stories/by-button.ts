@@ -29,14 +29,14 @@
 //   comes back to its PR or Epic — after a switch, or a reload of the window — finds its build (`runningOf`), and a second
 //   press of a key under way joins that build rather than start a second paid request. The story is kept under the key
 //   of the build itself, never under what the window shows.
-import { RUNNING_LINES_KEPT, STORY_INPUT_MAX_CHARS, type StoryInput, type StoryMade, type StoryOutcome, type StoryTarget } from '../../shared/ipc/stories'
+import { RUNNING_LINES_KEPT, STORY_INPUT_MAX_CHARS, type StoryInput, type StoryMade, type StoryTarget } from '../../shared/ipc/stories'
 import type { Story, StoryChapter, StoryLanguage } from '../../shared/stories/schema'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { ticketPrOf, ticketPrsOf, type Epic, type Ticket } from '../../shared/workflow/types'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import notReadyTexts from './not-ready.json'
-import { oneShotRefusal, type StoryRequest } from './one-shot'
+import { oneShotRefusal, type BuiltStory, type StoryRequest } from './one-shot'
 import { readSavedStory, saveStory } from './store'
 
 /** A GitHub repository of the Project: `owner/name`, the folder of its clone and its name in the Profile (`_resolved.repos`; null for a Project of one repository). */
@@ -58,7 +58,7 @@ export interface PrRead {
 
 export interface StoryMakerDeps {
   /** The build of ticket 04 (StoryBuilder): Stop of a build that reached it goes on to its own `stop`. */
-  builder: { build(request: StoryRequest, onActivity: (text: string) => void): Promise<StoryOutcome>; stop(storyId: string): boolean }
+  builder: { build(request: StoryRequest, onActivity: (text: string) => void): Promise<BuiltStory>; stop(storyId: string): boolean }
   capabilities(vendor: VendorId): Promise<Capabilities>
   /** The Project's root, its data folder and its Vendor. */
   project(projectId: string): { root: string; dataDir: string; vendor: VendorId }
@@ -99,10 +99,12 @@ const sameLogin = (a: string | null, b: string | null): boolean => a !== null &&
 
 const nn = (num: number): string => String(num).padStart(2, '0')
 
+/** What stands at the end of a text cut to what a request carries. */
+export const CUT_NOTE = '\n[… cut here: the text is longer than a request carries]'
+
 /** The text, cut to what a request carries (STORY_INPUT_MAX_CHARS), with a note where it was cut. */
 export function cutMaterial(text: string): string {
-  const note = '\n[… cut here: the text is longer than a request carries]'
-  return text.length <= STORY_INPUT_MAX_CHARS ? text : text.slice(0, STORY_INPUT_MAX_CHARS - note.length) + note
+  return text.length <= STORY_INPUT_MAX_CHARS ? text : text.slice(0, STORY_INPUT_MAX_CHARS - CUT_NOTE.length) + CUT_NOTE
 }
 
 /** `language.reports` from what `profile --field language` prints: the object's `reports`, or the string form; `en` otherwise. */
@@ -355,11 +357,11 @@ export class StoryMaker {
     // No wait between this check and the builder taking the storyId (it does so before its first wait): from here Stop
     // is the builder's, and an answer that comes after it is dropped there (`stopped`).
     if (signal.aborted) return stopped
-    const outcome = await this.deps.builder.build({ storyId: request.storyId, folder: prepared.folder, vendor: project.vendor, input: prepared.input }, onActivity)
+    const outcome = await this.deps.builder.build({ storyId: request.storyId, folder: prepared.folder, vendor: project.vendor, input: prepared.input, projectId: request.projectId }, onActivity)
     if (outcome.status !== 'story') return { key, reused: false, outcome }
     const story = outcome.story.kind === 'epic' ? settleChapters(outcome.story, prepared.chapters) : outcome.story
     try {
-      const saved = saveStory(project.dataDir, key, { story, colleague: prepared.colleague })
+      const saved = saveStory(project.dataDir, key, { story, colleague: prepared.colleague, hidden: outcome.hidden })
       return { key, reused: false, outcome: { status: 'story', story: saved.story } }
     } catch (error) {
       return failed(key, `The story could not be kept: ${messageOf(error)}`)
