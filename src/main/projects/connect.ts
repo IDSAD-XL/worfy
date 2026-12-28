@@ -58,7 +58,7 @@ import { environmentExit, runHarnessScript, scriptFailureDetail, type ProfileRun
 import { realpathOrSelf } from './real-path'
 import { insideUserTemp } from './temp-folder'
 import type { GitRunner } from './store'
-import { couldNotRead, topLevelOf, workTreeOf, type GitRefusal } from './work-tree'
+import { couldNotRead, workTreeOf, type GitRefusal } from './work-tree'
 
 /**
  * The only tools the draft Session uses: it reads files and answers with its structured output. The

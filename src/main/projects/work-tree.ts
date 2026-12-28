@@ -48,7 +48,7 @@ async function revParse(folder: string, args: readonly string[], git: GitRunner)
 }
 
 /** The root of the working tree `folder` lies in, as git spells it; empty in a repository without one. */
-export const topLevelOf = (folder: string, git: GitRunner): Promise<Said> => revParse(folder, ['--show-toplevel'], git)
+const topLevelOf = (folder: string, git: GitRunner): Promise<Said> => revParse(folder, ['--show-toplevel'], git)
 
 /** The working tree `folder` lies in: its root (empty in a repository without one) and the repository's `.git` folder. */
 export async function workTreeOf(folder: string, git: GitRunner): Promise<{ kind: 'work-tree'; toplevel: string; commonDir: string } | { kind: 'outside' } | GitRefusal> {
