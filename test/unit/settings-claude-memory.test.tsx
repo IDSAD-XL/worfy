@@ -241,6 +241,13 @@ describe('Settings → Claude memory: the index against its limits', () => {
     expect(within(repo('app')).getByText('No index (MEMORY.md) yet.')).toBeTruthy()
     expect(repo('api').textContent).toContain('No Claude memory here yet')
   })
+
+  it('an index that cannot be read says so with the reason, and no entry is called missing from it (worfy-polish ticket 586)', async () => {
+    await mount([app({ index: null, indexUnreadable: 'EACCES', entries: [entry({ inIndex: false })] }), api()])
+    expect(within(repo('app')).getByRole('alert').textContent).toBe('The index (MEMORY.md) could not be read (EACCES).')
+    expect(repo('app').textContent).not.toMatch(/No index|not in the index/)
+    expect(within(repo('app')).getAllByTestId('claude-memory-entry')).toHaveLength(1)
+  })
 })
 
 describe('Settings → Claude memory: the folder', () => {

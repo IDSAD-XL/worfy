@@ -59,8 +59,10 @@ export const claudeMemoryRepoSchema = z.object({
   exists: z.boolean(),
   /** Why the folder that exists could not be read, as the system's error code; `index` and `entries` are then empty. */
   unreadable: z.string().optional(),
-  /** The index MEMORY.md against the limits; null without one. */
+  /** The index MEMORY.md against the limits; null without one, and for one that could not be read. */
   index: claudeMemoryIndexSchema.nullable(),
+  /** Why MEMORY.md could not be read, as the system's error code; `inIndex` of the entries then says nothing. */
+  indexUnreadable: z.string().optional(),
   entries: z.array(claudeMemoryEntrySchema),
 })
 export type ClaudeMemoryRepoView = z.infer<typeof claudeMemoryRepoSchema>

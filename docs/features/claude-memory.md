@@ -29,7 +29,8 @@ folder could not be read" with the code of the error, for example EACCES (no per
 that; what is past either limit is dropped when a Session starts. From 80 % of either limit the section warns that the
 index is close to it, and past one that the rest is dropped. Characters are counted after trim as the length of the text
 and not as bytes, so a Cyrillic index is not near the limit at half its size. A repository without the file says "No
-index (MEMORY.md) yet."
+index (MEMORY.md) yet." A file that is there but cannot be read says "The index (MEMORY.md) could not be read" with the
+code of the error, and no entry then says "not in the index".
 
 **The entries.** Every `*.md` file of the folder but `MEMORY.md`, by file name. An entry shows:
 

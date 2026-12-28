@@ -1,7 +1,8 @@
 // Reading Claude memory while Claude Code changes the folder (worfy-memory ticket 04, a finding of the review of ticket
 // 01): an entry deleted between the moment it is read and the moment its time is asked must not reject the whole read
 // and leave the Claude memory section empty. The file system module is wrapped so that the first read of `vanishing.md`
-// deletes the file right after it, whichever call reads it. Every case runs on a fixture folder.
+// deletes the file right after it, whichever call reads it, and `MEMORY.md` is opened by nobody. Every case runs on a
+// fixture folder.
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,6 +24,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     return text
   }) as typeof fs.readFile
   const open = (async (path: Parameters<typeof fs.open>[0], ...rest: unknown[]) => {
+    if (String(path).endsWith('MEMORY.md')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
     const handle = await (fs.open as (...args: unknown[]) => Promise<Awaited<ReturnType<typeof fs.open>>>)(path, ...rest)
     await vanish(path)
     return handle
@@ -56,4 +58,17 @@ describe('an entry that vanishes while the folder is read', () => {
     expect(read!.exists).toBe(true)
     expect(read!.entries.map((each) => each.file)).toContain('kept.md')
   })
+})
+
+it('an index that is there and cannot be read is named with its error, and the entries are listed (worfy-polish ticket 586)', async () => {
+  const home = join(fixture, 'home')
+  const root = join(fixture, 'repo')
+  await mkdir(join(root, '.git'), { recursive: true })
+  const dir = join(home, '.claude', 'projects', projectDirName(root), 'memory')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'a.md'), '---\nname: a\ntype: user\n---\nBody\n')
+  const read = async () => (await readClaudeMemory([root], { env: {}, home }))[0]!
+  expect(await read()).not.toHaveProperty('indexUnreadable')
+  await writeFile(join(dir, 'MEMORY.md'), '- [a](a.md)\n')
+  expect(await read()).toMatchObject({ exists: true, index: null, indexUnreadable: 'EACCES', entries: [{ file: 'a.md' }] })
 })
