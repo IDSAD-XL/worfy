@@ -103,8 +103,8 @@ import { createRequire } from "node:module"
 import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 // Code blocks: the rule epic-status, the reader of the header, skips them by.
 import { codeLines } from "../lib/code-fence.cjs"
-// The Evidence lines of the "done" section: their grammar and the state of an item.
 import { takeWriteLock } from "../lib/write-lock.cjs"
+// The Evidence lines of the "done" section: their grammar and the state of an item.
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
 
 const die = (msg) => {
