@@ -148,14 +148,22 @@ export const removalPreviewSchema = z.discriminatedUnion('status', [
     /**
      * The Workflow folder of a Silent mode Profile; null in Full mode. `inside`: the default one, in
      * the Profile folder (removed with it while it is empty); otherwise the user's own folder, which stays.
+     * `earlier`: the default folder is not the Project's any more (it is in Full mode, or in a folder of the
+     * user's choice) but still holds files or git history, so the Harness refuses the removal.
      */
-    workflowFolder: z.object({ path: z.string().min(1), inside: z.boolean(), holdsFiles: z.boolean() }).nullable(),
+    workflowFolder: z.object({ path: z.string().min(1), inside: z.boolean(), holdsFiles: z.boolean(), earlier: z.literal(true).optional() }).nullable(),
     /** Other listed Projects inside its folder, as `<name> (<path>)`: they share the Profile and stay in the list without it. */
     alsoListed: z.array(z.string()),
   }),
   z.object({ status: z.literal('refused'), reason: z.string().min(1) }),
 ])
 export type RemovalPreview = z.output<typeof removalPreviewSchema>
+
+/** What is in the way of the removal in a default Workflow folder that `holdsFiles`: the dialog and main say it in one way. */
+export const heldWorkflowFolder = (folder: { path: string; earlier?: true }): string =>
+  folder.earlier === true
+    ? `The earlier Workflow folder ${folder.path} of this Project still holds files or the git history of its tickets`
+    : `The Workflow folder ${folder.path} holds the project's own files (its tickets)`
 
 /** What the dialog showed when the person said yes (`paths`: of the gate registry entries). Main removes only that: when any of it has changed, it refuses. */
 const removalConfirmedSchema = z.strictObject({ profile: z.string().min(1), folderMissing: z.boolean(), paths: z.array(z.string().min(1)).min(1) })

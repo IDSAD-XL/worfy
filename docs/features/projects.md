@@ -768,7 +768,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   folder and lets Getting started forget the demo. The section says "The demo project was removed." or the reason it was not.
 - "Remove project…" refuses before anything closes, and removes nothing, when the default Workflow folder of a Silent
   mode Profile holds files or commits (the project's tickets): the dialog says so and offers "Show in Finder" for that
-  folder, so the person moves the whole folder out of the Profile folder first. It also refuses a folder the Harness has no
+  folder, so the person moves the whole folder out of the Profile folder first. The same goes for the default Workflow folder
+  a Project had earlier: "Move to Full mode…" leaves the git history of the tickets there. It also refuses a folder the Harness has no
   Profile for; a Profile in the old Harness folder `~/.claude/profiles/`, which `project-connect --remove` does not look in
   (moving the old Harness to the plugin comes first); a Profile with "no registry entry of this Profile", which has no path to free; and a repository
   listed on its own whose Profile also covers other repositories: removing that Profile would take them too. A refusal or

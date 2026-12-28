@@ -599,6 +599,49 @@ describe('Remove project in Silent mode', () => {
     expect(store.list().map((each) => each.id)).toStrictEqual([project.id])
   })
 
+  it('a Project moved back to Full mode: the git history its Workflow folder leaves in the Profile folder is refused before anything closes', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    await connect('shop', 'silent', null, [shop])
+    const workflow = join(harnessHome, 'projects', 'shop', 'workflow')
+    mkdirSync(join(workflow, '.scratch', 'epic', 'issues'), { recursive: true })
+    writeFileSync(join(workflow, '.scratch', 'epic', 'issues', '01-ticket.md'), '# 01\n')
+    git(workflow, 'add', '-A')
+    git(workflow, 'commit', '-q', '-m', 'tickets')
+    const read = await runScript('profile-set', ['-C', shop, '--field', 'mode', '--field', 'workflow.folder', '--read'], '', shop)
+    const { fingerprint } = JSON.parse(read.stdout) as { fingerprint: string }
+    const moved = await runScript('profile-set', ['-C', shop, '--expect', fingerprint, '--move', 'full'], '', shop)
+    expect(moved.code, moved.stderr).toBe(0)
+    expect(existsSync(join(workflow, '.git'))).toBe(true)
+    const project = await listed(shop)
+
+    const preview = await removalPreview(deps(), project.id)
+    expect(preview.status === 'ready' && [preview.mode, preview.workflowFolder]).toStrictEqual(['full', { path: expect.stringMatching(/[\\/]projects[\\/]shop[\\/]workflow$/) as unknown as string, inside: true, holdsFiles: true, earlier: true }])
+
+    const result = await removeProject(deps([{ sessionId: 'inside', cwd: shop }]), project.id)
+    expect(result.status === 'refused' && result.reason).toMatch(/^The earlier Workflow folder .* of this Project still holds files or the git history of its tickets\. worfy does not delete them: move the folder .* out of .* first\. Nothing was removed\.$/)
+    expect(result.status === 'refused' && result.workflowFolder).toMatch(/[\\/]projects[\\/]shop[\\/]workflow$/)
+    expect(log).toStrictEqual([])
+    expect(registry().map((entry) => entry.profile)).toStrictEqual(['shop'])
+
+    // Moved out, as the refusal says: nothing is in the way any more.
+    renameSync(workflow, join(scratch, 'old-workflow'))
+    expect((await removeProject(deps(), project.id)).status).toBe('removed')
+  })
+
+  it('a Workflow folder the person chose, with an earlier default one still in the Profile folder: refused before anything closes', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    const chosen = join(scratch, 'chosen')
+    mkdirSync(chosen)
+    await connect('shop', 'silent', chosen, [shop])
+    const workflow = join(harnessHome, 'projects', 'shop', 'workflow')
+    mkdirSync(workflow)
+    writeFileSync(join(workflow, '01.md'), '# 01\n')
+    const project = await listed(shop)
+    const result = await removeProject(deps([{ sessionId: 'inside', cwd: shop }]), project.id)
+    expect(result.status === 'refused' && result.reason).toMatch(/^The earlier Workflow folder /)
+    expect(log).toStrictEqual([])
+  })
+
   it('a refusal of the script about the Workflow folder after the preview (a race) still names the folder', async () => {
     const shop = makeRepo(join(scratch, 'shop'))
     await connect('shop', 'silent', null, [shop])
