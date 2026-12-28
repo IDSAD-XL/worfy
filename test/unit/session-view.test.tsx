@@ -1777,15 +1777,16 @@ describe('SessionPanel', () => {
     })
 
     // worfy-product-session ticket 27 (Q3 of the owner's decisions of 2026-11-09): the prototype's violet label in
-    // place of the icon, the Session picker and Interrupt kept, no layout switch; no advice — no share and no divider.
-    it('the header of a Product Session carries the violet label, keeps the picker and Interrupt, and shows no share while there is no advice', async () => {
+    // place of the icon, Interrupt kept, no layout switch; no advice — no share and no divider. The Session picker went
+    // to the row of tabs over the view (worfy-polish ticket 552).
+    it('the header of a Product Session carries the violet label, keeps Interrupt, has no Session picker, and shows no share while there is no advice', async () => {
       answers['product.share'] = () => ({ mindMap: { accepted: 0, rejected: 0, pending: 0 }, critic: { accepted: 0, rejected: 0, pending: 0 }, skipped: [] })
       await mountKind('product')
       const header = screen.getByRole('banner')
       expect(within(header).getByTestId('product-session-label').textContent).toBe('Product Session')
       expect(header.querySelector('.w-session__icon')).toBeNull()
       expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
-      expect(within(header).getByTestId('session-picker')).toBeTruthy()
+      expect(within(header).queryByRole('combobox')).toBeNull()
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'product.share')).toBe(true))
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1795,25 +1796,12 @@ describe('SessionPanel', () => {
       expect(within(header).queryByText(/50 \/ 50|60 \/ 40/u)).toBeNull()
     })
 
-    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the picker shrank to an empty
-    // box. The picker keeps 140 px and names the Session in a kit tooltip; the share gives way first, its divider with
-    // it; the state chip keeps its word in an element of its own, which a narrow header hides from sight only.
-    it('a narrow Product Session header: the picker keeps 140 px and its name in a kit tooltip, the share gives way first, the chip keeps its word', async () => {
+    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the share of advice gives way
+    // first, its divider with it; the state chip keeps its word in an element of its own, which a narrow header hides
+    // from sight only. The widths are the e2e's (product-session.spec.ts, «a narrow Product Session header»).
+    it('a narrow Product Session header: the share gives way first, the chip keeps its word', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      const picker = within(header).getByTestId('session-picker')
-      // The 140 px floor is a rule of a Product Session's header (session.css), which jsdom does not apply: here only
-      // the class it hangs on; the e2e (product-session.spec.ts, «a narrow Product Session header») guards the width.
-      expect(picker.classList.contains('w-session__picker')).toBe(true)
-      expect(picker.closest('.w-session--product')).not.toBeNull()
-      expect(picker.style.minWidth).toBe('')
-      const name = picker.querySelector('.w-select__value')?.textContent ?? ''
-      expect(name).not.toBe('')
-      expect(picker.getAttribute('data-kit-hint')).toBe(name)
-      expect(picker.getAttribute('aria-description')).toBe(name)
-      expect(picker.hasAttribute('title')).toBe(false)
-      expect(picker.getAttribute('aria-label')).toBe('Session')
-
       await vi.waitFor(() => expect(within(header).getByTestId('product-session-accepted')).toBeTruthy())
       const share = within(header).getByTestId('product-session-advice')
       expect(share.classList.contains('w-session__advice')).toBe(true)
