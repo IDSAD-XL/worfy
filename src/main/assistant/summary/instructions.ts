@@ -18,6 +18,7 @@ export function summaryInstructions(language: string): string {
     '3. Always last, after every big feature: the small fixes, from all epics whose tickets have little to do with each other, together under one `### ` line. The two or three a person would notice most, each a line of its own with `- [ready] ` or `- [work] `, never a paragraph.',
     '- Every line under a `### ` line begins with `- [ready] ` or `- [work] `.',
     '- A feature is named by the meaning of the epic, in your own words. The short name of an epic (the word before the number in `number`, or `epic` of an autopilot run) is a code: never write it.',
+    '- A `source` such as \u00abJira \u00b7 example.atlassian.net\u00bb names one of several sites: put the first word of the site into the line, for two sites may have the same key.',
     '- With records of more than one project put the name of the project before the feature: `### Shop: faster search`.',
     '- In a line set the one or two words that matter most in bold: `**Export**`. Bold is for the name of a button, a screen or the thing that changed.',
     '- `what_it_is_for` of a ticket often tells of the trouble as it was before the ticket. For a ticket that is done tell what is so now, never the old trouble as if it were still there; what a person would not notice is left out.',

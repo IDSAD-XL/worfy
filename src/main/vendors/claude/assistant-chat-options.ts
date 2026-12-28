@@ -27,7 +27,7 @@ import type { CanUseToolHandler } from '../../agent/session/types'
 import { guardVariables, type PermissionAsker } from '../session'
 import { ASSISTANT_SESSION_MODEL, conversationOptions, STARTUP_FAILURE_RESULTS, type AssistantSessionOptionsInput } from './assistant-session'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
-import { claudeExecutablePath, pluginMcpServers, SESSION_KIND_VARIABLE } from './options'
+import { claudeExecutablePath, pluginMcpServers, SESSION_KIND_VARIABLE, toolUseHooks } from './options'
 import { claudeCanUseTool } from './session'
 
 /** The kind of Session the Chat is for the Harness when it may do everything (KINDS of harness/hooks/inject-rules.mjs). */
@@ -67,6 +67,8 @@ export interface ChatFreedom {
   asker: PermissionAsker
   /** The folders of this Machine's Projects. */
   directories: readonly string[]
+  /** Why a call may not run, asked before each one; null: it may. Absent: nothing is refused here. */
+  refuse?: ((tool: string, input: unknown) => string | null) | undefined
 }
 
 export interface AssistantChatOptionsInput extends AssistantSessionOptionsInput {
@@ -139,6 +141,7 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
   const executable = claudeExecutablePath(input.runtime)
   const conversation = conversationOptions(input)
   const plugin = input.harnessPlugin
+  const { refuse } = input.freedom
   return {
     cwd: input.cwd,
     env: { ...withoutApiKeys(input.env), ...guardVariables(false), ...CHAT_ENV, [SESSION_KIND_VARIABLE]: ASSISTANT_CHAT_SESSION_KIND, [STARTUP_FAILURE_RESULTS]: '1' },
@@ -156,6 +159,15 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
     permissionMode: 'bypassPermissions',
     allowDangerouslySkipPermissions: true,
     canUseTool: chatCanUseTool(input.freedom.asker),
+    // Claude Code asks canUseTool about nothing under `bypassPermissions`; a refusal of the hook holds there too.
+    ...(refuse === undefined
+      ? {}
+      : {
+          hooks: toolUseHooks(undefined, (tool, given) => {
+            const reason = refuse(tool, given)
+            return reason === null ? { allow: true } : { allow: false, reason }
+          }),
+        }),
     // The hooks are steps of the answer the person sees, as in an ordinary Session.
     includeHookEvents: true,
     ...(plugin === null ? {} : { plugins: [{ type: 'local' as const, path: plugin, skipMcpDiscovery: true }] }),

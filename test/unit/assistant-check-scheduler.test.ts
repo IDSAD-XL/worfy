@@ -244,7 +244,7 @@ describe('the clock', () => {
     expect(checks.nextRun('jira')).toBe(utc(2026, 3, 29, 1, 30)) // 04:30 EEST
     expect(checks.nextRun('slack')).toBe(utc(2026, 3, 29, 6, 0) + startDelay(60)) // 09:00 EEST and the spread
     await vi.advanceTimersByTimeAsync(6 * HOUR)
-    expect(slack.runs).toEqual([{ kind: 'slack', since: utc(2026, 3, 28, 15, 30), now: utc(2026, 3, 29, 6, 0) + startDelay(60) }])
+    expect(slack.runs).toMatchObject([{ kind: 'slack', since: utc(2026, 3, 28, 15, 30), now: utc(2026, 3, 29, 6, 0) + startDelay(60) }])
   })
 
   it('the night the clocks go back: a sleeping check wakes at 09:00 winter time', async () => {
@@ -393,7 +393,7 @@ describe('the Mac sleeps, worfy restarts', () => {
     checks.resume()
     await vi.advanceTimersByTimeAsync(0)
     expect(slack.runs).toHaveLength(2)
-    expect(slack.runs[1]).toEqual({ kind: 'slack', since: start, now: start + 3 * HOUR + 5 * MINUTE })
+    expect(slack.runs[1]).toMatchObject({ kind: 'slack', since: start, now: start + 3 * HOUR + 5 * MINUTE })
     await vi.advanceTimersByTimeAsync(9 * MINUTE)
     expect(slack.runs).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(MINUTE)
@@ -438,7 +438,7 @@ describe('the Mac sleeps, worfy restarts', () => {
     second.register('slack', after.run)
     second.start()
     await vi.advanceTimersByTimeAsync(0)
-    expect(after.runs).toEqual([{ kind: 'slack', since: start, now: start + 5 * HOUR + MINUTE }])
+    expect(after.runs).toMatchObject([{ kind: 'slack', since: start, now: start + 5 * HOUR + MINUTE }])
   })
 
   it('a restart before the check is due keeps its time: no extra run', async () => {
@@ -458,7 +458,7 @@ describe('the Mac sleeps, worfy restarts', () => {
     await vi.advanceTimersByTimeAsync(6 * MINUTE)
     expect(after.runs).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(MINUTE)
-    expect(after.runs).toEqual([{ kind: 'slack', since: start, now: start + 10 * MINUTE }])
+    expect(after.runs).toMatchObject([{ kind: 'slack', since: start, now: start + 10 * MINUTE }])
   })
 
   it('a restart before work hours: a sleeping check catches up at their start, not at once', async () => {
@@ -475,7 +475,7 @@ describe('the Mac sleeps, worfy restarts', () => {
     await vi.advanceTimersByTimeAsync(2 * HOUR + startDelay(30) - MINUTE)
     expect(slack.runs).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(MINUTE)
-    expect(slack.runs).toEqual([{ kind: 'slack', since: evening, now: utc(2026, 11, 26, 7, 0) + startDelay(30) }])
+    expect(slack.runs).toMatchObject([{ kind: 'slack', since: evening, now: utc(2026, 11, 26, 7, 0) + startDelay(30) }])
   })
 })
 

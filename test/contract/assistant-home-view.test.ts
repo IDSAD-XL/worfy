@@ -774,6 +774,7 @@ describe('who may, and what is refused', () => {
       ['assistant.resumeDuty', { dutyId: 'source:slack' }],
       ['assistant.pauseAfter', { count: 3 }],
       ['assistant.checkNow', { kind: 'morning' }],
+      ['assistant.jiraSite', { siteId: 'cloud-a', on: false }],
       ['assistant.offer', { answer: 'accepted' }],
     ] as const)
       expect(await pc.window.ask(channel, input), channel).toMatchObject({ ok: false, error: expect.stringContaining(channel === 'assistant.checkNow' ? '' : 'Change this on Mac') as unknown })

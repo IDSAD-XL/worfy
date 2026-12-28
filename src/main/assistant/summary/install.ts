@@ -38,6 +38,8 @@ export interface SummarySources {
   sessions: NotedSessions & MaskedSessions
   /** What waits for the person, as Waits for you shows it. */
   items(): readonly AttentionItem[]
+  /** The name of the site of an item, when more than one is read. */
+  siteOf?(item: AttentionItem): string | null
   /** The changes that say no more than «look again»: the items, the duties, the switch of the Assistant. */
   changes: readonly Follow<[]>[]
   hub: WaitsHub
@@ -145,6 +147,7 @@ export function installSummary(sources: SummarySources): { teller: SummaryTeller
       projects,
       sessions: notes.list(),
       items: sources.items(),
+      siteOf: (item) => sources.siteOf?.(item) ?? null,
       workflows: new Map(
         projects.flatMap(({ id, path }) => {
           const model = models.get(path)

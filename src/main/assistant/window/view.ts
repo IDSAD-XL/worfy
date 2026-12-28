@@ -47,7 +47,7 @@ import {
   CHAT_DOES_MORE,
   CHAT_LINE_TEXT,
   isUrgentItem,
-  SOURCE_LABELS,
+  sourceLabelOf,
   SUMMARY_HOURS,
   type AssistantView,
   type ChatLine,
@@ -212,6 +212,8 @@ export interface AssistantWindowDeps {
   start(projectId: string, text: string): { nodeId: string; sessionId: string }
   /** The same in a Project of the other Machine of the pair, by its name here; refused, when absent. */
   startThere?(projectId: string, text: string): Promise<StartedThere>
+  /** The name of the site of an item, when it is to be shown (worfy-polish 564); never, when absent. */
+  siteOf?(item: AttentionItem): string | null
   /** The Project of a Schedule of this Machine; null for one that is gone. */
   projectOfSchedule?(scheduleId: string): string | null
   newId?(): string
@@ -605,7 +607,7 @@ export class AssistantWindow {
         title: item.text,
         why: proposal?.why ?? null,
         source: item.source,
-        sourceLabel: SOURCE_LABELS[item.source] ?? item.source,
+        sourceLabel: sourceLabelOf(item.source, this.deps.siteOf?.(item) ?? null),
         subject: item.subject,
         kind: item.kind,
         projectId: item.projectId,

@@ -4,6 +4,7 @@ import type { AttentionItem } from '../../../shared/assistant/attention'
 import { jiraSiteOf } from '../../../shared/assistant/source-items'
 import { appNow } from '../../clock'
 import { dataRoot } from '../../storage/paths'
+import { offSiteIn } from './jira'
 import { JiraSites, jiraSitesFile, jiraSitesPath } from './jira-sites'
 
 let shared: JiraSites | undefined
@@ -23,4 +24,11 @@ export function appJiraSiteOf(item: AttentionItem): string | null {
     console.warn('[assistant] the Jira sites could not be read', error)
   }
   return jiraSiteOf(item, several)
+}
+
+/** Why the Chat may not make a call of an MCP server: it names a Jira site the person turned off. */
+export function appOffJiraSite(tool: string, input: unknown): string | null {
+  if (!tool.startsWith('mcp__')) return null
+  const site = offSiteIn(input, appJiraSites().list().filter((each) => !each.on))
+  return site === null ? null : `The user turned ${site} off in Settings → Assistant, so Assistant does not read or change it. Say so, and that they can turn it on there.`
 }

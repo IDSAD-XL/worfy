@@ -64,7 +64,6 @@ export interface JiraTarget extends JiraSiteInfo, Tries {
 
 export class JiraSites {
   private state: JiraSitesState | undefined
-  private readonly listeners = new Set<() => void>()
 
   constructor(
     private readonly store: JiraSitesStore,
@@ -82,12 +81,6 @@ export class JiraSites {
     change(next)
     this.store.write(next)
     this.state = next
-    for (const listener of [...this.listeners]) listener()
-  }
-
-  onChange(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
   }
 
   /** Takes over the one mark `since` of the check before this file, for the `connectors` there are, in the order it picked from. */

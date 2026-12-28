@@ -19,7 +19,7 @@ describe('the groups of the channels of the Assistant', () => {
     expect(groupOf('do')).toEqual(['apply', 'cardClosed', 'dismissProposal', 'forgetRule', 'item', 'newChat', 'rate', 'send', 'shown', 'snooze', 'start', 'stop', 'summary', 'undo', 'unsend'].map((op) => `assistant.${op}`))
     expect(groupOf('view')).toEqual(['assistant.changed', 'assistant.open', 'assistant.steps'])
     expect(groupOf('here')).toEqual(['assistant.reveal', 'assistant.settings', 'assistant.waiting'])
-    expect(groupOf('refused')).toEqual(['assistant.answer', 'assistant.checkNow', 'assistant.configureDuty', 'assistant.offer', 'assistant.pauseAfter', 'assistant.resumeDuty'])
+    expect(groupOf('refused')).toEqual(['assistant.answer', 'assistant.checkNow', 'assistant.configureDuty', 'assistant.jiraSite', 'assistant.offer', 'assistant.pauseAfter', 'assistant.resumeDuty'])
   })
 
   it('every operation goes by the schemas of its own channel', () => {

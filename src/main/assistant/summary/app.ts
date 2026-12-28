@@ -23,6 +23,7 @@ import { assistantSummaryGate } from '../budget/wake-gate'
 import { appAttentionCore } from '../core/app'
 import { appDuties } from '../duties/app'
 import { appAssistant } from '../session/app'
+import { appJiraSiteOf } from '../sources/jira-sites-app'
 import type { AssistantWindow } from '../window/view'
 import { installSummary } from './install'
 import { languageName, reportsLanguage } from './instructions'
@@ -54,6 +55,7 @@ export function startAssistantSummary(window: AssistantWindow): () => void {
     projects: () => projects.list(),
     sessions: registry,
     items: () => window.openItems(),
+    siteOf: appJiraSiteOf,
     changes: [
       ...(core === null ? [] : [(listener: () => void) => core.subscribe(listener)]),
       (listener) => appDuties().onChange(listener),

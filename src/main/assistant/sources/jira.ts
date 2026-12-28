@@ -105,6 +105,29 @@ export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<stri
   }
 }
 
+/**
+ * The site of `off` a call of the Chat names, by the `cloudId` of its input at any depth (the id, the address, or the first
+ * word of it, as Atlassian's tools take them) or by the address of a page there; null when it names none (worfy-polish 564).
+ */
+export function offSiteIn(input: unknown, off: readonly { id: string; name: string }[]): string | null {
+  const siteFor = (text: string, cloudId: boolean): string | null => {
+    const said = text.trim().toLowerCase()
+    const host = /^https?:\/\/([^/?#\s]+)/u.exec(said)?.[1]
+    const found = off.find(({ id, name }) => host === name || (cloudId && (said === id.toLowerCase() || said === name || said === name.split('.')[0])))
+    return found?.name ?? null
+  }
+  const look = (value: unknown, key: string): string | null => {
+    if (typeof value === 'string') return siteFor(value, key === 'cloudId')
+    if (typeof value !== 'object' || value === null) return null
+    for (const [name, each] of Object.entries(value)) {
+      const found = look(each, Array.isArray(value) ? key : name)
+      if (found !== null) return found
+    }
+    return null
+  }
+  return look(input, '')
+}
+
 /** What the call looks for on `site`: the changes in the user's issues since `since`, from `since` less the overlap. */
 export function jiraTask(site: JiraSiteInfo, { since, now }: { since: number; now: number }): string {
   const from = since - JIRA_SEARCH_OVERLAP_MS

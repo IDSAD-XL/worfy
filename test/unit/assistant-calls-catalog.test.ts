@@ -114,7 +114,7 @@ describe('the lists of the chat', () => {
 
   it('leave open only these channels of Assistant itself: a new one may let the chat answer for the user', () => {
     const own = channels.filter(({ name }) => name.startsWith('assistant.') && closedReason(name) === null).map(({ name }) => name)
-    expect(own.sort()).toEqual(['assistant.checkNow', 'assistant.configureDuty', 'assistant.forgetRule', 'assistant.pauseAfter', 'assistant.resumeDuty', 'assistant.settings', 'assistant.snooze', 'assistant.start', 'assistant.waiting'])
+    expect(own.sort()).toEqual(['assistant.checkNow', 'assistant.configureDuty', 'assistant.forgetRule', 'assistant.jiraSite', 'assistant.pauseAfter', 'assistant.resumeDuty', 'assistant.settings', 'assistant.snooze', 'assistant.start', 'assistant.waiting'])
   })
 
   it('leave no field by which the model could say the yes of the person undecided', () => {

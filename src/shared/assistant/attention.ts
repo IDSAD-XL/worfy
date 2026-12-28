@@ -68,7 +68,11 @@ export const sourceMessageSchema = z.object({
    * The name of its site, only on an item of the other Machine of a pair whose checks read more than one (worfy-polish 564).
    * An item of this Machine has its site in `url` (siteOf, ./source-items.ts).
    */
-  site: z.string().optional(),
+  site: z
+    .string()
+    .regex(/^[A-Za-z0-9.-]{1,253}$/u)
+    .optional()
+    .catch(undefined),
 })
 export type SourceMessage = z.infer<typeof sourceMessageSchema>
 

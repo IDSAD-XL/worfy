@@ -185,6 +185,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'assistant.checkNow': by('started', { true: DONE, false: ({ refused: why }) => refused(`The check did not start: ${CHECK_REFUSALS[String(why)] ?? 'it runs already, or Assistant is off'}.`) }),
   'assistant.configureDuty': DONE,
   'assistant.forgetRule': DONE,
+  'assistant.jiraSite': DONE,
   'assistant.pauseAfter': DONE,
   'assistant.resumeDuty': DONE,
   'assistant.snooze': DONE,

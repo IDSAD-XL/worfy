@@ -28,6 +28,7 @@ import { assistantMemoryPath, sessionMemoryStore } from '../duties/memory'
 import { appJoinedCore, appJoinedItems, appPartnerItems } from '../home/joined-app'
 import { followEscalations } from '../home/partner-items'
 import type { PowerEvents } from '../schedule/scheduler'
+import { appJiraSiteOf, appOffJiraSite } from '../sources/jira-sites-app'
 import { startAssistantWake } from '../wake/app'
 import { chatStateFile, chatStatePath } from './chat-store'
 import { factsReader } from './facts'
@@ -88,7 +89,7 @@ function appChatFreedom(): ChatFreedomSource {
   const questions = appChatQuestions()
   return {
     rights: () => chatRightsOf(appSettingsStore().get()),
-    freedom: () => ({ asker: questions.asker, directories: projectStore().list().map((project) => project.path).filter((path) => existsSync(path)) }),
+    freedom: () => ({ asker: questions.asker, refuse: appOffJiraSite, directories: projectStore().list().map((project) => project.path).filter((path) => existsSync(path)) }),
     facts: factsReader(
       async () => (await import('./facts-app')).gatherChatFacts(guideLanguage(appSettingsStore().get().guideLanguage, app.getPreferredSystemLanguages())),
       (message, error) => console.warn(message, error),
@@ -121,7 +122,7 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
         for (const listener of [...compactingListeners]) listener()
       },
     },
-    itemRecord: wakeItemRecord,
+    itemRecord: (item) => wakeItemRecord(item, appJiraSiteOf(item)),
     // Every item of this Machine, and of the other one of the pair while it can be asked, that the user did not put out of
     // sight (worfy-polish 446), read at an automatic wake: the open ones worfy cannot check again go in its first message
     // (worfy-polish 172).

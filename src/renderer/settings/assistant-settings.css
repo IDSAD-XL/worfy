@@ -122,6 +122,29 @@
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
+.w-asst-set__sites {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--border);
+  list-style: none;
+}
+.w-asst-set__site {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: var(--text-12);
+}
+.w-asst-set__site-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.w-asst-set__site .w-asst-set__reason {
+  color: var(--blocked-text);
+}
 .w-asst-set__duty {
   margin-top: 8px;
   padding: 8px 10px;
