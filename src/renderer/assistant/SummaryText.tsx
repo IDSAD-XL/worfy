@@ -9,6 +9,7 @@ import { Fragment, useEffect, useRef, type ReactElement } from 'react'
 import { summaryBlocks, type SummaryBlock, type SummaryLabel, type SummaryWords } from '../../shared/assistant/summary-marks'
 import type { AssistantView, SummaryProblem } from '../../shared/assistant/window'
 import { useSidebarScope } from '../shell/sidebar-scope'
+import { useSidebarVisibility } from '../shell/sidebar-visibility'
 import { Chip, type Status } from '../theme/Chip'
 import { momentText } from './format'
 import { Icon, Spark } from './icons'
@@ -54,11 +55,12 @@ function reasonText(problem: SummaryProblem): string {
 }
 
 /**
- * Tells main that the tab is on the screen, until it leaves, another section takes the panel or the window is hidden: a text
- * is written only then. The sidebar keeps a section it does not show mounted, only hidden (shell/Sidebar.tsx).
+ * Tells main that the tab is on the screen, until it leaves, another section takes the panel, the sidebar collapses or the
+ * window is hidden: a text is written only then. The sidebar keeps a section it does not show mounted, only hidden (shell/Sidebar.tsx).
  */
 function useShown(): void {
-  const inFront = useSidebarScope((state) => state.section === ASSISTANT_SECTION)
+  const { visible } = useSidebarVisibility()
+  const inFront = useSidebarScope((state) => state.section === ASSISTANT_SECTION) && visible
   useEffect(() => {
     if (!inFront) return
     const tell = (): void => showSummary(document.visibilityState === 'visible')

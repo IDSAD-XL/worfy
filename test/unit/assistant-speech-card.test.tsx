@@ -111,7 +111,7 @@ async function launch(): Promise<void> {
   useAssistant.setState({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null })
   render(
     <>
-      <AssistantSpeech sidebarVisible={false} />
+      <AssistantSpeech sidebar="hidden" />
       <Badge />
     </>,
   )
@@ -280,6 +280,37 @@ describe('the speech card closes as a whole', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Like' }))
     await settle()
     expect(card()).toBeNull()
+  })
+})
+
+// worfy-polish ticket 554: the collapsed sidebar keeps the rail, and the card stands at the icon there too.
+describe('the speech card at a collapsed sidebar', () => {
+  const button = document.createElement('button')
+  let top = 90
+
+  beforeEach(() => {
+    top = 90
+    button.setAttribute('data-section-tab', 'AssistantSection')
+    button.getBoundingClientRect = () => new DOMRect(7, top, 34, 34)
+    document.body.append(button)
+  })
+  afterEach(() => button.remove())
+
+  it('follows the icon as the rail moves up, and «N more» opens the sidebar, in the open one it does not switch it', async () => {
+    main.closedOnce = true
+    main.items = [item('a'), item('b')]
+    useAssistant.setState({ view: null, tab: 'journal', focus: null, closed: [], gone: [], prepare: null })
+    const expand = vi.fn()
+    const { rerender } = render(<AssistantSpeech sidebar="visible" onExpand={expand} />)
+    await settle()
+    expect(card()?.style.top).toBe('84px')
+    top = 60
+    rerender(<AssistantSpeech sidebar="collapsed" onExpand={expand} />)
+    expect(card()?.style.top).toBe('54px')
+    expect(card()?.style.left).toBe('51px')
+    fireEvent.click(screen.getByRole('button', { name: /1 more in Assistant/u }))
+    expect(expand).toHaveBeenCalledTimes(1)
+    expect(useAssistant.getState().tab).toBe('waits')
   })
 })
 

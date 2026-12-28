@@ -2,7 +2,7 @@
 // next to its icon on the rail, at the left edge of the window, in its colour — apart from worfy's toasts at the right
 // edge. It carries the item, like and dislike, Open, Prepare and Snooze; one card at a time, the rest is the number on the
 // icon (speech.ts). The section's rail badge is set here, as the card and the count go together. The card follows the
-// rail button; with the sidebar hidden it stands at the left edge under the toolbar. Close closes the card as a whole
+// rail button, which a collapsed sidebar keeps; with the sidebar hidden in focus mode it stands at the left edge under the toolbar. Close closes the card as a whole
 // (worfy-polish 161), and so does Escape with the keyboard focus in the card or on the rail button; a click outside it
 // leaves it as it is.
 import { useEffect, useLayoutEffect, useState, type ReactElement } from 'react'
@@ -10,6 +10,7 @@ import { inWindowOf } from '../../shared/assistant/settings'
 import { windowMachine } from '../ipc'
 import { useAppSettings } from '../settings/useAppSettings'
 import { setRailBadge, useSidebarScope } from '../shell/sidebar-scope'
+import type { SidebarState } from '../shell/sidebar-visibility'
 import { Icon, Spark } from './icons'
 import { ItemActions, ItemHead, ItemMeta, ItemSource } from './parts'
 import { PrepareDialog } from './PrepareDialog'
@@ -26,7 +27,7 @@ const MIN_HEIGHT = 160
  * how tall it may grow: down to the window's bottom edge less a gap, so a long item never pushes its actions and
  * «more» out of the window (worfy-polish 246); the body scrolls instead.
  */
-function useAnchor(): { left: number; top: number; maxHeight: number } {
+function useAnchor(sidebar: SidebarState): { left: number; top: number; maxHeight: number } {
   const [anchor, setAnchor] = useState({ left: 12, top: 60, maxHeight: Math.max(MIN_HEIGHT, window.innerHeight - 60 - BOTTOM_GAP) })
   useLayoutEffect(() => {
     const place = () => {
@@ -44,7 +45,8 @@ function useAnchor(): { left: number; top: number; maxHeight: number } {
       window.removeEventListener('resize', place)
       observer?.disconnect()
     }
-  }, [])
+    // The rail stands higher in a collapsed sidebar, and is gone with a hidden one: the button is read again.
+  }, [sidebar])
   return anchor
 }
 
@@ -58,19 +60,19 @@ function escapeForCard(event: KeyboardEvent): boolean {
   return useAssistant.getState().prepare === null
 }
 
-/** `sidebarVisible`: whether the sidebar is on screen, as the shell knows it (AppShell.tsx). */
-export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean }): ReactElement | null {
+/** `sidebar`: how much of the sidebar is on screen, as the shell knows it (AppShell.tsx); `onExpand` opens a collapsed one. */
+export function AssistantSpeech({ sidebar, onExpand }: { sidebar: SidebarState; onExpand?: () => void }): ReactElement | null {
   const view = useAssistant((state) => state.view)
   const closed = useAssistant((state) => state.closed)
   const tab = useAssistant((state) => state.tab)
   const saved = useSidebarScope((state) => state.section)
   // Urgent and batched, urgent only, or none (Settings → Assistant → In the window, ticket 25).
   const inWindow = useAppSettings(inWindowOf)
-  const anchor = useAnchor()
+  const anchor = useAnchor(sidebar)
   useEffect(() => { return followAssistant() }, [])
-  // The section is in front while the sidebar is shown and its panel holds the section: a window starts on another one
+  // The section is in front while the sidebar is open and its panel holds the section: a window starts on another one
   // (`railDefault`), so it holds this one only once chosen.
-  const sectionShown = sidebarVisible && saved === ASSISTANT_SECTION
+  const sectionShown = sidebar === 'visible' && saved === ASSISTANT_SECTION
   // A window of a Linked machine shows that Machine's Projects; the Assistant is this Machine's.
   const queue = windowMachine() === null ? speechQueue(view, new Set(closed), sectionShown, inWindow) : []
   const card = speechCard(view, queue)
@@ -84,6 +86,11 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
   // 161), with the count of events the card showed of it. The items stay in the list, in their state; the card speaks
   // again only of what comes after.
   const close = () => closeCard(queue)
+  // «N more» promises the list: a collapsed sidebar opens to show it.
+  const showList = () => {
+    revealAssistant()
+    if (sidebar === 'collapsed') onExpand?.()
+  }
   useEffect(() => {
     if (card === null) return
     const onKey = (event: KeyboardEvent) => {
@@ -139,7 +146,7 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
               <div className="w-asst-say__body w-asst-say__body--backlog">Close this, and the card tells only of what comes next.</div>
             )}
             {card.kind === 'backlog' || card.more > 0 ? (
-              <button type="button" className="w-asst-say__more" onClick={() => revealAssistant()}>
+              <button type="button" className="w-asst-say__more" onClick={showList}>
                 <Spark size={12} />
                 <span>{card.kind === 'backlog' ? <><b>{card.count} waiting</b> in Assistant — the number on its icon</> : <><b>{card.more} more</b> in Assistant — the number on its icon</>}</span>
                 <Icon name="chevr" size={12} />
