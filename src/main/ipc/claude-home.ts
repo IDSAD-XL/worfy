@@ -689,7 +689,8 @@ export function claudeHomeHandlers(
   /**
    * An old turn of a Session (worfy-agent-turn ticket 04): a Claude Code Session's read where the transcript index runs
    * (`turns`, its worker in the app), so this thread parses no file of it; a Codex Session's — only one the last list of
-   * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (the person's own ask).
+   * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (a window asked: at the opening of the
+   * turn, and again while it is open and the thread changed).
    */
   const turnOf = async (root: RegistryRoot, sessionId: string, question: TurnQuestion, path: string | null, askCodex: boolean): Promise<AgentTurnAnswer> => {
     // The folder of the journals of states is named here: in the worker, dataRoot knows no build kind (setBuildKind runs in main).

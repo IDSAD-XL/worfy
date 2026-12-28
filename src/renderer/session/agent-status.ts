@@ -135,7 +135,8 @@ export function toolStatus(name: string, input: unknown): string {
       const command = field(input, 'command')
       return command === null ? 'Running a command' : `Running ${short(command)}`
     }
-    case 'WebSearch': {
+    case 'WebSearch':
+    case 'webSearch': {
       const query = field(input, 'query')
       return query === null ? 'Searching the web' : `Searching the web for “${short(query)}”`
     }
@@ -152,6 +153,10 @@ export function toolStatus(name: string, input: unknown): string {
     case 'Task':
     case 'Agent':
       return subagentStatus(input)
+    case 'imageView': {
+      const image = field(input, 'path')
+      return image === null ? 'Looking at an image' : `Looking at ${fileName(image)}`
+    }
     case 'AskUserQuestion':
       return 'Asking you a question'
     case 'ToolSearch':

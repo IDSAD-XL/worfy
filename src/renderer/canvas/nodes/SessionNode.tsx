@@ -19,7 +19,7 @@ import {
   type SESSION_KIND,
   type SESSION_WIDTH,
 } from '../../claude-home/session-nodes'
-import { useClaudeHome } from '../../claude-home/useClaudeHome'
+import { useClaudeHome, vendorModifiedAt } from '../../claude-home/useClaudeHome'
 import { useInFocusTile } from '../../focus/focus-tile'
 import { invoke } from '../../ipc'
 import { useSessionsWait } from '../../projects/confirmed'
@@ -260,13 +260,16 @@ function lastAnswer(events: readonly AgentEvent[]): string | null {
  * null while reading, for no `sessionId`, or when that window has none. It calls
  * `claudeHome.transcript` itself rather than useSessionTranscript: that one keeps a single state
  * per transcript, which the Session view of the same Session uses at the same time, and whichever
- * of the two let go first would drop the state of the other.
+ * of the two let go first would drop the state of the other. `named`: the Project's history names it as a Session of a
+ * Vendor without files: main reads a Codex thread only once it knows it, so one it did not find is read again then.
  */
 // shortcut: an answer older than the last TRANSCRIPT_WINDOW_BYTES of the file is not found, redo when a Node shows no answer for a Session whose last turn wrote megabytes of tool output.
-function usePastAnswer(root: string, sessionId: string | null): string | null {
+function usePastAnswer(root: string, sessionId: string | null, named: boolean): string | null {
+  const found = useRef<string | null>(null)
   const [read, setRead] = useState<{ sessionId: string; answer: string | null } | null>(null)
   useEffect(() => {
-    if (sessionId === null) return
+    if (sessionId === null) found.current = null
+    if (sessionId === null || found.current === sessionId) return
     let current = true
     void (async () => {
       let result = await invoke('claudeHome.transcript', { projectRoot: root, sessionId, back: { bytes: TRANSCRIPT_WINDOW_BYTES } })
@@ -280,6 +283,7 @@ function usePastAnswer(root: string, sessionId: string | null): string | null {
           return
         }
         const { value } = result
+        if (value.found) found.current = sessionId
         if (value.reset) answer = null
         answer = lastAnswer(value.events) ?? answer
         if (!value.found || value.earlier !== undefined || !value.more) break
@@ -290,7 +294,7 @@ function usePastAnswer(root: string, sessionId: string | null): string | null {
     return () => {
       current = false
     }
-  }, [root, sessionId])
+  }, [root, sessionId, named])
   return read !== null && read.sessionId === sessionId ? read.answer : null
 }
 
@@ -564,7 +568,8 @@ function LiveSessionNode({
   const log = useSessionLog(running ? view.sessionId : null)
   const liveAnswer = useMemo(() => lastAnswer(log.events), [log.events])
   // A resumed Session: the answer from before Resume, until the live Session brings one.
-  const pastAnswer = usePastAnswer(project.path, running && liveAnswer === null ? view.sdkSessionId : null)
+  const past = running && liveAnswer === null ? view.sdkSessionId : null
+  const pastAnswer = usePastAnswer(project.path, past, past !== null && vendorModifiedAt(history, past) !== undefined)
   const answer = liveAnswer ?? pastAnswer
   // On a read-only screen (worfy-link ticket 25) every action that writes is inactive, with the reason.
   const readOnly = useReadOnly()
