@@ -25,9 +25,11 @@ Source: поиск ошибок 2026-12-28, область «docs2», head `17d0
 - [ ] Пункты 1–3: test, красный без исправления; для пункта 2 — набор строк из кода и diff, которые остаются видимыми.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts` and `bash harness/bin/tests/evidence-check.test.sh` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · d9bb682dab63bbd8bac9805d42ede2aa191db506
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts test/unit/terminal-ai-redact.test.ts --repeats 9` exit 0 · mac - · 77fae9164a7f7397327c0cff8070b68978429363
 - [ ] Время Masking на длинном тексте не выросло: счёт работы или размер входа, на котором выражение начинает ходить назад.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/masking-url-phone.test.ts` exit 0 · mac - · d9bb682dab63bbd8bac9805d42ede2aa191db506
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/masking-url-phone.test.ts` exit 0 · mac - · 77fae9164a7f7397327c0cff8070b68978429363
 - [ ] CI PR-а зелёный.
 - [ ] Пункты 6–10: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-own-words.test.ts test/contract/masking-settings.test.ts test/contract/story-ask.test.ts test/contract/stories-handler.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
