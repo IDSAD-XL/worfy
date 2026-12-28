@@ -70,7 +70,7 @@ function itemOf(item: AttentionItem, hide: Hide): AttentionItem {
 
 ## 4. Отметка на другой Machine
 
-Code: `src/main/assistant/home/partner-items.ts:138-160` · key lines: 142, 152, 157, 159
+Code: `src/main/assistant/home/partner-items.ts:144-166` · key lines: 148, 158, 163, 165
 
 ```ts
   async mark(itemId: string, from: AttentionState, to: (typeof MARK_STATES)[number]): Promise<void> {
@@ -106,7 +106,7 @@ Code: `src/main/assistant/home/partner-items.ts:138-160` · key lines: 142, 152,
 
 ## 5. Известное может быть старым
 
-Code: `src/main/assistant/home/partner-items.ts:169-172` · key lines: 171
+Code: `src/main/assistant/home/partner-items.ts:175-178` · key lines: 177
 
 ```ts
   private fresh(partner: string): boolean {
@@ -121,9 +121,37 @@ Code: `src/main/assistant/home/partner-items.ts:169-172` · key lines: 171
 - Требование: [5. Ловушки](../issues/02-пункты-обеих-machine-и-отметки.md#5-ловушки)
 - Риски и пробелы test-ов: при коротком обрыве связь уже есть, а события обрыва ещё идут: миг снимок считается свежим. Отметку в этот миг защищает `from`.
 
-## 6. Щелчок Snooze: сначала срок, потом отметка
+## 6. Уход Assistant-а обнуляет прочитанное
 
-Code: `src/main/assistant/window/view.ts:692-711` · key lines: 699, 704, 708
+Code: `src/main/assistant/home/partner-items.ts:119-133` · key lines: 125, 126, 127
+
+```ts
+  look(): void {
+    const partner = this.deps.partner()
+    if (partner === undefined) return
+    const file = this.loaded()
+    // No pair, or the Assistant went to the other Machine: `changedThere` hears nothing until it is back, maybe over the
+    // same connection. So nothing read before counts then, a read still on its way neither.
+    if (partner === null || (file !== null && file.partner !== partner)) {
+      this.freshAt = null
+      this.countsFrom = this.begun + 1
+      if (file !== null) this.take(null)
+    }
+    const away = partner !== null && !this.fresh(partner)
+    if (away && this.deps.link(partner).online) this.want()
+    if (away !== this.toldAway) this.tell()
+  }
+```
+
+- Что делает: когда пары нет или Assistant уехал, удаляет снимок и перестаёт считать всё прочитанное, даже чтение, ответ на которое ещё в пути. Затем просит новое чтение, если известное может быть старым.
+- Почему здесь: сюда сходятся связь, запись о паре и минутный таймер. Условие добавлено после review PR-а.
+- Без него: после переезда туда и обратно по той же связи `epoch` прежний: пустой список считался бы верным, сроки Snooze удалялись бы, а прежние пункты будили бы модель снова.
+- Требование: [5. Ловушки](../issues/02-пункты-обеих-machine-и-отметки.md#5-ловушки)
+- Риски и пробелы test-ов: переезд в test-е — смена записи; настоящий переезд с файлами добавит Ticket 05.
+
+## 7. Щелчок Snooze: сначала срок, потом отметка
+
+Code: `src/main/assistant/window/view.ts:699-718` · key lines: 706, 711, 715
 
 ```ts
   snooze(itemId: string, choice: SnoozeChoice): number | null | Promise<number | null> {
@@ -154,9 +182,9 @@ Code: `src/main/assistant/window/view.ts:692-711` · key lines: 699, 704, 708
 - Требование: [4. Отметка может не пройти](../issues/02-пункты-обеих-machine-и-отметки.md#4-отметка-может-не-пройти)
 - Риски и пробелы test-ов: человек видит ошибку, а пункт после чтения может оказаться отложенным: так и задумано, иначе он пропал бы.
 
-## 7. Срок кончился
+## 8. Срок кончился
 
-Code: `src/main/assistant/window/view.ts:731-755` · key lines: 732, 742, 744, 751
+Code: `src/main/assistant/window/view.ts:740-771` · key lines: 741, 756, 758, 760, 767
 
 ```ts
   tick(): void {
@@ -165,13 +193,20 @@ Code: `src/main/assistant/window/view.ts:731-755` · key lines: 732, 742, 744, 7
     if (core === null) return
     const now = this.deps.now()
     const waits = (id: string): boolean => this.marking.has(id) || this.away(id)
+    const read = new Map<string | null, readonly AttentionItem[] | null>()
+    const itemsOf = (scope: string | null): readonly AttentionItem[] | null => {
+      if (!read.has(scope)) read.set(scope, this.readScope(core, scope))
+      return read.get(scope) ?? null
+    }
     const { snoozes } = this.load()
     const over = new Set<string>()
     const confirmed = new Set<string>()
     const due: AttentionItem[] = []
     for (const snooze of snoozes) {
       if (waits(snooze.itemId)) continue
-      const item = core.items(snooze.scope).find((each) => each.id === snooze.itemId)
+      const items = itemsOf(snooze.scope)
+      if (items === null) continue
+      const item = items.find((each) => each.id === snooze.itemId)
       if (item === undefined || item.state !== 'snoozed') over.add(snooze.itemId)
       else {
         if (snooze.unconfirmed === true) confirmed.add(snooze.itemId)
@@ -179,20 +214,20 @@ Code: `src/main/assistant/window/view.ts:731-755` · key lines: 732, 742, 744, 7
       }
     }
     const held = new Set(snoozes.map((snooze) => snooze.itemId))
-    for (const item of this.allItems()) if (item.state === 'snoozed' && !held.has(item.id) && !waits(item.id)) due.push(item)
+    for (const item of this.scopes().flatMap((scope) => itemsOf(scope) ?? [])) if (item.state === 'snoozed' && !held.has(item.id) && !waits(item.id)) due.push(item)
+    for (const item of due) this.wake(item, now)
     this.dropSnoozes(over)
     this.confirmSnoozes(confirmed)
-    for (const item of due) this.wake(item, now)
   }
 ```
 
-- Что делает: будит пункты, чей срок вышел, и пункты, отложенные без срока. Срок удаляется, только когда известно, что пункт больше не отложен. Про пункт, о котором сейчас ничего не известно, не решает ничего.
+- Что делает: будит пункты, чей срок вышел, и пункты, отложенные без срока. Срок удаляется, только когда известно, что пункт больше не отложен. Про пункт, о котором сейчас ничего не известно, и про Project, который не читается, не решает ничего.
 - Почему здесь: здесь сроки ведёт раздел Assistant-а; раньше отметка и удаление срока шли одним проходом.
 - Без него: срок, вышедший без связи, удалился бы вместе с неудачной отметкой, и пункт не вернулся бы никогда.
 - Требование: [4. Отметка может не пройти](../issues/02-пункты-обеих-machine-и-отметки.md#4-отметка-может-не-пройти)
 - Риски и пробелы test-ов: неудачная отметка повторяется минутным таймером; в test-е время подставное.
 
-## 8. `turn`: срок Snooze на другой Machine
+## 9. `turn`: срок Snooze на другой Machine
 
 Code: `src/main/assistant/home/ids.ts:91-100` · key lines: 96, 97, 99
 
@@ -215,26 +250,26 @@ Code: `src/main/assistant/home/ids.ts:91-100` · key lines: 96, 97, 99
 - Требование: [2. Id: функция `turn`](../issues/02-пункты-обеих-machine-и-отметки.md#2-id-функция-turn)
 - Риски и пробелы test-ов: в приложении `turn` ещё никто не зовёт: его возьмут Ticket-ы 03 и 05.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Закрытый список действий и tools `worfy-app` видят только свои пункты: Ticket 04.
 - Open чужого пункта цель не открывает, Journal второй Machine в разделе не показан: Ticket 03.
 - Каналы `assistant.*` остались местными; третья Machine по-прежнему стоит группой «read-only».
 
-## 10. Как проверено
+## 11. Как проверено
 
-- 122 файла test-ов Assistant-а, связи и общих правил — exit 0; изменённые — ещё и с `--repeats 9`, exit 0.
+- Test-ы Assistant-а, связи и общих правил — exit 0; изменённые — ещё и с `--repeats 9`, exit 0.
 - `pnpm lint`, `pnpm typecheck` — exit 0. Полный `pnpm test`, e2e и Windows — за CI.
-- 109 mutant-ов, красные все; четыре сначала выжили, и к ним дописаны test-ы.
+- 109 mutant-ов в первом раунде и 25 во втором. Review нашёл ещё пять условий чтения без test-а; теперь test есть у каждого, и все названные mutant-ы красные.
 
 ## Проверить себя
 
 1. Человек отложил чужой пункт на час, и ответ потерялся. Почему срок не удаляют сразу и кто решит его судьбу?
    - Ответ: Другая Machine могла отложить пункт. Решает первое чтение, начатое после отметки: пункт `snoozed` — срок остаётся, иначе удаляется.
-   - Строки: `src/main/assistant/window/view.ts:692-711`
+   - Строки: `src/main/assistant/window/view.ts:699-718`
 2. Срок Snooze вышел, пока второй Machine не было на связи. Что делает `tick()` каждую минуту и что произойдёт после соединения?
    - Ответ: Ничего: о пункте сейчас ничего не известно. После первого чтения он поставит `new` один раз и удалит срок, когда отметку подтвердят.
-   - Строки: `src/main/assistant/window/view.ts:731-755`
+   - Строки: `src/main/assistant/window/view.ts:740-771`
 3. На второй Machine человек выключил доступ, а связь осталась. Почему снимку больше нельзя верить?
    - Ответ: Вместе с доступом пропала подписка на изменения, а `epoch` остался прежним. Без проверки `refuses` список старел бы молча.
-   - Строки: `src/main/assistant/home/partner-items.ts:169-172`
+   - Строки: `src/main/assistant/home/partner-items.ts:175-178`
