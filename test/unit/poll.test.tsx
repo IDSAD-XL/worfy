@@ -218,6 +218,19 @@ describe('«Send answers»', () => {
     expect(screen.queryByTestId('poll-send')).toBeNull()
   })
 
+  it('waits still when the agent asks a newer round before it takes the message, and is answered once it does', async () => {
+    const { rerender } = render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    const next = says('❓ **Q5** - **Owner**: Who?\n\n➡️ The shop team.', 'm2')
+    rerender(<Chat events={[...ASKED, next]} />)
+    const states = () => screen.getAllByTestId('poll').map((each) => each.dataset.state)
+    expect(states()).toEqual(['waiting', 'open'])
+    expect(screen.queryByTestId('poll-reopen')).toBeNull()
+    rerender(<Chat events={[...ASKED, next, person(MESSAGE)]} />)
+    expect(states()).toEqual(['answered', 'open'])
+  })
+
   it('refused by main says why, keeps the answers and can be pressed again', async () => {
     answer = () => ({ ok: false, error: 'The Session is not running' })
     render(<Chat events={ASKED} />)
