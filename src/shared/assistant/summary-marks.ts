@@ -1,7 +1,8 @@
 // The form of the text of Summary (worfy-polish tickets 516 and 589): the few marks the model is told to write
 // (src/main/assistant/summary/instructions.ts), read into plain data the window draws. Not Markdown: a `## ` line with the
-// name of a Project, a `### ` line, a line that begins with one of three labels, and `**bold**`. Everything else — a link, a picture, HTML, code, a label it does not
-// know, a `**` without its pair — stays the words it is, marks and all, so nothing of an answer is lost or acts.
+// name of a Project, a `### ` line, a line that begins with one of three labels, and `**bold**`. Everything else — a link,
+// a picture, HTML, code, a label it does not know, a `**` without its pair — stays the words it is, marks and all, so
+// nothing of an answer is lost or acts.
 
 export type SummaryLabel = 'waits' | 'ready' | 'work'
 
