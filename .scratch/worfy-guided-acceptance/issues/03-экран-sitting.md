@@ -1,0 +1,104 @@
+# 03: Экран Sitting-а: решения и картинки по порядку, три ответа, итог
+
+Type: task
+Status: open
+Blocked by: 02
+Source: [spec.md](../spec.md), «Как это выглядит для человека»; «Как открывается место»; «Что подготовила машина и что увидел человек»; «Подход из
+нескольких проверок»; «Решения Orchestrator-а», 2 и 3
+
+Кто: агент. Глубина review — `high` (ответ владельца не должен ни потеряться, ни уйти сам). Номера строк — по main `71e350647`.
+
+Прототип — [`prototype/index.html`](../prototype/index.html), состояние открывает `#state=decision`, `pictures`, `wrong`, `paused`, `summary`. Он показывает и
+часть 2: страницы сайта, терминал, рамки «Show marks». Их здесь нет.
+
+## Что получает человек
+
+В Acceptance сверху «6 checks are ready for you» и **Start checking, 6 checks**. worfy показывает решение или снимки, рядом — куда смотреть. Человек отвечает, и
+открывается следующее. В конце он видит все ответы и отправляет их.
+
+## Что строить
+
+### 1. Какие проверки готовы
+
+- main читает recipe-ы (`src/main/acceptance/recipes.ts`): в Full mode из того же commit-а main, что и Ticket-ы, через `committedFile`
+  (`src/main/images/stores.ts:137`), в Silent mode с диска. Ответ хранится по commit-у и пути.
+- `AcceptanceItemRow` получает необязательное поле `recipe`: `ready` с местом, `cannot` с причиной или `broken` с шагом и текстом ошибки.
+- Готов пункт, у которого recipe `ready`, hash совпал, нет отметки Sent и последней строки `fail`, и который уже можно смотреть.
+- **Можно смотреть** — новая функция `canBeChecked` в `src/shared/acceptance/queue.ts`: Ticket влит; или ждёт владельца; или он `open`, не взят, все его
+  blocker-ы `done`, и пунктов без метки не осталось. Последнее нужно: 18 из 23 приёмок стоят со `Status: open`, и сегодняшнее правило
+  (`queue.ts:70-78`) кладёт их в In work. Сами группы не меняй.
+- `app` до Ticket-а 06 — не готов: пункт стоит в сегодняшнем виде, без ошибки.
+
+### 2. Очередь
+
+Полоса с кнопкой, под ней три группы: «worfy can open these», «These need more than a screen» с причиной («Needs the PC», «Needs your sign-in», «Needs a week»,
+«Needs macOS itself», «Needs a real Session») и «Could not be prepared». Ниже — сегодняшние группы и панель пункта, без изменений. Нет ни одного recipe —
+полосы и трёх групп нет.
+
+«Ask the agent to fix it» отправляет Orchestrator-у Project-а сообщение: пункт, файл, шаг, ошибка. Во время Run-а Autopilot-а кнопка неактивна, как Pass.
+
+### 3. Проверка
+
+- **`text`** — раздел через `epic.read` (`src/shared/ipc/epic.ts:99`), `tickets.read` (`src/shared/ipc/tickets.ts:27`) или `docs.read`
+  (`src/shared/ipc/docs.ts:75`), вырезает `sectionText` (`src/shared/workflow/section-edit.ts:109`), рисует `Markdown`.
+- **`epic`** — список остальных ручных пунктов Epic-а: принят, ждёт и почему. Ждёт хоть один — первой строкой «2 checks of this Epic are still open».
+  Такая строка всегда последняя в своём Epic-е. Узнаёт её `src/shared/acceptance/epic-line.ts`; его же берёт Ticket 08, заводит тот, кто раньше.
+- **`pictures`** — от одного до четырёх снимков рядом, под ними commit; `ShownFile` (`src/renderer/canvas/nodes/EvidencePreview.tsx:56`).
+- Справа Look here, Prepared by worfy, `not_real` и всегда «Nobody has judged the result yet: that is your answer». Слов «works», «passed» и зелёной галочки у
+  результата нет.
+- **Yes, it is right** и **Something is wrong** неактивны, пока место не показано. **Skip** активен всегда. Клавиш у ответов нет; Enter сразу после
+  перехода не отвечает: фокус стоит на заголовке проверки.
+- Место не открылось — пункт уходит в «Could not be prepared», открывается следующий.
+- **Something is wrong** — поле «What is wrong?», без слов сохранить нельзя. Под ним — что уйдёт: место, шаг, commit. Снимка у `text` и `pictures` нет.
+  В Full mode — та же строка, что слова идут в репозиторий (`src/renderer/acceptance/AcceptanceView.tsx:50`).
+
+### 4. Подход и его хранение
+
+- До десяти проверок, со всех Project-ов. Порядок: Project, Epic, внутри `text`, `pictures`, `app`, строка «принял Epic».
+- `<Project data folder>/acceptance-sitting.json`, у каждого Project-а свой файл с общим id подхода и номером по порядку: hash пункта, ответ, слова, шаг,
+  commit. Пишет только main, `src/main/acceptance/sitting-store.ts`, через `src/main/storage/json-file.ts`. Поправка к ADR-0005 (`docs/adr/0005-worfy-own-state-inventory.md`): слова владельца
+  теперь лежат на диске — до отправки и не дольше.
+- **Finish later** — «You stopped at check 4 of 6», **Continue, 3 left** и **Review answers**. Перезапуск ничего не теряет. Запись не удалась (полный диск) —
+  toast, и проверка не сменяется.
+- Два окна видят один подход; ответ со старым номером версии main отклоняет.
+
+### 5. Итог
+
+- Список ответов, у каждого **Change**; строка «4 checks are closed, 1 rework Ticket is made from your words, 1 check stays in the list»; **Send 5 answers**.
+- Пункт изменился, пока ответ ждал, — ответ не уходит: «This check changed: look again».
+- Отправка — через `ActionLauncher.ownerCheck` (`src/main/actions/launch.ts:562`), по одному решению. Одним сообщением — после Ticket-а 04, подключает Ticket 05.
+  Ушедший ответ сразу стирается вместе со словами; отказ остаётся в итоге с причиной.
+- «Yes» уходит как `pass` со словами `yes (prepared data: <что показано>)`: форма ref не меняется. «Skip» не пишет ничего. `copy` — `stable`, если commit в
+  Stable copy, иначе как сейчас у `firstCopy` (`AcceptanceView.tsx:211`).
+- Отвечать можно и во время Run-а. **Send** в нём помечает ответы Project-а отправленными, а уходят они сами, когда Run кончился: «3 answers of <Project>
+  go when Autopilot stops». До этого их можно вернуть кнопкой Change.
+
+## Чего здесь нет
+
+- Одного сообщения на Project и блока «State» — 04. Кнопки «Prepare older checks» и recipe-ов — 05. `app`, снимка с ошибкой и подготовки следующего места заранее
+  — 06: `text` и `pictures` открываются сразу.
+- Окна Linked machine: новые каналы `acceptance.sitting*` и `acceptance.askToFix` — `local`, полосы и трёх групп там нет, остальной вид прежний.
+
+## Где в коде
+
+- `src/main/acceptance/recipes.ts`, `sitting-store.ts`, `sitting.ts`; `src/renderer/acceptance/Sitting.tsx`, `CheckPlace.tsx`, `SittingSummary.tsx` (новые)
+- `src/shared/ipc/acceptance.ts`, `src/main/ipc/acceptance.ts`, `src/main/acceptance/service.ts`, `src/shared/acceptance/queue.ts`
+- `src/renderer/acceptance/AcceptanceView.tsx`, `useAcceptance.ts`, `acceptance.css`; `docs/features/acceptance.md` и `ru/`; `test/unit/link-access.test.ts`
+- Ticket 04 той же Wave правит `src/main/actions/` и skill: их не трогай. Ticket 08 тоже правит `AcceptanceView.tsx` и `queue.ts`: кто второй, тот вливает main.
+
+## Готово, когда
+
+Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Компоненты только свои (`src/renderer/theme/`, `theme/kit/`).
+
+- [ ] Unit test `canBeChecked`: каждая ветка; приёмка `open` с открытым пунктом без метки не готова; группы очереди на тех же данных прежние.
+- [ ] Contract test: recipe читается из commit-а main, а не из папки; в Silent mode — с диска; символическая ссылка не читается.
+- [ ] Contract test: ответы и слова пережили новый экземпляр службы; после отправки слов в файле нет; ответ со старой версией отклонён.
+- [ ] Contract test: «Skip» и закрытое окно не отправили ничего; до **Send** не ушло ни одного сообщения.
+- [ ] Contract test: Run идёт — ничего не ушло; кончился — ушло ровно по одному разу, и после перезапуска worfy между ними тоже.
+- [ ] Contract test: текст пункта сменился — ответ не ушёл, остальные ушли.
+- [ ] Component test: «Yes» неактивна до показа; Enter после перехода не отвечает; без слов не сохранить; строка «принял Epic» последняя.
+- [ ] Component test: сломанный recipe уводит пункт в «Could not be prepared», подход идёт дальше.
+- [ ] `link-access.test.ts`: каждый новый канал — `local`, поимённо; ответ для Linked machine без поля `recipe`.
+- [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+- [ ] `ci-ok` зелёный на head PR.

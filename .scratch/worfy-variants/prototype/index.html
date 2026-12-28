@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variants — prototype</title>
+<style>
+/* worfy: values copied from src/renderer/theme/tokens.css */
+:root {
+  color-scheme: light dark;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --canvas: #f7f7f9; --canvas-dot: #d0d0d6; --toolbar: #f2f2f5; --toolbar-border: #dcdce0;
+  --surface: #ffffff; --surface-raised: #f2f2f5; --selected: #e1ecfb;
+  --border: #e2e2e6; --border-strong: #cfcfd4;
+  --text: #1d1d1f; --text-secondary: #48484a; --text-muted: #636366;
+  --primary: #0071e3; --primary-text: #ffffff; --accent: #0062cc;
+  --ready-text: #146b4b; --ready-bg: #e4f4ec; --ready-dot: #30b07e;
+  --working-text: #0062cc; --working-bg: #e6f0fc; --working-dot: #0071e3;
+  --done-text: #636366; --done-bg: #f2f2f5;
+  --segment-track: #e2e2e6; --segment-thumb: #ffffff;
+  --shadow-node: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+  --shadow-control: 0 1px 2px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.04);
+  --veil: rgba(0,0,0,.04); --backdrop: rgba(0,0,0,.28);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0f0e0d; --canvas-dot: #2c2926; --toolbar: #181715; --toolbar-border: #2e2b28;
+    --surface: #1b1a18; --surface-raised: #22201e; --selected: #2a2825;
+    --border: #2e2b28; --border-strong: #3b3834;
+    --text: #ece8e1; --text-secondary: #c2bcb2; --text-muted: #9c968d;
+    --primary: #c8f25a; --primary-text: #121110; --accent: #c8f25a;
+    --ready-text: #c8f25a; --ready-bg: #23281a; --ready-dot: #c8f25a;
+    --working-text: #5e9bff; --working-bg: #1a2233; --working-dot: #5e9bff;
+    --done-text: #9c968d; --done-bg: #22201e;
+    --segment-track: #22201e; --segment-thumb: #3b3834;
+    --shadow-node: 0 0 #0000; --shadow-control: 0 0 #0000;
+    --veil: rgba(255,255,255,.06); --backdrop: rgba(0,0,0,.55);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/17px var(--font-ui); color: var(--text); background: var(--canvas); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shell { min-height: 100%; display: flex; flex-direction: column;
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 20px 20px; }
+.top { min-height: 52px; padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--toolbar); border-bottom: 1px solid var(--toolbar-border); }
+.top h1 { font-size: 13px; line-height: 17px; font-weight: 600; margin: 0; }
+.top .sub { color: var(--text-muted); }
+.steps { margin-left: auto; display: flex; gap: 2px; }
+.step { border: 0; background: none; padding: 5px 9px; border-radius: 6px; color: var(--text-muted); font-size: 12px; }
+.step:hover { background: var(--veil); }
+.step[aria-current] { color: var(--text); font-weight: 600; background: var(--surface); box-shadow: var(--shadow-control); }
+main { flex: 1; padding: 16px; display: flex; flex-direction: column; align-items: center; }
+
+.node { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-node); }
+.node-head { min-height: 40px; padding: 6px 12px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.node-head h2 { margin: 0; font-size: 13px; line-height: 17px; font-weight: 600; }
+.grow { flex: 1; }
+.muted { color: var(--text-muted); }
+.small { font-size: 12px; line-height: 16px; }
+.btn { height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); white-space: nowrap; }
+.btn:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--veil); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); font-weight: 600; }
+.btn.quiet { border-color: transparent; background: none; color: var(--text-secondary); padding: 0 8px; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--segment-track); border-radius: 6px; }
+.seg button { border: 0; background: none; height: 24px; padding: 0 10px; border-radius: 4px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.seg button[aria-checked='true'] { background: var(--segment-thumb); color: var(--text); font-weight: 600; box-shadow: var(--shadow-control); }
+.switch { border: 0; background: none; padding: 4px 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.switch:hover { background: var(--veil); }
+.switch i { width: 26px; height: 16px; border-radius: 8px; background: var(--border-strong); position: relative; }
+.switch i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.switch[aria-checked='true'] i { background: var(--primary); }
+.switch[aria-checked='true'] i::after { left: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 4px; font-size: 12px; line-height: 16px; background: var(--done-bg); color: var(--done-text); white-space: nowrap; }
+.chip.ready { background: var(--ready-bg); color: var(--ready-text); }
+.chip.working { background: var(--working-bg); color: var(--working-text); }
+.letter { flex: none; width: 20px; height: 20px; border-radius: 4px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--text); color: var(--surface); }
+
+/* Request */
+.session { max-width: 720px; margin-top: 4vh; }
+.session .body { padding: 16px; display: grid; gap: 16px; }
+.bubble { justify-self: end; max-width: 88%; background: var(--selected); border-radius: 10px; padding: 10px 14px; line-height: 19px; }
+.offer { border: 1px solid var(--border-strong); border-radius: 8px; }
+.offer > * { padding: 12px 14px; }
+.offer > * + * { border-top: 1px solid var(--border); }
+.offer h3 { margin: 0 0 4px; font-size: 15px; line-height: 20px; }
+.levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.level { text-align: left; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); }
+.level b { display: block; margin-bottom: 2px; }
+.level[aria-checked='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dirs { display: grid; gap: 8px; }
+.dir { display: flex; gap: 10px; align-items: baseline; }
+.dir .letter { transform: translateY(4px); }
+.dir b { min-width: 72px; }
+.wide { flex: 1 0 100%; }
+.foot { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+
+/* Three screens */
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+.cols.one { grid-template-columns: minmax(0, 1fr); }
+.var { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); }
+.var-head { padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
+.var-head div { min-width: 0; flex: 1; }
+.var-head { min-height: 56px; }
+.var-head b, .var-head .tag { display: block; }
+.var-head .btn { height: 24px; font-size: 12px; }
+.addr { font: 11px/16px var(--font-mono); padding: 3px 10px; color: var(--text-muted); background: var(--surface-raised); border-top: 1px solid var(--border); }
+.box { position: relative; overflow: hidden; border-block: 1px solid var(--border); background: var(--surface-raised); }
+.vp { position: absolute; top: 0; transform-origin: 0 0; }
+.box.picking, .box.picking * { cursor: crosshair !important; }
+.mark { position: absolute; pointer-events: none; border: 2px solid var(--mark); border-radius: 4px; z-index: 5; --mark: #0071e3; }
+.mark.hover { border-style: dashed; background: rgba(0,113,227,.08); }
+.mark span { position: absolute; left: -2px; top: -2px; padding: 1px 6px; font-size: 11px; line-height: 16px; font-weight: 600; background: var(--mark); color: #fff; border-radius: 4px 0 4px 0; white-space: nowrap; }
+.mark:not(.hover) span { left: auto; right: -2px; width: 18px; padding: 0; text-align: center; border-radius: 0 4px 0 4px; }
+.takes { padding: 6px 8px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.take { height: 24px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border-strong); background: none; font-size: 12px; }
+.take:hover { background: var(--veil); }
+.take[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--primary-text); font-weight: 600; }
+.takes .whole { margin-left: auto; border-color: transparent; color: var(--text-secondary); }
+
+.basket { border-top: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 10px; position: sticky; bottom: 0; background: var(--surface); border-radius: 0 0 8px 8px; z-index: 10; }
+.slots { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.slot { min-height: 32px; padding: 4px 6px 4px 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; border: 1px dashed var(--border-strong); color: var(--text-muted); }
+.slot.full { border: 1px solid var(--accent); color: var(--text); background: var(--selected); }
+.slot .x { border: 0; background: none; width: 20px; height: 20px; border-radius: 4px; color: var(--text-muted); font-size: 14px; line-height: 1; }
+.slot .x:hover { background: var(--veil); color: var(--text); }
+.say { display: flex; gap: 8px; }
+.field { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); }
+.field::placeholder { color: var(--text-muted); }
+.say .btn { height: 32px; }
+
+/* Making */
+.making { padding: 14px; display: grid; gap: 7px; align-content: start; height: 100%; }
+.mk { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
+.mk i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-strong); display: grid; place-items: center; font-style: normal; font-size: 9px; line-height: 9px; }
+.mk.ok { color: var(--text); }
+.mk.ok i { background: var(--ready-dot); border-color: var(--ready-dot); color: var(--surface); }
+.mk.now { color: var(--working-text); }
+.mk.now i { border-color: var(--working-dot); border-right-color: transparent; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sk { margin-top: 10px; height: 200px; display: grid; gap: 6px; }
+.sk div { background: var(--border); border-radius: 4px; opacity: .25; transition: opacity .4s; }
+.sk div.on { opacity: 1; }
+.sk-A { grid-template: 44px 1fr / 1fr 1fr 1fr; } .sk-A .h { grid-column: 1/4; }
+.sk-B { grid-template: 18px 1fr 44px / 1fr; }
+.sk-C { grid-template: 28px 1fr / 1.6fr 1fr; } .sk-C .h { grid-column: 1/3; }
+@media (prefers-reduced-motion: reduce) { .mk.now i { animation: none; } }
+
+/* Result */
+.res { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 12px; padding: 12px; align-items: start; }
+.srcs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.checks { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.checks h3, .dlg h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-secondary); }
+.ck { display: flex; gap: 8px; align-items: baseline; }
+.ck > span:first-child { flex: none; width: 14px; color: var(--ready-text); font-weight: 700; }
+.ck.fit > span:first-child { color: var(--working-text); }
+.bar { padding: 10px 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Dialog */
+.back { position: fixed; inset: 0; background: var(--backdrop); display: grid; place-items: center; padding: 16px; z-index: 50; }
+.dlg { width: 100%; max-width: 520px; max-height: 100%; overflow: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,.25); }
+.dlg > * { padding: 14px 16px; }
+.dlg > * + * { border-top: 1px solid var(--border); }
+.dlg h2 { margin: 0; font-size: 15px; line-height: 20px; }
+.dlg section { display: grid; gap: 8px; }
+.radio { border: 0; background: none; padding: 4px 0; display: flex; gap: 8px; text-align: left; align-items: baseline; }
+.radio i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-strong); transform: translateY(2px); }
+.radio[aria-checked='true'] i { border: 4.5px solid var(--primary); }
+.ticket { max-width: 420px; margin-top: 8vh; }
+.ticket .in { padding: 12px; display: grid; gap: 10px; }
+.ticket .t { font-size: 15px; line-height: 20px; font-weight: 600; }
+
+@media (max-width: 860px) {
+  main { padding: 10px; }
+  .steps { margin-left: 0; flex-wrap: wrap; }
+  .cols:not(.one) { grid-template-columns: repeat(3, 300px); overflow-x: auto; scroll-snap-type: x proximity; }
+  .var { scroll-snap-align: center; }
+  .res, .levels { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The made-up product inside the variants: one look, three structures. */
+.app { --p: #0f766e; --pt: #fff; --bg: #f6f8f7; --s: #fff; --l: #dfe6e3; --t: #14211e; --m: #5b6b67; --late: #b42318; --lbg: #fdecea; --way: #0f5f8c; --wbg: #e3f1f9; --ok: #2f6b3a; --obg: #e6f3e8;
+  color-scheme: light; width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--t); font: 14px/19px var(--font-ui); container-type: inline-size; }
+.app.dark { --p: #5fd4c5; --pt: #06201c; --bg: #101716; --s: #18211f; --l: #2a3633; --t: #e6efec; --m: #9db0ab; --late: #ff9a8f; --lbg: #3a1c19; --way: #8ccdf2; --wbg: #15303f; --ok: #9bd8a6; --obg: #1a3220; color-scheme: dark; }
+.app button { font: inherit; }
+.app h4 { margin: 0; font-size: 20px; line-height: 26px; }
+.app .st { font-size: 12px; line-height: 16px; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+.st.late { color: var(--late); background: var(--lbg); } .st.way { color: var(--way); background: var(--wbg); } .st.done { color: var(--ok); background: var(--obg); }
+.app .body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.app .body.side { flex-direction: row; }
+.app .ls { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.app .mut { color: var(--m); font-size: 13px; }
+.app .a { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--l); background: var(--s); color: var(--t); white-space: nowrap; }
+.app .a.p { background: var(--p); color: var(--pt); border-color: var(--p); font-weight: 600; }
+.app .a:disabled { opacity: .5; cursor: default; }
+.app .none { padding: 24px; color: var(--m); text-align: center; }
+/* Header */
+.hd { background: var(--s); border-bottom: 1px solid var(--l); }
+.hd-A { padding: 14px 16px; display: grid; gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tile { text-align: left; border: 1px solid var(--l); border-radius: 10px; padding: 8px 12px; background: var(--bg); color: var(--t); }
+.tile b { display: block; font-size: 26px; line-height: 30px; }
+.tile.late b { color: var(--late); } .tile[aria-pressed='true'] { border-color: var(--p); box-shadow: 0 0 0 1px var(--p); }
+.hd-B { padding: 8px 12px; display: flex; align-items: center; gap: 8px; }
+.hd-B b { min-width: 82px; text-align: center; } .hd-B .a { height: 28px; padding: 0 10px; } .hd-B .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.hd-C { padding: 12px 16px; display: flex; gap: 14px; align-items: center; }
+.hd-C input { flex: 1; min-width: 0; height: 34px; border-radius: 17px; border: 1px solid var(--l); background: var(--bg); color: var(--t); padding: 0 14px; }
+/* List */
+.ls-A { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 12px 24px; align-items: start; }
+.colm { display: grid; gap: 8px; } .colm > span { font-weight: 600; font-size: 13px; color: var(--m); }
+.crd { text-align: left; background: var(--s); color: var(--t); border: 1px solid var(--l); border-radius: 10px; padding: 9px 10px; display: grid; gap: 2px; min-width: 0; }
+.crd b, .rw b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crd.late { border-left: 4px solid var(--late); } .crd[aria-pressed='true'] { border-color: var(--p); box-shadow: 0 0 0 1px var(--p); }
+.ls-B { position: relative; }
+.hrs { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 56px repeat(8, 1fr); font-size: 12px; color: var(--m); background: var(--bg); border-bottom: 1px solid var(--l); }
+.hrs span { padding: 4px 0 4px 3px; }
+.lane { display: grid; grid-template-columns: 56px 1fr; height: 76px; border-bottom: 1px solid var(--l); }
+.lane > b { padding: 28px 0 0 10px; font-size: 13px; }
+.trk { position: relative; background: repeating-linear-gradient(90deg, var(--l) 0 1px, transparent 1px 12.5%); }
+.blk { position: absolute; height: 44px; top: 16px; border-radius: 8px; border: 1px solid transparent; padding: 3px 7px; text-align: left; font-size: 12px !important; line-height: 17px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.blk.late { background: var(--lbg); color: var(--late); border-color: var(--late); } .blk.way { background: var(--wbg); color: var(--way); } .blk.done { background: var(--obg); color: var(--ok); }
+.blk[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--p); }
+.nowl { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--late); left: 54.2%; }
+.ls-C { padding-bottom: 8px; }
+.flt { position: sticky; top: 0; background: var(--bg); display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--l); }
+.flt button { border: 0; background: none; color: var(--m); padding: 3px 9px; border-radius: 12px; font-size: 13px; white-space: nowrap; }
+.flt button[aria-pressed='true'] { background: var(--p); color: var(--pt); }
+.rw { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--l); background: none; color: var(--t); padding: 9px 12px; display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.rw[aria-pressed='true'] { background: var(--s); box-shadow: inset 3px 0 0 var(--p); }
+/* Detail */
+.dt { background: var(--s); }
+.dt .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.dt-A { position: absolute; right: 14px; bottom: 14px; width: 250px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--l); box-shadow: 0 10px 30px rgba(0,0,0,.22); display: grid; gap: 8px; }
+.dt-A .cl { position: absolute; right: 8px; top: 8px; border: 0; background: none; color: var(--m); font-size: 18px; width: 26px; height: 26px; }
+.dt-B { border-top: 2px solid var(--p); padding: 12px 14px; display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
+.dt-B > div:first-child { flex: 1; min-width: 180px; }
+.dt-C { width: 220px; flex: none; border-left: 1px solid var(--l); padding: 14px; overflow: auto; display: grid; gap: 12px; align-content: start; }
+.dt-C .acts { display: grid; } .dt-C dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; } .dt-C dt { color: var(--m); } .dt-C dd { margin: 0; }
+@container (max-width: 460px) {
+  .app .body.side { flex-direction: column; }
+  .dt-C { width: auto; border-left: 0; border-top: 1px solid var(--l); max-height: 46%; }
+  .ls-A { grid-template-columns: repeat(3, 170px); }
+  .hrs { font-size: 10px; }
+  .hd-C h4 { font-size: 17px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <h1>Harbor</h1><span class="sub">Canvas · prototype with made-up data</span>
+    <nav class="steps" id="steps" aria-label="Steps of the prototype"></nav>
+  </header>
+  <main id="stage"></main>
+</div>
+<div id="layer"></div>
+<script>
+'use strict'
+const PARTS = ['header', 'list', 'detail']
+const PART_NAME = { header: 'Header', list: 'List', detail: 'Details' }
+const KEYS = ['A', 'B', 'C']
+const VARIANTS = {
+  A: { name: 'Board', tag: 'Three columns, counts on top, details in a floating card', port: 5181 },
+  B: { name: 'Timeline', tag: 'Vans by hour, one thin header line, details in a strip', port: 5182 },
+  C: { name: 'Inbox', tag: 'One list, late first, search on top, details at the side', port: 5183 },
+}
+const STATUS = { late: 'Late', way: 'On the way', done: 'Delivered' }
+const DELIVERIES = [
+  ['Corner Bakery', 1, 13.0, 'late', 'Pier 4', 6], ['North Cafe', 2, 13.5, 'late', 'Mill Road 12', 3], ['Flower Kiosk', 4, 12.5, 'late', 'Station Square', 2],
+  ['Tea House', 1, 15.0, 'way', 'Hill Street 8', 4], ['Book Corner', 2, 15.5, 'way', 'Park Lane 3', 1], ['Bike Repair', 3, 14.5, 'way', 'Dock 9', 5],
+  ['Fish Market', 3, 16.0, 'way', 'Pier 1', 9], ['Paper Shop', 5, 15.0, 'way', 'Mill Road 40', 2], ['Garden Club', 6, 16.5, 'way', 'Green Way 5', 7],
+  ['Hotel Lobby', 4, 10.5, 'done', 'Station Square', 8], ['Toy Store', 5, 11.0, 'done', 'Hill Street 21', 3], ['Print Studio', 3, 11.5, 'done', 'Dock 2', 1],
+  ['Lunch Bar', 6, 12.0, 'done', 'Park Lane 17', 4], ['Music School', 1, 10.5, 'done', 'Green Way 11', 2],
+].map(([place, van, due, status, address, boxes], id) => ({ id, place, van, due, status, address, boxes, told: false }))
+const clock = (h) => `${Math.floor(h)}:${h % 1 ? '30' : '00'}`
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const el = (id) => document.getElementById(id)
+
+/* ---- A live screen: its own state, its parts taken from A, B or C ---- */
+class Screen {
+  constructor(key, mix) { this.key = key; this.mix = mix; this.items = DELIVERIES.map((d) => ({ ...d })); this.sel = 0; this.filter = null; this.q = ''; this.day = 0; this.box = null }
+  shown() {
+    return this.items
+      .map((d) => (this.day === 0 ? d : { ...d, status: this.day < 0 ? 'done' : 'way' }))
+      .filter((d) => (this.filter === null || d.status === this.filter) && d.place.toLowerCase().includes(this.q.toLowerCase()))
+  }
+  count(status) { return this.items.filter((d) => (this.day === 0 ? d.status : this.day < 0 ? 'done' : 'way') === status).length }
+  header() {
+    const pressed = (s) => this.filter === s
+    if (this.mix.header === 'A') return `<h4>Deliveries today</h4><div class="tiles">${Object.keys(STATUS).map((s) => `<button class="tile ${s}" data-act="filter" data-v="${s}" aria-pressed="${pressed(s)}"><b>${this.count(s)}</b>${STATUS[s]}</button>`).join('')}</div>`
+    if (this.mix.header === 'B') return `<button class="a" data-act="day" data-v="-1" ${this.day < 0 ? 'disabled' : ''} aria-label="Previous day">‹</button><b>${['Yesterday', 'Today', 'Tomorrow'][this.day + 1]}</b><button class="a" data-act="day" data-v="1" ${this.day > 0 ? 'disabled' : ''} aria-label="Next day">›</button><span class="r">${this.count('late') ? `<span class="st late">${this.count('late')} late</span>` : ''}<span class="mut">14:20</span></span>`
+    return `<h4>Deliveries</h4><input data-act="search" placeholder="Search a place" aria-label="Search a place" value="${esc(this.q)}">`
+  }
+  list() {
+    const all = this.shown()
+    const none = '<div class="none">Nothing here</div>'
+    const on = (d) => `data-act="open" data-v="${d.id}" aria-pressed="${d.id === this.sel}"`
+    if (this.mix.list === 'A') return Object.keys(STATUS).map((s) => `<div class="colm"><span>${STATUS[s]}</span>${all.filter((d) => d.status === s).map((d) => `<button class="crd ${s}" ${on(d)}><b>${d.place}</b><span class="mut">${clock(d.due)} · Van ${d.van}</span><span class="mut">${d.address}</span></button>`).join('')}</div>`).join('')
+    if (this.mix.list === 'B') return `<div class="hrs"><span></span>${[10, 11, 12, 13, 14, 15, 16, 17].map((h) => `<span>${h}</span>`).join('')}</div>${[1, 2, 3, 4, 5, 6].map((v) => `<div class="lane"><b>Van ${v}</b><div class="trk">${this.day === 0 ? '<i class="nowl"></i>' : ''}${all.filter((d) => d.van === v).map((d) => `<button class="blk ${d.status}" style="left:${(d.due - 10) * 12.5}%;width:17.5%" title="${d.place}, ${clock(d.due)}" ${on(d)}>${d.place}<br>${clock(d.due)}</button>`).join('')}</div></div>`).join('')}`
+    const order = { late: 0, way: 1, done: 2 }
+    const tabs = this.mix.header === 'A' ? '' : `<div class="flt">${[['', 'All'], ...Object.entries(STATUS)].map(([s, name]) => `<button data-act="filter" data-v="${s}" aria-pressed="${(this.filter ?? '') === s}">${name}</button>`).join('')}</div>`
+    return tabs + (all.length === 0 ? none : [...all].sort((a, b) => order[a.status] - order[b.status] || a.due - b.due).map((d) => `<button class="rw" ${on(d)}><span class="mut">${clock(d.due)}</span><b>${d.place}</b><span class="st ${d.status}">${STATUS[d.status]}</span></button>`).join(''))
+  }
+  detail() {
+    const raw = this.items.find((d) => d.id === this.sel)
+    if (raw === undefined) return this.mix.detail === 'A' ? null : '<span class="mut">Click a delivery to see its details</span>'
+    const d = this.day === 0 ? raw : { ...raw, status: this.day < 0 ? 'done' : 'way' }
+    const off = d.status === 'done' || this.day !== 0 ? 'disabled' : ''
+    const acts = `<div class="acts"><button class="a p" data-act="done" ${off}>${d.status === 'done' ? 'Delivered' : 'Mark delivered'}</button><button class="a" data-act="van" ${off}>Next van</button></div>`
+    const st = `<span class="st ${d.status}">${STATUS[d.status]}</span>`
+    if (this.mix.detail === 'A') return `<button class="cl" data-act="close" aria-label="Close">×</button><b>${d.place}</b><span class="mut">${d.address} · ${d.boxes} boxes<br>Due ${clock(d.due)} · Van ${d.van}</span>${acts}`
+    if (this.mix.detail === 'B') return `<div><b>${d.place}</b> ${st}<br><span class="mut">${d.address} · ${clock(d.due)} · Van ${d.van} · ${d.boxes} boxes</span></div>${acts}`
+    return `<div><b>${d.place}</b><br>${st}</div><dl><dt>Due</dt><dd>${clock(d.due)}</dd><dt>Where</dt><dd>${d.address}</dd><dt>Van</dt><dd>${d.van}</dd><dt>Boxes</dt><dd>${d.boxes}</dd></dl>${acts}`
+  }
+  mount(box) {
+    this.box = box
+    const m = this.mix
+    box.innerHTML = `<div class="vp"><div class="app"><div class="hd hd-${m.header}" data-part="header"></div><div class="body ${m.detail === 'C' ? 'side' : ''}"><div class="ls ls-${m.list}" data-part="list" tabindex="-1"></div><div class="dt dt-${m.detail}" data-part="detail"></div></div></div></div>`
+    this.app = box.querySelector('.app')
+    this.app.addEventListener('click', (e) => this.click(e))
+    this.app.addEventListener('input', (e) => { this.q = e.target.value; this.draw(['list']) })
+    this.part('list').addEventListener('scroll', () => follow(this))
+    this.draw(PARTS)
+    this.fit()
+  }
+  part(name) { return this.app.querySelector(`[data-part="${name}"]`) }
+  draw(parts) {
+    for (const name of parts) {
+      const node = this.part(name), html = this[name](), at = node.scrollTop
+      node.hidden = html === null
+      node.style.display = html === null ? 'none' : ''
+      node.innerHTML = html ?? ''
+      node.scrollTop = at
+    }
+    marks(this)
+  }
+  click(e) {
+    const b = e.target.closest('[data-act]')
+    if (b === null || b.disabled) return
+    const { act, v } = b.dataset
+    const item = this.items.find((d) => d.id === this.sel)
+    if (act === 'search') return
+    if (act === 'open') this.sel = Number(v)
+    if (act === 'close') this.sel = -1
+    if (act === 'filter') this.filter = v === '' || this.filter === v ? null : v
+    if (act === 'day') this.day = Math.max(-1, Math.min(1, this.day + Number(v)))
+    if (act === 'done') item.status = 'done'
+    if (act === 'van') item.van = (item.van % 6) + 1
+    this.draw(PARTS)
+  }
+  fit() {
+    if (this.box === null || !this.box.isConnected) return
+    const W = S.width, H = 620, room = this.box.clientWidth
+    const small = this.box.dataset.small === '1'
+    const maxH = small ? 260 : Math.max(300, innerHeight - (S.state === 'compare' ? (S.large ? 190 : 372) : 330))
+    const k = Math.min(room / W, maxH / H, S.large ? 1.2 : 1)
+    this.box.style.height = `${Math.round(H * k)}px`
+    const vp = this.box.querySelector('.vp')
+    vp.style.width = `${W}px`; vp.style.height = `${H}px`
+    vp.style.transform = `scale(${k})`; vp.style.left = `${Math.max(0, (room - W * k) / 2)}px`
+    const dark = S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    this.app.classList.toggle('dark', dark)
+    marks(this)
+  }
+}
+
+/* ---- State of the prototype ---- */
+const S = { state: 'request', level: 'quick', mode: 'try', picks: {}, order: [], note: '', said: '', width: 600, theme: 'auto', sync: true, large: null, losers: 'keep', progress: null, ticket: 'Open' }
+const same = (k) => ({ header: k, list: k, detail: k })
+const screens = { A: new Screen('A', same('A')), B: new Screen('B', same('B')), C: new Screen('C', same('C')) }
+let live = [] // the screens on the page now
+let timer = 0
+let hovered = null
+
+/** Where a part with no pick comes from: the variant with the most picks, the first picked on a tie. */
+function rest() {
+  const n = (k) => PARTS.filter((p) => S.picks[p] === k).length
+  return [...KEYS].filter((k) => n(k) > 0).sort((a, b) => n(b) - n(a) || S.order.indexOf(a) - S.order.indexOf(b))[0] ?? null
+}
+const mixed = () => Object.fromEntries(PARTS.map((p) => [p, S.picks[p] ?? rest() ?? 'A']))
+
+function pick(part, key) {
+  if (S.picks[part] === key) delete S.picks[part]
+  else { S.picks[part] = key; if (!S.order.includes(key)) S.order.push(key) }
+  S.order = S.order.filter((k) => PARTS.some((p) => S.picks[p] === k))
+  S.said = ''
+  picksChanged()
+}
+function picksChanged() { live.forEach(marks); drawTakes(); drawBasket() }
+
+let echo = new WeakMap()
+function follow(from) {
+  const a = from.part('list')
+  if (echo.get(a) === a.scrollTop) { echo.delete(a); return }
+  marks(from)
+  if (!S.sync || S.state !== 'compare') return
+  const share = a.scrollTop / Math.max(1, a.scrollHeight - a.clientHeight)
+  for (const other of live) {
+    if (other === from) continue
+    const b = other.part('list'), before = b.scrollTop
+    b.scrollTop = share * (b.scrollHeight - b.clientHeight)
+    if (b.scrollTop !== before) echo.set(b, b.scrollTop)
+  }
+}
+
+/* ---- Marks of picked and hovered parts, drawn over the screen, not in it ---- */
+function marks(screen) {
+  const box = screen.box
+  if (box === null || !box.isConnected) return
+  box.querySelectorAll(':scope > .mark').forEach((m) => m.remove())
+  if (S.state !== 'compare' && box.dataset.small !== '1') return
+  const base = box.getBoundingClientRect()
+  const draw = (part, hover) => {
+    const node = screen.part(part)
+    if (node.hidden) return
+    const r = node.getBoundingClientRect()
+    const m = document.createElement('div')
+    m.className = `mark${hover ? ' hover' : ''}`
+    m.style.cssText = `left:${r.left - base.left}px;top:${r.top - base.top}px;width:${r.width}px;height:${r.height}px`
+    m.innerHTML = `<span>${hover ? `${PART_NAME[part]} of ${screen.key}` : '✓'}</span>`
+    box.append(m)
+  }
+  const chosen = box.dataset.small === '1' ? mixed() : S.picks
+  PARTS.filter((p) => chosen[p] === screen.key).forEach((p) => draw(p, false))
+  if (S.state === 'compare' && S.mode === 'pick' && hovered?.key === screen.key && S.picks[hovered.part] !== screen.key) draw(hovered.part, true)
+}
+function pickable(screen) {
+  const box = screen.box
+  const partAt = (e) => e.target.closest?.('[data-part]')?.dataset.part ?? null
+  const stop = (e) => { if (S.mode === 'pick') { e.preventDefault(); e.stopPropagation() } }
+  for (const type of ['pointerdown', 'mousedown']) box.addEventListener(type, stop, true)
+  box.addEventListener('click', (e) => { if (S.mode !== 'pick') return; stop(e); const p = partAt(e); if (p !== null) pick(p, screen.key) }, true)
+  box.addEventListener('pointermove', (e) => { if (S.mode !== 'pick') return; const p = partAt(e); if (hovered?.key === screen.key && hovered.part === p) return; hovered = p === null ? null : { key: screen.key, part: p }; live.forEach(marks) })
+  box.addEventListener('pointerleave', () => { if (hovered !== null) { hovered = null; live.forEach(marks) } })
+}
+
+/* ---- Controls ---- */
+const seg = (name, options, value, label) => `<span class="seg" role="radiogroup" aria-label="${label}">${options.map(([v, text]) => `<button role="radio" aria-checked="${String(v) === String(value)}" data-set="${name}" data-v="${v}">${text}</button>`).join('')}</span>`
+const frame = (k, extra = '') => `<section class="var" data-var="${k}"><div class="var-head"><span class="letter">${k}</span><div><b>${VARIANTS[k].name}</b><span class="tag muted small" title="${VARIANTS[k].tag}">${VARIANTS[k].tag}</span></div>${extra}</div>${S.level === 'code' ? `<div class="addr">localhost:${VARIANTS[k].port}/deliveries</div>` : ''}`
+
+/* ---- Stages ---- */
+const STAGES = {
+  request() {
+    const code = S.level === 'code'
+    return `<section class="node session"><div class="node-head"><h2>Session · Deliveries screen</h2><span class="grow"></span><span class="chip">Waits for you</span></div><div class="body">
+      <div class="bubble">Make the screen where a dispatcher sees today’s deliveries and fixes the late ones.</div>
+      <div class="offer"><div><h3>See three variants first?</h3><span class="muted">This is a new screen and its layout is open. Three working screens with the same data; you pick one or mix their parts.</span></div>
+      <div class="levels" role="radiogroup" aria-label="Kind of variants">
+        <button class="level" role="radio" aria-checked="${!code}" data-set="level" data-v="quick"><b>Quick prototype</b><span class="muted small">On the Canvas, made-up data. No code of the Project changes.</span></button>
+        <button class="level" role="radio" aria-checked="${code}" data-set="level" data-v="code"><b>In the Project’s code</b><span class="muted small">Three worktrees, each with its own dev server and Browser. Real components and data.</span></button></div>
+      <div class="dirs">${KEYS.map((k) => `<div class="dir"><span class="letter">${k}</span><b>${VARIANTS[k].name}</b><span class="muted">${VARIANTS[k].tag}</span></div>`).join('')}</div>
+      <div class="foot"><span class="small muted wide">Example numbers: usually ≈${code ? '4–7' : '1–2'}% of the week. Used now: 41%.${code ? ' Ports 5181–5183, 3 Live Browsers of 3.' : ''}</span><span class="grow"></span><button class="btn" data-go="skipped">Build without variants</button><button class="btn primary" data-go="making">Make 3 variants</button></div></div></div></section>`
+  },
+  skipped() {
+    return `<section class="node session"><div class="node-head"><h2>Session · Deliveries screen</h2><span class="grow"></span><span class="chip working">Working</span></div><div class="body"><div>The Session builds one screen, as today. This prototype does not show that way.</div><div><button class="btn" data-go="request">Back</button></div></div></section>`
+  },
+  making() {
+    return `<section class="node"><div class="node-head"><h2>Variants · Deliveries screen</h2><span class="muted small">The same 14 deliveries in all three</span><span class="grow"></span><button class="btn" data-go="request">Stop</button></div>
+      <div class="cols">${KEYS.map((k) => `${frame(k)}<div class="box" style="height:400px"><div class="making" data-mk="${k}"></div></div></section>`).join('')}</div></section>`
+  },
+  compare() {
+    const keys = S.large ? [S.large] : KEYS
+    return `<section class="node"><div class="node-head"><h2>Variants · Deliveries screen</h2>
+      ${seg('mode', [['try', 'Try'], ['pick', 'Pick parts']], S.mode, 'What a click does')}
+      ${S.large ? seg('large', [...KEYS.map((k) => [k, k]), ['', 'All three']], S.large, 'Variant shown large') : ''}
+      <span class="grow"></span>
+      <button class="switch" role="switch" aria-checked="${S.sync}" data-toggle="sync"><i></i>Scroll together</button>
+      ${seg('width', [[600, '600 wide'], [390, '390 wide']], S.width, 'Page width')}
+      ${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], S.theme, 'Theme of the variants')}</div>
+      <div class="cols ${S.large ? 'one' : ''}">${keys.map((k) => `${frame(k, S.large ? '' : `<button class="btn quiet" data-set="large" data-v="${k}">Larger</button>`)}<div class="box" data-box="${k}"></div><div class="takes" data-takes="${k}"></div></section>`).join('')}</div>
+      <div class="basket" ${S.large ? 'style="position:static"' : ''}><div class="slots" id="slots"></div><div class="say" id="say"><input class="field" id="words" aria-label="Say it in words" placeholder="Or say it: header of A, list of C, and make the rows taller" value="${esc(S.note)}"><button class="btn" id="add">Add</button><button class="btn primary" id="build" data-go="building">Build this one</button></div><span class="small muted" id="hint" role="status"></span></div></section>`
+  },
+  building() {
+    const m = mixed()
+    return `<section class="node session"><div class="node-head"><h2>Variants · Deliveries screen</h2><span class="grow"></span><span class="chip working">Building</span></div><div class="body"><div class="making" style="padding:0">${PARTS.map((p) => `<div class="mk ok"><i>✓</i>${PART_NAME[p]} of ${m[p]}</div>`).join('')}<div class="mk now"><i></i>Putting the parts together and comparing them with the sources</div></div></div></section>`
+  },
+  result() {
+    const m = mixed(), used = KEYS.filter((k) => PARTS.some((p) => m[p] === k)), notes = fits(m)
+    return `<section class="node"><div class="node-head"><h2>Variants · Deliveries screen</h2><span class="chip ready">Result ready</span><span class="grow"></span>
+      ${seg('width', [[600, '600 wide'], [390, '390 wide']], S.width, 'Page width')}${seg('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], S.theme, 'Theme of the variants')}</div>
+      <div class="res"><section class="var"><div class="var-head"><span class="letter">D</span><div><b>Your mix</b><span class="tag muted small">${PARTS.map((p) => `${PART_NAME[p]} of ${m[p]}`).join(', ')}</span></div></div>${S.level === 'code' ? '<div class="addr">localhost:5184/deliveries</div>' : ''}<div class="box" data-box="D"></div></section>
+      <div><div class="srcs">${used.map((k) => `<section class="var"><div class="var-head"><span class="letter">${k}</span><div><b>${VARIANTS[k].name}</b></div></div><div class="box" data-small="1" data-box="${k}"></div></section>`).join('')}</div>
+      <div class="checks"><h3>Compared with the sources</h3>${PARTS.map((p) => `<div class="ck"><span>✓</span><span>${PART_NAME[p]}: ${p === 'list' && m.header === 'A' && m.list === 'C' ? 'as in C, without its filter row' : `the same elements and words as in ${m[p]}`}</span></div>`).join('')}
+      <h3>Changed to fit</h3>${(notes.length ? notes : ['Nothing had to change']).map((n) => `<div class="ck fit"><span>•</span><span>${n}</span></div>`).join('')}
+      ${S.note ? `<h3>Your words</h3><div class="ck fit"><span>•</span><span>“${esc(S.note)}”<br><span class="muted small">This prototype only passes them on to the Ticket.</span></span></div>` : ''}</div></div></div>
+      <div class="bar"><button class="btn" data-go="compare">Change the picks</button><span class="grow"></span><button class="btn primary" data-go="use">Use in the Project</button></div></section>`
+  },
+  done() {
+    return `<section class="node ticket"><div class="node-head"><span class="muted">harbor-deliveries / 04</span><span class="grow"></span><span class="chip ${S.ticket === 'Open' ? '' : 'working'}">${S.ticket}</span></div><div class="in"><div class="t">Deliveries screen</div>
+      <div>${PARTS.map((p) => `${PART_NAME[p]} as in ${mixed()[p]}`).join(' · ')}</div>
+      <span class="muted small">${S.losers === 'keep' ? 'Variants A, B and C stay with the Ticket until its pull request is merged.' : 'Variants A, B and C are in the Trash for 3 days.'}</span>
+      <div class="foot"><button class="btn primary" data-ship ${S.ticket === 'Open' ? '' : 'disabled'}>Ship ticket</button><button class="btn quiet" data-go="request">Start over</button></div></div></section>`
+  },
+}
+
+/** What really changes in the mix; the screen above does the same. */
+function fits(m) {
+  const out = []
+  if (m.header === 'A' && m.list === 'C') out.push('The counts of A already filter, so the filter row of C is gone')
+  if (m.header === 'C' && m.list !== 'C') out.push(`The search of C now filters the ${m.list === 'A' ? 'board' : 'timeline'} of ${m.list}`)
+  if (m.header === 'B' && m.list !== 'B') out.push(`The day buttons of B now change the list of ${m.list}`)
+  if (m.detail === 'C' && m.list !== 'C') out.push(`The list of ${m.list} is narrower: the details of C stand at its side`)
+  if (m.detail === 'B' && m.list !== 'B') out.push(`The list of ${m.list} is shorter: the details of B stand under it`)
+  if (m.detail === 'A' && m.list !== 'A') out.push(`The card of A floats over the list of ${m.list}`)
+  return out
+}
+
+function useDialog() {
+  const m = mixed(), code = S.level === 'code'
+  return `<div class="back"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><h2 id="dt">Use in the Project</h2>
+    <section><h3>Ticket</h3><div>harbor-deliveries / 04 · Deliveries screen</div></section>
+    <section><h3>Your picks become its acceptance list</h3>${PARTS.map((p) => `<div class="ck"><span>✓</span><span>${PART_NAME[p]} as in ${m[p]}</span></div>`).join('')}${fits(m).map((n) => `<div class="ck fit"><span>•</span><span>${n}</span></div>`).join('')}${S.note ? `<div class="ck fit"><span>•</span><span>“${esc(S.note)}”</span></div>` : ''}
+      <span class="muted small">${code ? 'The work goes on from the branch of the result. It still gets tests, a review and a pull request.' : 'The prototype goes with the Ticket as the picture to build from. Its code does not go into the Project.'}</span></section>
+    <section role="radiogroup" aria-label="The other variants"><h3>Variants A, B and C</h3>
+      <button class="radio" role="radio" aria-checked="${S.losers === 'keep'}" data-set="losers" data-v="keep"><i></i><span>Keep until the pull request is merged</span></button>
+      <button class="radio" role="radio" aria-checked="${S.losers === 'trash'}" data-set="losers" data-v="trash"><i></i><span>Move to the Trash now</span></button></section>
+    <div class="foot"><span class="grow"></span><button class="btn" data-go="result">Cancel</button><button class="btn primary" data-go="done">Create Ticket</button></div></div></div>`
+}
+
+/* ---- Drawing ---- */
+const NAV = [['request', 'Request'], ['making', 'Making'], ['compare', 'Compare'], ['result', 'Result'], ['use', 'Use']]
+function render() {
+  clearTimeout(timer)
+  const base = S.state === 'use' ? 'result' : S.state
+  if ((base === 'result' || base === 'done') && rest() === null) { S.picks = { header: 'A', list: 'C' }; S.order = ['A', 'C'] }
+  const at = { skipped: 'request', building: 'result', done: 'use' }[S.state] ?? S.state
+  el('steps').innerHTML = NAV.map(([k, name]) => `<button class="step" data-go="${k}" ${k === at ? 'aria-current="step"' : ''}>${name}</button>`).join('')
+  el('stage').innerHTML = STAGES[base]()
+  el('layer').innerHTML = S.state === 'use' ? useDialog() : ''
+  live = []
+  hovered = null
+  document.querySelectorAll('[data-box]').forEach((box) => {
+    const k = box.dataset.box
+    const screen = k === 'D' ? (screens.D = keepMix(screens.D)) : screens[k]
+    live.push(screen)
+    screen.mount(box)
+    if (S.state === 'compare') pickable(screen)
+  })
+  live.forEach((s) => s.fit()) // again: a scrollbar may have come with the last one
+  if (S.state === 'compare') { drawTakes(); drawBasket(); el('add').addEventListener('click', say); el('words').addEventListener('keydown', (e) => { if (e.key === 'Enter') say() }) } // no <form>: the sandbox of a Card blocks submit
+  if (S.state === 'making') making()
+  if (S.state === 'building') timer = setTimeout(() => go('result'), 1400)
+}
+function keepMix(old) {
+  const m = mixed()
+  return old && PARTS.every((p) => old.mix[p] === m[p]) ? old : new Screen('D', m)
+}
+function drawTakes() {
+  document.querySelectorAll('[data-takes]').forEach((row) => {
+    const k = row.dataset.takes
+    row.innerHTML = `${PARTS.map((p) => `<button class="take" data-pick="${p}" data-key="${k}" aria-pressed="${S.picks[p] === k}" aria-label="${PART_NAME[p]} of ${k}">${PART_NAME[p]}</button>`).join('')}<button class="take whole" data-whole="${k}">Take all of ${k}</button>`
+  })
+}
+function drawBasket() {
+  const from = rest()
+  el('slots').innerHTML = `<b>Your pick</b>${PARTS.map((p) => S.picks[p]
+    ? `<span class="slot full"><span>${PART_NAME[p]} of <b>${S.picks[p]}</b></span><button class="x" data-clear="${p}" aria-label="Remove ${PART_NAME[p]} of ${S.picks[p]}">×</button></span>`
+    : `<span class="slot">${PART_NAME[p]}${from ? `: from ${from} too` : ': not picked'}&nbsp;</span>`).join('')}`
+  el('build').disabled = from === null
+  el('hint').textContent = S.said || (from === null ? (S.mode === 'pick' ? 'Point at a part of a screen and click it.' : 'Click through the screens. To take a part, use the buttons under a screen or Pick parts.') : 'Build this one puts these parts together. A, B and C stay as they are.')
+}
+const WORD = { a: 'A', first: 'A', 1: 'A', b: 'B', second: 'B', 2: 'B', c: 'C', third: 'C', 3: 'C' }
+function say() {
+  const got = []
+  const left = el('words').value.replace(/\b(?:the\s+)?(header|list|details?)\s+(?:of|from)\s+(?:the\s+)?(a|b|c|first|second|third|1|2|3)\b/gi, (_, part, key) => {
+    const p = /^detail/i.test(part) ? 'detail' : part.toLowerCase(), k = WORD[key.toLowerCase()]
+    S.picks[p] = k
+    if (!S.order.includes(k)) S.order.push(k)
+    got.push(`${PART_NAME[p]} of ${k}`)
+    return ''
+  }).replace(/^(?:[\s,;.+]|and\b)+|[\s,;+]+$/gi, '').replace(/(?:\s*,)+\s*/g, ', ')
+  S.order = S.order.filter((k) => PARTS.some((p) => S.picks[p] === k))
+  S.note = left
+  el('words').value = left
+  S.said = [got.length ? `Picked: ${got.join(', ')}.` : '', left ? `Kept as your words: “${left}”.` : ''].filter(Boolean).join(' ')
+  picksChanged()
+}
+function making() {
+  const steps = [S.level === 'code' ? 'Worktree and dev server' : 'Shared data', 'Header', 'List', 'Details', 'Clicks and both themes checked']
+  S.progress ??= { A: 0, B: 0, C: 0 }
+  const draw = () => KEYS.forEach((k) => {
+    const n = S.progress[k], at = Math.floor(n)
+    document.querySelector(`[data-mk="${k}"]`).innerHTML = `${steps.map((name, i) => `<div class="mk ${i < at ? 'ok' : i === at ? 'now' : ''}"><i>${i < at ? '✓' : ''}</i>${name}</div>`).join('')}<div class="sk sk-${k}">${{ A: ['h', '', '', ''], B: ['h', '', ''], C: ['h', '', ''] }[k].map((c, i) => `<div class="${c} ${at > i + 1 || at >= 5 ? 'on' : ''}"></div>`).join('')}</div>`
+  })
+  const tick = () => {
+    S.progress.A += 0.5; S.progress.B += 0.36; S.progress.C += 0.42
+    draw()
+    timer = setTimeout(KEYS.every((k) => S.progress[k] >= 5) ? () => go('compare') : tick, 420)
+  }
+  draw()
+  timer = setTimeout(tick, 420)
+}
+
+function go(state) {
+  if (state === 'making') S.progress = null
+  if (state === 'request') { S.picks = {}; S.order = []; S.note = ''; S.said = ''; S.mode = 'try'; S.large = null; S.ticket = 'Open'; delete screens.D; for (const k of KEYS) screens[k] = new Screen(k, same(k)) }
+  if (state === 'result' || state === 'building') S.large = null
+  S.state = state
+  history.replaceState(null, '', `#state=${state}`)
+  render()
+  if (state === 'use') el('layer').querySelector('.btn.primary').focus()
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go],[data-set],[data-toggle],[data-pick],[data-whole],[data-clear],[data-ship]')
+  if (b === null || b.closest('.app')) return
+  const d = b.dataset
+  if (d.go) return go(d.go)
+  if (d.pick) return pick(d.pick, d.key)
+  if (d.clear) return pick(d.clear, S.picks[d.clear])
+  if (d.whole) { S.picks = same(d.whole); S.order = [d.whole]; S.said = ''; return picksChanged() }
+  if ('ship' in d) { S.ticket = 'In work'; return render() }
+  if (el('words')) S.note = el('words').value
+  if (d.toggle) S.sync = !S.sync
+  if (d.set) S[d.set] = d.set === 'width' ? Number(d.v) : d.v === '' ? null : d.v
+  if (d.set === 'mode' || d.set === 'width' || d.set === 'theme' || d.toggle) {
+    document.querySelectorAll(d.toggle ? `[data-toggle="${d.toggle}"]` : `[data-set="${d.set}"]`).forEach((x) => x.setAttribute('aria-checked', String(d.toggle ? S.sync : x.dataset.v === String(S[d.set]))))
+    modeChanged()
+    live.forEach((s) => s.fit())
+    return
+  }
+  render()
+})
+function modeChanged() {
+  hovered = null
+  document.querySelectorAll('[data-box]').forEach((b) => b.classList.toggle('picking', S.state === 'compare' && S.mode === 'pick'))
+  if (S.state === 'compare') drawBasket()
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return
+  if (S.state === 'use') go('result')
+  else if (S.state === 'compare' && S.mode === 'pick') document.querySelector('[data-set="mode"][data-v="try"]').click()
+})
+let width = 0
+new ResizeObserver(() => { if (innerWidth + innerHeight * 1e5 !== width) { width = innerWidth + innerHeight * 1e5; live.forEach((s) => s.fit()) } }).observe(document.documentElement)
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => live.forEach((s) => s.fit()))
+
+/* #state=request | making | compare | pick | large | result | use | done, plus &level=code, &width=390, &theme=dark */
+function open() {
+  const q = new URLSearchParams(location.hash.slice(1)), state = q.get('state') ?? 'request'
+  if (q.get('level') === 'code') S.level = 'code'
+  if (q.get('width') === '390') S.width = 390
+  if (['light', 'dark'].includes(q.get('theme'))) S.theme = q.get('theme')
+  if (state === 'making') S.progress = { A: 4, B: 2, C: 3 }
+  if (state === 'pick') { S.mode = 'pick'; S.picks = { header: 'A', list: 'C' }; S.order = ['A', 'C'] }
+  if (state === 'large') S.large = 'B'
+  const picks = q.get('picks') // three letters: header, list, details
+  if (/^[ABC]{3}$/.test(picks ?? '')) { PARTS.forEach((p, i) => (S.picks[p] = picks[i])); S.order = [...new Set(picks)] }
+  S.state = { pick: 'compare', large: 'compare' }[state] ?? (state in STAGES || state === 'use' ? state : 'request')
+  render()
+  if (state === 'pick') { modeChanged(); hovered = { key: 'B', part: 'detail' }; live.forEach(marks) }
+}
+open()
+</script>
+</body>
+</html>
