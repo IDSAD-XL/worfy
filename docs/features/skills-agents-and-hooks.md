@@ -22,8 +22,8 @@ plugin carries fifteen skills of worfy's own and twenty copied from Matt Pocock'
 | `qmd` | Before planning, or for "why was it decided so" | The rules of searching decisions and lessons |
 | `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, worfy's action "Record owner check", or the owner saying in the conversation that a manual item passed or failed | Writes the owner's decision on one manual item as an `owner-check` Evidence line: Pass ticks the item, Fail files a rework Ticket in the same Epic |
 | `orchestrator-rules` | The model, as the orchestrator: to mark a Ticket, before a phase or a long output, at Session end or for the state file | The orchestrator rules a main Session needs at one moment: Quota, Long output, Ticket status, State file, State file vs ADR |
-| `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it |
-| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold |
+| `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it. In Full mode it ends with its branch pushed and a PR a person merges |
+| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold. In the morning, with `workflow.ci` `pr`, a person merges the night's PR on GitHub: it has no Ticket and so no `review` mark. With `batch` the Session merges it after the person's "yes" |
 | `tickets-to-tasks` | After `/worfy:to-tickets` or `/worfy:wayfinder` wrote Tickets, or when the task list is empty | Imports Tickets into Claude Code Tasks and keeps their blockers |
 | `human-review-setup` | `/worfy:human-review-setup`, or "Build" of the team reviewer offer ([Projects](projects.md)), by hand only | Reads the team's review history on GitHub, shows how much a model would read and its token estimate, and after the person agrees writes a private review skill in the team's voice |
 | `pr-reply` | `/worfy:pr-reply <owner>/<repo>#<N>`, or the action `actions.prReply` ("Draft replies"), which starts a Session on Claude Code with the template of Project settings | Reads the pull request, its diff and its review threads, checks each comment against the code at the head commit without switching the branch, and hands a draft reply for each thread that waits for an answer to `pr-reply-draft`, which checks them with `review-draft-lint --reply` and keeps them in `<Profile folder>/state/pr-inbox/drafts/`. Posts nothing |
@@ -102,7 +102,12 @@ in two attempts stops the skill with a question.
    brief: the ready command `/worfy:epic-wave tickets NN, NN of epic X` with the Tickets that are open, not in
    work and have every blocker done, or, with none ready, what the next Wave waits for.
 
-A new Session resumes by running `wave-brief` first.
+A new Session resumes by running `wave-brief` first. In a Session without a person the brief of the end of a Wave is a file of its run
+folder in the Harness home. That folder is a protected area, so `wave-brief --save` writes the file, not a redirection.
+
+**A command of a skill passes the guard.** A test gives the guard the commands these texts write out, as a Session without a
+person would run them: the end of a Wave, the audit's PR, the verdicts and the pass over the gate queue. Findings and reasons go into
+`gh pr comment`, `git commit` and `ticket block` from files: they quote commands in backticks, which the shell runs inside double quotes.
 
 **What a Profile changes.**
 
@@ -148,7 +153,8 @@ says what branches, commits and PR texts may not carry.
 
 Main tests: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`,
-`harness/bin/tests/gate-queue.test.sh`, `harness/bin/tests/silent-mode.test.sh`,
+`harness/bin/tests/gate-queue.test.sh`, `harness/bin/tests/skill-commands.test.sh`,
+`harness/hooks/tests/guard-skill-commands.test.sh`, `harness/bin/tests/silent-mode.test.sh`,
 `harness/bin/tests/skills-allowed.test.sh` and `test/contract/harness-third-party-skills.test.ts`. The eval cases of
 `harness/evals/` ([Harness](harness.md)) check skills by behaviour: `epic-wave` (`epic-wave-tickets`,
 `epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),

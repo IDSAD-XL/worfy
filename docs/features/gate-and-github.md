@@ -318,6 +318,9 @@ PR's diff outside the tickets root is the same on both heads. The comparison doe
 diff program, a text conversion, colours and `diff.ignoreSubmodules` are switched off for it. It is made byte by byte, spaces and
 line ends at the very end included. A PR that changes nothing outside
 the tickets root has no such diff, so no mark is carried: its new head needs a review of its own.
+`land --carry-review <N> --from <old head> --to <new head>` does the same by the same rule for one PR without a state file. It
+answers in one line and an exit code: 0, the mark is on the new head; 1, it is not carried, with the reason; 2, it cannot tell.
+The pass over [the cross-machine gate queue](#the-cross-machine-gate-queue) uses it.
 
 **Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the
 Harness refuses every other way an agent merges, in any permission mode and for every Session, the main one included
@@ -406,6 +409,11 @@ The queue is read at most once per 5 minutes per Project, and on a failure of gh
 whose `github.account` could not be read counts as such a failure: without the account no red report would count. At most
 100 labelled PRs are read. The skill does the work in a Session: worfy never comments, merges or edits a label.
 
+**The mark of a rebased PR.** The pass rebases each PR onto the main branch before the checks, and the guard lets the merge
+through only with the `review` mark on the head it merges. With `workflow.ci` `pr` the pass therefore runs `land --carry-review`
+right after the push: the same change keeps its review. A change that differs, or a head that had no successful review, gets a new
+review before the merge. Check marks are never carried.
+
 #### On a Linked machine
 
 `gateQueue.get` is open to a Linked machine with read-only access, and `actions.gateQueue` only with full access. The queue is
@@ -480,6 +488,7 @@ wait for nothing.
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
+- `harness/bin/tests/land-carry-review.test.sh`: when the `review` mark goes over to a rebased head.
 - `harness/bin/tests/land.test.sh`: a red main branch.
 - `harness/bin/tests/land-moved.test.sh`: a file saved while `land --docs-add` runs, a merge queue, the `review` mark under git
   settings that hide a diff.

@@ -327,7 +327,9 @@ Profile-у: exit 0, когда PR готов, 1, когда он ждёт (пр�
 PR вне tickets root одинаков на обоих head-ах. Сравнение не следует настройкам git человека: внешняя программа diff, text
 conversion, цвета и `diff.ignoreSubmodules` для него выключены. Оно идёт байт в байт, включая пробелы и концы строк в самом
 конце. У PR, который ничего не меняет вне tickets root, такого diff-а нет, поэтому отметка не переносится: его новому head
-нужно своё ревью.
+нужно своё ревью. `land --carry-review <N> --from <old head> --to <new head>` делает то же по тому же правилу для одного PR без
+state file. Ответ — одна строка и exit code: 0 — отметка стоит на новом head; 1 — не перенесена, с причиной; 2 — сказать нельзя.
+Им пользуется проход по [cross-machine gate queue](#очередь-cross-machine-gate).
 
 **Merge только через `land`.** Правила выше действуют, только когда merge идёт через `land`, поэтому guard hook Harness
 отказывает любому другому способу, которым агент делает merge, в любом режиме разрешений и для каждой Session, включая
@@ -414,6 +416,11 @@ PR и его последнего коммита.
 `github.account` не удалось прочитать, считается таким же сбоем: без аккаунта не засчитался бы ни один red отчёт. Читается не больше 100 PR с меткой.
 Работу делает skill в Session: worfy никогда не комментирует, не вливает и не правит метку.
 
+**Отметка PR после rebase.** Проход перебазирует каждый PR на главную ветку до проверок, а guard пропускает merge только с отметкой
+`review` на том head, который вливается. Поэтому при `workflow.ci` `pr` проход сразу после push запускает `land --carry-review`: то
+же изменение сохраняет своё ревью. Изменение, которое отличается, или head без успешного ревью получает новое ревью до merge.
+Отметки Check никогда не переносятся.
+
 #### On a Linked machine
 
 `gateQueue.get` открыт для Linked machine с доступом только на чтение, а `actions.gateQueue` — только с полным доступом. Очередь читается
@@ -485,6 +492,7 @@ run-а нельзя прочитать. Тогда run кончается отм
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   run над набором, заблокированный экран и замок.
 - `test/contract/gate-queue.test.ts`: какой PR ждёт, и чтение очереди.
+- `harness/bin/tests/land-carry-review.test.sh`: когда отметка `review` переходит на head после rebase.
 - `harness/bin/tests/land.test.sh`: красная основная ветка.
 - `harness/bin/tests/land-moved.test.sh`: файл, сохранённый во время `land --docs-add`, merge queue, отметка `review` при
   настройках git, которые прячут diff.
