@@ -1,0 +1,102 @@
+// What worfy_call never runs (worfy-polish ticket 557, point 5): the whole list, each group with its reason. Everything
+// else a window can call is open to the chat, a new channel too.
+//
+// A test (test/unit/assistant-calls-closed.test.ts) reads the schemas of every channel and names each one that mentions a
+// key, a token, a password, a secret or a code and stands neither here nor in DECIDED_OPEN: such a channel needs a
+// decision before it ships.
+
+interface ClosedGroup {
+  reason: string
+  /** Names of channels; one that ends with a dot closes every channel under it. */
+  channels: readonly string[]
+}
+
+export const CLOSED: readonly ClosedGroup[] = [
+  {
+    reason: 'it shows or takes a key, a token or a password; the user does that in the window',
+    channels: [
+      'integrations.setSecret',
+      'projects.connect.signIn',
+      'projects.connect.signInInput',
+      'projects.connect.signInResize',
+      'projects.connect.signInClose',
+      // The six-digit code of «Link a machine»: who has it links a Machine to this one.
+      'link.state',
+      'link.open',
+      'link.pair',
+      'link.close',
+    ],
+  },
+  {
+    reason: 'it shows or takes the real values Masking hides from the model',
+    channels: ['agent.maskingTable', 'agent.maskingInput', 'agent.maskPaste', 'agent.maskPiece', 'agent.maskAlways', 'agent.maskPreview', 'agent.maskReview', 'projects.masking.words.get', 'projects.masking.words.set'],
+  },
+  {
+    reason: 'it belongs to this chat: only the user writes here, begins a new chat, and accepts or dismisses what Assistant proposed',
+    channels: [
+      'assistant.open',
+      'assistant.send',
+      'assistant.newChat',
+      'assistant.item',
+      'assistant.rate',
+      'assistant.apply',
+      'assistant.undo',
+      'assistant.dismissProposal',
+      'assistant.shown',
+      'assistant.cardClosed',
+      'assistant.summary',
+      'assistant.offer',
+      'assistantChanges.',
+    ],
+  },
+  {
+    reason: 'two Machines of a pair, or a Machine and its link, use it between themselves; name the Machine in `machine` of worfy_call instead',
+    channels: ['assistantHome.', 'linked.invoke', 'linked.open', 'link.ping'],
+  },
+  {
+    reason: 'the page of a window calls it about itself, and it does nothing for anybody else',
+    channels: [
+      'autopilot.confirm.answer',
+      'browser.page.live',
+      'cardApi.confirm',
+      'diagnostics.rendererLog',
+      'epic.pdf.open',
+      'epic.pdf.close',
+      'memory.open',
+      'memory.close',
+      'menu.ready',
+      'menu.library',
+      'notify.pending',
+      'results.picture.start',
+      'results.picture.wait',
+      'results.prototype.open',
+      'results.prototype.close',
+    ],
+  },
+]
+
+/**
+ * Fields named like a key, a token, a password, a secret or a code that are none, with what they are: in channels whose
+ * name begins with `under`, those fields and no others. The test fails for a channel with such a field that stands neither
+ * here nor in CLOSED. What a function that changes something answers is not looked at: the model hears only that it was
+ * done (cards.ts).
+ */
+export const DECIDED_OPEN: readonly { under: string; fields: readonly string[]; what: string }[] = [
+  {
+    under: '',
+    fields: ['tokens', 'totalTokens', 'windowTokens', 'freeTokens', 'contextTokens', 'inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens'],
+    what: 'how many tokens of the model were used',
+  },
+  { under: 'jira.', fields: ['key', 'secrets'], what: 'the key of a Jira issue, and whether its text holds a secret' },
+  { under: 'browser.input', fields: ['key', 'code'], what: 'a key of the keyboard' },
+  { under: 'epic.read', fields: ['key'], what: 'the name of a field at the top of the spec' },
+  { under: 'results.', fields: ['key'], what: 'the name of a Result' },
+  { under: 'stories.', fields: ['key', 'code'], what: 'the name of a Code story, and the code it quotes' },
+  { under: 'ledger.read', fields: ['key'], what: 'the name of a row' },
+  { under: 'workflow.open', fields: ['code'], what: 'which problem a file of the workflow has' },
+]
+
+/** Why worfy_call does not run `channel`; null for one it runs. */
+export function closedReason(channel: string): string | null {
+  return CLOSED.find(({ channels }) => channels.some((each) => (each.endsWith('.') ? channel.startsWith(each) : each === channel)))?.reason ?? null
+}

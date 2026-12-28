@@ -217,6 +217,7 @@ const VERB: Record<string, string> = {
 }
 
 function journalText(line: ActionJournalLine): string {
+  if (line.change !== undefined) return line.detail === undefined ? line.change : `${line.change}: ${line.detail}`
   if (line.outcome === 'escalated') return 'Woke Assistant: the fixed steps of worfy did not help'
   if (line.outcome === 'done') return DONE[line.action] ?? `Did «${line.action}»`
   const reason = line.reason === undefined ? (line.detail ?? 'refused') : REFUSALS[line.reason]

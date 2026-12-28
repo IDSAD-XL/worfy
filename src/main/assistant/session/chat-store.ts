@@ -26,7 +26,7 @@ export const chatConversationSchema = z.object({
 export type ChatConversation = z.output<typeof chatConversationSchema>
 
 /** What an automatic wake, or the introduction, said in the chat outside the conversation's own Session. */
-export const chatNewsSchema = z.object({ at: z.number(), reason: z.enum(['urgent', 'batch', 'morning', 'intro']), text: z.string() })
+export const chatNewsSchema = z.object({ at: z.number(), reason: z.enum(['urgent', 'batch', 'morning', 'intro', 'change']), text: z.string() })
 export type ChatNews = z.output<typeof chatNewsSchema>
 
 export const chatStateSchema = z.object({
