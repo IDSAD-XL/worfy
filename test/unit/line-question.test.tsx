@@ -188,7 +188,7 @@ describe('a question about lines of a Code story', () => {
   it.each([
     ['refused', { ok: false, error: 'stories.stop: Mini is unreachable' }, 'Mini is unreachable'],
     ['nothing runs under the id', { ok: true, value: { stopped: false } }, 'на этот вопрос уже никто не отвечает'],
-  ])('a Stop that did not go through (%s): the bar says why in the story\'s words, and Стоп can be pressed again (worfy-polish ticket 542)', async (_what, result, reason) => {
+  ])('a Stop that did not go through (%s): the bar says why in the story\'s words, and its Stop can be pressed again (worfy-polish ticket 542)', async (_what, result, reason) => {
     const code = await atCodeStep()
     selectLines(code, 11, 11)
     fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос о строке 11' }), { target: { value: 'Why?' } })

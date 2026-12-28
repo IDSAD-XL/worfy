@@ -255,7 +255,7 @@ describe('a Stop that did not go through (worfy-polish ticket 542)', () => {
   it('a refusal that comes when the build has ended changes nothing', async () => {
     press()
     const ended = answer
-    let late = (_result: unknown) => undefined as void
+    let late: (result: unknown) => void = () => undefined
     ipc.invoke.mockImplementation(() => new Promise((resolve) => (late = resolve)))
     await stopNow()
     await act(async () => ended({ ok: true, value: { status: 'stopped' } }))

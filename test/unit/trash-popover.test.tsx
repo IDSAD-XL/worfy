@@ -77,7 +77,7 @@ describe('a list not read is not called empty (worfy-polish ticket 542)', () => 
   const failed = () => Promise.resolve({ ok: false, error: 'trash.list failed: EACCES: permission denied' })
 
   it('while main has not answered it says so', async () => {
-    let answer = (_result: unknown) => undefined as void
+    let answer: (result: unknown) => void = () => undefined
     answers = [() => new Promise((resolve) => (answer = resolve))]
     draw()
     open()
@@ -112,7 +112,7 @@ describe('a list not read is not called empty (worfy-polish ticket 542)', () => 
   })
 
   it('an answer that a later read overtook is dropped', async () => {
-    let first = (_result: unknown) => undefined as void
+    let first: (result: unknown) => void = () => undefined
     answers = [() => new Promise((resolve) => (first = resolve)), list(entry('note', 'Plan'))]
     draw()
     open()

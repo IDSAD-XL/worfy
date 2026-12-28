@@ -78,15 +78,14 @@ function SelfCheckQuestion({ number, question, kept, refused, readOnly, labels, 
   // Null until something is typed here: a refused answer of an earlier visit of this screen then fills the field.
   const [typed, setTyped] = useState<string | null>(null)
   const draft = typed ?? refused?.answer ?? ''
-  const answered = useRef(false)
+  /** Answered on this visit of the screen, not kept from an earlier one. */
+  const [answered, setAnswered] = useState(false)
   const shown = useRef<HTMLElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   // The field and its buttons go when the answer comes: the focus moves to the answer, not to the page.
   useEffect(() => {
-    if (kept === null || !answered.current) return
-    answered.current = false
-    shown.current?.focus()
-  }, [kept])
+    if (kept !== null && answered) shown.current?.focus()
+  }, [kept, answered])
   // The answer goes when main refuses it: the focus that was in it moves back to the field, not to the page.
   const wasKept = useRef(kept !== null)
   useEffect(() => {
@@ -95,7 +94,7 @@ function SelfCheckQuestion({ number, question, kept, refused, readOnly, labels, 
   }, [kept])
   const answer = (text: string | null): void => {
     if (readOnly !== null) return
-    answered.current = true
+    setAnswered(true)
     onAnswer(text)
   }
   const check = (): void => {
