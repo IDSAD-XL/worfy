@@ -114,7 +114,7 @@ describe('ready', () => {
     press(READY_KEY, 'Restart when idle')
     await settle()
     expect(calls).toEqual([{ channel: 'update.restart', input: { when: 'idle' } }])
-    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers' })
+    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers' })
   })
 
   it('a refused restart shows its reason', async () => {
@@ -377,6 +377,19 @@ describe('the end of the last restart', () => {
     expect(all()).toEqual([])
     make().update(failure('2026-10-31T11:00:00.000Z'))
     expect(toast(RESTART_RESULT_KEY)?.text).toBe(`worfy was not updated to ${VERSION}: EBUSY: resource busy or locked`)
+  })
+
+  it('a result that comes after the start is told in the window that is open, once (worfy-polish ticket 531)', () => {
+    const reason = 'worfy was opened before the restart had ended: press Restart now again. Nothing was changed.'
+    const update = make()
+    update.update(snapshot({ lastRestart: { ok: true, action: 'install', version: '0.5.0+aaaaaaa', at: '2026-10-30T10:00:00.000Z' } }))
+    resetToasts()
+    const late = snapshot({ lastRestart: { ok: false, action: 'install', version: VERSION, reason, at: '2026-10-31T10:00:00.000Z' } })
+    update.update(late)
+    expect(toast(RESTART_RESULT_KEY)).toMatchObject({ kind: 'error', text: `worfy was not updated to ${VERSION}: ${reason}` })
+    resetToasts()
+    update.update(late)
+    expect(all()).toEqual([])
   })
 
   it('an install that did not take effect (ticket 13): an error that names the copy that runs, not "worfy updated to …"', () => {

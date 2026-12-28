@@ -8,13 +8,17 @@
 // scoping.json) tells. Then a text that reads like an instruction waits for the person once more.
 //
 // The disk is written once, at the end: the answer into `scoping.json` and `scoping.md`, and the snapshot the Reader read
-// into `base.json`. A Stop, a failure and the end of the time leave all three as they were.
+// into `base.json`. A Stop, a failure and the end of the time leave all of them as they were, and `answers.json` too.
 //
 // «Research again» (ticket 09) reads the epic from Jira anew first (Work.again of ./run.ts). The model then gets the
 // questions of the last time too, with their ids and the person's answers. It says which of them still mean the same; the
-// code compares them with the answers (src/shared/jira/plan-state.ts), and `answers.json` is not touched here. What a chosen
-// answer does to the plan is carried over by the code, whatever the model says of it (withAnswers).
-import { answerTo, withAnswers, type Decisions } from '../../shared/jira/plan-state'
+// code compares them with the answers (src/shared/jira/plan-state.ts). What a chosen answer does to the plan is carried over by
+// the code, whatever the model says of it (withAnswers).
+//
+// An answer is known by the texts of its question, so both go through the same Masking: with other settings than those the
+// person answered under, the text of an option may be another one now. `answers.json` is written here only then, and when a
+// story an answer is about left the epic; in one step with the result.
+import { answerTo, askedOnce, partsOfStoryId, withAnswers, type Decisions } from '../../shared/jira/plan-state'
 import { ACTIONS, lastQuestion, LINES_OF_CLASS, researchAgainSchema, researchAnswerSchema, researchOf, STORY_CLASSES, TOPICS, type PastChange, type ScopingAction, type ScopingQuestion } from '../../shared/jira/scoping'
 import { isEmpty } from './context'
 import { pastChanges } from './history'
@@ -122,23 +126,30 @@ The epic:
 ${JSON.stringify(input, null, 1)}`
 
 /** Of a result with a Research the fields code wrote. No text of a model may stand under one of these names. */
-const RESEARCH_FIELDS = [...CODE_FIELDS, 'do', 'after', 'about', 'key', 'commit', 'id'] as const
+const RESEARCH_FIELDS = [...CODE_FIELDS, 'do', 'after', 'about', 'key', 'commit', 'id', 'question'] as const
 
 export const researchWork = (now: () => Date, again = false): Work => ({ name: 'Research', step: 'research', left: 'What was found before stays as it was.', ...(again ? { again } : {}), run: (scope) => research(scope, now) })
 
 /**
  * The questions of the last Research as the next one gets them. One of the Reader's own goes only with an answer in the
- * person's words, and none does that repeats a text which reads like an instruction to an agent.
+ * person's words, and none does that repeats a text which reads like an instruction to an agent. What an option does to a
+ * story that is not among `stories` now is kept (withAnswers), and the model does not hear of it.
  */
-function askedBefore(questions: readonly ScopingQuestion[], decisions: Decisions, orders: readonly string[]): AskedBefore[] {
+function askedBefore(questions: readonly ScopingQuestion[], decisions: Decisions, orders: readonly string[], stories: ReadonlySet<string>): AskedBefore[] {
+  const now = (actions: readonly ScopingAction[]): ScopingAction[] =>
+    actions.flatMap((action): ScopingAction[] => (action.do === 'add_story' ? [{ ...action, after: action.after.filter((key) => stories.has(key)) }] : stories.has(action.story) ? [action] : []))
   return questions.flatMap((question): AskedBefore[] => {
     const { id, title, text, about, options, flagged } = question
     const answer = answerTo(decisions, question)
     if (flagged === true && (answer?.kind !== 'other' || echoes(text, orders))) return []
     const given: AskedBefore['answer'] = answer === null ? null : answer.kind === 'team' ? { how: 'the team was asked' } : { how: answer.kind === 'option' ? 'chosen' : 'own words', text: answer.text }
-    return [{ id, title, text, about, options: options.map(({ text: words, actions }) => ({ text: words, actions })), answer: given }]
+    return [{ id, title, text, about, options: options.map(({ text: words, actions }) => ({ text: words, actions: now(actions) })), answer: given }]
   })
 }
+
+/** The answers as they go through Masking: what worfy made of the id of a story stands apart from its title. */
+const partsOf = ({ out, ...rest }: Decisions) => ({ ...rest, out: out.map(partsOfStoryId) })
+const wholeOf = ({ out, ...rest }: ReturnType<typeof partsOf>): Decisions => ({ ...rest, out: out.map(({ id, title }) => id + title) })
 
 async function research(scope: Scope, now: () => Date): Promise<void> {
   const { id, project, store, masker, base, goes, check, same } = scope
@@ -156,9 +167,11 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
   const input: ResearchInput = { goal: goal === '' ? 'Not known.' : goal, stories: goes.stories.map(({ key, status }) => ({ key, state: stateOf(status.category), empty: nothing.has(key) })), facts }
   const last = before.research
   const decisions = store.decisions(id)
-  const asked = last === undefined ? undefined : askedBefore(last.questions, decisions, suspicious.map(({ quote }) => quote))
+  // Two that ask the same are one from here on.
+  const questionsBefore = askedOnce(last?.questions ?? [], decisions)
+  const asked = last === undefined ? undefined : askedBefore(questionsBefore, decisions, suspicious.map(({ quote }) => quote), new Set(goes.stories.map(({ key }) => key)))
   // The titles of changes are texts too, and so are the person's answers. With the keys as this request has them.
-  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [] }, ['kind', 'state', 'commit', 'date', 'id', 'how', 'do', 'size'], check)
+  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [], known: questionsBefore.map(({ text, options }) => ({ text, options: options.map((option) => option.text) })) }, ['kind', 'state', 'commit', 'date', 'id', 'how', 'do', 'size'], check)
   const answer = await scope.ask(
     researchPrompt(project.path, sent.input, sent.past, asked === undefined ? undefined : sent.asked),
     { outputSchema: asked === undefined ? RESEARCH_SCHEMA : RESEARCH_AGAIN_SCHEMA },
@@ -176,18 +189,32 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
       ? {}
       : {
           before: {
-            questions: last.questions,
+            // As the model has them, and with the keys of the epic.
+            questions: questionsBefore.map((question, at) => ({
+              ...question,
+              text: sent.known[at]?.text ?? question.text,
+              options: question.options.map((option, place) => ({ ...option, text: sent.known[at]?.options[place] ?? option.text })),
+            })),
             own: new Map((asked ?? []).flatMap((each) => (each.answer?.how === 'own words' ? [[each.id, each.answer.text] as const] : []))),
           },
         }),
   })
   // Triage keeps what its own model asked; what the Reader asks is of the text as it was read now.
   const triage = { ...before.triage, questions: [...questions, ...before.triage.questions.filter(({ flagged }) => flagged !== true)] }
-  // Masked whole once more, by the settings of now.
-  const masked = await masker.masked(store, id, { made: { ...before, read, goal, facts, quotes, suspicious, triage, research }, asked: last?.questions ?? [] }, RESEARCH_FIELDS, check)
+  // Masked whole once more, by the settings of now, with the answers of this very moment: one that was given while Masking ran
+  // is masked too. From the last look at them to the end of the write nobody gives another.
+  const made = { ...before, read, goal, facts, quotes, suspicious, triage, research }
+  const mask = (held: Decisions) => masker.masked(store, id, { made, asked: last?.questions ?? [], told: partsOf(decisions), held: partsOf(held) }, RESEARCH_FIELDS, check)
+  let held = decisions
+  let masked = await mask(held)
+  for (let now = store.decisions(id); now.revision !== held.revision; now = store.decisions(id)) {
+    held = now
+    masked = await mask(held)
+  }
   same()
-  // With the answers of this very moment: from here to the end of the write nobody gives another.
-  const scoping: JiraScoping = { ...masked.made, research: withAnswers(masked.made.research, masked.asked, decisions, store.decisions(id)) }
-  store.saveScoping(id, base, scoping, scopingText(base.epic, scoping))
+  const next = withAnswers(masked.made.research, masked.asked, wholeOf(masked.told), wholeOf(masked.held))
+  const scoping: JiraScoping = { ...masked.made, research: next.research }
+  const changed = JSON.stringify(next.decisions) !== JSON.stringify(held)
+  store.saveScoping(id, base, scoping, scopingText(base.epic, scoping), changed ? { ...next.decisions, revision: held.revision + 1 } : undefined)
   scope.forget()
 }

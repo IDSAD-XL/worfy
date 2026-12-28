@@ -91,15 +91,13 @@ test('a draft stays across views, another Session and a restart; Send clears it 
     await tabsOf(window).getByRole('button', { name: 'Session', exact: true }).click()
     await expect(field).toHaveValue(DRAFT)
 
-    // Another Session in the picker — its own field, empty — and back.
-    const picker = view.getByTestId('session-picker')
-    await picker.click()
-    const options = window.getByTestId('session-picker-list').getByRole('option')
-    await expect(options).toHaveCount(2)
-    await options.filter({ hasNotText: 'Orchestrator' }).click()
+    // Another Session from «All Sessions» — its own field, empty — and back by its tab.
+    await window.getByTestId('session-all').click()
+    const items = window.getByTestId('session-all-item')
+    await expect(items).toHaveCount(2)
+    await items.filter({ hasNotText: 'Orchestrator' }).click()
     await expect(view.getByRole('textbox', { name: 'Message Session' })).toHaveValue('')
-    await picker.click()
-    await options.filter({ hasText: 'Orchestrator' }).click()
+    await window.getByRole('tablist', { name: 'Open Sessions' }).getByRole('tab', { name: /^Orchestrator/ }).click()
     await expect(fieldOf(view)).toHaveValue(DRAFT)
 
     // The storage has both drafts before the quit.

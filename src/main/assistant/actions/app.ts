@@ -1,10 +1,13 @@
 // The closed list of actions in the running app (worfy-assistant ticket 08): the closed list over the app's attention core,
 // duties, Sessions, Limits and journal file, the Limits waits of the Sessions on the Canvas, and main's automatic pass.
 //
-// Nothing starts it yet, as nothing starts the decision to wake (src/main/assistant/wake/app.ts): the Assistant is off
-// until the user turns it on (ADR-0114, decision 10). The ticket that turns it on (10, the Session of the Assistant)
-// calls startClosedList() with the escalation of its wake loop (WakeLoop.escalate); `worfy-app` (ticket 09) and the
-// window (ticket 14) call appClosedList().act() — the one door, with `by: 'assistant'` and `by: 'user'`.
+// The Assistant starts it with the escalation of its wake loop (WakeLoop.escalate; src/main/assistant/session/app.ts);
+// `worfy-app` (ticket 09) and the window (ticket 14) call appClosedList().act() — the one door, with `by: 'assistant'` and
+// `by: 'user'`.
+//
+// On the other Machine of a pair with one Assistant it runs without one (`forPair`; worfy-assistant-home ticket 04,
+// ../home/serve.ts): an escalation is then a line of the journal, which the home reads. One runs at a time: when the
+// Assistant moves here, its own takes the place of that one, whichever of the two hears of the move first.
 import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
 import { sharedRegistry } from '../../agent/app-registry'
 import { appAccountLimits } from '../../agent/limits'
@@ -13,6 +16,7 @@ import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
 import { appAttentionCore } from '../core/app'
+import { ScopeReads } from '../core/scope-reads'
 import { appDuties } from '../duties/app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { onResume } from '../wake/loop'
@@ -24,6 +28,8 @@ import { LimitsWaits } from './limits-waits'
 interface Running {
   list: ClosedList
   waits: LimitsWaits
+  forPair: boolean
+  stop(): void
 }
 
 let running: Running | null = null
@@ -48,12 +54,17 @@ const liveSession = <T>(sessionId: string, take: (session: ReturnType<ReturnType
 
 /**
  * Starts the closed list over the app (the attention core must run: startAttentionCore) and main's automatic pass;
- * `escalate` wakes the model of the Assistant for an item the closed list did not help with. Answers the stop; null
- * while the core is not running.
+ * `escalate` wakes the model of the Assistant for an item the closed list did not help with; `forPair`: for the
+ * Assistant of the other Machine. Answers the stop; null while the core is not running, or another one runs already.
  */
-export function startClosedList(options: { escalate?: (itemId: string) => void; power: PowerEvents }): (() => void) | null {
+export function startClosedList(options: { escalate?: (itemId: string) => void; power: PowerEvents; forPair?: true }): (() => void) | null {
   const core = appAttentionCore()
-  if (core === null || running !== null) return null
+  if (core === null) return null
+  const forPair = options.forPair === true
+  if (running !== null) {
+    if (forPair || !running.forPair) return null
+    running.stop()
+  }
   const projects = projectStore()
   const registry = sharedRegistry()
   // The Limits of the account of a Session's Project, by the folder it runs in (worfy-accounts ticket 07).
@@ -61,7 +72,8 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
-  const shown = () => appDuties().look([null, ...projects.list().map((project) => project.id)].flatMap((scope) => core.items(scope)), { countShown: false }).shown
+  const reads = new ScopeReads()
+  const shown = () => appDuties().look(reads.all(core, [null, ...projects.list().map((project) => project.id)]), { countShown: false }).shown
   const waits = new LimitsWaits({
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),
@@ -97,11 +109,15 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
       onResume(options.power),
     ],
   })
-  running = { list, waits }
-  return () => {
+  const stop = (): void => {
+    // Another one took its place already.
+    if (running !== own) return
     loop.stop()
     waits.stop()
     appDuties().useWaits(null)
     running = null
   }
+  const own: Running = { list, waits, forPair, stop }
+  running = own
+  return stop
 }

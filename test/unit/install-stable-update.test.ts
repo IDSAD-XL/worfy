@@ -188,6 +188,16 @@ describe('a rollback to the previous copy (--rollback)', () => {
     expect(marks).toEqual([])
   })
 
+  it('a copy opened while the leftovers of an earlier run are cleared is not replaced either (worfy-polish ticket 531)', () => {
+    const { target, previous } = both()
+    const leftover = `${target}.installing-${process.pid}`
+    copyAt(leftover, 'half a copy')
+    const listing = (platform: string): string => (existsSync(leftover) ? (platform === 'win32' ? '[]' : '') : runningAt(target)(platform))
+    expect(() => install(['--rollback', target, '--wait-pid', '4300'], { alive: () => false, listing })).toThrow('worfy was opened before the restart had ended: press Roll back again. Nothing was changed.')
+    expect(which(target)).toBe('current')
+    expect(which(previous.copy)).toBe('previous')
+  })
+
   it('without a previous copy refuses and touches nothing; run as a script, it exits with code 1', () => {
     const target = targetIn('apps', 'worfy-stable')
     copyAt(target, 'current')
@@ -438,6 +448,26 @@ describe('a wait for the processes of the copy after worfy quit (worfy-polish ti
     expect(which(target)).toBe('current')
   })
 
+  it.runIf(PLATFORM !== 'win32')('worfy opened by hand while a child of the old one quits is refused at once, with what to do; a child that runs the same program is waited for (worfy-polish ticket 531)', () => {
+    const time = fakeTime()
+    const target = targetIn('apps', 'worfy-stable')
+    copyAt(target, 'current')
+    copyAt(previousPaths(PLATFORM, target).copy, 'previous')
+    const main = `${target}/Contents/MacOS/worfy`
+    const opened = (platform: string): string => `${sessionChildAt(target)(platform)}${time.state.clock >= 2_000 ? `4300 1 ${main}\n` : ''}`
+    const reason = 'worfy was opened before the restart had ended: press Roll back again. Nothing was changed.'
+    expect(() => install(['--rollback', target, '--wait-pid', '4242'], { now: time.now, sleep: time.sleep, alive: gone, listing: opened })).toThrow(reason)
+    expect(time.state.clock).toBe(2_000)
+    expect(which(target)).toBe('current')
+
+    // The program of the copy with a script, as node: a child worfy started while it quit, after the first list was read.
+    const later = fakeTime()
+    let lists = 0
+    const script = (): string => (lists++ > 0 && later.state.clock < 3_000 ? `4301 1 ${main} ${target}/Contents/Resources/app.asar/hook.js\n` : '')
+    install(['--rollback', target, '--wait-pid', '4242'], { now: later.now, sleep: later.sleep, alive: gone, listing: script })
+    expect(which(target)).toBe('previous')
+  })
+
   it('without --wait-pid a running copy is refused at once, as before', () => {
     const time = fakeTime()
     const target = targetIn('apps', 'worfy-stable')
@@ -554,6 +584,34 @@ describe.runIf(PLATFORM !== 'linux')('an install that keeps the copy it replaces
     expect(existsSync(previousPaths(PLATFORM, target).copy)).toBe(false)
     expect(readdirSync(join(dir, 'apps')).sort()).toEqual([target, metadataPath(PLATFORM, target)].map((path) => path.slice(join(dir, 'apps').length + 1)).sort())
     expect(marks.map((facts) => facts.commit)).toEqual([head(), head()])
+  })
+
+  it('a copy opened while the new build is copied is not replaced: the refusal says what to do, all stays as it was, and the next restart passes (worfy-polish ticket 531)', () => {
+    const target = targetIn('apps', 'worfy-stable')
+    const previous = previousPaths(PLATFORM, target)
+    const result = join(dir, 'result.json')
+    copyAt(target, 'the copy that runs')
+    copyAt(previous.copy, 'the one before')
+    writeFileSync(inTemp(previous.metadata), JSON.stringify({ commit: 'c'.repeat(40) }))
+    const before = readdirSync(join(dir, 'apps')).sort()
+    // The person opens worfy once the copy of the new build has begun: its unfinished folder tells it.
+    const opened = (): boolean => existsSync(`${target}.installing-${process.pid}`)
+    const listing = (platform: string): string => (opened() ? runningAt(target)(platform) : platform === 'win32' ? '[]' : '')
+    const restart = [target, '--wait-pid', '4300', '--keep-previous', '--relaunch', '--result', result]
+    const reason = 'worfy was opened before the restart had ended: press Restart now again. Nothing was changed.'
+    started.length = 0
+    expect(() => install(restart, { alive: () => false, listing })).toThrow(reason)
+    expect(read(result)).toMatchObject({ ok: false, reason })
+    expect(which(target)).toBe('the copy that runs')
+    expect(which(previous.copy)).toBe('the one before')
+    expect(readdirSync(join(dir, 'apps')).sort()).toEqual(before)
+    expect(existsSync(build)).toBe(true)
+    // The copy that was opened is brought to the front.
+    expect(started).toHaveLength(1)
+
+    install(restart, { alive: () => false })
+    expect(read(result)).toMatchObject({ ok: true, commit: head() })
+    expect(which(previous.copy)).toBe('the copy that runs')
   })
 
   it('with --result writes the installed commit and the kept copy', () => {

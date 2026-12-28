@@ -18,6 +18,8 @@ export interface JoinedProject {
   path: string | null
   localOnly?: true
   machine?: string
+  /** Of the other Machine: it gives this one Full access, so a prepared Session can start there. */
+  starts?: boolean
 }
 
 type MarkState = (typeof MARK_STATES)[number]
@@ -43,9 +45,9 @@ export function joinedCore(own: Omit<WindowCore, 'away'>, partner: PartnerItems)
 }
 
 /** The own Projects, then those of the other Machine. */
-export function joinedProjects(own: readonly { id: string; name: string; path: string; localOnly?: true }[], partner: PartnerItems): JoinedProject[] {
+export function joinedProjects(own: readonly { id: string; name: string; path: string; localOnly?: true }[], partner: PartnerItems, starts = false): JoinedProject[] {
   return [
     ...own.map(({ id, name, path, localOnly }) => ({ id, name, path, ...(localOnly === true ? { localOnly } : {}) })),
-    ...partner.projects().map((project) => ({ ...project, path: null })),
+    ...partner.projects().map((project) => ({ ...project, path: null, ...(starts ? { starts } : {}) })),
   ]
 }

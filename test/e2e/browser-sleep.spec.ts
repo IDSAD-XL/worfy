@@ -18,11 +18,15 @@ import { ms } from '../time-scale'
 // - a page with a beforeunload handler (added with addEventListener, or set as onbeforeunload) does
 //   not sleep and its frame says «Unsaved changes»; a page without one sleeps once it has been off
 //   the screen longer than the threshold (here 3 s, set in app-settings.json).
+// - another Project does not take the screen while a page with a beforeunload handler is open, or one whose script runs
+//   without end: the window asks first (worfy-polish ticket 536).
 // main decides from what the window reports (src/main/browser/live.ts); a page is a guest
 // <webview> read in main. With WORFY_EVIDENCE_DIR set, the snapshots are copied there as
 // 05-browser-asleep-<theme>.png and 05-browser-unsaved-<theme>.png.
 
 const PROJECT = 'browser-00000005'
+/** A second Project, with an empty Canvas. */
+const OTHER = 'other-00000006'
 const WINDOW = { width: 1500, height: 950 }
 
 let site: Server
@@ -70,17 +74,22 @@ test.afterEach(async () => {
 
 const dataDir = (): string => join(scratch, 'data')
 
-/** A Project whose Layout holds Browsers `nodes` under its one Browser profile, Default, at `zoom`; the app settings `settings`. */
-async function start(nodes: { id: string; x: number; y: number; w?: number; h?: number; url: string }[], zoom: number, settings: Record<string, unknown> = {}): Promise<Page> {
+/** A Project whose Layout holds Browsers `nodes` under its one Browser profile, Default, at `zoom`; the app settings `settings`; a second Project beta `withOther`. */
+async function start(nodes: { id: string; x: number; y: number; w?: number; h?: number; url: string }[], zoom: number, settings: Record<string, unknown> = {}, withOther = false): Promise<Page> {
   const home = join(scratch, 'home')
   const repo = join(scratch, 'alpha')
   mkdirSync(home)
   mkdirSync(repo)
   git(repo, 'init', '-q')
+  const beta = join(scratch, 'beta')
+  if (withOther) {
+    mkdirSync(beta)
+    git(beta, 'init', '-q')
+  }
   const base = { hidden: false, locked: false, pinned: false, tags: [] }
   const layout = nodes.map(({ id, x, y, w = 640, h = 440, url }) => ({ ...base, id, kind: 'browser', x, y, w, h, data: { url, profile: 'default' } }))
   mkdirSync(join(dataDir(), PROJECT), { recursive: true })
-  writeFileSync(join(dataDir(), 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path: repo }], activeId: PROJECT }))
+  writeFileSync(join(dataDir(), 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path: repo }, ...(withOther ? [{ id: OTHER, name: 'beta', path: beta }] : [])], activeId: PROJECT }))
   writeFileSync(join(dataDir(), PROJECT, 'layout.json'), JSON.stringify({ nodes: layout, viewport: { x: 0, y: 0, zoom } }))
   writeFileSync(join(dataDir(), 'app-settings.json'), JSON.stringify(settings))
   launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir(), HOME: home } })
@@ -257,4 +266,28 @@ test('a page with a beforeunload handler stays Live and says «Unsaved changes»
   const shots = await snapshotThemes(window, 'browser-unsaved')
   evidence(shots.light, '05-browser-unsaved-light')
   evidence(shots.dark, '05-browser-unsaved-dark')
+})
+
+test('another Project: a page with unsaved changes is asked about first, Stay keeps what was typed, and a page that hangs does not hold the window', async () => {
+  const window = await start([{ id: 'u1', x: 60, y: 60, url: `${origin}/unsaved` }], 1, {}, true)
+  await expect.poll(async () => (await guests()).map((guest) => guest.ready), { timeout: ms(15_000) }).toEqual(['yes'])
+  await inGuest(`${origin}/unsaved`, "document.body.dataset.typed = 'half a form'; undefined")
+  const beta = window.locator(`[data-testid="project-row"][data-project-id="${OTHER}"]`).getByRole('button').first()
+  const question = window.getByTestId('leave-question')
+
+  await beta.click()
+  await expect(question.getByTestId('leave-browsers')).toHaveText(`Default, ${origin}/unsaved`)
+  await question.getByRole('button', { name: 'Stay' }).click()
+  await expect(question).toHaveCount(0)
+  await expect(frame(window, 'u1')).toHaveCount(1)
+  expect(await inGuest(`${origin}/unsaved`, 'document.body.dataset.typed')).toBe('half a form')
+
+  // The page's script runs without end: it cannot answer, and the question says so after half a second.
+  void inGuest(`${origin}/unsaved`, 'setTimeout(() => { for (;;); }, 0); undefined').catch(() => undefined)
+  await window.waitForTimeout(500)
+  await beta.click()
+  await expect(question.getByTestId('leave-browsers')).toHaveText(`Default, ${origin}/unsaved (the page did not answer, so worfy does not know)`, { timeout: ms(5_000) })
+  await question.getByRole('button', { name: 'Leave and lose the changes' }).click()
+  await expect(window.locator(`[data-testid="project-row"][data-project-id="${OTHER}"] [aria-current="true"]`)).toHaveCount(1)
+  await expect(frame(window, 'u1')).toHaveCount(0)
 })

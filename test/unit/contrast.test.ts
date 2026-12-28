@@ -151,6 +151,25 @@ for (const [scheme, veil] of [
   })
 }
 
+// The words the search of the Settings window paints (settings/settings.css, worfy-polish ticket 555): the ground of a
+// found word is a mix of tokens of its own, so its text is held against that ground, and the ground against the
+// window's, where the word has to stand out: by its amber hue first, so the floor of the contrast is a low one.
+describe('a word found in Settings', () => {
+  const settings = readFileSync(join(import.meta.dirname, '../../src/renderer/settings/settings.css'), 'utf8')
+  const rule = blockAfter('::highlight(worfy-settings-found) {', 0, settings)
+  const [, over = '', share = '', under = ''] = /background-color:\s*color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\);/.exec(rule) ?? []
+  const [, text = ''] = /\n\s*color:\s*var\((--[\w-]+)\);/.exec(rule) ?? []
+
+  it.each([['light', light], ['dark', dark]] as const)('%s theme: reads at 4.5:1 on its ground, which stands out from the window', (_scheme, tokens) => {
+    const colour = tokens[over] ?? ''
+    const [r, g, b] = [1, 3, 5].map((offset) => Number.parseInt(colour.slice(offset, offset + 2), 16)) as [number, number, number]
+    const ground = veiled(tokens[under] ?? '', [r, g, b, Number(share) / 100])
+    expect(ground, rule).toMatch(/^#[0-9a-f]{6}$/)
+    expect(contrast(tokens[text] ?? '', ground), `${text} on ${ground}`).toBeGreaterThanOrEqual(4.5)
+    for (const plain of ['--surface', '--surface-raised']) expect(contrast(ground, tokens[plain] ?? ''), `${ground} on ${plain}`).toBeGreaterThanOrEqual(1.2)
+  })
+})
+
 // The «not sent» label of a queued message in a Product Session's chat (session/session.css, worfy-polish
 // ticket 140): red text the user can read on the chat's ground in both themes — its colour as the user sees
 // it, blended with the ground by the opacity of the label and of every element around it. The rules come from

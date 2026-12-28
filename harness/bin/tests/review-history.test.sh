@@ -293,6 +293,16 @@ rh probe2 "$T/fx-probe2" probe --json; rc=$?
 rh local "$FIX/filter" probe; rc=$?
 [ "$rc" -eq 3 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "no origin on GitHub" "$T/err" && [ "$(calls local)" = 0 ] \
     && ok "probe: origin not on GitHub -> exit 3, one line of reason, no gh" || bad "probe no origin: exit $rc $(cat "$T/err")"
+# origin by a name of the ssh config (lib/github-remote.cjs; its forms are in ticket-mark.test.sh)
+printf 'console.log(process.argv[4] === "github.com-work" ? "hostname github.com" : "hostname git.example.test")\n' >"$T/ssh.cjs"
+export GITHUB_REMOTE_SSH="$(node_path "$T/ssh.cjs")"
+git -C "$T/r/local" remote set-url origin git@github.com-work:acme/local.git
+rh local "$FIX/filter" probe; rc=$?
+[ "$(calls local)" != 0 ] && ! grep -q "no origin on GitHub" "$T/err" && ok "probe: origin by a name of the ssh config -> GitHub is read" || bad "probe ssh name: exit $rc $(cat "$T/err")"
+git -C "$T/r/local" remote set-url origin git@elsewhere:acme/local.git
+rh local "$FIX/filter" probe; rc=$?
+[ "$rc" -eq 3 ] && grep -q "no origin on GitHub" "$T/err" && ok "probe: a name of the ssh config for another host -> exit 3" || bad "probe ssh other: exit $rc $(cat "$T/err")"
+unset GITHUB_REMOTE_SSH
 (cd "$T/r/nogh" && env HOME="$H" HARNESS_HOME="$HH" REVIEW_HISTORY_GH="$T/no-such-gh" node "$RH" probe) >"$T/out" 2>"$T/err"; rc=$?
 [ "$rc" -eq 3 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "gh not found" "$T/err" && ok "probe: no gh -> exit 3, one line of reason" || bad "probe no gh: exit $rc $(cat "$T/err")"
 DENY=1 rh deny "$FIX/filter" probe; rc=$?

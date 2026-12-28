@@ -104,7 +104,7 @@ export function restartWhens(when: 'now' | 'idle'): readonly ('now' | 'idle')[] 
 }
 
 /** What "Restart when idle" waits for, as the toast and Settings say it; GitHub is asked whether the Update is still the newer one. */
-export const WAITING_TEXT = 'worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers'
+export const WAITING_TEXT = 'worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers'
 
 /**
  * Builds the Available update (`update.install`) and takes the snapshot with the build begun; the

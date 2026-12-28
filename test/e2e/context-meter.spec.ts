@@ -174,9 +174,9 @@ test('the context meter shows the share of the autocompact threshold after each 
     await expect(view.getByTestId('session-state')).toHaveText('idle')
     await expectPickersKeepTheirRoom(composer, 'no data after a failed ask')
 
-    // The sidebar hidden, the bar wide: the meter stays on the line of the hint, at its right end,
+    // The sidebar collapsed, the bar wide: the meter stays on the line of the hint, at its right end,
     // and the pickers on the line below it.
-    await window.getByRole('button', { name: 'Hide sidebar' }).click()
+    await window.getByRole('button', { name: 'Collapse sidebar' }).click()
     await resize(app.app, view.locator('.w-composer__bar'), 1920, 1080)
     await expectPickersKeepTheirRoom(composer, 'a wide bar')
     const [meterBox, barBox] = [await box(meter), await box(composer.locator('.w-composer__bar'))]

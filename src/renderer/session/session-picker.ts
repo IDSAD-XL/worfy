@@ -9,13 +9,12 @@ import { STATE_CHIPS } from './format'
 import { nodeSession, type OpenedSession } from './navigation'
 import { isRunning } from './node-sessions'
 
-// The rows of the Session picker in the header of the Session view (SessionPicker.tsx, worfy-polish
-// ticket 44): every Session of the Project that has a Node on the Canvas — the Orchestrator first,
+// The rows of «All Sessions», the menu at the end of the tabs over the Session view (SessionTabs.tsx; worfy-polish
+// tickets 44 and 552): every Session of the Project that has a Node on the Canvas — the Orchestrator first,
 // then the ones whose process runs (worfy's own, or one of Claude Code's registry), then the rest —
 // each with its title and status as its Node shows them. Choosing one opens it as a double click on
-// its Node does. The Subagents are not here: they are in the rail. A Session shown without such a
-// Node (a transcript from the palette, a Subagent's window) stands at the top while it is shown,
-// and cannot be chosen.
+// its Node does. The Subagents are not here: they are in the rail. A Session without such a Node (a
+// transcript from the palette) is not here either: its tab is the way back to it.
 
 export interface PickerSession {
   nodeId: string
@@ -38,9 +37,10 @@ export interface PickerInput {
   history: readonly HistoryTitle[]
 }
 
-const UNREAD = { status: 'ready', label: '…' } as const
+export const UNREAD = { status: 'ready', label: '…' } as const
 
-function entryOf(node: LayoutNode, { projectId, orchestrators, sessionNodes, live, history }: PickerInput): PickerSession | null {
+/** The row of one Node, wherever it is; null for a Node of another kind, and for a Session Node that never had a Session. */
+export function pickerSession(node: LayoutNode, { projectId, orchestrators, sessionNodes, live, history }: PickerInput): PickerSession | null {
   const inRegistry = (sessionId: string | null | undefined): boolean => sessionId != null && live?.some((each) => each.sessionId === sessionId) === true
   if (node.kind === 'orchestrator') {
     const view = orchestrators[node.id]
@@ -64,12 +64,9 @@ function entryOf(node: LayoutNode, { projectId, orchestrators, sessionNodes, liv
   return { nodeId: node.id, orchestrator: false, title, chip: live === undefined ? UNREAD : sessionStatus(session), running: session !== undefined, opens }
 }
 
-/** The picker's rows: the Sessions of the Project's Nodes on the Canvas, the Orchestrator first, then the running ones, then the rest, each group in Layout order. */
+/** The rows: the Sessions of the Project's Nodes on the Canvas, the Orchestrator first, then the running ones, then the rest, each group in Layout order. */
 export function pickerSessions(input: PickerInput): PickerSession[] {
-  const entries = input.nodes.filter(shownOnCanvas).flatMap((node) => entryOf(node, input) ?? [])
+  const entries = input.nodes.filter(shownOnCanvas).flatMap((node) => pickerSession(node, input) ?? [])
   const rank = (entry: PickerSession): number => (entry.orchestrator ? 0 : entry.running ? 1 : 2)
   return entries.map((entry, index) => ({ entry, index, rank: rank(entry) })).sort((a, b) => a.rank - b.rank || a.index - b.index).map(({ entry }) => entry)
 }
-
-/** The picker's value for what the Session view shows: a Subagent's window is none of the rows. */
-export const pickerValue = (shown: OpenedSession): string => (shown.external?.agentId === undefined ? shown.nodeId : `agent:${shown.nodeId}/${shown.external.agentId}`)

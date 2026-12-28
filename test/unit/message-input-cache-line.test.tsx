@@ -26,6 +26,8 @@ const fiveMinutes = (ago: number): LedgerCacheView => ({ projectId: PROJECT, cal
 
 let calls: { channel: string; input: unknown }[]
 let facts: LedgerCacheView | null
+/** Why main refuses a new Orchestrator Session; null — it starts one. */
+let refusal: string | null
 
 beforeEach(() => {
   vi.resetModules()
@@ -33,6 +35,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   calls = []
   facts = null
+  refusal = null
   const answers: Record<string, unknown> = {
     'agent.commands': { commands: [] },
     'agent.controls': { settings: { model: 'opus', effort: null, permissionMode: 'bypassPermissions' }, queue: { items: [], paused: false } },
@@ -42,6 +45,7 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       calls.push({ channel, input })
       if (channel === 'ledger.cache') return Promise.resolve(facts === null ? { ok: false, error: 'no ledger' } : { ok: true, value: facts })
+      if (channel === 'orchestrator.newConversation' && refusal !== null) return Promise.resolve({ ok: false, error: refusal })
       if (channel === 'orchestrator.newConversation') return Promise.resolve({ ok: true, value: { projectId: PROJECT } })
       return Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: `no ${channel}` })
     },
@@ -79,14 +83,15 @@ const context = (totalTokens: number): AgentEvent => ({ type: 'context', usage: 
 
 /**
  * The field of Session SESSION after `events`; an Orchestrator's of PROJECT when `orchestrator`, a Session Node's of
- * PROJECT on the agent of `node` when given, else of a Session the window knows no Project of.
+ * PROJECT on the agent of `node` when given, else of a Session the window knows no Project of. `tasks` — the live
+ * background tasks of the Orchestrator.
  */
-async function mount(events: AgentEvent[], { orchestrator = false, busy = false, node }: { orchestrator?: boolean; busy?: boolean; node?: 'claude' | 'codex' } = {}) {
+async function mount(events: AgentEvent[], { orchestrator = false, busy = false, node, tasks = 0 }: { orchestrator?: boolean; busy?: boolean; node?: 'claude' | 'codex'; tasks?: number } = {}) {
   const { acceptAgentEvent } = await import('../../src/renderer/session/store')
   for (const event of events) acceptAgentEvent({ sessionId: SESSION, event })
   if (orchestrator) {
     const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
-    acceptOrchestratorView({ projectId: PROJECT, nodeId: 'orch-node', sessionId: SESSION, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
+    acceptOrchestratorView({ projectId: PROJECT, nodeId: 'orch-node', sessionId: SESSION, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, backgroundTasks: tasks, version: 1 })
   }
   if (node !== undefined) {
     const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
@@ -128,6 +133,32 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(calls).toContainEqual({ channel: 'orchestrator.newConversation', input: { projectId: PROJECT } })
+  })
+
+  // worfy-polish ticket 539: the offer ended the agents of a Wave in work at one click.
+  it('offers no new Orchestrator Session while background tasks live, and says so; once they have ended it does again', async () => {
+    facts = fiveMinutes(20 * MINUTE)
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { orchestrator: true, tasks: 2 })
+    expect(line()).toBe('Not cached any more: the next message re-reads ≈210K tokens')
+    expect(screen.queryByTestId('cache-line-new-session')).toBeNull()
+    const held = screen.getByTestId('cache-line-held')
+    expect(held.textContent).toBe('2 background tasks run: no new Session now')
+    expect(held.title).toBe('2 background tasks of this Session are still running, and a new Orchestrator Session would end them.')
+    const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+    act(() => acceptOrchestratorView({ projectId: PROJECT, nodeId: 'orch-node', sessionId: SESSION, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, backgroundTasks: 0, version: 2 }))
+    expect(screen.queryByTestId('cache-line-held')).toBeNull()
+    expect(screen.getByTestId('cache-line-new-session')).toBeDefined()
+  })
+
+  it('main refuses a new Orchestrator Session: the reason stands in the line, not in a tooltip alone', async () => {
+    facts = fiveMinutes(20 * MINUTE)
+    refusal = 'The Session is in a turn: Interrupt it before closing'
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { orchestrator: true })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('cache-line-new-session'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole('alert').textContent).toBe(`Not started: ${refusal}`)
   })
 
   it('blocks nothing: the message goes as typed, with no question first', async () => {

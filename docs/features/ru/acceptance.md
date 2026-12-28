@@ -25,7 +25,8 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
 - Секция **Acceptance** sidebar-а считает очередь по Project-ам, а её кнопка на rail несёт счёт Ready to check
   ([App shell](app-shell.md#sidebar)). Клик по строке открывает вид на первой строке этой группы у этого Project-а.
 - **Needs you** в [Project panel](project-panel.md#needs-you) держит Ready to check своего Project-а одним Ask-ом,
-  «N checks are ready», посчитанным так же, как считает View button; щелчок открывает этот вид. Badge View button-а —
+  «N checks are ready», посчитанным так же, как считает View button; щелчок открывает этот вид на первой из них, поэтому Pass и
+  Fail стоят под проверкой того Project-а, в котором щёлкнули. Badge View button-а —
   сумма этих Ask-ов по всем Project-ам.
 - В Command palette есть **Acceptance** в группе View. Её строка Manual check (находится только при вводе) открывает
   вид на своём пункте, когда пункт есть в очереди, иначе ведёт к своему Ticket-у.
@@ -51,6 +52,11 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
 владелец не выбрал, выбрана первая строка открытых групп — первая в Ready to check, когда там есть строка. Когда выбранная
 строка уходит из очереди, выбирается строка, которая теперь стоит на её месте. Пока очередь читается, вид пишет «Reading the
 Tickets…»; когда ни в одной группе нет строки — «No check waits for you».
+
+**Когда Ticket-ы Project-а не прочитались** (`epic-status` упал или работал слишком долго), его проверки из последнего
+удачного чтения остаются вместе с решениями до следующего удачного чтения. Project, чьи Ticket-ы с запуска worfy ни разу
+не прочитались, назван над группами с причиной — «The Tickets of <Project> could not be read: …» — вместо «No check waits
+for you»; раздел Acceptance в sidebar называет его вместо «Nothing to check».
 
 **Выбранный пункт**, справа:
 
@@ -161,7 +167,7 @@ main держит, пока соединение открыто, и отдаёт
 
 - `src/renderer/acceptance/AcceptanceView.tsx`: вид, две его панели и строка решения.
 - `src/renderer/acceptance/useAcceptance.ts`: очередь в окне, выбор, `sendDecision`.
-- `src/renderer/acceptance/open.ts`: открытие вида на строке, Open Ticket и Open Orchestrator.
+- `src/renderer/acceptance/open.ts`: открытие вида на строке или на первой проверке Project-а, Open Ticket и Open Orchestrator.
 - `src/renderer/acceptance/acceptance.css`; View button — в `src/renderer/shell/views.tsx`, в его зоне его рисует
   `src/renderer/shell/ViewZone.tsx`, а вид смонтирован в `src/renderer/shell/AppShell.tsx`.
 - Входы: `src/renderer/shell/sidebar/AcceptanceSection.tsx` (секция и badge её rail),

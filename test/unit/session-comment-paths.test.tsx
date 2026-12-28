@@ -115,11 +115,11 @@ async function open(projectId = A) {
   }
 }
 
-/** Picks a Session in the header's picker. */
+/** Picks a Session in «All Sessions», the menu at the end of the row of tabs. */
 async function pick(nodeId: string) {
-  fireEvent.click(screen.getByTestId('session-picker'))
+  fireEvent.click(screen.getByTestId('session-all'))
   const row = await vi.waitFor(() => {
-    const found = screen.getAllByRole('option').find((each) => each.dataset['value'] === nodeId)
+    const found = screen.getAllByTestId('session-all-item').find((each) => each.dataset['nodeId'] === nodeId)
     if (found === undefined) throw new Error(`no row of ${nodeId}`)
     return found
   })

@@ -46,7 +46,7 @@ const EMPTY: MemoryView = { pauseAfter: null, duties: {}, rules: [], proposals: 
 let folders = 0
 
 /** worfy with one Assistant; `restart` starts another over the same data folder, as a new worfy does. */
-function world(options: { context?: number; dir?: string } = {}) {
+function world(options: { context?: number; base?: number; dir?: string } = {}) {
   const dir = options.dir ?? join(temp, `data-${++folders}`)
   const w = {
     dir,
@@ -65,6 +65,8 @@ function world(options: { context?: number; dir?: string } = {}) {
     models: 1,
     /** The tokens in the context after an answer. */
     context: options.context ?? 100_000,
+    /** Those of its first call, and of the first one after a compaction: the system prompt, the tools, the first message. */
+    base: options.base ?? 25_000,
     compactingSeen: [] as boolean[],
     sessions: undefined as unknown as AssistantSessions,
     store: undefined as unknown as ChatStore,
@@ -131,6 +133,7 @@ function world(options: { context?: number; dir?: string } = {}) {
         yield result({ result: '', num_turns: 0, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } })
         return
       }
+      const fresh = seen.length === 0 || (seen.length === 1 && seen[0]!.startsWith('summary of'))
       seen.push(prompt)
       yield init
       if (act === 'break-after-init') throw new Error('the process exited')
@@ -147,6 +150,7 @@ function world(options: { context?: number; dir?: string } = {}) {
       if (act === 'cost-alone') return void (yield result({ usage: {}, modelUsage: {} }))
       if (act === 'tokens-alone') return void (yield result({ total_cost_usd: 0 }))
       if (act === 'auto-compact') yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 900_000, post_tokens: 4_000 } }
+      if (fresh || act === 'auto-compact') yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 1, cache_creation_input_tokens: w.base - 1, cache_read_input_tokens: 0, output_tokens: 5 } } }
       yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: w.context - 2, output_tokens: 1 } } }
       if (act === 'subagent') yield { type: 'assistant', parent_tool_use_id: 'toolu_1', message: { usage: { input_tokens: 7, output_tokens: 1 } } }
       yield result()
@@ -678,6 +682,32 @@ describe('what the conversation is told beside the message', () => {
     expect(third!.split('\n').some((line) => line.startsWith(TAG))).toBe(false)
   })
 
+  // worfy-polish 519: what the first message left out counted as told, and the conversation never heard of it.
+  it('what of the memory did not fit into a message comes with the next ones, until the conversation knows it all', async () => {
+    const w = world()
+    const entry = (n: number) => ({ id: `a-${n}`, topic: `topic ${n}`, text: 'x'.repeat(2_000), at: new Date(T0 + n).toISOString() })
+    w.memory.answers = Array.from({ length: 26 }, (_, n) => entry(n))
+    const told = async (text: string): Promise<string[]> => {
+      await w.say(text)
+      const [memory] = blocks(w.started.at(-1)!.prompt) as { answers: { id: string }[] }[]
+      return memory?.answers.map((each) => each.id) ?? []
+    }
+    const first = await told('First')
+    expect(first[0]).toBe('a-25')
+    expect(first.length).toBeLessThan(26)
+    // Changed before the conversation heard of it.
+    w.memory.answers[0] = { ...entry(0), text: 'y'.repeat(2_000) }
+    const second = await told('Second')
+    expect(second.some((id) => first.includes(id))).toBe(false)
+    expect([...first, ...second].sort()).toEqual(w.memory.answers.map((each) => each.id).sort())
+    expect(await told('Third')).toEqual([])
+    // Known, then changed together with more than fits: the newer first, it with the next message.
+    w.memory.answers = w.memory.answers.map((each) => ({ ...each, text: 'z'.repeat(2_000) }))
+    expect(await told('Fourth')).not.toContain('a-0')
+    expect(await told('Fifth')).toContain('a-0')
+    expect(await told('Sixth')).toEqual([])
+  })
+
   it('every message says that other people\'s text, before it and in a summary too, is data, and ends with the words of the user', async () => {
     const w = world()
     await w.say('First')
@@ -755,14 +785,71 @@ describe('the compaction of a pause', () => {
   })
 
   it('a short conversation has none', async () => {
-    const short = world({ context: CHAT_COMPACT_MIN_TOKENS - 1 })
+    const short = world({ context: 49_999 })
     await short.say('First')
     await pass(2 * CHAT_CACHE_MS)
     expect(short.compactions()).toHaveLength(0)
-    const long = world({ context: CHAT_COMPACT_MIN_TOKENS })
+    const long = world({ context: 50_000 })
     await long.say('First')
     await pass(2 * CHAT_CACHE_MS)
     expect(long.compactions()).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 556: an empty Chat with the tools and skills of a user holds some 66 000 tokens.
+  it('the tools and the skills are no conversation: over a base of 66 000 tokens a short one has none, one of 25 000 more has', async () => {
+    const w = world({ base: 66_000, context: 66_050 })
+    await w.say('Answer ok')
+    expect(w.store.read().conversation).toMatchObject({ contextTokens: 66_050, baseTokens: 66_000 })
+    await pass(2 * CHAT_CACHE_MS)
+    expect(w.compactions()).toHaveLength(0)
+    w.context = 66_000 + CHAT_COMPACT_MIN_TOKENS - 1
+    await w.say('More')
+    await pass(2 * CHAT_CACHE_MS)
+    expect(w.compactions()).toHaveLength(0)
+    w.context = 66_000 + CHAT_COMPACT_MIN_TOKENS
+    w.restart()
+    await w.say('And more')
+    await pass(2 * CHAT_CACHE_MS)
+    expect(w.compactions()).toHaveLength(1)
+  })
+
+  it.each([
+    ['after the pause', null],
+    ["Claude Code's own", 'auto-compact'],
+  ] as const)('after a compaction, %s, only what is said since then counts: its summary is a part of the base', async (_name, own) => {
+    const w = world({ base: 66_000 })
+    await w.say('First')
+    if (own === null) await pass(CHAT_COMPACT_AFTER_MS)
+    const before = w.compactions().length
+    expect(before).toBe(own === null ? 1 : 0)
+    if (own === null) expect(w.store.read().conversation).toMatchObject({ contextTokens: 3_000, baseTokens: null })
+    else w.acts = [own]
+    w.base = 69_000
+    w.context = 69_000 + CHAT_COMPACT_MIN_TOKENS - 1
+    await w.say('Second')
+    expect(w.store.read().conversation).toMatchObject({ baseTokens: 69_000 })
+    await pass(2 * CHAT_CACHE_MS)
+    expect(w.compactions()).toHaveLength(before)
+    w.context += 1
+    await w.say('Third')
+    await pass(2 * CHAT_CACHE_MS)
+    expect(w.compactions()).toHaveLength(before + 1)
+  })
+
+  it('a conversation of an older worfy, which kept no base, is compacted from 50 000 tokens on, as before', async () => {
+    for (const [context, times] of [[49_999, 0], [50_000, 1]] as const) {
+      const w = world({ context })
+      await w.say('First')
+      const state = w.store.read()
+      const older = { ...state.conversation! }
+      delete older.baseTokens
+      w.store.write({ ...state, conversation: older })
+      w.restart()
+      await w.say('Second')
+      expect(w.store.read().conversation).not.toHaveProperty('baseTokens')
+      await pass(2 * CHAT_CACHE_MS)
+      expect(w.compactions(), String(context)).toHaveLength(times)
+    }
   })
 
   it('a new message before its time puts it off; one on its way, or that waits, holds it', async () => {

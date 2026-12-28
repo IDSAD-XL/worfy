@@ -235,8 +235,10 @@ export function ProjectSettings({ project, machine, initialTab = 'general', onCl
       void invoke('projects.masking.words.get', id).then((result) => {
         if (!active) return
         if (result.ok) {
-          setLoadedWords(result.value.words)
-          setWordsText(result.value.words.join('\n'))
+          // A word of a list saved before may have a line end in it, and the field has a word on each line.
+          const loaded = ownWordList(result.value.words)
+          setLoadedWords(loaded)
+          setWordsText(loaded.join('\n'))
           setWordsFailure(result.value.lost)
           setWordsLost(result.value.lost !== undefined)
         } else setWordsFailure(result.error)

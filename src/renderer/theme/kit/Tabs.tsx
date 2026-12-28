@@ -5,9 +5,17 @@
  * selection with the focus (`activateOnFocus`), Home and End go to the ends. The panel of the
  * selected tab is the next Tab stop. Only the selected panel is in the DOM. The look is the caller's
  * classes; this file adds none.
+ *
+ * A list with `focusOnly` (the tabs of the Session view, worfy-polish ticket 552) moves only the focus with the arrows;
+ * Enter, Space or a click selects. Base UI keeps its Tab stop on the tab focused last: there the kit takes it back to
+ * the selected one once the focus has left the list.
  */
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactElement, ReactNode } from 'react'
+import { createContext, useContext, useState, type ButtonHTMLAttributes, type FocusEvent, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react'
+
+const SelectedTab = createContext<string | null>(null)
+/** Whether the Tab stop is the selected tab's whatever was focused last: a `focusOnly` list the focus is not in. */
+const StopOnSelected = createContext(false)
 
 export interface TabsProps<T extends string> extends Omit<HTMLAttributes<HTMLElement>, 'onChange' | 'defaultValue' | 'children'> {
   value: T
@@ -20,20 +28,34 @@ export interface TabsProps<T extends string> extends Omit<HTMLAttributes<HTMLEle
 export function Tabs<T extends string>({ value, onValueChange, children, ...rest }: TabsProps<T>) {
   return (
     <BaseTabs.Root {...rest} value={value} onValueChange={(next: T) => onValueChange(next)}>
-      {children}
+      <SelectedTab.Provider value={value}>{children}</SelectedTab.Provider>
     </BaseTabs.Root>
   )
 }
 
 export interface TabListProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode
+  /** The arrows, Home and End move only the focus; the default is that they select. */
+  focusOnly?: boolean
+  ref?: Ref<HTMLDivElement>
 }
 
-export function TabList({ children, ...rest }: TabListProps) {
+export function TabList({ children, focusOnly = false, onFocus, onBlur, ...rest }: TabListProps) {
+  const [inside, setInside] = useState(false)
+  const focused = (event: FocusEvent<HTMLDivElement>) => {
+    onFocus?.(event)
+    setInside(true)
+  }
+  const blurred = (event: FocusEvent<HTMLDivElement>) => {
+    onBlur?.(event)
+    if (!event.currentTarget.contains(event.relatedTarget)) setInside(false)
+  }
   return (
-    <BaseTabs.List {...rest} activateOnFocus>
-      {children}
-    </BaseTabs.List>
+    <StopOnSelected.Provider value={focusOnly && !inside}>
+      <BaseTabs.List {...rest} onFocus={focused} onBlur={blurred} activateOnFocus={!focusOnly}>
+        {children}
+      </BaseTabs.List>
+    </StopOnSelected.Provider>
   )
 }
 
@@ -43,7 +65,9 @@ export interface TabProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
 
 /** A tab: a native `<button type="button" role="tab">`. */
 export function Tab({ value, ...rest }: TabProps) {
-  return <BaseTabs.Tab {...rest} value={value} />
+  const selected = useContext(SelectedTab)
+  const stop = useContext(StopOnSelected) ? { tabIndex: value === selected ? 0 : -1 } : {}
+  return <BaseTabs.Tab {...rest} {...stop} value={value} />
 }
 
 export interface TabPanelProps extends HTMLAttributes<HTMLDivElement> {

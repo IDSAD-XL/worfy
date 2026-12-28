@@ -52,6 +52,8 @@ export interface CdpContents {
   getTitle(): string
   /** Whether the page has the keyboard focus (worfy-browser ticket 05); a page without it never has. */
   isFocused?(): boolean
+  /** Whether the page's process is gone: such a page holds nothing any more. */
+  isCrashed?(): boolean
   on(event: 'input-event', listener: (event: unknown, input: CdpInputEvent) => void): unknown
   once(event: 'destroyed', listener: () => void): unknown
 }

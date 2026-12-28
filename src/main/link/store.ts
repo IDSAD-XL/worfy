@@ -53,8 +53,14 @@ export const outgoingTokenKey = (id: string): string => `outgoing:${id}`
 export class LinkedMachineStore {
   private readonly file: string
   private machines: LinkedMachineRecord[]
+  /** A touch() is in memory alone: its write was refused. */
+  private unwritten = false
 
-  constructor(linkDir: string) {
+  /** `warn`: a write of touch() was refused; console.warn by default. */
+  constructor(
+    linkDir: string,
+    private readonly warn: (message: string) => void = (message) => console.warn(message),
+  ) {
     this.file = join(linkDir, 'linked.json')
     this.machines = readJsonFile(this.file, linkedFileSchema)?.machines ?? []
   }
@@ -83,6 +89,10 @@ export class LinkedMachineStore {
   /**
    * Updates the address, port, Machine name or `.local` name the Machine was last seen with;
    * nothing when it is gone. The old address and the new one, when they are names, are kept as such.
+   *
+   * Never throws: where a Machine was last seen is no reason to refuse it. A write the disk refuses (it is full, or an
+   * antivirus holds the file on Windows) is a line of the journal; the change counts in memory, and the next touch(), of
+   * any Machine and with nothing new in it too, or the next put() or remove() writes it (worfy-polish ticket 523).
    */
   touch(id: string, change: Partial<Pick<LinkedMachineRecord, 'address' | 'port' | 'name' | 'localName' | 'tailnetName'>>): void {
     const current = this.machines.find((machine) => machine.id === id)
@@ -90,8 +100,15 @@ export class LinkedMachineStore {
     const next = { ...current, ...namesOf(current.address), ...change }
     Object.assign(next, namesOf(next.address))
     const keys = ['address', 'port', 'name', 'localName', 'tailnetName'] as const
-    if (keys.every((key) => next[key] === current[key])) return
-    this.save(this.machines.map((machine) => (machine.id === id ? next : machine)))
+    if (!this.unwritten && keys.every((key) => next[key] === current[key])) return
+    const machines = this.machines.map((machine) => (machine.id === id ? next : machine))
+    try {
+      this.save(machines)
+    } catch (error) {
+      this.machines = machines
+      this.unwritten = true
+      this.warn(`[link] where Machine ${id} (${next.name}) was last seen could not be saved; it is kept in memory and written at the next connection: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   /** Forgets Machine `id`; true when it was there. */
@@ -104,5 +121,6 @@ export class LinkedMachineStore {
   private save(machines: LinkedMachineRecord[]): void {
     writeJsonFile(this.file, linkedFileSchema, { version: 1, machines })
     this.machines = machines
+    this.unwritten = false
   }
 }

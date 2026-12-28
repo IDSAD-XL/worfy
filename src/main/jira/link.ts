@@ -20,13 +20,13 @@ import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
 import type { JiraScreen } from '../../shared/ipc/jira'
 import type { JiraReading } from '../../shared/jira/context'
-import type { OpenEpics, OpenEpicsNext } from '../../shared/jira/open-epics'
+import type { OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../shared/jira/open-epics'
 import type { JiraAccess, JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
 import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
-import { FROM_THE_TOP, OPEN_EPICS_READS, OPEN_EPICS_TIMEOUT_MS, readOpenEpics } from './open-epics'
+import { OPEN_EPICS_READS, OPEN_EPICS_TIMEOUT_MS, readOpenEpics } from './open-epics'
 import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
 import { Cancelled, JiraReadings, type Kept, type Run } from './reading'
 import { epicOf, readEpic, rowOf, withComments, withPages, type JiraSnapshot } from './snapshot'
@@ -348,18 +348,18 @@ export class JiraLinks {
   }
 
   /**
-   * The group Open epics, from the top or from `after` on; nothing of it is kept. Its calls let an epic asked for by its
-   * key go first. The person may turn to another Integration, sign-in or site while it is read: what the old one said, a
+   * A list of the group Open epics, from the top or from `after` on; nothing of it is kept. Its calls let an epic asked for
+   * by its key go first. The person may turn to another Integration, sign-in or site while it is read: what the old one said, a
    * failure too, is then dropped, and the list is read anew from where they are, OPEN_EPICS_READS times in all.
    *
    * What counts is a change during the read. The site kept may differ from the one read for good: nothing is In work, and
    * the sign-in does not reach the site of before.
    */
-  async openEpics(projectId: string, after: OpenEpicsNext | null): Promise<OpenEpics> {
+  async openEpics(projectId: string, list: OpenEpicsList, after: OpenEpicsNext | null): Promise<OpenEpics> {
     let from = after
     for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
       const before = this.whereNow(projectId)
-      const read = await this.readOpenEpics(projectId, from)
+      const read = await this.readOpenEpics(projectId, list, from)
       const now = this.whereNow(projectId)
       const left = now !== null && (now.source !== before?.source || (now.siteId !== before.siteId && now.siteId !== read.siteId))
       if (!left) return read.answer
@@ -369,21 +369,22 @@ export class JiraLinks {
   }
 
   /** `siteId`: the site that was read, undefined when the reading did not come to one. */
-  private async readOpenEpics(projectId: string, after: OpenEpicsNext | null): Promise<{ siteId?: string; answer: OpenEpics }> {
+  private async readOpenEpics(projectId: string, list: OpenEpicsList, after: OpenEpicsNext | null): Promise<{ siteId?: string; answer: OpenEpics }> {
     const now = this.deps.now
     try {
       const { client, store, integration } = this.source(projectId, { aside: true })
       const site = await this.siteOf(client, store, null)
       const here = after !== null && after.integrationId === integration.id && after.siteId === site.id ? after : null
-      const { rows, next, failure } = await readOpenEpics(client, site, here ?? FROM_THE_TOP)
+      const { rows, next, looked, failure } = await readOpenEpics(client, site, list, here)
       // Turned off, or removed with the Project, while Jira answered.
       this.source(projectId)
       const answer: OpenEpics = {
         state: failure === undefined ? { kind: 'ready' } : failedState(failure, now(), null),
-        // A new list that brought nothing leaves the window what it has.
-        first: here === null && (failure === undefined || rows.length > 0),
+        // A new list that was not read leaves the window what it has.
+        first: here === null && failure === undefined,
         rows,
         next: next === null ? null : { ...next, integrationId: integration.id, siteId: site.id },
+        ...(looked === undefined ? {} : { looked }),
       }
       return { siteId: site.id, answer }
     } catch (error) {

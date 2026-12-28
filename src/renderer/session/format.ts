@@ -1,6 +1,7 @@
 // How a Session's facts read on screen; shared by the Session view and the Orchestrator Node.
 import type { SessionState } from '../../shared/agent/events'
 import { sharePercent, shareUnits } from '../../shared/autopilot/share-percent'
+import type { SubagentStatus } from '../../shared/transcript/subagents'
 import type { Status } from '../theme/primitives'
 
 /** The chip of each Session state: a status colour always paired with its label (F-SPEC). */
@@ -11,6 +12,15 @@ export const STATE_CHIPS: Record<SessionState, { status: Status; label: string }
   needs_permission: { status: 'blocked', label: 'needs permission' },
   error: { status: 'blocked', label: 'error' },
   closed: { status: 'done', label: 'closed' },
+}
+
+/** The chip of a Subagent by its status in the Session's tree. */
+export const SUBAGENT_CHIPS: Record<SubagentStatus, { status: Status; label: string }> = {
+  running: { status: 'working', label: 'running' },
+  done: { status: 'done', label: 'done' },
+  error: { status: 'blocked', label: 'error' },
+  // Its Session's process restarted after its last record (ADR-0085).
+  interrupted: { status: 'stopped', label: 'Interrupted' },
 }
 
 /**
@@ -62,19 +72,6 @@ export function approxShare(share: number, whole = false): string {
 
 /** Tokens in short: `850`, `12K`, `4.2M`. */
 export { tokensShort } from '../../shared/usage/tokens-text'
-
-/** Claude Code's permission modes, as the Session header names them. */
-const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  default: 'ask',
-  acceptEdits: 'accept edits',
-  bypassPermissions: 'bypass',
-  plan: 'plan',
-  dontAsk: "don't ask",
-}
-
-export function permissionLabel(mode: string): string {
-  return PERMISSION_LABELS[mode] ?? mode
-}
 
 /**
  * The time of a step on a status line (worfy-agent-activity ticket 02): `· N s` in whole seconds below a minute, then

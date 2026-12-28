@@ -17,10 +17,12 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { SessionRegistry } from '../../src/main/agent/session'
+import { NOT_SHOWN, type SessionMasking } from '../../src/main/agent/session/masking'
 import { ChatStarts, chatRunningHint, type ChatStartRequest } from '../../src/main/autopilot/chat-start'
 import type { AutopilotStartOptions } from '../../src/main/autopilot/run'
 import { agentHandlers, NO_ACCEPTED_EPICS, OUTSIDE_PROJECTS, type AttachDeps, type ChatCommandDeps } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
@@ -86,11 +88,13 @@ interface HarnessOptions {
   workflow?: () => Promise<WorkflowModel>
   /** The Project's workflow model; Epic demo alone by default. */
   model?: WorkflowModel
+  /** The Masking of the Sessions; none by default. */
+  masking?: SessionMasking
 }
 
 async function harness(options: HarnessOptions = {}) {
   const calls: FakeCall[] = []
-  const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: join(import.meta.dirname, '..', 'fixtures', 'agent-scripts'), script: 'message-input', record: (call) => calls.push(call) }))
+  const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: join(import.meta.dirname, '..', 'fixtures', 'agent-scripts'), script: 'message-input', record: (call) => calls.push(call) }), undefined, undefined, {}, null, options.masking ?? null)
   registries.push(registry)
 
   // The stand-in Autopilot: its journal gets `run-started` on a start, and `human-input` whenever the
@@ -144,10 +148,10 @@ async function harness(options: HarnessOptions = {}) {
     modules: { './agent.ts': () => Promise.resolve(agentHandlers(() => registry, attachDeps, (send) => send(sender), () => [{ path: project }], chat)) },
     isTrustedSender: (url) => url === APP_URL,
   })
-  const ok = async <T>(channel: string, input?: unknown): Promise<T> => {
+  const ok = async <T>(channel: string, input?: unknown, from: object = sender): Promise<T> => {
     const listener = handlers.get(IPC_CHANNEL_PREFIX + channel)
     if (!listener) throw new Error(`no handler for ${channel}`)
-    const result = (await listener({ senderFrame: { url: APP_URL }, sender } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
+    const result = (await listener({ senderFrame: { url: APP_URL }, sender: from } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
     if (!result.ok) throw new Error(result.error)
     return result.value
   }
@@ -163,7 +167,9 @@ async function harness(options: HarnessOptions = {}) {
     return calls.flatMap((each) => (each.kind === 'message' ? [each.text] : []))
   }
   const send = (sessionId: string, text: string, attachments: unknown[] = []) => ok<{ autopilot: unknown } | undefined>('agent.send', { sessionId, text, attachments })
-  return { registry, journal, order, starts, requests, ok, start, send, reached, setRunning: (epic: string | null) => (running = epic) }
+  /** The same from a window on a Linked machine: a client without a window here has a string id (src/main/link/caller.ts). */
+  const sendThere = (sessionId: string, text: string) => ok<{ autopilot: unknown } | undefined>('agent.send', { sessionId, text, attachments: [] }, { ...sender, id: 'link:mac/1' })
+  return { registry, journal, order, starts, requests, ok, start, send, sendThere, reached, setRunning: (epic: string | null) => (running = epic) }
 }
 
 describe('agent.send: an Autopilot command typed in a chat', () => {
@@ -297,6 +303,38 @@ describe('agent.send: a command among the other messages of its Session', () => 
       autopilot: { kind: 'refused', epic: EPIC, message: 'Cannot read the workflow: epic-status found no node' },
     })
     expect(h.requests).toEqual([])
+  })
+})
+
+describe('agent.send: a command refused in words that quote a script of the Project (worfy-polish ticket 523)', () => {
+  const masking = (): SessionMasking => ({
+    settings: () => ({ level: 'secrets', ownWords: ['Osprey'] }),
+    store: new MaskingStore(maskingFile(join(scratch, 'data'))),
+    copiesDir: join(scratch, 'masked'),
+  })
+  const reads = (): [string, HarnessOptions['workflow']][] => [
+    ['Cannot read the workflow: no Osprey', () => Promise.resolve({ root: '/repo', epics: [], tickets: [], error: { code: 'failed', message: 'no Osprey' }, branchErrors: [] } as WorkflowModel)],
+    ['no Osprey', () => Promise.reject(new Error('no Osprey'))],
+  ]
+
+  it('a Linked machine reads them masked, a window as they are', async () => {
+    for (const [message, workflow] of reads()) {
+      const h = await harness({ workflow, masking: masking() })
+      const id = await h.start()
+      const refused = (said: string) => ({ autopilot: { kind: 'refused', epic: EPIC, message: said } })
+      expect(await h.sendThere(id, '/worfy:epic-wave wave 1 of epic demo')).toEqual(refused(message.replace('Osprey', '‹WORD_1›')))
+      expect(await h.send(id, '/worfy:epic-wave wave 1 of epic demo')).toEqual(refused(message))
+    }
+  })
+
+  it('a command that started a run answers so though its words could not be masked', async () => {
+    const h = await harness({ masking: masking() })
+    const id = await h.start()
+    vi.spyOn(h.registry.get(id), 'inputMasking').mockImplementation(() => {
+      throw new Error('EIO')
+    })
+    expect(await h.sendThere(id, '/worfy:epic-wave tickets 02, 03 of epic demo')).toEqual({ autopilot: { kind: 'started', epic: EPIC, message: NOT_SHOWN } })
+    expect(h.starts).toHaveLength(1)
   })
 })
 

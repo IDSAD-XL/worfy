@@ -85,20 +85,31 @@ export class SessionLane {
     await this.leaving
     // Stopped while the one before it ended: a second try of the Chat waits here, inside its turn in the lane.
     if (this.closed) return ended('stopped')
-    let query: AssistantQuery
-    try {
-      query = await start()
-    } catch (error) {
-      this.log(`[assistant] ${options.label} did not start`, error)
-      return ended('not-started')
-    }
-    this.current = query
+    let started: AssistantQuery | null = null
     let timedOut = false
+    let giveUp: () => void = () => undefined
+    const late = new Promise<null>((done) => (giveUp = () => done(null)))
     const timer = setTimeout(() => {
       timedOut = true
       this.log(`[assistant] ${options.label} ran past its time limit and is closed`)
-      query.close()
+      started?.close()
+      giveUp()
     }, options.timeLimitMs)
+    try {
+      const starting = start()
+      started = await Promise.race([starting, late])
+      // The start counts too: one that never ends would hold everything behind it. A Claude Code that starts after all is closed.
+      if (started === null) {
+        starting.then((query) => query.close()).catch(() => undefined)
+        return ended('timed-out')
+      }
+    } catch (error) {
+      clearTimeout(timer)
+      this.log(`[assistant] ${options.label} did not start`, error)
+      return ended('not-started')
+    }
+    const query = started
+    this.current = query
     const drop = (): void => query.close()
     options.signal?.addEventListener('abort', drop)
     const messages = query[Symbol.asyncIterator]()

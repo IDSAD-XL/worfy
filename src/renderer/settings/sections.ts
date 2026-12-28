@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { collectExtensions, type ShellExtension } from '../shell/registry'
+import type { SearchedSection, SettingsRow } from './search'
 
 /**
  * The groups of the Settings window's section list, in the order the list shows them (worfy-polish ticket 166): the
@@ -18,8 +19,12 @@ export type SettingsIconName = (typeof SETTINGS_ICONS)[number]
  * SETTINGS_GROUPS) and its `icon` (one of SETTINGS_ICONS). The list shows the groups in their order and,
  * inside a group, lower orders first: General 10, Health 20, Shortcuts 30, Machines 40, the sections
  * of other Epics from 45, numbered so each group keeps the owner's order (worfy-polish 166). Adding a file is all it takes: the window finds the files with import.meta.glob.
+ *
+ * For the search of the window (search.ts) the file also exports what it is made of: `searchRows`, the entries its
+ * SettingRows are drawn from; `searchWords`, other names of the section; `searchWhole`, when its rows cannot stand alone.
+ * A section without `searchRows` is found by its name and `searchWords` and shows whole.
  */
-export interface SettingsSection extends ShellExtension {
+export interface SettingsSection extends ShellExtension, SearchedSection {
   /** The heading of the section and its row in the list, e.g. "General". */
   title: string
   /** The group of the list the row stands in, e.g. "App". */
@@ -29,6 +34,13 @@ export interface SettingsSection extends ShellExtension {
 }
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => typeof value === 'string' && (list as readonly string[]).includes(value)
+
+/** What the search reads of a section file: its rows, its synonyms and whether it always shows whole. */
+function searchedOf(module: unknown): Omit<SearchedSection, 'title'> {
+  const { searchRows = {}, searchWords = '', searchWhole = false } = (module ?? {}) as { searchRows?: Record<string, SettingsRow>; searchWords?: string; searchWhole?: boolean }
+  const rows = Object.values(searchRows)
+  return { rows, words: searchWords, whole: searchWhole || rows.length === 0 }
+}
 
 /**
  * Turns the result of an eager import.meta.glob into sections sorted by group, then by `order`, then
@@ -50,7 +62,7 @@ export function collectSections(modules: Record<string, unknown>): SettingsSecti
       if (!isOneOf(SETTINGS_ICONS, icon)) {
         throw new Error(`${path} must export an \`icon\`, one of ${SETTINGS_ICONS.join(', ')}`)
       }
-      return { ...extension, title, group, icon }
+      return { ...extension, title, group, icon, ...searchedOf(module) }
     })
     .sort((a, b) => SETTINGS_GROUPS.indexOf(a.group) - SETTINGS_GROUPS.indexOf(b.group) || a.order - b.order || a.id.localeCompare(b.id))
 }

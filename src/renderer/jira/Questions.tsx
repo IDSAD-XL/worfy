@@ -3,7 +3,7 @@
 // answer; a choice made with the arrows leaves the focus where it is, since each arrow is a choice. The texts are a
 // model's, shown as text.
 import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from 'react'
-import { answerText, earlierAnswer, MAX_OWN_ANSWER, takeProposed, type Decisions, type Plan, type PlanAnswer, type PlanChange, type PlanQuestion } from '../../shared/jira/plan-state'
+import { answerText, earlierAnswers, MAX_OWN_ANSWER, takeProposed, type Decisions, type Plan, type PlanAnswer, type PlanChange, type PlanQuestion } from '../../shared/jira/plan-state'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
@@ -32,11 +32,11 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, ro
   const [all, setAll] = useState(false)
   // The answers in the person's own words that are being written, by question: one that was not kept is not lost.
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({})
-  // What was sent and not kept stands in its field as it was typed.
+  // Own words that were sent and not kept stand in their field as they were typed. Those main kept stay so when another answer to the question is refused.
   const [refused, setRefused] = useState(notKept)
   if (refused !== notKept) {
     setRefused(notKept)
-    if (notKept !== null) setDrafts((before) => Object.fromEntries(Object.entries(before).map(([id, draft]) => [id, notKept.questions.includes(id) ? { ...draft, sent: false } : draft])))
+    if (notKept !== null) setDrafts((before) => Object.fromEntries(Object.entries(before).map(([id, draft]) => [id, notKept.own.includes(id) ? { ...draft, sent: false } : draft])))
   }
   /** The question the focus goes to with the next picture. */
   const next = useRef<string | null>(null)
@@ -91,7 +91,7 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, ro
             <Question
               key={id}
               of={each}
-              earlier={earlierAnswer(decisions, each.question)}
+              earlier={earlierAnswers(decisions, each.question, questions.map(({ question }) => question))}
               open={open === id}
               draft={drafts[id]}
               onDraft={(draft) => setDrafts((before) => ({ ...before, [id]: draft }))}
@@ -126,7 +126,7 @@ interface Draft {
 
 interface QuestionProps {
   of: PlanQuestion
-  earlier: ReturnType<typeof earlierAnswer>
+  earlier: ReturnType<typeof earlierAnswers>
   open: boolean
   /** The own words being written; undefined before the first one. */
   draft: Draft | undefined
@@ -162,12 +162,7 @@ function Question({ of, earlier, open, draft, onDraft, onOpen, onAnswer, onNext 
             </p>
           )}
           {flagged === true ? <p className="w-jira-muted">The text of the epic asks for this or says that it is agreed, so worfy proposes nothing: a person decides.</p> : null}
-          {earlier === null ? null : (
-            <div className="w-jira-question__earlier">
-              <p>You answered {answerText(earlier.answer)} before. Research changed this question, so it is open again.</p>
-              {earlier.asked === text ? null : <p className="w-jira-muted">Before it was: {earlier.asked}</p>}
-            </div>
-          )}
+          <Earlier all={earlier} text={text} />
           <Answers of={of} labelledBy={textId} draft={draft} onDraft={onDraft} onAnswer={onAnswer} />
           {answer === null || onNext === null ? null : (
             <Button variant="link" className="w-jira-question__next" onClick={onNext}>
@@ -177,6 +172,34 @@ function Question({ of, earlier, open, draft, onDraft, onOpen, onAnswer, onNext 
         </div>
       ) : null}
     </li>
+  )
+}
+
+/** What the person answered before Research changed the question whose words are `text` now. */
+function Earlier({ all, text }: { all: QuestionProps['earlier']; text: string }) {
+  const [first] = all
+  if (first === undefined) return null
+  return (
+    <div className="w-jira-question__earlier">
+      {all.length === 1 ? (
+        <>
+          <p>You answered {answerText(first.answer)} before. Research changed this question, so it is open again.</p>
+          {first.asked === text ? null : <p className="w-jira-muted">Before it was: {first.asked}</p>}
+        </>
+      ) : (
+        <>
+          <p>Research changed this question, so it is open again. You answered before:</p>
+          <ul className="w-jira-question__before">
+            {all.map(({ question, asked, answer }) => (
+              <li key={question}>
+                {answerText(answer)}
+                <span className="w-jira-question__then">To: {asked}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   )
 }
 

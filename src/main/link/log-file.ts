@@ -9,27 +9,17 @@
 //   move up to link.log.<files>, and the oldest goes. At most (files + 1) · maxBytes in all, 4 MiB.
 // - Secrets: no token and no pairing code is ever printed (ADR-0052, point 10), and the file
 //   checks again: what looks like one is replaced before the line is written (redactSecrets).
-// - A file that cannot be written never stops worfy: the journal says so once on the console and
-//   writes nothing more. A rotation that fails (on Windows a rename meets EBUSY or EPERM while
-//   another program holds the file) is said once too, and the lines go on into link.log; the
-//   next line that does not fit tries the rotation again.
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+// - A file that cannot be written, or a rotation that fails, never stops worfy (src/main/storage/rotating-file.ts,
+//   which holds the size and the rotation too). Its warnings start with `[worfy]`, not `[link]`: they are not copied
+//   back into the file.
 import { format } from 'node:util'
-import { removeFile } from '../storage/remove'
+import { teeConsole } from '../diagnostics/console-tee'
+import { RotatingFile, type RotatingFileOptions } from '../storage/rotating-file'
 
 export const LINK_LOG_FILE = 'link.log'
 
-export interface LinkLogOptions {
-  /** The folder of the file: <dataDir>/link. */
-  dir: string
-  /** The size at which the file rotates; 1 MiB by default. */
-  maxBytes?: number
-  /** How many rotated files are kept; 3 by default. */
-  files?: number
+export interface LinkLogOptions extends Pick<RotatingFileOptions, 'dir' | 'maxBytes' | 'files' | 'rename'> {
   now?: () => number
-  /** Renames a file while rotating; fs.renameSync by default (a test makes it fail). */
-  rename?: (from: string, to: string) => void
 }
 
 /** A Machine id; left as it is, its digits and letters are no secret. */
@@ -56,109 +46,31 @@ export function redactSecrets(line: string): string {
 }
 
 export class LinkLogFile {
-  private readonly file: string
-  private readonly maxBytes: number
-  private readonly files: number
+  private readonly file: RotatingFile
   private readonly now: () => number
-  private size: number | undefined
-  private broken = false
-  private rotationFailed = false
-  private readonly rename: (from: string, to: string) => void
 
-  constructor(private readonly options: LinkLogOptions) {
-    this.file = join(options.dir, LINK_LOG_FILE)
-    this.maxBytes = options.maxBytes ?? 1024 * 1024
-    this.files = options.files ?? 3
-    this.now = options.now ?? Date.now
-    this.rename = options.rename ?? renameSync
+  constructor({ now = Date.now, ...options }: LinkLogOptions) {
+    this.file = new RotatingFile({ ...options, file: LINK_LOG_FILE, what: 'the link journal' })
+    this.now = now
   }
 
   get path(): string {
-    return this.file
+    return this.file.path
   }
 
   /** Appends one line, with its time, rotating first when it would not fit. */
   write(message: string): void {
-    if (this.broken) return
-    const line = `${new Date(this.now()).toISOString()} ${redactSecrets(message.replace(/\r?\n/g, ' | '))}\n`
-    const bytes = Buffer.byteLength(line)
-    try {
-      if (this.size === undefined) {
-        mkdirSync(this.options.dir, { recursive: true })
-        this.size = sizeOf(this.file)
-      }
-      if (this.size > 0 && this.size + bytes > this.maxBytes) this.tryRotate()
-      appendFileSync(this.file, line, { mode: 0o600 })
-      this.size += bytes
-    } catch (error) {
-      // Set first: the warning below goes through the tee, which must find the journal stopped.
-      this.broken = true
-      console.warn(`[worfy] the link journal ${this.file} cannot be written, it stops: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  /** Rotates; when a rename fails, says so once and leaves the line to the current file. */
-  private tryRotate(): void {
-    try {
-      this.rotate()
-      this.rotationFailed = false
-    } catch (error) {
-      if (this.rotationFailed) return
-      this.rotationFailed = true
-      // `[worfy]`, not `[link]`: the tee does not copy this line back into the file.
-      console.warn(`[worfy] the link journal ${this.file} could not rotate, it goes on in the same file: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  private rotate(): void {
-    removeFile(`${this.file}.${this.files}`)
-    for (let index = this.files - 1; index >= 1; index -= 1) {
-      const from = `${this.file}.${index}`
-      if (exists(from)) this.rename(from, `${this.file}.${index + 1}`)
-    }
-    this.rename(this.file, `${this.file}.1`)
-    this.size = 0
+    this.file.append(`${new Date(this.now()).toISOString()} ${redactSecrets(message.replace(/\r?\n/g, ' | '))}\n`)
   }
 }
-
-function exists(path: string): boolean {
-  try {
-    statSync(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function sizeOf(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return 0
-  }
-}
-
-const METHODS = ['log', 'info', 'warn', 'error'] as const
 
 /**
  * Copies every `[link]` line printed through console into `log`, the console still printing it.
- * Returns the undo (stopLink calls it, service.ts): the copying stops, and each console method
- * that is still this wrapper gets its own function back. One that another wrapper has replaced
- * since is left to that wrapper; ours under it only passes the lines on.
+ * Returns the undo (stopLink calls it, service.ts): the copying stops, and each console method gets its own function
+ * back, whichever order the copies of console are undone in (src/main/diagnostics/console-tee.ts).
  */
 export function teeLinkConsole(log: Pick<LinkLogFile, 'write'>): () => void {
-  let active = true
-  const installed = METHODS.map((method) => {
-    const print = console[method]
-    const wrapper = (...args: unknown[]): void => {
-      print.apply(console, args)
-      if (active && typeof args[0] === 'string' && args[0].startsWith('[link]')) log.write(format(...args))
-    }
-    console[method] = wrapper
-    return { method, print, wrapper }
+  return teeConsole(['log', 'info', 'warn', 'error'], (_method, args) => {
+    if (typeof args[0] === 'string' && args[0].startsWith('[link]')) log.write(format(...args))
   })
-  return () => {
-    active = false
-    for (const { method, print, wrapper } of installed) if (console[method] === wrapper) console[method] = print
-  }
 }

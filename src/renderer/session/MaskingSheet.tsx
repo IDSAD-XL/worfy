@@ -22,8 +22,8 @@ import './composer/masking.css'
 //   the model gets it as the sheet showed and the field, and its draft, still hold no real value. Insert as is is the
 //   same with every category turned off: the model gets the original.
 // - The sheet is a modal window of the kit (theme/kit/Dialog.tsx): the focus stays in it, Esc anywhere closes it and
-//   reaches no key of the field (a busy agent is not interrupted), and the field is read-only while it is open, so the
-//   paste goes in place of the selection it was pasted over.
+//   reaches no key of the field, and the field is read-only while it is open, so the paste goes in place of the
+//   selection it was pasted over.
 // - Closing the sheet — Cancel, Esc, the backdrop — puts nothing in, even while main still masks the paste: the
 //   answer is dropped.
 // - The focus and Enter go to the button of the mode: Insert masked in Mask, Insert as is in Detect only.

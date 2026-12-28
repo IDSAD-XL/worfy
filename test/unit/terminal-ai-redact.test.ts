@@ -3,6 +3,7 @@
 // The sample secrets are made up and assembled from parts, so no scanner takes this file for a leak.
 import { describe, expect, it } from 'vitest'
 import { REDACTED, redactSecrets } from '../../src/shared/terminal-ai/redact'
+import { ms } from '../time-scale'
 
 const repeat = (text: string, times: number): string => text.repeat(times)
 
@@ -18,7 +19,21 @@ const ANTHROPIC_REAL = `sk-ant-api03-${'Zq7_aB3-xY9k'.repeat(8).slice(0, 95)}`
 const OPENAI_PROJECT = `sk-proj-${'Ab3dEf6hIj9kLm2n'.repeat(4)}`
 const JWT = `eyJ${'hbGciOiJIUzI1NiJ9'}.eyJ${'zdWIiOiIxIn0'}.${'sflKxwRJSMeKKF2QT4fwpMeJf36P'}`
 
+// Keys of parts joined by dots: they read as an expression of code.
+const DOTTED_KEYS = [`hvs.${'CAESIJ1a2b3'}`, `SG.${'Ab3dEf6h'}.${'Ij9kLm2n'}`, `${'pk7a1b2c'}.${'s3cr3tpart'}`]
+
 describe('redactSecrets', () => {
+  it.each(DOTTED_KEYS)('replaces the key %s of parts joined by dots behind each name', (key) => {
+    expect(redactSecrets(`X-Vault-Token: ${key}`)).toBe(`X-Vault-Token: ${REDACTED}`)
+    expect(redactSecrets(`curl -H "X-Api-Key: ${key}" https://x.dev`)).toBe(`curl -H "X-Api-Key: ${REDACTED}" https://x.dev`)
+    for (const name of ['DB_PASS', 'MYSQL_PWD', 'PASS', 'db_pass']) {
+      expect(redactSecrets(`${name}=${key} ./run.sh`)).toBe(`${name}=${REDACTED} ./run.sh`)
+      expect(redactSecrets(`${name}="${key}" ./run.sh`)).toBe(`${name}=${REDACTED} ./run.sh`)
+    }
+    expect(redactSecrets(`tool --access-token ${key} list`)).toBe(`tool --access-token ${REDACTED} list`)
+    expect(redactSecrets(`tool --client-secret=${key}`)).toBe(`tool --client-secret=${REDACTED}`)
+  })
+
   it.each([
     ['an AWS access key id', `aws configure set aws_access_key_id ${AWS}`, `aws configure set aws_access_key_id ${REDACTED}`],
     ['a classic GitHub token', `gh auth login --with-token ${GITHUB_CLASSIC}`, `gh auth login --with-token ${REDACTED}`],
@@ -52,8 +67,101 @@ describe('redactSecrets', () => {
     ['an httpie -a password', 'http -a admin:hunter2 api.example.com/me', `http -a admin:${REDACTED} api.example.com/me`],
     ['a curl -u password after other options', 'curl -s -H "Accept: x" -u admin:hunter2 https://x.dev', `curl -s -H "Accept: x" -u admin:${REDACTED} https://x.dev`],
     ['a Google API key', `curl "https://maps.googleapis.com/x?key=${GOOGLE}"`, `curl "https://maps.googleapis.com/x?key=${REDACTED}"`],
+    // worfy-polish ticket 532: names Masking hides and this redaction did not.
+    ['a *_PASS variable', 'export DB_PASS=Tr0ub4dor9', `export DB_PASS=${REDACTED}`],
+    ['a *_PWD variable', 'MYSQL_PWD=Tr0ub4dor9 mysql -u root', `MYSQL_PWD=${REDACTED} mysql -u root`],
+    ['a *PASSPHRASE variable', 'GPG_PASSPHRASE="two words" ./sign.sh', `GPG_PASSPHRASE=${REDACTED} ./sign.sh`],
+    ['an X-Api-Key header', 'curl -H "X-Api-Key: Tr0ub4dor9" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
+    ['an X-Auth-Token header with no space', "curl -H 'x-auth-token:Tr0ub4dor9' https://x.dev", `curl -H 'x-auth-token:${REDACTED}' https://x.dev`],
+    ['a PRIVATE-TOKEN header', 'curl --header "PRIVATE-TOKEN: Tr0ub4dor9" https://x.dev', `curl --header "PRIVATE-TOKEN: ${REDACTED}" https://x.dev`],
+    ['an X-Api-Key header of letters', 'curl -H "X-Api-Key: hunterhunter" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
+    ['a header on a line of its own', 'X-Api-Key: Tr0ub4dor9', `X-Api-Key: ${REDACTED}`],
+    ['a *_PASS variable of letters', 'DB_PASS=correcthorse ./run.sh', `DB_PASS=${REDACTED} ./run.sh`],
+    ['a password with a bracket', 'DB_PASS=Kq9x[7Wz2 ./run.sh', `DB_PASS=${REDACTED} ./run.sh`],
+    ['a quoted password that reads as a call', "DB_PASS='Kq9x(7Wz2)' ./run.sh", `DB_PASS=${REDACTED} ./run.sh`],
+    ["a password in $'\u2026'", String.raw`DB_PASS=$'Kq\'9x' ./run.sh`, `DB_PASS=$'${REDACTED}' ./run.sh`],
+    ['a password with an escaped quote near its start', String.raw`DB_PASS="K\"q9x7" ./run.sh`, `DB_PASS="${REDACTED}" ./run.sh`],
+    ['a password with an escaped mark near its start', String.raw`DB_PASS=K\&q9x7 ./run.sh`, `DB_PASS=${REDACTED} ./run.sh`],
+    ['a header before another command', 'X-Api-Key: Tr0ub4dor9;curl -u bob:hunter2 https://x.dev', `X-Api-Key: ${REDACTED};curl -u bob:${REDACTED} https://x.dev`],
+    ['two headers with a mark between them', 'X-Api-Key:Tr0ub4dor9|X-Auth-Token:Tr0ub4dor8&', `X-Api-Key:${REDACTED}|X-Auth-Token:${REDACTED}&`],
+    ['a header in quotes with a mark in it', 'curl -H "X-Api-Key: Tr0ub;4dor&9|x" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
+    ['an option before another command', 'tool --access-token Tr0ub4dor9;curl -u bob:hunter2 https://x.dev', `tool --access-token ${REDACTED};curl -u bob:${REDACTED} https://x.dev`],
+    ['a db_pass of JSON that reads as a call', '{"db_pass":"Kq9x(7Wz2)"}', `{"db_pass":"${REDACTED}"}`],
+    ['a db_pass of JSON', '{"db_pass":"Tr0ub4dor9"}', `{"db_pass":"${REDACTED}"}`],
+    ['a --db-password option', 'tool --db-password Tr0ub4dor9 --db app', `tool --db-password ${REDACTED} --db app`],
+    ['an --access-token option', 'tool --access-token=Tr0ub4dor9 list', `tool --access-token=${REDACTED} list`],
+    ['a --client-secret option', "tool --client-secret 'two words' list", `tool --client-secret ${REDACTED} list`],
   ])('replaces %s', (_name, input, expected) => {
     expect(redactSecrets(input)).toBe(expected)
+  })
+
+  it.each([
+    'PWD=/projects/shop OLDPWD=/projects make',
+    'COMPASS=north ./run.sh',
+    'psql --no-password -h db.example.com',
+    'docker login --password-stdin registry.example.com',
+    'gcloud auth --client-secret-file client.json',
+    'cache-key: npm-linux-20',
+    'curl -H "Idempotency-Key: order-17" https://x.dev',
+    'the token: what it is for',
+    // Texts worfy keeps, as the prompt of a Schedule: what the names count or choose there.
+    'pass=12 fail=1',
+    'pass=$((pass + 1))',
+    'PASS=1024',
+    'id-token: write',
+    'cancel-token: 30s',
+    '--max-token 4096 --max-tokens 8000',
+    'the --access-token option, --client-secret --verbose',
+    'tool --db-password $DB_PASSWORD',
+    'curl -H "X-Api-Key: $API_KEY" https://x.dev',
+    'curl -H "X-Api-Key: ${API_KEY}" https://x.dev',
+    'DB_PASS=$DB_PASS ./run.sh',
+    'DB_PASS="${DB_PASS:-x}" ./run.sh',
+    '{"pass":"green","fail":"failed"}',
+    '{"pass":"\u8981\u7d20\u306b\u306f\u5c5e\u6027","fail":"x"}',
+    '{"pass":"All 12 roles are supported"}',
+    'run `DB_PASS=$PW`, then',
+    'max-token: 4096',
+    'pass=pass+1',
+    '((pass=pass+1)); ((PASS=PASS+1))',
+    'pass=$((pass+1)); PASS=$((PASS+1)); PASS=$[PASS+1]',
+    'pass=$pass+1 fail=1',
+    '(PASS=12)',
+    '(PASS=1024/1024)',
+    '(DB_PASS=$PW1)',
+    '[DB_PASS=${PW1}]',
+    '--ask-pass host',
+    'DB_PASS=password',
+    'DB_PASS=getPass()',
+    'DB_PASS=tokens[0]',
+    'DB_PASS=$USER1.$HOST1',
+    'DB_PASS="see make(x1) there"',
+    'DB_PASS=process.env.DB1_PASS',
+    'X-Api-Key: config.auth.v2',
+    'tool --access-token process.env.TOKEN2',
+    'db_pass=make(x1)',
+    'tool [--access-token TOKEN1] [--client-secret SECRET1]',
+    'refresh-token: 15000ms, then',
+    'curl http://localhost:$PORT/@scope/pkg',
+  ])('leaves a name that only looks like one of a secret in %s', (command) => {
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  it('reads a long hostile text in time that grows with its length', () => {
+    const time = (text: string): number => {
+      const runs = Array.from({ length: 3 }, () => {
+        const start = performance.now()
+        redactSecrets(text)
+        return performance.now() - start
+      })
+      return Math.min(...runs)
+    }
+    for (const piece of ['a-', 'api-', '--a-', '--db-password', 'x-api-key:', 'x-api-key \t', 'A_PASS', 'postgres://a:b@']) {
+      const small = time(piece.repeat(8_000 / piece.length))
+      const large = time(piece.repeat(64_000 / piece.length))
+      // Eight times the text: linear work takes about 8 times as long (5 ms here), quadratic 64 (9 s for `a-` on the first patterns).
+      expect(large, piece).toBeLessThan(Math.max(small * 30, ms(300)))
+    }
   })
 
   it('replaces a secret in the middle of a long line, every occurrence', () => {

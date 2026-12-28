@@ -395,7 +395,7 @@ describe('startWindowsBackground: the app over Electron, the app settings, the S
   })
 
   it('a Once whose date came: worfy stays in the tray until its run ends, then quits', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] })
     vi.setSystemTime(ONCE_DATE - 60 * 60_000)
     windows()
     appSettingsStore().set({ backgroundWhileScheduled: true })

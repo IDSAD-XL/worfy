@@ -584,12 +584,14 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
     return { problems, plan: { to, repo, workflow, source, target, createFolder, madeTop, moves, ignored, fromHead, profileDir } }
 }
 
-/** The identity flags for a commit in `root`: the repository's own, or a stand-in when it has none. */
+/** The identity flags for a commit in `root`: the repository's own name and email, a stand-in for the one it has none of. */
 function commitArgs(root) {
     const args = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
-    const email = git(root, ["config", "user.email"])
-    if (cutOff(email)) must(email, `git config in ${root}`)
-    if (email.status !== 0 || email.stdout.trim() === "") args.push("-c", "user.name=Harness", "-c", "user.email=harness@localhost")
+    for (const [key, standIn] of [["user.name", "Harness"], ["user.email", "harness@localhost"]]) {
+        const own = git(root, ["config", key])
+        if (cutOff(own)) must(own, `git config in ${root}`)
+        if (own.status !== 0 || own.stdout.trim() === "") args.push("-c", `${key}=${standIn}`)
+    }
     return args
 }
 

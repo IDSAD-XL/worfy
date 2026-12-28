@@ -283,8 +283,8 @@ export function CommentPopover({
   }, [shake])
   const changed = popover.text.trim() !== popover.was.text.trim() || popover.images.length !== popover.was.images
   // A click outside or an Esc closes an unchanged popover; a changed one asks to be saved or cancelled
-  // first (onOutside). An Esc pressed outside that no field took (the message field interrupts a running
-  // turn with it) is the same as a click outside. The focus going elsewhere or a switch of the view
+  // first (onOutside). An Esc pressed outside that no field took (the message field closes its slash
+  // menu with it) is the same as a click outside. The focus going elsewhere or a switch of the view
   // closes an unchanged one and keeps a changed one, without a word: the text is not lost. A blur of
   // the window closes none: «Attach image» opens the system's file picker, which takes the focus of
   // the window, and a drag from the Finder may too; the image it brings needs the popover.
@@ -346,7 +346,6 @@ export function CommentPopover({
       sideOffset={8}
       initialFocus={field}
       onDismiss={dismiss}
-      passOutsideEscape
       popupProps={{
         'data-quote-float': '',
         onKeyDown,

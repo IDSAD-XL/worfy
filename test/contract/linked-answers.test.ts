@@ -344,6 +344,23 @@ describe('the runs of a Schedule', () => {
     expect(await outcomes(calls.here)).toEqual(runs.map((each) => each.outcome))
   })
 
+  // worfy-polish ticket 523: the reason is the output of the Project's own profile script, whatever the run ended with.
+  it.each([null, { kind: 'done' }, { kind: 'timed-out' }, { kind: 'error', reason: 'no branch' }, { kind: 'skipped', reason: 'Limits', detail: 'later' }, { kind: 'skipped', reason: 'Limits' }] as ScheduledRun['outcome'][])(
+    'why a run went without the skills of the Project is masked, with the outcome %j',
+    async (outcome) => {
+      const words = `the profile script failed: ${BY_HAND} ${TOKEN}`
+      runs = [{ ...run(outcome), skillsMissing: words }]
+      const missing = async (ask: Calls['here']): Promise<unknown[]> => {
+        const history = (await ask('schedules.history', { id: schedule.id })) as { runs: ScheduledRun[] }
+        const list = (await ask('schedules.list', undefined)) as { schedules: { lastRun: ScheduledRun }[] }
+        return [history.runs[0]!, list.schedules[0]!.lastRun].map((each) => each.skillsMissing)
+      }
+      expect(await missing(calls.there)).toEqual(Array(2).fill('the profile script failed: ‹SECRET_1› ‹API_KEY_1›'))
+      expect(await outcomes(calls.there)).toEqual([outcome])
+      expect(await missing(calls.here)).toEqual([words, words])
+    },
+  )
+
   it('a run without a Session is masked by the Project it went in, not by the one its Schedule has now (worfy-polish ticket 465)', async () => {
     stand.byCwd.set('/other', { level: 'secrets', ownWords: ['osprey'] })
     const failed = run({ kind: 'error', reason: 'no branch Osprey' }, null)
@@ -355,8 +372,8 @@ describe('the runs of a Schedule', () => {
   })
 
   it('how a run that still closes ended is not sent: it goes there, masked, once it is the outcome (worfy-polish ticket 396)', async () => {
-    runs = [{ ...run(null), closing: { at: 2, outcome: { kind: 'error', reason: `${BY_HAND} refused ${TOKEN}` } } }]
-    expect(await calls.there('schedules.history', { id: schedule.id })).toEqual({ runs: [run(null)] })
+    runs = [{ ...run(null), closing: { at: 2, outcome: { kind: 'error', reason: `${BY_HAND} refused ${TOKEN}` } }, skillsMissing: `no ${TOKEN}` }]
+    expect(await calls.there('schedules.history', { id: schedule.id })).toEqual({ runs: [{ ...run(null), skillsMissing: 'no ‹API_KEY_1›' }] })
     expect(await calls.there('schedules.list', undefined)).toMatchObject({ schedules: [{ lastRun: { outcome: null } }] })
     expect(JSON.stringify(await calls.there('schedules.list', undefined))).not.toContain('closing')
   })
