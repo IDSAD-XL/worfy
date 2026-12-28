@@ -1,7 +1,8 @@
 # 545: Skills и guard не противоречат друг другу
 
 Type: task
-Status: open
+Status: done 2026-12-28T08:55Z
+PR: #3590
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, чтение кода, head `17d054100`
 
@@ -28,8 +29,10 @@ Guard не ослабляется: ни один protected area не откры�
   - evidence: test-run pass · `bash harness/bin/tests/skill-commands.test.sh` exit 0 · mac - · 51fa7e4147f3aca36329f4e4af4d2b8e017697b7
   - evidence: test-run pass · `bash harness/hooks/tests/guard-skill-commands.test.sh` exit 0 · mac - · 51fa7e4147f3aca36329f4e4af4d2b8e017697b7
   - evidence: test-run pass · `bash harness/bin/tests/land-carry-review.test.sh` exit 0 · mac - · 51fa7e4147f3aca36329f4e4af4d2b8e017697b7
+  - evidence: review pass · PR #3587 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Страницы docs/features говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 51fa7e4147f3aca36329f4e4af4d2b8e017697b7
+  - evidence: review pass · PR #3587 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

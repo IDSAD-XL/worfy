@@ -1,7 +1,8 @@
 # 526: Silent mode: агент пишет в Workflow folder без вопросов, а проверка следов смотрит в тот репозиторий
 
 Type: task
-Status: open
+Status: done 2026-12-28T08:55Z
+PR: #3590
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «harness», head `17d054100`
 
@@ -32,21 +33,25 @@ Source: поиск ошибок 2026-12-28, область «harness», head `17
   - evidence: test-run pass · `npx vitest run test/unit/auto-approve-roots.test.ts` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `npx vitest run test/contract/guard-policy-parity.test.ts` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
+  - evidence: review pass · PR #3577 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Пункты 2–7: test на каждую форму, красный без исправления, и на обычную команду, которая проходит как прежде.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/silent-mode.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/wave-gate-merge.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
   - evidence: test-run pass · `bash harness/bin/tests/skill-blocks-gate.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
+  - evidence: review pass · PR #3577 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
+  - evidence: review pass · PR #3577 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Пункты 9 и 10: test, красный без исправления, на каждую форму.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-mark.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/review-history.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/land-check.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `npx vitest run test/unit/tickets-place.test.ts` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
+  - evidence: review pass · PR #3577 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде

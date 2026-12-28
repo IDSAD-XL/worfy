@@ -1,7 +1,8 @@
 # 538: `land` закрывает только то, что попало в главную ветку; gate видит новые папки
 
 Type: task
-Status: open
+Status: done 2026-12-28T08:55Z
+PR: #3590
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «hooks2», head `17d054100`
 
@@ -26,12 +27,15 @@ Ticket не становится done, пока его кода нет на гл
 
 - [ ] Пункты 1–7: test, красный без исправления, с временным HOME, временными репозиториями и stub вместо `gh`.
   - evidence: test-run pass · `land-base.test.sh, wave-gate-merge.test.sh, gate-scope.test.sh, ticket-lock.test.sh, stop-gate-cycle.test.sh, preflight.test.sh, ticket-header.test.sh` exit 0 · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
+  - evidence: review pass · PR #3578 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Пункт 1: test на stacked PR, на PR, чью base сменили между чтением и merge, и на `worktree.base` вида `origin/release/2.0`.
   - evidence: test-run pass · `bash harness/bin/tests/land-base.test.sh` exit 0 · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
   - evidence: test-run pass · `bash harness/bin/tests/{land-base,land,wave-gate-merge}.test.sh` exit 0 · mac - · 387f1f942d822638c099937baab2b654b7e4be44
   - evidence: test-run pass · `bash harness/bin/tests/{land-base,land,land-check,wave-gate-merge}.test.sh` exit 0, with a reverted change · mac - · e1c7b25df031a83eb38f31ac9fc67c27ed163b8c
+  - evidence: review pass · PR #3578 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0; the other suspicions are in the result section · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
+  - evidence: review pass · PR #3578 · - - · 6536c966a73f1c9e41ab1e214fbe02a0441a0642
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде
