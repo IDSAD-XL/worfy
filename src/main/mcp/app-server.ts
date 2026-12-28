@@ -983,6 +983,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { appSessionMemory },
     { appLinkedWaits },
     { scheduleStore },
+    { ScopeReads },
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
@@ -1004,7 +1005,9 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/session/app'),
       import('../assistant/window/app'),
       import('../schedules/store'),
+      import('../assistant/core/scope-reads'),
     ])
+  const itemReads = new ScopeReads()
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
     now: appNow,
@@ -1016,7 +1019,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     projects,
     items: () => {
       const core = appAttentionCore()
-      return core === null ? [] : [null, ...projects().map((project) => project.id)].flatMap((scope) => core.items(scope))
+      return core === null ? [] : itemReads.all(core, [null, ...projects().map((project) => project.id)])
     },
     closeItem: (item, why) => {
       const core = appAttentionCore()
