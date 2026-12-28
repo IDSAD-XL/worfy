@@ -13,6 +13,8 @@ ST="${SHIP_TICKET_FILE:-$HARNESS/skills/ship-ticket/SKILL.md}"
 # lines (skill-text.sh). Steps moved out of SKILL.md are checked where the skill puts them.
 . "$HARNESS/bin/tests/skill-text.sh"
 STT="$(mktemp -d)"; trap 'rm -rf "$STT"' EXIT
+# A git config of its own: the person's may sign commits (red without a working gpg) or hide untracked files.
+: >"$STT/gitconfig"; export GIT_CONFIG_GLOBAL="$STT/gitconfig"
 EW_SRC="$EW" # the SKILL.md itself, for the checks of its step files (section 0)
 ST_SRC="$ST" # the same for ship-ticket (step 4 and its pointer line)
 [ -f "$EW" ] && { skill_text "$EW" "$STT/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$STT/epic-wave.md"; }
@@ -1648,41 +1650,76 @@ check "epic-wave: step-4-land.md names exit 4 for a missing workflow.ci_check" i
     'the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0'
 
 # The cleanup after the merge (epic-wave, section 4): the block removes a tree with nothing to lose and its branch, and
-# keeps one that holds a file or a commit nobody else has. It runs on a repository with a gh stand-in that gives the PR's head.
+# keeps one that holds a file or a commit nobody else has. It runs on a repository with an origin that has the PR's ref,
+# and a gh stand-in that gives the PR's state and head.
 CLEAN_BLOCK="$(skill_block "$EW" 'KEEP: $W could not be checked')"
 check "cleanup: the block is in epic-wave section 4" bash -c '[ -n "$1" ] && [[ "$2" == *"KEEP: \$W could not be checked"* ]]' _ "$CLEAN_BLOCK" "$(section "$EW" 4)"
-check "cleanup: nothing is forced" lacks_re_text "$CLEAN_BLOCK" '--force'
-check "cleanup: ship-ticket step 11 sends a single ticket to the same block" in_flat "$(cat "$(dirname "$ST_SRC")/step-11-close.md")" 'section 4, "Cleanup after the merge" in `step-4-order-deploy-and-documents.md`, which keeps a tree that still holds unsaved work.'
-CR="$T/cleanup"; mkdir -p "$CR/bin"; git init -q -b main "$CR/repo"
-printf '#!/bin/sh\n[ -s "%s/head" ] || exit 1\ncat "%s/head"\n' "$CR" "$CR" >"$CR/bin/gh"; chmod +x "$CR/bin/gh"
+check "cleanup: nothing is forced, no loop, no rm, no shell in a shell" bash -c \
+    '! grep -qE -- "--force|[[:space:]]-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|\$)|(^|[[:space:];])(rm|for|while|until)[[:space:]]|sh -c" <<<"$1"' _ "$CLEAN_BLOCK"
+check "cleanup: the text gives no removal before the block" bash -c \
+    't="${1#*\*\*Cleanup after the merge.\*\*}"; [ "$t" != "$1" ] && [[ "${t%%\`\`\`bash*}" != *"worktree remove"* ]]' _ "$(section "$EW" 4)"
+check "cleanup: ship-ticket step 11 sends a single ticket to the same block" in_flat "$(cat "$(dirname "$ST_SRC")/step-11-close.md")" 'section 4, "Cleanup after the merge" in `step-4-order-deploy-and-documents.md`, which keeps a tree that still holds unsaved work. A session that entered the tree with `EnterWorktree` leaves it first: `ExitWorktree` with `action: "keep"`.'
+CR="$T/clean up"; mkdir -p "$CR/bin"; git init -q --bare "$CR/origin.git"; git init -q -b main "$CR/repo"   # a space in the path, on purpose
+printf '#!/bin/sh\n[ -s "%s/pr" ] || exit 1\ncat "%s/pr"\n' "$CR" "$CR" >"$CR/bin/gh"; chmod +x "$CR/bin/gh"
+printf '[status]\n\tshowUntrackedFiles = no\n' >"$CR/quiet.gitconfig"
 cg() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
-echo node_modules/ >"$CR/repo/.gitignore"; cg "$CR/repo" add -A; cg "$CR/repo" commit -q -m init
-clean_case() { # clean_case <shell> <name> <what the tree holds> [detached] -> $cout; the PR's head is the first commit of the branch
-    local w="$CR/wt-$2" b="$CLEAN_BLOCK" br="$2"
+printf 'node_modules/\nout/\n*.tsbuildinfo\n.env\nnotes/\n.trees/\n' >"$CR/repo/.gitignore"; cg "$CR/repo" add -A; cg "$CR/repo" commit -q -m init
+git -C "$CR/repo" remote add origin "$CR/origin.git"
+clean_case() { # clean_case <shell> <name> <what the tree holds> -> $cout; the PR's head is the first commit of the branch
+    local w="$CR/wt-$2" b="$CLEAN_BLOCK" br="$2" n=7 state=MERGED cfg="$GIT_CONFIG_GLOBAL" head
     cg "$CR/repo" worktree add -q -b "$2" "$w" main; cg "$w" commit -q --allow-empty -m work
-    git -C "$w" rev-parse HEAD >"$CR/head"
-    [ "${4:-}" = detached ] && { git -C "$w" checkout -q --detach; br=''; }
+    head="$(git -C "$w" rev-parse HEAD)"
     case "$3" in
-        ignored) mkdir "$w/node_modules"; echo x >"$w/node_modules/x" ;;
+        build) mkdir -p "$w/node_modules/a" "$w/packages/x/node_modules" "$w/out"
+            echo x | tee "$w/node_modules/a/x" "$w/packages/x/node_modules/x" "$w/out/x" >"$w/a.tsbuildinfo" ;;
+        review) git -C "$w" checkout -q --detach; br='' ;;
+        behind) cg "$w" commit -q --allow-empty -m theirs; head="$(git -C "$w" rev-parse HEAD)"; git -C "$w" reset -q --hard HEAD~1 ;;
+        local-green) n=; git -C "$CR/repo" merge -q --ff-only "$2" ;;
         untracked) echo x >"$w/note.md" ;;
+        quiet) echo x >"$w/note.md"; cfg="$CR/quiet.gitconfig" ;;
         changed) echo x >>"$w/.gitignore" ;;
+        env) echo x >"$w/.env" ;;
+        notes) mkdir "$w/notes"; echo x >"$w/notes/n.md" ;;
+        nested) cg "$CR/repo" worktree add -q -b "$2-inner" "$w/.trees/inner" main; echo x >"$w/.trees/inner/n.md" ;;
+        link) mkdir -p "$CR/packages"; ln -s "$CR/packages" "$w/node_modules" ;;
         commit) cg "$w" commit -q --allow-empty -m later ;;
-        nohead) : >"$CR/head" ;;
+        detached) cg "$w" commit -q --allow-empty -m later; git -C "$w" checkout -q --detach HEAD~1 ;;
+        open) state=OPEN ;;
+        absent) head=1234567890123456789012345678901234567890 ;;
     esac
-    b="${b//<repo>/$CR/repo}"; b="${b//<worktree>/$w}"; b="${b//<branch>/$br}"; b="${b//<N>/7}"
-    cout="$(cd "$CR" && PATH="$CR/bin:$PATH" "$1" -c "$b" 2>&1)"
+    printf '%s %s\n' "$state" "$head" >"$CR/pr"; [ "$3" != nohead ] || : >"$CR/pr"
+    [ "$3" = absent ] || git -C "$CR/repo" push -q -f origin "$head:refs/pull/7/head"
+    b="${b//<repo>/$CR/repo}"; b="${b//<worktree>/$w}"; b="${b//<branch>/$br}"; b="${b//N=<N>; P=/N=$n; P=$([ -n "$n" ] || echo main)}"
+    cout="$(cd "$CR" && GIT_CONFIG_GLOBAL="$cfg" PATH="$CR/bin:$PATH" "$1" -c "$b" 2>&1)"
 }
 has_branch() { git -C "$CR/repo" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
 for sh in "${SHELLS[@]}"; do
-    clean_case "$sh" "$sh-saved" ignored
-    check "$sh: cleanup: a tree with all its work in the PR goes, packages included, and its branch [$cout]" test ! -e "$CR/wt-$sh-saved" -a "$(has_branch "$sh-saved"; echo $?)" = 1
-    clean_case "$sh" "$sh-review" nothing detached
-    check "$sh: cleanup: a verifier's detached tree goes, no branch is deleted [$cout]" test ! -e "$CR/wt-$sh-review" -a "$(has_branch "$sh-review"; echo $?)" = 0
-    for what in untracked changed commit nohead; do
+    # A copy of a branch somebody else pushed to is behind the merged head: nothing of its own is in it.
+    for what in build behind local-green; do
         clean_case "$sh" "$sh-$what" "$what"
-        check "$sh: cleanup: $what — the tree and its branch stay, and the reason is printed [$cout]" \
-            test -d "$CR/wt-$sh-$what" -a "$(has_branch "$sh-$what"; echo $?)" = 0 -a "${cout#KEEP: }" != "$cout"
+        check "$sh: cleanup: $what — the tree and its branch go [$cout]" test ! -e "$CR/wt-$sh-$what" -a "$(has_branch "$sh-$what"; echo $?)" = 1
     done
+    clean_case "$sh" "$sh-review" review
+    check "$sh: cleanup: a verifier's detached tree goes, no branch is deleted [$cout]" test ! -e "$CR/wt-$sh-review" -a "$(has_branch "$sh-review"; echo $?)" = 0
+    while IFS='|' read -r what why; do
+        [ "$what" = link ] && on_windows && continue   # ln -s of Git Bash copies
+        clean_case "$sh" "$sh-$what" "$what" </dev/null
+        check "$sh: cleanup: $what — the tree and its branch stay, and the reason names it [$cout]" \
+            bash -c '[ -d "$1" ] && [ "$2" = 0 ] && [[ "$3" == *"KEEP: "*"$4"* ]]' _ "$CR/wt-$sh-$what" "$(has_branch "$sh-$what"; echo $?)" "$cout" "$why"
+    done <<'KEPT'
+untracked|?? note.md
+quiet|?? note.md
+changed| M .gitignore
+env|!! .env
+notes|!! notes/
+nested|!! .trees/
+link|?? node_modules
+commit|stands on a commit that was not merged
+detached|has commits that were not merged
+open|is not merged: OPEN
+nohead|no answer from gh
+absent|is not in this repository
+KEPT
 done
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
