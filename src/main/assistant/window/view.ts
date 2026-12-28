@@ -77,6 +77,12 @@ export const ASSISTANT_OFF = 'Assistant is off on this machine'
 export const ITEM_GONE = 'This item is no longer there'
 /** The reason a click is refused while the answer to the one before it on the same item is not here. */
 export const MARK_ON_ITS_WAY = 'Another change of this item is on its way: try again in a moment'
+/** The reason a click is refused on a proposal that was started, dismissed or closed: on the other Machine of a pair too. */
+export const PROPOSAL_GONE = 'This proposal is no longer there'
+/** The reason a second Start of one proposal is refused while the first has no answer yet. */
+export const START_ON_ITS_WAY = 'A Session of this proposal is being started already'
+/** And once its Session is there, whose text may not be: the proposal stays for its text. */
+export const START_MADE = 'A Session of this proposal was made already: check it on the Canvas, and send this text there if it has none'
 /** A prepared Session names a Project this Machine does not have: a Linked machine's, which only its own Assistant acts in. */
 export const NOT_THIS_MACHINE = 'A Session starts only in a Project of this Machine'
 /** How long tick() waits after a mark that failed before it tries the item again: the next look of the minute does. */
@@ -194,6 +200,8 @@ export interface AssistantWindowDeps {
   start(projectId: string, text: string): { nodeId: string; sessionId: string }
   /** The same in a Project of the other Machine of the pair, by its name here; refused, when absent. */
   startThere?(projectId: string, text: string): Promise<StartedThere>
+  /** The Project of a Schedule of this Machine; null for one that is gone. */
+  projectOfSchedule?(scheduleId: string): string | null
   newId?(): string
   log?(message: string, error: unknown): void
   /** What each Linked machine last answered of what waits there (worfy-assistant ticket 18, linked.ts); none when absent. */
@@ -298,6 +306,8 @@ export class AssistantWindow {
   private state: WindowState | null = null
   /** The items whose mark has no answer yet. */
   private readonly marking = new Set<string>()
+  /** The proposals whose Start is under way, or made a Session that may lack its text. */
+  private readonly starts = new Map<string, typeof START_ON_ITS_WAY | typeof START_MADE>()
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
   /** The scopes whose items tick() could not read the last time, for one line in the log each. */
@@ -387,14 +397,20 @@ export class AssistantWindow {
     const projects = shared ? all.filter((project) => project.localOnly !== true) : all
     const ids = new Set(projects.map((project) => project.id))
     const seen = (projectId: string | null | undefined): boolean => !shared || projectId == null || ids.has(projectId)
+    const scheduleSeen = (schedule: AssistantProposal['schedule']): boolean => !shared || schedule == null || (seen(schedule.fields?.projectId) && ids.has(this.projectOfSchedule(schedule) ?? ''))
     const items = this.allItems(projects)
     const left = shared ? new Set(this.allItems(all.filter((project) => project.localOnly === true)).map((item) => item.id)) : new Set<string>()
     return {
       projects,
       items,
       lines: this.deps.journal().filter((line) => seen(line.projectId)),
-      proposals: this.deps.proposals.list().filter((proposal) => seen(proposal.prepare?.projectId) && !(proposal.item !== null && left.has(proposal.item))),
+      proposals: this.deps.proposals.list().filter((proposal) => seen(proposal.prepare?.projectId) && scheduleSeen(proposal.schedule) && !(proposal.item !== null && left.has(proposal.item))),
     }
+  }
+
+  /** The Project of the Schedule a card proposes or changes; null for a change of one that is gone. */
+  projectOfSchedule(schedule: NonNullable<AssistantProposal['schedule']>): string | null {
+    return schedule.kind === 'new' ? schedule.fields.projectId : (this.deps.projectOfSchedule?.(schedule.scheduleId) ?? null)
   }
 
   private find(itemId: string): AttentionItem {
@@ -914,7 +930,7 @@ export class AssistantWindow {
         if (!this.load().conversation.some((message) => message.id === target.id)) throw new Error('This message is no longer there')
         return null
       case 'proposal':
-        if (!this.deps.proposals.list().some((proposal) => proposal.id === target.id)) throw new Error('This proposal is no longer there')
+        if (!this.deps.proposals.list().some((proposal) => proposal.id === target.id)) throw new Error(PROPOSAL_GONE)
         return null
       case 'summary':
         if (this.deps.summaryText?.().shown?.id !== target.id) throw new Error('This text is no longer shown')
@@ -955,7 +971,7 @@ export class AssistantWindow {
    */
   apply(proposalId: string): void {
     const proposal = this.deps.proposals.list().find((each) => each.id === proposalId)
-    if (proposal === undefined) throw new Error('This proposal is no longer there')
+    if (proposal === undefined) throw new Error(PROPOSAL_GONE)
     if (proposal.change == null) throw new Error('This proposal changes no setting')
     if (proposal.applied != null) throw new Error('This change is applied already')
     const settings = this.deps.settings
@@ -978,7 +994,7 @@ export class AssistantWindow {
    */
   undo(proposalId: string): void {
     const proposal = this.deps.proposals.list().find((each) => each.id === proposalId)
-    if (proposal === undefined) throw new Error('This proposal is no longer there')
+    if (proposal === undefined) throw new Error(PROPOSAL_GONE)
     if (proposal.change == null || proposal.applied == null) throw new Error('This change is not applied')
     if (proposal.applied.before === undefined) throw new Error('This change was applied before Undo existed: change it back in Settings → Assistant')
     const settings = this.deps.settings
@@ -1007,12 +1023,38 @@ export class AssistantWindow {
   /**
    * Start of a prepared Session, on the user's click, with exactly the text they read. A Promise for a Project of the other
    * Machine of the pair; one whose text may not have reached the Session comes with `problem`, and its proposal stays.
+   *
+   * A proposal starts one Session, whoever clicks: one no longer in the book is refused, as one whose Start is under way
+   * on either Machine is, or made its Session already. After a Start that made none, or whose answer the link lost ("May
+   * have been started: check the Canvas"), the person may press it again.
    */
   start(request: StartRequest): StartedSession | Promise<StartedSession> {
-    const project = this.deps.projects().find((each) => each.id === request.projectId)
-    if (project === undefined || (project.machine !== undefined && this.deps.startThere === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${request.projectId} is not one`)
-    if (project.machine === undefined || this.deps.startThere === undefined) return this.started(request, this.deps.start(request.projectId, request.text))
-    return this.deps.startThere(request.projectId, request.text).then((started) => (started.problem === undefined ? this.started(request, started) : { projectId: request.projectId, ...started }))
+    const { projectId, text, proposalId } = request
+    const project = this.deps.projects().find((each) => each.id === projectId)
+    const startThere = this.deps.startThere?.bind(this.deps)
+    if (project === undefined || (project.machine !== undefined && startThere === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${projectId} is not one`)
+    if (proposalId !== null) {
+      if (!this.deps.proposals.list().some((each) => each.id === proposalId)) throw new Error(PROPOSAL_GONE)
+      const held = this.starts.get(proposalId)
+      if (held !== undefined) throw new Error(held)
+    }
+    if (project.machine === undefined || startThere === undefined) return this.started(request, this.deps.start(projectId, text))
+    const hold = (state: typeof START_ON_ITS_WAY | typeof START_MADE | null): void => {
+      if (proposalId === null) return
+      if (state === null) this.starts.delete(proposalId)
+      else this.starts.set(proposalId, state)
+    }
+    hold(START_ON_ITS_WAY)
+    return startThere(projectId, text).then(
+      (started) => {
+        hold(started.problem === undefined ? null : START_MADE)
+        return started.problem === undefined ? this.started(request, started) : { projectId, ...started }
+      },
+      (error: unknown) => {
+        hold(null)
+        throw error
+      },
+    )
   }
 
   private started(request: StartRequest, started: { nodeId: string; sessionId: string }): StartedSession {

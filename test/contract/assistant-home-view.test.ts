@@ -24,7 +24,7 @@ import { MAY_HAVE_BEEN_STARTED, startThere } from '../../src/main/assistant/home
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
 import { memoryWindowState } from '../../src/main/assistant/window/store'
 import { AssistantReveal } from '../../src/main/assistant/window/reveal'
-import { AssistantWindow, ITEM_GONE, openTargetOf, type AssistantRunLike } from '../../src/main/assistant/window/view'
+import { AssistantWindow, ITEM_GONE, openTargetOf, PROPOSAL_GONE, START_MADE, START_ON_ITS_WAY, type AssistantRunLike } from '../../src/main/assistant/window/view'
 import type { Client } from '../../src/main/clients'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { assistantHomeHandlers } from '../../src/main/ipc/assistant-home'
@@ -32,10 +32,11 @@ import { assistantHomeViewHandlers, NOT_HERE, SCREEN_SPACING_MS } from '../../sr
 import { defineHandler, registerIpc } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { setErrorMasking } from '../../src/main/link/caller'
-import { errorTextForLinked } from '../../src/main/agent/client-events'
+import { errorTextForLinked, NOT_SHOWN } from '../../src/main/agent/client-events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem } from '../../src/shared/assistant/attention'
 import type { AssistantView } from '../../src/shared/assistant/window'
+import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { agentSend } from '../../src/shared/ipc/agent'
 import { HOME_OPS } from '../../src/shared/ipc/assistant-home-view'
 import { definitionOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -247,6 +248,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   /** What the user wrote to the Assistant, and what it answers. */
   const chat = { asked: [] as string[], answer: Promise.resolve<AssistantRunLike>({ outcome: 'answered', text: 'Two things wait.', trouble: null } as AssistantRunLike) }
   const started: { projectId: string; text: string }[] = []
+  /** The Schedules of this Machine: the Project of each, by its id. */
+  const schedules = new Map<string, string>()
   const window = memoryWindowState()
   const nodeOf = (_project: string, sessionId: string): string => `node-${sessionId}`
   const summary = { open: vi.fn(), close: vi.fn(), again: vi.fn() }
@@ -280,6 +283,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
       return { nodeId: `n-${started.length}`, sessionId: `s-${started.length}` }
     },
     startThere: (projectId, words) => startThere({ link: () => state(there === 'mac' ? MAC : PC), call: (channel, input) => link.call(there, channel, input), vendor: 'claude' }, projectId.slice(projectId.indexOf('/') + 1), words),
+    projectOfSchedule: (schedule) => schedules.get(schedule) ?? null,
     summaryText: () => ({ shown: text.shown, writing: false, problem: null }),
   })
   const forward = new HomeForward({
@@ -356,6 +360,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     journal,
     chat,
     started,
+    schedules,
     summary,
     text,
     file: window,
@@ -670,6 +675,83 @@ describe('Masking on the way', () => {
     expect(opened.ok).toBe(true)
     expect(leaks([view, refused, opened, link.heard.pc])).toEqual([])
   })
+
+  it('the author and the address of a message, its raw id, the rows of a change and the text of a rule: hidden with the Masking of the Project off too', async () => {
+    const { link, mac, pc, until } = await pair()
+    mac.masking.settings = { level: 'off' }
+    const url = `https://acme.slack.com/archives/C1/p1?t=${TOKEN}`
+    const message = mac.core.ingest(
+      question('C1/1', SHOP, {
+        source: 'slack',
+        subject: { kind: 'message', id: `slack:C1/${BY_HAND}`, label: 'teammate A' },
+        kind: 'message',
+        text: 'Look at the change',
+        message: { source: 'slack', id: 'C1/1', author: `A ${TOKEN}`, at: `10:00 ${TOKEN}`, url, concernsUser: true, urgent: false, project: null, ticket: null },
+      }),
+    )!
+    const proposal = mac.proposals.create({ item: null, title: 'Check less', why: 'So', prepare: null, change: { dailyWakeLimit: 10 } } as never)
+    mac.proposals.update(proposal.id, { applied: { at: T0, rows: [{ label: `Limit ${TOKEN}`, before: `was ${TOKEN}`, after: `is ${TOKEN}` }] } })
+    mac.section.changed()
+    const id = idOn(MAC, digestOf(message.id))
+    await until(() => expect([itemIn(pc.window.view(), id)?.outside, pc.window.view().proposals.length]).toEqual([{ author: 'A [redacted]', at: '10:00 [redacted]', url: 'https://acme.slack.com/archives/C1/p1?t=[redacted]' }, 1]))
+    expect(itemIn(pc.window.view(), id)).toMatchObject({ subject: { kind: 'message', id: digestOf(`slack:C1/${BY_HAND}`) }, open: null })
+    expect(pc.window.view().proposals[0]!.change).toMatchObject({ rows: [{ label: 'Limit [redacted]', before: 'was [redacted]', after: 'is [redacted]' }] })
+
+    // The text of a rule names a duty as the person did.
+    const rate = mac.duties.rate.bind(mac.duties)
+    vi.spyOn(mac.duties, 'rate').mockImplementation((...asked) => {
+      const rule = rate(...asked)
+      if (rule !== null) rule.text = `${rule.text} ${TOKEN}`
+      return rule
+    })
+    const answer = await pc.window.ask('assistant.rate', { target: { kind: 'item', id }, rating: 'dislike' })
+    expect(answer).toMatchObject({ ok: true, value: { rule: { text: expect.stringMatching(/ \[redacted\]$/u) as unknown } } })
+    await until(() => expect(pc.window.view().hidden).toMatchObject([{ item: { id }, rule: { text: expect.stringMatching(/ \[redacted\]$/u) as unknown } }]))
+    expect(mac.window.view().hidden[0]!.rule.text).toContain(TOKEN)
+    expect(leaks([pc.window.view(), answer, await link.call('mac', 'assistantHome.open'), link.heard.pc])).toEqual([])
+  })
+
+  it('nothing of the Demo project leaves: neither a line of the journal, nor a proposal, nor a card of a Schedule of it, or of one that is gone', async () => {
+    const { link, mac, pc, demo, until } = await pair()
+    const line = (projectId: string, itemText: string): ActionJournalLine => ({ at: T0, action: 'pr-follow', by: 'main', item: `gone-${projectId}`, duty: null, projectId, itemKind: null, itemText, mode: null, sessionId: null, outcome: 'done' })
+    mac.journal.push(line(SHOP, 'A line of shop'), line(DEMO, 'A line of demo'), line('unlisted', 'A line of nobody'))
+    const [ofShop, ofDemo, gone] = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003']
+    mac.schedules.set(ofShop, SHOP).set(ofDemo, DEMO)
+    const propose = (title: string, of: object): void => void mac.proposals.create({ item: null, title, why: 'So', prepare: null, ...of } as never)
+    propose('Prepare in shop', { prepare: { projectId: SHOP, text: 'go' } })
+    propose('Prepare in demo', { prepare: { projectId: DEMO, text: 'go' } })
+    propose('About an item of demo', { item: demo.id, change: { dailyWakeLimit: 10 } })
+    const fields = (projectId: string): ScheduleFields => ({
+      name: 'daily-audit',
+      projectId,
+      vendor: 'claude',
+      model: 'claude-opus-5-5',
+      modelAlias: null,
+      prompt: 'Audit.',
+      rule: { freq: 'WEEKLY', interval: 1, byDay: ['MO'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'UTC' },
+      limits: 'global',
+    })
+    propose('New schedule in shop', { schedule: { kind: 'new', fields: fields(SHOP) } })
+    propose('New schedule in demo', { schedule: { kind: 'new', fields: fields(DEMO) } })
+    // A word of the Project's own list: nothing but its Masking knows it.
+    mac.masking.settings = { level: 'secrets', ownWords: ['Nightingale'] }
+    propose('Pause of shop Nightingale', { schedule: { kind: 'change', scheduleId: ofShop, action: 'pause' } })
+    propose('Pause of demo', { schedule: { kind: 'change', scheduleId: ofDemo, action: 'pause' } })
+    propose('Shop to demo', { schedule: { kind: 'change', scheduleId: ofShop, action: 'edit', fields: { projectId: DEMO } } })
+    propose('Pause of a gone one', { schedule: { kind: 'change', scheduleId: gone, action: 'pause' } })
+    mac.section.changed()
+    await until(() => expect(pc.window.view().proposals).toHaveLength(3))
+    expect(pc.window.view().proposals.map((each) => [each.title, each.scheduleThere, each.schedule])).toEqual([
+      ['Prepare in shop', undefined, undefined],
+      ['New schedule in shop', true, undefined],
+      // By the Masking of the Project of its Schedule.
+      [expect.stringMatching(/^Pause of shop ‹[A-Z_]+_\d+›$/u), true, undefined],
+    ])
+    expect(pc.window.view().journal.map((row) => row.cause.text)).toEqual(['A line of shop'])
+    // The home itself shows them all.
+    expect([mac.window.view().proposals.length, mac.window.view().journal.length]).toEqual([9, 3])
+    expect(JSON.stringify([await link.call('mac', 'assistantHome.open'), link.heard.pc])).not.toMatch(/demo|gone one|nobody/iu)
+  })
 })
 
 describe('Start of a prepared Session', () => {
@@ -706,7 +788,7 @@ describe('Start of a prepared Session', () => {
 
   it('a text with a placeholder of a hidden value starts nothing on either Machine: a new Session does not know the value', async () => {
     const { mac, pc } = await pair()
-    for (const text of ['Push with ‹SECRET_1›', 'Push with [redacted]'])
+    for (const text of ['Push with ‹SECRET_1›', 'Push with [redacted]', NOT_SHOWN])
       for (const [projectId, where] of [[DOCS, 'PC'], [idOn(MAC, SHOP), 'Mac']] as const)
         expect(await pc.window.ask('assistant.start', { projectId, text, itemId: null, proposalId: null }), `${text} ${where}`).toMatchObject({ ok: false, error: expect.stringMatching(new RegExp(`has hidden values.*on ${where} by hand`, 'u')) as unknown })
     expect([pc.sessions.made, mac.started]).toEqual([[], []])
@@ -721,18 +803,56 @@ describe('Start of a prepared Session', () => {
 
   it('the Session was made and the text did not go, or nobody knows: said so, no second Session, and the proposal stays', async () => {
     const { link, mac, pc } = await pair()
-    propose(mac, idOn(PC, DOCS))
-    const start = () => mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: null, proposalId: 'p-1' })
+    for (let n = 0; n < 3; n++) propose(mac, idOn(PC, DOCS))
+    const start = (proposalId: string) => mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: null, proposalId })
     pc.sessions.refuse = 'the agent is signed out'
-    expect(await start()).toMatchObject({ ok: true, value: { sessionId: 's-there', problem: 'The Session was made, but the text did not reach it: the agent is signed out' } })
-    expect([pc.sessions.made.length, mac.window.view().proposals.length]).toEqual([1, 1])
+    expect(await start('p-1')).toMatchObject({ ok: true, value: { sessionId: 's-there', problem: 'The Session was made, but the text did not reach it: the agent is signed out' } })
+    expect([pc.sessions.made.length, mac.window.view().proposals.length]).toEqual([1, 3])
     pc.sessions.refuse = null
     link.loseAnswer.add('agent.send')
-    expect(await start()).toMatchObject({ ok: true, value: { problem: expect.stringContaining(MAY_HAVE_BEEN_SENT) as unknown } })
+    expect(await start('p-2')).toMatchObject({ ok: true, value: { problem: expect.stringContaining(MAY_HAVE_BEEN_SENT) as unknown } })
     expect([pc.sessions.made.length, pc.sessions.sent.length]).toEqual([2, 1])
+    // Pressed again, on either Machine: that Session is there.
+    for (const id of ['p-1', 'p-2']) {
+      expect(await start(id)).toMatchObject({ ok: false, error: expect.stringContaining(START_MADE) as unknown })
+      expect(await pc.window.ask('assistant.start', { projectId: DOCS, text: TEXT, itemId: null, proposalId: id })).toMatchObject({ ok: false, error: expect.stringContaining(START_MADE) as unknown })
+    }
+    expect(pc.sessions.made).toHaveLength(2)
+    // Nobody knows whether there is one: the person looks, and may press again.
     link.loseAnswer.add('sessions.new')
-    expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining(MAY_HAVE_BEEN_STARTED) as unknown })
+    expect(await start('p-3')).toMatchObject({ ok: false, error: expect.stringContaining(MAY_HAVE_BEEN_STARTED) as unknown })
     expect([pc.sessions.made.length, pc.sessions.sent.length]).toEqual([3, 1])
+    expect(await start('p-3')).toMatchObject({ ok: true })
+    expect(mac.window.view().proposals.map((each) => each.id).sort()).toEqual(['p-1', 'p-2'])
+  })
+
+  it('one proposal starts one Session: clicked on both Machines at once, pressed again after a lost answer, and after it went', async () => {
+    const { link, mac, pc } = await pair()
+    propose(mac, idOn(PC, DOCS))
+    const both = await Promise.all([
+      mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: null, proposalId: 'p-1' }),
+      pc.window.ask('assistant.start', { projectId: DOCS, text: TEXT, itemId: null, proposalId: 'p-1' }),
+    ])
+    expect(both).toMatchObject([{ ok: true }, { ok: false, error: expect.stringContaining(START_ON_ITS_WAY) as unknown }])
+    expect(pc.sessions.made).toHaveLength(1)
+
+    propose(mac, SHOP)
+    const start = () => pc.window.ask('assistant.start', { projectId: idOn(MAC, SHOP), text: TEXT, itemId: null, proposalId: 'p-2' })
+    link.loseAnswer.add('assistantHome.do')
+    expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining(MAY_HAVE_BEEN_STARTED) as unknown })
+    for (const again of [await start(), await mac.window.ask('assistant.start', { projectId: SHOP, text: TEXT, itemId: null, proposalId: 'p-2' })]) expect(again).toMatchObject({ ok: false, error: expect.stringContaining(PROPOSAL_GONE) as unknown })
+    expect(mac.started).toHaveLength(1)
+  })
+
+  it('a Start that was refused before a Session lets the proposal be started again', async () => {
+    const { link, mac, pc } = await pair()
+    propose(mac, idOn(PC, DOCS))
+    const start = () => mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: null, proposalId: 'p-1' })
+    link.setLevel('pc', 'read')
+    expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining('no Full access') as unknown })
+    link.setLevel('pc', 'all')
+    expect(await start()).toMatchObject({ ok: true })
+    expect(pc.sessions.made).toHaveLength(1)
   })
 })
 

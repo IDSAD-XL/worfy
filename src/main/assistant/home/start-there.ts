@@ -2,7 +2,7 @@
 // boundary 3; ADR-0129): a new Session there, then its first message, over the link, with exactly the text the user read.
 //
 // - A placeholder of Masking in the text stands for a value of the other Machine that a new Session does not know: its table
-//   is empty, and nothing puts the value back. So such a text is refused before anything starts.
+//   is empty, and nothing puts the value back. So such a text is refused before anything starts, as is one Masking did not show at all.
 // - A text the other Machine would take for a command of its own (an Autopilot wave, a side question) is refused too: the
 //   user asked for a Session with this text.
 // - Once the Session is there nothing starts another: what became of the message is said with it.
@@ -15,13 +15,14 @@ import { LINK_LOST_ANSWER, sendProblem } from '../../../shared/ipc/linked'
 import { sessionsNew } from '../../../shared/ipc/sessions'
 import { REDACTED } from '../../../shared/terminal-ai/redact'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
+import { NOT_SHOWN } from '../../agent/session/masking'
 import type { StartedThere } from '../window/view'
 
 /** What becomes of a Start whose answer the link lost. */
 export const MAY_HAVE_BEEN_STARTED = 'May have been started: check the Canvas'
 
-/** Whether a value stands hidden in `text`: a new Session would get its placeholder, not the value. */
-export const hiddenIn = (text: string): boolean => text.search(PLACEHOLDER) !== -1 || text.includes(REDACTED)
+/** Whether a value stands hidden in `text`, or the whole of it: a new Session would get its placeholder, or the words that it is not shown. */
+export const hiddenIn = (text: string): boolean => text.search(PLACEHOLDER) !== -1 || text.includes(REDACTED) || text.includes(NOT_SHOWN)
 
 export const hiddenRefusal = (machine: string): string => `This text has hidden values, which a new Session does not know: take them out of the text, or start the Session on ${machine} by hand`
 

@@ -22,6 +22,7 @@ import { emit } from '../../ipc/index'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService, onAppLinkStart } from '../../link/service'
 import { electronWindowNoteDeps, openNote } from '../../notify'
+import { scheduleStore } from '../../schedules/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { lastCalibration } from '../../usage/last-calibration'
@@ -124,6 +125,7 @@ export function appAssistantWindow(): AssistantWindow {
       return { nodeId: view.nodeId, sessionId: view.sessionId }
     },
     startThere: appStartThere,
+    projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
     log: (message, error) => console.warn(message, error),
     linked: () => appLinkedWaits().snapshot(),
     summaryText: () => appAssistantSummary()?.view() ?? { shown: null, writing: false, problem: null },

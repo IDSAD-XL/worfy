@@ -77,7 +77,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
 
   const proposalOf = (proposal: WindowProposal): HomeScreen['proposals'][number] => {
     const of = hideItem(about.get(proposal.id))
-    const hide: Hide = (text) => (proposal.prepare === null ? of(text) : hideOf(proposal.prepare.projectId, null)(of(text)))
+    const projectId = proposal.prepare?.projectId ?? (proposal.schedule == null ? null : section.projectOfSchedule(proposal.schedule))
+    const hide: Hide = (text) => (projectId === null ? of(text) : hideOf(projectId, null)(of(text)))
     const { change } = proposal
     return {
       id: proposal.id,
