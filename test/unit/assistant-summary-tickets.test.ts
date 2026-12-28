@@ -68,6 +68,8 @@ describe('what a Ticket is for', () => {
     expect(ticketPurpose('# 03: A title\n\nStatus: open\n\nSome words.\n')).toBeNull()
     expect(ticketPurpose('# 03: A title\n\n## First\n\n```\ncode\n```\n\n## Second\n\nWords.\n')).toBeNull()
     expect(ticketPurpose('')).toBeNull()
+    // A `##` inside code is no section.
+    expect(ticketPurpose('# 03: A title\n\n```sh\n## a comment\n```\n\nSome words.\n')).toBeNull()
   })
 })
 
@@ -152,7 +154,9 @@ describe('many Tickets with long texts', () => {
     const full = told.filter((each) => String(each.what_it_is_for).length === DIGEST_PURPOSE_MAX)
     expect(full).toHaveLength(17)
     expect(told.slice(0, 17)).toEqual(full)
-    expect(told[0]).toMatchObject({ about: 'Ticket 1' })
+    expect(told.length).toBeGreaterThan(17)
+    // One whose text did not fit goes by its title: it is not left out for a lighter one after it.
+    expect(told.map((each) => each.about)).toEqual(told.map((_, n) => `Ticket ${n + 1}`))
     for (const each of told.slice(17)) expect(each).not.toHaveProperty('what_it_is_for')
     // Of the eighty: four at a time, until one did not fit.
     expect(w.ticketReads).toHaveLength(20)
