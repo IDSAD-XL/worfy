@@ -39,14 +39,14 @@ export type MainBranchCi = {
 } & (
   | {
       state: 'red'
-      /** The first commit of the red run; the oldest one that says something when `startUnseen`. */
+      /** The first commit of the red run; with `startUnseen`, the first one read that is red. */
       commit: string
       /** When the branch went red, ms since the epoch. */
       redSince: number
       pr: { number: number; title: string } | null
       /**
-       * The branch was red already at the oldest commit read that says something, with older ones not read: the run may
-       * have started before it, so no commit and no PR is named as its cause (worfy-polish 533).
+       * The run may have started before the commits read: there are older ones, and no commit read shows each check that
+       * failed in `commit` healthy before it (startSeen). So no commit and no PR is named as its cause (worfy-polish 533).
        */
       startUnseen?: true
     }
@@ -200,10 +200,12 @@ function goneFrom(commit: Commit, key: string, broken: Broken): boolean {
   )
 }
 
+const passedIn = (check: Check): boolean => (check.conclusion ?? check.state) === 'SUCCESS'
+
 /** Takes a settled commit into `broken`: what passed in it, or is gone from CI, leaves; what failed in it joins. */
 function settle(broken: Map<string, Broken>, commit: Commit): void {
   const checks = checksOf(commit)
-  for (const check of checks) if ((check.conclusion ?? check.state) === 'SUCCESS') broken.delete(keyOf(check))
+  for (const check of checks) if (passedIn(check)) broken.delete(keyOf(check))
   for (const [key, each] of broken) if (goneFrom(commit, key, each)) broken.delete(key)
   const listed = new Set(checks.map(keyOf))
   for (const check of checks) {
@@ -212,6 +214,13 @@ function settle(broken: Map<string, Broken>, commit: Commit): void {
     if (failure !== null && failure !== 'CANCELLED') broken.set(keyOf(check), { workflow: workflowOf(check), listed })
   }
 }
+
+/**
+ * Whether the commits `before` the first red one show that its red run starts there: each check it broke passed in one of
+ * them, or was not in CI yet. A push of documents, which skips the tests and passes the rest, shows nothing.
+ */
+const startSeen = (before: readonly Commit[], cause: readonly [string, Broken][]): boolean =>
+  cause.every(([key, each]) => before.some((commit) => goneFrom(commit, key, each) || checksOf(commit).some((check) => keyOf(check) === key && passedIn(check))))
 
 /**
  * When the first CI check of a red commit failed; its committer date when no failed check gives a time. A check that
@@ -251,12 +260,18 @@ export async function readMainBranchCi(gh: (args: readonly string[]) => Promise<
   if (settled.length === 0) return null
   const broken = new Map<string, Broken>()
   let first: Commit | null = null
+  /** What `first` broke. */
+  let cause: [string, Broken][] = []
   // From the oldest: gh gives the newest first.
   for (const commit of settled.reverse()) {
     settle(broken, commit)
-    first = broken.size === 0 ? null : (first ?? commit)
+    if (broken.size === 0) first = null
+    else if (first === null) {
+      first = commit
+      cause = [...broken]
+    }
   }
   if (first === null) return { repo, branch, state: 'green' }
-  if (first === settled[0] && ref.target.history.nodes.length >= MAIN_CI_HISTORY) return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: null, startUnseen: true }
+  if (ref.target.history.nodes.length >= MAIN_CI_HISTORY && !startSeen(settled.slice(0, settled.indexOf(first)), cause)) return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: null, startUnseen: true }
   return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: prOf(first, branch) }
 }
