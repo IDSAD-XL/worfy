@@ -130,7 +130,8 @@ export class HomeForward {
       return this.tell()
     }
     const { online, access, epoch } = this.deps.link(home.id)
-    if (!online || access === 'off') this.asked = null
+    // On its way: the Machine it goes to works with it only once it has the record, and says so.
+    if (!online || access === 'off' || this.deps.pair()?.moving === true) this.asked = null
     else if (this.asked?.home !== home.id || this.asked.epoch !== epoch) void this.open(home.id, epoch)
     this.tell()
   }

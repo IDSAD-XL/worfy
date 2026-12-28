@@ -769,6 +769,32 @@ describe('the states of the screen on the other Machine', () => {
     await until(() => expect(pc.window.view()).toMatchObject({ items: { length: 2 } }))
   })
 
+  it('a move over a connection: the new home is asked for its screen only once it has said the record, and the screen is there at once', async () => {
+    const { link, mac, pc, until } = await pair()
+    const [there, here] = [mac.machine.record!, pc.machine.record!]
+    mac.machine.record = { ...there, home: PC }
+    pc.machine.record = { ...here, home: PC }
+    pc.forward.look()
+    expect(pc.window.view().home?.here).toBe(true)
+    // The PC gives it to the Mac, which has not heard yet.
+    pc.machine.record = { ...here, moving: true }
+    link.calls.length = 0
+    pc.forward.look()
+    expect(pc.window.view().home?.trouble).toEqual({ kind: 'moving' })
+    await Promise.resolve()
+    expect(link.calls).toEqual([])
+    mac.machine.record = there
+    pc.machine.record = here
+    pc.forward.look()
+    // Without a word that the screen did not come: nobody was asked too early.
+    const seen = new Set<string | undefined>()
+    await until(() => {
+      seen.add(pc.window.view().home?.trouble?.kind)
+      expect(pc.window.view()).toMatchObject({ items: { length: 2 } })
+    })
+    expect(seen.has('failed')).toBe(false)
+  })
+
   it.each([
     ['older', '0.5.0+ccccccc', ['PC']],
     ['newer', '0.3.9+ccccccc', ['Mac']],
