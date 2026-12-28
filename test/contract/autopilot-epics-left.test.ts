@@ -6,8 +6,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { reopenRun } from '../../src/main/autopilot/journal'
+import { ESTIMATE_RUNS, openRun, reopenRun } from '../../src/main/autopilot/journal'
 import { journalFileName, type JournalEvent } from '../../src/shared/autopilot/journal'
+import { markedStaysOut } from '../autopilot-invariants'
 import { EPIC, EPIC_B, faultRun, PROJECT, until, type FaultRun, type FaultRunOptions, type FaultScript } from './autopilot-faults-setup'
 
 const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash'], mcp_servers: [], model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', slash_commands: ['epic-wave'], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: '00000000-0000-4000-8000-000000000e01' }
@@ -140,6 +141,44 @@ describe('a Run of another Epic between two Runs of one (worfy-polish ticket 535
   })
 })
 
+describe('many Runs between two of one Epic (worfy-polish ticket 567)', () => {
+  /** More Runs of B than the Wave estimate reads: cancelled before they began, or with a Wave of their own. */
+  async function manyOfB(h: FaultRun, how: 'cancelled' | 'whole'): Promise<void> {
+    for (let n = 0; n <= ESTIMATE_RUNS; n += 1) {
+      const journal = await openRun({ project: PROJECT, epic: EPIC_B }, env(h))
+      if (how === 'whole') await journal.append({ kind: 'wave-started', wave: 1, tickets: ['01'] })
+      await journal.append({ kind: 'run-stopped', reason: how === 'whole' ? 'no-ready-wave' : 'start-cancelled' })
+    }
+  }
+
+  for (const how of ['cancelled', 'whole'] as const)
+    for (const where of ['the same launch', 'the next start of worfy'] as const)
+      it(`${how} Runs of B, then a start of A in ${where}: the state offers the Tickets left on A, and A takes them`, async () => {
+        const h = await runOfA()
+        // The last Run of A before them began nothing: it hands on what the one before left.
+        vi.spyOn(h.orchestrators, 'busy').mockReturnValue({ turn: true, queued: 0, tasks: [] })
+        expect(await h.start()).toEqual({ refusal: null })
+        expect(await h.autopilot.stop(PROJECT)).toMatchObject({ reason: 'start-cancelled', resumable: [1, 2] })
+        await manyOfB(h, how)
+        if (where === 'the next start of worfy') {
+          await restart(h)
+          expect(h.state().left).toEqual(LEFT_ON_A)
+        }
+        expect(await nextOfA(h, ESTIMATE_RUNS + 4)).toEqual(['01', '02'])
+      })
+})
+
+describe('a Run of B cut off by a restart and discarded (worfy-polish ticket 567)', () => {
+  it('the state offers what is left on A at once, and the next Run of A takes it', async () => {
+    const h = await runOfA()
+    await startB(h)
+    h.setPaused(true)
+    await restart(h)
+    expect(await h.autopilot.discardCutOff(PROJECT)).toMatchObject({ epic: EPIC_B, reason: 'discarded', resumable: [1], left: LEFT_ON_A })
+    expect(await nextOfA(h)).toEqual(['01', '02'])
+  })
+})
+
 describe('the marks of Unknown side effects of another Epic (worfy-polish ticket 535)', () => {
   /** Run 1 left 01 marked, and Run 2, of B, goes on. */
   async function marked(): Promise<FaultRun> {
@@ -157,6 +196,25 @@ describe('the marks of Unknown side effects of another Epic (worfy-polish ticket
   })
 
   for (const when of ['while B runs', 'after B', 'after B and a restart'] as const) {
+    it(`the Ticket is done ${when}: the mark goes, and does not come back from the journals (worfy-polish ticket 567)`, async () => {
+      const h = await marked()
+      if (when === 'while B runs') {
+        h.setStatus(1, 'done 2026-11-06T10:00Z')
+        await until(() => h.state().unknownSideEffects === undefined, 'the mark to go')
+      }
+      await h.autopilot.forceStop(PROJECT)
+      if (when === 'after B and a restart') await restart(h)
+      if (when !== 'while B runs') h.setStatus(1, 'done 2026-11-06T10:00Z')
+      expect(await nextOfA(h)).toEqual(['02'])
+      expect(h.state().unknownSideEffects).toBeUndefined()
+      expect([2, 3].flatMap((n) => ofKind(h, 'ticket-status', n)).filter((event) => event.epic === EPIC && event.ticket === '01' && event.state === 'done')).toHaveLength(1)
+      await restart(h)
+      expect(h.state().unknownSideEffects).toBeUndefined()
+      const runs = h.journals().map((text, index) => ({ number: index + 1, text, events: h.journal(index + 1) }))
+      const input = h.recovery({ stop: 'user-force-stop', waves: 3 })
+      expect(markedStaysOut(input, runs)).toEqual([])
+    })
+
     it(`Checked, include ${when}: the next Run of A takes the Ticket again`, async () => {
       const h = await marked()
       if (when === 'while B runs') await h.autopilot.includeChecked(PROJECT, EPIC, 1)

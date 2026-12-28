@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readAlive, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
+import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readAlive, readPastRuns, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
 import { JOURNAL_EVENT_KINDS, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { removeTestTree } from '../remove'
@@ -639,6 +639,23 @@ describe('listRuns', () => {
     expect(all[0]!.map((event) => event.kind)).toEqual(['run-started', 'wave-started'])
     expect((await readRecentRuns(PROJECT, { limit: 1 })).map((events) => events[0]?.run)).toEqual([newest.run])
     expect(await readRecentRuns('nobody-00000000')).toEqual([])
+  })
+
+  it("readPastRuns gives the events of every run of the Project, newest first, past the 30 of the Wave estimate; a strict read fails on a journal that cannot be read (worfy-polish ticket 567)", async () => {
+    const runs: string[] = []
+    for (let n = 0; n <= ESTIMATE_RUNS; n += 1) runs.unshift((await openRun({ project: PROJECT, epic: EPIC }, { now: () => new Date(T0 + n * 1000) })).run)
+    await openRun({ project: OTHER_PROJECT, epic: EPIC }, { now: () => new Date(T0) })
+    expect((await readPastRuns(PROJECT)).map((events) => events.map((event) => `${event.run} ${event.kind}`))).toEqual(runs.map((run) => [`${run} run-started`]))
+    expect(await readPastRuns('nobody-00000000')).toEqual([])
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.mocked(fsp.readFile).mockImplementation(async (file, options) =>
+      String(file).includes(runs.at(-1)!) ? Promise.reject(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })) : actual.readFile(file, options as BufferEncoding),
+    )
+    try {
+      await expect(readPastRuns(PROJECT, { strict: true })).rejects.toThrow('EACCES')
+    } finally {
+      vi.mocked(fsp.readFile).mockImplementation(actual.readFile as typeof fsp.readFile)
+    }
   })
 
   it('leaves out files that are not run journals or have no readable line', async () => {

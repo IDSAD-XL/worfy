@@ -627,6 +627,33 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
   })
 })
 
+describe('the mark of Unknown side effects of a Ticket that is done (worfy-polish 567)', () => {
+  const MERGE = ['gh pr merge 41']
+  const status = (epic: string, state: string) => line(epic, { kind: 'ticket-status', ticket: '01', state })
+  /** A Run of `demo` that left 01 to a person, with `lines` before its end. */
+  const first = (...lines: string[]): JournalEvent[] => {
+    second = 0
+    return events([line('demo', { kind: 'run-started' }), line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE }), ...lines, line('demo', { kind: 'run-stopped', reason: 'no-ready-wave' })].join(''))
+  }
+  const marked = (runs: JournalEvent[][]) => leftOvers(runs).flatMap((each) => (each.marks ?? []).map((mark) => `${each.epic}/${mark.ticket}`))
+
+  it('goes by the line of the Run itself, of the next Run of the Epic and of a Run of another one', () => {
+    expect(marked([first()])).toEqual(['demo/01'])
+    expect(marked([first(status('demo', 'done'))])).toEqual([])
+    for (const epic of ['demo', 'other']) {
+      const runs = [first()]
+      second = 100
+      runs.push(events([line(epic, { kind: 'run-started' }), status('demo', 'done')].join('')))
+      expect(marked(runs)).toEqual([])
+    }
+  })
+
+  it('stays over any other status, and over the Ticket of that number of another Epic', () => {
+    for (const state of ['open', 'claimed', 'blocked']) expect(marked([first(status('demo', state))])).toEqual(['demo/01'])
+    expect(marked([first(status('other', 'done'))])).toEqual(['demo/01'])
+  })
+})
+
 describe('what the Runs leave on each Epic (worfy-polish 535)', () => {
   const left = (epic: string, resumable: string[]) => ({ epic, resumable })
   const OURS = '2026-11-04T07:00Z'
