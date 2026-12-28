@@ -94,39 +94,48 @@ Limits, не больше шести пробуждений за сутки (`sr
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test: Read only, Off, меньшая `version` и третья Machine — отказ в main второй Machine; в Session ничего не ушло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test: связи с `home` нет — Session второй Machine после сброса лимита продолжена один раз; escalation разбудила модель после соединения один раз.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test: доступ снижен до Read only — проход остановлен без перезапуска; вернули Full access — снова идёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test: режим `ask` сам не выполняется; лишнее поле в `act` отклонено схемой; седьмое пробуждение за сутки отклонено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test: `serve` изменил Duties второй Machine сразу, её proposals и commitments прежние; переезд на неё начал Assistant с закрытым списком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Contract test `worfy-app`: `action_run` и `proposal_create` с Prepare проходят для Project-а второй Machine при Full access и отклонены при Read only;
       Autopilot и Schedule отклонены с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] Тексты для модели не говорят больше, что Project-ы другой Machine всегда только для чтения; test на этот текст есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [x] `link-access.test.ts`: `serve` и `act` — `write`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -160,8 +169,8 @@ Limits, не больше шести пробуждений за сутки (`sr
   человека это не считается. У `assistantHome.mark` появились `closed` и `why`; вторая сама отказывает для пункта, причину которого worfy проверяет без модели.
 - Ключи учтённых строк `escalated` накапливаются и удаляются через 14 дней: Project, который был только местным, не будит модель старыми строками.
 - Новая пара по той же связи получает Duties заново. worfy, который канала не знает, спрашивается только по новой связи, а не каждую минуту.
-- Вторая Machine слышна только в своей паре: запись, пришедшая без пары или от Machine прежней пары, не учитывается. Test создаёт две пары подряд. Повтор той
-  же записи слушателей не зовёт: иначе отклонённый `serve` уходил бы снова, не дожидаясь 60 с.
+- В паре слышна только вторая Machine этой пары. Пока своей записи нет, хранится последнее слово: вторая может записать новую пару первой. Test-ы создают две
+  пары подряд. Повтор той же записи слушателей не зовёт: иначе отклонённый `serve` уходил бы снова, не дожидаясь 60 с.
 - `closed` вторая принимает, только пока Assistant включён, работает на `home` и имеет Full access (`servesPair()`). Snooze и Dismiss человека идут и без этого.
 - worfy, который знает `mark`, но не `closed`, отвечает «invalid input»; модель получает «Update worfy on» и имя Machine.
 - Test связи после обрыва падал через раз: связь рвалась, пока ответ на `serve` шёл на `home`. Теперь он ждёт ответ и обрыв на обеих сторонах.
@@ -178,8 +187,9 @@ Limits, не больше шести пробуждений за сутки (`sr
 
 - 03, 05: Settings на второй Machine показывают Duties `home`, а в области стоят id чужих Project-ов.
 - 05: после конца пары на второй Machine остаются Duties `home`, пока нет `before-pair/`; область из одних Project-ов `home` тогда читается как All Projects.
-- 05: `join` должен записать новую пару через `keep()` в `agreement.ts`: там стирается, какую запись вторая держала в прежней паре (`heard`). Без этого при
-  меньшей `version` новой пары `agreed()` оставался бы ложным, и Duties не ушли бы совсем; при равной `serve` мог бы уйти раньше записи и ждать 60 с.
+- 05: `join` должен записать новую пару через `keep()` в `agreement.ts` и потом позвать `settle()`. Покрыты оба порядка записей. Вторая пишет первой, как в
+  Ticket-е 05: её слово ждёт записи `home`, и `serve` уходит сразу. `home` пишет первой: `serve` ждёт слова второй. Слово прежней пары с другой `version`
+  стирается. С той же `version` его не отличить: `serve` может уйти раньше записи, получить отказ и повториться через 60 с.
 - 05: при переезде и при снижении доступа список теряет известные ему ожидания лимита, как при перезапуске worfy.
 - 06: чтение workflow, PR, Run-ов и Schedule Project-а второй Machine пока отклоняется, причина названа.
 - Без связи вторая Machine работает по последним принятым настройкам: режим, сниженный на `home`, или выключенный там Assistant дойдут после соединения.
@@ -187,7 +197,7 @@ Limits, не больше шести пробуждений за сутки (`sr
 
 **Какой mutant что показал.** В первом раунде 42, красные все. Два сначала выжили. К M18 (один список за раз) дописан test. M14 в первом виде ничего не менял:
 proposals и commitments хранит сам store; mutant перенесён в store и красный. После первого review 26: 25 красные (один — после дописанного
-test-а), один выжил — `heard` в конце пары. После второго 10, красные все, и тот, что выжил, тоже. Список говорит только о названных условиях.
+test-а), один выжил — `heard` в конце пары. После второго 10, красные все, и тот, что выжил, тоже; после третьего 6, красные все. Список говорит только о названных условиях.
 
 | Пункт | Mutant | Красный test |
 |---|---|---|
@@ -206,6 +216,7 @@ test-а), один выжил — `heard` в конце пары. После в�
 | Review, `item_close` | `dismissed` или `closed` без причины; источник не проверен; причина при другом состоянии | `assistant-home-acts.test.ts`, «an item the Assistant read is done»; `assistant-two-machines.test.ts` |
 | Review 2 | `heard` не стирается между парами; берётся от Machine не этой пары; повтор записи зовёт слушателей | `assistant-home.test.ts`, «hears the other Machine anew…», «knows that the other Machine holds…» |
 | Review 2, `closed` | `servesPair()` не спрошен; спрошен и для отметок человека; сырой ответ старого worfy | `assistant-home-acts.test.ts`, «is not closed for the pair while…»; `assistant-partner-items.test.ts` |
+| Review 3 | слово без своей записи не хранится; новая пара стирает и его; старое слово не уступает новому; `null` после слова не учтён | `assistant-home.test.ts`, «the other Machine writes the record of a new pair first…»; `assistant-home-serve-link.test.ts`, «a new pair over the same connection…» |
 | Review, остальное | ключи берутся только из снимка или не удаляются; новая пара; старый worfy; `from` правила | `assistant-home-serve.test.ts` |
 
 **Не проверено**
