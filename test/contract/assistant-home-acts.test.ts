@@ -22,7 +22,7 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
-import { NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
+import { NOT_SERVED, NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { digestOf, idOn } from '../../src/main/assistant/home/ids'
 import { joinedCore, joinedProjects } from '../../src/main/assistant/home/joined-core'
 import { followEscalations, PartnerItems, type PartnerFile } from '../../src/main/assistant/home/partner-items'
@@ -32,7 +32,7 @@ import { runWakeLoop } from '../../src/main/assistant/wake/loop'
 import { memoryWakeStore, WakePlanner, type AssistantWake } from '../../src/main/assistant/wake/planner'
 import { ITEM_GONE } from '../../src/main/assistant/window/view'
 import type { EventSink } from '../../src/main/agent/session/types'
-import { NOT_SERVED, OTHER_VERSION } from '../../src/main/ipc/assistant-home-acts'
+import { OTHER_VERSION } from '../../src/main/ipc/assistant-home-acts'
 import { readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { removeTestTree } from '../remove'
 
@@ -321,7 +321,7 @@ function startMac(wire: Wire, files = { partner: null as PartnerFile | null, wak
   const items = (): AttentionItem[] => [null, ...projects()].flatMap((scope) => core.items(scope))
   const access = (): PartnerAccess => (!wire.online ? 'offline' : wire.level === 'all' ? 'full' : wire.level === 'read' ? 'read-only' : 'off')
   const calls = { record: () => state.record, link: () => ({ name: 'PC', access: access(), epoch: wire.epoch }), call: (_machine: string, channel: string, input: unknown) => wire.call(channel, input) }
-  // When the two hold one record is asked over real link services: test/contract/assistant-home-wire.test.ts.
+  // When the two hold one record is asked over real link services: test/contract/assistant-home-serve-link.test.ts.
   const serve = new PartnerServe({ ...calls, agreed: () => true, settings: () => ({ duties: duties.shared(), assistantSchedule: state.schedule }), later, log: () => undefined })
   const woke: AssistantWake[] = []
   const planner = new WakePlanner({ now, items, visible: (each) => duties.visible(each), away: (id) => partner.away(id), workHours: () => WORK, limits: () => ({ windows: {} }), ledger: { automaticWakesToday: () => 0, noteWake: () => undefined }, store: files.wake })
@@ -671,6 +671,20 @@ describe('an item the Assistant read is done', () => {
     world.wire.setLevel('read')
     expect(await mark(run)).toBe(readOnlyRefusal('PC'))
     expect([session, run].map((item) => world.pc.core.items(DOCS).find((each) => each.id === item.id)?.state)).toEqual([session.state, run.state])
+  })
+
+  it.each([
+    ['is off', { home: MAC, on: false }],
+    ['works on that Machine', { home: PC, on: true }],
+  ])('is not closed for the pair while the Assistant %s; the person of the other Machine may still mark it', async (_what, record) => {
+    const world = await pair()
+    await connected(world)
+    const run = world.pc.core.ingest(stopped('1'))!
+    await world.wire.come({ partner: MAC, version: 2, ...record })
+    const mark = { itemId: digestOf(run.id), from: run.state }
+    expect(await world.wire.call('assistantHome.mark', { ...mark, to: 'closed', why: 'Done' })).toMatchObject({ ok: false, error: expect.stringContaining(NOT_SERVED) })
+    expect(items(world)).toMatchObject([{ state: run.state }])
+    expect(await world.wire.call('assistantHome.mark', { ...mark, to: 'dismissed' })).toEqual({ ok: true, value: { state: 'dismissed' } })
   })
 })
 

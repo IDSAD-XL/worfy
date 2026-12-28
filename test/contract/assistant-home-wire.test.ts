@@ -40,6 +40,7 @@ async function machines() {
           assistantHomeHandlers({
             now: Date.now,
             record: () => ({ partner: macOf(), home: macOf(), on: true, version: 1 }),
+            servesPair: () => true,
             core: () => ({
               items: (scope) => core().items(scope),
               mark: (scope, id, state) => {

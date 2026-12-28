@@ -80,7 +80,7 @@ export class HomeAgreement {
   private arrivingNow = false
   /** The record or `assistant.on` changed, and the listeners have not heard of it. */
   private unheard = false
-  /** The newest record the other Machine said it holds, as this one keeps it: it sends each record it takes back. */
+  /** The newest record the other Machine of this pair said it holds, as this one keeps it: it sends each record it takes back. */
   private heard: HomeRecord | null = null
   /** The Machines that have yet to be told of this one's record. */
   private readonly untold = new Set<string>()
@@ -183,8 +183,6 @@ export class HomeAgreement {
       this.attempt('the pair of the Assistant did not end', () => this.takeNull(from))
       return
     }
-    if (came.partner === this.link.self && (this.heard?.partner !== from || came.version >= this.heard.version)) this.heard = { ...came, partner: from }
-    if (this.agreed()) this.changed()
     const before = this.waiting.get(from)
     // A lower version that comes after a higher one was only on its way for longer.
     if (before === undefined || before === null || came.version >= before.version) this.waiting.set(from, came)
@@ -302,6 +300,9 @@ export class HomeAgreement {
   private async deal(from: string, came: HomeRecord): Promise<void> {
     // A turn of the switch that is not in the record yet counts before what came.
     this.settle()
+    // Only the other Machine of the pair is heard, on this pair.
+    if (this.known()?.partner === from && came.partner === this.link?.self && (this.heard === null || came.version >= this.heard.version)) this.heard = { ...came, partner: from }
+    if (this.agreed()) this.changed()
     const answer = this.answer(from, came)
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
@@ -338,7 +339,6 @@ export class HomeAgreement {
 
   private end(): void {
     this.keep(null)
-    this.heard = null
     this.waiting.clear()
     this.dropRetry()
     this.settle()
@@ -348,6 +348,8 @@ export class HomeAgreement {
   private keep(record: HomeRecord | null): void {
     const partner = (record ?? this.own)?.partner
     this.deps.store.write(record)
+    // A pair begins or ends: its versions start anew, so what was heard before says nothing of it.
+    if (record?.partner !== this.own?.partner) this.heard = null
     this.own = record
     this.unheard = true
     if (partner !== undefined) this.untold.add(partner)

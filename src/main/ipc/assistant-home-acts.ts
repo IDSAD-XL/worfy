@@ -12,7 +12,7 @@ import { appAttentionCore } from '../assistant/core/app'
 import { appDuties } from '../assistant/duties/app'
 import type { Duties } from '../assistant/duties/duties'
 import { appAssistantHome } from '../assistant/home/app'
-import { pairCaller } from '../assistant/home/caller'
+import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf, turn } from '../assistant/home/ids'
 import { isHomeHere, type HomeRecord } from '../assistant/home/record'
 import { appPairServing } from '../assistant/home/serve-app'
@@ -23,7 +23,6 @@ import { appSettingsStore } from '../settings/store'
 import { defineHandler, type HandlerModule } from './index'
 
 export const OTHER_VERSION = 'The two Machines do not agree yet on where the Assistant works: try again in a moment'
-export const NOT_SERVED = 'The Assistant of the pair may act here only while it is on, works on the other Machine and has Full access here'
 export const NOT_READY = 'worfy is not ready there to act for the Assistant: try again in a moment'
 
 export interface AssistantHomeActsDeps {

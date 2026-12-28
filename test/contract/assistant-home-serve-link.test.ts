@@ -11,7 +11,7 @@ import { followHomeLink, HomeAgreement } from '../../src/main/assistant/home/agr
 import { homeRecordFile, homeRecordPath } from '../../src/main/assistant/home/app'
 import { accessOfMachine, PairServing, PartnerServe } from '../../src/main/assistant/home/serve'
 import { servedFile, servedPath } from '../../src/main/assistant/home/serve-app'
-import { assistantHomeActsHandlers } from '../../src/main/ipc/assistant-home-acts'
+import { assistantHomeActsHandlers, OTHER_VERSION } from '../../src/main/ipc/assistant-home-acts'
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { assistantOn } from '../../src/shared/assistant/settings'
@@ -82,7 +82,8 @@ async function pair() {
 
   const mac = agreementOf(a, b, a)
   const chosen = { pauseAfter: 3 }
-  const retries: string[] = []
+  /** What each `serve` was answered on the Mac, in order: 'taken', or the reason it was not. */
+  const answers: string[] = []
   const calls = new RemoteCalls(a.service)
   new RemoteCalls(b.service)
   const serve = new PartnerServe({
@@ -92,10 +93,14 @@ async function pair() {
       const machine = calls.machines().find((each) => each.id === id)
       return { name: 'pc', access: accessOfMachine(machine), epoch: machine?.epoch ?? 0 }
     },
-    call: (machine, channel, input) => calls.call(machine, channel, input),
+    call: async (machine, channel, input) => {
+      const result = await calls.call(machine, channel, input)
+      answers.push(result.ok ? 'taken' : result.error)
+      return result
+    },
     settings: () => ({ duties: { duties: {}, rules: [], items: {}, pauseAfter: chosen.pauseAfter }, assistantSchedule: {} }),
     later: () => () => undefined,
-    log: (message) => void retries.push(message),
+    log: () => undefined,
   })
   calls.on('changed', () => serve.look())
   stops.push(pc.agreement.onChange(() => serving.look()), mac.agreement.onChange(() => serve.look()), followHomeLink(pc.agreement, b.service), followHomeLink(mac.agreement, a.service), () => serve.stop(), () => serving.stop())
@@ -104,8 +109,12 @@ async function pair() {
     if (!a.service.isConnected(idOf(b))) await a.service.connect(idOf(b))
   }
   await connect()
-  await until(() => expect([started, runs]).toEqual([[3], true]))
-  return { mac, pc, chosen, retries, started, runs: () => runs, connect, cut: () => a.service.connectionTo(idOf(b))?.terminate(), connected: () => b.service.isConnected(idOf(a)) }
+  // The answer too: the PC starts before the Mac has it.
+  await until(() => expect([started, runs, answers]).toEqual([[3], true, ['taken']]))
+  const connected = (): boolean[] => [a.service.isConnected(idOf(b)), b.service.isConnected(idOf(a))]
+  /** The `serve` calls the PC refused for the record: they came before it. */
+  const early = (): string[] => answers.filter((each) => each.includes(OTHER_VERSION))
+  return { mac, pc, chosen, early, started, runs: () => runs, connect, cut: () => a.service.connectionTo(idOf(b))?.terminate(), connected }
 }
 
 it('the Assistant turned off, a mode changed, and on again: the other Machine starts by the new duties, at once', async () => {
@@ -120,17 +129,17 @@ it('the Assistant turned off, a mode changed, and on again: the other Machine st
   world.chosen.pauseAfter = 9
   world.mac.turn(true)
   await until(() => expect([world.pc.agreement.record()?.version, world.runs()]).toEqual([5, true]))
-  expect([world.started, world.retries]).toEqual([[3, 7, 9], []])
+  expect([world.started, world.early()]).toEqual([[3, 7, 9], []])
 })
 
 it('the same while the two are not connected: the new duties come right after the record, once they are', async () => {
   const world = await pair()
   world.cut()
-  await until(() => expect(world.connected()).toBe(false))
+  await until(() => expect(world.connected()).toEqual([false, false]))
   world.mac.turn(false)
   world.chosen.pauseAfter = 7
   world.mac.turn(true)
   await world.connect()
   await until(() => expect([world.pc.agreement.record()?.version, world.runs()]).toEqual([3, true]))
-  expect([world.started, world.retries]).toEqual([[3, 7], []])
+  expect([world.started, world.early()]).toEqual([[3, 7], []])
 })

@@ -17,7 +17,7 @@ import type { AttentionItem, AttentionState } from '../../../shared/assistant/at
 import type { ProjectRule } from '../../../shared/assistant/duties'
 import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, partnerItemsSchema, type MARK_STATES, type PartnerItemsAnswer } from '../../../shared/ipc/assistant-home'
 import { shownReason, type InvokeInput, type IpcResult } from '../../../shared/ipc/channels'
-import { LINK_LOST_ANSWER } from '../../../shared/ipc/linked'
+import { LINK_LOST_ANSWER, NOT_KNOWN_THERE } from '../../../shared/ipc/linked'
 import type { RemoteCalls } from '../../link/remote-calls'
 import { JOURNAL_KEEP_MS } from '../actions/journal'
 import { ITEM_GONE, MarkLost } from '../window/view'
@@ -195,6 +195,8 @@ export class PartnerItems {
       const reason = shownReason(assistantHomeMark.name, result.error)
       // An answer outside the contract says nothing of what was done either.
       if (LINK_LOST_ANSWER.test(result.error) || result.error.endsWith(' answered outside the contract')) throw this.lost(reason)
+      // It knows the channel, but not that an item may be closed over it.
+      if (mark.to === 'closed' && NOT_KNOWN_THERE.test(result.error)) throw new Error(`Update worfy on ${name}: it cannot close an item for the Assistant yet`)
       throw new Error(reason)
     }
     const answer = assistantHomeMark.output.safeParse(result.value)

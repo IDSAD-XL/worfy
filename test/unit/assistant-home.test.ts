@@ -692,8 +692,37 @@ describe('the agreement of one Machine', () => {
     expect(agreement.agreed()).toBe(false)
     await says({ version: 9 })
     expect(agreement.agreed()).toBe(true)
+    // A Machine of an earlier pair still sends its record of that one.
+    await agreement.receive('laptop', { ...here, partner: 'mac', version: 20 })
+    expect(agreement.agreed()).toBe(true)
     agreement.unlinked('pc')
     expect(agreement.agreed()).toBe(false)
+  })
+
+  it('hears the other Machine anew in the next pair with it, whose versions start again', async () => {
+    const { agreement, link } = machine(here, true)
+    link()
+    const says = (version: number): Promise<void> => agreement.receive('pc', { ...here, partner: 'mac', version })
+    await says(5)
+    await agreement.receive('pc', null)
+    // Sent before it heard that the pair is over.
+    await says(5)
+    expect([agreement.record(), agreement.agreed()]).toEqual([null, false])
+    // `join` (ticket 05) makes a pair; its step here is this write.
+    agreement['keep']({ ...here, version: 1 })
+    expect(agreement.agreed()).toBe(false)
+    await says(1)
+    expect(agreement.agreed()).toBe(true)
+  })
+
+  it('hears what the other Machine holds also when the own record could be read only later', async () => {
+    const { agreement, link, refuse, pass } = machine(here, true, { unread: true })
+    link()
+    await agreement.receive('pc', { ...here, partner: 'mac' })
+    expect(agreement.agreed()).toBe(false)
+    refuse.clear()
+    await pass()
+    expect(agreement.agreed()).toBe(true)
   })
 
   it('a move away: the record, then the stop, and only then the other Machine hears', () => {

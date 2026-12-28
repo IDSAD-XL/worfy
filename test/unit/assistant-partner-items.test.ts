@@ -64,6 +64,13 @@ async function read(ids: string[] = ['one']) {
   return mac
 }
 
+it('a worfy there that knows no closed over the link: the reason names the Machine to update, and nothing counts as lost', async () => {
+  const mac = await read()
+  const closed = mac.items.close(`${PC}/one`, 'new', 'Done')
+  await Promise.all([expect(closed).rejects.toThrow(/^Update worfy on PC: /u), mac.answer('assistantHome.mark: invalid input\n✖ Invalid option')])
+  expect([mac.shown(), mac.away()]).toEqual([['one'], false])
+})
+
 describe('what was read before counts no more', () => {
   it.each([
     ['the Assistant goes to the other Machine and comes back', false],

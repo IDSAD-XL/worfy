@@ -15,7 +15,7 @@ import { cutMasked, NOT_SHOWN } from '../agent/session/masking'
 import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS, onActionJournalLine } from '../assistant/actions/journal'
 import { appAttentionCore } from '../assistant/core/app'
 import { appAssistantHome } from '../assistant/home/app'
-import { pairCaller } from '../assistant/home/caller'
+import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf } from '../assistant/home/ids'
 import type { HomeRecord } from '../assistant/home/record'
 import { ITEM_GONE } from '../assistant/window/view'
@@ -30,6 +30,8 @@ export interface AssistantHomeDeps {
   now(): number
   /** The record of the pair (src/main/assistant/home/). */
   record(): HomeRecord | null
+  /** Whether the Assistant works on the other Machine, which has Full access here (HomeAgreement.servesPair). */
+  servesPair(): boolean
   /** The attention core; null while it does not run. */
   core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; close(scope: string | null, id: string, by: { by: 'assistant'; why: string }): AttentionItem | null; subscribe(listener: () => void): () => void } | null
   projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
@@ -203,6 +205,8 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
     }),
     defineHandler(assistantHomeMark, ({ itemId, from, to, why }, { event }) => {
       pairCaller(event, deps.record())
+      // The person marks an item whether the Assistant is on or not; to close one is the Assistant's own act.
+      if (why !== undefined && !deps.servesPair()) throw new Error(NOT_SERVED)
       const core = running()
       const find = (): AttentionItem | undefined => shared().flatMap((project) => core.items(project.id)).find((item) => digestOf(item.id) === itemId)
       const item = find()
@@ -219,6 +223,7 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
 export default assistantHomeHandlers({
   now: appNow,
   record: () => appAssistantHome().record(),
+  servesPair: () => appAssistantHome().servesPair(),
   core: appAttentionCore,
   projects: () => projectStore().list(),
   followProjects: (listener) => {
