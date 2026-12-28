@@ -254,6 +254,7 @@ describe('what the row says to do', () => {
     ['npx @playwright/mcp@latest', 'npx'],
     ['npx mcp-remote https://mcp.example.com/sse', 'npx'],
     ['npx @modelcontextprotocol/server-filesystem /Users/user/Desktop', 'npx'],
+    ['npx owner/some-server', 'npx'],
     ['uvx my-server line-key-5d1c9e20', 'uvx'],
     ['/opt/tools/zz-no-such --key=line-5d1c9e20', 'zz-no-such'],
     ['/opt/my tools/zz-no-such line-key-5d1c9e20', 'zz-no-such'],
