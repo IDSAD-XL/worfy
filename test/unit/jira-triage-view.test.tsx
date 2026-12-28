@@ -7,14 +7,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { TriageRun, TriageView } from '../../src/shared/jira/triage'
-import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
+import type { JiraEpic } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
 const ID = '10056'
 const ONE = { projectId: SHOP, id: ID }
 const NOW = Date.parse('2026-12-27T10:00:00Z')
-const ROW: JiraRow = { id: ID, key: 'ST-1', title: 'Export of reports', status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z' }
+const ROW: JiraScreen['inWork'][number] = { id: ID, key: 'ST-1', title: 'Export of reports', status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z', startedAt: '2026-12-27T08:00:00.000Z' }
 const EPIC: JiraEpic = { ...ROW, type: 'Epic', epic: true, url: 'https://example.atlassian.net/browse/ST-1', readAt: '2026-12-27T09:00:00.000Z', stories: [] }
 
 const triage = (over: Partial<TriageView> = {}): TriageView => ({ goes: { kind: 'masked' }, run: null, result: null, notNow: null, ...over })

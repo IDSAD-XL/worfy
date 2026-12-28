@@ -133,7 +133,8 @@ export function decided(decisions: Decisions, research: Pick<Research, 'question
  * While an answer counts, its option takes stories out, adds them and lets them wait as before, whatever the model says of
  * it now. What it does to a story that left the epic is kept, and does nothing until the story comes back. An option the model was told of is the proposed one, so it moves no range, and
  * the class it gave a story is the story's own by now. Of one chosen meanwhile neither is so. A question with such an
- * answer stays also when the model did not ask it again.
+ * answer stays also when the model did not ask it again, and so does one answered in own words, which nothing else holds.
+ * Of the Reader's it goes when the text asks about the same story in other words now: the answer stands beside that one.
  *
  * The answers come back too: when a story left the epic, one that counted until now goes on counting for those that stay. An
  * answer that did not, and a question whose stories the model itself changed, are as they were.
@@ -149,6 +150,12 @@ export function withAnswers(research: Research, before: readonly ScopingQuestion
     const answer = answerTo(by, question)
     return answer?.kind === 'option' ? answer.text : null
   }
+  const ownWords = (by: Decisions, question: ScopingQuestion): string | undefined => {
+    const answer = answerTo(by, question)
+    return answer?.kind === 'other' ? answer.text : undefined
+  }
+  /** Whether the Reader asks about the stories of `question` in words the person has not answered. */
+  const isAskedAnew = (question: ScopingQuestion): boolean => question.flagged === true && research.questions.some((each) => each.flagged === true && sameTexts(each.about, question.about) && answerTo(decisions, each) === null)
   /** A class that is the story's own by now. */
   const isCounted = (action: ScopingAction): boolean => action.do === 'set_size' && keys.has(action.story)
   /** What the option does as the person knew it. */
@@ -170,9 +177,9 @@ export function withAnswers(research: Research, before: readonly ScopingQuestion
     const before = { ...one, about: still(one.about) }
     const [was, is] = [chosen(told, before), chosen(decisions, before)]
     const option = before.options.find(({ text }) => text === is)
-    if (asked.has(before.id) || option === undefined || carried(option, was === is).length === 0) return []
-    // `taken` was of an answer in own words, and this one is chosen.
-    return [{ ...before, taken: undefined, options: before.options.map((each) => ({ ...each, actions: carried(each, each.text === was) })) }]
+    const isOwn = ownWords(decisions, before) !== undefined && !isAskedAnew(before)
+    if (asked.has(before.id) || (!isOwn && (option === undefined || carried(option, was === is).length === 0))) return []
+    return [{ ...before, taken: isOwn ? ownWords(told, before) : undefined, options: before.options.map((each) => ({ ...each, actions: carried(each, each.text === was) })) }]
   })
   return { research: { ...research, questions: inOrder([...research.questions, ...kept].map(answered)) }, decisions }
 }

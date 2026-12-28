@@ -162,6 +162,7 @@ describe('key → Start work → restart → Unlink', () => {
     expect(again.inWork).toMatchObject([{ id: '10056', key: 'MV-7', title: 'Export of reports', status: { name: 'Doing' } }])
     expect(readdirSync(epics())).toEqual(['10056'])
     expect(read(file('10056', 'link.json')).startedAt).toBe('2026-12-27T10:00:00.000Z')
+    expect(again.inWork).toMatchObject([{ startedAt: '2026-12-27T10:00:00.000Z' }])
   })
 })
 

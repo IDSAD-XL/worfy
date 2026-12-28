@@ -126,6 +126,22 @@ it('the Reader sees one number per person over the whole epic, and never a name'
   expect(JSON.stringify(input)).not.toMatch(/Reporter One|Author/u)
 })
 
+it('the addresses the site had before go out of the text before Masking, as that of now does, but for one behind an «@»', () => {
+  const snapshot: JiraSnapshot = {
+    version: 1,
+    readAt: '2026-12-27T10:00:00.000Z',
+    site: 'https://shop.atlassian.net',
+    epic: issue(1, { description: 'https://my-shop.atlassian.net/browse/ST-2, shop.atlassian.net/browse/ST-3, export@my-shop.atlassian.net, https://other.atlassian.net' }),
+    stories: [],
+    pages: [],
+    unread: [],
+  }
+  const read = (hosts?: string[]): string => readerInput(given(snapshot, NO_CHOICES), hosts).epic.description
+  const [, now] = /, ([^,]*)\/browse\/ST-3/u.exec(read())!
+  expect(now).not.toContain('atlassian')
+  expect(read(['my-shop.atlassian.net'])).toBe(`${now}/browse/ST-2, ${now}/browse/ST-3, export@my-shop.atlassian.net, https://other.atlassian.net`)
+})
+
 it.each([
   ['/projects/shop', 'Read /projects/shop/src/a.ts', 'Read src/a.ts'],
   ['/projects/shop/', 'Read /projects/shop/src/a.ts', 'Read src/a.ts'],

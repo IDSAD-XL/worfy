@@ -78,12 +78,14 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.start(projectId, id)
       return triages.view(projectId, id)
     }),
-    defineHandler(jiraResearchStart, ({ projectId, id }) => {
-      triages.research(projectId, id)
+    defineHandler(jiraResearchStart, ({ projectId, id, stories }) => {
+      triages.research(projectId, id, stories)
+      if (stories !== undefined) links.changed(projectId)
       return triages.view(projectId, id)
     }),
-    defineHandler(jiraResearchAgain, ({ projectId, id }) => {
-      triages.researchAgain(projectId, id)
+    defineHandler(jiraResearchAgain, ({ projectId, id, stories }) => {
+      triages.researchAgain(projectId, id, stories)
+      if (stories !== undefined) links.changed(projectId)
       return triages.view(projectId, id)
     }),
     defineHandler(jiraDecide, async ({ projectId, id, seen, change }) => ({ kept: await triages.decide(projectId, id, seen, change), view: triages.view(projectId, id) })),

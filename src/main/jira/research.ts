@@ -40,8 +40,8 @@ export interface ResearchInput {
   facts: Findings['facts']
 }
 
-/** A number of the team, such as story points, says nothing of what the story wants, and the model does not get it (./context.ts). A text whose field is off still stands in Jira. */
-const saysNothing = ({ description, fields, comments }: SnapshotIssue): boolean => description.trim() === '' && fields.every(({ value }) => typeof value === 'number') && comments.total === 0
+/** A number of the team, such as story points, says nothing of what the story wants, and the model does not get it (./context.ts). A text whose field is off, or that worfy could not read, still stands in Jira. */
+const saysNothing = ({ description, fields, unreadFields, comments }: SnapshotIssue): boolean => description.trim() === '' && unreadFields === undefined && fields.every(({ value }) => typeof value === 'number') && comments.total === 0
 
 /** The past changes as the model reads them: a row each, the title last, since it may hold anything but a new line. */
 const table = (changes: readonly PastChange[]): string =>

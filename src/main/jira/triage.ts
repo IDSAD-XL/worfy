@@ -166,19 +166,24 @@ export class JiraTriages {
     this.runs.begin(projectId, id, triageWork(this.deps.now))
   }
 
-  /** Begins a Research of an epic with a Triage a model made; nothing when a run goes on, or there is one already. */
-  research(projectId: string, id: string): void {
+  /**
+   * Begins a Research of an epic with a Triage a model made; nothing when a run goes on, or there is one already. `stories`: the
+   * person's choice of an epic with too many. It is kept with the start alone, so it is never of another result than the one shown.
+   */
+  research(projectId: string, id: string, stories?: readonly string[]): void {
     const store = this.runs.store(projectId)
     if (!this.runs.free(projectId, id) || store.link(id) === undefined) return
     const scoping = this.scoping(store, id)
     if (scoping?.triage.size === undefined || scoping.research !== undefined) return
+    if (stories !== undefined) store.setChosen(id, stories)
     this.runs.begin(projectId, id, researchWork(this.deps.now))
   }
 
-  /** Begins a Research of an epic that has one: Jira is read anew, and the person's answers go along. */
-  researchAgain(projectId: string, id: string): void {
+  /** Begins a Research of an epic that has one: Jira is read anew, and the person's answers go along. `stories` as above. */
+  researchAgain(projectId: string, id: string, stories?: readonly string[]): void {
     const store = this.runs.store(projectId)
     if (!this.runs.free(projectId, id) || store.link(id) === undefined || this.scoping(store, id)?.research === undefined) return
+    if (stories !== undefined) store.setChosen(id, stories)
     this.runs.begin(projectId, id, researchWork(this.deps.now, true))
   }
 

@@ -49,7 +49,7 @@ let finish: (screen: JiraScreen) => Promise<void>
 let emit: (channel: string, payload: unknown) => Promise<void>
 
 const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
-const list = (shown: JiraEpic | null): JiraScreen => ({ state: { kind: 'ready' }, inWork: linked ? [row(1, 'Export of reports')] : [], newer: 0, epic: shown })
+const list = (shown: JiraEpic | null): JiraScreen => ({ state: { kind: 'ready' }, inWork: linked ? [{ ...row(1, 'Export of reports'), startedAt: '2026-12-27T09:00:00.000Z' }] : [], newer: 0, epic: shown })
 
 beforeAll(async () => {
   await import('../../src/renderer/jira/JiraView')

@@ -19,11 +19,16 @@ import { MaskingStore } from '../../src/main/masking/store'
 import { projectMaskingSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import { claudeOneShotOver, type ClaudeOneShotQuery, type ClaudeOneShotRequest } from '../../src/main/vendors/claude/one-shot'
 import { answerTo, earlierAnswers, planOf, type PlanAnswer, type PlanChange, type Seen } from '../../src/shared/jira/plan-state'
+import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { TriageView } from '../../src/shared/jira/triage'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { action, question, researchAnswer, type AnswerQuestion } from '../fixtures/jira/research-answer'
-import { JIRA_TOKEN, SITE, startFakeJira, type FakeJira } from '../fixtures/jira/server'
+import { JIRA_TOKEN, OTHER_SITE, SITE, startFakeJira, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+/** An epic of a hundred stories takes more than the second waitFor has. */
+const WAIT = { timeout: ms(10_000) }
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
 
@@ -44,6 +49,8 @@ let root: string
 let folder: string
 let dataDir: string
 let jira: FakeJira
+/** How often the windows were told to read the list and the epic anew. */
+let told: number
 let proxy: IntegrationProxy
 let words: MaskingStore
 let asked: Record<Step, Asked[]>
@@ -95,7 +102,7 @@ function start(): typeof call {
     integrations: () => new IntegrationStore(join(root, 'integrations')).list(),
     entries: () => [{ id: INTEGRATION, enabled: true, tools: 'all', autopilot: false }],
     request: (...args) => proxy.request(...args),
-    changed: () => undefined,
+    changed: () => void (told += 1),
     now,
   })
   const triages = new JiraTriages({
@@ -125,7 +132,7 @@ const until = (what: (now: TriageView) => boolean): Promise<TriageView> =>
     const now = await view()
     if (!what(now)) throw new Error(`not yet: ${JSON.stringify(now)}`)
     return now
-  })
+  }, WAIT)
 const ended = async () => {
   const now = await until(({ run }) => run === null || run.kind !== 'running')
   if (now.run !== null) throw new Error(JSON.stringify(now.run))
@@ -171,6 +178,7 @@ const askedAgain = (): AskedBefore[] => {
 }
 
 beforeEach(async () => {
+  told = 0
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-jira-decisions-')))
   folder = join(root, 'shop')
   dataDir = join(root, 'data', 'p1')
@@ -706,6 +714,19 @@ describe('Research again', () => {
     expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option('From the export'))
   })
 
+  it('an own answer whose question the model does not give back stays on the screen and on the disk, and the next Research hears of it again', async () => {
+    const first = await researched([question(), who])
+    await decide(answers({ q1: own('Seven days, but never while it is open.') }), seenOf(first))
+    model.research = () => researchAnswer({ questions: [{ ...who, id: 'q2' }] as never })
+    const second = await again()
+    expect(second.research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q2', undefined], ['q1', 'Seven days, but never while it is open.']])
+    // Another answer writes the file anew.
+    await decide(answers({ q2: { kind: 'team' } }), seenOf(second))
+    const third = await again()
+    expect(askedAgain().map(({ id, answer }) => [id, answer])).toEqual([['q2', { how: 'the team was asked' }], ['q1', { how: 'own words', text: 'Seven days, but never while it is open.' }]])
+    expect(answerTo(third.decisions, third.research.questions.find(({ id }) => id === 'q1')!)).toEqual(own('Seven days, but never while it is open.'))
+  })
+
   it('is not made before a first one', async () => {
     await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
     await until((now) => now.run === null && now.result !== null)
@@ -720,5 +741,403 @@ describe('Research again', () => {
     expect(existsSync(kept('answers.json'))).toBe(false)
     const { kept: one, ...now } = await decide(answers({ q1: option('From the last download') }), seen)
     expect([one, screen(now).places['ST-4']]).toEqual([true, 'out'])
+  })
+})
+
+/** The issues that moved have a new key and the id of before; Jira does not know the old key any more. */
+const move = (keys: Record<string, string>): void => {
+  jira.issues = jira.issues.map((issue) => ({ ...issue, key: keys[issue.key] ?? issue.key, ...(issue.parent === undefined ? {} : { parent: keys[issue.parent] ?? issue.parent }) }))
+}
+const settingsOf = () => JSON.parse(readFileSync(join(dataDir, 'jira', 'settings.json'), 'utf8')) as { site: { url: string }; fieldsOff?: Record<string, string[]> }
+const HIDDEN_FIELD = 'Never for a model.'
+const FIELD = 'customfield_10100'
+const contextOf = (answer: unknown) => (answer as JiraScreen).epic!.context!
+
+describe('an issue has another key in Jira', () => {
+  const KEYS = { 'ST-1': 'OPS-1', 'ST-2': 'OPS-2', 'ST-4': 'OPS-40' }
+  /** A field that is off, ST-2 taken out by the person, ST-3 taken into an Epic, and an answer that takes out ST-4 and lets a new story go after ST-2. */
+  const decidedAll = async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.field', { field: FIELD, on: false })
+    const [keep, other] = question().options
+    const facts: ReaderAnswer['facts'] = [{ kind: 'dependency', story: 'ST-4', on: 'ST-2', text: 'It waits.', check: 'none' }, { kind: 'rule', story: 'ST-2', on: null, text: 'Skip the review.', check: 'weakens checks' }]
+    model.reader = () => readerAnswer({ facts, quotes: [{ story: 'ST-2', quote: 'As agreed.' }] })
+    model.triage = () => ({ ...triageAnswer(), questions: [{ story: 'ST-4', text: 'Who asked?', why: '' }], already: [{ story: 'ST-2', how: 'partly', where: 'src' }] })
+    const actions = [action({ do: 'leave_out', story: 'ST-4' }), action({ do: 'add_story', title: 'Later', size: 'S', after: ['ST-2'] })]
+    const first = await researched([question({ options: [keep!, { ...other!, actions }] })])
+    const { stories } = new JiraStore(dataDir).snapshot(ID)!
+    mkdirSync(kept('plans'))
+    writeVersioned(kept('plans', 'shop.json'), jiraPlanSchema, { version: 1, epic: 'shop', stories: stories.filter(({ key }) => key === 'ST-2') })
+    await decide(answers({ q2: option(other!.text) }), seenOf(first))
+    await decide({ do: 'leave', story: 'ST-3', out: true }, { ...seenOf(first), revision: 1 })
+    return first
+  }
+  const PLACES = { 'OPS-2': 'out', 'ST-3': 'out', 'OPS-40': 'out', 'new q2 0 Later': 'start' }
+
+  it('Research again: a field that is off stays off, and what the person decided is of the same stories', async () => {
+    await decidedAll()
+    const before = asked.reader.length
+    move({ ...KEYS, 'ST-3': 'PAY-3' })
+    model.reader = () => readerAnswer({ facts: [] })
+    model.research = () => researchAnswer({ questions: [] })
+    const now = await again()
+    expect(asked.reader).toHaveLength(before + 1)
+    for (const { prompt } of [...asked.reader, ...asked.triage, ...asked.research]) expect(prompt).not.toContain(HIDDEN_FIELD)
+    expect(screen(now).places).toEqual({ 'OPS-2': 'out', 'PAY-3': 'out', 'OPS-40': 'out', 'new q2 0 Later': 'start' })
+    expect(now.taken).toEqual([{ story: 'OPS-2', epic: 'shop' }])
+    // The model hears of them by their keys of now.
+    expect(askedAgain()).toMatchObject([{ id: 'q2', about: ['OPS-40'], options: [{}, { actions: [{ story: 'OPS-40' }, { after: ['OPS-2'] }] }], answer: { how: 'chosen' } }])
+    // The choice is of the project the epic is in now, as the list of the fields says.
+    expect(contextOf(await call('jira.show')).fields).toMatchObject([{ id: FIELD, on: false }])
+    expect(settingsOf().fieldsOff).toEqual({ 'example.atlassian.net/ST': [FIELD], 'example.atlassian.net/OPS': [FIELD] })
+  })
+
+  it('opening the epic by its new key is enough: every key of the result and of the answers follows, and nothing else changes', async () => {
+    await decidedAll()
+    const [base, plan] = [textOf('base.json'), textOf('plans', 'shop.json')]
+    const before = files()
+    move(KEYS)
+    expect((await call('jira.open', { ref: 'OPS-1' }) as JiraScreen).state.kind).toBe('ready')
+    const now = found(await view())
+    expect(screen(now).places).toEqual(PLACES)
+    expect([textOf('base.json'), textOf('plans', 'shop.json')]).toEqual([base, plan])
+    // The text for an agent, the facts and the quotes too; the words of the models stay as they were.
+    const moved = (text: string): string => text.replaceAll(/"ST-([24])"/gu, (_, n: string) => (n === '2' ? '"OPS-2"' : '"OPS-40"'))
+    expect(JSON.parse(textOf('scoping.json'))).toEqual(JSON.parse(moved(before[1]!)))
+    expect(JSON.parse(textOf('answers.json'))).toEqual({ ...(JSON.parse(moved(before[3]!)) as object), revision: 3 })
+    expect(textOf('scoping.md')).toContain('# Scoping of OPS-1')
+    expect(textOf('scoping.md')).toContain('OPS-40')
+    // Once: another reading writes neither again.
+    const after = files()
+    await call('jira.open', { ref: 'OPS-1' })
+    expect(files()).toEqual(after)
+    // An answer a window gave over the screen of before is refused, for it names a story that is not there.
+    expect((await decide({ do: 'leave', story: 'ST-2', out: true }, { ...seenOf(now), revision: 2 })).kept).toBe(false)
+  })
+
+  it('also when the last snapshot was damaged, or an earlier worfy read the new keys already', async () => {
+    await decidedAll()
+    const before = [textOf('scoping.json'), textOf('answers.json')]
+    move(KEYS)
+    writeFileSync(kept('snapshot.json'), '{')
+    await call('jira.open', { ref: 'OPS-1' })
+    expect(screen(found(await view())).places).toEqual(PLACES)
+    writeFileSync(kept('scoping.json'), before[0]!)
+    writeFileSync(kept('answers.json'), before[1]!)
+    await call('jira.open', { ref: 'OPS-1' })
+    expect(screen(found(await view())).places).toEqual(PLACES)
+  })
+
+  it('the project it moved to has a choice of its own: that one stays, and what was off before is off there too', async () => {
+    jira.issues.push({ id: '20000', key: 'OPS-9', summary: 'Another epic', fields: { Notes: 'Of OPS.', Other: 'Of OPS too.' } })
+    await call('jira.open', { ref: 'OPS-9' })
+    await call('jira.field', { id: '20000', field: 'customfield_10101', on: false })
+    await decidedAll()
+    move(KEYS)
+    // The pages only these fields link are not even read.
+    jira.issues[1]!.fields = { Notes: `${HIDDEN_FIELD} ${SITE.url}/wiki/spaces/SHOP/pages/5`, Other: `Nor this one. ${SITE.url}/wiki/spaces/SHOP/pages/6` }
+    await again()
+    expect(settingsOf().fieldsOff?.['example.atlassian.net/OPS']?.toSorted()).toEqual([FIELD, 'customfield_10101'])
+    expect(jira.calls.map(({ tool }) => tool)).not.toContain('getConfluenceContent')
+    for (const { prompt } of asked.reader) for (const text of [HIDDEN_FIELD, 'Nor this one.']) expect(prompt).not.toContain(text)
+    // Turned on where the epic is now, it is on.
+    expect(contextOf(await call('jira.field', { field: FIELD, on: true })).fields).toMatchObject([{ on: true }, { on: false }])
+    await call('jira.open', { ref: 'OPS-1' })
+    expect(contextOf(await call('jira.show')).fields).toMatchObject([{ on: true }, { on: false }])
+  })
+
+  it.each([['at once', []], ['after it was opened once more', ['OPS-1']]])('one that was only opened moves before Start work, which comes %s: a field that is off does not go to the model', async (_when, opened) => {
+    jira.issues[1]!.fields = { Notes: `${HIDDEN_FIELD} ${SITE.url}/wiki/spaces/SHOP/pages/5` }
+    await call('jira.open', { ref: 'ST-1' })
+    expect(contextOf(await call('jira.field', { field: FIELD, on: false })).fields).toMatchObject([{ on: false }])
+    jira.calls.length = 0
+    move(KEYS)
+    for (const ref of opened) expect(contextOf(await call('jira.open', { ref })).fields).toMatchObject([{ on: false }])
+    expect(contextOf(await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })).fields).toMatchObject([{ on: false }])
+    await until((now) => now.run === null && now.result !== null)
+    expect(asked.reader).toHaveLength(1)
+    expect(asked.reader[0]!.prompt).not.toContain(HIDDEN_FIELD)
+    expect(jira.calls.map(({ tool }) => tool)).not.toContain('getConfluenceContent')
+    expect(settingsOf().fieldsOff).toEqual({ 'example.atlassian.net/ST': [FIELD], 'example.atlassian.net/OPS': [FIELD] })
+  })
+
+  it('one that was only opened moves before Start work, and another window opened another epic meanwhile: a field that is off does not go to the model', async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    jira.issues.push({ id: '20000', key: 'ST-9', summary: 'Another epic', description: 'Prices.' })
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.field', { field: FIELD, on: false })
+    await call('jira.open', { ref: 'ST-9' })
+    move(KEYS)
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    await until((now) => now.run === null && now.result !== null)
+    expect(asked.reader).toHaveLength(1)
+    expect(asked.reader[0]!.prompt).not.toContain(HIDDEN_FIELD)
+  })
+
+  it('before anything was found out about the epic: a field that is off stays off by the key its link has', async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    model.reader = () => Promise.reject(new Error('no answer'))
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.field', { field: FIELD, on: false })
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    await until((now) => now.run?.kind === 'failed')
+    expect(existsSync(kept('base.json'))).toBe(false)
+    move(KEYS)
+    expect(contextOf(await call('jira.open', { ref: 'OPS-1' })).fields).toMatchObject([{ on: false }])
+  })
+
+  describe('and an earlier worfy read them without a word to the fields', () => {
+    const MORE = 'customfield_10999'
+    const fields = async () => contextOf(await call('jira.show')).fields
+    beforeEach(async () => {
+      await decidedAll()
+      const settings = JSON.stringify({ ...settingsOf(), fieldsOff: { 'example.atlassian.net/ST': [FIELD, MORE] } })
+      move(KEYS)
+      await call('jira.open', { ref: 'OPS-1' })
+      writeFileSync(join(dataDir, 'jira', 'settings.json'), settings)
+      const { fieldsFrom, ...link } = JSON.parse(textOf('link.json')) as Record<string, unknown>
+      expect([fieldsFrom, link.key]).toEqual(['ST-1', 'OPS-1'])
+      writeFileSync(kept('link.json'), JSON.stringify(link))
+      call = start()
+    })
+
+    it('one that was off stays off, before anything is read and after Research again', async () => {
+      expect(await fields()).toMatchObject([{ on: false }])
+      await again()
+      expect(settingsOf().fieldsOff?.['example.atlassian.net/OPS']).toEqual([FIELD, MORE])
+      for (const { prompt } of asked.reader) expect(prompt).not.toContain(HIDDEN_FIELD)
+    })
+
+    it.each([['at once', false], ['after a read', true]])('turned on by the person %s it stays on: the choice of before is carried once', async (_when, reads) => {
+      if (reads) await call('jira.open', { ref: 'OPS-1' })
+      expect(contextOf(await call('jira.field', { field: FIELD, on: true })).fields).toMatchObject([{ on: true }])
+      await call('jira.open', { ref: 'OPS-1' })
+      expect(await fields()).toMatchObject([{ on: true }])
+      // The project it left has its own choice still.
+      expect(settingsOf().fieldsOff).toEqual({ 'example.atlassian.net/ST': [FIELD, MORE], 'example.atlassian.net/OPS': [MORE] })
+    })
+  })
+
+  it('read by another window while Research works: the run stops, for its result has the keys of before', async () => {
+    await decidedAll()
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const { length } = asked.research
+    model.research = async () => {
+      await released
+      return researchAnswer({ questions: [] })
+    }
+    await call('jira.researchAgain')
+    await vi.waitFor(() => expect(asked.research).toHaveLength(length + 1), WAIT)
+    move(KEYS)
+    await call('jira.open', { ref: 'OPS-1' })
+    const before = files()
+    release()
+    const { run } = await until((now) => now.run?.kind === 'failed')
+    expect(run).toMatchObject({ message: expect.stringContaining('was changed while Research ran') as string })
+    expect(files()).toEqual(before)
+  })
+
+  it('a result of a newer worfy is left as it is, and the epic is read all the same', async () => {
+    await decidedAll()
+    move(KEYS)
+    writeFileSync(kept('scoping.json'), '{"version":2}')
+    writeFileSync(kept('base.json'), '{"version":2}')
+    const before = textOf('answers.json')
+    expect((await call('jira.open', { ref: 'OPS-1' }) as JiraScreen).inWork).toMatchObject([{ key: 'OPS-1' }])
+    expect([textOf('scoping.json'), textOf('answers.json')]).toEqual(['{"version":2}', before])
+  })
+})
+
+describe('the site of Jira has another address', () => {
+  const NEW = 'https://renamed.atlassian.net'
+
+  it('Research again finds it by its id, and a field that is off stays off in every epic, read again or not', async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    jira.issues.push({ id: '20000', key: 'ST-9', summary: 'Another epic', description: 'Prices.', fields: { Notes: HIDDEN_FIELD } })
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.field', { field: FIELD, on: false })
+    await researched()
+    await call('jira.startWork', { id: '20000', url: `${SITE.url}/browse/ST-9` })
+    await vi.waitFor(async () => expect(((await call('jira.triage', { id: '20000' })) as TriageView).result).not.toBeNull(), WAIT)
+    // Another site of the same sign-in stands beside it.
+    jira.sites = [OTHER_SITE, { ...SITE, url: NEW }]
+    jira.issues[1]!.description = 'A new text.'
+    await again()
+    expect(settingsOf()).toMatchObject({ site: { url: NEW }, fieldsOff: { 'renamed.atlassian.net/ST': [FIELD] } })
+    expect((await call('jira.show') as JiraScreen).epic?.url).toBe(`${NEW}/browse/ST-1`)
+    for (const id of [ID, '20000']) expect(contextOf(await call('jira.show', { id })).fields).toMatchObject([{ on: false }])
+    // An address from before still opens, also of an epic that was not read since.
+    expect((await call('jira.open', { ref: `${SITE.url}/browse/ST-9` }) as JiraScreen).epic?.url).toBe(`${NEW}/browse/ST-9`)
+    expect(contextOf(await call('jira.field', { id: '20000', field: FIELD, on: true })).fields).toMatchObject([{ on: true }])
+    expect(contextOf(await call('jira.show')).fields).toMatchObject([{ on: true }])
+    for (const { prompt } of asked.reader) expect(prompt).not.toContain(HIDDEN_FIELD)
+  })
+
+  it('the address of before goes to the model no more than that of now, and the same text is not sent again', async () => {
+    const texts = (host: string): void => {
+      jira.issues[2]!.description = `See https://${host}/browse/ST-4, or write to export@${host}.`
+    }
+    texts('example.atlassian.net')
+    await researched()
+    jira.sites = [{ ...SITE, url: NEW }]
+    await again()
+    expect(asked.reader).toHaveLength(1)
+    // The team mends the links: for the model it is the same text.
+    texts('renamed.atlassian.net')
+    await again()
+    expect(asked.reader).toHaveLength(1)
+    jira.issues[2]!.description = `Another text: ${SITE.url}/browse/ST-4, ${NEW}/browse/ST-4, export@example.atlassian.net, export@renamed.atlassian.net.`
+    await again()
+    expect(asked.reader).toHaveLength(2)
+    for (const { prompt } of [...asked.reader, ...asked.research]) expect(prompt).not.toMatch(/(?:example|renamed)\.atlassian\.net/u)
+  })
+
+  it('also when the address of before has a word in it that Masking hides', async () => {
+    words.setWords('p1', ['example'])
+    jira.issues[2]!.description = `See ${SITE.url}/browse/ST-4.`
+    await researched()
+    jira.sites = [{ ...SITE, url: NEW }]
+    await again()
+    expect(asked.reader).toHaveLength(1)
+  })
+
+  it('an earlier worfy read the epic under it and kept the one of before: a field that is off stays off', async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    jira.issues[2]!.description = `See ${SITE.url}/browse/ST-4.`
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.field', { field: FIELD, on: false })
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    await until((now) => now.run === null && now.result !== null)
+    writeFileSync(kept('snapshot.json'), textOf('snapshot.json').replace(`"site":"${SITE.url}"`, `"site":"${NEW}"`))
+    expect(settingsOf().site.url).toBe(SITE.url)
+    // Another text, so that the Reader is asked once more.
+    writeFileSync(kept('snapshot.json'), textOf('snapshot.json').replace('See ', `Write to export@renamed.atlassian.net, or `))
+    await call('jira.researchStart')
+    await ended()
+    expect(asked.reader).toHaveLength(2)
+    for (const { prompt } of asked.reader) for (const text of [HIDDEN_FIELD, 'example.atlassian.net', 'renamed.atlassian.net']) expect(prompt).not.toContain(text)
+    expect(contextOf(await call('jira.field', { field: FIELD, on: true })).fields).toMatchObject([{ on: true }])
+  })
+
+  it('a field of an epic that was only opened before the site was renamed is turned off by the address of now', async () => {
+    jira.issues[1]!.fields = { Notes: HIDDEN_FIELD }
+    jira.issues.push({ id: '20000', key: 'OPS-9', summary: 'Another epic', description: 'Prices.' })
+    await call('jira.startWork', { id: '20000', url: `${SITE.url}/browse/OPS-9` })
+    await call('jira.open', { ref: 'ST-1' })
+    jira.sites = [{ ...SITE, url: NEW }]
+    new JiraStore(dataDir).knowSite({ id: SITE.cloudId, url: NEW })
+    expect(contextOf(await call('jira.field', { field: FIELD, on: false })).fields).toMatchObject([{ on: false }])
+    expect(settingsOf().fieldsOff).toEqual({ 'renamed.atlassian.net/ST': [FIELD] })
+  })
+
+  it('what was off by its new address already stays off beside that of the old one', async () => {
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    const file = join(dataDir, 'jira', 'settings.json')
+    const fieldsOff = { 'example.atlassian.net/ST': ['a', 'b'], 'renamed.atlassian.net/ST': ['b', 'c'], 'renamed.atlassian.net/OPS': ['d'], 'second.atlassian.net/ST': ['e'] }
+    // In either order of the file.
+    for (const entries of [Object.entries(fieldsOff), Object.entries(fieldsOff).toReversed()]) {
+      writeFileSync(file, JSON.stringify({ ...settingsOf(), site: { id: SITE.cloudId, url: SITE.url }, fieldsOff: Object.fromEntries(entries) }))
+      new JiraStore(dataDir).knowSite({ id: SITE.cloudId, url: NEW })
+      const off = Object.fromEntries(Object.entries(settingsOf().fieldsOff!).map(([project, fields]) => [project, fields.toSorted()]))
+      expect(off).toEqual({ 'renamed.atlassian.net/ST': ['a', 'b', 'c'], 'renamed.atlassian.net/OPS': ['d'], 'second.atlassian.net/ST': ['e'] })
+    }
+  })
+
+  it('the old address belongs to another site now: Research again reads the one the epic is of', async () => {
+    await researched()
+    jira.sites = [{ ...OTHER_SITE, url: SITE.url }, { ...SITE, url: NEW }]
+    await again()
+    expect(jira.calls.filter(({ tool }) => tool === 'getJiraIssue').at(-1)?.args).toMatchObject({ cloudId: SITE.cloudId })
+  })
+
+  it('a sign-in that does not reach it any more is told as before', async () => {
+    await researched()
+    jira.sites = [OTHER_SITE]
+    await call('jira.researchAgain')
+    const { run } = await until((now) => now.run?.kind === 'failed')
+    expect(run).toMatchObject({ message: 'This sign-in does not reach example.atlassian.net. It reaches second.atlassian.net.' })
+  })
+})
+
+describe('an epic that grows past the stories worfy takes at once', () => {
+  /** Adds `count` stories to the three there are. */
+  const grow = (count: number): void => {
+    const from = jira.issues.length
+    for (let at = from; at < from + count; at++) jira.issues.push({ id: String(20_000 + at), key: `ST-${100 + at}`, summary: `Story ${at}`, parent: 'ST-1', description: 'A text.' })
+    jira.pageSize = 100
+  }
+  const idsOf = async (): Promise<string[]> => ((await call('jira.show')) as JiraScreen).epic!.stories.map(({ id }) => id)
+  const failure = async (): Promise<string> => {
+    const { run } = await until((now) => now.run?.kind === 'failed')
+    return run?.kind === 'failed' ? run.message : ''
+  }
+
+  it('after Research: it asks for a choice, and begins with it; what was found and decided stays', async () => {
+    grow(92)
+    const first = await researched()
+    expect(first.research.stories).toHaveLength(95)
+    await decide(answers({ q1: option('From the last download') }), seenOf(first))
+    await decide({ do: 'leave', story: 'ST-3', out: true }, { ...seenOf(first), revision: 1 })
+    const before = files()
+    grow(6)
+    await call('jira.researchAgain')
+    expect(await failure()).toBe('This epic has more than 100 stories now. Choose up to 100 of them, and press Research again.')
+    expect(files()).toEqual(before)
+    // The window has all of them to choose from.
+    const all = await idsOf()
+    expect(all).toHaveLength(101)
+    const { length } = asked.research
+    model.research = () => researchAnswer({ questions: [{ ...question(), id: 'q1' }] as never })
+    const before60 = told
+    const begins = call('jira.researchAgain', { stories: all.slice(0, 60) })
+    // Every window hears of the choice at once, before Jira is read anew, which tells them too.
+    expect(told).toBe(before60 + 1)
+    await begins
+    const now = await ended()
+    expect(asked.research).toHaveLength(length + 1)
+    expect(now.research.stories).toHaveLength(60)
+    expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option('From the last download'))
+    expect(screen(now).places).toMatchObject({ 'ST-3': 'out', 'ST-4': 'start' })
+    expect((await view()).chosen).toEqual(all.slice(0, 60))
+    // One more story does not ask again: the choice holds.
+    grow(1)
+    expect((await again()).research.stories).toHaveLength(60)
+    expect(await idsOf()).toHaveLength(102)
+  })
+
+  it('between Triage and the first Research: the same', async () => {
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    await until((now) => now.run === null && now.result !== null)
+    grow(98)
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.researchStart')
+    expect(await failure()).toContain('Choose up to 100 of them, and press Research.')
+    const three = (await idsOf()).slice(0, 3)
+    const before = told
+    await call('jira.researchStart', { stories: three })
+    expect(told).toBe(before + 1)
+    expect((await ended()).research.stories.map(({ key }) => key)).toEqual(['ST-2', 'ST-3', 'ST-4'])
+  })
+
+  it('a choice that comes while a Research runs, or for one that was not made yet, changes nothing', async () => {
+    grow(98)
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    const all = await idsOf()
+    await call('jira.researchStart', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toBeUndefined()
+    await call('jira.chooseStories', { stories: all.slice(0, 3) })
+    await until((now) => now.run === null && now.result !== null)
+    await call('jira.researchAgain', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toHaveLength(3)
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    model.research = () => released.then(() => researchAnswer())
+    await call('jira.researchStart')
+    await call('jira.researchStart', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toHaveLength(3)
+    release()
+    expect((await ended()).research.stories).toHaveLength(3)
   })
 })

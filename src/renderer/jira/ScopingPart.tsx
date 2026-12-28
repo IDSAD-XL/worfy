@@ -5,6 +5,7 @@
 // The texts are a model's: they are shown as text, never as Markdown or a link, and no story has a number of lines.
 // `scoping.md` holds what Research found too (src/main/jira/scoping-text.ts): what is added here of it is added there.
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import { planOf, readyText, teamCount, teamText, verdictText, NO_DECISIONS, type Decisions } from '../../shared/jira/plan-state'
 import { heldBy, ticketsText, type Research } from '../../shared/jira/scoping'
 import type { TriageView } from '../../shared/jira/triage'
@@ -14,6 +15,7 @@ import { Button } from '../theme/Button'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { showToast } from '../toast/toasts'
 import { focusDecide, focusQuestion } from './focus-question'
+import { beingWritten } from './own-words'
 import { Questions } from './Questions'
 import { SizeScale } from './SizeScale'
 import { StoryBoard } from './StoryBoard'
@@ -56,8 +58,11 @@ function Scoping({ projectId, epic, research, decisions: kept, answersLost, take
     taken: new Map(taken.map(({ story, epic: name }) => [story, name])),
   })
   const titles = new Map(epic.stories.map(({ key, title }) => [key, title]))
+  const has = new Set(research.stories.map(({ key }) => key))
+  const part = epic.stories.length > MAX_SCOPED_STORIES ? { has: epic.stories.filter(({ key }) => has.has(key)).length, of: epic.stories.length } : null
   const firstOpen = plan.questions.find(({ answer }) => answer === null)?.question.id ?? null
-  const [open, setOpen] = useState(firstOpen)
+  // Back from another epic, the person finds the answer they were writing.
+  const [open, setOpen] = useState(() => beingWritten({ projectId, id: epic.id }) ?? firstOpen)
   // Another Research may have done away with it. Set, not reckoned: the one that stands in for it stays open once it is answered.
   if (open !== null && plan.questions.every(({ question }) => question.id !== open)) setOpen(firstOpen)
   const [story, setStory] = useState<string | null>(null)
@@ -110,9 +115,9 @@ function Scoping({ projectId, epic, research, decisions: kept, answersLost, take
       )}
       {answersLost === true ? <p className="w-jira-error">worfy could not read the answers you gave here before, so every question is open again. The damaged file stays in the data folder of worfy until Unlink.</p> : null}
       <div className="w-jira-plan__main">
-        <Questions root={questionsRoot} plan={plan} decisions={decisions} open={open} onOpen={setOpen} onDecide={decide} notKept={notKept} />
+        <Questions root={questionsRoot} epic={{ projectId, id: epic.id }} plan={plan} decisions={decisions} open={open} onOpen={setOpen} onDecide={decide} />
         <div className="w-jira-plan__right">
-          <StoryBoard plan={plan} titles={titles} lit={new Set(asked === undefined ? [] : heldBy(asked))} open={story} onOpen={setStory} onQuestion={showQuestion} onLeave={(id, out) => decide({ do: 'leave', story: id, out })} />
+          <StoryBoard plan={plan} part={part} titles={titles} lit={new Set(asked === undefined ? [] : heldBy(asked))} open={story} onOpen={setStory} onQuestion={showQuestion} onLeave={(id, out) => decide({ do: 'leave', story: id, out })} />
           <Records research={research} />
         </div>
       </div>
