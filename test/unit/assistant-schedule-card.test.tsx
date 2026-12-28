@@ -11,6 +11,7 @@
 // - a Project over several repositories: either card says «Runs in:» and Accepts; one without git is named, and neither
 //   does (worfy-polish ticket 343);
 // - the fields of a new Schedule stand on Waits and on Chat alike, while the proposal waits (worfy-polish ticket 448).
+// - Enter pressed twice, or held, on Accept makes one Schedule, not that of the next card too (worfy-polish ticket 530).
 // Every Project, Schedule and text is invented.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -24,6 +25,7 @@ import type { ScheduleView } from '../../src/shared/ipc/schedules'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { ms } from '../time-scale'
 import { chooseOption, valueOf } from './own-fields'
+import { pressEnter } from './press-enter'
 
 const SHOP = 'shop-0000000a'
 /** A Project whose folder is no git repository. */
@@ -345,7 +347,7 @@ describe('the card of a new Schedule on both tabs of the section (worfy-polish 4
 
   /** The section as the sidebar draws it: main's view, kept current through `assistant.changed`. */
   async function section(proposals: WindowProposal[]): Promise<{ change: (proposals: WindowProposal[]) => void }> {
-    preload({ 'assistant.open': () => ({ ok: true, value: { view: view(proposals), reveal: false } }) })
+    preload({ 'assistant.open': () => ({ ok: true, value: { view: view(proposals), reveal: false } }), 'assistantChanges.open': () => ({ ok: true, value: { cards: [] } }) })
     const [{ AssistantPanel }, { followAssistant, useAssistant }] = await Promise.all([import('../../src/renderer/assistant/AssistantPanel'), import('../../src/renderer/assistant/useAssistant')])
     const heard = new Map<string, (payload: unknown) => void>()
     ;(globalThis as { worfy?: WorfyBridge }).worfy!.on = (channel, handler) => {
@@ -389,6 +391,23 @@ describe('the card of a new Schedule on both tabs of the section (worfy-polish 4
     expect(Object.keys(useAssistant.getState().filled).sort()).toEqual(['prop-1', 'prop-2'])
     change([second])
     expect(Object.keys(useAssistant.getState().filled)).toEqual(['prop-2'])
+  })
+
+  it.each(['Waits', 'Chat'])('on %s, Enter on Accept again and again makes the Schedule of that card alone: the next one is not read yet', async (where) => {
+    const { change } = await section([first, second])
+    tab(where)
+    await active(article())
+    await active(article('Weekly audit'))
+    act(() => button(article(), 'Accept').focus())
+    pressEnter()
+    await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
+    change([second])
+    expect(screen.queryByRole('article', { name: 'Daily audit' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message to Assistant' }))
+    pressEnter(3)
+    await act(async () => undefined)
+    expect(sent('schedules.create')).toEqual([{ fields: FIELDS, from: { kind: 'chat', proposalId: 'prop-1' } }])
+    expect(button(article('Weekly audit'), 'Accept').getAttribute('aria-disabled')).toBe('false')
   })
 })
 

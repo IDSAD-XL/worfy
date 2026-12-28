@@ -488,7 +488,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
 }
 
 function Memory({ view }: { view: AssistantSettingsView }): ReactElement {
-  // Delete takes its rule away: the next one, or without one the tab, has the focus.
+  // Delete takes its rule away, and nothing brings it back: the next rule, not its Delete, has the focus, or without one the tab.
   useKeptFocus({ in: '.w-asst-set__rule', rows: '.w-asst-set__rule', or: () => document.querySelector<HTMLElement>('.w-asst-set__tabs [aria-selected="true"]') })
   if (view.rules.length === 0) return <p className="w-asst-set__note" data-setting={MEMORY.label}>No rules yet. A dislike on an item writes one here.</p>
   return (

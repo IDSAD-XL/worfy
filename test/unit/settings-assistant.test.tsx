@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantSettingsView } from '../../src/shared/assistant/settings-view'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
+import { pressEnter } from './press-enter'
 
 const NOW = Date.now()
 const MIN = 60_000
@@ -403,10 +404,10 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     await waitFor(() => expect(sent('assistant.forgetRule')).toEqual([{ ruleId: 'rule-1' }]))
   })
   // worfy-polish ticket 530.
-  it('Delete gives the focus to Delete of the next rule, and after the last one to the tab', async () => {
+  it('Delete gives the focus to the next rule, not to its Delete, and after the last one to the tab; a held or a second Enter deletes no other rule', async () => {
     const rules = [1, 2].map((n) => ({ id: `rule-${n}`, text: `Rule ${n}`, duty: 'source:slack', createdAt: NOW }))
     const shown = panel({ rules })
-    await mount(appSettings(), shown)
+    const { sent } = await mount(appSettings(), shown)
     const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
     tab('Memory')
     const deletes = (): HTMLElement[] => screen.queryAllByRole('button', { name: 'Delete' })
@@ -417,8 +418,14 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
       await waitFor(() => expect(deletes()).toHaveLength(count))
     }
     act(() => deletes()[0]!.focus())
+    pressEnter()
     await left(1)
-    expect(document.activeElement).toBe(deletes()[0])
+    expect(document.activeElement).toBe(screen.getByTestId('settings-assistant-rule'))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })
+    pressEnter(3)
+    expect(sent('assistant.forgetRule')).toEqual([{ ruleId: 'rule-1' }])
+    act(() => deletes()[0]!.focus())
+    pressEnter()
     await left(0)
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Memory' }))
   })

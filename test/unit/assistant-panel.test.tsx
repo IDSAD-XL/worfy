@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHAT_DOES_MORE, CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
+import { pressEnter } from './press-enter'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -865,39 +866,139 @@ describe('the section by the keyboard and a screen reader (worfy-polish ticket 5
     expect(useAssistant.getState().tab).toBe('journal')
   })
 
-  it('Dismiss gives the focus to Dismiss of the next item, and after the last one to the tab', () => {
+  const field = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Message to Assistant' })
+  const buttons = (name: string): HTMLElement[] => screen.queryAllByRole('button', { name })
+  const draft = (value: string): void => void fireEvent.change(field(), { target: { value } })
+  const calls = (channel: string): unknown[] => ipc.invoke.mock.calls.filter(([each]) => each === channel).map(([, input]) => input)
+  const changes = (id: string, state: 'waiting' | 'running' | 'dismissed' = 'waiting') => ({ id, at: NOW, state, notice: null, seen: id, changes: [{ id: 'one', title: `Settings of ${id}`, about: null, rows: [], list: [], note: null, link: null, schedule: null, machine: null, state: 'waiting' as const, error: null, result: null, undo: 'none' as const }] })
+  const asks = (requestId: string): NonNullable<AssistantView['questions']>[number] => ({ type: 'permission_request', requestId, toolUseId: requestId, suggestions: [], toolName: 'Bash', subject: 'ls', title: 'Claude wants to run a command', description: 'List', input: { command: 'ls' }, options: [{ id: 'o-allow', kind: 'allow', label: 'Allow' }], blockedPath: null })
+  const setting = (id: string, applied: number | null = null) => ({ id, title: `Change ${id}`, why: 'You asked for it.', prepare: null, change: { rows: [{ label: 'Slack interval', before: 'Every 10 min', after: 'Every 20 min' }], applied }, createdAt: NOW, rating: null })
+  const HELLO = said('m1', 'you', 'Hi')
+  const LINE = { ...said('l1', 'assistant', CHAT_LINE_TEXT['new-chat']), line: 'new-chat' as const }
+
+  it('Dismiss of an item gives the focus to the next item itself, not to its Dismiss, and after the last one to the message field', () => {
     const { rerender } = render(<AssistantPanel view={view()} />)
-    const dismiss = (id: string) => within(card(id)).getByRole('button', { name: 'Dismiss' })
-    focus(dismiss('item-1'))
+    focus(within(card('item-1')).getByRole('button', { name: 'Dismiss' }))
     rerender(<AssistantPanel view={view({ items: [RED] })} />)
-    expect(document.activeElement).toBe(dismiss('item-2'))
+    expect(document.activeElement).toBe(card('item-2'))
+    focus(within(card('item-2')).getByRole('button', { name: 'Dismiss' }))
     rerender(<AssistantPanel view={view({ items: [] })} />)
-    expect(document.activeElement).toBe(tab(/Waits/u))
+    expect(document.activeElement).toBe(field())
   })
 
-  it('New chat turns inactive with its press: the focus goes to the message field', () => {
+  it('Dislike gives the focus to the card it leaves, and Show again to the next hidden item, never to a button', () => {
+    const rule = { id: 'rule-1', text: 'Hide Slack messages of shop-api' }
+    const hidden = [item({ rating: 'dislike' }), item({ id: 'item-3', title: 'Third' })].map((each) => ({ item: each, rule }))
+    const { rerender } = render(<AssistantPanel view={view({ items: [item()] })} />)
+    focus(within(card('item-1')).getByRole('button', { name: 'Dislike' }))
+    act(() => useAssistant.setState({ gone: [{ item: item(), rule }] }))
+    rerender(<AssistantPanel view={view({ items: [], hidden })} />)
+    expect(document.activeElement).toBe(screen.getByTestId('assistant-gone'))
+    act(() => useAssistant.setState({ gone: [] }))
+
+    fireEvent.click(within(screen.getByTestId('assistant-hidden')).getByRole('button', { name: 'Show' }))
+    focus(buttons('Show again')[0]!)
+    rerender(<AssistantPanel view={view({ items: [], hidden: hidden.slice(1) })} />)
+    expect(buttons('Show again')).toHaveLength(1)
+    expect(document.activeElement).toBe(buttons('Show again')[0]!.closest('.w-asst-hidden'))
+  })
+
+  it('New chat turns inactive with its press: the focus goes to the message field, or to the tab when a draft waits in it', () => {
     useAssistant.setState({ tab: 'chat' })
-    const { rerender } = render(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi')] })} />)
-    focus(screen.getByRole('button', { name: 'New chat' }))
-    rerender(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), { ...said('l1', 'assistant', CHAT_LINE_TEXT['new-chat']), line: 'new-chat' as const }] })} />)
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [HELLO] })} />)
+    focus(buttons('New chat')[0]!)
+    rerender(<AssistantPanel view={view({ conversation: [HELLO, LINE] })} />)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' }).disabled).toBe(true)
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message to Assistant' }))
+    expect(document.activeElement).toBe(field())
+    rerender(<AssistantPanel view={view({ conversation: [HELLO] })} />)
+    draft('Not finished')
+    focus(buttons('New chat')[0]!)
+    rerender(<AssistantPanel view={view({ conversation: [HELLO, LINE] })} />)
+    expect(document.activeElement).toBe(tab(/Chat/u))
   })
 
   it('Dismiss of a card of changes and the answer to a question give the focus to the message field, not to the next card or question', () => {
     useAssistant.setState({ tab: 'chat' })
-    const changes = (id: string, state: 'waiting' | 'dismissed') => ({ id, at: NOW, state, notice: null, seen: id, changes: [{ id: 'one', title: `Settings of ${id}`, about: null, rows: [], list: [], note: null, link: null, schedule: null, machine: null, state: 'waiting' as const, error: null, result: null, undo: 'none' as const }] })
-    const asks = (requestId: string): NonNullable<AssistantView['questions']>[number] => ({ type: 'permission_request', requestId, toolUseId: requestId, suggestions: [], toolName: 'Bash', subject: 'ls', title: 'Claude wants to run a command', description: 'List', input: { command: 'ls' }, options: [{ id: 'o-allow', kind: 'allow', label: 'Allow' }], blockedPath: null })
-    act(() => useChangeCards.setState({ cards: [changes('shop', 'waiting'), changes('till', 'waiting')] }))
+    act(() => useChangeCards.setState({ cards: [changes('shop'), changes('till')] }))
     const { rerender } = render(<AssistantPanel view={view({ questions: [asks('r-1'), asks('r-2')] })} />)
-    const field = screen.getByRole('textbox', { name: 'Message to Assistant' })
-    focus(screen.getAllByRole('button', { name: 'Dismiss' })[0]!)
-    act(() => useChangeCards.setState({ cards: [changes('shop', 'dismissed'), changes('till', 'waiting')] }))
-    expect(screen.getAllByRole('button', { name: 'Dismiss' })).toHaveLength(1)
-    expect(document.activeElement).toBe(field)
-    focus(screen.getAllByRole('button', { name: 'Allow' })[0]!)
+    focus(buttons('Dismiss')[0]!)
+    act(() => useChangeCards.setState({ cards: [changes('shop', 'dismissed'), changes('till')] }))
+    expect(buttons('Dismiss')).toHaveLength(1)
+    expect(document.activeElement).toBe(field())
+    focus(buttons('Allow')[0]!)
     rerender(<AssistantPanel view={view({ questions: [asks('r-2')] })} />)
-    expect(screen.getAllByRole('button', { name: 'Allow' })).toHaveLength(1)
-    expect(document.activeElement).toBe(field)
+    expect(buttons('Allow')).toHaveLength(1)
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('two cards of changes in Chat: Enter on Accept twice, or held, accepts the first alone', async () => {
+    useAssistant.setState({ tab: 'chat' })
+    act(() => useChangeCards.setState({ cards: [changes('shop'), changes('till')] }))
+    render(<AssistantPanel view={view()} />)
+    focus(buttons('Accept')[0]!)
+    pressEnter()
+    await waitFor(() => expect(calls('assistantChanges.accept')).toHaveLength(1))
+    act(() => useChangeCards.setState({ cards: [changes('shop', 'running'), changes('till')] }))
+    expect(buttons('Accept')).toHaveLength(1)
+    expect(document.activeElement).toBe(field())
+    pressEnter(3)
+    await act(async () => undefined)
+    expect(calls('assistantChanges.accept')).toEqual([{ cardId: 'shop', seen: 'shop' }])
+  })
+
+  it('with a draft in the message field they give it to the tab: one more Enter sends nothing', () => {
+    useAssistant.setState({ tab: 'chat' })
+    act(() => useChangeCards.setState({ cards: [changes('shop'), changes('till')] }))
+    render(<AssistantPanel view={view()} />)
+    draft('Not finished')
+    focus(buttons('Dismiss')[0]!)
+    act(() => useChangeCards.setState({ cards: [changes('shop', 'dismissed'), changes('till')] }))
+    expect(document.activeElement).toBe(tab(/Chat/u))
+    pressEnter()
+    expect(calls('assistant.send')).toEqual([])
+    expect(field().value).toBe('Not finished')
+  })
+
+  it('with the Assistant off the field takes no focus: the tab has it, and the next view does not move it to a button', () => {
+    useAssistant.setState({ tab: 'chat' })
+    act(() => useChangeCards.setState({ cards: [changes('shop'), changes('till')] }))
+    const { rerender } = render(<AssistantPanel view={view({ on: false })} />)
+    focus(buttons('Dismiss')[0]!)
+    act(() => useChangeCards.setState({ cards: [changes('shop', 'dismissed'), changes('till')] }))
+    expect(document.activeElement).toBe(tab(/Chat/u))
+    rerender(<AssistantPanel view={view({ on: false, conversation: [HELLO] })} />)
+    expect(document.activeElement).toBe(tab(/Chat/u))
+  })
+
+  it('two changes of the settings in Waits: Enter twice applies the first alone, and does not drop its card with the Undo', async () => {
+    let proposals = [setting('p-1'), setting('p-2')]
+    const { rerender } = render(<AssistantPanel view={view({ proposals })} />)
+    ipc.invoke.mockImplementation((channel: string) => {
+      if (channel === 'assistant.apply') proposals = [setting('p-1', NOW), setting('p-2')]
+      return Promise.resolve({ ok: true, value: {} })
+    })
+    focus(buttons('Apply')[0]!)
+    pressEnter()
+    await waitFor(() => expect(calls('assistant.apply')).toHaveLength(1))
+    rerender(<AssistantPanel view={view({ proposals })} />)
+    expect(document.activeElement).toBe(field())
+    pressEnter()
+    await act(async () => undefined)
+    expect(calls('assistant.apply')).toEqual([{ proposalId: 'p-1' }])
+    expect(calls('assistant.dismissProposal')).toEqual([])
+
+    // Not now takes the card away: the focus does not go on to the next one either, though items follow it.
+    focus(buttons('Not now')[0]!)
+    rerender(<AssistantPanel view={view({ proposals: [setting('p-1', NOW)] })} />)
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('a held Enter in the message field sends nothing', async () => {
+    render(<AssistantPanel view={view()} />)
+    draft('Not finished')
+    expect(fireEvent.keyDown(field(), { key: 'Enter', repeat: true })).toBe(false)
+    await act(async () => undefined)
+    expect(calls('assistant.send')).toEqual([])
+    expect(field().value).toBe('Not finished')
   })
 })

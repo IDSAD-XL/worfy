@@ -88,11 +88,11 @@ export function AssistantSpeech({ sidebar }: { sidebar: SidebarState }): ReactEl
   // 161), with the count of events the card showed of it. The items stay in the list, in their state; the card speaks
   // again only of what comes after.
   const close = () => closeCard(queue)
-  // The card goes with its buttons: the focus goes to the next card, else to the Assistant's button of the rail, or of
-  // the Sidebar while that is hidden. Open leads to another place, which takes the focus itself.
+  // The card goes with its buttons: the focus goes to the text of the next card, else to the Assistant's button of the
+  // rail, or of the Sidebar while that is hidden. Open leads to another place, which takes the focus itself.
   useKeptFocus({
     in: '.w-asst-say',
-    or: (lost) => (lost.dataset.action === 'open' ? null : ['.w-asst-say__head button', `[data-section-tab="${ASSISTANT_SECTION}"]`, SIDEBAR_TOGGLE_SELECTOR].map((each) => document.querySelector<HTMLElement>(each)).find((each) => each !== null)),
+    or: (lost) => (lost.dataset.action === 'open' ? null : ['.w-asst-say__body[tabindex]', `[data-section-tab="${ASSISTANT_SECTION}"]`, SIDEBAR_TOGGLE_SELECTOR].map((each) => document.querySelector<HTMLElement>(each)).find((each) => each !== null)),
   })
   useEffect(() => {
     if (card === null) return
@@ -143,7 +143,8 @@ export function AssistantSpeech({ sidebar }: { sidebar: SidebarState }): ReactEl
                   <ItemMeta item={card.item} />
                   <ItemSource item={card.item} />
                 </div>
-                <ItemActions item={card.item} from="say" />
+                {/* Keyed too: the buttons of the next item are not those pressed, or a second Enter would act on it unread. */}
+                <ItemActions key={`${card.item.id} actions`} item={card.item} from="say" />
               </>
             ) : (
               <div className="w-asst-say__body w-asst-say__body--backlog">Close this, and the card tells only of what comes next.</div>

@@ -174,7 +174,7 @@ export function FinishReviewDialog({ projectId, repo, number, draft, current, he
   const choose = (each: ReviewEvent): void => {
     if (canChoose(each)) setEvent(each)
   }
-  // Remove takes its comment away: the next Remove, or without one the summary, has the focus.
+  // Remove takes its comment away: the next comment, or without one the summary, has the focus.
   useKeptFocus({ in: '.w-pr-review-finish', rows: '.w-pr-review-finish__item', or: () => document.querySelector<HTMLElement>('.w-pr-review-finish__summary') })
 
   const close = (): void => {

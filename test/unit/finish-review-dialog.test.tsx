@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import { ms } from '../time-scale'
 import { UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { pressEnter } from './press-enter'
 
 const PROJECT = 'web-00000001'
 const REPO = 'example-org/web'
@@ -511,14 +512,15 @@ describe('the dialog by the keyboard (worfy-polish ticket 530)', () => {
     expect(radio('Comment').getAttribute('aria-checked')).toBe('true')
   })
 
-  it('Remove gives the focus to the next Remove, and after the last one to the summary', async () => {
+  it('Remove gives the focus to the next comment, not to its Remove, and after the last one to the summary; a held Enter removes one', async () => {
     preload()
     await mount(draftOf(TWO))
     act(() => removes()[0]!.focus())
-    fireEvent.click(removes()[0]!)
+    pressEnter(5)
     expect(removes()).toHaveLength(1)
-    expect(document.activeElement).toBe(removes()[0])
-    fireEvent.click(removes()[0]!)
+    expect(document.activeElement).toBe(removes()[0]!.closest('.w-pr-review-finish__item'))
+    act(() => removes()[0]!.focus())
+    pressEnter()
     expect(removes()).toEqual([])
     expect(document.activeElement).toBe(summary())
   })

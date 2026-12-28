@@ -10,6 +10,7 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantView, WindowItem } from '../../src/shared/assistant/window'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
+import { pressEnter } from './press-enter'
 
 const main = vi.hoisted(() => ({
   items: [] as WindowItem[],
@@ -433,5 +434,22 @@ describe('the speech card never runs past the window edge (worfy-polish 246)', (
       rail.remove()
       toggle.remove()
     }
+  })
+
+  it('Dislike by the keyboard gives the focus to the text of the next item: one more Enter, or a held one, does nothing to it', async () => {
+    main.closedOnce = true
+    main.items = [item('a'), item('b')]
+    await launch()
+    const pressed = screen.getByRole('button', { name: 'Dislike' })
+    act(() => pressed.focus())
+    pressEnter(3)
+    await settle()
+    expect(card()?.dataset['itemId']).toBe('b')
+    expect(screen.getByRole('button', { name: 'Dislike' })).not.toBe(pressed)
+    expect((document.activeElement as HTMLElement).classList.contains('w-asst-say__body')).toBe(true)
+    pressEnter(3)
+    await settle()
+    expect(main.calls.filter(([channel]) => channel === 'assistant.rate')).toHaveLength(1)
+    expect(card()?.dataset['itemId']).toBe('b')
   })
 })

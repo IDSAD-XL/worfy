@@ -46,6 +46,16 @@ const TABS: readonly { tab: AssistantTab; label: string }[] = [
 ]
 
 /**
+ * Where the focus goes from a card that asked for a decision, of whatever kind, and from the last row of a list: one more
+ * Enter decides nothing there. The message field, while it takes the focus and holds no draft that Enter would send; else
+ * the tab. Only what is marked `data-next-row` hands the focus to its next row, so a new kind of card comes here by itself.
+ */
+function neutralPlace(): HTMLElement | null {
+  const field = document.querySelector<HTMLTextAreaElement>('.w-asst-composer textarea')
+  return field !== null && !field.disabled && field.value === '' ? field : document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]')
+}
+
+/**
  * The card «before → after» of a change of the settings (ticket 15; story 26): each setting as it is and as it would be.
  * Nothing changes until Apply; Not now dismisses the proposal; once applied, the card says when and offers Undo (ticket
  * 25), which puts the settings back and shows Apply again, as the prototype does. A card applied before Undo existed
@@ -70,7 +80,8 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
           <span className="w-asst-change__after">{row.after}</span>
         </div>
       ))}
-      <div className="w-asst-change__foot">
+      {/* The key: Dismiss is not the button Apply was, or the focus would stay on it and a second Enter drop the card with its Undo. */}
+      <div key={String(applied)} className="w-asst-change__foot">
         {applied ? (
           <>
             <Icon name="check" />
@@ -185,7 +196,7 @@ function Group({ title, items, openOnly }: { title: string; items: readonly Wind
 function HiddenItem({ item, rule }: AssistantView['hidden'][number]): ReactElement {
   const acts = useActs(rule.id)
   return (
-    <div className="w-asst-hidden">
+    <div className="w-asst-hidden" data-next-row="">
       <s>{item.title}</s>
       <span className="w-mono">{rule.text}</span>
       <button type="button" className="w-asst-button" {...acts(() => void forgetRule(rule.id))}>
@@ -407,8 +418,6 @@ function MessageTime({ at, now }: { at: number; now: number }): ReactElement | n
 /** New chat, above the conversation, so in sight while it scrolls: active once the user wrote something below the last line. */
 function ChatBar({ view }: { view: AssistantView }): ReactElement {
   const acts = useActs('chat')
-  // The press turns New chat inactive: the next step is to write.
-  useKeptFocus({ in: '.w-asst-chatbar', or: () => document.querySelector<HTMLElement>('.w-asst-composer textarea') })
   const below = view.conversation.slice(view.conversation.findLastIndex((message) => message.line !== undefined) + 1)
   return (
     <div className="w-asst-chatbar">
@@ -464,9 +473,8 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
   }, [rows, newest, onScreen])
-  // Accept and Dismiss of a card and the answer to a question take their buttons away. Not to the next one of the same
-  // name: a second Enter would accept or allow what the person has not read.
-  useKeptFocus({ in: '.w-asst-changes, .w-asst-changes__ready, .w-asst-question', or: () => document.querySelector<HTMLElement>('.w-asst-composer textarea') })
+  // The cards of changes come by a store of their own, which draws the chat anew and not the panel (`Panel` below).
+  useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
     // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
     <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
@@ -603,7 +611,8 @@ function Composer({ on }: { on: boolean }): ReactElement {
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      send()
+      // A held Enter sends once.
+      if (!event.repeat) send()
     }
   }
   return (
@@ -691,8 +700,8 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
     if (focus === null) return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
-  // Dismiss, Dislike and the like take their row away: the next one, or without one the tab, has the focus.
-  useKeptFocus({ in: '.w-asst-body', rows: '.w-asst-item, .w-asst-change, .w-asst-gone, .w-asst-hidden', or: () => document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]') })
+  // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.
+  useKeptFocus({ in: '.w-asst-body, .w-asst-chatbar', rows: '[data-next-row]', or: neutralPlace })
   return (
     <Tabs className="w-asst" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
       <Status view={view} />
