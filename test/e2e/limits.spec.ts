@@ -107,24 +107,34 @@ async function textBoxes<K extends string>(window: Page, elements: Record<K, Loc
 
 const overlap = (a: TextBox, b: TextBox): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
-/** The 7-day reset time in test/fixtures/agent-scripts/limits.jsonl, turn 1 (Unix seconds). */
+/** The reset times in test/fixtures/agent-scripts/limits.jsonl, turn 1 (Unix seconds). */
+const FIXTURE_FIVE_HOUR_RESET = '1791184200'
 const FIXTURE_SEVEN_DAY_RESET = '1791795600'
 
+/** When the two windows of the test reset, in Unix seconds: two hours and three days from now. */
+interface Resets {
+  fiveHour: number
+  sevenDay: number
+}
+
 /**
- * The `limits` script with its 7-day reset three days from now, in a scripts folder of the test:
- * the fixture's time is a fixed one, and what turn 2 shows depends on it still being ahead.
+ * The `limits` script with its reset times moved to `resets`, in a scripts folder of the test: the fixture's times are
+ * fixed ones, a window past its reset shows no share (worfy-polish ticket 534), and what turn 2 shows depends on the
+ * 7-day one still being ahead.
  */
-function limitsScripts(): string {
+function limitsScripts(resets: Resets): string {
   const fixture = readFileSync(join(repoRoot, 'test', 'fixtures', 'agent-scripts', 'limits.jsonl'), 'utf8')
-  if (!fixture.includes(FIXTURE_SEVEN_DAY_RESET)) throw new Error('the limits fixture no longer has its 7-day reset time')
+  if (!fixture.includes(FIXTURE_FIVE_HOUR_RESET) || !fixture.includes(FIXTURE_SEVEN_DAY_RESET)) throw new Error('the limits fixture no longer has its reset times')
   const scripts = join(scratch, 'scripts')
   mkdirSync(scripts, { recursive: true })
-  writeFileSync(join(scripts, 'limits.jsonl'), fixture.replaceAll(FIXTURE_SEVEN_DAY_RESET, String(Math.floor(Date.now() / 1000) + 3 * 24 * 3600)))
+  writeFileSync(join(scripts, 'limits.jsonl'), fixture.replaceAll(FIXTURE_FIVE_HOUR_RESET, String(resets.fiveHour)).replaceAll(FIXTURE_SEVEN_DAY_RESET, String(resets.sevenDay)))
   return scripts
 }
 
 test('rate_limit_event fills the toolbar bars, they survive a restart marked with their age, and the status line file updates them', async () => {
-  const scripts = limitsScripts()
+  const start = Math.floor(Date.now() / 1000)
+  const resets: Resets = { fiveHour: start + 2 * 3600, sevenDay: start + 3 * 24 * 3600 }
+  const scripts = limitsScripts(resets)
   const first = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_AGENT_SCRIPTS: scripts, WORFY_AGENT_SCRIPT: 'limits' } })
   try {
     await expect(meter(first.window)).toHaveText(/Limits\s*no data yet/)
@@ -216,7 +226,7 @@ test('rate_limit_event fills the toolbar bars, they survive a restart marked wit
 
     // The status line bridge's file, replaced by a rename as the script does it.
     const temporary = join(dataDir, '.statusline-limits.json.e2e')
-    writeFileSync(temporary, JSON.stringify({ five_hour: { used_percentage: 91, resets_at: 1791202800 }, seven_day: { used_percentage: 9, resets_at: 1791777600 } }))
+    writeFileSync(temporary, JSON.stringify({ five_hour: { used_percentage: 91, resets_at: resets.fiveHour }, seven_day: { used_percentage: 9, resets_at: resets.sevenDay } }))
     renameSync(temporary, join(dataDir, 'statusline-limits.json'))
 
     await expect(animatedText(fiveHour.getByTestId('limit-five_hour-value'))).toHaveText('91%')
