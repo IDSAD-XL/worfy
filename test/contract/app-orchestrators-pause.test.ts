@@ -692,15 +692,20 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(h.prompts).toEqual([UPDATED, 'then the docs'])
   })
 
-  it('"New Orchestrator Session" while the message of a person is held in the one before: it does not hold the Epic any more (worfy-polish ticket 462)', async () => {
+  it('"New Orchestrator Session" while the message of a person is held in the one before: it goes along and holds the Epic there too, until they take it out (worfy-polish tickets 462 and 568)', async () => {
     const { h, end, settled } = await inLongTurn('claude')
     await h.orchestrator()!.interrupt()
     end()
     await h.idle()
     await h.orchestrators.newConversation(PROJECT)
     await h.idle()
-    expect(h.orchestrator()!.queued().items).toEqual([])
+    expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: STOP }], paused: true })
+    // Worfy may stop here: the next start does not let the Epic go past the message.
+    expect(settled()).toEqual([true])
     h.setPaused(false)
+    await h.reported(OUTRUN)
+    expect(h.prompts).toEqual([UPDATED])
+    h.orchestrator()!.removeQueued(h.orchestrator()!.queued().items[0]!.id)
     await h.reported('continued')
     await vi.waitFor(() => expect(h.prompts).toEqual([UPDATED, EPIC]), UNTIL)
     expect(settled()).toEqual([])

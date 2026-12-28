@@ -615,7 +615,8 @@ describe('the views main sends (worfy-polish ticket 217)', () => {
     h.sessions.interrupted(PROJECT, 'node-run', queued('of continuity'))
     expect(texts()).toStrictEqual(['of continuity'])
     if (!runs) {
-      h.sessions.close('node-run')
+      // Its queue is taken: a person's messages in it would refuse the close (worfy-polish ticket 568).
+      h.sessions.close('node-run', 0, () => [])
       await h.until('node-run', 'closed')
     }
     h.sessions.interrupted(PROJECT, 'node-run', queued('of continuity once more'))
@@ -685,7 +686,8 @@ describe('two restart marks on a Node without a live Session (worfy-polish ticke
     await h.sessions.start(PROJECT, 'node-run')
     expect(texts()).toStrictEqual(['to the run'])
     if (!runs) {
-      h.sessions.close('node-run')
+      // Its queue is taken: a person's messages in it would refuse the close (worfy-polish ticket 568).
+      h.sessions.close('node-run', 0, () => [])
       await h.until('node-run', 'closed')
     }
     h.sessions.interrupted(PROJECT, 'node-run', late)
@@ -1150,7 +1152,7 @@ describe('sessions.* channels', () => {
       resume: vi.fn(() => Promise.resolve(answer)),
       resumable: vi.fn(() => Promise.resolve(answers.verdicts ?? { [FINISHED]: { resumable: true, cwd: '/repo', extra: 1 } })),
       list: vi.fn(() => [answer]),
-      close: vi.fn(),
+      close: vi.fn(() => []),
     }
     await registerIpc(
       { handle: (name, listener) => handlers.set(name, listener) },
@@ -1202,11 +1204,11 @@ describe('sessions.* channels', () => {
       value: { verdicts: { [FINISHED]: { resumable: true, cwd: '/repo' } } },
     })
     expect(await call('sessions.views', { projectId: PROJECT })).toStrictEqual({ ok: true, value: { views: [view] } })
-    expect(await call('sessions.close', { nodeId: 'node-1', force: true })).toStrictEqual({ ok: true, value: undefined })
-    expect(spies.close).toHaveBeenCalledWith('node-1', undefined)
+    expect(await call('sessions.close', { nodeId: 'node-1', force: true })).toStrictEqual({ ok: true, value: { messages: [] } })
+    expect(spies.close).toHaveBeenCalledWith('node-1', undefined, undefined)
     // How many background tasks the person agreed to end (worfy-polish ticket 539).
-    expect(await call('sessions.close', { nodeId: 'node-1', endTasks: 2 })).toStrictEqual({ ok: true, value: undefined })
-    expect(spies.close).toHaveBeenLastCalledWith('node-1', 2)
+    expect(await call('sessions.close', { nodeId: 'node-1', endTasks: 2 })).toStrictEqual({ ok: true, value: { messages: [] } })
+    expect(spies.close).toHaveBeenLastCalledWith('node-1', 2, undefined)
   })
 
   it('answers the kind of a Product Session\'s view, and how many background tasks live', async () => {
