@@ -11,26 +11,26 @@ Limits bar показывал `unknown`, а Autopilot не видел доли �
 
 ## 2. Какая запись говорит о прошлом
 
-Code: `src/shared/agent/limits.ts:357-362` · key lines: 359, 361
+Code: `src/shared/agent/limits.ts:358-363` · key lines: 360, 362
 
 ```ts
 function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
   const live = LIVE_SOURCES.includes(next.source)
   if (!live && !beganSince(known, next) && known.liftedUntil !== undefined && known.liftedUntil > next.receivedAt) return true
   if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return false
-  return next.resetsAt * 1000 <= next.receivedAt || (!live && LIVE_SOURCES.includes(known.source) && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+  return next.resetsAt * 1000 <= next.receivedAt || (!live && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
 }
 ```
 
-- Что делает: отвечает, что запись, хотя и пришла позже, говорит о времени до известной. Для любого источника это сброс, прошедший к моменту получения. Для status line ещё и сброс больше чем на час раньше того, что сообщили SDK или usage request, или любые числа, пока длился бы снятый отказ.
+- Что делает: отвечает, что запись, хотя и пришла позже, говорит о времени до известной. Для любого источника это сброс, прошедший к моменту получения. Для status line ещё и сброс больше чем на час раньше известного, или любые числа, пока длился бы снятый отказ.
 - Почему здесь: Ticket называет `mergeLimits` в этом файле, а он один для всех источников.
 - Без него: старая доля или `unknown` встаёт поверх верного числа, и порог не держит.
 - Требование: [Что делаем](../issues/576-old-limit-record-does-not-hide-the-right-one.md#что-делаем)
-- Риски и пробелы test-ов: если работают одни терминалы, верное число приносит только usage request, самое позднее через 60 минут.
+- Риски и пробелы test-ов: если окно сменилось на окно с более ранним сбросом, а отказа не было, верные числа терминала отбрасываются; их приносит только usage request, и старый терминал может снова их затереть.
 
 ## 3. До какого времени длился бы снятый отказ
 
-Code: `src/shared/agent/limits.ts:374-378` · key lines: 376
+Code: `src/shared/agent/limits.ts:375-379` · key lines: 377
 
 ```ts
 function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
@@ -48,7 +48,7 @@ function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): 
 
 ## 4. Когда окно и правда новое
 
-Code: `src/shared/agent/limits.ts:368-371` · key lines: 370
+Code: `src/shared/agent/limits.ts:369-372` · key lines: 371
 
 ```ts
 function beganSince(known: LimitWindowState, next: LimitWindowState): boolean {
@@ -67,15 +67,16 @@ function beganSince(known: LimitWindowState, next: LimitWindowState): boolean {
 
 - `test/unit/limits.test.ts`, `test/unit/schedule-limits.test.ts`, `test/contract/limits.test.ts`: на прежнем коде 12 failed из 123, с исправлением все passed.
 - 262 test-файла, где назван изменённый файл, и правила repository: 10415 passed, 71 skipped, 1 failed, exit 1: flaky `test/contract/agent-turn-read.test.ts` («pushes the turn again as its files grow»), который так же падает на коде main. Проверка типов и eslint изменённых файлов exit 0.
-- 8 mutant-ов правила красные.
+- 12 mutant-ов правила красные.
+- Модель, 1500 случайных последовательностей на случай: число завышено 0,59 % времени, если новый сброс позже прежнего, и 0,68 %, если раньше. До Ticket-ов 19,85 % и 19,42 %.
 - Не запускались e2e, окно приложения, Windows и gate целиком.
 
 ## Проверить себя
 
 ### 1. Почему запись с прошедшим сбросом отбрасывается, только пока сброс известного окна впереди?
 Ответ: когда и известное окно кончилось, верного числа о нынешнем нет ни там, ни там, и терять нечего.
-Строки: `src/shared/agent/limits.ts:357-362`
+Строки: `src/shared/agent/limits.ts:358-363`
 
 ### 2. Почему после снятого отказа событие SDK меняет долю, а status line нет?
 Ответ: событие SDK и usage request говорят о настоящем, а терминал повторяет числа своего последнего ответа, который мог быть до снятия.
-Строки: `src/shared/agent/limits.ts:357-362`
+Строки: `src/shared/agent/limits.ts:358-363`

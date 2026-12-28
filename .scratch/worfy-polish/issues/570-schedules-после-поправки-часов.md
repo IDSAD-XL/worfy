@@ -19,6 +19,7 @@ Source: review worfy-polish/528 (PR #3562), находки уровня low, 202
 - [ ] Пункты 1–2: случайные последовательности сдвигов часов из test-а 528 держат и эти правила; test красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 0 · mac - · 119da48b794f3c835239fd54565d5ebcd68047ca
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts` exit 0 · mac - · 149f91d4c9db3f1a352d6dc52139b4609611e074
 - [ ] Пункты 3–4: test на каждый.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-queue.test.ts test/contract/autopilot-faults-restart-asked.test.ts test/unit/canvas-actions.test.tsx test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-queue.test.ts` exit 0 · mac - · 119da48b794f3c835239fd54565d5ebcd68047ca
@@ -77,7 +78,8 @@ Source: review worfy-polish/528 (PR #3562), находки уровня low, 202
 - qmd перед работой: Ticket 528, ADR-0118, страницы о Schedules и о Limits. Решение 528 «неизвестный сдвиг на старте ничего не запускает» держится.
 - Случайные последовательности (сдвиги часов, щелчки, сны, перезапуски): 1100 разных. Одна нашла настоящую ошибку, она исправлена; три названы выше. Последние 300 прошли по итоговому коду. В наборе остались 12.
 - Модель из review, 2700 случайных последовательностей против сборки `8bf188616`: лишних run-ов меньше в каждой группе. При одной ошибке часов без сна, щелчков и перезапусков ни одна из 600 не хуже прежней.
-- Второй круг: новые test-ы красные на коде первого круга, все 3 mutant-а правила «run стоит за время, в которое он начался» красные.
+- Второй круг: четыре из пяти новых test-ов красные на коде первого круга, пятый держит то, что уже работало; все 3 mutant-а правила «run стоит за время, в которое он начался» красные.
+- Третий круг: дописан test о дате, которая ждёт очереди, пока часы возвращают назад. Код планировщика не менялся; без этой части правила test красный.
 - На прежнем планировщике новые test-ы о часах красные, вместе с шестью из двенадцати случайных последовательностей.
 - 22 mutant-а новых правил Schedule-а и один очереди красные. Шесть из них сначала выжили: дописаны test-ы, и один из них нашёл потерянную дату (пункт 2, последняя строка).
 - 262 test-файла, где назван изменённый файл, и правила repository: 10415 passed, 71 skipped, 1 failed, exit 1: flaky `test/contract/agent-turn-read.test.ts` («pushes the turn again as its files grow»), который так же падает на коде main. Проверка типов exit 0, eslint изменённых файлов exit 0.
