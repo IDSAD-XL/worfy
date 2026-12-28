@@ -32,7 +32,7 @@ import { PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, type ListedSecretStore } from '../link/secrets'
 import { dataRoot } from '../storage/paths'
-import { claudeTranscriptLeft } from '../work-track/transcripts'
+import { claudeTranscriptLeft, linkLeads } from '../work-track/transcripts'
 
 /** A Session whose table the store keeps: its Vendor and the Vendor's id of it. */
 export interface MaskedSession {
@@ -388,12 +388,14 @@ export interface HistoryHomes {
 /** What may follow `-<id>` in a rollout's name: the id of a reverted thread's rollout, then `.jsonl` or `.jsonl.zst`. */
 const ROLLOUT_END = /^(?:_[A-Za-z0-9-]+)?\.jsonl(?:\.zst)?$/u
 
+/** None for a folder that is not there; throws for a link whose target is not (linkLeads). */
 async function names(dir: string): Promise<string[]> {
   try {
     return await readdir(dir)
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) return []
-    throw error
+    if (!['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) throw error
+    await linkLeads(dir)
+    return []
   }
 }
 
