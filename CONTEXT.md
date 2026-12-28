@@ -294,6 +294,14 @@ _Avoid_: аккаунт без уточнения, профиль, Profile, Brow
 Главная Session Project, из которой расходится работа; закреплена на Canvas.
 _Avoid_: оркестратор, composer, главный чат, Morphy
 
+**Poll**:
+Раунд вопросов skill-а `grilling`, который чат Session рисует опросом: у вопроса кнопка «Yes», варианты там, где их показывает сам текст, и поле для своих слов. Отвечают на весь раунд одним обычным сообщением; можно ответить и текстом. Опрос ничего не разрешает: на опасную команду всё равно придёт запрос ([ADR-0131](docs/adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md)).
+_Avoid_: widget, form, survey, анкета, question card (это карточка AskUserQuestion: агент стоит и ждёт ответа)
+
+**Advice**:
+Ответ, который агент советует на вопрос опроса. «Yes» принимает его; «Yes to all advice» принимает советы там, где ответа ещё нет, и ничего не отправляет.
+_Avoid_: recommendation, default answer, совет advisor-а (в Product Session это другое: предложение, которое Product owner принимает или нет)
+
 **Product Session**:
 Вид Session для продуктового мышления — советник, который предлагает идеи, спорит с планом и пишет черновики Epic-ов. Код не меняет, Ticket-ы не берёт, Autopilot не запускает; решает Product owner (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: продуктовый режим, product mode, режим советника (слово «режим» уже занято: Run mode, Full mode, Silent mode, Eco mode, Orchestrator modes, Shadow mode)

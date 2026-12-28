@@ -107,6 +107,29 @@ describe('a running copy in the list of processes', () => {
     expect(runningCopies('darwin', ['/Users/someone/Applications/worfy-stable.app'], '')).toEqual([])
   })
 
+  it('on macOS is not a program that only names a file of the copy; node, python or a shell that runs one of its scripts is (worfy-polish ticket 531)', () => {
+    const target = '/Users/someone/My Applications/worfy-stable.app'
+    const inside = `${target}/Contents/Resources/harness`
+    const ps = [
+      ` 1 1 tail -f ${inside}/CHANGELOG.md`,
+      ` 2 1 /usr/bin/less ${inside}/bin/ticket`,
+      ` 3 1 /Applications/Editor.app/Contents/MacOS/Editor ${inside}/bin/ticket`,
+      ` 4 1 /usr/bin/grep -r node ${inside}/`,
+      ` 5 1 ${target}/Contents/MacOS/worfy`,
+      ` 6 1 node ${inside}/hooks/gate.mjs fast`,
+      ` 7 1 /opt/homebrew/bin/python3.13 ${inside}/x.py`,
+      ` 8 1 /bin/zsh ${inside}/bin/ticket`,
+      ` 9 1 /bin/bash -c ${inside}/bin/ticket`,
+      ` 10 1 /Users/someone/My Tools/bin/node24 ${inside}/hooks/gate.mjs`,
+      ` 11 1 /Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python ${inside}/x.py`,
+      ` 12 1 /opt/homebrew/bin/fish ${inside}/bin/ticket`,
+      ` 13 1 /usr/bin/perl ${inside}/x.pl`,
+      ` 14 1 /usr/bin/tail -f /opt/bin/node ${inside}/CHANGELOG.md`,
+      ` 15 1 /usr/bin/less /opt/bin/node ${inside}/CHANGELOG.md`,
+    ].join('\n')
+    expect(runningCopies('darwin', [target], ps).map((line) => line.split(' ')[0])).toEqual(['5', '6', '7', '8', '9', '10', '11', '12', '13'])
+  })
+
   it('on Windows is a process whose executable lies inside the target folder, in any case of the letters', () => {
     const listing = JSON.stringify([
       { ProcessId: 4, Name: 'System', ExecutablePath: null },

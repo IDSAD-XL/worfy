@@ -76,6 +76,26 @@ echo '[{"id":3,"name":"lint-typecheck","status":"completed","conclusion":"succes
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: no ci-ok check' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=unverified' \
     && ok "no ci-ok on the head: waits, LAND=unverified, exit 3" || bad "nocheck: exit $rc: $(cat "$W/out")"
 
+# --- 130 other check runs on the head: ci-ok is asked for by its name, not looked for on the first page --------
+new_world manychecks 1 2
+state 1 2
+for n in 1 2; do
+    node -e 'const ci = { id: 999, name: "ci-ok", status: "completed", conclusion: process.argv[1], started_at: "2026-10-28T10:00:00Z" }
+        console.log(JSON.stringify([...Array.from({ length: 130 }, (_, i) => ({ ...ci, id: i + 1, name: `bot ${i}`, conclusion: "success" })), ci]))' \
+        "$([ "$n" = 1 ] && echo success || echo failure)" >"$GHD/checks-$(head_of "$n")"
+done
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && [ "$(merged_of 2)" = 0 ] && grep -q '^#2 waits: ci-ok failure' "$W/out" \
+    && ok "130 other check runs on the head: the ci-ok after them is read" || bad "many checks: exit $rc: $(cat "$W/out")"
+
+# --- a check with a space and an & in its name is asked for whole ----------------------------------------------------
+new_world checkname 1
+state 1; edit 's.ci_check="build & test"'
+echo '{"workflow":{"ci":"pr","ci_check":"build & test"}}' >"$GHD/profile.json"
+echo '[{"id":1,"name":"build & test","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z"}]' >"$GHD/checks-$(head_of 1)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$(merged_of 1)" = 1 ] && grep -q '^#1 merged ' "$W/out" && ok "a CI check named 'build & test' is read" || bad "check name: exit $rc: $(cat "$W/out")"
+
 # --- a pending run waits, even with an older green ci-ok; ci-ok in progress waits ---------------------------
 new_world pending 1
 state 1

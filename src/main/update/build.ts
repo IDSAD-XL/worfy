@@ -31,16 +31,23 @@
 //
 // A build that failed is one record of worfy's own log too (worfy-insights ticket 01, src/main/diagnostics/app-log.ts):
 // the step, its exit code and the last lines of its output. One that worfy's quit stopped is none.
+//
+// A build that was cut off (worfy-polish ticket 531): worfy quit, it fell over or the power went during a step. A git
+// that was killed leaves its lock files, and every git after it refuses to work, so they are removed before the first
+// git step. Only when no step of an earlier build is at work: the state names the process of the step that runs
+// (`buildProcess`), and one left running by a worfy that is gone fails the build with the reason. A clone cut off before
+// it was one is made again.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { constants, getPriority, setPriority } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AvailableUpdate, UpdateBuildStep, UpdateState } from '../../shared/ipc/update'
 import { getVar, type CapturedEnv } from '../agent/env'
 import { killTool, toolStart } from '../first-run/checks'
-import { removeTree, removeTreeAsync } from '../storage/remove'
+import { removeFile, removeTree, removeTreeAsync } from '../storage/remove'
 import { electronBinary, ELECTRON_INSTALL_SCRIPT } from './electron-binary'
+import { startedNow, stillRuns } from './left-process'
 import { changeUpdateState, readUpdateState, setUpdateBuild } from './state'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -59,14 +66,34 @@ export const BUILD_TOOLS = ['git', 'node', 'pnpm'] as const
 export const GIT_STEP_TIMEOUT_MS = 30 * 60 * 1000
 
 /**
- * The checkout settings of the clone: the bytes of `main`, whatever the machine's git asks for
+ * The settings of the clone. The first two are of the checkout: the bytes of `main`, whatever the machine's git asks for
  * (Git for Windows defaults to core.autocrlf=true). The repository's own .gitattributes still
- * applies; with core.eol=lf a `text=auto` file comes out as it is in the repository.
+ * applies; with core.eol=lf a `text=auto` file comes out as it is in the repository. The last keeps git from starting its
+ * file watcher (core.fsmonitor of the person's own config): it stays in the process group of the step that started it,
+ * and that step would seem to run for ever (worfy-polish ticket 531).
  */
-const CHECKOUT_CONFIG = [
+const CLONE_CONFIG = [
   ['core.autocrlf', 'false'],
   ['core.eol', 'lf'],
+  ['core.fsmonitor', 'false'],
 ] as const
+
+/**
+ * The lock files a killed git leaves in `.git` that stop a later step of a build: of the index (checkout, clean), the
+ * config (remote set-url, config), HEAD (checkout) and the one ref a build fetches; of a shallow clone, and of the refs in
+ * git's newer format, which take the place of the ref's own.
+ */
+export const CLONE_LOCKS = ['index.lock', 'config.lock', 'HEAD.lock', 'shallow.lock', 'refs/remotes/origin/main.lock', 'reftable/tables.list.lock'] as const
+
+/** How long a build waits for a step of an earlier one to end: a step killed a moment ago is still on its way out. */
+const EARLIER_STEP_WAIT_MS = 10_000
+const EARLIER_STEP_LOOK_MS = 500
+
+/**
+ * `pnpm install` of a build. Without the setting pnpm asks before it makes node_modules anew (another store, or a major
+ * pnpm with another layout), and with no terminal to ask in it fails, at every build (worfy-polish ticket 531).
+ */
+export const INSTALL_ARGS = ['install', '--frozen-lockfile', '--config.confirmModulesPurge=false'] as const
 
 /** The variables no step of a build gets. */
 const TOKEN_VARIABLES = new Set(['GH_TOKEN', 'GITHUB_TOKEN'])
@@ -123,6 +150,30 @@ export function builtApp(dist: string, platform: NodeJS.Platform = process.platf
   const names = existsSync(dist) ? readdirSync(dist) : []
   const found = names.filter((name) => name.startsWith('mac') && existsSync(join(dist, name, 'worfy.app')))
   return found.length === 1 ? join(dist, found[0] as string, 'worfy.app') : null
+}
+
+/** A folder itself, not a link to one. */
+function plainFolder(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether `.git` of the clone is a repository with its remote. A `git clone` killed at its start leaves less, and git
+ * would then look for a repository in the folders above the clone.
+ */
+function wholeRepository(clone: string): boolean {
+  const git = join(clone, '.git')
+  if (!existsSync(join(git, 'objects')) || !existsSync(join(git, 'refs'))) return false
+  try {
+    return readFileSync(join(git, 'HEAD'), 'utf8').trim() !== '' && readFileSync(join(git, 'config'), 'utf8').includes('[remote "origin"]')
+  } catch (error) {
+    // Only a file that is not there says so: one that cannot be read now is no reason to clone again.
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
 }
 
 /**
@@ -242,6 +293,8 @@ export interface UpdateBuilderOptions {
   env: () => Promise<{ env: Env; error: string | null; from: CapturedEnv['from'] }>
   /** How long a git step may run (GIT_STEP_TIMEOUT_MS). */
   gitTimeoutMs?: number
+  /** How long a build waits for a step an earlier worfy left at work (EARLIER_STEP_WAIT_MS). */
+  earlierStepWaitMs?: number
   stateFile: () => string
   /** Hears each change of the build in the state file: its start, each step (ticket 16) and its end. */
   onChange?: () => void
@@ -275,6 +328,11 @@ export class UpdateBuilder implements UpdateBuilds {
   private notBegun: Error | null = null
   /** The command that ran last: where its output begins in build.log, and how it ended (`none`: it did not run to an end). */
   private last = { from: 0, exit: 'none' }
+  /**
+   * No step of an earlier worfy's build is at work in the clone, so far as this build knows: none is written down, or
+   * earlierStep() saw it end. Until then nothing in the clone is changed, and what is written down stays for the next build.
+   */
+  private cloneIsFree = false
 
   constructor(private readonly options: UpdateBuilderOptions) {}
 
@@ -364,6 +422,7 @@ export class UpdateBuilder implements UpdateBuilds {
     this.progress = progress
     this.notBegun = null
     this.last = { from: 0, exit: 'none' }
+    this.cloneIsFree = readUpdateState(this.options.stateFile()).buildProcess === undefined
     let begun = false
     let end: UpdateBuild
     try {
@@ -393,8 +452,11 @@ export class UpdateBuilder implements UpdateBuilds {
     // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
     // SHA is built again by itself rather than counted as failed.
     if (this.stopped) return
+    // Its steps have ended; a build that was stopped leaves the last one's process for the next to look at, and so does one
+    // that ended before it knew whether the step of an earlier build had.
+    if (this.cloneIsFree) this.keepProcess(null)
     // The room its app took goes first: the state needs some.
-    if (end.phase === 'failed') {
+    if (end.phase === 'failed' && this.cloneIsFree) {
       await removeTreeAsync(join(this.options.dir, 'repo', 'dist')).catch((error: unknown) => console.error('[update] the dist of the failed build could not be removed', error))
       if (this.stopped) return
     }
@@ -462,6 +524,17 @@ export class UpdateBuilder implements UpdateBuilds {
     const log = this.logFile
     const note = (text: string): void => this.note(text)
     const failed = (extra: Partial<UpdateBuild> = {}): UpdateBuild => ({ phase: 'failed', sha: update.sha, version: update.version, log, ...extra })
+    const clone = join(dir, 'repo')
+    // Before anything that can fail the build: how it ends depends on the answer (run).
+    const earlier = await this.earlierStep()
+    if (this.stopped) return failed()
+    if (earlier !== null) {
+      const reason = `a build that worfy left behind is still at work (process ${earlier}): try again once it has ended`
+      note(`${reason}. Nothing was changed in ${clone}.`)
+      return failed({ reason })
+    }
+    this.cloneIsFree = true
+
     const captured = await this.options.env()
     if (captured.from === 'fallback' && captured.error !== null) note(`The environment of the login shell was not read; the build runs with a minimal one: ${captured.error}`)
     const env = withoutTokens(captured.env)
@@ -472,19 +545,20 @@ export class UpdateBuilder implements UpdateBuilds {
       return failed({ missing })
     }
 
-    const clone = join(dir, 'repo')
     const step = (tool: string, args: readonly string[], cwd = clone): Promise<boolean> => this.step(tool, args, cwd, env, log)
     this.stepTo('fetch')
-    if (existsSync(join(clone, '.git'))) {
-      // The remote and the checkout settings are the configured ones, whatever the clone had.
+    this.removeLocks(clone)
+    if (existsSync(join(clone, '.git')) && wholeRepository(clone)) {
+      // The remote and the settings of the clone are the configured ones, whatever the clone had.
       if (!(await step('git', ['remote', 'set-url', 'origin', repo]))) return failed()
-      for (const [key, value] of CHECKOUT_CONFIG) if (!(await step('git', ['config', key, value]))) return failed()
-      if (!(await step('git', ['fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main']))) return failed()
+      for (const [key, value] of CLONE_CONFIG) if (!(await step('git', ['config', key, value]))) return failed()
+      // No tags: the build reads none, and the lock a killed git left on one would fail every fetch.
+      if (!(await step('git', ['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']))) return failed()
     } else {
-      // A clone that did not finish leaves a folder without .git, and git clone refuses a folder with files.
+      // A clone that did not finish leaves a folder without a whole .git, and git clone refuses a folder with files.
       if (existsSync(clone)) removeTree(clone)
       // `-c` of git clone is written into the new clone's config and applies to its first checkout too.
-      const config = CHECKOUT_CONFIG.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+      const config = CLONE_CONFIG.flatMap(([key, value]) => ['-c', `${key}=${value}`])
       if (!(await step('git', ['clone', ...config, '--', repo, clone], dir))) return failed()
     }
     if (this.stopped) return failed()
@@ -507,7 +581,7 @@ export class UpdateBuilder implements UpdateBuilds {
       // node_modules is no longer the one the hash names once the install begins: one that stops
       // half way is installed again by the next build.
       this.keepDependencies(null)
-      if (this.stopped || !(await step('pnpm', ['install', '--frozen-lockfile']))) return failed()
+      if (this.stopped || !(await step('pnpm', INSTALL_ARGS))) return failed()
     }
     if (this.stopped || !(await this.electronReady(clone, step, note))) return failed()
     this.stepTo('package')
@@ -525,6 +599,48 @@ export class UpdateBuilder implements UpdateBuilds {
     }
     note('Ready.')
     return { phase: 'ready', sha: update.sha, version: update.version, appPath, log }
+  }
+
+  /** The pid of a step that an earlier worfy's build left at work and that does not end in a moment, or null. */
+  private async earlierStep(): Promise<number | null> {
+    const left = readUpdateState(this.options.stateFile()).buildProcess
+    if (left === undefined) return null
+    const deadline = Date.now() + (this.options.earlierStepWaitMs ?? EARLIER_STEP_WAIT_MS)
+    while (await stillRuns(left, this.platform)) {
+      if (this.stopped || Date.now() >= deadline) return left.pid
+      await new Promise((resolveWait) => setTimeout(resolveWait, EARLIER_STEP_LOOK_MS))
+    }
+    return null
+  }
+
+  /** Removes the locks a killed git left in the clone (CLONE_LOCKS); no step of any build runs now. */
+  private removeLocks(clone: string): void {
+    const git = join(clone, '.git')
+    // A link in place of either leads out of worfy's own clone.
+    if (!plainFolder(clone) || !plainFolder(git)) return
+    for (const name of CLONE_LOCKS) {
+      const lock = join(git, name)
+      if (!existsSync(lock)) continue
+      try {
+        removeFile(lock)
+        this.note(`${lock} was left by a git that was stopped, and is removed`)
+      } catch (error) {
+        this.note(`${lock} was left by a git that was stopped, and could not be removed: ${why(error)}`)
+      }
+    }
+  }
+
+  /** Writes the process of the step that runs, for the next worfy when this one goes before the step ends; null drops it. */
+  private keepProcess(pid: number | null): void {
+    try {
+      changeUpdateState((state) => {
+        const next = { ...state }
+        delete next.buildProcess
+        return pid === null ? next : { ...next, buildProcess: startedNow(pid) }
+      }, this.options.stateFile())
+    } catch (error) {
+      console.error('[update] the process of a build step could not be written', error)
+    }
   }
 
   /** Writes the hash of the dependencies the clone's node_modules holds, or drops it (null). */
@@ -591,6 +707,7 @@ export class UpdateBuilder implements UpdateBuilds {
         return
       }
       this.child = child
+      if (child.pid !== undefined) this.keepProcess(child.pid)
       let failure: Error | null = null
       let timedOut = false
       const limit = this.options.gitTimeoutMs ?? GIT_STEP_TIMEOUT_MS

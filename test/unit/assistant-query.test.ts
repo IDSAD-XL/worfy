@@ -15,6 +15,7 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhe
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: (params: (typeof sdk.calls)[number]) => (sdk.calls.push(params), { close: () => undefined }) }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'made-up' }, from: 'login-shell', error: null }) }))
 vi.mock('../../src/main/mcp/app-server', () => ({ worfyAppForSession: ({ sessionId, full }: { sessionId: string; full?: boolean }) => Promise.resolve({ server: { type: 'sdk', name: 'worfy-app', instance: {} }, instructions: `for ${sessionId}${full === true ? ', with every tool' : ''}` }) }))
+vi.mock('../../src/main/assistant/calls/app', () => ({ functionsForChat: (turn: string) => Promise.resolve({ type: 'sdk', name: 'worfy-functions', instance: { turn, connect: () => Promise.resolve() } }) }))
 vi.mock('../../src/main/harness/locate', async (original) => ({ ...(await original<object>()), currentHarness: () => ({ kind: 'none' }) }))
 
 const { claudeAssistantQuery } = await import('../../src/main/vendors/claude/assistant-session')
@@ -59,4 +60,16 @@ it('the Chat that may do everything: its own options and instructions; a wake ne
   for (const folder of [temp, realpathSync.native(temp)]) expect(deny).toEqual(expect.arrayContaining(secretFileRules([folder], [], process.platform)))
   expect(deny).toEqual(expect.arrayContaining(secretFileRules([], [harnessHome()], process.platform)))
   expect(wake).toMatchObject({ permissionMode: 'dontAsk', tools: [], systemPrompt: { append: `for ${ID}` } })
+})
+
+it('the functions of worfy go to the Chat that may do everything alone, for its turn (worfy-polish ticket 557)', async () => {
+  const freedom = { asker: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' as const }) }, directories: [temp] }
+  await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-1', chat: 'resume', freedom }, 'the prompt')
+  await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-2', chat: 'resume' }, 'the prompt')
+  await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-3', freedom }, 'the prompt')
+  const [full, own, wake] = sdk.calls.map((call) => call.options.mcpServers as Record<string, unknown>)
+  expect(Object.keys(full!)).toEqual(['worfy-app', 'worfy-functions'])
+  expect(full!['worfy-functions']).toMatchObject({ instance: { turn: 'wake-1' } })
+  expect(Object.keys(own!)).toEqual(['worfy-app'])
+  expect(Object.keys(wake!)).toEqual(['worfy-app'])
 })

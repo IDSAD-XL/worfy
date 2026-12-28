@@ -5,8 +5,8 @@
 //
 // And "Update automatically": the UpdateService over a fake GitHub client and a builder that only
 // notes what it was asked to build.
-import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,8 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { updateStateSchema, type AvailableUpdate, type UpdateSnapshot } from '../../src/shared/ipc/update'
 import { UpdateService } from '../../src/main/ipc/update'
 import { autoBuildFor, installTarget } from '../../src/main/update/auto'
-import { BUILD_PRIORITY, dependencyHash, UpdateBuilder, updateRepo, UPDATE_REPO, type BuildPriority, type UpdateBuilds } from '../../src/main/update/build'
+import { BUILD_PRIORITY, CLONE_LOCKS, dependencyHash, UpdateBuilder, updateRepo, UPDATE_REPO, type BuildPriority, type UpdateBuilds } from '../../src/main/update/build'
 import type { UpdateGitHub } from '../../src/main/update/check'
+import { startedNow } from '../../src/main/update/left-process'
 import { changeUpdateState, emptyUpdateState, readUpdateState } from '../../src/main/update/state'
 import { plainFs, writeAsar } from '../asar'
 import { removeTestTree } from '../remove'
@@ -117,6 +118,7 @@ interface BuilderOptions {
   /** Where the environment came from, as CapturedEnv says it; `fallback` when `envError` is given, else `login-shell`. */
   envFrom?: 'login-shell' | 'registry' | 'fallback'
   gitTimeoutMs?: number
+  earlierStepWaitMs?: number
   onChange?: () => void
   /** The clock of the build's times (ticket 16). */
   now?: () => Date
@@ -137,6 +139,7 @@ function builder(options: BuilderOptions = {}): UpdateBuilder {
       }),
     stateFile,
     ...(options.gitTimeoutMs === undefined ? {} : { gitTimeoutMs: options.gitTimeoutMs }),
+    ...(options.earlierStepWaitMs === undefined ? {} : { earlierStepWaitMs: options.earlierStepWaitMs }),
     ...(options.onChange === undefined ? {} : { onChange: options.onChange }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.priority === undefined ? {} : { priority: options.priority }),
@@ -234,7 +237,7 @@ describe('UpdateBuilder', () => {
     await builds.settled()
     expect(readUpdateState(stateFile()).build).toEqual({ phase: 'ready', sha: first, version: `0.9.0+${first.slice(0, 7)}`, appPath: expectedApp(), log: join(dir, 'build.log') })
     expect(readFileSync(join(expectedApp(), 'marker.txt'), 'utf8')).toBe('A\n')
-    expect(buildLog()).toContain(`$ git clone -c core.autocrlf=false -c core.eol=lf -- ${origin}`)
+    expect(buildLog()).toContain(`$ git clone -c core.autocrlf=false -c core.eol=lf -c core.fsmonitor=false -- ${origin}`)
 
     const second = commit('B')
     builds.install(available(second))
@@ -243,7 +246,7 @@ describe('UpdateBuilder', () => {
     expect(readFileSync(join(expectedApp(), 'marker.txt'), 'utf8')).toBe('B\n')
     // A new log for each build; the second one fetched into the clone it kept.
     expect(buildLog()).not.toContain('git clone')
-    expect(buildLog()).toContain('$ git fetch origin')
+    expect(buildLog()).toContain('$ git fetch --no-tags origin')
     expect(git(join(dir, 'repo'), 'rev-parse', 'HEAD')).toBe(second)
     // node_modules outlived the clean: the clone was not made again. package.json and the lockfile
     // are those of the first build, so the second one did not install again (worfy-polish ticket 156).
@@ -471,7 +474,7 @@ describe('UpdateBuilder', () => {
     builds.install(available(unknown))
     await builds.settled()
     expect(readUpdateState(stateFile()).build).toMatchObject({ phase: 'failed', sha: unknown })
-    expect(buildLog()).toContain('$ git fetch origin')
+    expect(buildLog()).toContain('$ git fetch --no-tags origin')
     expect(buildLog()).toContain(`${unknown} is not a commit of main of ${origin}`)
     expect(traceLines()).toEqual([])
   })
@@ -798,6 +801,243 @@ describe('UpdateBuilder', () => {
     changeUpdateState((state) => ({ ...state, build: { phase: 'failed', sha: 'a'.repeat(40) } }), stateFile())
     builder().recover()
     expect(readUpdateState(stateFile()).build).toEqual({ phase: 'failed', sha: 'a'.repeat(40) })
+  })
+})
+
+describe('a build after one that was cut off (worfy-polish ticket 531)', () => {
+  const clone = (): string => join(dir, 'repo')
+  const lock = (name: string): string => join(clone(), '.git', ...name.split('/'))
+  const release = (): string => join(root, 'release')
+  const phase = (): string => readUpdateState(stateFile()).build.phase
+
+  /** An environment whose git checks slow.txt out only once release() is there: a checkout that can be caught at work. */
+  function slowCheckout(): () => Record<string, string | undefined> {
+    const script = join(root, 'slow.sh')
+    const config = join(root, 'gitconfig-slow')
+    const slashes = (path: string): string => path.replaceAll('\\', '/')
+    // It ends without its own file too: after a red test the folder goes before the next look at release().
+    writeFileSync(script, `while [ ! -e '${slashes(release())}' ] && [ -e '${slashes(script)}' ]; do sleep 0.1; done\ncat\n`)
+    writeFileSync(config, '')
+    git(root, 'config', '--file', config, 'filter.slow.smudge', `sh '${slashes(script)}'`)
+    return () => processEnv({ GIT_CONFIG_GLOBAL: config })
+  }
+  /** A commit whose checkout runs that filter. */
+  function slowCommit(marker: string): string {
+    writeFileSync(join(work, '.gitattributes'), 'slow.txt filter=slow\n')
+    writeFileSync(join(work, 'slow.txt'), `${marker}\n`)
+    return commit(marker)
+  }
+  /** Builds `sha` in a worfy of its own, to the end; answers the phase. */
+  async function built(sha: string, options: BuilderOptions = {}): Promise<string> {
+    const builds = builder(options)
+    builds.recover()
+    builds.install(available(sha))
+    await builds.settled()
+    return phase()
+  }
+
+  afterEach(() => writeFileSync(release(), ''))
+
+  it.each([
+    ['the checkout of a clone that was there', true],
+    ['the first clone', false],
+  ])('worfy quits during %s: git is killed and leaves index.lock, and the next builds pass', async (_, builtBefore) => {
+    const env = slowCheckout()
+    if (builtBefore) expect(await built(commit('A'))).toBe('ready')
+    const sha = slowCommit('B')
+    const quits = builder({ env })
+    quits.install(available(sha))
+    await vi.waitFor(() => expect(existsSync(lock('index.lock'))).toBe(true), { timeout: ms(15_000), interval: 5 })
+    quits.stop()
+    await quits.settled()
+    expect(existsSync(lock('index.lock'))).toBe(true)
+    // What the killed step was stays in the state for the next worfy.
+    expect(readUpdateState(stateFile()).buildProcess?.pid).toBeGreaterThan(0)
+
+    writeFileSync(release(), '')
+    expect(await built(sha, { env })).toBe('ready')
+    expect(buildLog()).toContain(`${lock('index.lock')} was left by a git that was stopped, and is removed`)
+    expect(readFileSync(join(expectedApp(), 'marker.txt'), 'utf8')).toBe('B\n')
+    expect(readUpdateState(stateFile()).buildProcess).toBeUndefined()
+    expect(await built(commit('C'), { env })).toBe('ready')
+    expect(buildLog()).not.toContain('was left by a git')
+  })
+
+  it('a step that still runs, of a worfy that fell over: its lock stays, nothing in the clone is touched, and the build says why it failed', async () => {
+    const env = slowCheckout()
+    expect(await built(commit('A'))).toBe('ready')
+    const app = join(expectedApp(), 'marker.txt')
+    const sha = slowCommit('B')
+    // Not stopped: what it started goes on, as after a crash of worfy.
+    const crashed = builder({ env })
+    crashed.install(available(sha))
+    await vi.waitFor(() => expect(existsSync(lock('index.lock'))).toBe(true), { timeout: ms(15_000), interval: 5 })
+    const left = readUpdateState(stateFile()).buildProcess
+    expect(left).toBeDefined()
+
+    expect(await built(sha, { env, earlierStepWaitMs: 0 })).toBe('failed')
+    expect(readUpdateState(stateFile()).build.reason).toBe(`a build that worfy left behind is still at work (process ${left?.pid}): try again once it has ended`)
+    expect(existsSync(lock('index.lock'))).toBe(true)
+    expect(existsSync(app)).toBe(true)
+    expect(buildLog()).not.toContain('$ git')
+    // The next build has to look at it too.
+    expect(readUpdateState(stateFile()).buildProcess).toEqual(left)
+
+    // The step ends well, for nobody touched its lock, and a build that waits for it goes on.
+    const next = builder({ env, earlierStepWaitMs: ms(20_000) })
+    next.recover()
+    next.install(available(sha))
+    writeFileSync(release(), '')
+    await crashed.settled()
+    await next.settled()
+    expect(phase()).toBe('ready')
+  })
+
+  it.each([
+    ['pnpm is not on the PATH', { env: () => processEnv({ PATH: join(root, 'nothing here') }) }],
+    ['the environment does not come', { env: () => { throw new Error('no login shell') } }],
+    ['the disk is full', { full: true }],
+  ])('a step that still runs is not forgotten by a build that fails for another reason: %s', async (_, { env: broken, full }: { env?: () => Record<string, string | undefined>; full?: boolean }) => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const env = slowCheckout()
+    expect(await built(commit('A'))).toBe('ready')
+    const app = join(expectedApp(), 'marker.txt')
+    const sha = slowCommit('B')
+    const crashed = builder({ env })
+    crashed.install(available(sha))
+    await vi.waitFor(() => expect(existsSync(lock('index.lock'))).toBe(true), { timeout: ms(15_000), interval: 5 })
+    const left = readUpdateState(stateFile()).buildProcess
+    expect(left).toBeDefined()
+    try {
+      // The disk has no room for the log of the build, and room again for the state after it.
+      if (full === true) disk.full = (file) => basename(file) === 'build.log'
+      expect(await built(sha, { earlierStepWaitMs: 0, ...(broken === undefined ? {} : { env: broken }) })).toBe('failed')
+      disk.full = () => false
+      expect(readUpdateState(stateFile()).buildProcess).toEqual(left)
+      expect(existsSync(lock('index.lock'))).toBe(true)
+      expect(existsSync(app)).toBe(true)
+
+      // So the build after it, which could work, does not work beside the step.
+      expect(await built(sha, { env, earlierStepWaitMs: 0 })).toBe('failed')
+      expect(readUpdateState(stateFile()).build.reason).toContain(`still at work (process ${left?.pid})`)
+      expect(existsSync(lock('index.lock'))).toBe(true)
+    } finally {
+      disk.full = () => false
+      writeFileSync(release(), '')
+      await crashed.settled()
+      quiet.mockRestore()
+    }
+  })
+
+  it('one worfy that refused a build for such a step builds once the step has ended, and leaves no process in the state', async () => {
+    expect(await built(commit('A'))).toBe('ready')
+    const other = spawn(node(), ['-e', 'setInterval(() => {}, 1000)'], { detached: !WINDOWS, stdio: 'ignore' })
+    const ended = new Promise((resolve) => other.once('close', resolve))
+    try {
+      changeUpdateState((state) => ({ ...state, buildProcess: startedNow(other.pid as number) }), stateFile())
+      const sha = commit('B')
+      const builds = builder({ earlierStepWaitMs: 0 })
+      builds.install(available(sha))
+      await builds.settled()
+      expect(phase()).toBe('failed')
+      other.kill('SIGKILL')
+      await ended
+      builds.install(available(sha))
+      await builds.settled()
+      expect(phase()).toBe('ready')
+      expect(readUpdateState(stateFile()).buildProcess).toBeUndefined()
+      // And a build that fails is again one that clears up after itself.
+      expect(await built(commit('C'), { build: join(FIXTURES, 'build-fail.mjs') })).toBe('failed')
+      expect(existsSync(join(clone(), 'dist'))).toBe(false)
+    } finally {
+      other.kill('SIGKILL')
+    }
+  })
+
+  it('a lock left on a tag stops no build: the fetch takes no tags', async () => {
+    expect(await built(commit('A'))).toBe('ready')
+    const sha = commit('B')
+    git(work, 'tag', 'v2')
+    git(work, 'push', '-q', 'origin', 'v2')
+    mkdirSync(dirname(lock('refs/tags/v2.lock')), { recursive: true })
+    writeFileSync(lock('refs/tags/v2.lock'), '')
+    expect(await built(sha)).toBe('ready')
+  })
+
+  it('git starts no file watcher in the clone, though the person\'s own config asks for one', async () => {
+    const config = join(root, 'gitconfig-watch')
+    const watcher = join(root, 'watcher.sh')
+    const asked = join(root, 'watcher-asked')
+    writeFileSync(watcher, `echo asked >>'${asked.replaceAll('\\', '/')}'\nexit 1\n`)
+    writeFileSync(config, '')
+    git(root, 'config', '--file', config, 'core.fsmonitor', `sh '${watcher.replaceAll('\\', '/')}'`)
+    const env = (): Record<string, string | undefined> => processEnv({ GIT_CONFIG_GLOBAL: config })
+    expect(await built(commit('A'), { env })).toBe('ready')
+    // A clone made before this setting.
+    git(clone(), 'config', '--unset', 'core.fsmonitor')
+    expect(await built(commit('B'), { env })).toBe('ready')
+    expect(existsSync(asked)).toBe(false)
+  })
+
+  it('a clone whose HEAD cannot be read now is not made again: git says what is wrong', async () => {
+    expect(await built(commit('A'))).toBe('ready')
+    unlinkSync(lock('HEAD'))
+    // A folder in its place gives an error other than "no such file" on every system.
+    mkdirSync(lock('HEAD'))
+    writeFileSync(join(clone(), '.git', 'kept'), '')
+    expect(await built(commit('B'))).toBe('failed')
+    expect(existsSync(join(clone(), '.git', 'kept'))).toBe(true)
+    expect(buildLog()).not.toContain('$ git clone')
+  })
+
+  it('a pid of the state that another program has by now holds no build', async () => {
+    expect(await built(commit('A'))).toBe('ready')
+    const other = spawn(node(), ['-e', 'setInterval(() => {}, 1000)'], { detached: !WINDOWS, stdio: 'ignore' })
+    try {
+      const pid = other.pid as number
+      changeUpdateState((state) => ({ ...state, buildProcess: { ...startedNow(pid), at: '2026-01-01T00:00:00.000Z' } }), stateFile())
+      writeFileSync(lock('index.lock'), '')
+      expect(await built(commit('B'), { earlierStepWaitMs: 0 })).toBe('ready')
+    } finally {
+      other.kill('SIGKILL')
+    }
+  })
+
+  it.each([...CLONE_LOCKS])('%s left in the clone is removed before the first git step', async (name) => {
+    expect(await built(commit('A'))).toBe('ready')
+    mkdirSync(dirname(lock(name)), { recursive: true })
+    writeFileSync(lock(name), '')
+    expect(await built(commit('B'))).toBe('ready')
+    expect(existsSync(lock(name))).toBe(false)
+  })
+
+  it.runIf(!WINDOWS)('a .git that is a link leads out of the clone of worfy: no lock behind it is removed', async () => {
+    expect(await built(commit('A'))).toBe('ready')
+    const outside = join(root, 'outside.git')
+    git(root, 'clone', '-q', '--bare', origin, outside)
+    git(outside, 'config', 'core.bare', 'false')
+    removeTestTree(join(clone(), '.git'))
+    symlinkSync(outside, join(clone(), '.git'))
+    writeFileSync(join(outside, 'index.lock'), '')
+    expect(await built(commit('B'))).toBe('failed')
+    expect(existsSync(join(outside, 'index.lock'))).toBe(true)
+  })
+
+  it.each([
+    ['no HEAD', () => unlinkSync(lock('HEAD'))],
+    ['an empty HEAD', () => writeFileSync(lock('HEAD'), '')],
+    ['no remote yet', () => writeFileSync(lock('config'), '[core]\n\trepositoryformatversion = 0\n')],
+    ['no objects', () => removeTestTree(lock('objects'))],
+    ['no refs', () => removeTestTree(lock('refs'))],
+  ])('a first clone killed at its start (%s) is made again; a repository above the clone is not touched', async (_, cut) => {
+    // The data folder inside a repository of the user, as a home folder kept in git is.
+    git(root, 'init', '-q')
+    git(root, 'remote', 'add', 'origin', 'https://example.com/the-user.git')
+    expect(await built(commit('A'))).toBe('ready')
+    cut()
+    expect(await built(commit('B'))).toBe('ready')
+    expect(buildLog()).toContain('$ git clone')
+    expect(git(root, 'remote', 'get-url', 'origin')).toBe('https://example.com/the-user.git')
   })
 })
 

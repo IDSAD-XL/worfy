@@ -122,7 +122,7 @@ Code: `eslint.config.js:97-100` · key lines: 99
 
 ## 7. Worktree влитого Ticket-а убирается сразу
 
-Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:175-187` · key lines: 180, 185
+Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:181-193` · key lines: 186, 191
 
 ```bash
 S=MERGED; [ -z "$N" ] || { S=$(cd "$R" && gh pr view "$N" --json state,headRefOid --jq '.state + " " + .headRefOid'); P=${S#* }; }
@@ -169,4 +169,4 @@ elif [ -n "$B" ]; then git -C "$R" branch -D "$B"; fi
 
 ### 3. Что будет с worktree, в котором есть commit, не попавший в PR?
 Ответ: он останется вместе с веткой, и блок напишет KEEP с причиной.
-Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:184-185`
+Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:190-191`

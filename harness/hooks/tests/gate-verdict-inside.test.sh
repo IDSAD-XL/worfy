@@ -150,7 +150,7 @@ else bad "git rev-parse --show-toplevel ended alone: rc=$rc, verdict file: $([ -
 # (d) git whose output went past the limit: Node ended it, no signal came from outside.
 touched
 fake "$R" enobufs "status --porcelain" GATE_SCOPE=all
-if [ "$rc" -eq 3 ] && [[ "$out" == *"[gate] not verified: git status --porcelain --no-renames -z wrote more output than the gate reads, and Node ended it"* ]] \
+if [ "$rc" -eq 3 ] && [[ "$out" == *"[gate] not verified: git status --porcelain --untracked-files=all --no-renames -z wrote more output than the gate reads, and Node ended it"* ]] \
     && [[ "$out" != *"was ended by the signal"* ]] && [ ! -e "$VR" ] && [ -s "$MR" ]; then
     ok "git with output past the limit: exit 3, the line says so and names no signal, no verdict file, the marker"
 else bad "git with output past the limit: rc=$rc, out: ${out:0:300}"; fi

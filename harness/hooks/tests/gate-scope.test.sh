@@ -5,6 +5,9 @@
 #   - a workspace whose folder name has a space, and one whose name has a double quote (not on
 #     Windows, where a file name cannot hold one): a file changed in it puts that workspace in scope;
 #   - a new untracked file in a workspace puts that workspace in scope;
+#   - a new folder git does not track yet is read file by file: the first package of a new folder of workspaces is in
+#     the scope and red when its script fails, and root_if sees the .ts file in a new folder, also with the person's
+#     status.showUntrackedFiles no;
 #   - a workspace whose folder name starts with a space: a file changed in it puts that workspace in
 #     scope (the gate hands the paths to gate-resolve.mjs NUL-separated, and nothing trims them);
 #   - a changed path with a line break in it stays one path: its own workspace is in scope, and the
@@ -120,6 +123,8 @@ scoped() {
 M="$T/move"       # key "m": two workspaces, a file moves from one to the other
 S="$T/space"      # key "s": a workspace whose folder name has a space
 Q="$T/quote"      # key "q": a workspace whose folder name has a double quote
+V="$T/firstpkg"   # key "v": the first package of services/*, a folder git does not know
+I="$T/newfolder"  # key "i": a root script limited by root_if to .ts, a new folder
 U="$T/untracked"  # key "u": a new file that git does not track yet
 L="$T/lead"       # key "l": a workspace whose folder name starts with a space
 N="$T/newline"    # key "n": a changed path with a line break in it
@@ -186,7 +191,14 @@ newrepo "$R"
 jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
 git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
 git -C "$R" update-ref refs/remotes/origin/main HEAD
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" --arg b "$B" --arg z "$Z" --arg a "$A" --arg h "$H" '{repos: [
+newrepo "$V" packages/a
+jq '.workspaces = ["packages/*", "services/*"]' "$V/package.json" >"$T/first-root.json" && mv "$T/first-root.json" "$V/package.json"
+git -C "$V" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
+git -C "$V" update-ref refs/remotes/origin/main HEAD
+cp -R "$R" "$I"
+jq -n --arg v "$V" --arg i "$I" --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" --arg b "$B" --arg z "$Z" --arg a "$A" --arg h "$H" '{repos: [
+    {key: "v", match: $v, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "i", match: $i, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}},
     {key: "h", match: $h, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "b", match: $b, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "z", match: $z, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -247,6 +259,21 @@ gate "$U"
 scoped "a new untracked file in packages/b: that package in the scope" packages/b
 if [[ "${scope#*—}" != *" packages/a"* ]]; then ok "a new untracked file in packages/b: packages/a stays out of the scope"
 else bad "a new untracked file in packages/b put packages/a in the scope: $scope"; fi
+
+# --- 5a. A new folder git does not track yet ---------------------------------------------------------
+# git status without --untracked-files=all names «services/» and «src/» alone, which no workspace and no root_if knows.
+mkdir -p "$V/services/api" && : >"$V/services/api/fails"
+printf '{ "name": "pkg-api", "scripts": { "check": "exit 1" } }\n' >"$V/services/api/package.json"
+gate "$V"
+[[ "$scope" == *"— services/api"* ]] && ok "the first package of a new folder is in the scope" || bad "the first package of a new folder: scope $scope (rc=$rc)"
+mkdir -p "$I/src/deep" && echo 'export const added = 1' >"$I/src/deep/new.ts"
+gate "$I"
+[ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): i/.:check"* ]] \
+    && ok "a .ts file in a new folder: root_if sees it, the root script runs" || bad "a .ts file in a new folder: the root script expected (rc=$rc, out: ${out:0:400})"
+git -C "$I" config status.showUntrackedFiles no
+: >"$I/fails"
+gate "$I"
+[ "$rc" -eq 2 ] && ok "the same with status.showUntrackedFiles no: the root script runs and is red" || bad "showUntrackedFiles no: red expected (rc=$rc, out: ${out:0:400})"
 
 # --- 6. A workspace whose folder name starts with a space -------------------------------------
 # Trimmed, the path « lead/mod.ts» becomes «lead/mod.ts», which lies in no workspace, and the scope

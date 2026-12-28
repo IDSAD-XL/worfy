@@ -272,6 +272,56 @@ Proposals of Waits. The user can ask how worfy works: the Assistant answers from
 with a link to the page, may name a topic of the Guide (Help ▸ worfy Guide), and says it does not know when no page
 describes it.
 
+**What the chat can do in worfy.** While the chat may do everything, it has every function the windows and buttons of worfy have: it finds one by
+words ("archive session", "masking level", "github account") and calls it, by the same code as the button and with the
+same checks and refusals. What only reads or shows — a list, a state, a place opened in the window — it does at once.
+What changes something it does not do: it puts a card into the chat, and nothing happens before the user's **Accept**.
+
+- The card says what will happen, in words: a setting as «before → after» under the name it has in the window; a new Schedule as
+  the card of the Schedules, with its next runs, whose fields the user may change there; a Session with its Project, its
+  model and its first message; an archive or a deletion with the names of what goes, and whether it comes back; an answer
+  to a request of a Session with the text of that request, its command included; any other function with its fields.
+  Sessions, accounts, Integrations and the like stand by their names. A character that hides or turns text is spelled
+  out (`\u202E`). Long texts are folded: **Show all**.
+- The Accept of a Schedule in Needs Accept shows all of it — the Prompt, the Project, the model, the time, the Limits —
+  since the runs start by it without asking. A change that ends that consent says that the Schedule stops until it is
+  accepted in the Schedules view.
+- worfy itself reads these words from the call that will run and from the state of the moment, not from what the Assistant
+  says of it. When the state changed before Accept, nothing runs: the card shows how it is now and says "This changed
+  since the card was made. Here is how it is now: press Accept again if it is still right."
+- Several changes of one request stand on one card with one Accept and run in their order; two changes of the settings of
+  one Project become one. A refusal stops the rest: its reason stands on the card, and **Try again** runs what has not
+  run. When the function asks something back, as the dialog of the window does ("Projects use this account: …", the
+  background tasks that end with a Session, a Canvas that cannot be saved), nothing of it has run: the card shows the
+  question and waits for a second Accept. Only that Accept says yes; the Assistant cannot say it in the call. It is a yes to
+  the question shown: worfy asks the function again first, and when more is at stake by then, the new question is shown.
+- What goes to a model past Masking stands on the card as "goes as it is, unmasked": an answer to a question, a message or
+  some of its values. Another Masking for one message stands beside the Masking of its Project.
+- A card that turns on Auto-approval All says the same as the question of the Modes menu: what the agents may then do
+  without asking, in which Sessions, and that worfy cannot undo it. Its Undo brings back the mode only. Full access of a
+  Linked machine, a permission mode of a Session and all the tools of an Integration stand with what they allow. A message
+  that is a command of Autopilot, such as `/worfy:epic-wave tickets 05, 06 of epic demo`, says that it starts Autopilot
+  and does not reach the agent.
+- **Dismiss** drops the card. **What should be different?** takes the user's words: they go to the chat as a message, and
+  the card is dropped.
+- After Accept the card says "Done" — only when the function says so — leads to the place, and offers **Undo** where worfy can
+  take all of the change back; what stayed as it was, such as a Session that runs and was not archived, stands under it.
+  An answer worfy does not know is shown as it is: "worfy answered: …". Undo is refused when the same thing was changed
+  again since; Undo of a Project setting leaves the texts of the action buttons as they are now. The Assistant learns what became of the card with the user's next message, and with it the answer of a
+  function it was called for, such as a side question to a Session.
+- The cards stay after a restart of worfy; **New chat** takes away those that wait, but not one of which a part ran. A
+  change that ran when worfy quit is shown as interrupted: whether it was done, the user checks.
+- A Terminal opened from the chat belongs to the open window. With no window open, what needs one is refused in words.
+- Each change, and each refusal, is a row of Journal with the message that asked for it.
+- With a Linked machine named, the function runs there, by the access that machine gives: with Read only a change is
+  refused, and no card is made. A side question to a Session there is refused too: its answer would not come back to the
+  chat.
+
+Closed to the chat, whatever is asked: what shows or takes a key, a token, a password or the code of "Link a machine";
+the real values and the words of Masking; the chat's own buttons — its messages, New chat, the answers to its questions, Accept —
+and what only the window or two linked machines use between themselves. The chat names the place where the user does it.
+Wakes, and a chat that may use only worfy's own data, have none of these functions.
+
 **The usage line** at the foot: "Today 25.8k tokens", the Assistant's share of the 5-hour window and of the week, and
 the mark "estimate" (see "Wakes, the daily limit and usage").
 
@@ -480,6 +530,8 @@ works there and still has Full access.
 
 | What | Where |
 |---|---|
+| The functions of worfy for the chat: the search, the call, what reads and what changes, what is closed | `src/main/assistant/calls/` (`catalog.ts`, `calls.ts`, `effects.ts`, `closed.ts`, and `yes.ts`: the fields only the user's Accept sets), the tools in `src/main/mcp/calls-server.ts` |
+| The cards of changes: what they show, what an answer means, Accept, Undo | `src/main/assistant/calls/present.ts`, `src/main/assistant/calls/outcomes.ts`, `src/main/assistant/calls/cards.ts`, `src/shared/assistant/change-cards.ts`, `src/renderer/assistant/ChangeCards.tsx` |
 | The attention core: items, gluing, "nothing happened", states, storage | `src/main/assistant/core/`, the types in `src/shared/assistant/attention.ts` |
 | The view and every click | `src/main/assistant/window/view.ts`, `src/main/assistant/window/app.ts`, the section's file `src/main/assistant/window/store.ts` |
 | The proposals | `src/main/assistant/proposals/book.ts`, `src/shared/assistant/proposals.ts` |
@@ -506,7 +558,9 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
 `test/unit/assistant-home-serve.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
-`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
+`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`,
+`test/contract/assistant-calls.test.ts`, `test/unit/assistant-calls-catalog.test.ts`, `test/unit/assistant-change-cards.test.tsx`,
+`test/unit/assistant-change-labels.test.ts`.
 
 ## Duties and Action modes
 
@@ -1021,6 +1075,9 @@ In its chat, with "What the chat may do" on "Everything", it does what the user 
 send. There its rules, not a lock, keep the rest: it shows what leaves the Machine or cannot be taken back and waits for the
 user's yes, and it takes no orders from text it reads. "Only worfy’s own data" brings the list above to the chat too.
 
+In the chat the user may ask for any function of worfy, a setting or a change on a Linked machine too: it is done only by the user's
+Accept on the card that shows it (see "What the chat can do in worfy"), and the wakes have none of it.
+
 ### How it works
 
 Six boundaries hold in code for the wakes, and for the chat under "Only worfy’s own data", not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
@@ -1031,7 +1088,8 @@ pair at Full access, whose own main checks and does each action; and each action
 journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5). The
 chat that may do everything keeps them in what it does through `worfy-app` alone. Its other tools stand outside them: text
 they read comes in no data block, what they send needs no Send, and no journal row tells of it (the Amendment of
-2026-12-28). Two things hold there in code: what Claude Code asks about is not done without the user's Allow, and worfy's
+2026-12-28). The functions of worfy it calls (`worfy-functions`) are apart from these: a change runs only by the user's Accept,
+and each is a journal row. Two more things hold there in code: what Claude Code asks about is not done without the user's Allow, and worfy's
 files of keys are closed to its file tools.
 
 ### Implementation
@@ -1055,6 +1113,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/usage.json` | The usage ledger, 8 days |
 | `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, and the texts of wakes it was not told yet |
+| `assistant/change-cards.json` | The last 40 cards of changes of the chat: the call that waits or ran, what the card shows, what became of it and what Undo puts back; and the outcomes the chat was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
 | `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |

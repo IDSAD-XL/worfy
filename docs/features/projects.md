@@ -28,7 +28,8 @@ Full mode keeps its marks in the same file when the Profile finishes with `local
 In Silent mode the Harness keeps the repository clean. Its guard refuses a commit, a branch name or a PR text with a trace
 of the workflow: an Epic name, `<epic>/<NN>`, an ADR or Ticket number, the path of the Workflow folder, `.scratch` or
 `HANDOFF`. A diff's added lines are not checked for a bare Epic name. Each Session of such a Project is told where the
-Workflow folder is.
+Workflow folder is, and agents write their Tickets and specs there without a question of the guard, also when it is the
+default folder inside the Harness home.
 
 **Choosing the mode.** The mode is chosen in the "Add project" dialog, and Silent mode is the preselected one. The
 dialog opens only for a folder the Harness does not know. A connected Project changes its mode only by moving its

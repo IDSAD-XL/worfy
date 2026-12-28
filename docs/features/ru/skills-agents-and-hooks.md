@@ -23,8 +23,8 @@ worfy и двадцать, скопированных из skill-ов Matt Pococ
 | `qmd` | Перед планированием, или для вопроса «почему так решили» | Правила поиска решений и уроков |
 | `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, действие worfy "Record owner check", или слова владельца в разговоре, что ручной пункт прошёл или не прошёл | Пишет решение владельца по одному ручному пункту как строку Evidence `owner-check`: Pass отмечает пункт, Fail заводит Ticket доработки в том же Epic-е |
 | `orchestrator-rules` | Модель, когда она Orchestrator: чтобы отметить Ticket, перед фазой или длинным выводом, в конце Session или для файла состояния | Правила Orchestrator-а, которые нужны главной Session в один момент: Quota, Long output, Ticket status, State file, State file vs ADR |
-| `continuous-audit` | "audit", или запуск по расписанию | Epic аудита из находок. Находка остаётся утверждением, пока её не воспроизведёт второй агент |
-| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, только вручную | По worktree и implementer-у на модуль, с merge в ночную ветку. Ночью в главную ветку ничего не идёт: PR в ночную ветку вливается без `land`, а правила guard-а, которые отказывают всегда (`--admin`, `--auto`, merge через API, push в главную ветку, force push), по-прежнему действуют |
+| `continuous-audit` | "audit", или запуск по расписанию | Epic аудита из находок. Находка остаётся утверждением, пока её не воспроизведёт второй агент. В Full mode он заканчивается отправленной веткой и PR-ом, который вливает человек |
+| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, только вручную | По worktree и implementer-у на модуль, с merge в ночную ветку. Ночью в главную ветку ничего не идёт: PR в ночную ветку вливается без `land`, а правила guard-а, которые отказывают всегда (`--admin`, `--auto`, merge через API, push в главную ветку, force push), по-прежнему действуют. Утром при `workflow.ci` `pr` PR ночи вливает человек на GitHub: у PR нет Ticket-а, а значит и отметки `review`. При `batch` его вливает Session после «yes» человека |
 | `tickets-to-tasks` | После того как `/worfy:to-tickets` или `/worfy:wayfinder` записали Ticket-ы, или когда список задач пуст | Импортирует Ticket-ы в Tasks Claude Code и сохраняет их блокировки |
 | `human-review-setup` | `/worfy:human-review-setup`, или "Build" в предложении reviewer-а команды ([Projects](projects.md)), только вручную | Читает историю review команды на GitHub, показывает, сколько прочтёт модель, и её оценку в токенах, а после согласия человека пишет приватный skill review голосом команды |
 | `pr-reply` | `/worfy:pr-reply <owner>/<repo>#<N>`, или действие `actions.prReply` ("Draft replies"), которое запускает Session на Claude Code по шаблону из Project settings | Читает pull request, его diff и его review threads, сверяет каждый комментарий с кодом на head commit-е, не переключая ветку, и передаёт черновик ответа на каждый review thread, который ждёт ответа, в `pr-reply-draft`; тот проверяет их через `review-draft-lint --reply` и хранит в `<Profile folder>/state/pr-inbox/drafts/`. Ничего не публикует |
@@ -99,7 +99,13 @@ spec, конфликт, который не решается механичес�
    `/worfy:epic-wave tickets NN, NN of epic X` с Ticket-ами, которые открыты, не в работе и у которых все блокеры done, а когда готовых
    нет — чего ждёт следующая Wave.
 
-Новая Session продолжает, сначала запустив `wave-brief`.
+Новая Session продолжает, сначала запустив `wave-brief`. В Session без человека brief конца Wave — файл её папки запуска в Harness home.
+Эта папка — protected area, поэтому файл пишет `wave-brief --save`, а не перенаправление вывода.
+
+**Команда skill-а проходит guard.** Test даёт guard-у каждую команду, которую пишут skill-ы, так, как её запустила бы Session без
+человека; команда, которая ждёт, проходит только в фоне, и её текст обязан это сказать. Замечания и причины попадают в `gh pr comment`,
+`git commit` и `ticket block` из файлов: в них есть команды в backtick-ах, а внутри двойных кавычек shell их выполняет. Каждый текст
+для `ticket block` — одна строка, несколько замечаний соединены `; `: список получает отказ, и Ticket остался бы claimed.
 
 **Что меняет Profile.**
 
@@ -143,7 +149,7 @@ spec, конфликт, который не решается механичес�
 
 Главные test-ы: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`, `harness/bin/tests/gate-queue.test.sh`,
-`harness/bin/tests/silent-mode.test.sh`, `harness/bin/tests/skills-allowed.test.sh` и `test/contract/harness-third-party-skills.test.ts`.
+`harness/bin/tests/skill-commands.test.sh`, `harness/hooks/tests/guard-skill-commands.test.sh`, `harness/bin/tests/silent-mode.test.sh`, `harness/bin/tests/skills-allowed.test.sh` и `test/contract/harness-third-party-skills.test.ts`.
 Случаи eval из `harness/evals/` ([Harness](harness.md)) проверяют skills по поведению: `epic-wave` (`epic-wave-tickets`,
 `epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),
 `product-ideas`, `grilling` (`skill-grilling-trigger`), `wayfinder` (`skill-wayfinder-refs`), `to-tickets`

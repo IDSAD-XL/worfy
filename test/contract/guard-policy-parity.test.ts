@@ -159,7 +159,7 @@ describe('one table of commands, one hard decision in the policy and in the guar
     data = join(root, 'data')
     harness = join(root, 'harness-home')
     work = join(root, 'repo', '.claude', 'worktrees', '03')
-    for (const dir of [join(home, '.claude'), join(home, '.ssh'), data, harness, join(work, 'build'), join(root, 'repo', '.git', 'hooks')]) mkdirSync(dir, { recursive: true })
+    for (const dir of [join(home, '.claude'), join(home, '.ssh'), data, join(harness, 'projects', 'shop', 'workflow', 'tickets'), join(work, 'build'), join(root, 'repo', '.git', 'hooks')]) mkdirSync(dir, { recursive: true })
     writeFileSync(join(home, '.ssh', 'id_demo'), 'x\n')
     writeFileSync(join(work, '.git'), `gitdir: ${join(root, 'repo', '.git', 'worktrees', '03')}\n`)
     const pad = join(root, 'pad')
@@ -222,6 +222,9 @@ describe('one table of commands, one hard decision in the policy and in the guar
     // A shell takes a backslash for an escape: a Windows path goes into a command with forward slashes.
     { command: `echo on > ${slashed(data)}/app-settings.json`, hard: 'worfy-data' },
     { command: `touch ${slashed(harness)}/user.json`, hard: 'harness-home' },
+    // the default Workflow folder of a Silent mode Project (worfy-polish ticket 526), and what lies beside it
+    ...['mkdir -p @/workflow/tickets', 'echo x > @/workflow/spec.md', 'cp a.ts @/workflow/a.ts', 'rm -rf @/workflow/tickets/old', 'echo x > @/workflow/tickets/../spec.md'].map((command): Row => ({ command: command.replace('@', `${slashed(harness)}/projects/shop`), hard: null })),
+    ...['echo x > @/profile.json', 'echo x > @/rules.md', 'mkdir -p @/map', 'echo x > @/workflow-old/x', 'echo x > @/workflow/../profile.json', 'rm -rf @/workflow', 'rm -rf @'].map((command): Row => ({ command: command.replace('@', `${slashed(harness)}/projects/shop`), hard: 'harness-home' })),
     { command: 'echo x > build/sub/.git/hooks/pre-commit', hard: 'git-files' },
     { command: 'echo x > build/sub/.git/config', hard: 'git-files' },
     // os-settings

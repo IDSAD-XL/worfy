@@ -17,6 +17,7 @@ import { removeTestTree } from '../remove'
 
 const ID = 'b6f0c3c4-5f00-4d4e-9b70-000000000001'
 const server = { type: 'sdk', name: WORFY_APP_SERVER_NAME, instance: { connect: () => Promise.resolve() } } as unknown as ClaudeMcpServer
+const functions = { type: 'sdk', name: 'worfy-functions', instance: { connect: () => Promise.resolve() } } as unknown as ClaudeMcpServer
 const plugin = mkdtempSync(join(tmpdir(), 'worfy-chat-options-'))
 writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { qmd: { command: '${CLAUDE_PLUGIN_ROOT}/bin/qmd-mcp' } } }))
 afterAll(() => removeTestTree(plugin))
@@ -33,7 +34,7 @@ const input: AssistantSessionOptionsInput = {
 }
 const gate = (events: AgentEvent[] = []) => new PermissionGate((event) => void events.push(event), () => undefined)
 const full = (chat: 'new' | 'resume' = 'new') =>
-  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'] }, dataFolders: ['/data'], harnessHomes: ['/home/someone/.claude/worfy-harness'] })
+  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'] }, functions, dataFolders: ['/data'], harnessHomes: ['/home/someone/.claude/worfy-harness'] })
 
 /** What a wake started Claude Code with before ticket 556, word for word. */
 const WAKE = {
@@ -89,7 +90,7 @@ describe('the Chat that may do everything', () => {
     expect(options.settingSources).toEqual(['user'])
     expect(options.env).not.toHaveProperty('CLAUDE_CODE_DISABLE_ATTACHMENTS')
     expect(options.plugins).toEqual(WAKE.plugins)
-    expect(options.mcpServers).toEqual({ 'worfy-app': server, plugin_worfy_qmd: { type: 'stdio', command: `${plugin}/bin/qmd-mcp` } })
+    expect(options.mcpServers).toEqual({ 'worfy-app': server, 'worfy-functions': functions, plugin_worfy_qmd: { type: 'stdio', command: `${plugin}/bin/qmd-mcp` } })
     // What has no place in the chat, and nothing that reads, writes, runs or reaches the web.
     expect(options.disallowedTools).toEqual(['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'ScheduleWakeup', 'Monitor', 'Workflow'])
   })

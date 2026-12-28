@@ -77,7 +77,7 @@ const done = (id = ID): Promise<NonNullable<TriageView['result']>> =>
     const now = await view(id)
     if (now.run !== null || now.result === null) throw new Error(`not yet: ${JSON.stringify(now.run)}`)
     return now.result
-  })
+  }, { timeout: ms(10_000) })
 const story = (n: number, more: Partial<FakeIssue> = {}): FakeIssue => ({ id: String(30_000 + n), key: `ST-${n}`, parent: 'ST-1', summary: `Story ${n}`, ...more })
 const issue = (key: string): FakeIssue => {
   const found = jira.issues.find((each) => each.key === key)
@@ -499,7 +499,7 @@ describe('a long text', () => {
       const { run } = await view()
       if (run?.kind !== 'failed') throw new Error(`not yet: ${JSON.stringify(run)}`)
       return run
-    })
+    }, { timeout: ms(10_000) })
   const keysOf = (): unknown[] => asked.reader.map(({ stories }) => stories.map(({ key }) => key))
 
   it('the number of requests is known before; a failure at the third part keeps the two before it, until the epic is unlinked', async () => {

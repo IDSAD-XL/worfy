@@ -138,11 +138,13 @@ Dismissed: <findings, each with its reason>
 ```
 
 The verdict is written where skill `/worfy:epic-wave`, section 3, writes the gate's verdicts, with the
-prefix `MAX-REVIEW:`:
+prefix `MAX-REVIEW:`. Write the report above into `<scratchpad>/max-review-<NN>.md` first, with `local-green` and in
+Silent mode with `gate: ` before its first line, and give the commands that file: findings quote commands in backticks,
+and inside double quotes the shell would run them:
 
 ```bash
-gh pr comment <N> --body "MAX-REVIEW: VERIFIED"             # with a PR; or "MAX-REVIEW: REJECTED: <Act on>" and the group lines
-git -C <worktree> commit --allow-empty -m "gate: MAX-REVIEW: VERIFIED"   # local-green, on the ticket's branch
+gh pr comment <N> --body-file <scratchpad>/max-review-<NN>.md             # with a PR: MAX-REVIEW: VERIFIED, or MAX-REVIEW: REJECTED: <Act on> and the group lines
+git -C <worktree> commit --allow-empty -F <scratchpad>/max-review-<NN>.md   # local-green, on the ticket's branch: gate: MAX-REVIEW: …
 ```
 
 In Silent mode the branch gets no `gate:` commit: the verdict is a line at the end of the ticket file
@@ -150,7 +152,7 @@ in the Workflow folder:
 
 ```bash
 f=$(ls "$(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/ticket" root)"/<epic>/issues/<NN>-*.md)
-printf '\n%s\n' "gate: MAX-REVIEW: VERIFIED — $(date +%F)" >>"$f"    # or "gate: MAX-REVIEW: REJECTED: <Act on>"
+printf '\n%s\n' "gate: MAX-REVIEW: VERIFIED — $(date +%F)" >>"$f"    # or "$(cat <scratchpad>/max-review-<NN>.md)", the file with gate: MAX-REVIEW: REJECTED: <Act on>
 ```
 
 The prefix keeps the verdict out of the counts of gate rounds: epic-wave counts rework rounds by the
@@ -168,9 +170,13 @@ matches neither. worfy shows a PR's verdict from the last comment that starts wi
   section. Whether to rework it or to merge it anyway is the owner's decision.
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: <Act on>" --waits owner \
-  --question "Rework or merge PR #<N> as is?" --option "Rework: <Act on>" --option "Merge as is"   # local-green: without the PR
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: $(cat <scratchpad>/act-on-<NN>.txt)" --waits owner \
+  --question "Rework or merge PR #<N> as is?" --option "Rework: $(cat <scratchpad>/act-on-<NN>.txt)" --option "Merge as is"; echo "EXIT=$?"   # local-green: without the PR
 ```
+
+`act-on-<NN>.txt` holds the Act on group in **one line, findings joined by `; `** — never a list; it is written before the
+command for the same reason as the verdict's file. Any other code than `EXIT=0` — refused and nothing written, the ticket
+is still `claimed` with no question: the message names what is wrong; put it right and run the command again.
 
 - **Without a human** (worfy Autopilot: a question to the owner is declined automatically) — the same,
   without a question and without waiting, plus a line in the state file's list of what waits for the
