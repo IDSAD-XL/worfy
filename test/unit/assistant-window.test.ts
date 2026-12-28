@@ -360,6 +360,63 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(view.items.find((item) => item.id === id)?.state).toBe('new')
   })
 
+  it('a Project whose items cannot be read costs the Snoozes of the others nothing, and keeps its own; one line in the log tells of it', () => {
+    const log = vi.fn()
+    let broken = false
+    const w: World = world({}, { log, core: () => ({ items: (scope) => (broken && scope === SHOP ? raise() : w.core.items(scope)), mark: (scope, id, state) => w.core.mark(scope, id, state), subscribe: (listener) => w.core.subscribe(listener) }) })
+    const raise = (): never => {
+      throw new Error('assistant-items.json: busy')
+    }
+    const [own, shop] = [w.core.ingest(question())!, w.core.ingest(runStopped())!]
+    void w.window.snooze(own.id, 'hour')
+    void w.window.snooze(shop.id, 'three-hours')
+    const heard = vi.fn()
+    const stop = w.window.watch()
+    w.core.subscribe(heard)
+    broken = true
+    w.clock.now += 2 * HOUR
+    w.window.tick()
+    expect([w.core.items(MOBILE)[0]?.state, w.core.items(SHOP)[0]?.state]).toEqual(['new', 'snoozed'])
+    // An event of the core reaches those who listen after the section.
+    expect(heard).toHaveBeenCalled()
+    expect(log.mock.calls.map(([message]) => message as string)).toEqual([expect.stringContaining(SHOP)])
+    // Read again, the item sleeps on until its hour: its Snooze was not taken for one of an item that is gone.
+    broken = false
+    w.window.tick()
+    expect(w.core.items(SHOP)[0]?.state).toBe('snoozed')
+    w.clock.now += HOUR
+    w.window.tick()
+    expect(w.core.items(SHOP)[0]?.state).toBe('new')
+    stop()
+  })
+
+  it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {
+    const file = memoryWindowState()
+    let full = false
+    const w = world({}, { log: vi.fn(), store: { read: () => file.read(), write: (state) => (full ? raise() : file.write(state)) } })
+    const raise = (): never => {
+      throw new Error('no space')
+    }
+    const [due, gone] = [w.core.ingest(question())!, w.core.ingest(runStopped())!]
+    void w.window.snooze(due.id, 'hour')
+    void w.window.snooze(gone.id, 'three-hours')
+    // Its Snooze is over, and has to leave the file.
+    w.core.mark(SHOP, gone.id, 'dismissed')
+    full = true
+    w.clock.now += 2 * HOUR
+    expect(() => w.window.tick()).toThrow('no space')
+    expect(w.core.items(MOBILE)[0]?.state).toBe('new')
+    const stop = w.window.watch()
+    const heard = vi.fn()
+    w.core.subscribe(heard)
+    expect(() => w.core.ingest(ciRed())).not.toThrow()
+    expect(heard).toHaveBeenCalled()
+    full = false
+    w.window.tick()
+    expect(file.read().snoozes).toEqual([])
+    stop()
+  })
+
   it('Snooze until something changes wakes the item when a new event is glued into it', () => {
     expect(w.window.snooze(id, 'change')).toBeNull()
     w.clock.now = T0 + 3 * HOUR

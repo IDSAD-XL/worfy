@@ -23,7 +23,7 @@ import { memoryWakeStore, WakePlanner, type AssistantWake } from '../../src/main
 import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { LinkedWaits } from '../../src/main/assistant/window/linked'
 import { memoryWindowState, type WindowStateStore } from '../../src/main/assistant/window/store'
-import { AssistantWindow, MARK_ON_ITS_WAY, MarkLost, WAKE_RETRY_MS } from '../../src/main/assistant/window/view'
+import { AssistantWindow, ITEM_GONE, MARK_ON_ITS_WAY, MarkLost, WAKE_RETRY_MS } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { assistantHomeHandlers } from '../../src/main/ipc/assistant-home'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
@@ -123,6 +123,8 @@ function sectionOf(machine: Machine, extra: Partial<ConstructorParameters<typeof
 interface Served {
   rules: Map<string, ProjectRule[] | Error>
   journal: ActionJournalLine[]
+  /** Whether the attention core of the PC runs. */
+  running: boolean
   masking: ReturnType<typeof maskedSessions>
   projectsChanged: Set<() => void>
 }
@@ -134,6 +136,8 @@ class Wire {
   level: AccessLevel = 'all'
   /** The calls that reached the PC, or were lost on the way. */
   readonly calls: string[] = []
+  /** Why the PC refused calls. */
+  readonly refusals: string[] = []
   /** What becomes of the next mark: its answer is lost after it was made, or it never arrives. */
   loseNextMark: 'answer' | 'request' | null = null
   /** Holds the answer of the next read of the items until it is let go. */
@@ -182,6 +186,7 @@ class Wire {
       return { ok: false, error: noAnswer(channel, 'PC') }
     }
     const answer = await this.adapter.call(peer, channel, input, 'PC')
+    if (!answer.ok) this.refusals.push(answer.error)
     if (channel === 'assistantHome.items' && hold !== null) {
       this.hold = null
       await hold
@@ -211,7 +216,7 @@ async function pair() {
   mac.record = { partner: PC, home: MAC, on: true, version: 1 }
   pc.record = { partner: MAC, home: MAC, on: true, version: 1 }
 
-  const served: Served = { rules: new Map(), journal: [], masking: maskedSessions(pc.dir), projectsChanged: new Set() }
+  const served: Served = { rules: new Map(), journal: [], running: true, masking: maskedSessions(pc.dir), projectsChanged: new Set() }
   const pcDuties = new Duties({ now: pc.now, store: memoryFileStore(assistantMemoryPath(pc.dir)), projects: () => pc.projects.map((project) => project.id) })
   const pcSection = sectionOf(pc, {}, pcDuties, memoryWindowState())
   const adapter = await createLinkIpc({
@@ -222,7 +227,7 @@ async function pair() {
           assistantHomeHandlers({
             now: pc.now,
             record: () => pc.record,
-            core: () => pc.core,
+            core: () => (served.running ? pc.core : null),
             projects: () => pc.projects,
             followProjects: (listener) => {
               served.projectsChanged.add(listener)
@@ -411,6 +416,22 @@ describe('the items of both Machines in one list', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
+  it('the PC still starting refuses the first read; the one after it is told of each change, until its connection goes', async () => {
+    const world = await pair()
+    world.served.running = false
+    world.wire.connect()
+    await vi.waitFor(() => expect(world.wire.refusals).toEqual([expect.stringContaining('still starting')]))
+    expect(world.partner.away(idOn(PC, DOCS))).toBe(true)
+    world.served.running = true
+    world.partner.look()
+    await vi.waitFor(() => expect(world.partner.away(idOn(PC, DOCS))).toBe(false))
+    world.pc.core.ingest(question('sess-1'))
+    await vi.waitFor(() => expect(world.items()).toHaveLength(1))
+    expect(world.served.projectsChanged.size).toBe(1)
+    world.wire.drop()
+    expect(world.served.projectsChanged.size).toBe(0)
+  })
+
   it('a refused read keeps the last items, marked; access given back, they are read again', async () => {
     const world = await pairWithItem()
     world.wire.setLevel('off')
@@ -566,7 +587,10 @@ describe('the end of a Snooze', () => {
     expect(world.section.view().items).toMatchObject([{ id: world.id, state: 'new' }])
   })
 
-  it('a mark that failed is tried again in a minute, not at each change; the Snooze stays until it is made', async () => {
+  it.each([
+    ['in a minute', WAKE_RETRY_MS],
+    ['at the next look once the clock went back', -HOUR],
+  ])('a mark that failed is tried again %s, not at each change; the Snooze stays until it is made', async (_when, later) => {
     const world = await pairWithItem()
     await world.section.snooze(world.id, 'hour')
     world.wire.setLevel('read')
@@ -580,7 +604,7 @@ describe('the end of a Snooze', () => {
     expect([world.wire.marks(), world.snoozes()]).toEqual([marks + 1, [expect.objectContaining({ itemId: world.id })]])
     world.wire.setLevel('all')
     await vi.waitFor(() => expect(world.partner.away(world.id)).toBe(false))
-    world.clock.now += WAKE_RETRY_MS
+    world.clock.now += later
     world.section.tick()
     await vi.waitFor(() => expect(world.snoozes()).toEqual([]))
     expect(world.pc.stateOf(world.own.id)).toBe('new')
@@ -684,6 +708,31 @@ describe('a connection that breaks off and comes back', () => {
     moved.planner.userMessage()
     expect(world.files.wake.read()?.delivered).toEqual({ [world.id]: 1 })
     expect(world.snoozes()).toHaveLength(1)
+  })
+
+  it('the Assistant goes to the PC and comes back over the same connection: its Snoozes stay, and what woke it before wakes it no more', async () => {
+    const world = await pairWithItem()
+    const other = world.pc.core.ingest(question('sess-2'))!
+    await vi.waitFor(() => expect(world.items()).toHaveLength(2))
+    world.clock.now += 20 * MIN
+    expect(wakeOf(world.planner.evaluate())).toHaveLength(2)
+    await world.section.snooze(world.id, 'three-hours')
+    const { epoch } = world.wire
+    world.mac.record = { ...world.mac.record!, home: PC, version: 2 }
+    world.partner.look()
+    // While it is there: the PC changed an item, and the Mac did not hear of it.
+    world.pc.core.ingest(question('sess-3', { at: T0 }))
+    world.mac.record = { ...world.mac.record, home: MAC, version: 3 }
+    world.section.tick()
+    world.clock.now += 2 * HOUR
+    expect([world.snoozes().length, world.planner.evaluate()]).toEqual([1, null])
+    world.partner.look()
+    await vi.waitFor(() => expect(world.items()).toHaveLength(3))
+    world.section.tick()
+    expect([world.wire.epoch, world.snoozes()]).toEqual([epoch, [expect.objectContaining({ itemId: world.id })]])
+    const woken = wakeOf(world.planner.evaluate())
+    expect(woken).toHaveLength(1)
+    expect(woken).not.toContain(idOn(PC, digestOf(other.id)))
   })
 
   it('a duty narrowed to a Project of the PC does not cover all of them while the PC is not known yet', async () => {
@@ -798,6 +847,13 @@ describe('who may ask', () => {
     world.wire.onEvent = news
     world.pc.core.ingest(question('sess-3'))
     expect([news.mock.calls.length, world.wire.reads()]).toEqual([0, reads])
+  })
+
+  it('an item of a Project local to its Machine cannot be marked, by its digest either', async () => {
+    const world = await pairWithItem()
+    const demo = world.pc.core.ingest(question('demo-1', { projectId: DEMO }))!
+    expect(await world.adapter.call(world.wire.peerOf(MAC, 'all'), 'assistantHome.mark', { itemId: digestOf(demo.id), from: 'new', to: 'dismissed' }, 'PC')).toMatchObject({ ok: false, error: expect.stringContaining(ITEM_GONE) })
+    expect(world.pc.stateOf(demo.id)).toBe('new')
   })
 
   it('the Machine of the pair does not stand among the Linked machines a second time; a third one does', async () => {

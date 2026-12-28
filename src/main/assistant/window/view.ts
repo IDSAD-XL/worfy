@@ -268,6 +268,8 @@ export class AssistantWindow {
   private readonly marking = new Set<string>()
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
+  /** The scopes whose items tick() could not read the last time, for one line in the log each. */
+  private readonly unreadable = new Set<string | null>()
 
   constructor(private readonly deps: AssistantWindowDeps) {}
 
@@ -319,7 +321,12 @@ export class AssistantWindow {
         ? []
         : [
             core.subscribe(() => {
-              this.tick()
+              // The core has others to tell after this one.
+              try {
+                this.tick()
+              } catch (error) {
+                this.deps.log?.('[assistant] the snoozes could not be looked at', error)
+              }
               this.changed()
             }),
           ]),
@@ -726,7 +733,9 @@ export class AssistantWindow {
    * Wakes the snoozed items that are due, whose subject changed since, or that have no Snooze: so come back those a pair
    * found snoozed when it was made. A Snooze goes only once its item is known to be snoozed no longer. An item of a Machine
    * that cannot be asked keeps everything as it is; one whose mark failed is tried again in a minute. Nothing on the
-   * Machine of a pair where the Assistant does not work: the Snoozes of its items are on the other one.
+   * Machine of a pair where the Assistant does not work: the Snoozes of its items are on the other one. A Project whose
+   * items cannot be read costs only its own; the file of the section is cleaned last, so that a disk that refuses it does
+   * not keep an item asleep.
    */
   tick(): void {
     if (this.deps.elsewhere?.() === true) return
@@ -734,13 +743,20 @@ export class AssistantWindow {
     if (core === null) return
     const now = this.deps.now()
     const waits = (id: string): boolean => this.marking.has(id) || this.away(id)
+    const read = new Map<string | null, readonly AttentionItem[] | null>()
+    const itemsOf = (scope: string | null): readonly AttentionItem[] | null => {
+      if (!read.has(scope)) read.set(scope, this.readScope(core, scope))
+      return read.get(scope) ?? null
+    }
     const { snoozes } = this.load()
     const over = new Set<string>()
     const confirmed = new Set<string>()
     const due: AttentionItem[] = []
     for (const snooze of snoozes) {
       if (waits(snooze.itemId)) continue
-      const item = core.items(snooze.scope).find((each) => each.id === snooze.itemId)
+      const items = itemsOf(snooze.scope)
+      if (items === null) continue
+      const item = items.find((each) => each.id === snooze.itemId)
       if (item === undefined || item.state !== 'snoozed') over.add(snooze.itemId)
       else {
         if (snooze.unconfirmed === true) confirmed.add(snooze.itemId)
@@ -748,10 +764,23 @@ export class AssistantWindow {
       }
     }
     const held = new Set(snoozes.map((snooze) => snooze.itemId))
-    for (const item of this.allItems()) if (item.state === 'snoozed' && !held.has(item.id) && !waits(item.id)) due.push(item)
+    for (const item of this.scopes().flatMap((scope) => itemsOf(scope) ?? [])) if (item.state === 'snoozed' && !held.has(item.id) && !waits(item.id)) due.push(item)
+    for (const item of due) this.wake(item, now)
     this.dropSnoozes(over)
     this.confirmSnoozes(confirmed)
-    for (const item of due) this.wake(item, now)
+  }
+
+  /** The items of `scope`; null when they cannot be read now. */
+  private readScope(core: WindowCore, scope: string | null): readonly AttentionItem[] | null {
+    try {
+      const items = core.items(scope)
+      this.unreadable.delete(scope)
+      return items
+    } catch (error) {
+      if (!this.unreadable.has(scope)) this.deps.log?.(`[assistant] the snoozes of ${scope ?? 'the Machine'} wait: its items could not be read`, error)
+      this.unreadable.add(scope)
+      return null
+    }
   }
 
   private wake(item: AttentionItem, now: number): void {

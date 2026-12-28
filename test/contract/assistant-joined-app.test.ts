@@ -208,6 +208,15 @@ it('while the record of the pair cannot be read, a snoozed item stays so and the
   expect([mac.core.items(null)[0]?.state, appPartnerItems().away(FAR)]).toEqual(['new', false])
 })
 
+it('the Machine where the Assistant does not work shows no items of the other one, and reads none', async () => {
+  put('partner-items.json', { partner: PC, snapshot: snapshot([item('d1')]) })
+  app.answer = answered([item('d1')])
+  const mac = await start(PC)
+  connect()
+  await vi.waitFor(() => expect(app.asked).toContain(`${LAPTOP} assistant.waiting`))
+  expect([mac.window.view().items, app.asked.filter((asked) => asked.includes('assistantHome'))]).toEqual([[], []])
+})
+
 it('the Machine where the Assistant does not work leaves its snoozed items alone, and gives its items to the home alone', async () => {
   const root = join(data, 'own')
   mkdirSync(root)

@@ -146,12 +146,14 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
   /** Tells the caller of each change until its connection, or its access, goes. */
   const follow = (client: LinkSender): void => {
     if (subscribed.has(client) || client.isDestroyed()) return
+    // Throws while the core does not run: the client is subscribed by its next read then.
+    const core = running()
     subscribed.add(client)
     const changed = (): void => {
       // The pair may have ended, or be another one, over the same connection.
       if (!client.isDestroyed() && deps.record()?.partner === client.machineId) emit(client, assistantHomeItemsChanged, {})
     }
-    const stops = [running().subscribe(changed), deps.followProjects(changed)]
+    const stops = [core.subscribe(changed), deps.followProjects(changed)]
     client.once('destroyed', () => {
       for (const stop of stops) stop()
     })

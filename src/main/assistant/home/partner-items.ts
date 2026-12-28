@@ -120,7 +120,13 @@ export class PartnerItems {
     const partner = this.deps.partner()
     if (partner === undefined) return
     const file = this.loaded()
-    if (file !== null && file.partner !== partner) this.take(null)
+    // No pair, or the Assistant went to the other Machine: `changedThere` hears nothing until it is back, maybe over the
+    // same connection. So nothing read before counts then, a read still on its way neither.
+    if (partner === null || (file !== null && file.partner !== partner)) {
+      this.freshAt = null
+      this.countsFrom = this.begun + 1
+      if (file !== null) this.take(null)
+    }
     const away = partner !== null && !this.fresh(partner)
     if (away && this.deps.link(partner).online) this.want()
     if (away !== this.toldAway) this.tell()

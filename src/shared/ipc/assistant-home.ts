@@ -9,6 +9,9 @@ import { attentionItemSchema, attentionStateSchema } from '../assistant/attentio
 import { projectRuleSchema } from '../assistant/duties'
 import { eventChannel, invokeChannel } from './channels'
 
+/** A moment another Machine names: within what a Date can hold, for main writes it as ISO 8601 for the model. */
+const moment = z.number().min(0).max(8.64e15)
+
 /**
  * The items of the Projects of a Machine for the other one of its pair. No raw id of an item and no revision, for both may
  * hold a source's text: digests of them (src/main/assistant/home/ids.ts). Every text has its hidden values masked. A Project
@@ -16,14 +19,14 @@ import { eventChannel, invokeChannel } from './channels'
  */
 export const partnerItemsSchema = z.object({
   /** When it was read, by the clock of the Machine that answers. */
-  readAt: z.number(),
+  readAt: moment,
   projects: z.array(z.object({ id: z.string().min(1), name: z.string() })),
   /** In every state the attention core keeps. */
-  items: z.array(attentionItemSchema),
+  items: z.array(attentionItemSchema.extend({ startedAt: moment, lastAt: moment.optional(), updatedAt: moment })),
   /** The rules of the Projects' settings (`assistantRules`); a Project whose settings could not be read is not among them. */
   rules: z.array(z.object({ projectId: z.string(), rules: z.array(projectRuleSchema) })),
   /** What was done about these items in the last 14 days, oldest first. */
-  journal: z.array(actionJournalLineSchema),
+  journal: z.array(actionJournalLineSchema.extend({ at: moment })),
 })
 export type PartnerItemsAnswer = z.output<typeof partnerItemsSchema>
 
