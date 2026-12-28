@@ -277,7 +277,7 @@ else bad "open 06:"; cat "$E/06-semicolon.md"; fi
 tk claim ep 11 >/dev/null 2>&1
 [ "$(sed -n 4p "$E/11-none.md")" = 'Blocked by: —' ] && grep -Eqx "Status: claimed $NOW" "$E/11-none.md" \
     && ok "claim on a file without Status inserts the plain line into the header" || { bad "claim 11:"; cat "$E/11-none.md"; }
-tk claim ep 10 >/dev/null 2>&1
+tk claim ep 10 --force >/dev/null 2>&1
 # No sed on the CRLF file: Git Bash sed drops \r. Take the written time with grep -ao, build the expected
 # bytes with printf and compare them with the file itself, so a lost BOM or any lost \r fails the check.
 at10="$(LC_ALL=C grep -aoE "^Status: claimed $NOW" "$E/10-crlf.md" | LC_ALL=C grep -aoE "$NOW" | head -1)"

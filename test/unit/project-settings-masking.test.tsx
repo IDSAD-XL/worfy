@@ -78,6 +78,18 @@ describe('Masking in Project settings', () => {
     expect(sent('projects.masking.words.set')).toBeUndefined()
   })
 
+  it('shows a word of any length and one of many lines, each on a line, and a Save adds to them (worfy-polish 532)', async () => {
+    const token = 'aB3dE5fG7h'.repeat(60)
+    main.answers['projects.masking.words.get'] = { ok: true, value: { words: ['Globex', token, 'BEGIN\nline one\n  END'] } }
+    await open()
+    expect(words().value).toBe(`Globex\n${token}\nBEGIN line one END`)
+    await save()
+    expect(sent('projects.masking.words.set')).toBeUndefined()
+    fireEvent.change(words(), { target: { value: `${token}\nBEGIN line one END\nInitech` } })
+    await save()
+    expect(sent('projects.masking.words.set')).toStrictEqual({ id: PROJECT.id, words: [token, 'BEGIN line one END', 'Initech'] })
+  })
+
   it('the level slider turns on the categories of the level and saves the level', async () => {
     await open()
     fireEvent.change(level(), { target: { value: '2' } })

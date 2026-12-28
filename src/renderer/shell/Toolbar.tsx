@@ -40,19 +40,21 @@ export interface ToolbarViewProps {
   view: ShellView
   onViewChange: (view: ShellView) => void
   sidebarVisible: boolean
+  /** The sidebar is not open, yet its rail stands under the toolbar (worfy-polish ticket 554): the rail's View buttons are there. */
+  railVisible?: boolean
   onToggleSidebar: () => void
-  /** Which View buttons stand in the header, and on the rail (drawn here while the sidebar is hidden); the default without it. */
+  /** Which View buttons stand in the header, and on the rail (drawn here while there is no rail); the default without it. */
   layout?: ViewLayout
 }
 
-export function ToolbarView({ items, project, view, onViewChange, sidebarVisible, onToggleSidebar, layout = DEFAULT_VIEW_BUTTONS }: ToolbarViewProps) {
+export function ToolbarView({ items, project, view, onViewChange, sidebarVisible, railVisible = false, onToggleSidebar, layout = DEFAULT_VIEW_BUTTONS }: ToolbarViewProps) {
   // The sidebar's strip carries the wordmark «worfy» (worfy-polish ticket 94): next to it the title names the Project
-  // alone, so «worfy» is not said twice side by side. With the sidebar hidden the title says it, as before.
+  // alone, so «worfy» is not said twice side by side. With the strip gone the title says it, as before.
   const title = sidebarVisible ? (project?.name ?? 'No Project open') : project ? `worfy — ${project.name}` : 'worfy'
   return (
-    <header className="w-toolbar" data-toast-keep-out="" data-sidebar={sidebarVisible ? 'visible' : 'hidden'}>
-      {/* Shows the hidden sidebar; View ▸ Toggle Sidebar (Cmd/Ctrl+B) does the same. While the sidebar is
-          shown, the button that hides it is in the sidebar's own strip (Sidebar.tsx, worfy-polish ticket 94). */}
+    <header className="w-toolbar" data-toast-keep-out="" data-sidebar={sidebarVisible ? 'visible' : railVisible ? 'collapsed' : 'hidden'}>
+      {/* Opens the collapsed sidebar; View ▸ Toggle Sidebar (Cmd/Ctrl+B) does the same. While the sidebar is
+          open, the button that collapses it is in the sidebar's own strip (Sidebar.tsx, worfy-polish ticket 94). */}
       {sidebarVisible ? null : <SidebarToggle className="w-toolbar__icon-button" visible={false} onToggle={onToggleSidebar} />}
 
       {/* The title is the one item that gives way: a long Project name ends with an ellipsis
@@ -78,8 +80,8 @@ export function ToolbarView({ items, project, view, onViewChange, sidebarVisible
         </span>
       </div>
 
-      {/* The View buttons of the Header zone; with the sidebar hidden, the rail's after a line (ViewZone.tsx). */}
-      <ViewZone zone="header" views={{ layout, view, project, onViewChange }} withRail={!sidebarVisible} />
+      {/* The View buttons of the Header zone; with no rail on screen, the rail's after a line (ViewZone.tsx). */}
+      <ViewZone zone="header" views={{ layout, view, project, onViewChange }} withRail={!sidebarVisible && !railVisible} />
 
       <div className="w-toolbar__spacer" />
 

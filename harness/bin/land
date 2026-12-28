@@ -10,10 +10,18 @@
 //   land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]]
 //   land --docs-drop <N>|a<k> [-C <dir>]
 //   land --check <N> [-C <dir>]
+//   land --main-branch [-C <dir>]
+//   land --carry-review <N> --from <old head> --to <new head> [-C <dir>]
 //
 // The merge condition, on the PR's head commit (profile workflow.ci "pr": CI runs on every PR):
 //   - the PR is not a draft (isDraft): a draft waits with the reason `draft`, whatever its CI and review say, and the
 //     reading under the main-branch lock asks again;
+//   - its base is the main branch (baseRefName): a PR into another branch (a stacked PR) waits with the reason `its base is
+//     <base>, not <branch>: …`; under the lock the base is read again, last right before the merge and once it is merged. A
+//     PR GitHub shows as merged into another branch counts only when its change is on the main branch: its merge commit is in
+//     the history there, or in the head of a merged PR of that branch that is there itself (land squashes, so the commit alone
+//     never gets into the history), and no revert took it out on the way. While a PR of that branch is open it waits for it; else it is red. Its ticket stays open
+//     in both. The documents PRs are held to the same (intoMain);
 //   - no run of the CI workflow (ci_workflow) on the head is queued or in progress — a newer run is coming,
 //     even when an older check of ci_check exists;
 //   - the latest check run named ci_check is completed with conclusion success;
@@ -188,8 +196,8 @@
 // by default; bin/profile --json): the checkout _resolved.checkout, the base branch worktree.base (`origin/main`; without
 // it the branch origin/HEAD points to), the CI check workflow.ci_check, the Check marks of every `check` Stage of the
 // Pipeline (_resolved.pipeline), the tickets root tickets.root, and as the CI workflow the workflow of the run that holds
-// the latest ci_check check run on the head. It fetches the base branch, then reads what a pass reads — not a draft, the
-// CI check and no CI run in progress, the `review` mark (never carried: there is no verified head), the Check marks, the
+// the latest ci_check check run on the head. It fetches the base branch, then reads what a pass reads — not a draft, its base the
+// main branch, the CI check and no CI run in progress, the `review` mark (never carried: there is no verified head), the Check marks, the
 // Code story of the branch's ticket, the main branch not red (docs_only: only the tickets root is
 // documents) — and a conflict or a mergeable GitHub has not computed (UNKNOWN: not ready). A PR with documents only (every
 // path inside the tickets root, as for docs_only null) is read as land merges its own documents PR: the CI check and a
@@ -198,6 +206,14 @@
 // `#N unverified: <reason>`; exit 0 — ready, 1 — it waits, 2 — land cannot say (no profile, workflow.ci not "pr", no
 // workflow.ci_check, gh or git gave no answer, wrong arguments). It is meant for a guard hook to ask before an agent's
 // `gh pr merge`.
+//
+// --carry-review <N> --from <old head> --to <new head> [-C <dir>]: the `review` mark after a rebase made outside a state
+// file (skill gate-queue rebases a PR and merges it itself). One rule with a pass: the mark goes from <old head> to
+// <new head> only when <old head> has `review` success, the new head has no `review` mark at all, and the PR's diff
+// outside the tickets root is byte-identical on both; <new head> must be the PR's head on GitHub now, so the mark never
+// lands on a commit the PR does not have. It writes that one commit status and nothing else, and carries no
+// `check/<name>`. The setup and the exit codes are those of --check: 0 — `#N review is success on <new head>` (carried,
+// or there already), 1 — `#N waits: <reason>`, the new head needs a review of its own, 2 — land cannot say.
 //
 // The state file is the input and the record; every finished step is written to it at once, so a run
 // broken off (the session ended, a kill) goes on from there when it is run again on the same file: a PR
@@ -470,9 +486,103 @@ function ghJson(st, args, what) {
         throw unread(`${what}: gh printed no JSON`)
     }
 }
-// isDraft: a draft never merges; headRefName: the branch names the PR's ticket (tickets.branch, land --check).
-const PR_FIELDS = "number,state,headRefOid,mergeable,mergeStateStatus,mergeCommit,isDraft,headRefName"
+// isDraft: a draft never merges; headRefName: the branch names the PR's ticket (tickets.branch, land --check);
+// baseRefName: the branch the PR merges into (intoMain).
+const PR_FIELDS = "number,state,headRefOid,mergeable,mergeStateStatus,mergeCommit,isDraft,headRefName,baseRefName"
 const prView = (st, n) => ghJson(st, ["pr", "view", String(n), "--json", PR_FIELDS], `gh pr view ${n}`)
+// The PR v (prView) merges into the main branch, or is merged there; else it waits. A PR whose base is another branch (a
+// stacked PR) merges into that branch: its ticket would be marked done with nothing of it on the main branch. Merged
+// into another branch, it counts only once its merge commit is on the main branch (that branch merged with its commits).
+function intoMain(st, v) {
+    const base = v.baseRefName
+    if (base === st.branch) return
+    if (typeof base !== "string" || !base) throw unread(`gh does not name the base branch of #${v.number}`)
+    if (v.state !== "MERGED") throw new Wait(`its base is ${base}, not ${st.branch}: merged now, its change would not be on ${st.branch} — merge ${base} first, then gh pr edit ${v.number} --base ${st.branch}`)
+    const sha = v.mergeCommit && v.mergeCommit.oid
+    const remote = st.remote || "origin"
+    // Fetched here: over an old copy of the main branch a change that is there would read as lost.
+    const fetched = run([GIT, []], ["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
+    if (fetched.code !== 0) throw unread(`it is merged into ${base}, and whether its change is on ${st.branch} cannot be told: git fetch ${remote} ${st.branch} (exit ${fetched.code}): ${firstLine(fetched.err)}`)
+    const { there, open } = broughtToMain(st, base, sha)
+    if (there) return
+    if (open) throw new Wait(`it is merged into ${base}, not into ${st.branch}: its ticket stays open until #${open} brings ${base} to ${st.branch}`)
+    throw new Wait(`it is merged into ${base}, not into ${st.branch}: neither its commit ${short(sha || "unknown")} nor a merged PR of ${base} that holds it is on ${st.branch}, its ticket stays open — bring the change to ${st.branch} with a new PR; when it is there already, close the ticket by hand`, "red")
+}
+// Whether the commit sha, merged into the branch base, is on the main branch: {there: true}, or {open: N} — PR N of that
+// branch is still to be merged. GitHub squashes, so the commit itself never gets into the history of the main branch: it is
+// there when the head of a merged PR of base held it, and that PR is there by the same rule (a stack of any depth). A
+// branch merged with its commits has it in the history. A change reverted on the way is not there.
+function broughtToMain(st, base, sha, seen = new Set()) {
+    if (!SHA.test(sha || "")) return {}
+    const main = `refs/remotes/${st.remote || "origin"}/${st.branch}`
+    if (base === st.branch || (inHistory(st, sha, main) && !revertedIn(st, main, sha))) return { there: true }
+    if (seen.has(`${base} ${sha}`)) return {}
+    seen.add(`${base} ${sha}`)
+    const prs = ghJson(st, ["pr", "list", "--head", base, "--state", "all", "--limit", "100", "--json", "number,state,headRefOid,baseRefName,mergeCommit"], `the PRs of ${base}`)
+    let open = null
+    for (const p of Array.isArray(prs) ? prs : []) {
+        if (p.state === "OPEN") open = open || p.number
+        if (p.state !== "MERGED") continue
+        if (!haveCommit(st, p.headRefOid, p.number)) throw unread(`the head ${short(p.headRefOid)} of #${p.number}, a merged PR of ${base}, cannot be fetched`)
+        const merged = p.mergeCommit && p.mergeCommit.oid
+        if (!holdsChange(st, p.headRefOid, sha) || !broughtFiles(st, p, merged, sha)) continue
+        const next = broughtToMain(st, p.baseRefName, merged, seen)
+        if (next.there) return next
+        open = open || next.open
+    }
+    return { open }
+}
+const inHistory = (st, sha, tip) => run([GIT, []], ["merge-base", "--is-ancestor", sha, tip], st.repo).code === 0
+// git for the question whether a change is on the main branch: no answer is unverified, neither green nor red.
+function readChange(st, args, input) {
+    const r = run([GIT, []], args, st.repo, input)
+    if (r.code !== 0) throw unread(`whether a change merged into another branch is on ${st.branch} cannot be told: git ${args[0]} (exit ${r.code}): ${firstLine(r.err)}`)
+    return r.out
+}
+function needCommit(st, sha) {
+    if (!haveCommit(st, sha)) throw unread(`whether a change merged into another branch is on ${st.branch} cannot be told: the commit ${short(sha)} cannot be fetched`)
+}
+// The commit is in the history of head, or a rebase of the branch gave it another id (`git cherry` finds the same change),
+// and no revert took it out again.
+function holdsChange(st, head, sha) {
+    needCommit(st, sha)
+    if (!inHistory(st, sha, head) && readChange(st, ["cherry", head, sha, `${sha}^`]).trim() !== `- ${sha}`) return false
+    return !revertedIn(st, head, sha)
+}
+// Whether the reverts between the commit sha and head leave its change out: `git revert` names the commit it takes back, and
+// a revert of that revert brings the change in again. A rebase changes the ids but not the names in the messages, so a
+// commit also counts by its patch id.
+function revertedIn(st, head, sha) {
+    const keys = (c) => {
+        needCommit(st, c)
+        const id = readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", c])).split(" ")[0]
+        return id ? [c, id] : [c]
+    }
+    const inside = new Set(keys(sha))
+    const outside = new Set()
+    let reverted = false
+    const log = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "--fixed-strings", "--grep=This reverts commit ", "--format=%H%n%B%x00", `${sha}..${head}`])
+    for (const entry of log.split("\0")) {
+        const commit = entry.trim().slice(0, 40)
+        for (const [, named] of entry.matchAll(/This reverts commit ([0-9a-f]{40})/g)) {
+            const of = keys(named)
+            if (of.some((k) => inside.has(k))) reverted = true
+            else if (of.some((k) => outside.has(k))) reverted = false
+            else continue
+            for (const k of keys(commit)) (reverted ? outside : inside).add(k)
+        }
+    }
+    return reverted
+}
+// Whether the merged PR p brought any file the commit sha changed: a change taken out with no word of a revert leaves none.
+// p is read from its fork point, for its merge may be a squash, a merge commit or a rebase.
+function broughtFiles(st, p, merged, sha) {
+    if (!SHA.test(merged || "")) return false
+    needCommit(st, merged)
+    const files = (from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
+    const brought = new Set(files(readChange(st, ["merge-base", `${merged}^`, p.headRefOid]).trim(), p.headRefOid))
+    return files(`${sha}^`, sha).some((f) => brought.has(f))
+}
 // The commit statuses of a commit, the latest per context: {context: {state, description}}.
 function statuses(st, sha) {
     const s = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${sha}/status?per_page=100`], `the statuses of ${short(sha)}`)
@@ -490,9 +600,10 @@ function ciGreen(st, head) {
     if (last.status !== "completed") throw new Wait(`${st.ci_check} is ${last.status} on ${short(head)}`, "ci")
     if (last.conclusion !== "success") throw new Wait(`${st.ci_check} ${last.conclusion} on ${short(head)}`, "red")
 }
-// The latest check run named ci_check on head; none yet — a wait for CI.
+// The latest check run named ci_check on head; none yet — a wait for CI. GitHub is asked by that name: a page holds 100
+// runs, and a head with more of them would leave ci_check out.
 function latestCheck(st, head) {
-    const cr = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`], `the check runs of ${short(head)}`)
+    const cr = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${head}/check-runs?check_name=${encodeURIComponent(st.ci_check)}&per_page=100`], `the check runs of ${short(head)}`)
     const mine = (Array.isArray(cr.check_runs) ? cr.check_runs : [])
         .filter((c) => c.name === st.ci_check)
         .sort((a, b) => String(a.started_at || "").localeCompare(String(b.started_at || "")) || (a.id || 0) - (b.id || 0))
@@ -532,13 +643,13 @@ function haveCommit(st, sha, n) {
     return run([GIT, []], ["cat-file", "-e", `${sha}^{commit}`], st.repo).code === 0
 }
 // The review and the list of checks are the orchestrator's for the head it verified (prs[].head). Another head
-// passes only when the PR's change is the same on it: a rebase with nothing new.
-function sameChange(st, pr, head) {
+// passes only when the PR's change is the same on it: a rebase with nothing new. then — what to do when it differs.
+function sameChange(st, pr, head, then = "verify the new head and put it in the state file") {
     const old = pr.head
     if (!old || old === head) return
-    if (!haveCommit(st, old, pr.number) || !haveCommit(st, head, pr.number)) throw new Wait(`the head moved from ${short(old)} to ${short(head)}, and git has not got both to compare`)
+    if (!haveCommit(st, old, pr.number) || !haveCommit(st, head, pr.number)) throw unread(`the head moved from ${short(old)} to ${short(head)}, and git has not got both to compare`)
     if (prDiff(st, old) !== prDiff(st, head))
-        throw new Wait(`the head moved from ${short(old)} to ${short(head)} and the PR's change differs: verify the new head and put it in the state file`)
+        throw new Wait(`the head moved from ${short(old)} to ${short(head)} and the PR's change differs: ${then}`)
 }
 const red = (state) => (state === "failure" || state === "error" ? "red" : "waits")
 // The `review` mark on the head. carry — a head with no `review` status at all may get the verified head's
@@ -555,7 +666,7 @@ function reviewed(st, pr, head, marks, carry) {
                 throw new Wait(`review is missing on ${short(head)}: the PR changes nothing outside ${st.tickets_root || ".scratch"}, so the mark of ${short(old)} is not carried`)
             const description = `carried from ${short(old)}: the PR diff outside ${st.tickets_root || ".scratch"} is unchanged`
             const r = gh(st, ["api", "-X", "POST", `repos/{owner}/{repo}/statuses/${head}`, "-f", "state=success", "-f", "context=review", "-f", `description=${description}`])
-            if (r.code !== 0) throw new Wait(`review could not be carried to ${short(head)}: gh exit ${r.code}: ${firstLine(r.err)}`)
+            if (r.code !== 0) throw unread(`review could not be carried to ${short(head)}: gh exit ${r.code}: ${firstLine(r.err)}`)
             log(`#${pr.number}: review ${description}, now on ${head}`)
             return
         }
@@ -1221,6 +1332,7 @@ async function mergeOne(st, n, head, verify) {
         let v
         for (let retry = 0; ; retry++) {
             v = prView(st, n)
+            if (v.state === "MERGED" || v.state === "OPEN") intoMain(st, v)
             if (v.state === "MERGED") return (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
             if (v.isDraft) throw new Wait("draft")
@@ -1236,19 +1348,25 @@ async function mergeOne(st, n, head, verify) {
         const behind = v.mergeStateStatus === "BEHIND"
         if (behind) log(`#${n}: BEHIND without a conflict — merging without a rebase`)
         verify()
+        // the base once more, right before the merge: verify asks gh many times, and --match-head-commit holds the head only
+        intoMain(st, prView(st, n))
         const r = gh(st, ["pr", "merge", String(n), "--squash", "--match-head-commit", head])
         if (r.code !== 0 && behind)
             throw new Wait(`BEHIND: the base branch requires an up-to-date branch, rebase — gh pr merge exit ${r.code}: ${firstLine(r.err)}`)
         if (r.code !== 0) throw new Wait(`gh pr merge failed (exit ${r.code}): ${firstLine(r.err)}`)
         for (let read = 1; ; read++) {
             let seen
+            let after = null
             try {
-                const after = prView(st, n)
-                if (after.state === "MERGED") return (after.mergeCommit && after.mergeCommit.oid) || "unknown"
+                after = prView(st, n)
                 seen = `it is ${after.state}`
             } catch (e) {
                 if (!(e instanceof Wait)) throw e
                 seen = e.message
+            }
+            if (after && after.state === "MERGED") {
+                intoMain(st, after)
+                return (after.mergeCommit && after.mergeCommit.oid) || "unknown"
             }
             if (read >= MERGED_READS) throw new Wait(`gh pr merge exited 0, but the PR is not merged yet (${seen}): GitHub may hold it in a merge queue`, "ci")
             log(`#${n}: gh pr merge exited 0, not merged yet (${seen}), reading it again in ${T.retry} s`)
@@ -1264,12 +1382,14 @@ async function landPr(file, st, pr) {
         const v = prView(st, pr.number)
         let sha
         if (v.state === "MERGED") {
+            intoMain(st, v)
             sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             log(`#${pr.number}: GitHub shows it merged already (${sha}), recorded`)
         } else {
             if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
             // a draft is not for merging, whatever its CI and review say
             if (v.isDraft) throw new Wait("draft")
+            intoMain(st, v)
             const head = v.headRefOid
             ready(st, pr, head, true)
             sha = await mergeOne(st, pr.number, head, () => ready(st, pr, head, false))
@@ -1770,6 +1890,7 @@ async function driveDocs(file, st) {
                 v = prView(st, d.pr)
             }
             let sha
+            if (v.state === "MERGED" || v.state === "OPEN") intoMain(st, v)
             if (v.state === "MERGED") sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
             else {
                 if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
@@ -1994,6 +2115,7 @@ async function flushDocs(qf) {
                         return
                     }
                     let sha
+                    if (v.state === "MERGED" || v.state === "OPEN") intoMain(q, v)
                     if (v.state === "MERGED") sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
                     else {
                         if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
@@ -2347,6 +2469,7 @@ let ciCheckNote = null
 // The setup of the mode that answers for one PR with no state file (land --check): the profile of <dir>, the checkout,
 // the base branch fetched, the PR as gh shows it. Returns {st, profile, checks, view} or {code, line}: the exit code and
 // the line (`unverified: …`, `waits: …`) when it cannot go on.
+// Without n only the main branch is asked for, whatever CI the project has: {main}.
 function oneSetup(dir, n) {
     const r = run(program(process.env.LAND_PROFILE, [process.execPath, [path.join(__dirname, "profile")]]), ["-C", dir, "--json"], dir)
     if (r.code === 3) return { code: 2, line: `unverified: no profile for ${dir} (bin/profile exit 3)` }
@@ -2358,15 +2481,16 @@ function oneSetup(dir, n) {
     profileRead = { profile }
     const repo = field(profile, "_resolved", "checkout") || field(profile, "_resolved", "repo_root") || dir
     const flow = field(profile, "workflow", "ci") || "pr"
-    if (flow !== "pr") return { code: 2, line: `unverified: workflow.ci is ${JSON.stringify(flow)}: land merges on the CI check of a PR head, which only "pr" has` }
+    if (n && flow !== "pr") return { code: 2, line: `unverified: workflow.ci is ${JSON.stringify(flow)}: land merges on the CI check of a PR head, which only "pr" has` }
     const check = field(profile, "workflow", "ci_check")
-    if ((typeof check !== "string" || check.trim() === "")) return { code: 2, line: "unverified: the profile names no workflow.ci_check, the CI check a merge waits for" }
+    if (n && (typeof check !== "string" || check.trim() === "")) return { code: 2, line: "unverified: the profile names no workflow.ci_check, the CI check a merge waits for" }
     // the base branch: worktree.base (origin/main), else the branch origin/HEAD points to
-    const { base, remote, branch } = baseBranch(profile, () => {
-        const h = run([GIT, []], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repo)
-        return h.code === 0 ? h.out.trim() : ""
+    const { base, remote, branch } = baseBranch(profile, (args) => {
+        const r = run([GIT, []], args, repo)
+        return r.code === 0 ? r.out.trim() : ""
     })
     if (!remote) return { code: 2, line: `unverified: the base branch cannot be told: worktree.base is ${JSON.stringify(base || null)}` }
+    if (!n) return { main: branch }
     const checks = (field(profile, "_resolved", "pipeline") || []).filter((s) => s && s.kind === "check" && typeof s.name === "string").map((s) => s.name)
     const st = { repo, remote, branch, ci: "pr", ci_check: check, ci_workflow: null, docs_only: null, red_elsewhere: null, tickets_root: ticketsPlace(profile, repo).inside }
     const fetched = run([GIT, []], ["fetch", "-q", st.remote, `+refs/heads/${st.branch}:refs/remotes/${st.remote}/${st.branch}`], repo)
@@ -2383,6 +2507,22 @@ function oneArgs(argv, flag) {
         else n = undefined
     }
     return typeof n === "string" && /^[1-9]\d*$/.test(n) ? { n, dir: path.resolve(dir) } : null
+}
+
+// land --main-branch [-C <dir>]: the name of the main branch by the profile of <dir>, without its remote: what the base of
+// a PR must be. Exit 2 with the reason on stderr, and nothing on stdout, when it cannot be told.
+function mainBranchOne(argv) {
+    const at = argv.indexOf("-C")
+    const rest = argv.filter((a, i) => a !== "--main-branch" && !(at >= 0 && (i === at || i === at + 1)))
+    if (rest.length || (at >= 0 && !argv[at + 1])) {
+        process.stderr.write("usage: land --main-branch [-C <dir>]\n")
+        return 2
+    }
+    readOnly = true
+    const set = oneSetup(path.resolve(at >= 0 ? argv[at + 1] : process.cwd()), null)
+    if (set.main) process.stdout.write(`${set.main}\n`)
+    else process.stderr.write(`${set.line}\n`)
+    return set.main ? 0 : 2
 }
 
 // land --check <N> [-C <dir>]: the merge condition of one PR, by the profile of <dir> (the working directory by default),
@@ -2406,6 +2546,7 @@ async function checkOne(argv) {
         const { st, profile, checks, view: v } = set
         if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
         if (v.isDraft) return say(1, "waits: draft")
+        intoMain(st, v)
         const head = v.headRefOid
         const ticket = ticketOfBranch(v.headRefName, field(profile, "tickets", "branch"))
         const pr = { number: Number(n), checks, ...(ticket ? { epic: ticket.epic, ticket: ticket.nn } : {}) }
@@ -2427,9 +2568,46 @@ async function checkOne(argv) {
     }
 }
 
+// land --carry-review <N> --from <old head> --to <new head> [-C <dir>]: the review mark of a PR rebased outside land, by the
+// rule of a pass (sameChange, reviewed); the head of the file says when it goes over.
+async function carryReview(argv) {
+    const heads = {}
+    const rest = []
+    for (let i = 0; i < argv.length; i++) {
+        if ((argv[i] === "--from" || argv[i] === "--to") && heads[argv[i]] === undefined) heads[argv[i]] = argv[++i] ?? ""
+        else rest.push(argv[i])
+    }
+    const args = oneArgs(rest, "--carry-review")
+    const [from, to] = [heads["--from"], heads["--to"]]
+    if (!args || ![from, to].every((sha) => /^[0-9a-f]{40}$/.test(sha ?? ""))) {
+        process.stderr.write("usage: land --carry-review <N> --from <old head> --to <new head> [-C <dir>] (each head a full SHA)\n")
+        return 2
+    }
+    const say = (code, line) => {
+        process.stdout.write(`#${args.n} ${line}\n`)
+        return code
+    }
+    try {
+        const set = oneSetup(args.dir, args.n)
+        if (!set.st) return say(set.code, set.line)
+        const { st, view: v } = set
+        if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
+        if (v.headRefOid !== to) return say(1, `waits: the PR's head is ${short(v.headRefOid)}, not ${short(to)}`)
+        const pr = { number: Number(args.n), head: from }
+        sameChange(st, pr, to, "the new head needs a review of its own")
+        reviewed(st, pr, to, statuses(st, to), true)
+        return say(0, `review is success on ${to}`)
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        return e.unread ? say(2, `unverified: ${firstLine(e.message)}`) : say(1, `waits: ${firstLine(e.message)}`)
+    }
+}
+
 async function main() {
     const argv = process.argv.slice(2)
     if (argv.includes("--check")) return checkOne(argv)
+    if (argv.includes("--main-branch")) return mainBranchOne(argv)
+    if (argv.includes("--carry-review")) return carryReview(argv)
     if (argv.includes("--docs-add")) return addOne(argv)
     if (argv.includes("--docs-flush")) return flushOne(argv)
     if (argv.includes("--docs-drop")) return dropOne(argv)
@@ -2440,7 +2618,7 @@ async function main() {
     const docsNow = at >= 0 && argv[at + 1] === "now"
     const files = argv.filter((a, i) => a !== "--watch" && a !== "--epic-story" && !(docsNow && (i === at || i === at + 1)))
     if (files.length !== 1 || files[0].startsWith("-") || (watch && story) || (story && docsNow))
-        fail("usage: land <state.json> [--watch] [--docs now] | land <state.json> --epic-story | land --docs-flush [-C <dir>] [--watch] [--due] | land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]] | land --docs-drop <N>|a<k> [-C <dir>] | land --check <N> [-C <dir>]")
+        fail("usage: land <state.json> [--watch] [--docs now] | land <state.json> --epic-story | land --docs-flush [-C <dir>] [--watch] [--due] | land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]] | land --docs-drop <N>|a<k> [-C <dir>] | land --check <N> [-C <dir>] | land --main-branch [-C <dir>] | land --carry-review <N> --from <old head> --to <new head> [-C <dir>]")
     const file = path.resolve(files[0])
     const st = load(file)
     if (story) {

@@ -243,7 +243,7 @@ export function workflowAttention(core: Core, projectId: string, read: WorkflowM
 function takeWorkflowRead(core: Core, projectId: string, read: WorkflowModel | WorkflowDelta): void {
   for (const ticket of read.tickets) {
     const subject = ticketSubject(ticket)
-    const person = waitsForPerson(ticket.waits)
+    const person = waitsForPerson(ticket)
     if (!person && ticket.state !== 'blocked') {
       core.resolve(projectId, subject)
       continue

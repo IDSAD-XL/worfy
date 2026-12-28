@@ -126,25 +126,24 @@ test('the default layout: Canvas and Session in the header, Pull requests, Jira 
   }
 })
 
-test('with the sidebar hidden the rail buttons stand at the end of the header after a line, and the header stays inside the smallest window', async () => {
+test('in a collapsed sidebar the rail keeps its View buttons, the header has none of them, and both stay inside the smallest window', async () => {
   const launched = await launchApp()
   try {
     const { window } = launched
     await expect(window.getByTestId('app-shell')).toBeVisible()
-    await window.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'Hide sidebar' }).click()
-    await expect(window.getByRole('navigation', { name: 'Sidebar' })).toHaveCount(0)
-    await expect(header(window).getByRole('button')).toHaveText(['Canvas', 'Session', 'Pull requests', 'Jira', 'Acceptance'])
-    await expect(header(window).locator('.w-view-zone__line')).toHaveCount(1)
-    await expect(viewButton(window, 'acceptance')).toHaveAttribute('data-zone', 'rail')
-    // Drawn in the header, they have its look: no «window» mark.
-    await expect(header(window).getByTestId('view-button-window')).toHaveCount(0)
+    await window.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'Collapse sidebar' }).click()
+    const side = window.getByRole('navigation', { name: 'Sidebar' })
+    await expect(side).toHaveAttribute('data-collapsed', '')
+    await expect(header(window).getByRole('button')).toHaveText(['Canvas', 'Session'])
+    await expect(header(window).locator('.w-view-zone__line')).toHaveCount(0)
+    expect(await namesIn(side.locator('.w-view-zone--rail'))).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     const smallest = await smallestWindow(launched)
     const page = await pageSize(window)
-    for (const part of [await box(header(window)), await box(footerGroup(window))]) {
+    for (const part of [await box(header(window)), await box(footerGroup(window)), await box(side)]) {
       expect(part.x + part.width, `${smallest.width}×${smallest.height}: inside the window`).toBeLessThanOrEqual(page.width + 0.5)
     }
-    const shots = await snapshotThemes(window, '04-view-buttons-sidebar-hidden')
-    console.log(`view buttons, sidebar hidden: ${shots.light} ${shots.dark}`)
+    const shots = await snapshotThemes(window, '554-view-buttons-sidebar-collapsed')
+    console.log(`view buttons, sidebar collapsed: ${shots.light} ${shots.dark}`)
   } finally {
     await launched.close()
   }

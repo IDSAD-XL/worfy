@@ -8,15 +8,15 @@ worfy reads from Claude Code's own folder. **Memory** is the memory figure of wo
 
 ### Behaviour
 
-**Rows.** A prompt, Claude's text as markdown (streaming while it arrives; its links stand out in the accent colour and
+**Rows.** With Detailed on (see "Compact and Detailed" below), a prompt, Claude's text as markdown (streaming while it arrives; its links stand out in the accent colour and
 open in the default browser, as in [Projects](projects.md)), folded thinking, tool calls in one line with a tick
 or an error, a Subagent, a hook that said something (and a Codex Stop hook while it runs), a notice, a result and an error. A row shows its time: `HH:MM`, a date for
 another day (`Oct 4`), and a year for another year (`Dec 31 '25`). The full time is in the tooltip. The user's own messages (a
 prompt and a slash command) stand at the right edge, with "you" and the time to their right and the box's right side in the
 accent colour; every other row starts at the left.
 
-**A long Transcript.** It opens on the last 4 MB of the file, and "Load earlier" adds older windows in front. Up to 150 rows are
-all drawn. Past that, only the rows in sight and 1000 pixels around them are, at most 250. The renderer keeps the newest 5000
+**A long Transcript.** It opens on the last 4 MB of the file, and "Load earlier" adds older windows in front. Up to 150 rows,
+as Detailed counts them, are all drawn. Past that, only the rows in sight and 1000 pixels around them are, at most 250. The renderer keeps the newest 5000
 live events of a Session.
 
 **Past and live.** A view of a Session with a transcript shows the file first and the live events after it, with no turn twice.
@@ -24,11 +24,29 @@ A message Claude Code took into a turn that was already running is in the file o
 message. The file is read with it as the user's prompt, so the message stays on screen when the view reads that part from
 the file: after a restart of worfy, or when Autopilot starts the Orchestrator again.
 
-**Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
-stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
+**Compact and Detailed.** A Transcript opens Compact: what the agent did between two messages (thinking, tool calls, hooks,
+"Added by Claude Code") is one line of icons, in order, with the time of its first step at the left and, at the right, the
+number of steps and how long they took: `14 steps · 1 min 20 s`. There is an icon for reading, editing, the terminal, search, the web, a skill, MCP,
+thinking, a hook, a text of Claude Code and any other tool; steps of one kind in a row share an icon with a number, `×5`.
+An icon's tooltip names the step, its argument and how long it took. A click opens the step under the line as Detailed
+draws it, and a second click closes it; the arrow at the start of the line opens all of them. When the icons do not fit, the
+older ones become `+38` at the start, and a click on that opens every step too. With the keyboard the line is one Tab stop: the
+arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to; "Show in Transcript" opens and lights that one step alone, also where its icon stands for twenty.
+
+A command that runs in the background keeps a pulsing icon until its task ends, also after the turn, and its tooltip says "running"
+in place of a time; so does a call with no answer yet while its turn runs. A step that failed, and a hook that failed or blocked
+(by its exit code or by its JSON answer), has an icon in the colour of an error and a line under the icons with its
+name and the start of the error: the latest three, and "N more failed" for the others. Messages, permission requests,
+questions, cards of Subagents, the end of a turn and a compaction keep rows of their own. Cards of Subagents
+stand together: a hook that went well, or a text of Claude Code between two of them, goes into the line before the cards, or into
+the one after when there is none before. While a turn runs, the last line says beside its last icon what the agent does now and for how
+long, and "Move to background" stands there too.
+
+A button in the header, "Detailed", draws a row for each step in place of the line. The choice is per Session, in the
+window's local storage, and follows the Session to its new id. A Product Session's chat shows no steps, so it has no such button.
 
 **Sequence.** A switch `Transcript | Sequence` in the header of the Session view and of a read-only view, a Subagent's
-too, shows one turn as a sequence diagram in place of the log; Hide tools is hidden while it does. In the default window the
+too, shows one turn as a sequence diagram in place of the log; "Detailed" is hidden while it does. In the default window the
 switch shows its icons, and its names only in a wider header. A turn runs from a message of the person to their next one.
 `‹ Prompt 5 of 6 · 3 turns ›` picks it, the last one first, from the messages the Transcript holds; while the Transcript has
 an earlier part not read yet, it says "of the last 6", and ‹ on the first reads that part. Inside, a section per turn of
@@ -41,7 +59,7 @@ and three or more calls of one tool in a row fold into one line (`Read ×14`) th
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
 so, with its report marked. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
-"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+"Show in Transcript", which goes back to the log and lights the call. The text is the text of the events the
 Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
 
 Above the diagram, the strip **Where time went** splits the turn's time into Tools, Model, Subagents, Waiting for you
@@ -176,7 +194,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Reading a file from a cursor | `src/main/claude-home/tail.ts` |
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
@@ -189,7 +207,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
@@ -398,7 +416,7 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 
 ### How it works
 
-- **Three sources.** The SDK's `rate_limit_event` from any Session. The `rate_limits` that Claude Code passes to the status line
+- **Three sources.** The SDK's `rate_limit_event` from any Session, and from requests worfy makes itself: the Assistant's Sessions, its checks of Slack and Jira, the text of Summary and the live summary of a Product Session. The `rate_limits` that Claude Code passes to the status line
   command, copied to a file by a small script worfy puts in front of the user's own command. And a usage request of the SDK.
   Claude Code updates the status line up to about three times a second while it streams, so the script rewrites the file
   only when its content changed, and at most once in 5 seconds. A change that comes sooner waits for the next update of
@@ -407,6 +425,8 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **Passive sources first.** The usage request goes at most every 30 minutes, and is skipped while the passive sources are fresh. It
   costs no tokens: its process keeps no session and has no settings, MCP servers, tools or API keys
   ([ADR-0058](../adr/0058-terminal-ai-assist-process.md)). It times out after 30 seconds. Autopilot can ask for a fresher value.
+  A window that is refused never counts as fresh, so worfy asks about it every 30 minutes until the refusal ends. The answer
+  counts as of the moment of the ask: a refusal that came while the answer was on its way is newer than it.
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.
@@ -417,6 +437,13 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   it never creates the copy and never follows a status line command of the user's own.
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
   still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart.
+- **What ends a refusal.** A window the Vendor refused stays refused until its reset, or for an hour when no reset time is
+  known. Three things end it earlier: a share below 100 % from the SDK's event or from the usage request (the Limits were
+  reset early, or the plan was raised), a status of that window that allows work, and a reset time more than an hour later,
+  which is a new window. News without a share ends nothing, nor does news of another window. The status line ends nothing
+  either: a terminal draws again the numbers of its own last answer, which may be older than the refusal. With terminals
+  alone, worfy learns of an early reset from the usage request, within 30 minutes.
+- **A clock that was ahead.** Data stamped in the future counts as received now, so newer data replaces it.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does
   not have, and `limits.json` keeps that in `absent`. A window the answer leaves out says nothing: when the usage endpoint fails,
   Claude Code answers from earlier data and leaves out a window whose reset has passed. The other two sources leave out a window

@@ -1,26 +1,12 @@
-import { useEffect, useState } from 'react'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { ModelOption } from '../../shared/agent/settings'
-import { invoke } from '../ipc'
 
-// The Model and Effort of the Session header (SessionView.tsx; worfy-polish 52). The model is the one
-// the last system/init named, or the one picked since; an empty name reads as unknown, as none does.
-// The effort is the level worfy asked for. For a Codex Session with no level picked the header shows the one
-// Codex named for it when it started or resumed, else its model's default level (`agent.models`,
-// ModelOption.defaultEffort): marked as the default by a muted value and its tooltip. A mark in the text,
-// such as « (default)», would take the width the model's name has at the default 1280 px window.
-// Claude Code reports no level, so a Claude Session with none picked shows «—», as before.
+// What a Session told of itself, beside what was picked for it: the model it runs, the effort level it runs at while none
+// is picked, its permission mode, its MCP servers. The Session header showed the first three until worfy-polish ticket 559;
+// they are in the tooltips of the pickers under the input field now (composer/Pickers.tsx), which show the picks.
 
-/** What a header fact shows: its text, its tooltip, and whether it is the default the Vendor names rather than a pick. */
-export interface HeaderFact {
-  text: string
-  title: string
-  isDefault: boolean
-}
-
-/** The model the header names: a pick since the last init (Default reads «default»), else the init's; null when unknown. */
-export function headerModel(pick: { model: string | null } | null, initModel: string | null, viewModel: string | null): string | null {
-  if (pick !== null) return pick.model === null || pick.model === '' ? 'default' : pick.model
+/** The model a Session runs: its last system/init's, else its view's; null while neither names one. An empty name reads as none (worfy-polish 52). */
+export function reportedModel(initModel: string | null, viewModel: string | null): string | null {
   for (const model of [initModel, viewModel]) if (model !== null && model !== '') return model
   return null
 }
@@ -36,40 +22,18 @@ export function codexDefaultEffort(models: readonly ModelOption[], pick: { model
   return row?.defaultEffort ?? null
 }
 
-const CLAUDE_EFFORT_TITLE = 'The level worfy asked for: Claude Code does not report the level it applies'
-
-/** The header's Effort: the picked level, the level a Codex Session runs at with none picked, or «—»; the tooltip by the Vendor (null: the Orchestrator, Claude Code's). */
-export function headerEffort(effort: string | null, vendor: string | null, defaultEffort: string | null): HeaderFact {
-  if (vendor !== 'codex') return { text: effort ?? '—', title: CLAUDE_EFFORT_TITLE, isDefault: false }
-  if (effort !== null) return { text: effort, title: 'The level worfy asked Codex for', isDefault: false }
-  if (defaultEffort !== null) return { text: defaultEffort, title: "The default: no level is picked. The level Codex named when the Session started or resumed, or the model's default level", isDefault: true }
-  return { text: '—', title: "No level is picked: Codex runs the model's default level", isDefault: false }
-}
-
 /**
- * The model rows of a Codex Session (`agent.models`), asked again when the model it runs changes; none
- * for any other Session, which the header does not ask.
+ * The tooltip of the effort picker. Codex names the level it runs at with none picked (`agent.models`,
+ * ModelOption.defaultEffort: the one it took when the Session started or resumed, else its model's); Claude Code names none.
  */
-export function useCodexModels(sessionId: string | null, vendor: string | null, model: string | null): readonly ModelOption[] {
-  const asks = sessionId !== null && vendor === 'codex'
-  const [found, setFound] = useState<{ sessionId: string; models: readonly ModelOption[] } | null>(null)
-  useEffect(() => {
-    if (!asks || sessionId === null) return
-    let current = true
-    void invoke('agent.models', { sessionId }).then((result) => {
-      if (!current) return
-      if (result.ok) setFound({ sessionId, models: result.value.models })
-      else console.error(`agent.models ${sessionId} failed:`, result.error)
-    })
-    return () => {
-      current = false
-    }
-  }, [asks, sessionId, model])
-  return asks && found !== null && found.sessionId === sessionId ? found.models : []
+export function effortTitle(effort: string | null, vendor: string | undefined, defaultEffort: string | null): string {
+  if (vendor !== 'codex') return 'Claude Code does not report the effort it applies: this is the level worfy asked for'
+  if (effort !== null) return 'The level worfy asked Codex for'
+  return defaultEffort === null ? "No level is picked: Codex runs the model's default level" : `No level is picked: Codex runs at ${defaultEffort}, its default for this Session`
 }
 
 /**
- * The numbers of the header's chip «MCP n/m» (McpChip.tsx, worfy-mcp-live ticket 04): n the servers that
+ * The numbers of the chip «MCP n/m» (McpChip.tsx, worfy-mcp-live ticket 04): n the servers that
  * are connected, m every server of the Session but those not allowed in the Project, and whether the chip
  * warns: a server failed or needs auth.
  */

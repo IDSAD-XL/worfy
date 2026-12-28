@@ -59,7 +59,7 @@ import { placeNear } from '../../shared/canvas/tools'
 import { autopilotEpicAtWork } from '../../shared/ipc/autopilot'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
-import { shownOnCanvas } from '../../shared/layout/derived'
+import { onThePlane, shownOnCanvas } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
 import { LOADING_NOTE, PageError, StillLoading, type CdpPage, type PageOutcome, type PageTarget } from '../browser/cdp'
 import { ControlError, liveBrowsers, type LiveBrowsers } from '../browser/live'
@@ -470,7 +470,8 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
       const sessionId = me()
       mayStillOpen(sessionId)
       // Next to the Session's Node; main moves it off any Node it would cover (ADR-0038).
-      const visible = layout.get(projectId).layout.nodes.filter(shownOnCanvas)
+      // A pinned Node keeps pixels of the screen, not a place on the plane: it is no anchor (worfy-polish ticket 536).
+      const visible = layout.get(projectId).layout.nodes.filter(onThePlane)
       const anchor = visible.find((node) => node.data.sessionId === sessionId) ?? null
       const spot = placeNear(visible, anchor, BROWSER_SIZE.w, BROWSER_SIZE.h)
       // The address comes after the page exists, through the Session's own navigation: so a

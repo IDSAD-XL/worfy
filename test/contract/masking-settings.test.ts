@@ -336,6 +336,26 @@ describe('the own word list of a Project', () => {
     expect(stored.size).toBe(0)
   })
 
+  // Of a restart too: the answer goes through the schemas of the channels (worfy-polish ticket 532).
+  it('gives and edits a list with what «Always mask» put on it: a long token, a key of many lines, the word after the thousandth', async () => {
+    const id = await addProject('long-words')
+    const token = 'aB3dE5fG7h'.repeat(60)
+    const words = ['Globex', token, `BEGIN\n${'line of a key\n'.repeat(40)}END`, ...Array.from({ length: 1000 }, (_, index) => `w${index}`)]
+    stored.set(id, [...words])
+    expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words })
+    const less = words.filter((word) => word !== 'Globex' && word !== 'w5')
+    const saved = await value<{ words: string[] }>('projects.masking.words.set', { id, words: less })
+    expect(saved.words).toHaveLength(less.length)
+    expect(saved.words).toContain(token)
+    // One more, and another long one, are refused as in any list, with no word in the reason.
+    for (const added of ['one-more', `${token}x`]) {
+      const refused = await call('projects.masking.words.set', { id, words: [...saved.words, added] })
+      expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('at most') })
+      expect(JSON.stringify(refused)).not.toContain(added)
+    }
+    expect(stored.get(id)).toEqual(saved.words)
+  })
+
   it('the channels that give and take the list in plain text are marked local', () => {
     expect(projectsMaskingWordsGet.access).toBe('local')
     expect(projectsMaskingWordsSet.access).toBe('local')

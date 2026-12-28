@@ -35,6 +35,12 @@
 //                                   (<worfy data>/*/cards), and TMPDIR, as named and by realOf, when it lies below
 //                                   an area (the Run's temporary folder worfy gives an unattended Session is in its
 //                                   data folder)
+//   inWorkflowFolder(file, areas, { platform, whole })
+//                                   whether an absolute path is the default Workflow folder of a Silent mode project or lies
+//                                   in it: <Harness home>/projects/<name>/workflow, where agents write tickets and specs.
+//                                   Nothing else of the Harness home is: not the profile, the rules or the registry. With
+//                                   whole (the path is removed or moved away) the folder itself is not. False when an area
+//                                   lies in that folder and holds the path, or the path holds the area
 //   projectFolders(start, areas, { platform, realOf })
 //                                   the folders of the repository the folder `start` is in — its main checkout and its
 //                                   worktrees; and `start` itself — that lie in a cloud folder of
@@ -196,6 +202,20 @@ function openPlaces(areas, { env = process.env, platform = process.platform, rea
     return out.map((p) => keyOf(p, platform)).filter(Boolean)
 }
 
+function inWorkflowFolder(file, areas, { platform = process.platform, whole = false } = {}) {
+    const key = keyOf(file, platform)
+    if (key === null) return false
+    const keys = areas.map((a) => ({ id: a.id, key: keyOf(a.path, platform) })).filter((a) => a.key !== null)
+    return keys.some((home) => {
+        if (home.id !== "harness-home" || !within(key, join(home.key, "projects"))) return false
+        const [name, folder, ...rest] = key.slice(join(home.key, "projects").length + 1).split("/")
+        if (!name || folder !== "workflow" || (whole && rest.length === 0)) return false
+        // Windows drops a dot or a space at the end of a name and reads ":" as a stream: such a name may be another file.
+        if (platform === "win32" && [name, ...rest].some((part) => /[. ]$|:/.test(part))) return false
+        return keys.every((a) => within(home.key, a.key) || !(within(key, a.key) || within(a.key, key)))
+    })
+}
+
 const CLOUD_PLACE = /^(CloudStorage|Mobile Documents)\/[^/]+\/[^/]/i
 
 function projectFolders(start, areas, { platform = process.platform, realOf = (p) => p } = {}) {
@@ -301,6 +321,7 @@ module.exports = {
     protectedAreas,
     withRealPaths,
     openPlaces,
+    inWorkflowFolder,
     projectFolders,
     areaOf,
     gitFileOf,

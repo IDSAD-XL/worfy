@@ -20,7 +20,13 @@ export const homeRecordSchema = z.object({
   /** One higher in each new record. */
   version: z.number().int().min(1),
 })
-export type HomeRecord = z.output<typeof homeRecordSchema>
+
+/** The record as a Machine keeps it. */
+export const keptRecordSchema = homeRecordSchema.extend({
+  /** The Assistant went to the other Machine, which has not said yet that it took the record. It never leaves this one. */
+  moving: z.literal(true).optional(),
+})
+export type HomeRecord = z.output<typeof keptRecordSchema>
 
 /** Whether `record` names the Machine that keeps it as the one where the Assistant works. */
 export const isHomeHere = (record: HomeRecord): boolean => record.home !== record.partner
@@ -34,6 +40,8 @@ export type HomeAnswer =
   | { do: 'end' }
   /** The one that came is in force: `record` is it as this Machine keeps it. */
   | { do: 'take'; record: HomeRecord }
+  /** The home says the same as the own record: it took over what this Machine gave away. */
+  | { do: 'arrived' }
 
 const NOTHING: HomeAnswer = Object.freeze({ do: 'nothing' })
 
@@ -61,8 +69,9 @@ export function answerTo(own: HomeRecord | null, came: HomeRecord | null, { from
   if (came === null) return { do: 'end' }
   // A record of the sender's pair with a third Machine is none of this one's.
   if (came.partner !== self || (came.home !== self && came.home !== from)) return NOTHING
-  const record: HomeRecord = { ...came, partner: from }
+  const { home, on, version } = came
+  const record: HomeRecord = { partner: from, home, on, version }
   const wins = prevails(own, record, from)
-  if (wins === null) return NOTHING
+  if (wins === null) return own.moving === true && record.home === from ? { do: 'arrived' } : NOTHING
   return wins ? { do: 'take', record } : { do: 'reply' }
 }

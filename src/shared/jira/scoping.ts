@@ -115,6 +115,13 @@ const storySchema = z.object({
   note: text,
 })
 
+/** The same words, or keys, in any order. */
+export const sameTexts = (some: readonly string[], others: readonly string[]): boolean => some.length === others.length && some.toSorted().join('\n') === others.toSorted().join('\n')
+
+/** Whether two questions ask the same: the words, the stories and the options, whatever their ids. */
+export const sameQuestion = (one: Omit<ScopingQuestion, 'id'>, other: Omit<ScopingQuestion, 'id'>): boolean =>
+  one.text === other.text && sameTexts(one.about, other.about) && sameTexts(one.options.map((option) => option.text), other.options.map((option) => option.text))
+
 /** The stories that wait for the answer to `question`: none when it leaves nothing to choose. */
 export const heldBy = ({ about, options }: Pick<ScopingQuestion, 'about' | 'options'>): readonly string[] => (options.length === 0 ? [] : about)
 /** Those that hold a story stand first: few are in view at once, and the others keep nobody from beginning. */
@@ -224,7 +231,7 @@ export interface ResearchGiven {
   madeAt: string
   /** The highest number an id was given so far: a new question gets a higher one. */
   last?: number
-  /** Of a Research made again: the questions of the last one, and the person's own answers the model was given, by the id. */
+  /** Of a Research made again: the questions of the last one, with their texts as the model was given them, and the person's own answers it was given, by the id. */
   before?: { questions: readonly ScopingQuestion[]; own: ReadonlyMap<string, string> }
 }
 
@@ -271,14 +278,16 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
     const at = flaggedBefore.findIndex(fits)
     return at === -1 ? undefined : flaggedBefore.splice(at, 1)[0]?.id
   }
-  const reader = asked.map(({ story, text: words, why }) => ({ text: said(words), why: said(why), about: story === null ? [] : [story] }))
+  const reader = asked
+    .map(({ story, text: words, why }) => ({ text: said(words), why: said(why), about: story === null ? [] : [story] }))
+    .filter(({ text, about }, at, all) => all.findIndex((each) => each.text === text && each.about.join() === about.join()) === at)
   const unchanged = reader.map(({ text, about }) => idBefore((each) => each.text === text && each.about.join() === about.join()))
   const flagged = reader.map(({ text, why, about }, at): ScopingQuestion => {
     const same = unchanged[at]
     const id = idOf(same ?? idBefore((each) => each.about.join() === about.join()))
     return { id, title: '', text, why, where: '', about, options: [], flagged: true, ...(same === undefined ? {} : own(id)) }
   })
-  const questions = answer.questions.flatMap((question): ScopingQuestion[] => {
+  const asks = answer.questions.flatMap((question): (Omit<ScopingQuestion, 'id'> & { named: string | undefined })[] => {
     const words = said(question.text)
     const same = before?.questions.find((each) => each.id === question.id?.trim())
     // The Reader's own questions come from the text, as it is now, and not from the model of the code.
@@ -295,8 +304,16 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
       throw new Error('The model did not answer in the form worfy asked for: each question has exactly one proposed answer.')
     // One answer is no choice.
     const choice = options.filter((option) => option.text !== '')
-    const id = idOf(same?.id)
-    return [{ id, title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: (choice.length < 2 ? [] : choice) as ScopingQuestion['options'], ...own(id) }]
+    return [{ named: same?.id, title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: (choice.length < 2 ? [] : choice) as ScopingQuestion['options'] }]
+  })
+  // One with the words, the stories and the options of a question of before is that one, whatever id the model gave it, or none.
+  const inEpic = new Set([...stories.values()].map((story) => story.key))
+  const repeated = asks.map((ask) => before?.questions.find((each) => each.flagged !== true && sameQuestion({ ...each, about: each.about.filter((story) => inEpic.has(story)) }, ask))?.id)
+  const questions = asks.flatMap(({ named, ...ask }, at): ScopingQuestion[] => {
+    // The model gave it twice.
+    if (asks.findIndex((each) => sameQuestion(each, ask)) !== at) return []
+    const id = idOf(repeated[at] ?? (repeated.includes(named) ? undefined : named))
+    return [{ id, ...ask, ...own(id) }]
   })
 
   const told = new Map<string, (typeof answer.stories)[number]>()

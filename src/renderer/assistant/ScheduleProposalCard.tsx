@@ -44,7 +44,7 @@ export const REVIEW_IN_SCHEDULES = 'This schedule needs Review and Accept in the
 
 const machineZone = (timeZone: string | null): string => timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
 
-function Head({ proposal, hint }: { proposal: WindowProposal; hint: string }): ReactElement {
+function Head({ proposal, hint }: { proposal: Pick<WindowProposal, 'title' | 'why'>; hint: string }): ReactElement {
   return (
     <>
       <div className="w-asst-change__head">
@@ -52,7 +52,7 @@ function Head({ proposal, hint }: { proposal: WindowProposal; hint: string }): R
         <span className="w-asst-change__title">{proposal.title}</span>
         <span className="w-asst-change__hint">{hint}</span>
       </div>
-      <div className="w-asst-change__why">{proposal.why}</div>
+      {proposal.why === '' ? null : <div className="w-asst-change__why">{proposal.why}</div>}
     </>
   )
 }
@@ -65,19 +65,29 @@ function Refused({ text }: { text: string | null }): ReactElement | null {
   )
 }
 
-/** The card of a new Schedule: the fields of the editor, Accept, Edit… and Dismiss. */
-function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; fields: ScheduleFields }): ReactElement {
+/** What a card of a new Schedule that is no proposal does with its clicks and its filled in fields (ChangeCards.tsx, worfy-polish ticket 557). */
+export interface ScheduleCardClicks {
+  /** Accept with the fields on the card; answers why it did not go, null when it did. */
+  accept(fields: ScheduleFields): Promise<string | null>
+  dismiss(): void
+  filled: ReturnType<typeof useAssistant.getState>['filled'][string] | undefined
+  keepFilled: typeof keepFilled
+}
+
+/** The card of a new Schedule: the fields of the editor, Accept, Edit… and Dismiss. With `clicks`, no proposal stands behind it, and Edit… is not there. */
+export function NewScheduleCard({ proposal, fields, clicks }: { proposal: Pick<WindowProposal, 'id' | 'title' | 'why'>; fields: ScheduleFields; clicks?: ScheduleCardClicks }): ReactElement {
   const { timeZone } = useSchedules()
   const zone = machineZone(timeZone)
   // The fields as the Assistant left them when the card first drew: the person's changes are the card's from then on, and
   // the next card of the same proposal, on the other tab, opens with them.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const draft = useMemo(() => ({ fields, proposalId: proposal.id, filled: useAssistant.getState().filled[proposal.id] }), [proposal.id])
+  const draft = useMemo(() => ({ fields, proposalId: proposal.id, filled: clicks === undefined ? useAssistant.getState().filled[proposal.id] : clicks.filled }), [proposal.id])
   const state = useScheduleForm({ draft, timeZone: zone })
   const { form, ruleTouched } = state
+  const keep = clicks?.keepFilled ?? keepFilled
   useEffect(() => {
-    keepFilled(proposal.id, { form, ruleTouched })
-  }, [proposal.id, form, ruleTouched])
+    keep(proposal.id, { form, ruleTouched })
+  }, [keep, proposal.id, form, ruleTouched])
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const whyId = useId()
@@ -87,6 +97,11 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
     if (!ready || state.fields === null) return
     setPending(true)
     setRefused(null)
+    if (clicks !== undefined) {
+      setRefused(await clicks.accept(state.fields))
+      setPending(false)
+      return
+    }
     const result = await invoke('schedules.create', { fields: state.fields, from: { kind: 'chat', proposalId: proposal.id } })
     setPending(false)
     if (!result.ok) {
@@ -110,12 +125,14 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
       <WhyInactive id={whyId} text={state.refusal} className="w-asst-schedule__why-inactive" />
       <div className="w-asst-change__foot">
         <span className="w-asst-change__note">Nothing is scheduled until you press Accept.</span>
-        <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => void dismissProposal(proposal.id)}>
+        <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => (clicks === undefined ? void dismissProposal(proposal.id) : clicks.dismiss())}>
           Dismiss
         </button>
-        <button type="button" className="w-asst-button" onClick={edit}>
-          Edit…
-        </button>
+        {clicks === undefined ? (
+          <button type="button" className="w-asst-button" onClick={edit}>
+            Edit…
+          </button>
+        ) : null}
         <button type="button" className="w-asst-button w-asst-button--assistant" aria-disabled={!ready} aria-describedby={state.refusal === null ? undefined : whyId} onClick={() => void accept()}>
           <Icon name="check" />
           Accept

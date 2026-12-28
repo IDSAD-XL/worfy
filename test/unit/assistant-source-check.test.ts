@@ -36,6 +36,7 @@ const RECIPE: ConnectorRecipe = {
   kind: 'slack',
   isConnector: (name) => name === 'claude.ai Slack',
   readTools: ['slack_search_public_and_private', 'slack_read_thread', 'slack_read_user_profile', 'slack_send_message'],
+  overlapMs: 0,
   task: ({ since }) => `Find the messages to the user since ${new Date(since).toISOString()}.`,
 }
 
@@ -467,8 +468,8 @@ describe('an answer at its cap', () => {
     // 45 entries, newest first, past the cap the schema asks for.
     const entries = Array.from({ length: 45 }, (_, index) => entry(45 - index))
     const fake = fakeClaude([resultOf(entries)])
-    const { core, run } = setup(fake)
-    await expect(run()).resolves.toEqual({ coveredUntil: Date.parse(String(entry(30).at)) })
+    const { core, deps } = setup(fake)
+    await expect(sourceCheckRun(RECIPE, deps)({ kind: 'slack', since: Date.parse('2026-11-25T12:00:00Z'), now: NOW })).resolves.toEqual({ coveredUntil: Date.parse(String(entry(30).at)) })
     expect(core.items(null).map((item) => item.subject.id)).toEqual(Array.from({ length: 30 }, (_, index) => `slack:C01MADEUP/${index + 1}`))
   })
 
@@ -494,10 +495,14 @@ describe('the Project of an item', () => {
 
 describe('a message read again', () => {
   it('glued into its item on the same day carries the newer message', async () => {
-    const { core, run } = setup(fakeClaude([resultOf([entry(1)])]))
+    // A Jira change: the id of a Slack message holds its time, so that one never changes.
+    const read = (over: Record<string, unknown>, deps: Partial<SourceCheckDeps> = {}) => {
+      const made = setup(fakeClaude([resultOf([entry(1, { source: 'jira', ...over })])]), deps)
+      return { ...made, run: () => sourceCheckRun({ ...RECIPE, kind: 'jira' }, made.deps)({ kind: 'jira', since: SINCE, now: NOW }) }
+    }
+    const { core, run } = read({})
     await run()
-    const again = setup(fakeClaude([resultOf([entry(1, { at: '2026-11-25T12:30:00Z', author: 'Dana Edited' })])]), { core })
-    await again.run()
+    await read({ at: '2026-11-25T12:30:00Z', author: 'Dana Edited' }, { core }).run()
     expect(core.items(null)).toEqual([expect.objectContaining({ events: 2, lastAt: Date.parse('2026-11-25T12:30:00Z'), message: expect.objectContaining({ at: '2026-11-25T12:30:00Z', author: 'Dana Edited' }) })])
   })
 })
@@ -740,7 +745,7 @@ describe('an error on the way', () => {
     // The process ends right after the start: its first answer never comes.
     { stage: 'starting Claude Code', kind: 'exit code 1', over: broken('mcpServerStatus', errorWith({ errorClass: 'process_exited_nonzero', exitCode: 1 })) },
     { stage: 'reading the context of the call', kind: 'internal_error', over: broken('getContextUsage', errorWith({ errorCode: 'internal_error', errorClass: 'control_request_failed' })) },
-    { stage: 'recording the items', kind: 'ENOSPC', over: { core: { ingest: thrower(errorWith({ code: 'ENOSPC' })) } } },
+    { stage: 'recording the items', kind: 'ENOSPC', over: { core: { ingest: thrower(errorWith({ code: 'ENOSPC' })), rewrite: () => undefined } } },
   ])('names the stage and the kind of the error, never its text: $stage, $kind', async ({ stage, kind, over }) => {
     const { reason, printed } = await told(over)
     expect(reason).toBe(`${stage} failed (${kind})`)

@@ -547,14 +547,16 @@ function shortHome(file) {
 // --- what changed --------------------------------------------------------------------------
 // A rename counts as its two paths (`--no-renames`: the old path arrives as a deletion), so a file
 // moved from one package to another puts both in the scope. `-z`: the paths come NUL-separated,
-// never quoted or escaped.
+// never quoted or escaped. `--untracked-files=all`: without it git names a new folder alone (`src/new/`), and neither
+// root_if nor the list of workspaces knows the files in it: a broken new file was not checked, whatever the person's
+// status.showUntrackedFiles says. An untracked nested repository stays one entry with a trailing slash.
 function changedPaths() {
     const nul = (text) => (text ? text.split("\0") : [])
     const found = []
     // the worktree and the index: two status letters and a space, then the path
-    for (const entry of nul(git(["status", "--porcelain", "--no-renames", "-z"]).stdout)) found.push(entry.slice(3))
+    for (const entry of nul(git(["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z"]).stdout)) found.push(entry.slice(3))
     // everything the branch added on top of its base
-    if (mb) found.push(...nul(git(["diff", "--name-only", "--no-renames", "-z", `${mb}...HEAD`, "--"]).stdout))
+    if (mb) for (const file of nul(git(["diff", "--name-only", "--no-renames", "-z", `${mb}...HEAD`, "--"]).stdout)) found.push(file)
     return [...new Set(found.filter(Boolean))].sort()
 }
 
@@ -562,6 +564,10 @@ function changedPaths() {
 // Counting lines is a deterministic check, so it lives here and not in a reviewer's prompt. The
 // rule is about crossing the limit: a file that was already longer at the merge-base is left alone.
 const FILE_LINES_MAX = 1000
+
+// Each long file costs a few calls of git, so only so many are looked up: a new folder of a package manager that no
+// .gitignore names holds thousands of them, and the gate would stand on this warning for minutes.
+const LONG_FILES_MAX = 100
 
 // Not counted: lock files and generated files — nobody writes or reads them by hand.
 const SIZE_EXEMPT =
@@ -580,49 +586,48 @@ function countLines(bytes) {
 // gate state are left as they are.
 function sizeWarnings() {
     if (!mb || !changed.length) return
+    let long = 0
     let renames = null // new path -> old path, read from git once and only when a long file is new
-    for (const entry of changed) {
-        // git status names an untracked folder (a trailing slash), not the files in it
-        const paths = entry.endsWith("/")
-            ? (git(["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--", entry]).stdout ?? "").split("\0")
-            : [entry]
-        for (const file of paths) {
-            if (!file || SIZE_EXEMPT.test(file)) continue
-            const full = path.join(repo, file)
-            let now
-            try {
-                // a deleted file, a folder (a submodule) and a symlink are not files to count
-                if (!fs.lstatSync(full).isFile()) continue
-                // Most files stop here, with no call to git: only a file that is long now is looked up.
-                now = countLines(fs.readFileSync(full))
-            } catch {
-                continue
-            }
-            if (now <= FILE_LINES_MAX) continue
-            // binary — by content or by .gitattributes: git prints "-" instead of the line counts
-            if (git(["diff", "--no-index", "--numstat", "--", "/dev/null", file]).stdout?.startsWith("-\t")) continue
-            // The file at the merge-base: under the same path, or under its old one after a rename —
-            // a long file that only moved did not grow. A path that is in neither place is a new file.
-            let old = file
-            if (!gitOk("cat-file", "-e", `${mb}:${file}`)) {
-                if (!renames) {
-                    renames = new Map()
-                    // -z: records of R<score>, the old path and the new one, each ended by NUL; the
-                    // paths are never quoted, so they match the real paths in `changed`
-                    const moved = (git(["diff", "-M", "--name-status", "-z", "--diff-filter=R", mb, "--"]).stdout ?? "").split("\0")
-                    for (let at = 0; at + 2 < moved.length; at += 3) {
-                        const [from, to] = [moved[at + 1], moved[at + 2]]
-                        if (to && !renames.has(to)) renames.set(to, from)
-                    }
-                }
-                old = renames.get(file) ?? ""
-            }
-            const before = old ? countLines(git(["cat-file", "blob", `${mb}:${old}`], { encoding: "buffer" }).stdout) : 0
-            if (before > FILE_LINES_MAX) continue
-            // A template literal on purpose: test/unit/gate-state.test.ts takes every double-quoted
-            // «[gate] <word>» of this file for a verdict word, and this line is not a verdict.
-            say(`[gate] warning: file over ${FILE_LINES_MAX} lines: ${file} (${before} → ${now})`)
+    for (const file of changed) {
+        if (SIZE_EXEMPT.test(file)) continue
+        const full = path.join(repo, file)
+        let now
+        try {
+            // a deleted file, a folder (a submodule) and a symlink are not files to count
+            if (!fs.lstatSync(full).isFile()) continue
+            // Most files stop here, with no call to git: only a file that is long now is looked up.
+            now = countLines(fs.readFileSync(full))
+        } catch {
+            continue
         }
+        if (now <= FILE_LINES_MAX) continue
+        if (++long > LONG_FILES_MAX) {
+            say(`[gate] warning: more than ${LONG_FILES_MAX} changed files are over ${FILE_LINES_MAX} lines; the others from ${file} on are not named. Is a generated folder missing in .gitignore?`)
+            return
+        }
+        // binary — by content or by .gitattributes: git prints "-" instead of the line counts
+        if (git(["diff", "--no-index", "--numstat", "--", "/dev/null", file]).stdout?.startsWith("-\t")) continue
+        // The file at the merge-base: under the same path, or under its old one after a rename —
+        // a long file that only moved did not grow. A path that is in neither place is a new file.
+        let old = file
+        if (!gitOk("cat-file", "-e", `${mb}:${file}`)) {
+            if (!renames) {
+                renames = new Map()
+                // -z: records of R<score>, the old path and the new one, each ended by NUL; the
+                // paths are never quoted, so they match the real paths in `changed`
+                const moved = (git(["diff", "-M", "--name-status", "-z", "--diff-filter=R", mb, "--"]).stdout ?? "").split("\0")
+                for (let at = 0; at + 2 < moved.length; at += 3) {
+                    const [from, to] = [moved[at + 1], moved[at + 2]]
+                    if (to && !renames.has(to)) renames.set(to, from)
+                }
+            }
+            old = renames.get(file) ?? ""
+        }
+        const before = old ? countLines(git(["cat-file", "blob", `${mb}:${old}`], { encoding: "buffer" }).stdout) : 0
+        if (before > FILE_LINES_MAX) continue
+        // A template literal on purpose: test/unit/gate-state.test.ts takes every double-quoted
+        // «[gate] <word>» of this file for a verdict word, and this line is not a verdict.
+        say(`[gate] warning: file over ${FILE_LINES_MAX} lines: ${file} (${before} → ${now})`)
     }
 }
 
@@ -1116,12 +1121,19 @@ async function main() {
     }
     const short = mb.slice(0, 8)
 
+    // A run that checks nothing leaves red as it is, and with the changes thrown away the same run answers so
+    // for ever: the way out is named. Above the verdict line, which stays the last.
+    const nothingRan = (reason) => {
+        writeVerdict("none", 0, reason)
+        if (fs.existsSync(redMarker)) say(`[gate] warning: this worktree is still red from an earlier run, and only a run that checks something clears it: run the gate with GATE_SCOPE=all`)
+        say("[gate] nothing ran (" + PROFILE + "): " + reason + ". This is not green.")
+        return 0
+    }
+
     changed = changedPaths()
     if (!scopeWhy && !changed.length) {
         await settle(0)
-        writeVerdict("none", 0, `no changes relative to the merge-base ${short} with ${baseRef}`)
-        say("[gate] nothing ran (" + PROFILE + "): no changes relative to the merge-base " + short + " with " + baseRef + ". This is not green.")
-        return 0
+        return nothingRan(`no changes relative to the merge-base ${short} with ${baseRef}`)
     }
 
     const planned = spawnSync(process.execPath, [RESOLVE, repo, PROFILE, KEY], {
@@ -1173,9 +1185,7 @@ async function main() {
     sizeWarnings()
     if (!plan.length) {
         await settle(0)
-        writeVerdict("none", 0, "the changes touch no checked package")
-        say("[gate] nothing ran (" + PROFILE + "): the changes touch no checked package. This is not green.")
-        return 0
+        return nothingRan("the changes touch no checked package")
     }
 
     let ran = ""
@@ -1348,8 +1358,7 @@ async function main() {
         else if (cached) say("[gate] green (" + PROFILE + "):" + ran + " (cache:" + cached + ")")
         else say("[gate] green (" + PROFILE + "):" + ran)
     } else {
-        writeVerdict("none", 0, "the selected packages have no scripts of the profile")
-        say("[gate] nothing ran (" + PROFILE + "): the selected packages have no scripts of the profile. This is not green.")
+        return nothingRan("the selected packages have no scripts of the profile")
     }
     return 0
 }

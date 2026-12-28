@@ -134,7 +134,7 @@ const GUARANTEES: Guarantee[] = [
     codex: 'worfy-reviewer posts its verdict with `gh pr comment`, the guard lets it run, and the gh of that shell has GH_TOKEN of the Profile\'s account from the environment of the app-server process',
     claude: [
       { file: 'harness/hooks/tests/gh-token-env.test.sh', check: 'ok "account with login: sourcing the env file gives GH_TOKEN from gh"' },
-      { file: 'harness/bin/tests/max-review.test.sh', check: `check "max-review: written as a PR comment" has 'gh pr comment <N> --body "MAX-REVIEW: VERIFIED"'` },
+      { file: 'harness/bin/tests/max-review.test.sh', check: `check "max-review: written as a PR comment" has 'gh pr comment <N> --body-file <scratchpad>/max-review-<NN>.md'` },
     ],
   },
   {

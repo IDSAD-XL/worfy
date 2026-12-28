@@ -107,7 +107,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   let availableOffered = false
   let harnessFor: string | undefined
   let lastPhase: UpdateSnapshot['build']['phase'] | undefined
-  let restartTold = false
+  let restartToldFor: string | undefined
   let harnessAfterTold = false
   let waveFor: string | undefined
   let refusedFor: string | undefined
@@ -237,11 +237,13 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   }
 
   function tellRestart(state: UpdateSnapshot): void {
-    if (restartTold) return
-    restartTold = true
     const last = state.lastRestart
     if (last === null) return
     const told = JSON.stringify(last)
+    // Again for another end only: the result of a restart comes after the start when worfy was opened before the
+    // restart had ended (worfy-polish ticket 531).
+    if (restartToldFor === told) return
+    restartToldFor = told
     if (stored(RESTART_SHOWN_ITEM) === told) return
     store(RESTART_SHOWN_ITEM, told)
     showToast({ kind: last.ok ? 'success' : 'error', key: RESTART_RESULT_KEY, testId: RESTART_RESULT_KEY, text: restartText(last, (version) => updateVersionLabel(state, version)) })

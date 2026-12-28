@@ -15,6 +15,8 @@
 //   `urgent` (urgent only) or `none` (no card: the number on the icon and the list stay).
 // - `systemNotices` — the system notification «worfy Assistant» (ticket 14) while worfy is not in front; on while not
 //   chosen. On, it is what decision 17 says: urgent items only, only in work hours. Off, none at all.
+// - `chat` — what the chat may do (worfy-polish ticket 556): `everything`, a full Session of Claude Code, the default, or
+//   `own-data`, the tools of worfy-app alone. The automatic wakes have `own-data` whatever is chosen here.
 //
 // Each field counts only once chosen, as in `assistantSchedule`; in the file each field is read on its own, and one the
 // schema refuses reads as not chosen.
@@ -31,8 +33,14 @@ export const IN_WINDOW_NOTICES = ['batched', 'urgent', 'none'] as const
 export const inWindowSchema = z.enum(IN_WINDOW_NOTICES)
 export type InWindowNotices = z.output<typeof inWindowSchema>
 
+/** What the chat with the Assistant may do: everything a Session does, or only read and propose over worfy's own data. */
+export const CHAT_RIGHTS = ['everything', 'own-data'] as const
+export const chatRightsSchema = z.enum(CHAT_RIGHTS)
+export type AssistantChatRights = z.output<typeof chatRightsSchema>
+
 /** What the person chose; also the form of a change (`appSettings.set`): a field left out stays as it is. */
 export const assistantChoiceSchema = z.object({
+  chat: chatRightsSchema.optional(),
   on: z.boolean().optional(),
   dailyWakeLimit: dailyWakeLimitSchema.optional(),
   inWindow: inWindowSchema.optional(),
@@ -57,6 +65,8 @@ export const assistantFileSchema = z
     dailyWakeLimit: assistantStateSchema.shape.dailyWakeLimit.catch(undefined),
     inWindow: assistantStateSchema.shape.inWindow.catch(undefined),
     systemNotices: assistantStateSchema.shape.systemNotices.catch(undefined),
+    // A choice of a later worfy this one cannot read is not «everything»: the person narrowed something.
+    chat: assistantStateSchema.shape.chat.catch('own-data'),
   })
   .optional()
   .catch(undefined)
@@ -71,6 +81,7 @@ export function tidyAssistant(state: AssistantState | undefined): AssistantState
     ...(state.dailyWakeLimit === undefined ? {} : { dailyWakeLimit: state.dailyWakeLimit }),
     ...(state.inWindow === undefined ? {} : { inWindow: state.inWindow }),
     ...(state.systemNotices === undefined ? {} : { systemNotices: state.systemNotices }),
+    ...(state.chat === undefined ? {} : { chat: state.chat }),
   }
   return Object.keys(tidy).length === 0 ? undefined : tidy
 }
@@ -89,11 +100,12 @@ export function assistantAfter(current: AssistantState | undefined, patch: Assis
     dailyWakeLimit: patch?.dailyWakeLimit ?? current?.dailyWakeLimit,
     inWindow: patch?.inWindow ?? current?.inWindow,
     systemNotices: patch?.systemNotices ?? current?.systemNotices,
+    chat: patch?.chat ?? current?.chat,
   })
 }
 
 export function sameAssistant(a: AssistantState | undefined, b: AssistantState | undefined): boolean {
-  return a?.on === b?.on && a?.onSince === b?.onSince && a?.dailyWakeLimit === b?.dailyWakeLimit && a?.inWindow === b?.inWindow && a?.systemNotices === b?.systemNotices
+  return a?.on === b?.on && a?.onSince === b?.onSince && a?.dailyWakeLimit === b?.dailyWakeLimit && a?.inWindow === b?.inWindow && a?.systemNotices === b?.systemNotices && a?.chat === b?.chat
 }
 
 /** The `assistant` field of the app settings: absent while nothing is chosen. */
@@ -123,6 +135,11 @@ export function dailyWakeLimitOf(settings: AssistantSettings): number {
 /** What the speech card tells of: urgent and batched items while not chosen. */
 export function inWindowOf(settings: AssistantSettings): InWindowNotices {
   return settings.assistant?.inWindow ?? 'batched'
+}
+
+/** What the chat may do: everything while not chosen (owner's decision 2026-12-28). */
+export function chatRightsOf(settings: AssistantSettings): AssistantChatRights {
+  return settings.assistant?.chat ?? 'everything'
 }
 
 /** Whether the system notification «worfy Assistant» may show: on while not chosen. */

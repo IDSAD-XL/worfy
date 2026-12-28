@@ -84,7 +84,7 @@ for w in ghx xgh; do
 done
 
 # 3b. merge: after a green check of a set of one PR, `gh pr merge` runs the .mjs with node, with the PR's number,
-# --squash and its head. The .mjs only logs, so the main branch does not move and merge stops on the tree
+# --squash and its head. The .mjs only logs (and names main as the base of the PR), so the main branch does not move and merge stops on the tree
 # mismatch: only the call is checked here (wave-gate.test.sh checks the merge itself with the stub gh). The gate is
 # a .mjs that reports green. ioreg and caffeinate are stubs where wave-gate would start them (macOS): no real
 # screen state is read, the display is not held awake.
@@ -95,12 +95,13 @@ fi
 printf '%s\n' 'process.stdout.write("[gate] green (full): stub\n")' >"$L/gate.mjs"
 git -C "$T/repo" checkout -q -b pr7 && echo seven >"$T/repo/seven.txt" && git -C "$T/repo" add -A && git -C "$T/repo" commit -q -m "pr 7" \
     && git -C "$T/repo" push -q origin "HEAD:refs/pull/7/head" && git -C "$T/repo" checkout -q main
+{ cat "$L/log.mjs"; printf '%s\n' 'if (process.argv[3] === "view") console.log("main")'; } >"$L/log-base.mjs"
 HEAD7="$(git -C "$T/repo" rev-parse pr7)"
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ repo: process.argv[2], branch: "main", e2e_lock: null, prepare: null, cross_machine_label: null,
     prs: [{ number: 7, head: process.argv[3], labels: [], platform: false }] }))' "$T/m.json" "$(node_path "$T/repo")" "$HEAD7"
-WAVE_GATE_GATE="$L/gate.mjs" "$WG" check "$T/m.json" >"$T/out" 2>&1; rc=$?
+WAVE_GATE_GATE="$L/gate.mjs" WAVE_GATE_GH="$L/log-base.mjs" "$WG" check "$T/m.json" >"$T/out" 2>&1; rc=$?
 : >"$OVR_LOG"
-WAVE_GATE_GATE="$L/gate.mjs" WAVE_GATE_GH="$L/log.mjs" "$WG" merge "$T/m.json" >"$T/mout" 2>&1; mrc=$?
+WAVE_GATE_GATE="$L/gate.mjs" WAVE_GATE_GH="$L/log-base.mjs" "$WG" merge "$T/m.json" >"$T/mout" 2>&1; mrc=$?
 [ "$rc" -eq 0 ] && log_has "$OVR_LOG" "pr merge 7 --squash --match-head-commit $HEAD7" \
     && ok ".mjs override: the merge runs the .mjs with node: pr merge <N> --squash --match-head-commit <head>" \
     || bad "merge: check exit $rc, merge exit $mrc, log [$(cat "$OVR_LOG")] check $(tail -n 3 "$T/out") merge $(tail -n 3 "$T/mout")"

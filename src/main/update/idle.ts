@@ -9,7 +9,8 @@
 // start (ticket 06). A run with a Wave in work, one that waits to retry after an API error or for
 // its Orchestrator, one that stops, and a stopped run that still waits for the background tasks of
 // its Orchestrator are. Terminals do not count: worfy closes their processes on quit anyway. A move of a Project's
-// workflow files is work until it ends (worfy-polish ticket 505): the exit of worfy ends the git it runs.
+// workflow files is work until it ends (worfy-polish ticket 505): the exit of worfy ends the git it runs. So is an answer of
+// the Assistant's chat, with a question of it that waits (worfy-polish ticket 556): it may be in the middle of a push.
 //
 // A Canvas that could not be written to the disk holds the restart as work does (worfy-polish ticket 472): nobody is
 // there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
@@ -19,10 +20,11 @@
 //
 // The watch looks again on each `state` and `background_tasks` event of a Session (the registry's
 // observe). Autopilot tells no subscriber of its own, so it is looked at every 2 s
-// (IDLE_POLL_MS), and the scheduled runs with it; the look is a few reads in memory.
+// (IDLE_POLL_MS), and the scheduled runs and the Assistant's chat with it; the look is a few reads in memory.
 import type { AgentEvent, SessionState } from '../../shared/agent/events'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { LayoutUnsaved } from '../../shared/ipc/layout'
+import { chatWorking } from '../assistant/session/chat-work'
 import { movesInFlight } from '../projects/moves-in-flight'
 import { scheduledRunsInFlight } from '../schedules/scheduler'
 
@@ -73,7 +75,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 export function idle({ sessions, autopilot, unsaved, asking }: IdleSources): boolean {
   if ((unsaved?.() ?? []).length > 0 || asking?.() === true) return false
   if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0 || session.messageGoes === true)) return false
-  if (scheduledRunsInFlight() > 0 || movesInFlight() > 0) return false
+  if (scheduledRunsInFlight() > 0 || movesInFlight() > 0 || chatWorking()) return false
   return autopilot().every(inQuietWait)
 }
 

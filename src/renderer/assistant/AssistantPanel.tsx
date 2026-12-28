@@ -4,26 +4,37 @@
 // While the one offer to turn the Assistant on stands, it heads the body (ticket 16, Offer.tsx); in the conversation the
 // card of the first setup of its introduction follows the message that hands it over. Chat is one conversation that goes
 // on (worfy-polish ticket 371): New chat begins another below a line, and the messages above it stay.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+//
+// Two machines may share one Assistant (worfy-assistant-home ticket 03; ADR-0129): the same section then stands on both. On
+// the one where it does not work, `home` of the view says so: while its screen is there, the section names the Machine; when
+// it is not, one card says why, over the items of this Machine, each with Open alone.
+import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
-import type { AssistantView, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
+import { windowMachine } from '../ipc'
+import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
 import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
 import { openSettings } from '../settings/settings-window'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
+import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { ChangeCards } from './ChangeCards'
+import { AskedThere, ChatQuestions } from './ChatQuestion'
 import { shortTime } from './format'
+import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
-import { AssistantWords, GoneCard, ItemCard, LinkedMachine, RateButtons } from './parts'
+import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateButtons } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -40,6 +51,7 @@ const TABS: readonly { tab: AssistantTab; label: string }[] = [
  */
 function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: NonNullable<WindowProposal['change']> }): ReactElement {
   const applied = change.applied !== null
+  const acts = useActs(proposal.id)
   return (
     <article className={`w-asst-change${applied ? ' w-asst-change--applied' : ''}`} data-testid="assistant-change" data-proposal-id={proposal.id}>
       <div className="w-asst-change__head">
@@ -63,11 +75,11 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
             <span>
               Applied at {shortTime(change.applied ?? 0)}.{change.undoable === true ? null : ' Change it back in Settings → Assistant.'}
             </span>
-            <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => void dismissProposal(proposal.id)}>
+            <button type="button" className="w-asst-button w-asst-button--ghost" {...acts(() => void dismissProposal(proposal.id))}>
               Dismiss
             </button>
             {change.undoable === true ? (
-              <button type="button" className="w-asst-button" onClick={() => void undoChange(proposal.id)}>
+              <button type="button" className="w-asst-button" {...acts(() => void undoChange(proposal.id))}>
                 <Icon name="undo" />
                 Undo
               </button>
@@ -76,10 +88,10 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
         ) : (
           <>
             <span className="w-asst-change__note">Nothing changes until you press Apply.</span>
-            <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => void dismissProposal(proposal.id)}>
+            <button type="button" className="w-asst-button w-asst-button--ghost" {...acts(() => void dismissProposal(proposal.id))}>
               Not now
             </button>
-            <button type="button" className="w-asst-button w-asst-button--assistant" onClick={() => void applyChange(proposal.id)}>
+            <button type="button" className="w-asst-button w-asst-button--assistant" {...acts(() => void applyChange(proposal.id))}>
               <Icon name="check" />
               Apply
             </button>
@@ -91,8 +103,13 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
 }
 
 function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement {
+  const acts = useActs(proposal.id)
+  const home = useContext(HomeContext)
   if (proposal.change !== null) return <ChangeCard proposal={proposal} change={proposal.change} />
-  if (proposal.schedule != null) return <ScheduleProposalCard proposal={proposal} schedule={proposal.schedule} />
+  // The card of a Schedule works with the Schedules and the Projects of the window's Machine: in a window of the other
+  // Machine's Projects it would read, and make, a Schedule there.
+  const here = windowMachine() === null
+  if (proposal.schedule != null && here) return <ScheduleProposalCard proposal={proposal} schedule={proposal.schedule} />
   return (
     <article className="w-asst-item" data-testid="assistant-proposal">
       <div className="w-asst-item__top">
@@ -105,22 +122,40 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
         </div>
         <span className="w-asst-item__since w-mono">{shortTime(proposal.createdAt)}</span>
       </div>
+      {proposal.scheduleThere === true ? (
+        <div className="w-asst-source w-asst-source--note">
+          <Icon name="clock" size={12} />
+          <span>A Schedule of {worksOn(home) ?? 'the other machine'}: look at it and accept it there</span>
+        </div>
+      ) : proposal.schedule != null ? (
+        <div className="w-asst-source w-asst-source--note">
+          <Icon name="clock" size={12} />
+          <span>A Schedule of this machine: open one of its Projects to look at it and accept it</span>
+        </div>
+      ) : proposal.prepare !== null && home !== undefined ? (
+        <div className="w-asst-source w-asst-source--note" data-testid="assistant-starts-on">
+          <Icon name="term" size={12} />
+          <span>
+            Starts in {proposal.prepare.projectName ?? proposal.prepare.projectId}, on {canvasOf(proposal.prepare.projectId, home)}
+          </span>
+        </div>
+      ) : null}
       <div className="w-asst-actions">
         {proposal.prepare !== null ? (
           <button
             type="button"
             className="w-asst-button w-asst-button--assistant"
             data-action="prepare"
-            onClick={() => {
+            {...acts(() => {
               const prepare = proposal.prepare
               if (prepare !== null) useAssistant.setState({ prepare: { title: proposal.title, projectId: prepare.projectId, projectName: prepare.projectName, text: prepare.text, by: prepare.by, itemId: null, proposalId: proposal.id } })
-            }}
+            })}
           >
             <Icon name="doc" />
             Prepare
           </button>
         ) : null}
-        <button type="button" className="w-asst-button w-asst-button--ghost" data-action="dismiss" onClick={() => void dismissProposal(proposal.id)}>
+        <button type="button" className="w-asst-button w-asst-button--ghost" data-action="dismiss" {...acts(() => void dismissProposal(proposal.id))}>
           Dismiss
         </button>
         <RateButtons target={{ kind: 'proposal', id: proposal.id }} rating={proposal.rating} />
@@ -129,7 +164,7 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
   )
 }
 
-function Group({ title, items }: { title: string; items: readonly WindowItem[] }): ReactElement | null {
+function Group({ title, items, openOnly }: { title: string; items: readonly WindowItem[]; openOnly?: boolean }): ReactElement | null {
   const focus = useAssistant((state) => state.focus)
   if (items.length === 0) return null
   return (
@@ -138,9 +173,23 @@ function Group({ title, items }: { title: string; items: readonly WindowItem[] }
         {title} <span className="w-asst-group__count">{items.length}</span>
       </div>
       {items.map((item) => (
-        <ItemCard key={item.id} item={item} focus={focus === item.id} />
+        <ItemCard key={item.id} item={item} focus={focus === item.id} {...(openOnly === undefined ? {} : { openOnly })} />
       ))}
     </>
+  )
+}
+
+/** An item the user's dislikes hide, with the rule. */
+function HiddenItem({ item, rule }: AssistantView['hidden'][number]): ReactElement {
+  const acts = useActs(rule.id)
+  return (
+    <div className="w-asst-hidden">
+      <s>{item.title}</s>
+      <span className="w-mono">{rule.text}</span>
+      <button type="button" className="w-asst-button" {...acts(() => void forgetRule(rule.id))}>
+        Show again
+      </button>
+    </div>
   )
 }
 
@@ -201,21 +250,25 @@ function Waits({ view }: { view: AssistantView }): ReactElement {
         </div>
       ) : null}
       {hiddenOpen
-        ? view.hidden.map(({ item, rule }) => (
-            <div key={item.id} className="w-asst-hidden">
-              <s>{item.title}</s>
-              <span className="w-mono">{rule.text}</span>
-              <button type="button" className="w-asst-button" onClick={() => void forgetRule(rule.id)}>
-                Show again
-              </button>
-            </div>
-          ))
+        ? view.hidden.map(({ item, rule }) => <HiddenItem key={item.id} item={item} rule={rule} />)
         : null}
     </>
   )
 }
 
+/** Prepare in «What to take first». */
+function PrepareStep({ item }: { item: WindowItem }): ReactElement {
+  const acts = useActs(item.id)
+  return (
+    <button type="button" className="w-asst-button w-asst-button--assistant" {...acts(() => prepareItem(item))}>
+      <Icon name="doc" />
+      Prepare
+    </button>
+  )
+}
+
 function Summary({ view }: { view: AssistantView }): ReactElement {
+  const there = worksOn(view.home)
   const summary = view.summary
   const first = summary.first.map((id) => view.items.find((item) => item.id === id)).filter((item): item is WindowItem => item !== undefined)
   return (
@@ -223,7 +276,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
       <div className="w-asst-hero">
         <h3>Since {shortTime(summary.since)}</h3>
         <p>
-          Over {view.projects === 1 ? 'one Project' : `${view.projects} Projects`} of this machine. worfy counts this itself, without the model.
+          Over {view.projects === 1 ? 'one Project' : `${view.projects} Projects`} of {view.home === undefined ? 'this machine' : `this machine and ${view.home.machine.name}`}. worfy counts this itself, without the model.
         </p>
         <div className="w-asst-tiles">
           <div className="w-asst-tile">
@@ -255,7 +308,9 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
             <div key={project.projectId ?? 'machine'} className="w-asst-project">
               <span className="w-asst-project__name w-mono">
                 <span className="w-asst-dot" data-urgent={project.urgent > 0 ? '' : undefined} />
-                {project.name}
+                {/* What is of no Project is of the Machine where the Assistant works. */}
+                {project.projectId === null ? (there ?? project.name) : project.name}
+                {project.projectId === null ? null : <MachineChip id={project.projectId} />}
               </span>
               <span>
                 {project.came} came · {project.waiting} wait for you{project.urgent > 0 ? ` · ${project.urgent} urgent` : ''}
@@ -278,10 +333,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
                 <small>{item.why ?? item.duty?.title ?? item.sourceLabel}</small>
               </span>
               {item.prepare !== null ? (
-                <button type="button" className="w-asst-button w-asst-button--assistant" onClick={() => prepareItem(item)}>
-                  <Icon name="doc" />
-                  Prepare
-                </button>
+                <PrepareStep item={item} />
               ) : item.open !== null ? (
                 <button type="button" className="w-asst-button" onClick={() => void openItem(item)}>
                   <Icon name="open" />
@@ -327,6 +379,7 @@ function Journal({ view }: { view: AssistantView }): ReactElement {
             <span className="w-asst-who" data-who={row.by}>
               {WHO[row.by]}
             </span>
+            <MachineChip id={row.cause.itemId} />
             {row.text}
             <div className="w-asst-cause">
               <span>caused by</span>
@@ -351,15 +404,15 @@ function MessageTime({ at, now }: { at: number; now: number }): ReactElement | n
 
 /** New chat, above the conversation, so in sight while it scrolls: active once the user wrote something below the last line. */
 function ChatBar({ view }: { view: AssistantView }): ReactElement {
+  const acts = useActs('chat')
   const below = view.conversation.slice(view.conversation.findLastIndex((message) => message.line !== undefined) + 1)
   return (
     <div className="w-asst-chatbar">
       <button
         type="button"
         className="w-asst-button w-asst-button--ghost"
-        title="Your next message begins a new conversation. The messages above stay; Assistant does not remember them."
         disabled={!view.on || !below.some((message) => message.who === 'you')}
-        onClick={() => void newChat()}
+        {...acts(() => void newChat(), 'Your next message begins a new conversation. The messages above stay; Assistant does not remember them.')}
       >
         New chat
       </button>
@@ -385,8 +438,28 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const count = view.conversation.length
-  // In braces: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count])
+  const changeCards = useCardsOfChat()
+  const cardsUnder = cardsByMessage(view.conversation, changeCards)
+  const questions = view.questions ?? []
+  // A question of the chat below the messages is a row of its own, and so is a card of changes.
+  const rows = count + openQuestions(view) + changeCards.length
+  const last = view.conversation.at(-1)
+  const newest = `${rows} ${last?.id} ${last?.state}`
+  const onScreen = useSectionOnScreen(ASSISTANT_SECTION)
+  // What the conversation was when it was last on the screen. Out of sight, in a collapsed sidebar or behind another
+  // section, it cannot be scrolled: what came meanwhile — a message, or the answer in place of its dots — is caught up
+  // when it is back; with nothing new the place the person left it at stays.
+  const seen = useRef<{ rows: number; newest: string; now: boolean } | null>(null)
+  useEffect(() => {
+    const before = seen.current
+    if (!onScreen) {
+      if (before !== null) before.now = false
+      return
+    }
+    seen.current = { rows, newest, now: true }
+    // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
+    if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [rows, newest, onScreen])
   return (
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
@@ -396,6 +469,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
             <div key={message.id} className="w-asst-line" role="separator" aria-label={message.text} data-testid="assistant-chat-line" data-line={message.line}>
               <span>{message.text}</span>
             </div>
+          )
+        }
+        if (message.note === true) {
+          return (
+            <p key={message.id} className="w-asst-note" data-testid="assistant-chat-note">
+              {message.text}
+            </p>
           )
         }
         if (message.who === 'you') {
@@ -431,11 +511,15 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
               </div>
             </div>
             {handed?.change === null || handed?.change === undefined ? null : <ChangeCard proposal={handed} change={handed.change} />}
+            <ChangeCards cards={cardsUnder.get(message.id)} />
           </Fragment>
         )
       })}
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
-      {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ScheduleProposalCard key={proposal.id} proposal={proposal} schedule={proposal.schedule} />]))}
+      {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ProposalCard key={proposal.id} proposal={proposal} />]))}
+      <ChangeCards cards={cardsUnder.get(null)} />
+      <ChatQuestions questions={questions} />
+      {view.asks === undefined || view.home === undefined ? null : <AskedThere name={view.home.machine.name} />}
       <div ref={end} />
     </div>
   )
@@ -487,14 +571,23 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * is written there by then.
  */
 function Composer({ on }: { on: boolean }): ReactElement {
+  const home = useContext(HomeContext)
+  const hint = heldHint(home)
+  const [sending, setSending] = useState(false)
+  const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
+  /** Why nothing can be sent now; null: it can. */
+  const held = off ?? hint
+  const writable = held === null
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
   const field = useRef<HTMLTextAreaElement>(null)
   useGrowingField(field, draft)
   const send = () => {
     const text = draft.trim()
-    if (text === '' || !on) return
+    if (text === '' || !writable || sending) return
     clearDraft(ASSISTANT_DRAFT)
+    setSending(true)
     void sendMessage(text).then((taken) => {
+      setSending(false)
       if (taken) useAssistant.setState({ tab: 'chat' })
       else keepDraft(ASSISTANT_DRAFT, withReturned(draft, readDraft(ASSISTANT_DRAFT)))
     })
@@ -511,13 +604,14 @@ function Composer({ on }: { on: boolean }): ReactElement {
         ref={field}
         rows={1}
         aria-label="Message to Assistant"
-        placeholder={on ? 'Ask Assistant, or tell it what to change…' : 'Assistant is off on this machine'}
-        disabled={!on}
+        placeholder={off ?? (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
+        title={hint ?? undefined}
+        disabled={!writable}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <button type="button" className="w-asst-send" aria-label="Send" title="Send (Enter)" disabled={!on || draft.trim() === ''} onClick={send}>
+      <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, 'Send (Enter)')}>
         <Icon name="send" />
       </button>
     </div>
@@ -526,17 +620,20 @@ function Composer({ on }: { on: boolean }): ReactElement {
 
 /** The status under the header: what the Assistant watches, whether it runs, and the way to its settings. */
 function Status({ view }: { view: AssistantView }): ReactElement {
+  const there = worksOn(view.home)
   return (
     <div className="w-asst-status">
       <span className="w-asst-avatar" data-live={view.on ? '' : undefined}>
         <Spark />
       </span>
       <div className="w-asst-status__text">
-        <div className="w-asst-status__first">{view.on ? `Watching ${view.projects === 1 ? 'one Project' : `${view.projects} Projects`}` : 'Assistant is off on this machine'}</div>
+        <div className="w-asst-status__first">{view.on ? `Watching ${view.projects === 1 ? 'one Project' : `${view.projects} Projects`}` : `Assistant is off on ${there ?? 'this machine'}`}</div>
         <div className="w-asst-status__second">
           <span className="w-asst-status__hours" data-in={view.workHours ? '' : undefined}>
             {view.workHours ? 'Work hours' : 'Outside work hours'}
           </span>
+          {/* Off, the line above has named its Machine, and it works on none. */}
+          {there === null || !view.on ? null : <span data-testid="assistant-home">Works on {there}</span>}
           <span>{view.on ? 'It tells you of what waits, here and next to its icon.' : 'The list still shows what waits.'}</span>
         </div>
       </div>
@@ -547,7 +644,38 @@ function Status({ view }: { view: AssistantView }): ReactElement {
   )
 }
 
+/** Why the Assistant's screen is not here, over what waits on this Machine: the Assistant alone does more with it than Open. */
+function Trouble({ view, trouble, name }: { view: AssistantView; trouble: HomeTrouble; name: string }): ReactElement {
+  const { title, text } = troubleText(trouble, name)
+  return (
+    <div className="w-asst">
+      <div className="w-asst-body">
+        <section className="w-asst-away" data-testid="assistant-trouble" data-kind={trouble.kind} role="status">
+          <span className="w-asst-avatar">
+            <Spark />
+          </span>
+          <div className="w-asst-status__text">
+            <div className="w-asst-status__first">{title}</div>
+            <p>{text}</p>
+          </div>
+        </section>
+        <Group title="On this machine" items={view.items} openOnly />
+      </div>
+    </div>
+  )
+}
+
+/** The section's body: the Assistant's screen, or why it is not here. */
 export function AssistantPanel({ view }: { view: AssistantView }): ReactElement {
+  const { home } = view
+  return (
+    <HomeContext.Provider value={home}>
+      {home?.trouble === undefined ? <Panel view={view} /> : <Trouble view={view} trouble={home.trouble} name={home.machine.name} />}
+    </HomeContext.Provider>
+  )
+}
+
+function Panel({ view }: { view: AssistantView }): ReactElement {
   const tab = useAssistant((state) => state.tab)
   const focus = useAssistant((state) => state.focus)
   const body = useRef<HTMLDivElement>(null)
@@ -563,6 +691,7 @@ export function AssistantPanel({ view }: { view: AssistantView }): ReactElement 
           <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
+            {each.tab === 'chat' && openQuestions(view) > 0 ? <span className="w-asst-tabs__count w-asst-tabs__count--asks" title="Waits for your answer" aria-label="waits for your answer" data-testid="assistant-chat-asks">{openQuestions(view)}</span> : null}
           </button>
         ))}
       </div>

@@ -478,6 +478,96 @@ describe('the check of the main branch CI', () => {
     expect(w.shown()).toEqual([])
   })
 
+  // worfy-polish 533: a run longer than the commits read has another oldest commit at each push.
+  const long = (newest: number): string =>
+    history(...Array.from({ length: MAIN_CI_HISTORY }, (_, back) => commit(`c${newest - back}`, [failed('2026-11-25T09:20:00Z')], { number: newest - back, title: `Change ${newest - back}` })))
+
+  it('a branch red for longer than the commits read: the item the person dismissed does not come back with each push, until green', async () => {
+    const w = world('2026-11-25T10:58:00Z')
+    let answer = history(commit('c1', [failed('2026-11-25T09:20:00Z')], { number: 1, title: 'Change 1' }), commit('c0', [passed()]))
+    const { go } = check(w, async () => answer)
+    const states = () => w.core.items(PROJECT).map((item) => [item.revision, item.state])
+    const read = async (next: string): Promise<void> => {
+      answer = next
+      w.add(10 * MIN)
+      await go()
+      w.core.tick()
+    }
+    await read(answer)
+    expect(states()).toEqual([['c1', 'new']])
+    w.core.mark(PROJECT, w.core.items(PROJECT)[0]!.id, 'dismissed')
+    for (const newest of [30, 31, 32]) await read(long(newest))
+    expect(states()).toEqual([['c1', 'dismissed']])
+    await read(history(commit('c33', [passed()])))
+    await read(long(60))
+    await read(long(61))
+    expect(states()).toEqual([
+      ['c1', 'dismissed'],
+      ['c41', 'new'],
+    ])
+  })
+
+  it('pushes of documents between the red ones, one at the edge of the commits read too: one item, which blames nobody and stays dismissed', async () => {
+    const w = world('2026-11-25T10:58:00Z')
+    // As GitHub gives a push of documents: the tests skipped, the gathering check green.
+    const suite = { status: 'COMPLETED', workflowRun: { workflow: { id: 'CI' } } }
+    const job = (name: string, conclusion: string): Check => ({ name, conclusion, completedAt: '2026-11-25T09:20:00Z', checkSuite: suite })
+    const push = (n: number) => commit(`c${n}`, n % 5 === 0 ? [job('test', 'SKIPPED'), job('ci-ok', 'SUCCESS')] : [job('test', 'FAILURE'), job('ci-ok', 'FAILURE')], { number: n, title: `Change ${n}` })
+    let newest = 40
+    const { go } = check(w, async () => history(...Array.from({ length: MAIN_CI_HISTORY }, (_, back) => push(newest - back))))
+    for (let read = 0; read < 14; read++) {
+      await go()
+      w.core.tick()
+      const [item] = w.core.items(PROJECT)
+      if (read === 0) w.core.mark(PROJECT, item!.id, 'dismissed')
+      newest += 1
+      w.add(10 * MIN)
+    }
+    const items = w.core.items(PROJECT)
+    expect(items.map((item) => item.state)).toEqual(['dismissed'])
+    expect(items[0]?.pr).toBeUndefined()
+    expect(items[0]?.text).not.toContain('since Change')
+  })
+
+  it('the start is seen where each check that failed was healthy before: passed, or not in CI yet', async () => {
+    const suite = (workflow: string) => ({ status: 'COMPLETED', workflowRun: { workflow: { id: workflow } } })
+    const job = (name: string, conclusion: string): Check => ({ name, conclusion, completedAt: '2026-11-25T09:20:00Z', checkSuite: suite('CI') })
+    const red = Array.from({ length: MAIN_CI_HISTORY - 1 }, (_, back) => commit(`c${MAIN_CI_HISTORY - 1 - back}`, [job('test', 'FAILURE'), job('lint', 'FAILURE')], { number: 1, title: 'x' }))
+    const start = async (...oldest: Check[]) => {
+      const read = await readMainBranchCi(async () => history(...red, commit('c0', oldest)), 'acme/app')
+      return read?.state === 'red' && read.startUnseen === undefined
+    }
+    expect(await start(job('test', 'SUCCESS'), job('lint', 'SUCCESS'))).toBe(true)
+    // `lint` came with the first red commit.
+    expect(await start(job('test', 'SUCCESS'))).toBe(true)
+    expect(await start(job('test', 'SKIPPED'), job('lint', 'SUCCESS'))).toBe(false)
+    expect(await start(job('test', 'SKIPPED'), job('lint', 'SKIPPED'), job('links', 'SUCCESS'))).toBe(false)
+  })
+
+  it('a branch red at every commit read names no PR and no commit as the cause', async () => {
+    const w = world('2026-11-25T10:58:00Z')
+    const { go } = check(w, async () => long(30))
+    await go()
+    w.core.tick()
+    const [shown] = w.shown()
+    expect(shown?.item.pr).toBeUndefined()
+    expect(shown?.item.text).toBe('The CI of main has long been red: the last 20 commits do not show since when')
+    const fix = shown?.proposals.find((proposal) => proposal.action === 'fix-session')?.text
+    expect(fix).toContain('The CI of the main branch of acme/app is red. Find')
+  })
+
+  it('the start is seen when the history has no older commit, or an older one read was green', async () => {
+    const reds = (count: number) => Array.from({ length: count }, (_, back) => commit(`c${count - back}`, [failed('2026-11-25T09:20:00Z')], { number: count - back, title: 'x' }))
+    const read = (answer: string) => readMainBranchCi(async () => answer, 'acme/app')
+    for (const answer of [history(...reds(MAIN_CI_HISTORY - 1)), history(...reds(MAIN_CI_HISTORY - 1), commit('c0', [passed()]))]) {
+      const seen = await read(answer)
+      expect(seen).toMatchObject({ state: 'red', commit: 'c1', pr: { number: 1 } })
+      expect(seen).not.toHaveProperty('startUnseen')
+    }
+    // The oldest commit read says nothing: the one after it may not be the first.
+    expect(await read(history(...reds(MAIN_CI_HISTORY - 1), commit('c0', null)))).toMatchObject({ state: 'red', commit: 'c1', pr: null, startUnseen: true })
+  })
+
   it('a green branch gives no item', async () => {
     const w = world()
     const { go } = check(w, async () => fixture('green'))

@@ -41,6 +41,7 @@ import type { Orchestrators } from '../agent/orchestrator'
 import type { SessionRegistry } from '../agent/session'
 import { SessionSettingsStore } from '../agent/session-settings'
 import { toEveryWindow } from '../broadcast'
+import { liveBrowsers } from '../browser/live'
 import { DemoCostSwitch, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps } from '../getting-started/demo'
 import { GettingStartedProgress } from '../getting-started/progress'
 import { DemoRemover, recreateConfirmation, removeConfirmation, removeUnfinished, type RemoveDeps } from '../getting-started/remove'
@@ -173,6 +174,7 @@ function appCreator(): DemoCreator {
     git: async (args, cwd) => demoGit(await gitEnv())(args, cwd),
     connect: appConnect(),
     projects: projectStore(),
+    leaving: (projectId) => liveBrowsers().leaving(projectId),
     openOrchestrator: (projectId, firstSettings) => sharedOrchestrators().open(projectId, { firstSettings }),
     state: gettingStartedState(),
     removeUnfinished: (left, untouched) => removeUnfinished(appRemoveDeps(confirm), left, untouched),

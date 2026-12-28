@@ -48,8 +48,13 @@ export const waitKey = (ticket: WaitingTicket): string => {
   return `${ticket.epic}\0${ticket.num}\0\0${ticket.state}\0${ticket.blockedReason ?? ''}`
 }
 
-/** Whether `Waits:` names a person: the owner or a Machine, not `team` or `agent` (whoWaits, the one rule of ADR-0119). */
-export const waitsForPerson = (waits: string | null | undefined): waits is string => isPerson(whoWaits({ waits }))
+/**
+ * Whether a Ticket waits for a person: its `Waits:` names the owner or a Machine, not `team` or `agent` (whoWaits, the
+ * one rule of ADR-0119), and it is neither `open` nor `done`: there the line is left over from a `Status:` edited by
+ * hand (`ticket` takes it out), and nobody is waited for (worfy-polish ticket 543).
+ */
+export const waitsForPerson = <T extends Pick<WaitingTicket, 'state' | 'waits'>>(ticket: T): ticket is T & { waits: string } =>
+  isPerson(whoWaits({ kind: ticket.state === 'open' ? 'queued' : ticket.state, waits: ticket.waits }))
 
 /** The text of a wait's notification (Q10): its Blocked reason, else `<epic> NN — <title>`. */
 export const waitBody = (ticket: WaitingTicket): string => ticket.blockedReason ?? `${refOf(ticket)} — ${ticket.title}`
@@ -73,14 +78,12 @@ export class WaitsNotices {
     // failure carries every Ticket (it is diffed against the empty model), so it can be the start.
     if (read.tickets.length === 0 && read.error !== null) return
     const seen = this.seen.get(root)
-    const waiting = read.tickets.filter((ticket) => waitsForPerson(ticket.waits))
+    const waiting = read.tickets.filter((ticket) => waitsForPerson(ticket))
     if (seen === undefined) {
       this.seen.set(root, new Set(waiting.map(waitKey)))
       return
     }
     for (const ticket of waiting) {
-      const waits = ticket.waits
-      if (!waitsForPerson(waits)) continue
       const key = waitKey(ticket)
       if (seen.has(key)) continue
       seen.add(key)
@@ -90,7 +93,7 @@ export class WaitsNotices {
         sessionId: null,
         projectRoot: root,
         ticket: { epic: ticket.epic, num: ticket.num },
-        waits,
+        waits: ticket.waits,
         wait: key,
       })
       if (decided === false) seen.delete(key)

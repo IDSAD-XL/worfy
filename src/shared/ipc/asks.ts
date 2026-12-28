@@ -8,6 +8,7 @@
 // a message, by `agent.send`), and the Dismiss of a failed Run (ticket 08).
 import { z } from 'zod'
 import { askListSchema } from '../asks/asks'
+import { ticketNumberSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
 
 /**
@@ -28,7 +29,7 @@ export const asksChanged = eventChannel('asks.changed', askListSchema, 'project'
  */
 export const asksAnswerSent = invokeChannel(
   'asks.answerSent',
-  z.object({ projectId: z.string().min(1), epic: z.string().min(1), num: z.number().int().positive() }),
+  z.object({ projectId: z.string().min(1), epic: z.string().min(1), num: ticketNumberSchema }),
   z.void(),
   'project',
   'write',
