@@ -147,9 +147,13 @@ else echo "the Workflow folder is not a git repository of its own: the files are
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <N>                  # for each merged ticket (with deploy in the Pipeline — each DEPLOYED one); with local-green — without --pr
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <repo>#<N> --pr <repo>#<N>   # a ticket of several repositories: one --pr per Repo: line, once all its PRs are merged
-"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason it was rejected by the gate>" --waits owner \
-  --question "Rework or merge PR #<N> as is?" --option "Rework: <the gate's findings>" --option "Merge as is"   # for each removed one; the reason in the docs' language, the question in English
+"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "$(cat <scratchpad>/block-<NN>-reason.txt)" --waits owner \
+  --question "Rework or merge PR #<N> as is?" --option "$(cat <scratchpad>/block-<NN>-rework.txt)" --option "Merge as is"   # for each removed one
 ```
+
+The two files, written before the command: `block-<NN>-reason.txt` — why the gate rejected it, in the docs' language;
+`block-<NN>-rework.txt` — `Rework: <the gate's findings>`, in English like the question. The findings go through files
+because they quote commands in backticks, which the shell would run inside double quotes.
 
 A conflict with the base at any step: the implementer rebases onto the base in its own worktree
 (regenerate the migration with `F numbering.migrations.generate`, do not resolve it by hand), then

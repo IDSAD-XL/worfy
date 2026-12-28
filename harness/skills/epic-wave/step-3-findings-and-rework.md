@@ -190,9 +190,9 @@ epic X". Nobody answers, so for a ticket on the
 critical path with a second `REJECTED` the rule decides, without a question and without waiting:
 - every finding that stood against the sceptics is medium or low, none high — the ticket gets
   exactly one narrow round on those findings;
-- otherwise the ticket gets `ticket block <epic> <NN> "<reason>" --waits owner --question "Rework or
-  merge PR #<N> as is?" --option "Rework: <the findings>" --option "Merge as is"` and a `blocked`
-  row in the report. That
+- otherwise the ticket gets the `ticket block … --waits owner --question "Rework or merge PR #<N> as
+  is?"` of section 4 (`step-4-order-deploy-and-documents.md`: the reason and the findings go through
+  files) and a `blocked` row in the report. That
   is the case when a high-severity finding stood (no narrow round), when the narrow round ended in
   `NARROW: REJECTED`, and when the same ticket would need a second narrow round.
 
