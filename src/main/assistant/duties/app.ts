@@ -13,6 +13,7 @@ import { dataRoot } from '../../storage/paths'
 import { projectLayouts } from '../../workflow/folder'
 import type { AttentionCore } from '../core/attention-core'
 import { projectOfPath } from '../core/sources'
+import { appAssistantHome } from '../home/app'
 import { checkScheduler } from '../schedule/app'
 import { Duties } from './duties'
 import { followMainCiDuty, MAIN_CI_DUTY, mainCiCheck, mainCiSwitchOf } from './main-ci-check'
@@ -51,7 +52,7 @@ function startMainCiCheck(core: AttentionCore, duties: Duties): () => void {
     thresholdMs: () => duties.thresholdMs(MAIN_CI_DUTY),
     now: appNow,
   })
-  return followMainCiDuty(checkScheduler(), duties, check, mainCiSwitchOf(appSettingsStore()))
+  return followMainCiDuty(checkScheduler(), duties, check, mainCiSwitchOf(appSettingsStore(), appAssistantHome()))
 }
 
 /** Arms the rules of the Projects and the check of the main branches' CI over `core`; answers the function that stops it. */

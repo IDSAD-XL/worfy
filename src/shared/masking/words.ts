@@ -57,3 +57,43 @@ export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]|}>/\u2026\u2019\u201d\u00b
 const CLOSING_MARKS = new RegExp(`(?:\`${MARK_AFTER_CODE}{0,8}|[\`.,:;)\\]}>\\u2026\\u201d\\u00bb]{1,8})$`, 'u')
 
 export const withoutClosingMarks = (value: string): string => value.replace(CLOSING_MARKS, '')
+
+// ---- texts that have a digit and are no secret ----
+
+/** A path of a file, a version (`v2.1.0`), a time of ISO 8601. */
+export const FILE_OR_VERSION_OR_TIME = /\/[^/]*\.[a-z]{1,4}$|^v\d{1,3}(?:\.\d{1,4}){1,3}$|^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:?\d\d)?$/
+/** `id_ed25519.pem`, `suite1.test.ts`. */
+export const FILE_NAME = /\.(?:pem|p8|key|crt|cer|p12|pfx|jks|gpg|asc|env|txt|json|ya?ml|toml|ini|conf|xml|html|md|log|csv|lock|sh|py|rb|go|rs|java|cjs|m?[jt]sx?)$/
+/**
+ * `4096`, `45.2k`, `~1.2M`, `98.5%`, `10:30`, `2026-12-25`: an amount, a share, a time, in a string of code too (`45.2k'],`);
+ * a longer number may be a password.
+ */
+export const AMOUNT = /^[~<>=+\u2248-]{0,2}\d{1,5}(?:[.,:/x-]\d{1,5})*(?:ms|min|sec|h|[smdkbx%]|[kmg]b?)?["'\])},;*]*$/i
+/** What a text says a value is, with a digit in its name: a type, a hash, an encoding. A closed list: a password looks the same. */
+export const TYPE_WITH_DIGIT =
+  /^(?:(?:u?int(?:8|16|32|64|128|256)|[iu]128)(?:\[\])?|float(?:16|32|64)|bytes(?:16|32|64)|(?:hmac-?)?sha-?(?:1|256|384|512)|[hrep]s(?:256|384|512)|aes-?(?:128|256)(?:-?gcm)?|base(?:32|58|64|64url)|utf-?(?:8|16)|oauth-?[12](?:\.0)?|uuidv?[1-7]|ed25519|x\.?509|argon2(?:id?)?|pbkdf2)$/i
+
+/** The last word of a key of an i18n file (`auth.step2.title`), or the first of a path a compiler wrote (`messages_1.Messages.X`). */
+export const PATH_OF_CODE = /\.(?:title|label|hint|text|message|placeholder|description|error)$|^[a-z]{3,}_\d\./
+/** Whether a small letter follows a digit in `value`, as in `Tr0u` and not in `form2` or `oauth2Token`; a few words of code have one. */
+export const hasBrokenWord = (value: string): boolean => /[0-9][a-z]/.test(value.replace(/\b(?:k8s|i18n|l10n|a11y|e2e)\b/g, ''))
+
+/** The words paths of code are made of: `creds2.value`, `api.TokenV2`. */
+const CODE_WORDS = new Set(
+  (
+    'args auth body client code config context cookie cookies cred credential credentials creds ctx data env form header headers input key keys model models oauth opts options params ' +
+    'password passwords payload props req request res response result schema secret secrets session settings state token tokens type types user value values'
+  ).split(' '),
+)
+
+/** Whether the path `value`, which stands beside other text and not on a line of its own, is one of code: its words are. */
+export const isPathOfCode = (value: string): boolean =>
+  !hasBrokenWord(value) && value.split(/[._$0-9]+|(?<=[a-z])(?=[A-Z])/).some((word) => CODE_WORDS.has(word.toLowerCase()))
+
+/** `z.string().min(8)`, `varchar(64)`: a call of a word, with no digits but whole numbers and those in quotes. */
+export const isCallWithNumbers = (value: string): boolean =>
+  /^[A-Za-z_][\w.]*\(.*\)$/.test(value) && /[A-Za-z]{4}/.test(value) && !/[0-9]/.test(value.replace(/(["'`])[^"'`]*\1|\b\d{1,4}\b/g, ''))
+
+/** A type of code with a digit in it: `u8[32]`, `list[Token2]`, `Buffer|Uint8Array`; and a number with its thousands apart: `12,345`. */
+export const TYPE_OR_NUMBER =
+  /^(?:(?:[iuf]\d{1,3}|u?int\d{1,3}|bytes?\d{0,2})\[\d{1,4}\]|(?:list|set|dict|tuple|optional|union|sequence|type)\[[\w.,[\]]*\]|(?:\w+\|)+(?:string|number|null|undefined|str|bytes|none|buffer|uint8array)|\d{1,3}(?:[.,]\d{3})+)$/i

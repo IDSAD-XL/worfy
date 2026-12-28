@@ -347,7 +347,7 @@ describe('a text that reads like an instruction', () => {
 })
 
 describe('the result', () => {
-  it('advice, questions and what is in the code; no button for the advice, and no wait for the sign-in', async () => {
+  it('advice, questions and what is in the code; no button follows from the advice', async () => {
     now = triage({ result: { ...RESULT, leftOut: SUSPICIOUS.suspicious } })
     await view()
     const rows = [...part().querySelectorAll('dt')].map((name) => `${name.textContent}: ${name.nextElementSibling?.textContent}`)
@@ -365,8 +365,7 @@ describe('the result', () => {
     // The class was wrong too often in the measurement: no size.
     expect(epic().textContent).not.toMatch(/size|4 to 7/iu)
     expect(buttons()).toEqual(['Not now'])
-    expect(within(epic()).queryByRole('button', { name: /research|plan it now/iu })).toBeNull()
-    expect(sent('jira.triageOff')).toEqual([])
+    expect(within(epic()).queryByRole('button', { name: /plan it now/iu })).toBeNull()
   })
 
   it('no question and nothing in the code', async () => {

@@ -14,6 +14,7 @@ import { setTurnCostSink } from './agent/turn-cost'
 import { appUserModelId } from './app-id'
 import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger'
 import { startAttentionCore } from './assistant/core/app'
+import { startAssistantHome } from './assistant/home/app'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
 import { startCheckScheduler } from './assistant/schedule/app'
@@ -292,6 +293,14 @@ function start(): void {
         readOnlyForEarlierLinks(projectStore().list().map((project) => projectStore().dataDir(project.id)), () => integrationStore().list())
       } catch (error) {
         console.error('[jira] the earlier Jira links were not set to Read only', error)
+      }
+      // Where the Assistant works, when this Machine shares one with a Linked machine (worfy-assistant-home ticket 01):
+      // the record and `assistant.on` agree before the scheduler of the checks and the switch of the Assistant below read
+      // the setting, or a move cut off by a crash would leave two at work. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', startAssistantHome())
+      } catch (error) {
+        console.error('[assistant] where the Assistant works was not checked', error)
       }
       // The scheduler of the Assistant's checks of sources (worfy-assistant ticket 04): it pauses while the Mac
       // sleeps and catches up on waking and after a restart. Not a startup step: worfy runs without it.

@@ -23,7 +23,7 @@ import {
 } from './command-forms'
 import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
-import { isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, withoutClosingMarks } from './words'
+import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
 export interface Found {
@@ -197,9 +197,34 @@ const NEXT_OF_UNION = /\\{0,15}["'][ \t]{0,64}(?:\r?\n[ \t]{0,64})?\|[ \t]{0,64}
 const ROW_END = /[^\n]{0,400}\|[ \t]{0,64}(?:\r?\n|$)/y
 /**
  * A row of one up to a value in it, after the mark of a quotation or a diff or the number of a line: `| password: '`. A member
- * of a type with a name in it is an object: `| { secretKind: '`.
+ * of a type with a name in it is an object, whose bracket is still open there: `| { secretKind: '`.
  */
-const ROW_BEFORE = /(?:^|\n)[ \t>#+*\d\u2192-]{0,64}\|[^\n{(]{0,400}$/
+const ROW_BEFORE = /^[ \t>#+*\d\u2192-]{0,64}\|(?:[^{(]|\([^(){}]{0,200}\)|\{[^(){}]{0,200}\}){0,500}$/
+/** A row without a bar at its start: the name of the value follows a bar, as no name does in code. No statement ends in it. */
+const CELL_BEFORE =
+  /^(?:[^;{(]|\([^(){}]{0,200}\)|\{[^(){}]{0,200}\}){1,500}\|[ \t]{0,64}["'`*]{0,3}[\w.-]{1,128}["'`*]{0,3}[ \t]{0,64}[:=][ \t]{0,64}\\{0,15}["']$/
+/** The number of a line and a bar, as eslint and Babel print code: `> 12 | type SecretKind = '`. Groups: the number (1), the code (2). */
+const FRAME = /^[ \t>+-]{0,64}(\d{1,7})[ \t]{0,8}\|(.*)$/
+/** The start of a line of code that no cell of a table starts with. */
+const DECLARES = /^[ \t]*(?:export|declare|type|interface|let|const|var|readonly|public|private|protected|static|abstract|function)[ \t]/
+const LINE_AROUND = 500
+
+/**
+ * Whether a line of code is printed with its number in `frame`, and not the first cell of a row: it declares something, or is
+ * indented and beside a line with the number next to its own.
+ */
+function isFrame(frame: RegExpExecArray, lineBefore: string, lineAfter: string): boolean {
+  const [, number = '', code = ''] = frame
+  const isNext = (line: string, by: number): boolean => Number(FRAME.exec(line)?.[1] ?? Number.NaN) === Number(number) + by
+  return (DECLARES.test(code) && !code.includes(';')) || (/^[ \t]{3}/.test(code) && (isNext(lineBefore, -1) || isNext(lineAfter, 1)))
+}
+
+/** Whether `line`, a line up to the start of a value, is one of a table. */
+function isRow(line: string, lineBefore: string, lineAfter: string): boolean {
+  const frame = FRAME.exec(line)
+  if (frame !== null && isFrame(frame, lineBefore, lineAfter)) return isRow(frame[2] ?? '', '', '')
+  return ROW_BEFORE.test(line) || CELL_BEFORE.test(line)
+}
 
 /**
  * Whether `value`, a quoted one that ends at `end`, is a member of a type: `type SecretPart = 'access' | 'refresh'`. With a
@@ -207,12 +232,21 @@ const ROW_BEFORE = /(?:^|\n)[ \t>#+*\d\u2192-]{0,64}\|[^\n{(]{0,400}$/
  */
 function isInUnion(text: string, end: number, value: string): boolean {
   if (!/^[\p{L}\p{M}_-]+$/u.test(value) || !matchesAt(text, NEXT_OF_UNION, end)) return false
+  const next = NEXT_OF_UNION.lastIndex
   // The row may be the line of the value or the next one, where the `|` stands.
-  if (matchesAt(text, ROW_END, NEXT_OF_UNION.lastIndex)) return false
-  // 500 characters are more than the pattern takes, so where they begin is no start of a line for it.
+  if (matchesAt(text, ROW_END, next)) return false
   const start = end - value.length
-  return !ROW_BEFORE.test(text.slice(Math.max(0, start - 500), start))
+  const from = Math.max(0, start - LINE_AROUND)
+  const before = text.slice(from, start).split('\n')
+  // Of a longer line the start is not known: what is read of it starts with no mark of a row.
+  const line = before.length === 1 && from > 0 ? `x${before[0] ?? ''}` : (before.at(-1) ?? '')
+  const after = text.slice(end, end + LINE_AROUND).split('\n')
+  if (isRow(line, before.at(-2) ?? '', after[1] ?? '')) return false
+  // On the next line a type goes on behind an indent; a row stands as far left as the value's line, and may have no bar at its end.
+  return !text.slice(end, next).includes('\n') || /\btype[ \t]/.test(line) || indentOf(after[1] ?? '') > indentOf(line)
 }
+
+const indentOf = (line: string): number => line.length - line.trimStart().length
 
 const isWordOfCode = (value: string): boolean => NOT_A_SECRET.test(value) || DOTTED_IDENTIFIER.test(value)
 
@@ -360,8 +394,6 @@ export function isNameOrFolder(name: string, value: string): boolean {
 const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
 /** What else a check says of itself: `{ pass: 'green', fail: 'failed' }`. */
 const OUTCOME = /^(?:pass(?:ed)?|fail(?:ed|ure)?|skip(?:ped)?|succe(?:ss|eded)|error|warn(?:ing)?|green)$/i
-/** A path of a file, a version (`v2.1.0`), a time of ISO 8601. */
-export const FILE_OR_VERSION_OR_TIME = /\/[^/]*\.[a-z]{1,4}$|^v\d{1,3}(?:\.\d{1,4}){1,3}$|^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:?\d\d)?$/
 
 /**
  * Whether `pass` is the word and not the name of `value` (worfy-polish ticket 459): `pass: 1024 tests`, `PASS: test_login2`,

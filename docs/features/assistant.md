@@ -83,7 +83,8 @@ the e2e `test/e2e/assistant.spec.ts`.
 **Where it is.** The Assistant is the first section of the rail, in its own colour, above a rule ([App
 shell](app-shell.md#sidebar)). A window that never chose a section opens on Projects, not here. The section's header
 says "This machine" or "Off on this machine". Under it, a status line: "Watching 3 Projects" or "Assistant is off on
-this machine", and "Work hours" or "Outside work hours". Then four tabs, **Waits**, **Summary**, **Journal** and
+this machine", and "Work hours" or "Outside work hours". The gear at its right end, "Assistant settings", opens Settings on
+the section Assistant, whether the Assistant is on or off. Then four tabs, **Waits**, **Summary**, **Journal** and
 **Chat**, the usage line and the box to write to the Assistant. The texts of the section are in English; the Assistant
 itself speaks the language of the Guide.
 
