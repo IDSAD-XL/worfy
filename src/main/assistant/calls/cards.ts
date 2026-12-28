@@ -268,10 +268,9 @@ export class ChangeCards {
   private async runChange(card: Card, change: Change): Promise<void> {
     change.state = 'running'
     this.save()
-    let presented: Presented | null = null
     let error: string | null
     try {
-      presented = await this.presentOf(change)
+      const presented = await this.presentOf(change)
       const result = await this.deps.functions.run(change.channel, change.input, change.machine?.id ?? null)
       error = result.ok ? refusalIn(result.value) : shownReason(change.channel, result.error)
       if (result.ok && error === null) change.undo = await this.undoOf(presented, result.value)

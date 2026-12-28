@@ -47,3 +47,45 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 - `src/main/link/ipc-adapter.ts` — образец вызова обработчиков без окна; `src/main/link/remote-calls.ts` — вызов на другой Machine
 - `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`
 - `src/main/assistant/actions/journal.ts`
+
+## Итог
+
+Чат в положении «Everything» получил сервер `worfy-functions` с двумя tools: `worfy_find` ищет функцию worfy по словам, `worfy_call` вызывает её обработчиком окна.
+Чтение и показ — сразу, изменение — карточкой с Accept. Ветка стоит на ветке Ticket-а 556: без его положения «Everything» давать сервер некому.
+
+### Обработчики, которым нужен вызывающий
+
+`invoke`-каналов около 460: 244 канала Project-ов с меткой `read` или `write`, 213 `local`, 3 `desktop`, 1 `link`.
+
+| Вид | Примеры | Что получает чат |
+|---|---|---|
+| Подписка: вызов начинает слать события вызвавшему | `*.open`, `*.watch` | свой клиент `assistant:<n>` на один вызов; ответ приходит, события никуда не идут, подписка кончается с вызовом |
+| Проверка «вызов с другой Machine» (`isRemoteCall`) | пути, Masking, local-only Project | чат — человек у этого экрана, как его окно |
+| Диалог системы над окном | `projects.pickFolder`, `harness.install`, `update.rollback`, `shell.openInEditor`, вход Vendor-ов | открытое окно worfy; без него — отказ «ask the user to open worfy» |
+| Показ внутри самого окна по `webContents` | `browser.page.live`, `results.picture.*`, `epic.pdf.*` | закрыто: другому вызывающему это ничего не даёт |
+| Только с Linked machine | `assistantHome.*` | закрыто; Machine называют в `machine` |
+
+### Закрытые функции (`src/main/assistant/calls/closed.ts`)
+
+- **Ключи и token-ы:** `integrations.setSecret`, `projects.connect.signIn`, `signInInput`, `signInResize`, `signInClose`, `link.state`, `link.open`, `link.pair`, `link.close` (код связи).
+- **Masking:** `agent.maskingTable`, `maskingInput`, `maskPaste`, `maskPiece`, `maskAlways`, `maskPreview`, `maskReview`, `projects.masking.words.get` и `.set`.
+- **Сам чат:** `assistant.open`, `send`, `answer` (ответ на вопрос Claude Code, Ticket 556), `newChat`, `item`, `rate`, `apply`, `undo`, `dismissProposal`, `shown`, `cardClosed`, `summary`, `offer` и всё `assistantChanges.*`.
+- **Между Machine:** `assistantHome.*`, `linked.invoke`, `linked.open`, `link.ping`.
+- **Страница окна о себе самой:** `autopilot.confirm.answer`, `browser.page.live`, `cardApi.confirm`, `diagnostics.rendererLog`, `epic.pdf.*`, `memory.open` и `.close`, `menu.ready`, `menu.library`, `notify.pending`, `results.picture.*`, `results.prototype.*`.
+
+Канал с ключом, token-ом, паролем или кодом в схеме, не решённый ни здесь, ни в `DECIDED_OPEN`, роняет test; новый канал `assistant.*` — тоже.
+
+### Решено без владельца
+
+- Описание функции — комментарий у канала в `src/shared/ipc/`, прочитанный при первом поиске. Второго списка нет; канал без комментария находится по имени и схеме.
+- `worfy_find` отвечает 5 функциями (не больше 10), схема — до 2 500 символов; точное имя даёт её до 24 000. `worfy_call` режет ответ на части по 20 000 символов.
+- Канал без метки считается изменением, пока его не назвали читающим в `effects.ts`. `shell.openExternal` и `shell.openInEditor` — изменения: адрес может вынести данные, файл может быть программой.
+- Изменения одного ответа собираются на одной ждущей карточке, до 20. Первый отказ останавливает остальные, Try again выполняет оставшиеся.
+- Undo отказывает, если значение с тех пор изменили.
+- Prompt нового Schedule стоит на карточке открытым полем, а не под раскрытием: взята готовая карточка Schedule-ов.
+- Модель узнаёт об изменении только «сделано» или причину отказа, а не ответ обработчика.
+
+### Что не проверено
+
+- Настоящий Claude Code с этими tools: сервер в его списке проверяет `test/contract/assistant-session-claude.test.ts`, его запускает CI.
+- Собранное приложение и e2e; окна системы, открытые из чата.
