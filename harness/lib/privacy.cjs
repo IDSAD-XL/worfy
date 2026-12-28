@@ -239,16 +239,21 @@ function personal(harnessHome) {
     const fs = require("node:fs")
     const path = require("node:path")
     const broken = (why) => new Error(`the personal list <Harness home>/user/privacy.json ${why}, so its words cannot be checked for: it must be {"deny": ["…"]}`)
-    let text
+    const file = path.join(String(harnessHome), "user", "privacy.json")
+    let bytes
     try {
-        text = fs.readFileSync(path.join(String(harnessHome), "user", "privacy.json"), "utf8")
+        bytes = fs.readFileSync(file)
     } catch (e) {
-        if (e.code === "ENOENT" || e.code === "ENOTDIR") return { deny: [] }
-        throw broken(`cannot be read (${e.code})`)
+        if (e.code !== "ENOENT" && e.code !== "ENOTDIR") throw broken(`cannot be read (${e.code})`)
+        // A link to a file that is gone is a list somebody made, not the absence of one.
+        if (fs.lstatSync(file, { throwIfNoEntry: false })) throw broken("is a link to a file that is not there")
+        return { deny: [] }
     }
     let data
     try {
-        data = JSON.parse(text.replace(/^\uFEFF/, ""))
+        // Fatal: read as UTF-8, the letters of a Windows code page (what PowerShell 5 writes) would become U+FFFD in valid
+        // JSON, words found nowhere. The decoder drops a byte order mark.
+        data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
     } catch {
         // The message of JSON.parse quotes the text: left out.
         throw broken("is not valid JSON in UTF-8")

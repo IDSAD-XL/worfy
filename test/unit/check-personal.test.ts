@@ -469,6 +469,17 @@ describe('check-personal --hash-from', () => {
     expect(stderr).not.toMatch(/zorblax/i)
   })
 
+  it('a personal list in a Windows code page fails with exit 2: its words are not hashed as others (worfy-polish ticket 546)', () => {
+    const file = list(['Zorblax'])
+    // A word in cp1251 beside it; the JSON itself is whole.
+    writeFileSync(file, Buffer.concat([Buffer.from('{"deny":["Zorblax","'), Buffer.from([0xf1, 0xeb, 0xee, 0xe2, 0xee]), Buffer.from('"]}')]))
+    const { status, stdout, stderr } = run(['--hash-from', file])
+    expect(status).toBe(2)
+    expect(stdout).toBe('')
+    expect(stderr).toContain('not valid JSON in UTF-8')
+    expect(stderr).not.toMatch(/zorblax/i)
+  })
+
   it('a personal list that is not JSON fails with exit 2 and quotes none of it', () => {
     const dir = mkdtempSync(join(tmpdir(), 'worfy-check-personal-list-'))
     dirs.push(dir)

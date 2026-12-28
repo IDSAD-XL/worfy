@@ -296,10 +296,12 @@ function fail(message) {
 
 function readJson(file, what) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'))
+    // Fatal, as in harness/lib/privacy.cjs: a word in a Windows code page would be hashed as another word.
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)))
   } catch (error) {
     // Not the parser's message: it quotes a piece of the file, and the personal list is personal.
-    return fail(`cannot read ${what}: ${error instanceof SyntaxError ? 'not valid JSON' : (error.code ?? 'unreadable')}`)
+    const notText = error instanceof SyntaxError || error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA'
+    return fail(`cannot read ${what}: ${notText ? 'not valid JSON in UTF-8' : (error.code ?? 'unreadable')}`)
   }
 }
 

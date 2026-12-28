@@ -198,8 +198,8 @@ Old files are not checked: only what the branch adds.
 There is no allow list in the repository: a false finding is fixed by writing the value in a stand-in form (`~`,
 `<home>`, `<host>`, `<uuid>`), so that no allow list publishes the value. The personal list lives outside every repository
 and holds the names the patterns cannot know, such as the other machine of the owner. Without the file no word is looked
-for. A file that is there and cannot be read as such a list (a comma too many, another encoding than UTF-8; a byte order
-mark is fine) stops every check that uses it: it says that `<Harness home>/user/privacy.json` is broken, never a word of it.
+for. A file that is there and cannot be read as such a list (a comma too many, another encoding than UTF-8, a link
+to a file that is gone; a byte order mark is fine) stops every check that uses it: it says that `<Harness home>/user/privacy.json` is broken, never a word of it.
 
 **Images and other binary files.** Of a screenshot (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) the check reads the text of
 its metadata: PNG `tEXt`, `iTXt`, `zTXt` and `eXIf`, JPEG Exif, XMP and comments, WebP `EXIF` and `XMP `, GIF comments. It
