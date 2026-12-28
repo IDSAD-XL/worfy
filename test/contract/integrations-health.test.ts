@@ -250,12 +250,13 @@ describe('what the row says to do', () => {
     expect(row.hint).toMatch(/^Install the command/u)
   })
 
+  // Names no computer has: cmd.exe takes the first word of such a line for the program, and a real npx would load the package.
   it.each([
-    ['npx @playwright/mcp@latest', 'npx'],
-    ['npx mcp-remote https://mcp.example.com/sse', 'npx'],
-    ['npx @modelcontextprotocol/server-filesystem /Users/user/Desktop', 'npx'],
-    ['npx owner/some-server', 'npx'],
-    ['uvx my-server line-key-5d1c9e20', 'uvx'],
+    ['zz-npx @playwright/mcp@latest', 'zz-npx'],
+    ['zz-npx mcp-remote https://mcp.example.com/sse', 'zz-npx'],
+    ['zz-npx @modelcontextprotocol/server-filesystem /Users/user/Desktop', 'zz-npx'],
+    ['zz-npx owner/some-server', 'zz-npx'],
+    ['zz-uvx my-server line-key-5d1c9e20', 'zz-uvx'],
     ['/opt/tools/zz-no-such --key=line-5d1c9e20', 'zz-no-such'],
     ['/opt/my tools/zz-no-such line-key-5d1c9e20', 'zz-no-such'],
     ['/opt/tools/zz-no-such https://mcp.example.com/sse', 'zz-no-such'],

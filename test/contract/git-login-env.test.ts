@@ -34,7 +34,8 @@ beforeEach(() => {
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-login-env-')))
   for (const name of ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME']) vi.stubEnv(name, dir)
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
-  const bin = join(dir, 'bin')
+  // Not `bin` of the home folder: git for Windows puts that one on the PATH by itself.
+  const bin = join(dir, 'login-only')
   mkdirSync(bin)
   writeFileSync(join(bin, FILTER), '#!/bin/sh\necho pointer\ncksum\n')
   chmodSync(join(bin, FILTER), 0o755)
