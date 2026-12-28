@@ -929,8 +929,11 @@ describe('the agreement of one Machine', () => {
       await agreement.receive('pc', { ...move, home: 'pc' })
       expect(log).toEqual([])
       expect(disk.record).toEqual(here)
+      // record() answers null here, as without a pair; what must not take it for that asks unread() too.
+      expect([agreement.record(), agreement.unread()]).toEqual([null, true])
       refuse.clear()
       await pass()
+      expect(agreement.unread()).toBe(false)
       expect(disk).toEqual({ record: { ...there, version: 6 }, on: false })
       expect(log).not.toContain('to pc: null')
     })

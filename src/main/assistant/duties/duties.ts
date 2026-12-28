@@ -53,10 +53,13 @@ export interface DutiesOptions {
   now: () => number
   store: MemoryStore
   /**
-   * The Projects of this Machine: their rules are duties too, and a duty's scope counts only those of them (a scope whose
-   * every Project was removed reads as All Projects, ticket 25). Absent: a scope is taken as stored.
+   * The Projects of this Machine, and of the other one of its pair: their rules are duties too, and a duty's scope
+   * counts only those of them (a scope whose every Project was removed reads as All Projects, ticket 25). Absent: a scope
+   * is taken as stored.
    */
   projects?: () => readonly string[]
+  /** Whether a Project missing from `projects` may still be one: of a Machine that cannot be asked now. Never, when absent. */
+  away?: (projectId: string) => boolean
   /** The rules of a Project's settings (readProjectAssistantRules). */
   projectRules?: (projectId: string) => readonly ProjectRule[]
 }
@@ -465,7 +468,7 @@ export class Duties {
     if (state?.projects === undefined) return 'all'
     const known = this.options.projects?.()
     if (known === undefined) return state.projects
-    const kept = state.projects.filter((id) => known.includes(id))
+    const kept = state.projects.filter((id) => known.includes(id) || this.options.away?.(id) === true)
     return kept.length === 0 ? 'all' : kept
   }
 

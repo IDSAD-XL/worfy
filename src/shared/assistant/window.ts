@@ -81,6 +81,8 @@ export const windowItemSchema = z.object({
   cardSeen: z.boolean().optional(),
   /** How many events are glued into the item: what the card showed of it, which its Close marks as told (worfy-polish 161). */
   events: z.number().int().positive().optional(),
+  /** Of the other Machine of a pair that cannot be asked now (worfy-assistant-home ticket 02): the item as it was last known. */
+  unavailable: z.boolean().optional(),
 })
 export type WindowItem = z.output<typeof windowItemSchema>
 

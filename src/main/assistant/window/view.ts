@@ -18,6 +18,10 @@
 //   waits on a Linked machine comes as it answered (linked.ts) and is shown beside, read-only: a click on it finds no
 //   item here, and a Session starts only in a Project of this Machine. waiting() is what a Linked machine reads of this
 //   one: this Machine's own items, words and times only, never what it read from another Machine.
+// - One Assistant for two machines (worfy-assistant-home ticket 02; ADR-0129): the core then holds the items of the other
+//   Machine of the pair too (../home/joined-core.ts). A mark on one of them is that Machine's to make: it may be refused, or
+//   its answer lost. So a Snooze is written before the mark, `unconfirmed`, and goes only when the item is known to be no
+//   longer snoozed; a duty counts a Dismiss once it is made; and a click that did not come through says why.
 //
 // - The speech card (worfy-polish 161): Close closes the card as a whole. Every item it would tell of then counts as told
 //   by the card until a new event comes on it or it turns urgent; the item itself stays as it was. Until the first Close
@@ -25,7 +29,7 @@
 //
 // Nothing here runs a model or sends anything out of worfy. The snoozes, the ratings, the conversation, the last
 // text of Summary and what the card told of are kept in the section's own file (store.ts).
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
 import type { LimitsShareMethod } from '../../../shared/assistant/budget'
 import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedItem, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
@@ -54,6 +58,7 @@ import {
 } from '../../../shared/assistant/window'
 import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked } from '../../agent/session/masking'
+import { digestOf } from '../home/ids'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText } from './no-answer'
 import type { Snooze, WindowState, WindowStateStore } from './store'
@@ -65,8 +70,12 @@ const HOUR = 60 * MINUTE
 export const ASSISTANT_OFF = 'Assistant is off on this machine'
 /** The reason a click is refused on an item the core no longer keeps. */
 export const ITEM_GONE = 'This item is no longer there'
+/** The reason a click is refused while the answer to the one before it on the same item is not here. */
+export const MARK_ON_ITS_WAY = 'Another change of this item is on its way: try again in a moment'
 /** A prepared Session names a Project this Machine does not have: a Linked machine's, which only its own Assistant acts in. */
 export const NOT_THIS_MACHINE = 'A Session starts only in a Project of this Machine'
+/** How long tick() waits after a mark that failed before it tries the item again: the next look of the minute does. */
+export const WAKE_RETRY_MS = 55_000
 /** How many journal lines the view carries, newest first. */
 export const JOURNAL_SHOWN = 200
 /** How many items the summary names to take first. */
@@ -90,10 +99,19 @@ export interface AssistantConversation {
   compacting(): boolean
 }
 
+/** Why a mark did not come through, when it may have been made all the same: the link lost the answer to it. */
+export class MarkLost extends Error {}
+
 export interface WindowCore {
   items(scope: string | null): readonly AttentionItem[]
-  mark(scope: string | null, id: string, state: AttentionState): void
+  /**
+   * An own item is marked when this returns. A mark on an item of the other Machine of the pair resolves once that Machine
+   * made it, and rejects with the reason when it did not: with MarkLost when that is not known.
+   */
+  mark(scope: string | null, id: string, state: AttentionState): void | Promise<void>
   subscribe(listener: () => void): () => void
+  /** Whether what items() says of `id` may be old, its absence too: an item, or a Project, of a Machine that cannot be asked now. Never, when absent. */
+  away?(id: string): boolean
 }
 
 export interface WindowDuties {
@@ -128,8 +146,13 @@ export interface AssistantWindowDeps {
   /** The app's attention core; null while it does not run. */
   core(): WindowCore | null
   duties: WindowDuties
-  /** The Projects of this Machine; `localOnly` — never seen by a Linked machine (the Demo project, worfy-onboarding 11). */
-  projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
+  /**
+   * The Projects of this Machine; `localOnly` — never seen by a Linked machine (the Demo project, worfy-onboarding 11). And
+   * those of the other Machine of the pair, with its name in `machine` and no path here.
+   */
+  projects(): readonly { id: string; name: string; path: string | null; localOnly?: true; machine?: string }[]
+  /** Whether the Assistant of a pair works on the other Machine: the Snoozes are kept there. Never, when absent. */
+  elsewhere?(): boolean
   proposals: WindowProposals
   /** The journal of actions, oldest first. */
   journal(): readonly ActionJournalLine[]
@@ -241,6 +264,10 @@ export class AssistantWindow {
   private readonly listeners = new Set<() => void>()
   private pending = false
   private state: WindowState | null = null
+  /** The items whose mark has no answer yet. */
+  private readonly marking = new Set<string>()
+  /** When tick() last failed to wake an item, by its id. */
+  private readonly wakeFailed = new Map<string, number>()
 
   constructor(private readonly deps: AssistantWindowDeps) {}
 
@@ -341,8 +368,49 @@ export class AssistantWindow {
     if (this.deps.assistant() !== null) this.deps.duties.react(item, reaction)
   }
 
-  private mark(item: AttentionItem, state: AttentionState): void {
-    this.deps.core()?.mark(item.projectId, item.id, state)
+  private away(id: string): boolean {
+    return this.deps.core()?.away?.(id) ?? false
+  }
+
+  /**
+   * Marks an item, and then does `made`: at once for an own item, once the other Machine confirmed it for one of its own. A
+   * mark that did not come through throws, or rejects, with the reason, after `failed`. One mark of an item at a time.
+   */
+  private mark<T>(item: AttentionItem, state: AttentionState, made: () => T, failed: (error: unknown) => void = () => undefined): T | Promise<T> {
+    if (this.marking.has(item.id)) throw new Error(MARK_ON_ITS_WAY)
+    this.marking.add(item.id)
+    const ended = (): void => void this.marking.delete(item.id)
+    const refused = (error: unknown): never => {
+      ended()
+      failed(error)
+      throw error
+    }
+    let asked: void | Promise<void>
+    try {
+      asked = this.deps.core()?.mark(item.projectId, item.id, state)
+    } catch (error) {
+      return refused(error)
+    }
+    if (asked === undefined) {
+      ended()
+      return made()
+    }
+    return asked.then(() => {
+      ended()
+      return made()
+    }, refused)
+  }
+
+  /** The user opened what the item is about: it is seen, and when that cannot be marked nothing is lost. */
+  private seen(item: AttentionItem): void {
+    if (item.state !== 'new' || this.marking.has(item.id)) return
+    const quiet = (error: unknown): void => this.deps.log?.('[assistant] an opened item was not marked as seen', error)
+    try {
+      const asked = this.mark(item, 'seen', () => undefined)
+      if (asked instanceof Promise) asked.catch(quiet)
+    } catch (error) {
+      quiet(error)
+    }
   }
 
   private rating(target: RatingTarget): Rating | null {
@@ -365,7 +433,7 @@ export class AssistantWindow {
    * The user closed the speech card over these items (`assistant.cardClosed`): each counts as told by the card with the
    * count of events the card showed of it — an event that came after the card was drawn keeps the item untold; without a
    * count, as the item is now. Nothing else of the item changes — its state, its duty's counts, the list. Marks of items
-   * no longer there go.
+   * no longer there go, but for those of a Machine that cannot be asked now.
    */
   cardClosed(closed: readonly { id: string; events?: number | undefined }[]): void {
     const shown = new Map(closed.map((each) => [each.id, each.events]))
@@ -376,6 +444,7 @@ export class AssistantWindow {
       if (shown.has(item.id)) told[item.id] = { events: shown.get(item.id) ?? item.events, urgent: isUrgentItem(item) }
       else if (before[item.id] !== undefined) told[item.id] = before[item.id]!
     }
+    for (const [id, mark] of Object.entries(before)) if (told[id] === undefined && this.away(id)) told[id] = mark
     this.save((state) => void (state.card = { told }))
   }
 
@@ -384,10 +453,11 @@ export class AssistantWindow {
     return this.load().notices?.told ?? []
   }
 
-  /** Adds `ids` to them and drops those of items the core no longer has. Throws when the file cannot be written. */
+  /** Adds `ids` to them and drops those of items the core no longer has, as cardClosed does. Throws when the file cannot be written. */
   keepNoticed(ids: readonly string[]): void {
     const told = new Set([...this.noticed(), ...ids])
-    const kept = this.allItems().flatMap((item) => (told.has(item.id) ? [item.id] : []))
+    const present = new Set(this.allItems().map((item) => item.id))
+    const kept = [...told].filter((id) => present.has(id) || this.away(id))
     this.save((state) => void (state.notices = { told: kept }))
   }
 
@@ -399,6 +469,8 @@ export class AssistantWindow {
     const look = this.deps.duties.look(items, { countShown: false })
     const projects = this.deps.projects()
     const names = new Map(projects.map((project) => [project.id, project.name]))
+    // A Session starts only in a Project of this Machine (start).
+    const startable = new Set(projects.filter((project) => project.machine === undefined).map((project) => project.id))
     const titles = new Map(look.duties.map((duty) => [duty.id, duty.title]))
     const proposals = this.deps.proposals.list()
     const proposalOf = new Map<string, AssistantProposal>()
@@ -413,7 +485,7 @@ export class AssistantWindow {
       const prepare =
         proposal?.prepare != null
           ? { ...proposal.prepare, projectName: names.get(proposal.prepare.projectId) ?? null, by: 'assistant' as const }
-          : fix !== undefined && item.projectId !== null && names.has(item.projectId)
+          : fix !== undefined && item.projectId !== null && startable.has(item.projectId)
             ? { projectId: item.projectId, projectName: names.get(item.projectId) ?? null, text: fix.text, by: 'worfy' as const }
             : null
       const duty = item.duty === null ? null : { id: item.duty, title: titles.get(item.duty) ?? item.duty }
@@ -441,6 +513,7 @@ export class AssistantWindow {
         rating: this.rating({ kind: 'item', id: item.id }),
         ...(item.state === 'snoozed' ? { snoozedUntil: snooze?.until ?? null } : {}),
         ...(cardTold(card?.told[item.id], item) ? { cardSeen: true } : {}),
+        ...(this.away(item.id) ? { unavailable: true } : {}),
       }
     }
 
@@ -529,7 +602,7 @@ export class AssistantWindow {
    * the Project at `cwd`; a line cut for the section is masked whole and cut again (worfy-polish ticket 290).
    */
   waiting(maskOf: (item: WindowItem, cwd: string | null) => (text: string) => string = () => (text) => text): LinkedWaits {
-    const shared = this.deps.projects().filter((project) => project.localOnly !== true)
+    const shared = this.deps.projects().filter((project) => project.localOnly !== true && project.machine === undefined)
     const ids = new Set(shared.map((project) => project.id))
     const wholes = new Map(this.allItems().map((item) => [item.id, item.whole]))
     const linked = (item: WindowItem): LinkedItem => {
@@ -543,7 +616,7 @@ export class AssistantWindow {
       items: this.view()
         .items.filter((item) => item.projectId !== null && ids.has(item.projectId))
         .slice(0, LINKED_ITEMS_MAX)
-        .map((item) => ({ ...linked(item), id: createHash('sha256').update(item.id).digest('hex').slice(0, 24) })),
+        .map((item) => ({ ...linked(item), id: digestOf(item.id) })),
     }
   }
 
@@ -584,54 +657,122 @@ export class AssistantWindow {
     }
   }
 
-  /** Open, Dismiss or Wake now on an item. */
-  item(itemId: string, op: 'open' | 'dismiss' | 'wake'): void {
+  /** Open, Dismiss or Wake now on an item. A Promise for an item of the other Machine of the pair, which has to confirm it. */
+  item(itemId: string, op: 'open' | 'dismiss' | 'wake'): void | Promise<void> {
     const item = this.find(itemId)
     if (op === 'open') {
-      if (item.state === 'new') this.mark(item, 'seen')
+      this.seen(item)
       this.react(item, 'accepted')
-    } else if (op === 'dismiss') {
-      this.mark(item, 'dismissed')
-      // The user saw the item to dismiss it: the view counts nothing as shown, so the reaction counts it here.
-      this.react(item, 'declined')
-    } else if (item.state === 'snoozed') {
-      this.mark(item, 'new')
+      return this.changed()
     }
-    if (op !== 'open') this.dropSnooze(itemId)
-    this.changed()
+    const made = (): void => {
+      // The user saw the item to dismiss it: the view counts nothing as shown, so the reaction counts it here.
+      if (op === 'dismiss') this.react(item, 'declined')
+      this.dropSnoozes(new Set([itemId]))
+      this.changed()
+    }
+    if (op === 'dismiss') return this.mark(item, 'dismissed', made)
+    if (item.state === 'snoozed') return this.mark(item, 'new', made)
+    made()
   }
 
-  private dropSnooze(itemId: string): void {
-    if (this.load().snoozes.some((snooze) => snooze.itemId === itemId)) this.save((state) => void (state.snoozes = state.snoozes.filter((snooze) => snooze.itemId !== itemId)))
+  private dropSnoozes(ids: ReadonlySet<string>): void {
+    if (this.load().snoozes.some((snooze) => ids.has(snooze.itemId))) this.save((state) => void (state.snoozes = state.snoozes.filter((snooze) => !ids.has(snooze.itemId))))
   }
 
-  /** Snoozes an item; answers until when, or null for «until something changes». */
-  snooze(itemId: string, choice: SnoozeChoice): number | null {
+  /** Puts `snooze` in place of the one its item has; null: none in its place. */
+  private putSnooze(itemId: string, snooze: Snooze | null): void {
+    this.save((state) => void (state.snoozes = [...state.snoozes.filter((each) => each.itemId !== itemId), ...(snooze === null ? [] : [snooze])]))
+  }
+
+  /**
+   * Snoozes an item; answers until when, or null for «until something changes». The Snooze is written first, `unconfirmed`:
+   * an item snoozed without one waits again (tick), and one whose mark has no answer keeps it until tick() can tell.
+   */
+  snooze(itemId: string, choice: SnoozeChoice): number | null | Promise<number | null> {
     const item = this.find(itemId)
+    if (this.marking.has(itemId)) throw new Error(MARK_ON_ITS_WAY)
     const now = this.deps.now()
     const until = choice === 'hour' ? now + HOUR : choice === 'three-hours' ? now + 3 * HOUR : choice === 'next-work-hours' ? nextWorkHoursAfter(now, this.deps.workHours()) : null
-    this.mark(item, 'snoozed')
+    const before = this.load().snoozes.find((snooze) => snooze.itemId === itemId) ?? null
     const snooze: Snooze = { itemId, scope: item.projectId, until, revision: item.revision }
-    this.save((state) => void (state.snoozes = [...state.snoozes.filter((each) => each.itemId !== itemId), snooze]))
-    return until
+    this.putSnooze(itemId, { ...snooze, unconfirmed: true })
+    return this.mark(
+      item,
+      'snoozed',
+      () => {
+        this.confirmSnoozes(new Set([itemId]))
+        return until
+      },
+      (error) => {
+        if (!(error instanceof MarkLost)) this.putSnooze(itemId, before)
+      },
+    )
   }
 
-  /** Wakes the snoozed items that are due, or whose subject changed since; drops the snoozes of items gone or woken. */
+  private confirmSnoozes(ids: ReadonlySet<string>): void {
+    if (ids.size === 0) return
+    try {
+      this.save((state) => {
+        for (const snooze of state.snoozes) if (ids.has(snooze.itemId)) delete snooze.unconfirmed
+      })
+    } catch (error) {
+      // The item is snoozed and its Snooze is in the file: the next tick() confirms it.
+      this.deps.log?.('[assistant] a Snooze was not confirmed yet', error)
+    }
+  }
+
+  /**
+   * Wakes the snoozed items that are due, whose subject changed since, or that have no Snooze: so come back those a pair
+   * found snoozed when it was made. A Snooze goes only once its item is known to be snoozed no longer. An item of a Machine
+   * that cannot be asked keeps everything as it is; one whose mark failed is tried again in a minute. Nothing on the
+   * Machine of a pair where the Assistant does not work: the Snoozes of its items are on the other one.
+   */
   tick(): void {
-    const snoozes = this.load().snoozes
-    if (snoozes.length === 0) return
-    const now = this.deps.now()
+    if (this.deps.elsewhere?.() === true) return
     const core = this.deps.core()
     if (core === null) return
-    const kept: Snooze[] = []
+    const now = this.deps.now()
+    const waits = (id: string): boolean => this.marking.has(id) || this.away(id)
+    const { snoozes } = this.load()
+    const over = new Set<string>()
+    const confirmed = new Set<string>()
+    const due: AttentionItem[] = []
     for (const snooze of snoozes) {
+      if (waits(snooze.itemId)) continue
       const item = core.items(snooze.scope).find((each) => each.id === snooze.itemId)
-      if (item === undefined || item.state !== 'snoozed') continue
-      const due = snooze.until === null ? item.revision !== snooze.revision : now >= snooze.until
-      if (due) core.mark(snooze.scope, snooze.itemId, 'new')
-      else kept.push(snooze)
+      if (item === undefined || item.state !== 'snoozed') over.add(snooze.itemId)
+      else {
+        if (snooze.unconfirmed === true) confirmed.add(snooze.itemId)
+        if (snooze.until === null ? item.revision !== snooze.revision : now >= snooze.until) due.push(item)
+      }
     }
-    if (kept.length !== snoozes.length) this.save((state) => void (state.snoozes = kept))
+    const held = new Set(snoozes.map((snooze) => snooze.itemId))
+    for (const item of this.allItems()) if (item.state === 'snoozed' && !held.has(item.id) && !waits(item.id)) due.push(item)
+    this.dropSnoozes(over)
+    this.confirmSnoozes(confirmed)
+    for (const item of due) this.wake(item, now)
+  }
+
+  private wake(item: AttentionItem, now: number): void {
+    const since = now - (this.wakeFailed.get(item.id) ?? Number.NEGATIVE_INFINITY)
+    if (since >= 0 && since < WAKE_RETRY_MS) return
+    const made = (): void => {
+      this.wakeFailed.delete(item.id)
+      this.dropSnoozes(new Set([item.id]))
+      this.changed()
+    }
+    const failed = (error: unknown): void => {
+      this.wakeFailed.set(item.id, now)
+      this.deps.log?.('[assistant] a snoozed item was not woken: it is tried again in a minute', error)
+    }
+    try {
+      // `failed` heard of it: what is left of a rejection says nothing new.
+      const asked = this.mark(item, 'new', made, failed)
+      if (asked instanceof Promise) asked.catch(() => undefined)
+    } catch {
+      // The same.
+    }
   }
 
   /** Like, dislike, or take the rating back (null); answers the rule a dislike of an item wrote. */
@@ -765,12 +906,12 @@ export class AssistantWindow {
 
   /** Start of a prepared Session, on the user's click, with exactly the text they read. */
   start(request: { projectId: string; text: string; itemId: string | null; proposalId: string | null }): { projectId: string; nodeId: string; sessionId: string } {
-    if (!this.deps.projects().some((project) => project.id === request.projectId)) throw new Error(`${NOT_THIS_MACHINE}: ${request.projectId} is not one`)
+    if (!this.deps.projects().some((project) => project.id === request.projectId && project.machine === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${request.projectId} is not one`)
     const started = this.deps.start(request.projectId, request.text)
     if (request.itemId !== null) {
       const item = this.allItems().find((each) => each.id === request.itemId)
       if (item !== undefined) {
-        if (item.state === 'new') this.mark(item, 'seen')
+        this.seen(item)
         this.react(item, 'accepted')
       }
     }

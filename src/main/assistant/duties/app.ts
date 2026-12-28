@@ -14,6 +14,8 @@ import { projectLayouts } from '../../workflow/folder'
 import type { AttentionCore } from '../core/attention-core'
 import { projectOfPath } from '../core/sources'
 import { appAssistantHome } from '../home/app'
+import { isForeign } from '../home/ids'
+import { appJoinedProjects, appPartnerItems } from '../home/joined-app'
 import { checkScheduler } from '../schedule/app'
 import { Duties } from './duties'
 import { followMainCiDuty, MAIN_CI_DUTY, mainCiCheck, mainCiSwitchOf } from './main-ci-check'
@@ -27,8 +29,10 @@ export function appDuties(): Duties {
   shared ??= new Duties({
     now: appNow,
     store: memoryFileStore(assistantMemoryPath(dataRoot())),
-    projects: () => projectStore().list().map((project) => project.id),
-    projectRules: (projectId) => readProjectAssistantRules(projectStore().dataDir(projectId)),
+    // The Projects of the other Machine of the pair too, with their rules as that Machine gave them (worfy-assistant-home ticket 02).
+    projects: () => appJoinedProjects().map((project) => project.id),
+    away: (projectId) => appPartnerItems().away(projectId),
+    projectRules: (projectId) => (isForeign(projectId) ? appPartnerItems().rules(projectId) : readProjectAssistantRules(projectStore().dataDir(projectId))),
   })
   return shared
 }

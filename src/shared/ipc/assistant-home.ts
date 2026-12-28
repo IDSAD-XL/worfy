@@ -1,0 +1,57 @@
+// The `assistantHome` domain (worfy-assistant-home ticket 02; ADR-0129): what the Machine where the Assistant works, the
+// home, asks of the other Machine of its pair. The items of that Machine's Projects come as a snapshot
+// (`assistantHome.items`), `assistantHome.itemsChanged` says «read again», and `assistantHome.mark` changes the state of
+// one item there. Handled in src/main/ipc/assistant-home.ts, which answers the other Machine of the pair alone: any other
+// Linked machine is refused, whatever its access.
+import { z } from 'zod'
+import { actionJournalLineSchema } from '../assistant/actions'
+import { attentionItemSchema, attentionStateSchema } from '../assistant/attention'
+import { projectRuleSchema } from '../assistant/duties'
+import { eventChannel, invokeChannel } from './channels'
+
+/**
+ * The items of the Projects of a Machine for the other one of its pair. No raw id of an item and no revision, for both may
+ * hold a source's text: digests of them (src/main/assistant/home/ids.ts). Every text has its hidden values masked. A Project
+ * local to its Machine (the Demo project) and the items of no Project (the Limits) are not there.
+ */
+export const partnerItemsSchema = z.object({
+  /** When it was read, by the clock of the Machine that answers. */
+  readAt: z.number(),
+  projects: z.array(z.object({ id: z.string().min(1), name: z.string() })),
+  /** In every state the attention core keeps. */
+  items: z.array(attentionItemSchema),
+  /** The rules of the Projects' settings (`assistantRules`); a Project whose settings could not be read is not among them. */
+  rules: z.array(z.object({ projectId: z.string(), rules: z.array(projectRuleSchema) })),
+  /** What was done about these items in the last 14 days, oldest first. */
+  journal: z.array(actionJournalLineSchema),
+})
+export type PartnerItemsAnswer = z.output<typeof partnerItemsSchema>
+
+/** The items now; the Machine that asked then receives `assistantHome.itemsChanged` until the connection is gone. */
+export const assistantHomeItems = invokeChannel('assistantHome.items', z.void(), partnerItemsSchema, 'project', 'read')
+
+/** The items, the Projects or their names changed: read them again. */
+export const assistantHomeItemsChanged = eventChannel('assistantHome.itemsChanged', z.object({}), 'project', 'read')
+
+/** The states a person's click or the end of a Snooze gives an item; the others are the attention core's own. */
+export const MARK_STATES = ['new', 'seen', 'snoozed', 'dismissed'] as const
+
+/**
+ * Changes the state of an item from `from` to `to`, and answers its state after that. An item in another state than `from`
+ * stays as it is: so the same mark sent twice, after a lost answer, changes nothing the second time.
+ */
+export const assistantHomeMark = invokeChannel(
+  'assistantHome.mark',
+  z.object({ itemId: z.string().min(1).max(100), from: attentionStateSchema, to: z.enum(MARK_STATES) }),
+  z.object({ state: attentionStateSchema }),
+  'project',
+  'write',
+)
+
+declare module './channels' {
+  interface IpcContract {
+    'assistantHome.items': typeof assistantHomeItems
+    'assistantHome.itemsChanged': typeof assistantHomeItemsChanged
+    'assistantHome.mark': typeof assistantHomeMark
+  }
+}

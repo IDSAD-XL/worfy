@@ -10,12 +10,16 @@
 //   words, shown in the section and answered to the Assistant. Nothing rejects.
 // - The section reads the last answers (snapshot); the reads of `worfy-app` read afresh (refresh). A read that ends after
 //   a newer one is dropped. Listeners hear of a change only.
+// - The other Machine of a pair that shares one Assistant with this one is not read here: its items are in the list of the
+//   Assistant itself (worfy-assistant-home ticket 02, ../home/partner-items.ts), and would stand twice.
 import { linkedWaitsSchema, type LinkedMachineWaits } from '../../../shared/assistant/linked'
 import type { IpcResult } from '../../../shared/ipc/channels'
 
 export interface LinkedWaitsDeps {
   /** The Linked machines and whether a connection to each is open now. */
   machines(): readonly { id: string; name: string; online: boolean }[]
+  /** The other Machine of the pair this one shares an Assistant with; null, or absent: none. */
+  partner?(): string | null
   /** Calls `assistant.waiting` on Linked machine `machine`; resolves with its IpcResult. */
   call(machine: string): Promise<IpcResult<unknown>>
 }
@@ -43,7 +47,9 @@ export class LinkedWaits {
   /** Reads every Linked machine afresh; never rejects. */
   async refresh(): Promise<readonly LinkedMachineWaits[]> {
     const read = ++this.reads
-    const next = await Promise.all(this.deps.machines().map((machine) => this.readOne(machine)))
+    const partner = this.deps.partner?.() ?? null
+    const machines = this.deps.machines().filter((machine) => machine.id !== partner)
+    const next = await Promise.all(machines.map((machine) => this.readOne(machine)))
     // A newer read started meanwhile: its answer stands, whichever ends first.
     if (read !== this.reads) return next
     const changed = JSON.stringify(next) !== JSON.stringify(this.last)
