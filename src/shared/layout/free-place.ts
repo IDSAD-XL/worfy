@@ -346,6 +346,11 @@ export function freeShift(moving: readonly Rect[], obstacles: readonly Rect[], g
   }
 }
 
+/** The answer of rightDownShift; `fallback`: rounding left no candidate clear, and it is the one right of every obstacle. */
+export interface RightDownShift extends Shift {
+  fallback?: true
+}
+
 /** The left and top edges of a group of rectangles, which rightDownShift puts right of and under an obstacle. */
 const cornerOf = (moving: readonly Rect[]): { left: number; top: number } => ({ left: Math.min(...moving.map((rect) => rect.x)), top: Math.min(...moving.map((rect) => rect.y)) })
 
@@ -360,7 +365,7 @@ const cornerOf = (moving: readonly Rect[]): { left: number; top: number } => ({ 
  * every tree again): for one shift to the right the first clear shift down is the nearest, each further shift to the
  * right looks only at pairs nearer than the best one so far, and an obstacle in the way is passed at once.
  */
-export function rightDownShift(moving: readonly Rect[], obstacles: readonly Rect[], gap: number, onChecks?: (pairs: number) => void): Shift {
+export function rightDownShift(moving: readonly Rect[], obstacles: readonly Rect[], gap: number, onChecks?: (pairs: number) => void): RightDownShift {
   if (moving.length === 0 || obstacles.length === 0) {
     onChecks?.(0)
     return { dx: 0, dy: 0 }
@@ -387,7 +392,7 @@ export function rightDownShift(moving: readonly Rect[], obstacles: readonly Rect
   onChecks?.(checks)
   return shift
 
-  function search(): Shift {
+  function search(): RightDownShift {
     if (stopAt(0, 0) === undefined) return { dx: 0, dy: 0 }
     const { left, top } = cornerOf(moving)
     const ascending = (values: number[]): number[] => [0, ...new Set(values.filter((value) => value > 0))].sort((a, b) => a - b)
@@ -421,17 +426,19 @@ export function rightDownShift(moving: readonly Rect[], obstacles: readonly Rect
       }
     }
     // Right of every obstacle is clear but for rounding.
-    return best ?? { dx: xs.at(-1)!, dy: 0 }
+    return best ?? { dx: xs.at(-1)!, dy: 0, fallback: true }
   }
 }
 
 /**
  * Whether `shift`, the answer of rightDownShift for `moving`, is still its answer after the obstacles `changed` came, went
  * or moved (each where it was and where it is): none of them gives a candidate as near as `shift`, and none lies where
- * `moving` goes on its way to one. False may also mean «not known»: the search then says.
+ * `moving` goes on its way to one. A fallback never holds: an obstacle however far away may give a clear candidate, or
+ * another fallback. False may also mean "not known": the search then says.
  */
-export function rightDownShiftHolds(moving: readonly Rect[], shift: Shift, changed: readonly Rect[], gap: number): boolean {
+export function rightDownShiftHolds(moving: readonly Rect[], shift: RightDownShift, changed: readonly Rect[], gap: number): boolean {
   if (moving.length === 0 || changed.length === 0) return true
+  if (shift.fallback === true) return false
   const { left, top } = cornerOf(moving)
   const reach = Math.hypot(shift.dx, shift.dy)
   const swept: Rect = {

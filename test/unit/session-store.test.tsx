@@ -516,7 +516,7 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
   const init = { type: 'init', at: 1 } as AgentEvent
   /** Ends `count` Sessions nobody reads, each after an answer. */
   const endOthers = async (accept: (sessionId: string, ...events: AgentEvent[]) => void, count: number, end: AgentEvent = closed) => {
-    for (let n = 0; n < count; n += 1) accept(`other-${n}`, prompt('go'), whole('answer'), end)
+    for (let n = 0; n < count; n += 1) accept(`other-${n}`, prompt('go'), init, whole('answer'), end)
     await Promise.resolve()
   }
 
@@ -541,8 +541,8 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
     const { store, accept, logOf } = await open()
     const leave = [store.subscribeSessions([A], () => undefined), store.subscribeSessions([A], () => undefined)]
     const letGo = store.holdSubagentSteps(B)
-    accept(A, closed)
-    accept(B, closed)
+    accept(A, init, closed)
+    accept(B, init, closed)
     await endOthers(accept, store.KEEP_ENDED_LOGS)
     expect(logOf('other-0')).toBeDefined()
     leave[0]!()
@@ -561,7 +561,7 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
   it('stay when one view gives way to another in one go', async () => {
     const { store, accept, logOf } = await open()
     const off = store.subscribeSessions([A], () => undefined)
-    accept(A, closed)
+    accept(A, init, closed)
     await endOthers(accept, store.KEEP_ENDED_LOGS)
     const before = logOf(A)
     off()
@@ -572,25 +572,51 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
 
   it('stay when the Session runs again: by its state, or by a `renamed` to its id', async () => {
     const { store, accept, logOf } = await open()
-    accept(A, failed, idle)
-    accept(B, closed)
+    accept(A, init, failed, idle)
+    accept(B, init, closed)
     accept('pending-1', prompt('go on'), init)
     store.acceptAgentEvent({ sessionId: B, event: { type: 'renamed', from: 'pending-1', at: 1 } as AgentEvent })
     await endOthers(accept, store.KEEP_ENDED_LOGS + 1)
     expect(logOf('other-0')).toBeUndefined()
     expect(logOf(A)).toBeDefined()
-    expect(logOf(B)?.events.map((event) => event.type)).toEqual(['notice', 'state', 'notice', 'init'])
+    expect(logOf(B)?.events.map((event) => event.type)).toEqual(['notice', 'init', 'state', 'notice', 'init'])
     // Its next end counts as any other.
     accept(B, closed)
     await endOthers(accept, store.KEEP_ENDED_LOGS)
     expect(logOf(B)).toBeUndefined()
   })
 
-  it('of a Session that never got an id of its own stays: no transcript has its message', async () => {
+  // A new Session has its own id from the start (src/main/agent/session.ts), a resumed one a temporary id until its first turn.
+  it.each(['8f14e45f-ceea-467f-a0e6-3b1f0c2d9a11', 'pending-1'])('of a Session whose agent did not start stays, closed too: no transcript has its message (%s)', async (id) => {
     const { store, accept, shown } = await open()
-    accept('pending-1', prompt('the first message'), failed)
+    accept(id, prompt('the first message'), failed, { type: 'result', isError: true, beforeAgent: true, at: 1 } as AgentEvent, closed)
     await endOthers(accept, store.KEEP_ENDED_LOGS + 5)
-    expect(shown('pending-1')).toEqual(['notice: the first message', 'state'])
+    expect(shown(id)).toEqual(['notice: the first message', 'state', 'result', 'state'])
+    // It takes no place of those that go.
+    expect(Object.keys(store.useSessionLogs.getState().logs).filter((each) => each.startsWith('other-'))).toHaveLength(store.KEEP_ENDED_LOGS)
+  })
+
+  it('stays while its last message had no turn, or messages wait in the queue; goes once neither is so', async () => {
+    const { store, accept, logOf } = await open()
+    accept('unanswered', prompt('one'), init, whole('answer'), result, prompt('two'), failed)
+    accept('queued', prompt('one'), init, whole('answer'), result, { type: 'queue', items: [{ id: 'q1', text: 'two' }], paused: true, at: 1 }, closed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS + 5)
+    expect([logOf('unanswered'), logOf('queued')]).not.toContain(undefined)
+    accept('unanswered', init, closed)
+    accept('queued', { type: 'queue', items: [], paused: false, at: 1 })
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    expect([logOf('unanswered'), logOf('queued')]).toEqual([undefined, undefined])
+  })
+
+  it.each<[string, AgentEvent[]]>([
+    ['its interrupted turn', [init, { type: 'notice', kind: 'user', text: '[Request interrupted by user]', at: 1 }]],
+    ['a summary of a compaction and a result', [init, { type: 'notice', kind: 'user', text: 'The conversation so far', at: 1 }, result]],
+    ['a text, its `init` before the window reloaded', [whole('answer')]],
+  ])('goes with %s at its end', async (_, events) => {
+    const { store, accept, logOf } = await open()
+    accept('one', prompt('go'), ...events, closed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    expect(logOf('one')).toBeUndefined()
   })
 
   it('take the trackers of the status lines along', async () => {
@@ -601,7 +627,7 @@ describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
     expect(subagentLinesOf(A, logOf(A)).size).toBe(0)
     ticketAgentLine([{ sessionId: A, agentId: null, lineKey: null }], { node: view }, store.useSessionLogs.getState().logs)
     expect([trackedLineSessions(), trackedMainSessions()]).toEqual([1, 1])
-    accept(A, failed)
+    accept(A, init, failed)
     await endOthers(accept, store.KEEP_ENDED_LOGS)
     expect(logOf(A)).toBeUndefined()
     expect([trackedLineSessions(), trackedMainSessions()]).toEqual([0, 0])

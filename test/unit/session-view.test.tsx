@@ -1464,7 +1464,10 @@ describe('SessionPanel', () => {
     // What Claude Code wrote of the same turn.
     written = [prompt('the only question'), text('The only answer')]
     cleanup()
-    for (let n = 0; n < KEEP_ENDED_LOGS; n += 1) emit(`other-${n}`, { type: 'state', state: 'closed', error: null })
+    for (let n = 0; n < KEEP_ENDED_LOGS; n += 1) {
+      emit(`other-${n}`, text('Done'))
+      emit(`other-${n}`, { type: 'state', state: 'closed', error: null })
+    }
     await vi.waitFor(() => expect(useSessionLogs.getState().logs['sdk-1']).toBeUndefined(), { timeout: ms(10_000) })
     await mountPanel()
     await vi.waitFor(() => expect(screen.getByTestId('transcript-text').textContent).toContain('The only answer'), { timeout: ms(10_000) })

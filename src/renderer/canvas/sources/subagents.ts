@@ -21,7 +21,7 @@
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import { onThePlane, SUBAGENT_KIND, SUBAGENT_TREE_KIND, subagentNodeId } from '../../../shared/layout/derived'
-import { rightDownShift, rightDownShiftHolds } from '../../../shared/layout/free-place'
+import { rightDownShift, rightDownShiftHolds, type RightDownShift } from '../../../shared/layout/free-place'
 import type { Layout, LayoutNode } from '../../../shared/layout/types'
 import type { SubagentInfo } from '../../../shared/transcript/subagents'
 import { finishedIds, foldLabel, folds, useHiddenSubagents, useSubagentTrees, withoutHidden } from '../../claude-home/subagents'
@@ -180,9 +180,9 @@ function unshifted({ sessionId, sessionWidth, tree, expanded }: Omit<PlaceInput,
 const shifts = (place: PlacedSubagent): boolean => place.key !== 'anchor'
 
 /** The nearest shift, right and down only, that keeps every rect of `moving` CLEARANCE away from every rect of `around` (rightDownShift). */
-export const clearShift = (moving: readonly Rect[], around: readonly Rect[]): Offset => rightDownShift(moving, around, CLEARANCE)
+export const clearShift = (moving: readonly Rect[], around: readonly Rect[]): RightDownShift => rightDownShift(moving, around, CLEARANCE)
 
-const shiftOf = (placed: readonly PlacedSubagent[], around: readonly Rect[]): Offset => clearShift(placed.filter(shifts), around)
+const shiftOf = (placed: readonly PlacedSubagent[], around: readonly Rect[]): RightDownShift => clearShift(placed.filter(shifts), around)
 
 function shifted(placed: PlacedSubagent[], shift: Offset): PlacedSubagent[] {
   if (shift.dx === 0 && shift.dy === 0) return placed
@@ -261,7 +261,7 @@ interface LaidOut {
   around: readonly Rect[]
   /** The places before the shift off `around`. */
   places: PlacedSubagent[]
-  shift: Offset
+  shift: RightDownShift
   block: Rect | null
   nodes: readonly CanvasFlowNode[]
   /** Per Node id, the Node and the facts it was made from, so a Node that did not change keeps its object. */
@@ -312,7 +312,7 @@ export function buildSubagentNodes(
     const holds = known !== undefined && rightDownShiftHolds(places.filter(shifts), known.shift, changedRects(known.around, around), CLEARANCE)
     const shift = holds ? known.shift : shiftOf(places, around)
     let part: LaidOut
-    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around }
+    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around, shift }
     else {
       const placed = shifted(places, shift)
       const made = new Map<string, { signature: string; node: CanvasFlowNode }>()

@@ -3,7 +3,7 @@
 // (src/renderer/canvas/sources/subagents.ts) give the places the search over every pair of shifts gave, for far less work.
 import { describe, expect, it, vi } from 'vitest'
 import { buildSubagentNodes, clearShift, placeSubagents, treeBlock, type Offset } from '../../src/renderer/canvas/sources/subagents'
-import { rightDownShift, type Rect } from '../../src/shared/layout/free-place'
+import { rightDownShift, rightDownShiftHolds, type Rect } from '../../src/shared/layout/free-place'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 import type { SubagentInfo } from '../../src/shared/transcript/subagents'
 import { ms } from '../time-scale'
@@ -121,6 +121,32 @@ describe('the place of one tree', () => {
     // The layouts are not all easy ones: some shifts go both right and down.
     expect(shifted).toBeGreaterThan(100)
   }, ms(120_000))
+})
+
+describe('a place taken again after a change', () => {
+  // With fractional coordinates rounding may leave every candidate too close. The answer is then the one right of all
+  // obstacles, and one that comes far away gives another. (A tree of worfy begins at the top edge 0, where a shift down is exact: it has none.)
+  it('is the one of a search from nothing with fractional coordinates, also after one that found no clear shift', () => {
+    const next = random(432)
+    let fallbacks = 0
+    let held = 0
+    for (let round = 0; round < 20_000; round += 1) {
+      const value = (range: number): number => next() * range * Math.LN2
+      const moving: Rect[] = [{ x: -value(300), y: -value(300), w: 260, h: 84 }]
+      const near: Rect = { x: -value(300), y: -value(300), w: 300 + value(100), h: 300 + value(100) }
+      const far = (): Rect => ({ x: 3000 + value(1000), y: 3000 + value(1000), w: 300, h: 120 })
+      const around = round % 2 === 0 ? [near] : [near, far()]
+      const shift = clearShift(moving, around)
+      if (shift.fallback === true) fallbacks += 1
+      const comes = far()
+      if (!rightDownShiftHolds(moving, shift, [comes], CLEARANCE)) continue
+      held += 1
+      const { dx, dy } = previousClearShift(moving, [...around, comes])
+      expect([shift.dx, shift.dy], `round ${round}`).toEqual([dx, dy])
+    }
+    expect(fallbacks).toBeGreaterThan(20)
+    expect(held).toBeGreaterThan(10_000)
+  })
 })
 
 describe('the places of every tree', () => {

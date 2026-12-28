@@ -57,7 +57,8 @@
 //   of its own. A decision of the policy (On, Shadow) is the Journal's: the store keeps nothing of it.
 // - a Session that closed or stopped with an error keeps its log while a view reads it; of those nobody reads, the last
 //   KEEP_ENDED_LOGS to end keep theirs (worfy-polish ticket 520). One opened after that is read from its transcript, as
-//   in a window that reloaded.
+//   in a window that reloaded. A log with what no transcript has stays: messages that wait in the queue, or a message
+//   no turn of the agent began with (onlyInLog).
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -72,6 +73,7 @@ import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import { sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import { withoutModelLine } from '../../shared/masking/model-line'
+import { INTERRUPT_NOTICE } from '../../shared/transcript/parse'
 import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
@@ -444,15 +446,28 @@ useSessionLogs.subscribe(({ logs }, { logs: before }) => {
 const endedSessions = new Set<string>()
 let dropAsked = false
 
-/**
- * Notes a Session's state. The log of a Session that never got an id of its own stays: it holds a few events, the message
- * and why the Session did not start, and no transcript file has them.
- */
+/** Notes a Session's state. */
 function noteState(sessionId: string, state: Extract<AgentEvent, { type: 'state' }>['state']): void {
   endedSessions.delete(sessionId)
-  if ((state !== 'closed' && state !== 'error') || isTemporaryId(sessionId)) return
+  if (state !== 'closed' && state !== 'error') return
   endedSessions.add(sessionId)
   dropEndedSoon()
+}
+
+/** What the agent itself sends once a turn has begun: from then on the transcript has the message of that turn. */
+const FROM_AGENT: ReadonlySet<AgentEvent['type']> = new Set(['init', 'text', 'thinking', 'delta', 'tool_use', 'tool_result'])
+const ofAgent = (event: AgentEvent): boolean =>
+  FROM_AGENT.has(event.type) || (event.type === 'result' && event.beforeAgent !== true) || (event.type === 'notice' && event.kind === 'user' && INTERRUPT_NOTICE.test(event.text))
+
+/**
+ * Whether a log holds what no transcript file has: messages that wait in the queue, or a message no turn began with, and
+ * why it did not. A new Session whose agent did not start is one, under an id like any other. A window that reloaded in
+ * the middle of a turn never saw its `init`, so any event of the agent tells that the turn began.
+ */
+function onlyInLog({ events, queue }: SessionLog): boolean {
+  if (queue !== null && queue.items.length > 0) return true
+  const last = events.findLast((event) => ofAgent(event) || (event.type === 'notice' && event.kind === 'user'))
+  return last === undefined || !ofAgent(last)
 }
 
 /**
@@ -464,7 +479,11 @@ function dropEndedSoon(): void {
   dropAsked = true
   queueMicrotask(() => {
     dropAsked = false
-    const unread = [...endedSessions].filter((sessionId) => !readers.has(sessionId) && !isHeld(sessionId))
+    const { logs } = useSessionLogs.getState()
+    const unread = [...endedSessions].filter((sessionId) => {
+      const log = logs[sessionId]
+      return !readers.has(sessionId) && !isHeld(sessionId) && (log === undefined || !onlyInLog(log))
+    })
     const dropped = unread.slice(0, Math.max(0, unread.length - KEEP_ENDED_LOGS))
     if (dropped.length === 0) return
     useSessionLogs.setState(({ logs }) => {
