@@ -68,7 +68,7 @@ export default function AcceptanceSection() {
   }, [ready])
 
   const failed = state === null && error !== null
-  // Projects whose checks are not known: "Nothing to check" would not be true of them (worfy-polish ticket 543).
+  // Projects whose checks are not known, or are of an earlier read (`kept`): "Nothing to check" may be untrue of them (worfy-polish ticket 543).
   const unread = (state?.unread ?? []).filter((each) => projects.some((project) => project.id === each.projectId))
   return (
     <SidebarSection id="AcceptanceSection" title="Acceptance" scope="filtered">
@@ -77,9 +77,9 @@ export default function AcceptanceSection() {
           Acceptance could not be read: {error}
         </p>
       ) : null}
-      {unread.map(({ projectId, projectName, reason }) => (
+      {unread.map(({ projectId, projectName, reason, kept }) => (
         <p key={projectId} className="w-pr-inbox-section__message w-pr-inbox-section__message--error" title={reason} data-testid="acceptance-section-unread">
-          The Tickets of {projectName} could not be read
+          {kept === true ? `The last read of the Tickets of ${projectName} failed` : `The Tickets of ${projectName} could not be read`}
         </p>
       ))}
       <ul className="w-pr-inbox-section__list">

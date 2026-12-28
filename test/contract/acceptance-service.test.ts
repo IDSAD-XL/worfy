@@ -301,7 +301,7 @@ describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
     return { over, set }
   }
 
-  it('leaves the checks of the last good read, and the next good read replaces them', async () => {
+  it('leaves the checks of the last good read and says why the last read failed; the next good read replaces them (worfy-polish ticket 572)', async () => {
     const { over, set } = failingHub()
     const service = makeService(over)
     const sent: AcceptanceState[] = []
@@ -317,8 +317,11 @@ describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
     await vi.waitFor(() => expect(rowOf(sent.at(-1), 'Beta 02.1')?.ticket.title).toContain('Ticket two'), { timeout: ms(15_000), interval: 50 })
     for (const state of [...sent, await service.get()]) {
       expect(shape(state).ready).toEqual(['Alpha 01.1'])
-      expect(state.unread).toBeUndefined()
+      expect(state.unread).toEqual([{ projectId: ALPHA, projectName: 'Alpha', reason: 'epic-status took more than 60 s', kept: true }])
     }
+    // The last reason, not the first.
+    set(alpha, 'Project folder not found: /p/alpha')
+    await vi.waitFor(() => expect(sent.at(-1)?.unread?.[0]?.reason).toBe('Project folder not found: /p/alpha'), { timeout: ms(15_000), interval: 50 })
     // A decision on a check that is still shown is taken.
     service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
 
@@ -326,6 +329,7 @@ describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
     writeFileSync(alphaFile, readFileSync(alphaFile, 'utf8').replace('- [ ] (manual) The chip', '- [x] (manual) The chip'))
     set(alpha, null)
     await vi.waitFor(() => expect(shape(sent.at(-1)).ready).toEqual([]), { timeout: ms(15_000), interval: 50 })
+    expect(sent.at(-1)?.unread).toBeUndefined()
   })
 
   it('names a Project with no good read yet and the reason, until its first good read; for a Linked machine not one kept on this Machine only', async () => {
@@ -359,6 +363,32 @@ describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
     quiet.mockRestore()
     expect(shape(state).ready).toEqual(['Alpha 01.1'])
     expect(state.unread).toEqual([{ projectId: BETA, projectName: 'Beta', reason: 'no watch' }])
+  })
+
+  it('forgets the reason of a Project that left the list, one whose model never opened too (worfy-polish ticket 572)', async () => {
+    let listed = projects()
+    let changed: () => void = () => undefined
+    let opens = (): Promise<WorkflowModel> => Promise.reject(new Error('no watch'))
+    const over: AcceptanceHub = { ...failingHub().over, open: (root, subscriber) => (root === beta ? opens() : hub.open(root, subscriber)) }
+    const service = new Service(
+      { hub: over, projects: () => listed, dataDir: (id) => join(data, id), onProjectsChange: (listener) => ((changed = listener), () => undefined), log: () => undefined },
+      { now: () => now, tickMs: ms(60_000) },
+    )
+    services.push(service)
+    const sent: AcceptanceState[] = []
+    expect((await service.subscribe('w', (state) => sent.push(state))).unread?.map((each) => each.projectId)).toEqual([BETA])
+
+    listed = listed.filter((project) => project.id !== BETA)
+    changed()
+    expect(sent.at(-1)?.unread).toBeUndefined()
+
+    // Back in the list, its model still being opened: the reason of the time before is not said again.
+    opens = () => new Promise(() => undefined)
+    listed = projects()
+    changed()
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
+    expect(rowOf(sent.at(-1), 'Alpha 01.1')).toMatchObject({ sent: { verdict: 'pass' } })
+    expect(sent.at(-1)?.unread).toBeUndefined()
   })
 })
 

@@ -182,6 +182,35 @@ describe('opened on one Schedule, from a line of Needs you (worfy-polish ticket 
     expect(document.activeElement).toBe(card('schedule 3'))
   })
 
+  it('has the outline only while the focus that came with the ask is on it: a later click brings none back (worfy-polish ticket 572)', async () => {
+    list = [schedule(1), schedule(2)]
+    await view()
+    const { openSchedules } = await import('../../src/renderer/schedules/open')
+    const { setView } = await import('../../src/renderer/session/navigation')
+    const outlined = (): (string | null)[] => screen.getAllByRole('article').filter((each) => each.dataset.asked === 'true').map((each) => each.getAttribute('aria-label'))
+    act(() => openSchedules(uuid(1)))
+    expect(outlined()).toEqual(['schedule 1'])
+    // The window loses the focus and has it back: the card is still the focused element of the page.
+    act(() => void card('schedule 1').dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+    expect(outlined()).toEqual(['schedule 1'])
+
+    // Into the card's own button, and a click on the card after that.
+    act(() => within(card('schedule 1')).getByRole('button', { name: 'History' }).focus())
+    expect(outlined()).toEqual([])
+    act(() => card('schedule 1').focus())
+    expect(outlined()).toEqual([])
+
+    // From one line of Needs you to another: the focus that leaves the first card takes nothing from the second.
+    act(() => openSchedules(uuid(1)))
+    act(() => openSchedules(uuid(2)))
+    expect(outlined()).toEqual(['schedule 2'])
+
+    // Another view hides the card, which may send no event of its focus.
+    act(() => setView('canvas'))
+    act(() => setView('schedules'))
+    expect(outlined()).toEqual([])
+  })
+
   it('waits for the list and for the view to be on screen; a Schedule that is gone takes no focus', async () => {
     list = [schedule(1), schedule(2)]
     let answer: () => void = () => undefined

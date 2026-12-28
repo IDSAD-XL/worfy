@@ -4,7 +4,7 @@
 // Schedule goes on (its newest line has no outcome yet) and for a Schedule that is not Active. In a window on a Linked
 // machine the Schedules are that Machine's, and only Pause goes there: the other calls are `local`
 // (src/shared/ipc/schedules.ts), so they have no button here.
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type FocusEvent } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { describeRule } from '../../shared/schedules/recurrence'
 import type { ScheduledRun, ScheduleState } from '../../shared/schedules/schedule'
@@ -14,6 +14,7 @@ import { useLinked } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Chip, type Status } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
+import { leaveAsked } from './open'
 import { ScheduleHistory } from './ScheduleHistory'
 import { readSchedules, reasonOf } from './useSchedules'
 import { lastRunWords, nextWords } from './words'
@@ -59,7 +60,7 @@ export interface ScheduleCardProps {
   /** Opens the editor; without it there is neither Edit nor Review and Accept. */
   onEdit?: ((schedule: ScheduleView) => void) | undefined
   onRemoveWorktree?: ((schedule: ScheduleView, run: ScheduledRun) => void) | undefined
-  /** The view was opened on it (open.ts): the card has a border while it holds the focus that came with that. */
+  /** The view was opened on it (open.ts): the card has an outline while it holds the focus that came with that. */
   asked?: boolean
   /** The person deletes it: called before main is asked. */
   onDelete: (id: string) => void
@@ -83,8 +84,12 @@ export function ScheduleCard({ schedule, asked = false, timeZone, projectName, o
     // On a Linked machine the paused card has no Resume: the focus goes from the button to the card.
     if (done && !here && [button, document.body].includes(document.activeElement as HTMLElement)) card.current?.focus()
   }
+  const onBlur = (event: FocusEvent): void => {
+    // When the whole window loses the focus, the card stays the focused element of the page and gets the focus back with it.
+    if (event.target === card.current && document.activeElement !== card.current) leaveAsked(id)
+  }
   return (
-    <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} data-asked={asked ? 'true' : undefined} tabIndex={-1}>
+    <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} data-asked={asked ? 'true' : undefined} tabIndex={-1} onBlur={onBlur}>
       <div className="w-sch-card__head">
         <h3 className="w-sch-card__name">{name}</h3>
         <Chip variant={CHIP[state]} label={state} data-testid="schedule-state" />
