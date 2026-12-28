@@ -448,7 +448,7 @@ The part **What the agents will get** stands above the stories of an epic, befor
 - the pages of Confluence the texts link to, by their titles;
 - the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
   links to. The choice holds for every epic of the same Jira project on the same site. An epic that moves to another project takes it
-  along: what was off is off there too, beside what is off there already. A site that is renamed keeps it. A field with a number, such as story points, stands
+  along: what was off is off there too, beside what is off there already, also when it moves between opening it and **Start work**. A site that is renamed keeps it. A field with a number, such as story points, stands
   beside the story and goes to no model. A person, a list, a choice, a date, a rank or a mere key of an issue, such as Epic
   Link, is left out.
 
@@ -552,7 +552,7 @@ The text of Jira may be written by anyone, so the protection is in what each req
 
 1. The first request, the Reader, gets the text and has no tool and an empty folder. It answers by a form: facts in its own
    words, and apart from them quotes and suspicious texts, which only the person sees. The names in the author fields and the
-   address of the site are left out of what it gets. A long text is cut between lines where it can be, never inside a placeholder,
+   address of the site, also one it had before it was renamed, are left out of what it gets. A long text is cut between lines where it can be, never inside a placeholder,
    and code puts the facts of all parts together: an order one part found is taken out of the facts of all of them.
 2. Code goes over the answer: a fact that loosens something becomes a question to the person, any other text that repeats a
    suspicious one is dropped, and so is a key of a story worfy did not give.
@@ -668,7 +668,8 @@ the epic goes when it was the Reader's, and so does one the Reader now asks abou
 epic the result, the answers and the stories that were taken out follow the new keys. A Triage or a Research that runs meanwhile stops and says so.
 
 **Own words that are not saved** stay while the person looks at another epic, another Project or another view: back again, their question is open
-with them. They are in the memory of the window alone, since they did not pass Masking: a restart of worfy and Unlink forget them.
+with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back.
+They are in the memory of the window alone, since they may not have passed Masking: a restart of worfy and Unlink forget them, also an Unlink in another window.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
 not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an

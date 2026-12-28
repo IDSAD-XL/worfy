@@ -185,7 +185,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   // A list of main alone: after a call that failed it is the one of before, or that of EMPTY, which says nothing.
   const inWorkNow = screen?.inWork === EMPTY.inWork ? undefined : screen?.inWork
   useEffect(() => {
-    if (inWorkNow !== undefined) forgetOwnWords(projectId, inWorkNow.map(({ id }) => id))
+    if (inWorkNow !== undefined) forgetOwnWords(projectId, inWorkNow)
   }, [projectId, inWorkNow])
   const refreshNow = useEffectEvent((andEpic: boolean) => void refresh(false, andEpic))
   useEffect(() => {
@@ -324,7 +324,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
             linked={linked}
             busy={doing !== null || reads}
             now={now}
-            triage={<TriagePart key={epic.id} projectId={projectId} epic={epic} linked={linked} shown={shown} busy={doing !== null} now={now} />}
+            triage={<TriagePart key={`triage ${epic.id}`} projectId={projectId} epic={epic} linked={linked} shown={shown} busy={doing !== null} now={now} />}
             context={
               epic.context === undefined ? null : (
                 <ContextList

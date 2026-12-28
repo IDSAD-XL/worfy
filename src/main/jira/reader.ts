@@ -56,15 +56,15 @@ export interface ReaderInput {
 /** The fields of ReaderInput code wrote: Masking leaves them. */
 export const READER_CODE_FIELDS = ['state', 'date', 'by'] as const
 
-/** The address of `site` in a text; `before`: what must hold in front of it. */
-const addressOf = (site: string, before = ''): RegExp => new RegExp(`${before}(?:https?://)?${new URL(site).host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}`, 'giu')
+/** The addresses at `hosts` in a text; `before`: what must hold in front of one. */
+const addressOf = (hosts: readonly string[], before = ''): RegExp => new RegExp(`${before}(?:https?://)?(?:${hosts.map((host) => host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)).join('|')})`, 'giu')
 
 /**
  * What the Reader reads of `snapshot`. Nobody's name from a field of Jira is in it: a comment is by the «reporter» of its
- * issue or by «author 1», one number per person over the whole epic. The address of the site goes out of every text, but
- * not yet where it follows an «@»: Masking has to know an e-mail address for one. withoutSite takes out the rest.
+ * issue or by «author 1», one number per person over the whole epic. The address of the site, and those it had before at
+ * `hosts` (JiraStore.hostsOf), go out of every text, but not yet where it follows an «@»: Masking has to know an e-mail address for one. withoutSite takes out the rest.
  */
-export function readerInput({ epic, stories, pages, site }: Omit<Given, 'links'>): ReaderInput {
+export function readerInput({ epic, stories, pages, site }: Omit<Given, 'links'>, hosts: readonly string[] = []): ReaderInput {
   const authors: string[] = []
   const nameOf = (author: string | null, reporter: string | null): string => {
     if (author === null) return 'someone'
@@ -72,7 +72,7 @@ export function readerInput({ epic, stories, pages, site }: Omit<Given, 'links'>
     if (!authors.includes(author)) authors.push(author)
     return `author ${authors.indexOf(author) + 1}`
   }
-  const address = addressOf(site, String.raw`(?<!@[\w.-]*)`)
+  const address = addressOf([new URL(site).host, ...hosts], String.raw`(?<!@[\w.-]*)`)
   const plain = (text: string): string => text.replaceAll(address, SITE)
   const issue = ({ key, status, type, title, description, fields, reporter, comments }: SnapshotIssue): ReaderIssue => ({
     key,
@@ -123,9 +123,9 @@ export function placeIn(input: ReaderInput, path: TextPath): TextPlace {
   return { what: part === 'comments' ? `a comment on ${key}` : `the ${String(part)} of ${key}`, way: 'Shorten it in Jira and open the epic by its key again' }
 }
 
-/** `input` after Masking, without the address of `site` that readerInput left behind an «@»: Masking may leave it too. */
-export function withoutSite(input: ReaderInput, site: string): ReaderInput {
-  const address = addressOf(site)
+/** `input` after Masking, without the addresses at `hosts` that readerInput left behind an «@»: Masking may leave them too. */
+export function withoutSite(input: ReaderInput, hosts: readonly string[]): ReaderInput {
+  const address = addressOf(hosts)
   return mapTexts(input, new Set([...READER_CODE_FIELDS, 'key', 'issues']), (text) => text.replaceAll(address, SITE))
 }
 

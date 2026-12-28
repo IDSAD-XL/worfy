@@ -9,7 +9,7 @@ import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { OpenEpic, OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../src/shared/jira/open-epics'
 import type { TriageView } from '../../src/shared/jira/triage'
-import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
+import type { JiraEpic } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
@@ -17,7 +17,7 @@ const DOCS = 'docs-0000000b'
 const NOW = Date.parse('2026-12-27T10:00:00Z')
 
 const epic = (n: number, over: Partial<OpenEpic> = {}): OpenEpic => ({ id: String(40_000 + n), key: `OPS-${n}`, title: `Epic ${n}`, status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z', url: `https://example.atlassian.net/browse/OPS-${n}`, ...over })
-const rowOf = ({ id, key, title, status, updated }: OpenEpic): JiraRow => ({ id, key, title, status, updated })
+const rowOf = ({ id, key, title, status, updated }: OpenEpic): JiraScreen['inWork'][number] => ({ id, key, title, status, updated, startedAt: '2026-12-27T09:00:00.000Z' })
 const opened = (one: OpenEpic): JiraEpic => ({ ...one, type: 'Epic', epic: true, readAt: '2026-12-27T10:00:00.000Z', stories: [] })
 const next = (page: string): OpenEpicsNext => ({ integrationId: 'jira', siteId: 'site', page })
 const part = (rows: OpenEpic[], over: Partial<OpenEpics> = {}): OpenEpics => ({ state: { kind: 'ready' }, first: true, rows, next: null, ...over })
@@ -323,7 +323,7 @@ describe('the site of the Project', () => {
   })
 
   /** Work on `inWork` began while the epic on the right, the first row of the list, was another one. */
-  const startedBehind = async (inWork: JiraRow): Promise<void> => {
+  const startedBehind = async (inWork: JiraScreen['inWork'][number]): Promise<void> => {
     answers['jira.open'] = screenOf({ epic: opened(epic(1)) })
     await view()
     await reads[0]!.give(part([epic(1), epic(2), epic(7)]))

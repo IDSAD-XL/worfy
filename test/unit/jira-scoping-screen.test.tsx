@@ -707,6 +707,62 @@ describe('own words that are not saved yet', () => {
     expect(verdict()).toBe('4 answers away from a plan')
   })
 
+  it.each([['pressed', 1], ['passed with an arrow', 0]])('saved words come back when another answer is %s and then «Other answer» again', async (_how, detail) => {
+    await view()
+    await write(4, 'The one of the owner.')
+    await press(button('Save'))
+    await press(radio(/^One for each person/u), detail)
+    await press(radio(/^Ask the team/u), detail)
+    // Main has the last answer alone: the words are nowhere else.
+    expect(JSON.stringify(main.decisions)).not.toContain('The one of the owner.')
+    await ask(4)
+    expect(field()).toBeNull()
+    await press(radio(/^Other answer/u))
+    expect(field()?.value).toBe('The one of the owner.')
+    expect(decide().textContent).toContain('Not saved yet.')
+    await press(button('Save'))
+    expect(answered().at(-1)).toEqual([{ question: 'q4', answer: { kind: 'other', text: 'The one of the owner.' } }])
+    expect(ownWordsOf(ONE)).toEqual({})
+  })
+
+  it('saved words come back also when another answer is chosen before main has kept them', async () => {
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await write(4, 'The one of the owner.')
+    await press(button('Save'))
+    await press(radio(/^One for each person/u), 0)
+    release()
+    await settle()
+    expect(main.decisions.answers).toMatchObject([{ answer: { kind: 'option', text: 'One for each person' } }])
+    await press(radio(/^Other answer/u))
+    expect(field()?.value).toBe('The one of the owner.')
+  })
+
+  it('an option over an empty «Other answer» keeps nothing to come back to', async () => {
+    await view()
+    await ask(4)
+    await press(radio(/^One for each person/u), 0)
+    expect(ownWordsOf(ONE)).toEqual({})
+  })
+
+  it('«Take all proposed» answers also a question whose own words were not written, or not saved; those are there to come back to', async () => {
+    await view()
+    await write(5, 'Until the lawyer has seen them.')
+    await ask(3)
+    await press(radio(/^Other answer/u))
+    await press(button('Take all proposed'))
+    for (const id of [3, 5]) {
+      await ask(id)
+      expect(field()).toBeNull()
+      expect(radio(/^Other answer/u).getAttribute('aria-checked')).toBe('false')
+      expect(decide().textContent).not.toContain('Not saved yet')
+      expect(decide().querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain(QUESTIONS.find((each) => each.id === `q${id}`)!.options[0]!.text)
+    }
+    await press(radio(/^Other answer/u))
+    expect(field()?.value).toBe('Until the lawyer has seen them.')
+  })
+
   it('that main refused after the person left are there as they were typed', async () => {
     refuse = 'the disk is full'
     let release = (): void => undefined
@@ -863,6 +919,11 @@ describe('«Research again»', () => {
       expect(calls.filter(({ channel }) => channel === 'jira.researchAgain')).toEqual([{ channel: 'jira.researchAgain', input: { ...ONE, stories: [...SIX.slice(1), '20000'] } }])
       await press(button('Clear'))
       expect(button('Research again').getAttribute('aria-disabled')).toBe('true')
+    })
+
+    it('a story of Research that left the epic is not counted', async () => {
+      await view({ ...MANY, stories: MANY.stories.slice(1) })
+      expect(screen.getByRole('region', { name: 'Stories' }).textContent).toContain('5 of 120 stories of the epic.')
     })
 
     it('what was chosen before is marked, also when Research has another part; a failure says why, and the choice is the way on', async () => {

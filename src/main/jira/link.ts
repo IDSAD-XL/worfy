@@ -216,12 +216,15 @@ export class JiraLinks {
         store.knowSite(site)
         const read = await readEpic(client, site, by?.id ?? ref.key, this.deps.now)
         const { id } = read.epic
+        const before = this.openedKey(projectId, id)
         const began = this.readings.keep(projectId, id, project, integration.id, site.id)
         kept = began
         // The person asks for what the site holds now, unless the read before did not come to its end.
         if (!began.unfinished) began.forgetPages()
         // One that is In work gets its comments too, below: the list does not wait for those.
-        const opened = store.link(id) === undefined ? await cancellable(run, () => this.whole(run, client, site, read, began, false, store)) : undefined
+        const opened = store.link(id) === undefined ? await cancellable(run, () => this.whole(run, client, site, read, began, false, store, before)) : undefined
+        // It may have gone to another project since the person opened it and turned a field off.
+        if (opened !== undefined) store.carryFields(opened, before)
         return { site, read, began, opened }
       })
       const { id } = read.epic
@@ -250,15 +253,20 @@ export class JiraLinks {
     }
   }
 
-  /** `read` with its pages, and with `comments` those too: worfy asks for what `kept` does not hold yet. */
-  private async whole(run: Run, client: JiraClient, site: JiraSite, read: JiraSnapshot, kept: Kept, comments: boolean, store: JiraStore): Promise<JiraSnapshot> {
+  /** `read` with its pages, and with `comments` those too: worfy asks for what `kept` does not hold yet. `before`: the key it had when it was opened last. */
+  private async whole(run: Run, client: JiraClient, site: JiraSite, read: JiraSnapshot, kept: Kept, comments: boolean, store: JiraStore, before?: string): Promise<JiraSnapshot> {
     const { id, key } = read.epic
     const heard = (now: Pick<JiraReading, 'what' | 'at' | 'total'>): void => this.readings.at(run, { id, key, ...now })
     kept.unfinished = true
     const said = comments ? await withComments(client, site, read, kept, this.deps.now, heard) : read
-    const whole = await withPages(client, site, said, store.choices(read).off, kept, heard)
+    const whole = await withPages(client, site, said, store.choices(read, before).off, kept, heard)
     kept.unfinished = false
     return whole
+  }
+
+  /** The key the epic had when it was opened last: no file has it before Start work. */
+  private openedKey(projectId: string, id: string): string | undefined {
+    return this.readings.keptOf(projectId, id)?.opened?.snapshot.epic.key
   }
 
   /** The reads of the Project that go on. */
@@ -307,6 +315,7 @@ export class JiraLinks {
       const { client, store, integration, dataDir } = this.source(projectId, { run })
       this.readings.at(run, { id, key: parseJiraRef(url)?.key ?? id, what: 'issues', at: 0, total: 0 })
       kept = this.readings.keptOf(projectId, id)
+      const before = this.openedKey(projectId, id)
       const { site, whole } = await cancellable(run, async () => {
         const { of, read, began } = await this.pace.ahead(integration.id, async () => {
           const of = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
@@ -317,7 +326,7 @@ export class JiraLinks {
           began.unfinished = true
           return { of, began, read: await readEpic(client, of, id, this.deps.now) }
         })
-        return { site: of, whole: await this.whole(run, client, of, read, began, true, store) }
+        return { site: of, whole: await this.whole(run, client, of, read, began, true, store, before) }
       })
       this.checkSource(projectId, project, integration)
       if (!this.unlinkedSince(projectId, id, unlinks)) {
@@ -325,7 +334,7 @@ export class JiraLinks {
         this.checkSite(store, site)
         store.setSource(integration.id, site)
         readOnlyOnce(dataDir, this.deps.integrations())
-        store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole)
+        store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole, before)
         this.readings.forget(projectId, id)
         this.deps.changed(projectId)
       }
@@ -628,6 +637,6 @@ export class JiraLinks {
     const { links, newer } = this.store(projectId).links()
     const access = this.access(projectId)
     const shown: JiraState = state ?? { kind: this.on(projectId).length === 0 ? 'no-integration' : 'ready' }
-    return { state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated }) => ({ id, key, title, status, updated })), newer, epic }
+    return { state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
   }
 }

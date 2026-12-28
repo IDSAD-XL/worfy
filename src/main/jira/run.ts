@@ -227,7 +227,7 @@ export class ScopingRuns {
     if (storiesFor(base, choices) === null) {
       // Triage ends at once, and the view shows the choice.
       if (work.name === 'Triage') return
-      throw new Error(`This epic has more stories now than worfy takes at once, and none of those chosen before. Choose up to ${MAX_SCOPED_STORIES} of them, and press ${work.name}${work.again === true ? ' again' : ''}.`)
+      throw new Error(`This epic has more than ${MAX_SCOPED_STORIES} stories now. Choose up to ${MAX_SCOPED_STORIES} of them, and press ${work.name}${work.again === true ? ' again' : ''}.`)
     }
     const goes = given(base, choices)
     const basis = (): string => `${JSON.stringify(store.choices(base))} ${masker.basis()}`
@@ -266,7 +266,8 @@ export class ScopingRuns {
       read: async (known) => {
         made = basis()
         const ordered = inSteadyOrder(goes)
-        const input = readerInput(ordered)
+        const hosts = store.hostsOf(base.site)
+        const input = readerInput(ordered, hosts)
         const size = JSON.stringify(input).length
         // Before Masking: it takes seconds over so much, and for nothing.
         if (size > MAX_TEXT * MAX_PORTIONS) throw new Error(`This epic has ${thousands(size)} characters of text, and ${work.name} reads ${thousands(MAX_TEXT * MAX_PORTIONS)} at most. Turn off a field with a long text, if there is one.`)
@@ -274,7 +275,7 @@ export class ScopingRuns {
         const off = await this.deps.off()
         if (off !== null) throw new Error(off)
         check()
-        const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check, (path) => placeIn(input, path)), base.site)
+        const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check, (path) => placeIn(input, path)), hosts)
         const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
         const states = new Map([maskedInput.epic, ...maskedInput.stories].map(({ key, state }) => [key, state]))
         // A request is known again by its text. The status is not of it: each issue has the longest one while the text is cut and

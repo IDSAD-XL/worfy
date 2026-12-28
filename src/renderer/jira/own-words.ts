@@ -51,10 +51,23 @@ export function settleOwnWords(one: OneEpic, questions: readonly string[], isKep
   if (words !== ownWordsOf(one)) keep(one, words)
 }
 
-/** Forgets the words about each epic of the Project that is not In work any more: begun again, it has other questions. */
-export function forgetOwnWords(projectId: string, inWork: readonly string[]): void {
-  const stay = new Set(inWork.map((id) => keyOf({ projectId, id })))
-  for (const key of kept.keys()) if (key.startsWith(`${projectId} `) && !stay.has(key)) kept.delete(key)
+/** When the work on each epic began, by the list of before. */
+const begun = new Map<string, string>()
+
+/**
+ * Forgets the words about each epic of the Project that is not In work any more, or whose work began anew since the list of
+ * before: it has other questions then, under the same ids.
+ */
+export function forgetOwnWords(projectId: string, inWork: readonly { id: string; startedAt: string }[]): void {
+  const now = new Map(inWork.map(({ id, startedAt }) => [keyOf({ projectId, id }), startedAt]))
+  for (const key of new Set([...kept.keys(), ...begun.keys()])) {
+    if (!key.startsWith(`${projectId} `)) continue
+    const before = begun.get(key)
+    const start = now.get(key)
+    if (start === undefined || (before !== undefined && before !== start)) kept.delete(key)
+    if (start === undefined) begun.delete(key)
+  }
+  for (const [key, start] of now) begun.set(key, start)
   for (const each of listeners) each()
 }
 

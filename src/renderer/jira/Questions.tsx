@@ -54,6 +54,12 @@ export function Questions({ epic, plan, decisions, open, onOpen, onDecide, root 
   }
   /** The button goes away with it, so the focus goes on: to what is still to answer, or to the heading. */
   const takeAll = (change: PlanChange): void => {
+    if (change.do === 'answer') {
+      for (const { question } of change.answers) {
+        const draft = drafts[question]
+        if (draft?.writing === true) writeOwnWords(epic, question, { ...draft, writing: false })
+      }
+    }
     onDecide(change)
     const left = questions.find(({ question, answer }) => answer === null && question.options.every((option) => option.proposed !== true))?.question.id
     if (left === undefined) return heading.current?.focus()
@@ -201,7 +207,7 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
   const choose = (value: string): void => {
     // What was written stays with it, in case the person comes back to it.
     if (value === 'other') onDraft({ text: words, sent: false, writing: true })
-    else if (draft !== undefined) onDraft({ ...draft, writing: false })
+    else if (draft !== undefined || words !== '') onDraft({ text: words, sent: false, writing: false })
     if (value === 'team') onAnswer({ kind: 'team' }, byMouse.current)
     const option = question.options.find((_, at) => value === `option ${at}`)
     if (option !== undefined) onAnswer({ kind: 'option', text: option.text }, byMouse.current)

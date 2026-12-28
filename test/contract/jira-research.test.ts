@@ -545,7 +545,7 @@ describe('nothing on the disk changes', () => {
 
   it.each([
     ['has nothing in it any more', () => [{ id: ID, key: 'ST-1', summary: 'Export' }], 'there is nothing to research'],
-    ['has too many stories by now', () => [jira.issues[0]!, ...Array.from({ length: MAX_SCOPED_STORIES + 1 }, (_, at) => ({ id: String(20_000 + at), key: `ST-${100 + at}`, summary: 'Story', parent: 'ST-1', description: 'A text.' }))], 'has more stories now than worfy takes at once'],
+    ['has too many stories by now', () => [jira.issues[0]!, ...Array.from({ length: MAX_SCOPED_STORIES + 1 }, (_, at) => ({ id: String(20_000 + at), key: `ST-${100 + at}`, summary: 'Story', parent: 'ST-1', description: 'A text.' }))], `has more than ${MAX_SCOPED_STORIES} stories now`],
   ])('the epic %s', async (_, issues, said) => {
     jira.issues = issues()
     jira.pageSize = 100

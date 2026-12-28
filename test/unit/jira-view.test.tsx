@@ -8,7 +8,8 @@ import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { OpenEpics } from '../../src/shared/jira/open-epics'
 import type { TriageView } from '../../src/shared/jira/triage'
-import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
+import type { JiraEpic } from '../../src/shared/jira/types'
+import { research, result, triage } from '../fixtures/jira/scoping'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
@@ -16,7 +17,7 @@ const DOCS = 'docs-0000000b'
 const NOW = Date.parse('2026-12-27T10:00:00Z')
 const LINKED = '33333333-3333-4333-8333-333333333333'
 
-const row = (n: number, title: string, status = { name: 'To Do', category: 'new' }): JiraRow => ({ id: String(10_055 + n), key: `ST-${n}`, title, status, updated: '2026-12-24T01:25:00.000Z' })
+const row = (n: number, title: string, status = { name: 'To Do', category: 'new' }): JiraScreen['inWork'][number] => ({ id: String(10_055 + n), key: `ST-${n}`, title, status, updated: '2026-12-24T01:25:00.000Z', startedAt: '2026-12-27T08:00:00.000Z' })
 const STORIES = [row(2, 'Download the orders report as CSV'), row(3, 'Download the orders report as PDF', { name: 'Shipped', category: 'done' })]
 const EPIC: JiraEpic = { ...row(1, 'Export of reports'), type: 'Epic', epic: true, url: 'https://example.atlassian.net/browse/ST-1', readAt: '2026-12-27T09:00:00.000Z', stories: STORIES }
 const answer = (over: Partial<JiraScreen> = {}): JiraScreen => ({ state: { kind: 'ready' }, inWork: [], newer: 0, epic: null, ...over })
@@ -29,8 +30,10 @@ const NO_TRIAGE: TriageView = { goes: { kind: 'masked' }, run: null, result: nul
 const NO_OPEN: OpenEpics = { state: { kind: 'ready' }, first: true, rows: [], next: null }
 
 type Answer = JiraScreen | OpenEpics | TriageView | { reason: string | null } | string | Promise<JiraScreen>
+/** The answers of a channel that depend on the epic it is asked about. */
+type ByEpic = (id: string) => Answer
 let calls: { channel: string; input: unknown }[]
-let answers: Record<string, Answer>
+let answers: Record<string, Answer | ByEpic>
 let emit: (channel: string, payload: unknown) => void
 let activeId: string | null
 let revision: number
@@ -54,8 +57,9 @@ beforeEach(() => {
   emit = (channel, payload) => {
     for (const each of handlers.values()) if (each.channel === channel) each.handler(payload)
   }
-  const reply = async (channel: string): Promise<IpcResult<unknown>> => {
-    const own = await answers[channel]
+  const reply = async (channel: string, input: unknown): Promise<IpcResult<unknown>> => {
+    const given = answers[channel]
+    const own = await (typeof given === 'function' ? given((input as { id: string }).id) : given)
     if (typeof own === 'string') return { ok: false, error: own }
     if (own !== undefined) return { ok: true, value: structuredClone(own) }
     if (channel === 'projects.list') return { ok: true, value: { projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }, { id: DOCS, name: 'docs', path: '/projects/docs', branch: 'main' }], activeId, revision } }
@@ -65,9 +69,9 @@ beforeEach(() => {
   }
   const bridge: WorfyBridge = {
     invoke: async (channel, input) => {
-      if (channel === 'linked.invoke') return { ok: true, value: await reply((input as { channel: string }).channel) }
+      if (channel === 'linked.invoke') return { ok: true, value: await reply((input as { channel: string }).channel, null) }
       calls.push({ channel, input })
-      return (await reply(channel)) as never
+      return (await reply(channel, input)) as never
     },
     on: (channel, handler) => {
       next += 1
@@ -253,6 +257,30 @@ describe('Start work and Unlink', () => {
     await act(async () => emit('jira.changed', { projectId: SHOP }))
     await waitFor(() => expect(rows()).toEqual([]))
     expect([ownWordsOf(here), ownWordsOf(there).q1?.text]).toEqual([{}, 'Ten.'])
+  })
+
+  it('words the person did not save go also when the epic was unlinked and begun anew while the view was hidden', async () => {
+    const { ownWordsOf, writeOwnWords } = await import('../../src/renderer/jira/own-words')
+    const [begun, other] = [{ projectId: SHOP, id: '10056' }, { projectId: SHOP, id: '10064' }]
+    const both = [row(1, 'Export of reports'), row(9, 'Another epic')]
+    answers['jira.list'] = answer({ inWork: both })
+    const show = await view()
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    for (const one of [begun, other]) writeOwnWords(one, 'q1', { text: 'Ten.', sent: false, writing: true })
+    show(false)
+    // The list has the epic each time it is read: only the time the work began tells the two apart.
+    answers['jira.list'] = answer({ inWork: [{ ...both[0]!, startedAt: '2026-12-27T09:30:00.000Z' }, both[1]!] })
+    const before = sent('jira.list').length
+    show(true)
+    await waitFor(() => expect(sent('jira.list').length).toBeGreaterThan(before))
+    await waitFor(() => expect(ownWordsOf(begun)).toEqual({}))
+    expect(ownWordsOf(other).q1?.text).toBe('Ten.')
+    // The one of now is not begun anew each time the list is read.
+    writeOwnWords(begun, 'q1', { text: 'Twenty.', sent: false, writing: true })
+    answers['jira.list'] = answer({ inWork: [{ ...both[0]!, startedAt: '2026-12-27T09:30:00.000Z' }] })
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    expect(ownWordsOf(begun).q1?.text).toBe('Twenty.')
   })
 
   it('a failed Start work leaves the epic on the screen, and «Try again» does it again', async () => {
@@ -734,6 +762,36 @@ describe('the group In work', () => {
     expect(sent('jira.list')).toHaveLength(before + 1)
     await act(async () => show(true))
     expect(sent('jira.list')).toHaveLength(before + 2)
+  })
+
+  it('from one epic to another and back: one Research on the screen, of the epic that is shown, with the words that were not saved', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const both = [row(1, 'Export of reports'), row(9, 'Another epic')]
+    // Beside the Triage stands «What the agents will get», of the same epic.
+    const context = { descriptions: 1, comments: { given: 0, read: true }, long: [], pages: [], fields: [], unread: [] }
+    const epics: Record<string, JiraEpic> = { '10056': { ...EPIC, context }, '10064': { ...EPIC, ...row(9, 'Another epic'), context } }
+    answers['jira.list'] = answer({ inWork: both })
+    answers['jira.show'] = (id) => answer({ inWork: both, epic: epics[id]! })
+    answers['jira.triage'] = (id) => triage({ result: result({ research: research({ outcome: `Outcome of ${id}.` }) }) })
+    await view()
+    const section = (name: string): HTMLElement => screen.getByRole('region', { name })
+    const go = async (name: RegExp, id: string): Promise<void> => {
+      await pressRow(name)
+      // Each is found once: getByRole fails on two.
+      await waitFor(() => expect(section('Research').textContent).toContain(`Outcome of ${id}.`))
+      expect(section('Triage')).toBeTruthy()
+    }
+    await go(/Export of reports/u, '10056')
+    fireEvent.click(within(section('Decide')).getByRole('radio', { name: /^Other answer/u }))
+    fireEvent.change(within(section('Decide')).getByRole('textbox'), { target: { value: 'Ten.' } })
+    await go(/Another epic/u, '10064')
+    expect(within(section('Decide')).queryByRole('textbox')).toBeNull()
+    await act(async () => fireEvent.click(within(section('Research')).getByRole('button', { name: 'Research again' })))
+    expect(sent('jira.researchAgain')).toEqual([{ projectId: SHOP, id: '10064' }])
+    await go(/Export of reports/u, '10056')
+    expect(within(section('Decide')).getByRole<HTMLTextAreaElement>('textbox').value).toBe('Ten.')
+    expect(errors.mock.calls.map(([text]) => String(text)).filter((text) => text.includes('same key'))).toEqual([])
+    errors.mockRestore()
   })
 
   it('another epic is opened while the one of before is asked for again: the late answer about that one does not put it back', async () => {

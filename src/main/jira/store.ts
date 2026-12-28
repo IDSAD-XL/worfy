@@ -60,6 +60,8 @@ const linkSchema = z.looseObject({
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).optional(),
   /** The ids of the stories chosen for Scoping, of an epic with too many (ticket 03). */
   chosen: z.array(jiraIdSchema).optional(),
+  /** The key of the epic in base.json whose fields that were off were carried to the project the epic is in now (carryFields). */
+  fieldsFrom: jiraKeySchema.optional(),
 })
 export type JiraLink = z.output<typeof linkSchema>
 
@@ -193,6 +195,15 @@ function writeTogether(writes: (move: Move) => void): void {
   }
 }
 
+/** What `read` gives; undefined when it cannot be read, or a newer worfy wrote it. */
+function quietly<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
 /** What stands in `file`; undefined when it is not there, or is no file: then nothing goes to its place either. */
 function bytesOf(file: string): Buffer | undefined {
   try {
@@ -270,30 +281,52 @@ export class JiraStore {
     this.keepSettings({ ...settings, site: { id: site.id, url: site.url }, fieldsOff, formerHosts })
   }
 
-  /** The project of Jira a field is off for, by the host its site has now. */
-  private projectIn(settings: JiraSettings, { epic, site }: { epic: { key: string }; site: string }): string {
-    const renamed = settings.formerHosts?.includes(new URL(site).host) === true
-    return projectOf({ epic, site: renamed ? settings.site.url : site })
+  /** The hosts an epic In work has or had: that of `site`, where it was read, and those of the Project's site. Its texts may name each. */
+  hostsOf(site: string): string[] {
+    const settings = this.settings()
+    return [...new Set([new URL(site).host, ...(settings === undefined ? [] : [new URL(settings.site.url).host, ...(settings.formerHosts ?? [])])])]
   }
 
   /**
-   * What the person chose about the epic of `of`, whose link may be there or not. While `of` has another key than the link, the
-   * fields that were off in the project it was in before are off too: a page only such a field links is not even read.
+   * The projects of Jira whose fields that are off hold for `of`: its own one, first, by the host its site has now, and those it
+   * was in while its fields were not carried from there: by the key of its link, by that of base.json, which a move an earlier
+   * worfy had read still has, and by the one it had when it was `opened`. The site of an epic In work is that of the Project.
    */
-  choices(of: Pick<JiraSnapshot, 'epic' | 'site'>): JiraChoices {
+  private projectsOf(settings: JiraSettings, { epic, site }: Pick<JiraSnapshot, 'epic' | 'site'>, opened?: string): string[] {
+    const link = this.link(epic.id)
+    const base = link === undefined ? undefined : this.baseKey(link.id)
+    const own = link !== undefined || settings.formerHosts?.includes(new URL(site).host) === true
+    const keys = [epic.key, link?.key, base === link?.fieldsFrom ? undefined : base, opened]
+    return [...new Set(keys.flatMap((key) => (key === undefined ? [] : [projectOf({ epic: { key }, site: own ? settings.site.url : site })])))]
+  }
+
+  /** The key the epic has in base.json; undefined also when that cannot be read. */
+  private baseKey(id: string): string | undefined {
+    return quietly(() => this.read(id, 'base.json', jiraSnapshotSchema))?.epic.key
+  }
+
+  /**
+   * What the person chose about the epic of `of`, whose link may be there or not. The fields that were off in a project it was in
+   * before are off too: a page only such a field links is not even read. `opened`: the key it had when it was opened last.
+   */
+  choices(of: Pick<JiraSnapshot, 'epic' | 'site'>, opened?: string): JiraChoices {
     const settings = this.settings()
-    const link = this.link(of.epic.id)
-    const projects = settings === undefined ? [] : [of.epic, ...(link === undefined ? [] : [link])].map((epic) => this.projectIn(settings, { epic, site: of.site }))
-    return { off: [...new Set(projects.flatMap((project) => settings?.fieldsOff?.[project] ?? []))], chosen: link?.chosen ?? [] }
+    const projects = settings === undefined ? [] : this.projectsOf(settings, of, opened)
+    return { off: [...new Set(projects.flatMap((project) => settings?.fieldsOff?.[project] ?? []))], chosen: this.link(of.epic.id)?.chosen ?? [] }
   }
 
   /** Turns a field of the Jira project of that epic on or off, for each of its epics. Needs settings.json (setSource). */
   setField(of: Pick<JiraSnapshot, 'epic' | 'site'>, field: string, on: boolean): void {
     const settings = this.settings()
     if (settings === undefined) throw new Error('worfy does not know which Jira site this Project works with. Open the epic by its key first.')
-    const project = this.projectIn(settings, of)
-    const off = (settings.fieldsOff?.[project] ?? []).filter((each) => each !== field)
-    this.keepSettings({ ...settings, fieldsOff: { ...settings.fieldsOff, [project]: on ? off : [...off, field] } })
+    // Those of before first: otherwise they would hold still, and the field could not be turned on.
+    const link = this.link(of.epic.id)
+    const fieldsFrom = this.carryFields(of)
+    if (link !== undefined && link.fieldsFrom !== fieldsFrom) writeVersioned(join(this.epicDir(link.id), 'link.json'), linkSchema, { ...link, fieldsFrom })
+    const { fieldsOff = {} } = this.settings() ?? settings
+    const [project = ''] = this.projectsOf(settings, of)
+    const off = (fieldsOff[project] ?? []).filter((each) => each !== field)
+    this.keepSettings({ ...settings, fieldsOff: { ...fieldsOff, [project]: on ? off : [...off, field] } })
   }
 
   /** Every Jira link, the last started first, and how many a newer worfy wrote. */
@@ -354,19 +387,17 @@ export class JiraStore {
   /**
    * Keeps the link and its snapshot. The link goes first: a folder with the team's text and no link would be on the
    * disk with nothing in the view to delete it by. Both versions are checked before either write; of a new link both
-   * files are kept, or neither. What names an issue by a key it had before follows first (moved.ts).
+   * files are kept, or neither. What names an issue by a key it had before follows first (moved.ts). `opened`: as in choices.
    */
-  save(link: JiraLink, snapshot: JiraSnapshot): void {
+  save(link: JiraLink, snapshot: JiraSnapshot, opened?: string): void {
     const dir = this.epicDir(link.id)
     const isNew = !existsSync(dir)
     checkVersion(join(dir, 'link.json'))
     checkVersion(join(dir, 'snapshot.json'))
-    if (!isNew) {
-      this.carryFields(snapshot)
-      this.carryKeys(link.id, snapshot)
-    }
+    const fieldsFrom = this.carryFields(snapshot, opened)
+    if (!isNew) this.carryKeys(link.id, snapshot)
     try {
-      write(join(dir, 'link.json'), linkSchema, link)
+      write(join(dir, 'link.json'), linkSchema, { ...link, fieldsFrom })
       write(join(dir, 'snapshot.json'), jiraSnapshotSchema, snapshot)
     } catch (error) {
       if (isNew) removeTree(dir)
@@ -374,15 +405,21 @@ export class JiraStore {
     }
   }
 
-  /** An epic that went to another project of Jira: the fields that were off for it are off there too, beside those that are off there already. */
-  private carryFields(now: JiraSnapshot): void {
+  /**
+   * An epic that went to another project of Jira: the fields that were off for it are off there too, beside those that are off
+   * there already. Returns the `fieldsFrom` its link has to keep: from base.json they are carried once, so one the person turned
+   * on since stays on.
+   */
+  carryFields(now: Pick<JiraSnapshot, 'epic' | 'site'>, opened?: string): string | undefined {
     const settings = this.settings()
-    const before = this.link(now.epic.id)
-    if (settings === undefined || before === undefined) return
-    const [from, to] = [before, now.epic].map((epic) => this.projectIn(settings, { epic, site: now.site })) as [string, string]
-    const off = settings.fieldsOff?.[from] ?? []
-    if (from === to || off.length === 0) return
-    this.keepSettings({ ...settings, fieldsOff: { ...settings.fieldsOff, [to]: [...new Set([...(settings.fieldsOff?.[to] ?? []), ...off])] } })
+    if (settings !== undefined) {
+      const [to = '', ...from] = this.projectsOf(settings, now, opened)
+      const { fieldsOff = {} } = settings
+      const off = from.flatMap((project) => fieldsOff[project] ?? [])
+      if (off.length > 0) this.keepSettings({ ...settings, fieldsOff: { ...fieldsOff, [to]: [...new Set([...(fieldsOff[to] ?? []), ...off])] } })
+    }
+    const link = this.link(now.epic.id)
+    return link === undefined ? undefined : (this.baseKey(link.id) ?? link.fieldsFrom)
   }
 
   /**
@@ -391,13 +428,6 @@ export class JiraStore {
    * by the next one. Files of a newer worfy, and those that cannot be read, stay as they are.
    */
   private carryKeys(id: string, now: JiraSnapshot): void {
-    const quietly = <T>(read: () => T): T | undefined => {
-      try {
-        return read()
-      } catch {
-        return undefined
-      }
-    }
     const dir = this.epicDir(id)
     const kept = quietly(() => ({ scoping: this.read(id, 'scoping.json', scopingSchema), answers: this.read(id, 'answers.json', answersSchema) }))
     if (kept?.scoping === undefined && kept?.answers === undefined) return
