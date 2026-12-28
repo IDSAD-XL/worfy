@@ -12,6 +12,7 @@ import { activeProject, openProject, useProjects } from '../../projects/useProje
 import { WINDOW_ESCAPE_ATTRIBUTE } from '../../theme/open-layers'
 import { showRevealed } from '../../toast/revealed'
 import { projectsInScope, showSidebarSection, useSidebarScope } from '../sidebar-scope'
+import { useSectionOnScreen } from '../sidebar-visibility'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
 
 /**
@@ -235,7 +236,7 @@ export default function AdrSection() {
   const projectsState = useProjects()
   const project = activeProject(projectsState)
   const scope = useSidebarScope((store) => store.scope)
-  const inPanel = useSidebarScope((store) => store.section === 'AdrSection')
+  const inPanel = useSectionOnScreen('AdrSection')
   const { state, error } = useDocs(project?.id)
   const [open, setOpen] = useState<{ projectId: string; path: string } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)

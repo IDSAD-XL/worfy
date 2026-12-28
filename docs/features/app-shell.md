@@ -190,7 +190,7 @@ compares may have been read up to 30 seconds before, so a reused number is told 
 Project inside the open one is listed and counted once, under its own Project. A Linked machine gets no Project that
 is kept on this Machine only. It takes the pull requests from the PR inbox as last read, so it makes no GitHub call of its own. It
 takes the waits from the Stages it already computes for the windows. A window subscribes once and stays subscribed until
-it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel, with no
+it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel or a collapsed sidebar opens on it, with no
 watcher. Only the open Project's documents are watched.
 
 ### Implementation

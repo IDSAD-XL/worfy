@@ -19,10 +19,11 @@ import { focusModeActive, useFocusState } from '../focus/focus-state'
 import { hasPreloadBridge } from '../ipc'
 import { followMenuCommand } from '../menu-command'
 import { SHORTCUTS } from '../../shared/shortcuts'
-import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
+import { knownAppSettings, setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { ariaKeys, label } from '../shortcuts/match'
 import { KIT_DIALOG_ATTRIBUTE } from '../theme/kit/Dialog'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { useSidebarScope } from './sidebar-scope'
 
 /** Which of the two saved answers counts: the one of focus mode while it is on screen. */
 export type SidebarMode = 'normal' | 'focus'
@@ -77,6 +78,25 @@ export function useSidebarVisibility(): SidebarVisibility {
   }, [saved])
   const visible = asked ?? saved[mode]
   return { visible, state: visible ? 'visible' : mode === 'focus' ? 'hidden' : 'collapsed', toggle }
+}
+
+/**
+ * Opens the sidebar in what the window shows now, unless it is open there: for a section that has to be seen, with the
+ * same answer saved as by a press on its icon. A call before main told the settings is kept as an answer of its own, so
+ * that a sidebar saved as collapsed opens too.
+ */
+export function openSidebar(): void {
+  const mode = sidebarMode()
+  if (!(useAsked.getState()[mode] ?? knownAppSettings()?.sidebar.visible[mode] ?? false)) ask(mode, true)
+}
+
+/**
+ * Whether section `id` is on the screen: the panel holds it and the sidebar is open. A section stays mounted while
+ * another one is shown and while the sidebar is collapsed, so what it does «when it comes into view» hangs on this.
+ */
+export function useSectionOnScreen(id: string): boolean {
+  const { visible } = useSidebarVisibility()
+  return useSidebarScope((state) => state.section === id) && visible
 }
 
 /**

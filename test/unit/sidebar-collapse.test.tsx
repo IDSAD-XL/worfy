@@ -9,12 +9,14 @@ import { collectExtensions } from '../../src/renderer/shell/registry'
 import { SidebarView } from '../../src/renderer/shell/Sidebar'
 import { reloadSidebarScope, setRailBadge, useSidebarScope } from '../../src/renderer/shell/sidebar-scope'
 import { ContextMenu } from '../../src/renderer/theme/kit/ContextMenu'
+import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import { MenuItem } from '../../src/renderer/theme/kit/Menu'
 
 const mounts = vi.fn()
 
 function Projects() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [open, setOpen] = useState(false)
   useEffect(() => { mounts() }, [])
   return (
     <>
@@ -24,6 +26,12 @@ function Projects() {
       <ContextMenu at={menu} onClose={() => setMenu(null)} label="Row">
         <MenuItem>Do it</MenuItem>
       </ContextMenu>
+      <button type="button" onClick={() => setOpen(true)}>
+        Rename…
+      </button>
+      <Dialog open={open} onClose={() => setOpen(false)} label="Rename" className="probe" initialFocus={(popup) => popup.querySelector('input')}>
+        <input aria-label="New name" />
+      </Dialog>
     </>
   )
 }
@@ -178,4 +186,24 @@ it('a menu of a row does not outlive its panel: it closes, and the focus goes to
   expect(document.activeElement).toBe(tab('Projects'))
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
   expect(document.activeElement).toBe(tab('Projects'))
+})
+
+it('a window opened from the panel stays with its focus: it lies over the whole app, not over the panel', async () => {
+  render(<Host />)
+  fireEvent.click(screen.getByText('Rename…'))
+  const field = screen.getByRole('textbox', { name: 'New name' })
+  expect(document.activeElement).toBe(field)
+  const focused = vi.fn()
+  document.addEventListener('focusin', focused)
+  try {
+    // ⌘B is an item of the app menu, so the window does not keep it off.
+    fireEvent.click(screen.getByText('switch'))
+    expect(document.querySelector('.w-sidebar')!.hasAttribute('data-collapsed')).toBe(true)
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
+    expect(document.activeElement).toBe(field)
+    // Not even for a moment: a screen reader would say the icon, and the field would lose its place.
+    expect(focused).not.toHaveBeenCalled()
+  } finally {
+    document.removeEventListener('focusin', focused)
+  }
 })

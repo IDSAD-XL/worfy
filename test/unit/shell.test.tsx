@@ -370,6 +370,47 @@ describe('the sidebar, hidden and shown', () => {
     expect(inputs()[1]).toEqual({ sidebar: { visible: { normal: true } } })
   })
 
+  describe('when the Assistant has to be seen (a clicked notification, «Meet Assistant», «N more»)', () => {
+    const reveal = () => act(async () => main.emit('assistant.reveal', {}))
+    const chosen = () => screen.getByRole('tab', { name: 'Assistant' }).getAttribute('aria-expanded')
+
+    it('a collapsed sidebar opens on its section, and that is saved', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(1, { normal: false })))
+      await reveal()
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+      expect(main.sets.map((set) => set.input)).toEqual([{ sidebar: { visible: { normal: true } } }])
+    })
+
+    it('in focus mode the hidden sidebar comes back, and the answer of the normal view stays', async () => {
+      const { setFocusActive } = await mount()
+      await act(async () => main.answerGet(settings(1, { normal: false, focus: false })))
+      setFocusActive(true)
+      expect(sidebar()).toBeNull()
+      await reveal()
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+      expect(main.sets.map((set) => set.input)).toEqual([{ sidebar: { visible: { focus: true } } }])
+    })
+
+    it('an open sidebar only changes the section', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(1)))
+      await reveal()
+      expect(chosen()).toBe('true')
+      expect(main.sets).toEqual([])
+    })
+
+    it('a window that just started opens it too, before main has told the settings', async () => {
+      await mount()
+      await reveal()
+      await act(async () => main.answerGet(settings(1, { normal: false })))
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+    })
+  })
+
   it('the shell that left listens to the menu no more', async () => {
     const { AppShell: FreshShell } = await import('../../src/renderer/shell/AppShell')
     const { unmount } = render(<FreshShell />)
@@ -509,6 +550,28 @@ describe('the sidebar, hidden and shown', () => {
       await menuToggle()
       expect(shown()).toBe(true)
       expect(document.activeElement).toBe(icon)
+    })
+
+    it('goes there too from the menu of the Project switcher, which is drawn outside the sidebar and goes with it', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(0)))
+      const menu = async () => {
+        await act(async () => fireEvent.click(screen.getByTestId('project-switcher')))
+        await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'All Projects' })))
+      }
+      const icon = () => screen.getByRole('tab', { name: 'Projects', hidden: true })
+      fireEvent.click(icon())
+      if (!shown()) await menuToggle()
+      await menu()
+      await menuToggle()
+      expect(shown()).toBe(false)
+      expect(document.activeElement).toBe(icon())
+      // The menu itself has the focus while the pointer is between its items.
+      await menuToggle()
+      await menu()
+      act(() => screen.getByRole('menu').focus())
+      await menuToggle()
+      expect(document.activeElement).toBe(icon())
     })
 
     it('goes to a button that is not inert: the one of the focus mode bar while the toolbar is covered', async () => {

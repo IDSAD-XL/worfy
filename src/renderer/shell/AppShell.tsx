@@ -25,6 +25,7 @@ import { FirstRun } from './FirstRun'
 import { Footer } from './footer/Footer'
 import { Sidebar } from './Sidebar'
 import { ProjectWindows } from './sidebar/ProjectsSection'
+import { KIT_POPUP_ATTRIBUTE } from '../theme/open-layers'
 import { focusRailTab, focusSidebarToggle, followSidebarCommand, outOfSight, SIDEBAR_TOGGLE_SELECTOR, useSidebarVisibility, type SidebarState } from './sidebar-visibility'
 import { useSidebarWidthVariable } from './sidebar-width'
 import { Toolbar, type ShellView, type ToolbarProject } from './Toolbar'
@@ -79,7 +80,9 @@ class SidebarFocusKeeper extends Component<{ sidebar: SidebarState; shell: RefOb
     if (previous.sidebar === this.props.sidebar) return null
     const focused = document.activeElement
     if (focused == null) return null
-    return focused.matches(SIDEBAR_TOGGLE_SELECTOR) || this.props.shell.current?.querySelector('.w-sidebar')?.contains(focused) === true ? focused : null
+    if (focused.matches(SIDEBAR_TOGGLE_SELECTOR) || this.props.shell.current?.querySelector('.w-sidebar')?.contains(focused) === true) return focused
+    // The menu of the Project switcher is drawn on <body> and goes with the switcher: its item, or the menu itself, had the focus.
+    return focused.closest(`[${KIT_POPUP_ATTRIBUTE}]`)?.querySelector('[data-project-picker]') != null ? focused : null
   }
 
   override componentDidUpdate(_props: unknown, _state: unknown, focused: Element | null): void {
@@ -220,7 +223,7 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <Footer views={views} />
       <SidebarFocusKeeper sidebar={sidebar} shell={shell} />
       {/* The Assistant's speech card at its rail icon, its badge and Prepare (worfy-assistant ticket 14); mounted while the sidebar is hidden too. */}
-      <AssistantSpeech sidebar={sidebar} onExpand={toggleSidebar} />
+      <AssistantSpeech sidebar={sidebar} />
       {/* Getting started (worfy-onboarding ticket 13): a panel in the top right corner while shown, above the window and below its dialogs;
           in the Session view under the Session's header (owner's decision Q22). */}
       <GettingStartedPanel sessionView={view === 'session'} />
