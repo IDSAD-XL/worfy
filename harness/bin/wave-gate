@@ -751,14 +751,21 @@ function loadCi(file) {
     if (st.merge && st.merge.status === "pending") fail(`${file}: the merge of this set is not finished (merge.status pending): run merge first`)
     return st
 }
+// The workflow a `gh workflow run <workflow>` of a shell command names, as the shell gives it to gh: a name with a space
+// comes in quotes or with a backslash before it ("Full CI", 'Full CI', Full\ CI). null — none is named right after `run`.
+function workflowOf(command) {
+    const m = /\bgh\s+workflow\s+run\s+(?!-)((?:"(?:\\[^]|[^"\\])*"|'[^']*'|\\[^]|[^\s"'\\;&|])+)/.exec(command)
+    if (!m) return null
+    return m[1].replace(/"((?:\\[^]|[^"\\])*)"|'([^']*)'|\\([^])/g, (_all, double, single, escaped) => (double !== undefined ? double.replace(/\\(["\\$`])/g, "$1") : (single ?? escaped)))
+}
 // The run the dispatch created: the URL `gh workflow run` prints, else the newest workflow_dispatch run on the
 // dispatched commit that was created after the dispatch (2 min for clock skew), of the workflow the command names.
 async function findRun(st, text) {
     const m = RUN_URL.exec(text || "")
     if (m) return { run_id: Number(m[1]), url: m[0] }
     const args = ["run", "list", "--branch", st.branch, "--commit", st.ci_run.commit, "--event", "workflow_dispatch", "--json", "databaseId,url,createdAt", "--limit", "20"]
-    const wf = /\bgh\s+workflow\s+run\s+([^\s-][^\s]*)/.exec(st.ci_run.command)
-    if (wf) args.push("--workflow", wf[1])
+    const wf = workflowOf(st.ci_run.command)
+    if (wf) args.push("--workflow", wf)
     const since = Date.parse(st.ci_run.dispatched_at) - 120000
     const tries = seconds("WAVE_GATE_CI_TRIES", 12)
     for (let i = 0; i < tries; i++) {
