@@ -244,7 +244,7 @@ export type AccountChange = z.output<(typeof projectsAccountsSet)['output']>
 /**
  * A Project's own word list for Masking, in plain text (worfy-prompt-privacy ticket 05). Of any length, as the store keeps it:
  * «Always mask» puts a whole token or key on it, and a list refused here could be neither read nor edited (worfy-polish ticket
- * 532). What a person adds in Project settings has the limits of writeProjectWords.
+ * 532). What a person adds in Project settings has the limits of wordsRefusal (src/main/projects/settings.ts).
  */
 const ownWordsSchema = z.object({ words: z.array(z.string()) })
 
