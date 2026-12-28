@@ -19,7 +19,7 @@ the terms: start with [Concepts](concepts.md).
 | Work track | **Limits by Epic** beside Hours by Epic and the period's total with its cache losses; a click opens Where the Limits went for the period, with a Vendors tab too; the Span panel's Tokens, Read from cache and Share of the week | [Work track](work-track.md) |
 | The Canvas | A chip such as `≈3% · 91% cached` on a Ticket card and on a Session Node; the Orchestrator's Node shows the chip where its dollars were | [Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas" |
 | Session view | The header field **Week**: the Session's share of the week, where Cost was | [Sessions](sessions.md) |
-| Before a cache loss | The model list, the line over the input field and the Auto-continue countdown say what the next request reads again; the Orchestrator's line offers "New Orchestrator Session" with what a new start reads | [Sessions](sessions.md), "Lines before a cache loss" |
+| Before a cache loss | The model list, the line over the input field and the Auto-continue countdown say what the next request reads again; the Orchestrator's line offers "New Orchestrator Session" with what a new start reads, unless background tasks live | [Sessions](sessions.md), "Lines before a cache loss" |
 | Assistant | Its section and Settings → Assistant take the share of the 7-day window from the ledger while the ledger has an estimate | [Assistant](assistant.md) |
 | The command line | `node scripts/agent-cost.mjs --calibrate` prints the calibration: U, the window's start, W by source, k and its spread | `scripts/agent-cost.mjs` |
 

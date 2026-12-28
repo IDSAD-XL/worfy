@@ -1453,6 +1453,68 @@ describe('SessionPanel', () => {
     expect(field.value).toBe('')
   })
 
+  // worfy-polish ticket 539: after «Stop Sessions and change» of the Project's account a message to the Orchestrator failed.
+  describe('a message to a Session that was closed', () => {
+    const type = async (name: string, message: string) => {
+      const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name })
+      fireEvent.change(field, { target: { value: message } })
+      await act(async () => {
+        fireEvent.keyDown(field, { key: 'Enter' })
+      })
+      return field
+    }
+    const given = (...channels: string[]) => asked.filter((each) => channels.includes(each.channel))
+
+    it('the Orchestrator is opened first, and the message goes to the Session it opened', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      answers['orchestrator.open'] = () => view({ sessionId: 'opened-2', state: 'starting', version: 2 })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', 'go on')
+      expect(asked.slice(before).filter((each) => ['orchestrator.open', 'agent.send'].includes(each.channel))).toEqual([
+        { channel: 'orchestrator.open', input: { projectId: 'alpha' } },
+        { channel: 'agent.send', input: { sessionId: 'opened-2', text: 'go on' } },
+      ])
+    })
+
+    it('one that does not open: the field says why and keeps the message, and nothing is sent', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      delete answers['orchestrator.open']
+      const field = await type('Message Orchestrator', 'go on')
+      expect(screen.getByRole('alert').textContent).toBe('no orchestrator.open')
+      expect(field.value).toBe('go on')
+      expect(given('agent.send')).toEqual([])
+    })
+
+    it('a Session Node is resumed first, as its Node on the Canvas does', async () => {
+      answers['orchestrator.view'] = () => ({ view: null })
+      const node = { projectId: 'alpha', nodeId: 'node-1', vendor: 'claude' as const, sessionId: 'live-1', sdkSessionId: 'live-1', state: 'closed' as const, error: null, cwd: '/p', model: 'claude-opus-5-5', version: 1 }
+      answers['sessions.start'] = () => ({ ...node, sessionId: 'pending-9', state: 'starting', version: 2 })
+      const guard = renderGuard()
+      const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+      const nodeSessions = await import('../../src/renderer/session/node-sessions')
+      guard()
+      nodeSessions.acceptSessionNodeView(node)
+      render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={[]} />)
+      await screen.findByText('claude-opus-5-5')
+      await type('Message Session', 'go on')
+      expect(given('sessions.start', 'agent.send')).toEqual([
+        { channel: 'sessions.start', input: { projectId: 'alpha', nodeId: 'node-1' } },
+        { channel: 'agent.send', input: { sessionId: 'pending-9', text: 'go on' } },
+      ])
+    })
+
+    it('a side question starts nothing', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', '/btw What broke?')
+      expect(asked.slice(before).map((each) => each.channel)).not.toContain('orchestrator.open')
+      expect(given('agent.send')).toEqual([])
+    })
+  })
+
   // worfy-polish ticket 319: the field knows a lost answer by the error as the link gives it.
   it('a message whose answer the link lost: the field says it may have been sent', async () => {
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy

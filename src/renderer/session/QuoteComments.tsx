@@ -139,7 +139,7 @@ export interface QuoteCommentsLayer {
   /** Comments in the round. */
   count: number
   /** The message as it goes with the round's comments, its images read back from main, or why it cannot go. */
-  compose: (message: OutgoingMessage) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
+  compose: (message: OutgoingMessage, to?: string) => Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }>
   /** The round went in a message with this text: it leaves the tray and waits for its prompt, under `key` (followQuotes). */
   sent: (round: readonly QuoteComment[], text: string, key?: string | null) => void
   /** For the Transcript: the row to bring into view, and what to do once it is there. */
@@ -646,12 +646,12 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
   /** The prompts the transcript showed when the message with the last round was put together, before it went. */
   const promptsBefore = useRef<QuoteCommentsOptions['prompts']>([])
   const compose = useCallback(
-    async (message: OutgoingMessage): Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }> => {
+    async (message: OutgoingMessage, to: string | null = sessionId): Promise<{ message: OutgoingMessage; round: QuoteComment[] } | { error: string }> => {
       promptsBefore.current = prompts
       // The bytes of images this window did not read (before a restart) come back from main's copies.
       const missing = all.flatMap((each) => each.images).filter((image) => imageDataOf(image.ref) === undefined)
-      if (missing.length > 0 && sessionId !== null) {
-        const result = await invoke('agent.attach', { sessionId, sources: missing.map((image) => ({ kind: 'kept' as const, name: image.name, ref: image.ref, mediaType: image.mediaType })) })
+      if (missing.length > 0 && to !== null) {
+        const result = await invoke('agent.attach', { sessionId: to, sources: missing.map((image) => ({ kind: 'kept' as const, name: image.name, ref: image.ref, mediaType: image.mediaType })) })
         if (!result.ok) return { error: result.error }
         for (const [index, answer] of result.value.results.entries()) {
           const image = missing[index]

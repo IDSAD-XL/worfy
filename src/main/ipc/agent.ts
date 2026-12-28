@@ -492,11 +492,12 @@ export function agentHandlers(
       registry().noteInput(sessionId, 'restarted the Session')
       return session.restart()
     }),
-    defineHandler(agentClose, ({ sessionId }) => {
+    defineHandler(agentClose, ({ sessionId, endTasks }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, 'closed the Session')
-      // A turn is interrupted first (ticket 18); closing with the app is not refused.
-      const refusal = closeRefusal(session.state)
+      // A turn is interrupted first (ticket 18), and background tasks end only when the person says so; closing with the
+      // app is not refused.
+      const refusal = closeRefusal(session, 'closing it', endTasks)
       if (refusal !== null) throw new Error(refusal)
       session.close()
     }),

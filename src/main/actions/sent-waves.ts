@@ -37,6 +37,8 @@ interface SentWave {
   before: ReadonlySet<string> | null
   /** Of a text that counts only the tasks begun in its own turn: their ids, and whether that turn runs. Null for a Wave. */
   own: { tasks: Set<string>; inTurn: boolean } | null
+  /** Told the conversation the Wave's turn begins in, once; null: told, or nobody asks. */
+  began: ((sdkSessionId: string) => void) | null
 }
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
@@ -55,14 +57,16 @@ export class SentWaves {
 
   /**
    * The Wave of `epic` went to the Orchestrator: at once, or into its queue. `ownTurn`: only the tasks begun in the turn
-   * of this text count as its own.
+   * of this text count as its own. `began` is told the conversation its turn begins in, by the `init` after its `prompt`:
+   * what waits in the queue may go after a `/clear` (worfy-polish ticket 539).
    */
-  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', ownTurn = false): void {
-    const wave: SentWave = { projectId, epic, text, before: null, own: ownTurn ? { tasks: new Set(), inTurn: false } : null }
+  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', { ownTurn = false, began = null }: { ownTurn?: boolean; began?: SentWave['began'] } = {}): void {
+    const wave: SentWave = { projectId, epic, text, before: null, own: ownTurn ? { tasks: new Set(), inTurn: false } : null, began }
     if (delivery === 'sent') this.begins(wave, this.deps.session(projectId))
     this.waves.set(JSON.stringify([projectId, epic]), wave)
     this.stop ??= this.deps.observe((sessionId, event) => {
       if (event.type === 'prompt') this.prompted(sessionId, event.text)
+      else if (event.type === 'init') this.begun(sessionId, event.sdkSessionId)
       else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
       else if (event.type === 'state' && !inTurn(event.state)) this.turnEnded(sessionId)
     })
@@ -94,6 +98,11 @@ export class SentWaves {
       const session = this.deps.session(wave.projectId)
       if (session?.id !== sessionId) continue
       if (wave.own !== null) wave.own.inTurn = false
+      // Back in the queue, as its process died before the turn: it waits again.
+      if (wave.text !== text && session.queued().items.some((item) => item.text === wave.text)) {
+        wave.before = null
+        continue
+      }
       // The same text typed by hand while tasks of the Wave live does not make them old.
       if (wave.before !== null && tasksOf(session, wave, wave.before).length > 0) continue
       if (wave.text === text) this.begins(wave, session)
@@ -109,6 +118,16 @@ export class SentWaves {
 
   private turnEnded(sessionId: string): void {
     for (const wave of this.waves.values()) if (wave.own !== null && this.deps.session(wave.projectId)?.id === sessionId) wave.own.inTurn = false
+  }
+
+  /** The Session `sessionId` began a turn in the conversation `sdkSessionId`: the Wave whose `prompt` it took runs there. */
+  private begun(sessionId: string, sdkSessionId: string): void {
+    for (const wave of this.waves.values()) {
+      if (wave.before === null || wave.began === null || this.deps.session(wave.projectId)?.id !== sessionId) continue
+      const { began } = wave
+      wave.began = null
+      began(sdkSessionId)
+    }
   }
 
   /** A task from before the Wave that ended and works again, under the same id, works for the Wave. */

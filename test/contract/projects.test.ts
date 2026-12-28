@@ -1249,7 +1249,7 @@ describe('a Project local to this Machine (localOnly)', () => {
       get: (sessionId: string) => {
         const session = sessions.get(sessionId)
         if (session === undefined) throw new Error(`No live Session ${sessionId}`)
-        return { ...session, state: 'idle', close: () => undefined }
+        return { ...session, state: 'idle', turnWorks: false, backgroundTasks: () => [], close: () => undefined }
       },
       list: () => [...sessions].map(([sessionId, { cwd }]) => ({ sessionId, sdkSessionId: null, cwd, state: 'idle' })),
       noteInput,
