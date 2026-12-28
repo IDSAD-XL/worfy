@@ -120,9 +120,12 @@ export class SummaryTeller {
     if (this.watchers.delete(watcher)) this.look()
   }
 
-  /** Something may have changed: one look after the work of this turn, however many times it is said. */
+  /**
+   * Something may have changed: one look after the work of this turn, however many times it is said. With no tab open only
+   * while a request is out, the one of the button: turning the Assistant off stops that too.
+   */
   signal(): void {
-    if (this.soon !== null || this.stopped || this.watchers.size === 0) return
+    if (this.soon !== null || this.stopped || (this.watchers.size === 0 && this.out === null)) return
     this.soon = setTimeout(() => {
       this.soon = null
       this.look()
@@ -270,7 +273,7 @@ export class SummaryTeller {
     const sent = digest instanceof Promise
       ? digest.then((read) => {
           // Off, or the tab closed, while the Tickets were read: nothing went out, and nothing goes.
-          if (!byHand && this.watchers.size === 0) abort.abort()
+          if (!this.deps.on() || (!byHand && this.watchers.size === 0)) abort.abort()
           abort.signal.throwIfAborted()
           return send(read)
         })

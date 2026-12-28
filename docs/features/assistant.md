@@ -639,7 +639,7 @@ items of the first section of its file, or its `**What to build:**` paragraph wh
 without tables and code. main reads these files only when a request goes, a few at a time, only for the Tickets that go
 into it, for 5 seconds at most, from where the status of the Ticket came: its worktree branch, the main branch, the
 Project folder or the Workflow folder. A Ticket whose file is not read goes by its title, and a change of that text alone
-asks for no new Summary. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
+asks for no new Summary. These texts take room only from other Tickets, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
 400, what a Ticket is for at 700, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
 the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. A Session whose turn ended while a request of its Subagent still waits is told as one that waits for the user, with the request. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.

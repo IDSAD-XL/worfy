@@ -12,7 +12,7 @@ Summary писала: «Локальные проверки прошли (8509 �
 
 ## 2. Что человек получит от Ticket-а
 
-Code: `src/main/assistant/summary/ticket-text.ts:19-32` · key lines: 21, 26
+Code: `src/main/assistant/summary/ticket-text.ts:19-33` · key lines: 21, 26
 
 ```ts
 export function ticketPurpose(markdown: string): string | null {
@@ -23,7 +23,8 @@ export function ticketPurpose(markdown: string): string | null {
   const words: string[] = label ? [lines[start]!.text.replace(WHAT_TO_BUILD, '')] : []
   for (const { text, code } of lines.slice(start + 1)) {
     if (!code && HEADING.test(text)) break
-    if (label && (code || text.trim() === '')) break
+    // An empty line ends the paragraph, not one between the label and its first words.
+    if (label && (code || (text.trim() === '' && words.some((each) => each.trim() !== '')))) break
     if (!code && !TABLE_OR_RULE.test(text)) words.push(text.replace(LINE_MARK, ''))
   }
   const purpose = words.join('\n').trim()
@@ -56,7 +57,7 @@ Code: `src/main/ipc/tickets.ts:59-62` · key lines: 60
 
 ## 4. Записи для модели
 
-Code: `src/main/assistant/summary/digest.ts:205-214` · key lines: 210
+Code: `src/main/assistant/summary/digest.ts:206-215` · key lines: 211
 
 ```ts
       record: (say, purpose) => ({
@@ -95,7 +96,7 @@ Code: `src/main/assistant/summary/install.ts:112-122` · key lines: 113, 117, 11
   }
 ```
 
-- Что делает: читает по четыре файла, важные раньше, и каждый раз собирает сводку заново. Первый, который не поместился, идёт по названию, и чтение кончается. Через 5 секунд кончается в любом случае.
+- Что делает: читает по четыре файла, важные раньше, и каждый раз собирает сводку заново. Первый, который не поместился, идёт по названию, и чтение кончается. Через 5 секунд кончается в любом случае. Место у текстов только то, которое Ticket-ы заняли бы без них (`fitting` в `digest.ts`): то, что ждёт человека, они не вытесняют.
 - Почему здесь: ticket требует читать только то, что идёт в сводку. Сколько войдёт, заранее неизвестно: каждый текст занимает место следующих.
 - Без него: читались бы все Ticket-ы, а зависший диск держал бы запрос.
 - Требование: [Что делаем](../issues/516-summary-tells-of-features.md#что-делаем)
@@ -103,13 +104,13 @@ Code: `src/main/assistant/summary/install.ts:112-122` · key lines: 113, 117, 11
 
 ## 6. Tab закрыли, пока файлы читались
 
-Code: `src/main/assistant/summary/teller.ts:270-277` · key lines: 273, 274
+Code: `src/main/assistant/summary/teller.ts:273-280` · key lines: 276, 277
 
 ```ts
     const sent = digest instanceof Promise
       ? digest.then((read) => {
           // Off, or the tab closed, while the Tickets were read: nothing went out, and nothing goes.
-          if (!byHand && this.watchers.size === 0) abort.abort()
+          if (!this.deps.on() || (!byHand && this.watchers.size === 0)) abort.abort()
           abort.signal.throwIfAborted()
           return send(read)
         })
@@ -120,7 +121,7 @@ Code: `src/main/assistant/summary/teller.ts:270-277` · key lines: 273, 274
 - Почему здесь: запрос уходит из этого файла, и правило «только пока человек смотрит» записано в его начале.
 - Без него: запрос за деньги уходит, когда текст никто не ждёт.
 - Требование: [Что делаем](../issues/516-summary-tells-of-features.md#что-делаем)
-- Риски и пробелы test-ов: запрос по кнопке человека уходит и при закрытом tab-е, как раньше.
+- Риски и пробелы test-ов: запрос по кнопке человека уходит и при закрытом tab-е, как раньше, но не при выключенном Assistant-е. Ушедший запрос выключение останавливает.
 
 ## 7. О чём просит инструкция
 
@@ -137,7 +138,7 @@ Code: `src/main/assistant/summary/instructions.ts:27-30` · key lines: 28, 30
 - Почему здесь: ticket называет файл и список слов.
 - Без него: модель повторяет слова агентов о проверках.
 - Требование: [Что делаем](../issues/516-summary-tells-of-features.md#что-делаем)
-- Риски и пробелы test-ов: test видит, что правила есть, но не то, что модель их слушает. Настоящую Haiku мерит Orchestrator.
+- Риски и пробелы test-ов: test видит, что правила есть, но не то, что модель их слушает. На настоящей Haiku Orchestrator получил шесть верных ответов из шести; два из них длиннее 150 слов.
 
 ## 8. Разметка ответа
 
@@ -202,8 +203,8 @@ function Block({ block }: { block: SummaryBlock }): ReactElement {
 ## 11. Как проверено
 
 - 106 test-файлов затронутых модулей; изменённые с `--repeats 9`; `pnpm typecheck`; eslint; `check-feature-docs`, `check-cyrillic`, `check-personal`; gate fast: exit 0.
-- 33 mutant-а: 30 красные сразу, для двух дописаны test-ы. Один выжил и ничего не меняет в поведении: он убирает память Masking, она нужна для скорости.
-- Не запускались настоящая Haiku, e2e, окно приложения и Windows.
+- 41 mutant: 38 красные сразу, для двух дописаны test-ы. Один выжил и ничего не меняет в поведении: он убирает память Masking, она нужна для скорости.
+- Не запускались e2e, окно приложения и Windows.
 
 ## Проверить себя
 
@@ -217,4 +218,4 @@ function Block({ block }: { block: SummaryBlock }): ReactElement {
 
 ### 3. Зачем смотреть на tab ещё раз перед самым запросом?
 Ответ: решение принято до чтения файлов. Пока они читались, tab могли закрыть, а запрос стоит денег.
-Строки: `src/main/assistant/summary/teller.ts:270-277`
+Строки: `src/main/assistant/summary/teller.ts:273-280`

@@ -14,7 +14,8 @@
 //   the others out.
 // - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
 // - A Ticket says what the person gets by it: the first section of its file (ticket-text.ts, ticket 516), which install.ts
-//   reads only for the Tickets that go into a digest. The workflow model and the window never have it.
+//   reads only for the Tickets that go into a digest. It takes room from other Tickets alone, never from what waits or any
+//   other record. The workflow model and the window never have it.
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { isUrgentItem, SOURCE_LABELS, SUMMARY_HOURS } from '../../../shared/assistant/window'
@@ -355,11 +356,37 @@ export interface Digest {
   told: SummaryEntry[]
 }
 
+interface MadeRecord {
+  entry: SummaryEntry
+  kind: string
+  /** The line of the digest, and the same without what a Ticket is for. */
+  line: string
+  plain: string
+}
+
+/** The records that go into `room`: `first`, then its share for each kind, then the room that is left, by weight. */
+function fitting(made: readonly MadeRecord[], lineOf: (each: MadeRecord) => string, room: number, first: ReadonlySet<MadeRecord> = new Set()): Set<MadeRecord> {
+  const chosen = new Set<MadeRecord>()
+  const kinds = new Map(made.map((each) => [each.kind, 0]))
+  let size = 0
+  const take = (each: MadeRecord, bound: number): void => {
+    const length = lineOf(each).length + 1
+    const own = kinds.get(each.kind)! + length
+    if (chosen.has(each) || own > bound || size + length > room) return
+    chosen.add(each)
+    kinds.set(each.kind, own)
+    size += length
+  }
+  for (const each of first) take(each, room)
+  for (const bound of [room / Math.max(1, kinds.size), room]) for (const each of made) take(each, bound)
+  return chosen
+}
+
 export function digestOf(entries: readonly SummaryEntry[], now: number, maskOf: MaskOf, max: number, purposes: Purposes): Digest {
   const lines = [JSON.stringify({ kind: 'now', time: clockText(now), zone: Intl.DateTimeFormat().resolvedOptions().timeZone })]
   const rest = (count: number): string => JSON.stringify({ kind: 'left out', records: count, why: 'they do not fit here; the tab Waits for you shows everything that waits' })
-  let size = lines[0]!.length + 1 + rest(entries.length).length
-  const made: { entry: SummaryEntry; kind: string; line: string; in: boolean }[] = []
+  const room = max - (lines[0]!.length + 1 + rest(entries.length).length)
+  const made: MadeRecord[] = []
   for (const entry of entries) {
     const mask = maskOf(entry.owner)
     if (mask === null) continue
@@ -368,25 +395,19 @@ export function digestOf(entries: readonly SummaryEntry[], now: number, maskOf: 
       const masked = mask(text).replace(/\s+/gu, ' ').trim()
       return masked.length > cut ? `${cutMasked(masked, cut - 1)}…` : masked
     }
-    const record = entry.record(say, purposes.get(entry.id))
-    // The name of a Project may hold a word it hides, as any other text of it.
-    const line = JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
-    made.push({ entry, kind: entry.id.slice(0, entry.id.indexOf(':')), line, in: false })
-  }
-  const kinds = new Map(made.map((each) => [each.kind, 0]))
-  const share = (max - size) / Math.max(1, kinds.size)
-  // Its share for each kind, then the room that is left, by weight.
-  for (const bound of [share, Number.POSITIVE_INFINITY]) {
-    for (const each of made) {
-      const length = each.line.length + 1
-      const own = kinds.get(each.kind)! + length
-      if (each.in || own > bound || size + length > max) continue
-      each.in = true
-      kinds.set(each.kind, own)
-      size += length
+    const lineOf = (purpose?: string | null): string => {
+      const record = entry.record(say, purpose)
+      // The name of a Project may hold a word it hides, as any other text of it.
+      return JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
     }
+    const plain = lineOf()
+    const purpose = purposes.get(entry.id)
+    made.push({ entry, kind: entry.id.slice(0, entry.id.indexOf(':')), plain, line: purpose == null ? plain : lineOf(purpose) })
   }
-  const told = made.filter((each) => each.in)
+  // The texts of Tickets take only the room the Tickets have without them: no other record gives its place to one.
+  const plain = fitting(made, (each) => each.plain, room)
+  const chosen = fitting(made, (each) => each.line, room, new Set([...plain].filter((each) => each.entry.ticket === undefined)))
+  const told = made.filter((each) => chosen.has(each))
   lines.push(...told.map((each) => each.line))
   if (told.length < made.length) lines.push(rest(made.length - told.length))
   return { text: lines.join('\n'), told: told.map((each) => each.entry) }

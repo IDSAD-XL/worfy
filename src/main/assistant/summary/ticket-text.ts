@@ -24,7 +24,8 @@ export function ticketPurpose(markdown: string): string | null {
   const words: string[] = label ? [lines[start]!.text.replace(WHAT_TO_BUILD, '')] : []
   for (const { text, code } of lines.slice(start + 1)) {
     if (!code && HEADING.test(text)) break
-    if (label && (code || text.trim() === '')) break
+    // An empty line ends the paragraph, not one between the label and its first words.
+    if (label && (code || (text.trim() === '' && words.some((each) => each.trim() !== '')))) break
     if (!code && !TABLE_OR_RULE.test(text)) words.push(text.replace(LINE_MARK, ''))
   }
   const purpose = words.join('\n').trim()

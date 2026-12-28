@@ -60,6 +60,9 @@ describe('what a Ticket is for', () => {
     expect(ticketPurpose('# 02: A title\n\nStatus: open\n\n**What to build:** the cart shows\nthe VAT.\n\nMore of it.\n\n## Done when\n\n- [ ] It does\n')).toBe('the cart shows\nthe VAT.')
     // With no section at all too.
     expect(ticketPurpose('# 02: A title\n\n**What to build:** the cart shows the VAT.')).toBe('the cart shows the VAT.')
+    // Its text may stand below the label, after empty lines; the label alone says nothing.
+    expect(ticketPurpose('# 02: A title\n\n**What to build:**\n\n  \nthe cart shows\nthe VAT.\n\nMore of it.\n')).toBe('the cart shows\nthe VAT.')
+    expect(ticketPurpose('# 02: A title\n\n**What to build:**\n\n## Done when\n\nWords.\n')).toBeNull()
     // Under a heading it is a part of that section.
     expect(ticketPurpose('# 02: A title\n\n## First\n\nWords.\n\n**What to build:** more.\n')).toBe('Words.\n\n**What to build:** more.')
   })
@@ -179,6 +182,24 @@ describe('many Tickets with long texts', () => {
     // The others by their titles.
     expect([full.length, tickets(records).length]).toEqual([3, 6])
   })
+
+  it('never take the place of a record that waits for the person, or of any other', async () => {
+    w.workflow(SHOP.path, { epics, tickets: Array.from({ length: 12 }, (_, n) => ticket(n + 1)) })
+    for (let n = 0; n < 40; n++) w.items.push(waits({ id: `m${n}`, text: `${n} ${'Long words of a question. '.repeat(30)}`, source: 'workflow', kind: 'unread' }))
+    const others = (records: readonly Record<string, unknown>[]): Record<string, unknown>[] => records.filter((each) => !['now', 'ticket', 'left out'].includes(String(each.kind)))
+    // No file can be read yet.
+    const plain = others((await asked()).records)
+    expect(plain.filter((each) => each.kind === 'waits for the person').length).toBeGreaterThan(20)
+    await w.asked[0]!.answer('Much waits.')
+    for (let n = 1; n <= 12; n++) w.ticketTexts.set(`cart/${n}`, LONG)
+    w.teller.again()
+    await vi.advanceTimersByTimeAsync(0)
+    const { digest, records } = w.asked[1]!
+    expect(others(records)).toEqual(plain)
+    expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX)
+    expect(tickets(records)[0]).toMatchObject({ about: 'Ticket 1' })
+    expect(tickets(records)[0]).toHaveProperty('what_it_is_for')
+  })
 })
 
 describe('when the files are read', () => {
@@ -231,6 +252,45 @@ describe('when the files are read', () => {
     expect(w.logged).toEqual([])
     expect(w.teller.view().writing).toBe(false)
     expect(w.teller.view().problem?.kind).not.toBe('failed')
+  })
+
+  describe('a request of the button, its tab closed after it', () => {
+    let read: (text: string) => void
+    beforeEach(async () => {
+      w.workflow(SHOP.path, { epics, tickets: [ticket(1)] })
+      w.ticketTexts.set('cart/1', new Promise((resolve) => (read = resolve)))
+      w.teller.open('window')
+      await vi.advanceTimersByTimeAsync(0)
+      w.teller.again()
+      w.teller.close('window')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const done = async (): Promise<void> => {
+      read(file('The cart shows the VAT.'))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+
+    it('goes all the same', async () => {
+      await done()
+      expect(w.asked).toHaveLength(1)
+    })
+
+    it('does not go once the Assistant is off, though no change of it was told yet', async () => {
+      w.on = false
+      await done()
+      expect(w.asked).toEqual([])
+      expect(w.logged).toEqual([])
+      expect(w.teller.view()).toMatchObject({ writing: false, problem: { kind: 'off' } })
+    })
+
+    it('is stopped when the Assistant is turned off while it is out', async () => {
+      await done()
+      w.on = false
+      w.changed()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(w.asked[0]!.signal.aborted).toBe(true)
+      expect(w.teller.view()).toMatchObject({ writing: false, problem: { kind: 'off' } })
+    })
   })
 })
 
