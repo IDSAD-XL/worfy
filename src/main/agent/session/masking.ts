@@ -60,7 +60,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { findAllValues, findOfDetectors, isPathUnder } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
-import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
+import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, spellingPattern, withoutClosingMarks } from '../../../shared/masking/words'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import { readAgain, refusedBySystem } from '../../storage/json-file'
@@ -595,11 +595,11 @@ function otherSpellings(type: ValueType, value: string): Spellings | null {
     case 'HOST':
     case 'NAME':
     case 'WORD': {
-      const oneWord = /^[\p{L}\p{N}_]+$/u.test(value)
-      if ((value.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
-      const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{N}_]*\\p{Lu})' : ''
-      const body = value.split(/\s+/).map(literal).join('\\s+')
-      return { as: 'WORD', form, pattern: wholeWord(`${capital}(?i:${body})`) }
+      const composed = value.normalize('NFC')
+      const oneWord = /^[\p{L}\p{N}_]+$/u.test(composed)
+      if ((composed.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
+      const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{M}\\p{N}_]*\\p{Lu})' : ''
+      return { as: 'WORD', form, pattern: wholeWord(`${capital}(?i:${spellingPattern(value).join('')})`) }
     }
     case 'CARD':
     case 'PHONE':

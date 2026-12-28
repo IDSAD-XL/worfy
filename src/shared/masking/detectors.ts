@@ -23,7 +23,7 @@ import {
 } from './command-forms'
 import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
-import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, withoutClosingMarks } from './words'
+import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
 export interface Found {
@@ -1159,15 +1159,33 @@ export function untakenParts(text: string, taken: Uint8Array, more: readonly Fou
   return parts
 }
 
-/** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
+/** So many characters of an own word go into one pattern: RegExp refuses one of tens of thousands, with the word in its error. */
+const PATTERN_LENGTH = 1000
+const WORD_BEFORE = String.raw`(?<![\p{L}\p{N}_])`
+const WORD_AFTER = String.raw`(?![\p{L}\p{N}_])`
+
+/**
+ * The Project's own words, each as a whole word in any case and any Unicode form; spaces inside an entry match any spaces. A
+ * very long one is looked for by its start, and the rest of it is read on from there.
+ */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
   for (const word of words) {
-    const parts = word.trim().split(/\s+/).filter(Boolean)
-    if (parts.length === 0) continue
-    const body = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
-    for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])`, 'giu'))) {
-      found.push({ start: match.index, end: match.index + match[0].length, type: 'WORD' })
+    const pieces = spellingPattern(word)
+    if (pieces.length === 0) continue
+    const isLast = (from: number): boolean => from + PATTERN_LENGTH >= pieces.length
+    const source = (from: number): string => pieces.slice(from, from + PATTERN_LENGTH).join('') + (isLast(from) ? WORD_AFTER : '')
+    const rests: RegExp[] = []
+    const head = new RegExp(WORD_BEFORE + source(0), 'giu')
+    for (let match = head.exec(text); match; match = head.exec(text)) {
+      let end: number | null = head.lastIndex
+      for (let from = PATTERN_LENGTH, at = 0; end !== null && from < pieces.length; from += PATTERN_LENGTH, at++) {
+        const rest = (rests[at] ??= new RegExp(source(from), 'iuy'))
+        end = matchesAt(text, rest, end) ? rest.lastIndex : null
+      }
+      if (end !== null) found.push({ start: match.index, end, type: 'WORD' })
+      // The start of a long word may stand inside another start of it.
+      head.lastIndex = end ?? match.index + 1
     }
   }
   return found
