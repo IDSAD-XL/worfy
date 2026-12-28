@@ -198,7 +198,7 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   Пока окно показывает Project, worfy запускает `git fetch --prune origin <main>`, когда окно открывает его, каждые 2
   минуты и когда окно получает фокус (не чаще раза в 30 с); Project, за которым следят только Autopilot или уведомления,
   fetch не получает, а fetch из терминала тоже виден. С GitHub он идёт от аккаунта, который называет Profile
-  ([Gate and GitHub](gate-and-github.md#github-access)); если GitHub отказал, строка о неудавшемся fetch называет
+  ([Gate and GitHub](gate-and-github.md#github-access)); если GitHub отказал и ему, и вашему логину, строка о неудавшемся fetch называет
   аккаунт. Fetch ничего не спрашивает: ни запроса пароля, ни окна credentials,
   ssh в batch mode (`-o BatchMode=yes` получает только команда, которая сама запускает ssh, после ведущих слов
   `NAME=value` и `env`; plink, TortoiseGitPlink и другие программы остаются как есть). `<main>` может носить любое имя, которое

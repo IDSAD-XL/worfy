@@ -15,7 +15,7 @@
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
 import { validBranchName } from '../git/branch-name'
-import type { GitAccountAccess } from '../github/account-git'
+import { withAccess, type GitAccess, type GitAccountAccess } from '../github/account-git'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { gitEnv } from './main-ref'
 
@@ -162,22 +162,24 @@ export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_
     const remote = await remoteOf(root, gitEnv(base), signal)
     guard?.(root, remote.url)
     const sshCommand = nonEmpty(base.GIT_SSH_COMMAND) === null ? remote.sshCommand : null
-    const as = await unlessAborted(signal, access?.(root, remote.url, fetchEnv(base, sshCommand)))
-    const failed = await new Promise<{ error: Error; stderr: string } | null>((resolvePromise) => {
-      execFile(
-        'git',
-        [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
-        { cwd: root, env: as?.env ?? fetchEnv(base, sshCommand), timeout: timeoutMs, signal, encoding: 'utf8', windowsHide: true },
-        (error, _stdout, stderr) => resolvePromise(error ? { error, stderr } : null),
-      )
-    })
-    if (failed === null) return
-    const { error, stderr } = failed
+    const environment = fetchEnv(base, sshCommand)
+    const as: GitAccess | undefined = await unlessAborted(signal, access?.(root, remote.url, environment))
+    const attempt = (each: Readonly<Record<string, string | undefined>>, limitMs: number): Promise<{ ok: boolean; stopped: boolean; stderr: string; error: Error | null }> =>
+      new Promise((resolvePromise) => {
+        execFile(
+          'git',
+          [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
+          { cwd: root, env: each, timeout: limitMs, signal, encoding: 'utf8', windowsHide: true },
+          (error, _stdout, stderr) => resolvePromise({ ok: error === null, stopped: error?.killed === true, stderr, error }),
+        )
+      })
+    const { run, refusal } = as === undefined ? { run: await attempt(environment, timeoutMs), refusal: null } : await withAccess(as, timeoutMs, attempt)
+    const { error, stderr } = run
+    if (error === null) return
     const line = failureLine(stderr, error)
     const said = as?.clean(line) ?? line
     // Anywhere in what it wrote: a banner of the server or a warning of ssh may come first.
     if (NO_REMOTE_BRANCH.test(stderr)) throw new NoRemoteBranch(said)
-    const refusal = (await as?.refusal(stderr)) ?? null
     throw new Error(refusal === null ? said : `${refusal}. git said: ${said}`)
   }
 }

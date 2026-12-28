@@ -274,8 +274,8 @@ branch its Profile names (`worktree.base`), else from the default branch:
 
 **Under the Project's GitHub account.** When the Profile names a GitHub account (`github.account`), git fetches from GitHub, or
 from a GitHub Enterprise Server gh is signed in to, as that account, whichever account gh has active on the computer
-([Gate and GitHub](gate-and-github.md#github-access)). When the server refuses, the run is an Error at once, and its reason names
-the repository, the account and what to do: "GitHub did not show acme/shop to alice: check the account of the Project (Edit
+([Gate and GitHub](gate-and-github.md#github-access)). A refused command runs once more by your own git settings. When the server
+refuses that too, the run is an Error at once, and its reason names the repository, the account and what to do: "GitHub did not show acme/shop to alice: check the account of the Project (Edit
 profile, GitHub account)", followed by git's own words. When gh has no login of the account, the reason gives the command that
 signs in. The checkout of the worktree goes the same way: it may bring files from the server too, in a partial clone or with
 Git LFS. An ssh address, another server and a Project without an account go by your own git settings.
@@ -625,7 +625,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The default branch was renamed on the server, and the Profile names none | The worktree starts from the new one | — | — | — |
 | The branch of the Profile (`worktree.base`) is not on the server | No run | Error (the branch) | — | Yes |
 | The server refuses the branch | No run | Error (the branch and git's reason) | — | Yes |
-| GitHub refuses the Project's account, or gh has no login of it | No run | Error (the repository, the account, what to do and git's reason) | — | Yes |
+| GitHub refuses the Project's account and your own login, or gh has no login of the account and yours is refused | No run | Error (the repository, the account, what to do and git's reason) | — | Yes |
 | The server fails | No run; none of the three failures | Error (the branch and git's reason) | — | Yes |
 
 Notes on the table:

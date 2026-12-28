@@ -1015,9 +1015,12 @@ Project without an account go by your own git settings, as before.
   settings file. git gives it to that host alone: not after a redirect to another host, nor to a submodule or a second remote
   elsewhere, nor through `url.<base>.insteadOf`. Your credential helpers are not asked for that host then, so none of them
   stores it. git's trace variables of your shell, the hooks of the repository and git's background maintenance are off for that
-  command.
-- When the server refuses, the reason names the repository, the account and the step: check the account in Edit profile, or run
-  `gh auth login`. With no login of the account in gh, or a Profile that could not be read, git goes by your own settings, which
+  command, and as you set them for the second one below.
+- Refused with that token, the same command runs once more by your own git settings, in what is left of its time limit: a
+  repository or a submodule your own login opens still opens when the token of the account was revoked or does not see it. The
+  checkout of a scheduled run starts with the login that opened its fetch. No other failure is tried again.
+- When the server refuses that too, the reason names the repository (the submodule, when it was one), the account and the step:
+  check the account in Edit profile, or run `gh auth login`. A refusal of another server is told by git's own words. With no login of the account in gh, or a Profile that could not be read, git goes by your own settings, which
   is enough for a public repository, and the reason comes only with a refusal.
 - An entry for the same host in `~/.netrc`, or an `http.extraHeader` in your git settings, still goes before the account.
 - Not under the account: an Update of worfy, which goes to its own repository. git in a Session is the Session's: a hook of the

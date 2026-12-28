@@ -20,7 +20,7 @@
 import type { ReleaseFact } from '../../shared/workflow/pipeline'
 import type { TicketRelease } from '../../shared/workflow/types'
 import { runTool, type Env, type ToolRun } from '../first-run/tools'
-import type { GitAccountAccess } from '../github/account-git'
+import { withAccess, type GitAccountAccess } from '../github/account-git'
 import { gitEnv } from './main-ref'
 import { isTopLevel } from './reader'
 
@@ -198,10 +198,13 @@ export class ReleaseReader {
     // A repository without origin has no address, and git says so itself below.
     const url = this.options.access === undefined ? null : await git(library, ['remote', 'get-url', 'origin']).then(lastLine, () => null)
     const as = await this.options.access?.(library, url, env)
-    const run = await this.run('git', ['-C', library, 'ls-remote', '--tags', 'origin', ref], library, as?.env ?? env, GIT_TIMEOUT_MS)
+    const attempt = async (each: Env, limitMs: number): Promise<ToolRun & { ok: boolean; stopped: boolean }> => {
+      const one = await this.run('git', ['-C', library, 'ls-remote', '--tags', 'origin', ref], library, each, limitMs)
+      return { ...one, ok: one.code === 0, stopped: one.timedOut === true }
+    }
+    const { run, refusal } = as === undefined ? { run: await attempt(env, GIT_TIMEOUT_MS), refusal: null } : await withAccess(as, GIT_TIMEOUT_MS, attempt)
     if (run.code !== 0) {
       const said = failure('git ls-remote', run)
-      const refusal = (await as?.refusal(run.stderr)) ?? null
       return notChecked(refusal === null ? (as?.clean(said) ?? said) : `${refusal}. ${as?.clean(said)}`)
     }
     // The pattern matches the tail of a ref, so `refs/tags/x/refs/tags/<tag>` would be listed too: only the ref itself counts.

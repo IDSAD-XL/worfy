@@ -270,8 +270,8 @@ Schedule-а на Claude Code берётся как записана: Claude Code
 
 **Под аккаунтом GitHub Project-а.** Когда Profile называет аккаунт GitHub (`github.account`), git делает fetch с GitHub или с
 GitHub Enterprise Server, в который вошёл gh, от этого аккаунта, какой бы аккаунт ни был у gh активным на компьютере
-([Gate and GitHub](gate-and-github.md#github-access)). Если сервер отказал, run сразу кончается Error, и причина называет
-репозиторий, аккаунт и что сделать: «GitHub did not show acme/shop to alice: check the account of the Project (Edit profile,
+([Gate and GitHub](gate-and-github.md#github-access)). Команда, которой отказали, идёт ещё раз по вашим собственным настройкам git.
+Если сервер отказал и тогда, run сразу кончается Error, и причина называет репозиторий, аккаунт и что сделать: «GitHub did not show acme/shop to alice: check the account of the Project (Edit profile,
 GitHub account)», а за ней идут слова самого git. Когда у gh нет логина этого аккаунта, причина даёт команду входа. Так же идёт
 checkout worktree: в partial clone или с Git LFS он тоже может брать файлы с сервера. Адрес ssh, другой сервер и Project без
 аккаунта идут по вашим собственным настройкам git.
@@ -632,7 +632,7 @@ run-а и остаётся полным при выходе worfy, на нём �
 | Основную ветку на сервере переименовали, а Profile ветку не называет | Worktree от новой | — | — | — |
 | Ветки из Profile (`worktree.base`) на сервере нет | Run-а нет | Error (ветка) | — | Да |
 | Сервер отказывает в ветке | Run-а нет | Error (ветка и причина от git) | — | Да |
-| GitHub отказывает аккаунту Project-а, или у gh нет его логина | Run-а нет | Error (репозиторий, аккаунт, что сделать и причина от git) | — | Да |
+| GitHub отказывает и аккаунту Project-а, и вашему логину, или у gh нет логина аккаунта, а вашему отказано | Run-а нет | Error (репозиторий, аккаунт, что сделать и причина от git) | — | Да |
 | Сервер сбоит | Run-а нет; в три сбоя не входит | Error (ветка и причина от git) | — | Да |
 
 Пояснения к таблице:

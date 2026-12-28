@@ -7,20 +7,22 @@
 // - The fetch of the main branch and the look for a release tag go the same way.
 // - The token reaches no argument, log, error, trace, settings file or credential store, no hook, and no other host: not
 //   through insteadOf, a redirect, a submodule or a second remote.
-// - A refusal names the account and the step; without an account everything is as it was.
+// - Refused with that token, git goes once more by the person's own settings: what they open today still opens.
+// - A refusal of both names the account and the step; without an account everything is as it was.
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountGit, GIT_TOKEN_VARIABLE, type GitAccountAccess } from '../../src/main/github/account-git'
 import type { GhRunner } from '../../src/main/github/prs'
+import { runTool } from '../../src/main/first-run/tools'
 import { openScheduleApproval, removeScheduleTemp } from '../../src/main/schedules/approval'
 import { severalWorktrees } from '../../src/main/schedules/repositories'
 import { gitRun, gitWorktrees, ScheduledRuns, type RunSession, type RunSessionStart, type RunWorktrees } from '../../src/main/schedules/run'
 import { FETCH_TIMEOUT_MS, gitFetch, setFetchGuard } from '../../src/main/workflow/fetch'
-import { ReleaseReader } from '../../src/main/workflow/release'
+import { ReleaseReader, type ReleaseToolRunner } from '../../src/main/workflow/release'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../src/shared/schedules/schedule'
 import { githubServer, HOST, ownHelper, type GithubServer } from '../github-server'
 import { removeTestTree } from '../remove'
@@ -120,7 +122,7 @@ afterEach(async () => {
 const worktrees = (more: NodeJS.ProcessEnv = {}) => {
   const run = gitRun({ ...env(), ...more }, access)
   return gitWorktrees({
-    git: (cwd, args, limitMs, remote) => (gitCalls.push([...args]), run(cwd, args, limitMs, remote)),
+    git: (cwd, args, limitMs, network) => (gitCalls.push([...args]), run(cwd, args, limitMs, network)),
     noHooks: join(scratch, 'no-hooks'),
     log: (...words) => void logged.push(words),
   })
@@ -175,7 +177,7 @@ describe('a scheduled run under the account of the Project', () => {
   it('the control: without an account of the Project git asks as the active one, and says what it said before', async () => {
     account = null
     // Not a whole run: after git's words it looks for the server by its name, and there is none in the world.
-    const asked = (as?: GitAccountAccess): Promise<Error> => failure(gitRun(env(), as)(project, ['ls-remote', 'origin'], undefined, 'origin'))
+    const asked = (as?: GitAccountAccess): Promise<Error> => failure(gitRun(env(), as)(project, ['ls-remote', 'origin'], undefined, { remote: 'origin' }))
     const { message } = await asked(access)
     expect(message).toMatch(/^remote: Repository not found\. fatal: repository /u)
     expect(message).toBe((await asked()).message)
@@ -207,6 +209,32 @@ describe('a scheduled run under the account of the Project', () => {
       expect(readFileSync(answer, 'utf8')).toContain(`password=${TOKEN}`)
     })
 
+    it('one of another owner opens by the helper the person set for its path', async () => {
+      const api = places()[1]!
+      server.tokens.set(TOKEN, ['acme/shop'])
+      server.tokens.set('token-of-carol', ['acme/api'])
+      git(scratch, 'config', '--global', `credential.https://${HOST}/acme/api.git.helper`, '!f() { test "$1" = get && echo username=carol && echo password=token-of-carol; }; f')
+      git(scratch, 'config', '--global', '--unset', 'credential.helper')
+      const { run, starts } = start(places())
+      const line = await run
+      expect(line.outcome).toBeNull()
+      expect(starts).toHaveLength(1)
+      expect(line.repositories?.map(({ worktree }) => existsSync(join(worktree!, 'b.txt')))).toEqual([true, true])
+      expect(git(api, 'rev-parse', 'origin/main')).toBe(git(join(scratch, 'source-acme-api'), 'rev-parse', 'HEAD'))
+    })
+
+    it('a checkout refused half way is made again by the helper of the person', async () => {
+      const [shop = ''] = places()
+      refusingCheckout(shop)
+      const { run, starts } = start(places())
+      const line = await run
+      expect(line.outcome).toBeNull()
+      expect(starts).toHaveLength(1)
+      const [made] = line.repositories!
+      expect(readFileSync(join(made!.worktree!, 'a.txt'), 'utf8')).toBe('a.txt\n')
+      expect(git(made!.worktree!, 'symbolic-ref', '--short', 'HEAD')).toBe(line.branch)
+    })
+
     it('one that the account may not see is named, and nothing of the run is left', async () => {
       server.tokens.set(TOKEN, ['acme/shop'])
       const { run, starts } = start(places())
@@ -232,6 +260,132 @@ describe('a scheduled run under the account of the Project', () => {
     const answer = askingCheckout(project)
     await make()
     expect(readFileSync(answer, 'utf8')).toContain(`password=${TOKEN}`)
+  })
+
+  /** The checkout of the next worktree of `folder` fails for the Project's account, as Git LFS does for a file it may not have, and not for the person's own login. */
+  const refusingCheckout = (folder: string): void => {
+    git(folder, 'config', 'filter.asks.required', 'true')
+    git(folder, 'config', 'filter.asks.smudge', `f() { cat; if printf 'protocol=https\\nhost=${HOST}\\n\\n' | git credential fill | grep -q 'password=${TOKEN}'; then echo 'batch response: Authentication required: Authorization error: https://${HOST}/acme/shop.git/info/lfs/objects/batch' >&2; exit 1; fi; }; f`)
+    commit(source, '.gitattributes', 'a.txt filter=asks\n')
+    server.publish('acme/shop', source)
+  }
+
+  it('a checkout refused half way is made again by the helper of the person, under the same name', async () => {
+    refusingCheckout(project)
+    const made = await make()
+    expect(gitCalls.filter((args) => args.includes('worktree') && args.includes('add'))).toHaveLength(1)
+    expect(git(project, 'for-each-ref', '--format=%(refname:short)', 'refs/heads')).toBe([made.branch, 'main'].sort().join('\n'))
+    expect(git(made.path, 'symbolic-ref', '--short', 'HEAD')).toBe(made.branch)
+    expect(git(made.path, 'rev-parse', 'HEAD')).toBe(made.base)
+    expect(readFileSync(join(made.path, 'a.txt'), 'utf8')).toBe('a.txt\n')
+  })
+
+  it.each([['one repository', false], ['several', true]])('the checkout goes by the login that opened the fetch: %s', async (_what, several) => {
+    const answer = askingCheckout(project)
+    server.tokens.set(TOKEN, [])
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    const each = worktrees()
+    if (several) {
+      const { base } = await each.startOf(project)
+      await each.claim(project, 'work', base)
+      await each.add(project, 'work', join(scratch, 'work'))
+    } else await make(each)
+    // The filter fails for nobody, so git would not say that it got the wrong login.
+    expect(readFileSync(answer, 'utf8')).toContain(`password=${ACTIVE_TOKEN}`)
+    // The next start asks as the Project's account first again.
+    server.tokens.set(TOKEN, ['acme/shop'])
+    server.seen.length = 0
+    await each.startOf(project)
+    expect(passwords()).toEqual([null, TOKEN])
+  })
+
+  it('what a refused checkout could not take back itself goes before the second try, and a folder that is nobody\'s stays', async () => {
+    const real = gitRun(env())
+    const left: { room: boolean; there: boolean; branches: string }[] = []
+    const strange = join(scratch, 'strange')
+    const each = (stranger: boolean): RunWorktrees =>
+      gitWorktrees({
+        noHooks: join(scratch, 'no-hooks'),
+        git: async (cwd, args, limitMs, network) => {
+          if (network?.again === undefined) return real(cwd, args, limitMs)
+          const path = args.at(-2)!
+          // The first try left all it made; or somebody else has put a folder there meanwhile.
+          if (stranger) {
+            mkdirSync(path, { recursive: true })
+            writeFileSync(join(path, 'mine.txt'), 'mine')
+            writeFileSync(strange, path)
+          } else await real(cwd, args, limitMs)
+          left.push({ room: await network.again(), there: existsSync(path), branches: git(project, 'branch', '--format=%(refname:short)') })
+          return real(cwd, args, limitMs)
+        },
+      })
+    git(project, 'remote', 'set-url', 'origin', slashes(source))
+    const made = await make(each(false))
+    expect(left).toEqual([{ room: true, there: false, branches: 'main' }])
+    expect(existsSync(join(made.path, 'b.txt'))).toBe(true)
+    git(project, 'worktree', 'remove', made.path)
+    git(project, 'branch', '-q', '-D', made.branch)
+    await failure(make(each(true)))
+    expect(left[1]).toMatchObject({ room: false, there: true })
+    expect(readFileSync(join(readFileSync(strange, 'utf8'), 'mine.txt'), 'utf8')).toBe('mine')
+  })
+
+  it.each([
+    ['gh keeps a token that was revoked', () => server.tokens.delete(TOKEN)],
+    ['the account does not see the repository', () => server.tokens.set(TOKEN, [])],
+  ])('the login of the person opens the repository as it does today: %s', async (_why, close) => {
+    close()
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    git(source, 'tag', 'v1.4.0')
+    server.publish('acme/shop', source)
+    const { run, starts } = start()
+    expect(await run).toMatchObject({ outcome: null, base: git(source, 'rev-parse', 'HEAD') })
+    expect(starts).toHaveLength(1)
+    expect(passwords()).toEqual([null, TOKEN, ACTIVE_TOKEN])
+    commit(source, 'c.txt')
+    server.publish('acme/shop', source)
+    await fetchMain()
+    expect(git(project, 'rev-parse', 'origin/main')).toBe(git(source, 'rev-parse', 'HEAD'))
+    const reader = new ReleaseReader({ env: () => Promise.resolve(env()), intervalMs: 0, access })
+    expect(await reader.check({ repo: 'shop', kind: 'tag', ref: 'v1.4.0' }, { library: project, consumer: null })).toEqual({ state: 'released', reason: null })
+  })
+
+  it('a branch the server does not have is no refusal: the person\'s own login is not asked', async () => {
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    const { message } = await failure(gitFetch(() => Promise.resolve(env()), FETCH_TIMEOUT_MS, access)(project, 'gone', new AbortController().signal))
+    expect(message).toContain('refs/heads/gone')
+    await failure(worktrees().make(project, 'nightly-audit', PLANNED, ZONE, 'gone'))
+    expect(passwords()).toEqual([null, TOKEN])
+    expect(own.calls()).toBe('')
+  })
+
+  it('the limit of a command is asked for after the account: the Profile and gh may take their time', async () => {
+    const order: string[] = []
+    const slow: GitAccountAccess = (...call) => (order.push('account'), access(...call))
+    const limit = (): number => (order.push('limit'), 1)
+    const { message } = await failure(gitRun(env(), slow)(project, ['ls-remote', 'origin'], undefined, { remote: 'origin', limit }))
+    expect(order).toEqual(['account', 'limit'])
+    expect(message).toMatch(/^git ls-remote did not answer in 1 second /u)
+    // And a start of a run gives each command what is left then.
+    const real = gitRun(env(), access)
+    const limits: (number | undefined)[] = []
+    let late = 0
+    const now = performance.now.bind(performance)
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + late)
+    try {
+      await gitWorktrees({
+        noHooks: join(scratch, 'no-hooks'),
+        git: (cwd, args, limitMs, network) => {
+          if (network?.limit === undefined) return real(cwd, args, limitMs)
+          late = 175_000
+          limits.push(network.limit())
+          return real(cwd, args, limitMs, network)
+        },
+      }).make(project, 'nightly-audit', PLANNED, ZONE)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(limits).toEqual([10_000])
   })
 
   it('a refusal says who asked and what to do, at once: the account does not see the repository', async () => {
@@ -287,11 +441,42 @@ describe('the token stays in the environment of the one command', () => {
     expect(error.message.startsWith(HOST)).toBe(kind === 'refused')
     for (const each of [error, fetched]) expect(holdsToken(inspect(each, { depth: 9 }))).toBe(false)
     expect(holdsToken(inspect([logged, gitCalls, ghCalls], { depth: 9, maxArrayLength: null, maxStringLength: null }))).toBe(false)
-    expect(own.calls()).toBe('')
+    // A refused command runs again by the person's own helper, which is told nothing of the first try.
+    expect(own.calls().split('\n').filter((line) => /^(?:get|store|erase)$/u.test(line)).every((line) => line === 'get')).toBe(true)
+    expect(own.calls() === '').toBe(kind === 'seen')
     const files = readdirSync(scratch, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     expect(files.map(({ name }) => name)).toEqual(expect.arrayContaining(['commands', 'global-config', 'config']))
     expect(readFileSync(join(scratch, 'commands'), 'utf8')).toContain('credential')
     for (const file of files) expect(holdsToken(readFileSync(join(file.parentPath, file.name), 'latin1')), join(file.parentPath, file.name)).toBe(false)
+  })
+
+  it.each([
+    ['refused both times', 404],
+    ['that fails otherwise the second time', 410],
+  ])('a server that repeats the password in its answer puts it into no error: a command %s', async (_what, second) => {
+    const asking: Record<string, string> = { 'WWW-Authenticate': 'Basic realm="GitHub"' }
+    server.hosts.set(HOST, ({ password }) =>
+      password === null
+        ? { status: 401, headers: asking }
+        : { status: password === TOKEN ? 404 : second, headers: { 'Content-Type': 'text/plain' } as Record<string, string>, body: `No ${TOKEN} and no ${BASIC} here.` },
+    )
+    // The reason of a release is the last line git wrote; here it is the server's.
+    const run: ReleaseToolRunner = async (name, args, cwd, each, limitMs) => {
+      const one = await runTool(name, args, each, limitMs, { cwd })
+      return { ...one, stderr: one.stderr.split('\n').reverse().join('\n') }
+    }
+    const release = await new ReleaseReader({ env: () => Promise.resolve(env()), intervalMs: 0, access, run }).check({ repo: 'shop', kind: 'tag', ref: 'v1.4.0' }, { library: project, consumer: null })
+    const messages = [
+      (await failure(gitRun(env(), access)(project, ['ls-remote', 'origin'], undefined, { remote: 'origin' }))).message,
+      (await failure(fetchMain())).message,
+      release.reason ?? '',
+    ]
+    for (const message of messages) {
+      expect(message).toContain('No [token] and no [token] here.')
+      expect(holdsToken(message)).toBe(false)
+      expect(message.includes(LOGIN)).toBe(second === 404)
+    }
+    expect(passwords()).toEqual([null, TOKEN, ACTIVE_TOKEN])
   })
 
   it('no hook of the repository runs in the fetch that has it, and one without it runs them as ever', async () => {
@@ -333,7 +518,8 @@ describe('another host never gets the token', () => {
     // Told already, git takes the question of the new host for a refusal, and asks nobody more.
     const error = await failure(fetchMain())
     expect(error.message).toMatch(told ? /did not accept the token/u : /^it did not fail$/u)
-    expect(passwords(moved)).toEqual(told ? [null, TOKEN] : [null])
+    // By the person's own login the second time.
+    expect(passwords(moved)).toEqual(told ? [null, TOKEN, ACTIVE_TOKEN] : [null])
     expect(passwords(ELSEWHERE)).toEqual(told ? [null] : [null, ACTIVE_TOKEN])
   })
 
@@ -364,6 +550,57 @@ describe('another host never gets the token', () => {
     expect(server.seen.some(({ host, path }) => host === ELSEWHERE && path.startsWith('/acme/shop.git/'))).toBe(true)
     expect(passwords(ELSEWHERE)).toEqual([null, ACTIVE_TOKEN])
     expect(passwords()).toContain(TOKEN)
+  })
+})
+
+describe('a submodule on the same server', () => {
+  /** A submodule `part` of the Project that has a new commit on the server, `acme/part` at `host`. */
+  function submodule(host = HOST): void {
+    const partSource = repository('acme/part', join(scratch, 'part'))
+    git(source, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', partSource, 'part')
+    git(source, 'commit', '-q', '-m', 'part')
+    git(project, 'pull', '-q', source, 'main')
+    git(project, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init')
+    git(join(project, 'part'), 'remote', 'set-url', 'origin', `https://${host}/acme/part.git`)
+    commit(partSource, 'c.txt')
+    server.publish('acme/part', partSource)
+    git(join(source, 'part'), 'pull', '-q', partSource, 'main')
+    git(source, 'commit', '-q', '-a', '-m', 'part moved')
+    server.publish('acme/shop', source)
+  }
+  const part = (): string => git(join(project, 'part'), 'rev-parse', 'origin/main')
+
+  it('that only the login of the person opens is fetched by it', async () => {
+    submodule()
+    server.tokens.set(TOKEN, ['acme/shop'])
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop', 'acme/part'])
+    const before = part()
+    await fetchMain()
+    expect(git(project, 'rev-parse', 'origin/main')).toBe(git(source, 'rev-parse', 'HEAD'))
+    expect(part()).not.toBe(before)
+    expect(await make()).toMatchObject({ base: git(source, 'rev-parse', 'HEAD') })
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['the fetch of the main branch', () => fetchMain()],
+    ['a scheduled run', () => make()],
+  ])('that nobody may see is the one named, not the repository of the Project: %s', async (_what, work) => {
+    submodule()
+    server.tokens.set(TOKEN, ['acme/shop'])
+    server.tokens.set(ACTIVE_TOKEN, ['acme/shop'])
+    const { message } = await failure(work())
+    expect(message).toContain(`${HOST} did not show acme/part to ${LOGIN}: check the account of the Project`)
+    expect(message).not.toContain('acme/shop')
+  })
+
+  it('on another server that refuses is told by the words of git, without the account that was not used there', async () => {
+    submodule(ELSEWHERE)
+    server.hosts.set(ELSEWHERE, () => ({ status: 401, headers: { 'WWW-Authenticate': 'Basic realm="elsewhere"' } }))
+    const { message } = await failure(fetchMain())
+    expect(message).not.toBe('it did not fail')
+    expect(message).not.toContain(LOGIN)
+    expect(message).not.toContain('acme/shop')
+    expect(passwords(ELSEWHERE)).not.toContain(TOKEN)
   })
 })
 

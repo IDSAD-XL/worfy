@@ -189,7 +189,8 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   Project, worfy runs `git fetch --prune origin <main>` when the window opens it, every 2 minutes, and when a window gets
   the focus (at most once in 30 s); a Project only Autopilot or the notices follow is not fetched, and a fetch from a
   terminal is seen too. From GitHub it goes as the account the Profile names
-  ([Gate and GitHub](gate-and-github.md#github-access)); when GitHub refuses, the line about the failed fetch names the account.
+  ([Gate and GitHub](gate-and-github.md#github-access)); when GitHub refuses it and your own login, the line about the failed fetch names
+  the account.
   A fetch asks nothing: no password prompt, no credential window, ssh in batch mode
   (`-o BatchMode=yes` goes only to a command that runs ssh itself, after any leading `NAME=value` words and `env`; plink, TortoiseGitPlink and other programs are left as
   they are). `<main>` may have any name git takes, with letters outside ASCII, `+` or `#`; a name that starts with `-` is

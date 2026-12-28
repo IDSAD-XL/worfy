@@ -1,7 +1,7 @@
 // Which address of a repository goes under the Project's GitHub account, and what git gets for it (worfy-polish ticket 578;
 // src/main/github/account-git.ts). No git runs here; test/contract/git-under-project-account.test.ts runs it.
-import { describe, expect, it } from 'vitest'
-import { accountGit, GIT_TOKEN_VARIABLE } from '../../src/main/github/account-git'
+import { describe, expect, it, vi } from 'vitest'
+import { accountGit, GIT_TOKEN_VARIABLE, withAccess } from '../../src/main/github/account-git'
 import { GhExitError, type GhRunner } from '../../src/main/github/prs'
 
 const TOKEN = 'token-of-alice'
@@ -32,6 +32,8 @@ describe('git under the account of the Project', () => {
     const helpers = settings(env).filter(([key]) => key?.startsWith('credential') === true)
     expect(helpers.map(([key]) => key)).toEqual(['credential.https://github.com.helper', 'credential.https://github.com.helper'])
     expect(helpers[0]?.[1]).toBe('')
+    // Nothing that has the token outlives the command or is the repository's own program.
+    expect(Object.fromEntries(settings(env))).toMatchObject({ 'core.hooksPath': '/dev/null', 'core.fsmonitor': 'false', 'gc.auto': '0', 'maintenance.auto': 'false' })
     expect(env).toMatchObject(ENV)
   })
 
@@ -97,8 +99,95 @@ describe('git under the account of the Project', () => {
     expect(await (await access('alice').of(SHOP)).refusal(stderr)).toBe(words)
   })
 
+  const heading = 'Errors during submodule fetch:\n\tpart'
+  it.each([
+    ['another repository of the server', `fatal: repository 'https://github.com/acme/part.git/' not found\n${heading}`, 'GitHub did not show acme/part to alice: check the account of the Project (Edit profile, GitHub account)'],
+    ['a name in a path and a login in the address', "fatal: unable to access 'https://alice@github.com/acme/part.git/info/lfs/': The requested URL returned error: 403", 'GitHub did not show acme/part to alice: check the account of the Project (Edit profile, GitHub account)'],
+    ['Git LFS', 'batch response: Repository or object not found: https://github.com/acme/shop.git/info/lfs/objects/batch', 'GitHub did not show acme/shop to alice: check the account of the Project (Edit profile, GitHub account)'],
+    ['a submodule git does not name', `remote: Repository not found.\n${heading}`, 'GitHub did not show a submodule to alice: check the account of the Project (Edit profile, GitHub account)'],
+    ['a repository of another server', `fatal: Authentication failed for 'https://code.example.com/acme/part.git/'\n${heading}`, null],
+  ])('names the repository that was refused, not the one of the remote: %s', async (_what, stderr, words) => {
+    expect(await (await access('alice').of(SHOP)).refusal(stderr)).toBe(words)
+    const unsigned = await (await access('alice', []).of(SHOP)).refusal(stderr)
+    if (words === null) expect(unsigned).toBeNull()
+    else expect(unsigned).toContain(words.slice(0, words.indexOf(' to alice')))
+  })
+
+  it('takes no name out of the text of the server, and no token out of an address', async () => {
+    const as = await access('alice').of(SHOP)
+    expect(await as.refusal(`remote: Repository not found: https://github.com/acme/${TOKEN}\nfatal: repository 'https://github.com/acme/shop.git/' not found`)).toContain('did not show acme/shop to alice')
+    expect(await as.refusal(`fatal: repository 'https://github.com/acme/${TOKEN}.git/' not found`)).toContain('did not show acme/[token] to alice')
+  })
+
   it('takes the token out of what git wrote, as it is and as the header has it', async () => {
     const as = await access('alice').of(SHOP)
     expect(as.clean(`a ${TOKEN} b ${Buffer.from(`x-access-token:${TOKEN}`).toString('base64')} c`)).toBe('a [token] b [token] c')
+  })
+})
+
+describe('a git command refused under the account of the Project', () => {
+  const REFUSAL = "remote: Repository not found.\nfatal: repository 'https://github.com/acme/shop.git/' not found"
+  const done = { ok: true, stopped: false, stderr: '' }
+  const failed = (stderr: string, stopped = false) => ({ ok: false, stopped, stderr })
+  /** Runs a command whose tries end as `tries` say; what each try got. */
+  async function run(tries: readonly ReturnType<typeof failed>[], { account = 'alice', ready, takes = 0 }: { account?: string | null; ready?: () => Promise<boolean>; takes?: number } = {}) {
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    const got: { token: boolean; limitMs: number }[] = []
+    try {
+      const as = await access(account).of(SHOP)
+      const ended = await withAccess(as, 1_000, (env, limitMs) => {
+        got.push({ token: env[GIT_TOKEN_VARIABLE] !== undefined, limitMs })
+        clock += takes
+        return Promise.resolve(tries[got.length - 1]!)
+      }, ready)
+      return { ...ended, got }
+    } finally {
+      now.mockRestore()
+    }
+  }
+
+  it('runs once more without the token, in what is left of the limit', async () => {
+    expect(await run([failed(REFUSAL), done], { takes: 400 })).toEqual({ run: done, refusal: null, byOwn: true, got: [{ token: true, limitMs: 1_000 }, { token: false, limitMs: 600 }] })
+  })
+
+  it('has the second try walk into the submodules the first could not fetch, and into no other', async () => {
+    const seen: [string | undefined, string | undefined][][] = []
+    const as = await access('alice').of(SHOP, { ...ENV, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'demo' })
+    await withAccess(as, 1_000, (env) => Promise.resolve(seen.push(settings(env)) === 1 ? failed(`${REFUSAL}\nErrors during submodule fetch:\n\tpart\n\tlibs/a b\nfatal: more`) : done))
+    expect(seen[1]).toEqual([['user.name', 'demo'], ['submodule.part.fetchRecurseSubmodules', 'true'], ['submodule.libs/a b.fetchRecurseSubmodules', 'true']])
+  })
+
+  it.each([
+    ['a network that is not there', failed("fatal: unable to access 'https://github.com/acme/shop.git/': Could not resolve host: github.com")],
+    ['a server that fails', failed("fatal: unable to access 'https://github.com/acme/shop.git/': The requested URL returned error: 502")],
+    ['a limit that is over', failed('', true)],
+    ['a full disk', failed('fatal: write error: No space left on device')],
+    ['a branch that is not there', failed("fatal: couldn't find remote ref refs/heads/main")],
+    ['no failure', done],
+  ])('runs once when it ended for another reason: %s', async (_why, first) => {
+    const { run: ended, refusal, got } = await run([first])
+    expect([ended, refusal, got.length]).toEqual([first, null, 1])
+  })
+
+  it('runs once where git went by the settings of the person already', async () => {
+    expect((await run([failed(REFUSAL)], { account: null })).got).toHaveLength(1)
+  })
+
+  it.each([
+    ['the second try is refused too', [failed(REFUSAL), failed('fatal: Authentication failed')], {}, 2],
+    ['the second try waits in silence until the limit', [failed(REFUSAL), failed('', true)], {}, 2],
+    ['no time is left', [failed(REFUSAL)], { takes: 1_000 }, 1],
+    ['what the first try left cannot go', [failed(REFUSAL)], { ready: () => Promise.resolve(false) }, 1],
+  ])('names the account when %s', async (_when, tries, options, count) => {
+    const { run: ended, refusal, got } = await run(tries, options)
+    expect(ended).toBe(tries[0])
+    expect(refusal).toMatch(/^GitHub did not show acme\/shop to alice/u)
+    expect(got).toHaveLength(count)
+  })
+
+  it('ends as the second try does when that fails for another reason', async () => {
+    const gone = failed("fatal: couldn't find remote ref refs/heads/main")
+    expect(await run([failed(REFUSAL), gone])).toMatchObject({ run: gone, refusal: null })
   })
 })

@@ -32,7 +32,7 @@ export interface GithubServer {
   seen: SeenRequest[]
   /** Which repositories (`owner/name`) a token opens on HOST. A token it does not have is no token. */
   tokens: Map<string, readonly string[]>
-  /** The other hosts by their name; one that is not here answers 404. */
+  /** The other hosts by their name; one that is not here answers 404. HOST here answers so instead of as GitHub does. */
   hosts: Map<string, Answer>
   /** Puts what the repository at `folder` has now on the server as `slug`. */
   publish(slug: string, folder: string): void
@@ -61,7 +61,7 @@ export async function githubServer(scratch: string, gitEnv: NodeJS.ProcessEnv): 
     const basic = /^Basic (\S+)$/u.exec(request.headers.authorization ?? '')?.[1]
     const one: SeenRequest = { host: request.headers.host ?? '', path, password: basic === undefined ? null : Buffer.from(basic, 'base64').toString('utf8').split(':').slice(1).join(':') }
     seen.push(one)
-    const answer = one.host === HOST ? github : hosts.get(one.host)
+    const answer = hosts.get(one.host) ?? (one.host === HOST ? github : undefined)
     const said = answer === undefined ? { status: 404 } : answer(one)
     if (said !== undefined) return void response.writeHead(said.status, said.headers).end(said.body)
     const file = join(root, ...path.split('/').filter((part) => part !== '' && part !== '..'))

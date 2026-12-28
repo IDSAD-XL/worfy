@@ -67,7 +67,7 @@ import { projectSkills, type ProjectSkills } from './skills'
 import { consentHolds, scheduleStore } from './store'
 
 /** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs; on GitHub under the Project's account. */
-const shellGit: GitRun = async (cwd, args, limitMs, remote) => gitRun((await agentEnv()).env, projectGitAccess)(cwd, args, limitMs, remote)
+const shellGit: GitRun = async (cwd, args, limitMs, network) => gitRun((await agentEnv()).env, projectGitAccess)(cwd, args, limitMs, network)
 
 let runs: ScheduledRuns | null = null
 
