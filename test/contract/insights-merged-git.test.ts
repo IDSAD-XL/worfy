@@ -15,10 +15,13 @@ import { isRebased, linesOf, Merged } from '../../src/main/insights/usage/merged
 import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { removeTestTree } from '../remove'
 
-const heard = vi.hoisted(() => ({ home: '', base: undefined as string | undefined, tracker: undefined as unknown, projects: undefined as unknown }))
+const heard = vi.hoisted(() => ({ home: '', base: undefined as string | undefined, codex: [] as unknown[], tracker: undefined as unknown, projects: undefined as unknown }))
 vi.mock('../../src/main/ipc/checks', () => ({ sharedPrTracker: () => heard.tracker }))
 vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), claudeHomes: () => Promise.resolve([heard.home]), codexHomes: () => Promise.resolve([]) }))
 vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
+// No Codex runs here: its list is the test's, and its threads have no turns.
+vi.mock('../../src/main/vendors/codex/sessions-on-canvas', async (original) => ({ ...(await original<object>()), appCodexSessions: () => ({ cached: () => heard.codex }) }))
+vi.mock('../../src/main/vendors/codex/history', async (original) => ({ ...(await original<object>()), codexHistory: { read: () => Promise.resolve([]) } }))
 // In the app a worker thread reads the transcripts; here this one does.
 vi.mock('../../src/main/claude-home/subagents', async (original) => ({ ...(await original<object>()), appAgentIndex: (await import('../../src/main/usage/transcript-index/agents')).localAgentIndex() }))
 // The Harness of this computer is not asked where the Project's repositories are.
@@ -49,6 +52,7 @@ beforeEach(() => {
   shop = join(root, 'shop')
   heard.home = join(root, 'claude')
   heard.base = undefined
+  heard.codex = []
   clock = Date.parse('2026-12-28T10:00:00.000Z')
   mkdirSync(shop)
   mkdirSync(heard.home)
@@ -112,7 +116,7 @@ describe('the lines of a merged pull request', () => {
     expect(await linesOf(runner, shop, rebased)).toEqual({ added: lines(0, 3, 3), deleted: lines(0, 0, 0) })
     expect(await isRebased(runner, shop, rebased, head)).toBe(true)
     const pull = { number: 1, state: 'MERGED', branch: 'sale/01', headSha: head, mergeCommit: rebased, mergedAt: '2026-12-28T11:00:00Z', baseBranch: 'main', url: 'https://github.com/example/shop/pull/1' } as TrackedPull
-    const merged = new Merged({ folder: join(root, 'insights'), projects: () => [{ id: 'shop-1a2b3c4d', path: shop }], repositories: () => Promise.resolve([{ folder: shop, pulls: [pull], main: () => Promise.resolve('main') }]), branches: () => Promise.resolve(new Map([['sale/01', true]])), git: runner, failed: () => undefined })
+    const merged = new Merged({ folder: join(root, 'insights'), projects: () => [{ id: 'shop-1a2b3c4d', path: shop }], repositories: () => Promise.resolve([{ folder: shop, pulls: [pull], main: () => Promise.resolve('main') }]), gathering: () => Promise.resolve(new Set<string>()), branches: () => Promise.resolve(new Map([['sale/01', true]])), git: runner, failed: () => undefined })
     await merged.count(['2026-12-28'])
     expect(readFileSync(join(root, 'insights', 'merged.json'), 'utf8')).toContain('"rebased":true')
     // The head is not here: nothing says so.
@@ -208,7 +212,7 @@ describe('the merged lines of the app', () => {
     writeFileSync(join(root, 'data', 'session-states', `${SESSION}.jsonl`), '')
 
     const pull = (number: number, headRefName: string, headRefOid: string, oid: string, baseRefName = 'stable'): object => ({ number, headRefName, state: 'MERGED', url: `https://github.com/example/shop/pull/${number}`, headRefOid, mergeCommit: { oid }, mergedAt: '2026-12-28T11:00:00Z', baseRefName })
-    const run = vi.fn(() => Promise.resolve(JSON.stringify([pull(2, 'by-hand', other, other), pull(1, 'sale/01', head, squashed), pull(3, 'sale/01', head, other, 'main')])))
+    const run = vi.fn(() => Promise.resolve(JSON.stringify([pull(2, 'by-hand', other, other), pull(1, 'sale/01', head, squashed), pull(3, 'sale/01', other, other, 'sale/00')])))
     const tracker = new PrTracker({ run })
     heard.tracker = tracker
     const folder = join(root, 'data', 'insights')
@@ -228,5 +232,27 @@ describe('the merged lines of the app', () => {
     const written = readFileSync(join(folder, 'merged.json'), 'utf8')
     expect(written).not.toMatch(/shop|sale|by-hand|price|example/)
     expect(JSON.parse(written)).toMatchObject({ v: 1 })
+  })
+
+  it('are those of the branch the folder of a Codex Session is on', async () => {
+    vi.stubEnv('WORFY_DATA_DIR', join(root, 'data'))
+    const projects = new ProjectStore(join(root, 'data'), runGit, () => Promise.resolve(null))
+    heard.projects = projects
+    await projects.add(shop, { localOnly: true })
+    const work = join(root, 'codex-work')
+    git('worktree', 'add', '-q', '-b', 'fix-till', work)
+    write('src/price.ts', 'one\n')
+    const merged = commit('Less (#1)')
+    heard.codex = [{ id: SESSION, cwd: work, title: null, updatedAt: 1, origin: 'worfy' }]
+    mkdirSync(join(root, 'data', 'session-states'), { recursive: true })
+    writeFileSync(join(root, 'data', 'session-states', `${SESSION}.jsonl`), '')
+
+    const pull = (number: number, headRefName: string): object => ({ number, headRefName, state: 'MERGED', url: `https://github.com/example/shop/pull/${number}`, headRefOid: String(number).repeat(40), mergeCommit: { oid: merged }, mergedAt: '2026-12-28T11:00:00Z', baseRefName: 'main' })
+    const tracker = new PrTracker({ run: () => Promise.resolve(JSON.stringify([pull(1, 'fix-till'), pull(2, 'fix-shop')])) })
+    heard.tracker = tracker
+    await tracker.read(shop, [])
+    const counted = appMergedLines(join(root, 'data', 'insights'), () => projects.list())
+    expect(await counted.count(['2026-12-28'])).toBe(true)
+    expect(counted.of('2026-12-28')).toEqual({ added: lines(0, 0, 0), deleted: lines(2, 0, 0), branches: 1, tickets: 0 })
   })
 })

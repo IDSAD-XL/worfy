@@ -11,7 +11,7 @@ import { gitProbe, localName } from '../../changes/base'
 import { mainBranch, runGit } from '../../workflow/main-ref'
 import type { MergedLines } from '../collect'
 import { Merged, type MergedRepository } from './merged'
-import { branchesOfSessions, type SessionSources } from './sessions'
+import { branchesOfSessions, gatheringBranches, type SessionSources } from './sessions'
 
 /** The Sessions with a journal in `folder`, the one written last first. */
 export async function journalledSessions(folder: string): Promise<string[]> {
@@ -111,6 +111,7 @@ export function appMergedLines(folder: string, projects: () => readonly { id: st
     folder,
     projects,
     repositories: async (root) => (await loaded()).repositories(root),
+    gathering: async (project, bases) => gatheringBranches(project, bases, (await loaded()).sessions),
     branches: async (project, branches) => branchesOfSessions(project, branches, (await loaded()).sessions),
     git: localGit,
     // Without the message: it may name a folder.

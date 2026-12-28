@@ -9,7 +9,7 @@ import type { ChangesGit } from '../../src/main/changes/git'
 import { PrTracker, type TrackedPull } from '../../src/main/github/prs'
 import { kindOf, PatchLines } from '../../src/main/insights/usage/kinds'
 import { DIFF_TIMEOUT_MS, Merged, PULLS_A_DAY, type MergedOptions } from '../../src/main/insights/usage/merged'
-import { branchesOfSessions, type SessionSources } from '../../src/main/insights/usage/sessions'
+import { branchesOfSessions, gatheringBranches, type SessionSources } from '../../src/main/insights/usage/sessions'
 import { EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../src/shared/binding/resolve'
 import { removeTestTree } from '../remove'
 
@@ -48,6 +48,7 @@ function merged(pulls: () => readonly TrackedPull[] | null, more: Partial<Merged
     folder,
     projects: () => [{ id: 'shop-1a2b3c4d', path: '/work/shop' }],
     repositories: (root) => Promise.resolve([{ folder: root, pulls: pulls(), main: () => Promise.resolve('main') }]),
+    gathering: (_project, bases) => Promise.resolve(new Set(bases.filter((base) => ['main', 'develop', 'release/2.1'].includes(base)))),
     branches: (_project, branches) => Promise.resolve(new Map(branches.map((branch) => [branch, true]))),
     git,
     failed: () => (failures += 1),
@@ -130,7 +131,7 @@ describe('a merged pull request', () => {
     expect(JSON.parse(readFileSync(join(folder, 'merged.json'), 'utf8'))).toEqual({ v: 1, repositories: {} })
   })
 
-  it('counts only into the main branch: a branch of work counts once with all that went into it', async () => {
+  it('counts only into a branch where work is gathered: one into a branch of work counts once, with that branch', async () => {
     const into = (baseBranch: string | null, branch: string, main: string | null): Promise<number> => {
       const counted = merged(() => [pull(1, DAYS[0]!, { baseBranch, branch })], { folder: mkdtempSync(join(folder, 'one-')), repositories: (root) => Promise.resolve([{ folder: root, pulls: [pull(1, DAYS[0]!, { baseBranch, branch })], main: () => Promise.resolve(main) }]) })
       return counted.count(DAYS.slice(0, 1)).then(() => counted.of(DAYS[0]!).added.code)
@@ -139,13 +140,24 @@ describe('a merged pull request', () => {
     expect(await into('feature/a', 'feature/b', 'main')).toBe(0)
     // The repository says which branch that is, whatever its name.
     expect(await into('stable', 'feature/a', 'stable')).toBe(1)
-    expect(await into('main', 'feature/a', 'stable')).toBe(0)
+    // Work is gathered in these too, whatever the main branch: a clone may know the name it had before.
+    expect(await into('main', 'feature/a', 'stable')).toBe(1)
+    expect(await into('develop', 'feature/a', 'main')).toBe(1)
+    expect(await into('release/2.1', 'feature/a', 'main')).toBe(1)
     // The main branch of a fork.
     expect(await into('stable', 'stable', 'stable')).toBe(0)
     // Nothing here says it: by the usual names.
     expect(await into('develop', 'feature/a', null)).toBe(1)
     expect(await into('feature/a', 'feature/b', null)).toBe(0)
     expect(await into(null, 'feature/a', null)).toBe(0)
+  })
+
+  it('counts once for a branch that went into two such branches as it was, and again when it went on', async () => {
+    const fix = (number: number, day: string, baseBranch: string, headSha: string): TrackedPull => pull(number, day, { branch: 'hotfix/a', baseBranch, headSha })
+    const counted = merged(() => [fix(3, DAYS[2]!, 'develop', sha(9)), fix(2, DAYS[1]!, 'develop', sha(8)), fix(1, DAYS[0]!, 'main', sha(8)), fix(4, DAYS[0]!, 'feature/a', sha(9))])
+    await counted.count(DAYS.slice(0, 1))
+    await counted.count(DAYS.slice(1, 3))
+    expect(pullsOf(counted).slice(0, 3)).toEqual([1, 0, 1])
   })
 
   it('counts once in a repository that is open in two Projects, also when it waited in both', async () => {
@@ -228,6 +240,14 @@ describe('what the PR tracker knows', () => {
     expect(numbers()).toEqual([1, 2])
     expect(tracker.known('/work/till')).toBeNull()
     expect(calls).toHaveLength(before)
+  })
+})
+
+describe('the branches where work is gathered', () => {
+  it('are those by the usual names and the release branches that are no Ticket\'s', async () => {
+    const workflow = (): Promise<never> => Promise.resolve({ epics: ['release'], tickets: [{ epic: 'release', num: 3, state: 'done', branch: null }] } as never)
+    const of = (...bases: string[]): Promise<string[]> => gatheringBranches({ path: '/work/shop' }, bases, { workflow }).then((found) => [...found])
+    expect(await of('main', 'develop', 'release/2.1', 'release/03', 'release-notes', 'feature/a')).toEqual(['main', 'develop', 'release/2.1'])
   })
 })
 

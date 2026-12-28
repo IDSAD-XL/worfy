@@ -386,10 +386,12 @@ A Report has two more sums of the day, both without a name of anything:
   not a refusal, not an error, and not what a window does by itself when it opens. A Terminal, a Browser and the work from a
   Linked machine count once a day, a review once a day for each pull request.
 - **How many lines of worfy's Sessions were merged.** Once a day worfy looks at the merged pull requests it already knows from
-  GitHub; it asks GitHub nothing more and fetches nothing. One counts when it went into the main branch of the repository, and a
-  Session that worfy ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket. The main
-  branch is the one the Profile names, else the one the clone has from the server, else `main`, `master`, `trunk`, `develop`, `development` or
-  `dev`. A branch merged into another branch of work is counted once, with that one. Added and deleted lines are summed apart for code, tests and
+  GitHub; it asks GitHub nothing more and fetches nothing. One counts when a Session that worfy
+  ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket, and it went into a branch
+  where work is gathered: the main branch, which the Profile names or else the clone has from the server, any of `main`, `master`,
+  `trunk`, `develop`, `development` and `dev`, or a release branch as `release/2.1` that is no Ticket's. A pull request from such a
+  branch does not count, so what goes through `develop` to `main` counts once. A branch merged into another branch of work counts
+  with that one, and a fix merged into two such branches as it was counts once. Added and deleted lines are summed apart for code, tests and
   documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
   A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
   branch its folder is on that day.

@@ -1,7 +1,8 @@
 // How many lines of the Sessions of worfy were merged (worfy-insights ticket 03). Once a day, before the Report of the day is
 // written, the merged pull requests the PR tracker already knows are looked through: GitHub is asked nothing, and git
-// fetches nothing. One counts when it went into the main branch of its repository and a Session of worfy worked on its
-// branch (./sessions.ts); its lines are those between the first parent of its merge commit and that commit, by ./kinds.ts.
+// fetches nothing. One counts when it went into a branch where work is gathered (the main one, `develop`, a release) and a
+// Session of worfy worked on its branch (./sessions.ts); its lines are those between the first parent of its merge commit
+// and that commit, by ./kinds.ts.
 //
 // - That is the whole change after a squash and after a merge commit. After a rebase GitHub names only the last commit: its
 //   lines alone are counted, and the pull request is marked `rebased`.
@@ -21,7 +22,6 @@ import { readJsonFile } from '../../storage/json-file'
 import type { MergedLines } from '../collect'
 import { DAY_MS, dayOf, writePrivate } from '../outbox'
 import { kindOf, PatchLines, type LineKind } from './kinds'
-import { MAIN_BRANCHES } from './sessions'
 
 export const MERGED_FILE = 'merged.json'
 export const PULLS_A_DAY = 20
@@ -51,7 +51,7 @@ export interface MergedRepository {
   folder: string
   /** What the PR tracker found so far; null while GitHub has not answered it (PrTracker.known). */
   pulls: readonly TrackedPull[] | null
-  /** The name of its main branch; null when nothing here says it, and then MAIN_BRANCHES are taken. */
+  /** The name of its main branch; null when nothing here says it. */
   main: () => Promise<string | null>
 }
 
@@ -60,6 +60,8 @@ export interface MergedOptions {
   folder: string
   projects: () => readonly { id: string; path: string }[]
   repositories: (root: string) => Promise<readonly MergedRepository[]>
+  /** Those of `bases` where work is gathered, whatever the main branch: no pull request from one of them counts (gatheringBranches). */
+  gathering: (project: { id: string; path: string }, bases: readonly string[]) => Promise<ReadonlySet<string>>
   /** Those of `branches` a Session of worfy worked on, each with whether it is the branch of a Ticket. */
   branches: (project: { id: string; path: string }, branches: readonly string[]) => Promise<ReadonlyMap<string, boolean>>
   git: ChangesGit
@@ -181,8 +183,18 @@ export class Merged implements MergedLines {
       .sort((a, b) => a.at - b.at)
     if (due.length === 0) return
     const main = await mainOf()
-    // One into a branch of work comes to the main branch with that branch, and is counted there.
-    const isWork = ({ branch, baseBranch }: TrackedPull): boolean => baseBranch !== null && branch !== main && (main === null ? MAIN_BRANCHES.has(baseBranch) : baseBranch === main)
+    const merges = known.filter(({ state, mergedAt }) => state === 'MERGED' && mergedAt !== null)
+    const gathering = await this.options.gathering(project, [...new Set(merges.flatMap(({ baseBranch }) => baseBranch ?? []))])
+    // One into a branch of work comes on with that branch, and is counted there.
+    const isGathered = ({ branch, baseBranch }: TrackedPull): boolean => baseBranch !== null && branch !== main && (baseBranch === main || gathering.has(baseBranch))
+    // A fix that went into two of them as it was, `main` and `develop`, is one work: its first merge counts.
+    const isAgain = ({ branch, headSha, mergedAt, number }: TrackedPull): boolean =>
+      headSha !== null &&
+      merges.some((other) => {
+        const earlier = Date.parse(other.mergedAt!) - Date.parse(mergedAt!) || other.number - number
+        return earlier < 0 && other.branch === branch && other.headSha === headSha && isGathered(other)
+      })
+    const isWork = (pull: TrackedPull): boolean => isGathered(pull) && !isAgain(pull)
     const linked = await this.options.branches(project, due.flatMap(({ pull }) => (isWork(pull) ? [pull.branch] : [])))
     for (const { pull, pr, commit, at } of due) {
       const ticket = isWork(pull) ? linked.get(pull.branch) : undefined

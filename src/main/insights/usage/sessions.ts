@@ -22,9 +22,22 @@ export interface SessionSources {
 }
 
 /** Branches that are nobody's: work is gathered there, and every Session of the main checkout is on one. */
-export const MAIN_BRANCHES: ReadonlySet<string> = new Set(['main', 'master', 'trunk', 'develop', 'development', 'dev'])
+const MAIN_BRANCHES: ReadonlySet<string> = new Set(['main', 'master', 'trunk', 'develop', 'development', 'dev'])
 /** `release`, `releases/2.1`, `release-2.1`, `release-v2`: nobody's too, unless it is the branch of a Ticket (of an Epic `release`). */
 const RELEASE_BRANCH = /^releases?(?:\/.*|-v?\d.*)?$/u
+
+/** The Ticket `branch` is the branch of; null for none. */
+function ticketOfBranch(branch: string, workflow: BindingWorkflow | undefined): string | null {
+  const target = resolveBinding({ signals: { ...EMPTY_AGENT_SIGNALS, gitBranch: branch } }, workflow)?.target
+  return target?.kind === 'ticket' ? bindingTargetLabel(target) : null
+}
+
+/** Those of `branches` where work is gathered, by their names; the main branch of a repository may have another one. */
+export async function gatheringBranches(project: { path: string }, branches: readonly string[], sources: Pick<SessionSources, 'workflow'>): Promise<ReadonlySet<string>> {
+  const releases = branches.filter((branch) => RELEASE_BRANCH.test(branch))
+  const workflow = releases.length === 0 ? undefined : await sources.workflow(project.path)
+  return new Set(branches.filter((branch) => MAIN_BRANCHES.has(branch) || (releases.includes(branch) && ticketOfBranch(branch, workflow) === null)))
+}
 
 /** Those of `branches` a Session of worfy worked on, each with whether it is the branch of a Ticket. */
 export async function branchesOfSessions(project: { id: string; path: string }, branches: readonly string[], sources: SessionSources): Promise<ReadonlyMap<string, boolean>> {
@@ -37,8 +50,8 @@ export async function branchesOfSessions(project: { id: string; path: string }, 
   const workflow = await sources.workflow(project.path)
   const ticketOf = new Map<string, string>()
   for (const branch of wanted) {
-    const target = resolveBinding({ signals: { ...EMPTY_AGENT_SIGNALS, gitBranch: branch } }, workflow)?.target
-    if (target?.kind === 'ticket') ticketOf.set(branch, bindingTargetLabel(target))
+    const ticket = ticketOfBranch(branch, workflow)
+    if (ticket !== null) ticketOf.set(branch, ticket)
     else if (RELEASE_BRANCH.test(branch)) wanted.delete(branch)
   }
   const link = (fits: (branch: string) => boolean): void => {
