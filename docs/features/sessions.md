@@ -1152,7 +1152,7 @@ for a process also asks the system.
 | What | Where |
 | ---- | ----- |
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
-| The question before an Interrupt while agents or commands work in the background | `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
+| The question before an Interrupt while agents or commands work in the background | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |

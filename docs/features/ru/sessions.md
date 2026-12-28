@@ -1184,7 +1184,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Что | Где |
 | --- | --- |
 | Одна Session: состояния, отправка, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
-| Вопрос перед Interrupt, пока агенты или команды работают в фоне | `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
+| Вопрос перед Interrupt, пока агенты или команды работают в фоне | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | Тихий turn: правило, признаки, которые читает main, chip и строка с Interrupt и Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | Строка статуса идущего turn-а: Session view и Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Один таймер окна для строк статуса и форма их времени | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |

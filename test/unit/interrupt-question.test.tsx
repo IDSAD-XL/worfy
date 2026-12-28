@@ -1,5 +1,5 @@
 // The question before an Interrupt while agents or commands work in the background of the Session
-// (src/renderer/session/InterruptQuestion.tsx, worfy-polish ticket 561), over the real renderer IPC client, the renderer's
+// (src/renderer/session/useInterruptQuestion.tsx, worfy-polish ticket 561), over the real renderer IPC client, the renderer's
 // event store and a fake preload: when it opens and when the action goes at once, what it lists and that the list is
 // current, and what closes it. Each button that asks is tested where the button is: session-view.test.tsx (the header and
 // the input field, a Product Session's too), session-node-drop.test.tsx (a Session Node), quiet-turn.test.tsx (Interrupt
@@ -51,7 +51,7 @@ async function accept(...events: AgentEvent[]) {
 
 /** A button that asks before `done`, as each Interrupt of worfy does. */
 async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt') {
-  const { useInterruptQuestion } = await import('../../src/renderer/session/InterruptQuestion')
+  const { useInterruptQuestion } = await import('../../src/renderer/session/useInterruptQuestion')
   const done = vi.fn()
   function Host({ turn }: { turn: boolean }) {
     const { ask, question } = useInterruptQuestion(SESSION, turn)
@@ -79,6 +79,19 @@ describe('the question before an Interrupt', () => {
     await press()
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('two presses before main answered are one action', async () => {
+    let letGo = () => {}
+    held = new Promise((resolve) => (letGo = resolve))
+    const { done, press } = await mount()
+    await press()
+    await press()
+    expect(done).not.toHaveBeenCalled()
+    await act(async () => letGo())
+    expect(done).toHaveBeenCalledTimes(1)
+    await press()
+    expect(done).toHaveBeenCalledTimes(2)
   })
 
   it('a window that has just loaded, with no event yet, asks with the tasks main lists; the focus is on Keep working', async () => {
@@ -134,8 +147,6 @@ describe('the question before an Interrupt', () => {
     expect(done).toHaveBeenCalledTimes(1)
     let letGo = () => {}
     held = new Promise((resolve) => (letGo = resolve))
-    await press()
-    // A second press while main is asked is the same press.
     await press()
     await accept({ type: 'background_tasks', tasks: [task('new')] })
     await act(async () => letGo())

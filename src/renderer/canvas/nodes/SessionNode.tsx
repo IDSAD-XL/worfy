@@ -34,7 +34,7 @@ import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachme
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
-import { useInterruptQuestion } from '../../session/InterruptQuestion'
+import { useInterruptQuestion } from '../../session/useInterruptQuestion'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'

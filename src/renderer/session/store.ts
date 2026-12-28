@@ -37,7 +37,7 @@
 //   and the hint line of a quiet turn (ticket 06), and takes main's from `agent.controls` when none came.
 //   A state other than `busy` ends the quiet; main says it again when the turn is still quiet;
 // - a `background_tasks` event (the Session's live background tasks) is not part of the transcript either: the store
-//   keeps the latest list, for the question before an Interrupt (InterruptQuestion.tsx, worfy-polish ticket 561), which
+//   keeps the latest list, for the question before an Interrupt (useInterruptQuestion.tsx, worfy-polish ticket 561), which
 //   asks main for it (`agent.controls`) at each press;
 // - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
 //   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
@@ -746,7 +746,7 @@ async function askControls(sessionId: string): Promise<boolean> {
     queue: log.queue ?? queue,
     settings: log.settings ?? settings,
     quietSince: log.quietSince !== undefined ? log.quietSince : quietSince,
-    // Main's answer replaces a list kept from before the ask: Interrupt decides by it (InterruptQuestion.tsx).
+    // Main's answer replaces a list kept from before the ask: Interrupt decides by it (useInterruptQuestion.tsx).
     ...(backgroundTasks !== undefined && log.backgroundTasks === tasksBefore ? { backgroundTasks } : {}),
   }))
   return true

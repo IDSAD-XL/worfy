@@ -12,6 +12,7 @@
 export const YES_FIELDS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   // How many background tasks the person agreed to end.
   'agent.close': { endTasks: undefined },
+  'agent.restart': { endTasks: undefined },
   'orchestrator.newConversation': { endTasks: undefined },
   'sessions.close': { endTasks: undefined },
   // «Start anyway», past a run of the Epic somewhere else.

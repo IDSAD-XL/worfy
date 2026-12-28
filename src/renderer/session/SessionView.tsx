@@ -27,7 +27,6 @@ import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
 import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
-import { useInterruptQuestion } from './InterruptQuestion'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
@@ -55,6 +54,7 @@ import { DetailedButton } from './DetailedButton'
 import { SessionFind } from './SessionFind'
 import { pastSettled, useTranscriptFind } from './transcript-find'
 import { useSessionDetailed } from './transcript-view'
+import { useInterruptQuestion } from './useInterruptQuestion'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
@@ -386,7 +386,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const input = useRef<MessageInputHandle>(null)
   const drop = useChatDrop(dropRefusal(sessionId, readOnly), (files) => input.current?.drop(files))
 
-  // The header's Interrupt and the input field's: both ask first while background agents or commands work (InterruptQuestion.tsx).
+  // The header's Interrupt and the input field's: both ask first while background agents or commands work (useInterruptQuestion.tsx).
   const { ask, question } = useInterruptQuestion(sessionId, busy)
   const interrupt = () =>
     ask('Interrupt', (sessionId) => {
