@@ -1,7 +1,8 @@
 # 571: Замаскированные копии вложений удаляются, и остатки 532
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 532
 Source: review worfy-polish/532 (PR #3566), находки уровня low, 2026-12-28
 
@@ -21,9 +22,11 @@ Source: review worfy-polish/532 (PR #3566), находки уровня low, 202
 - [ ] Пункты 1–5: test на каждый, красный без исправления; для пункта 4 — набор строк, которые остаются видимыми.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-encoded.test.ts test/contract/masking-copies.test.ts test/unit/terminal-ai-redact.test.ts --repeats 9` exit 0 · mac - · d405038c075001e840362812c06696ebed57333d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-encoded.test.ts test/unit/masking-chat.test.tsx test/contract/masking-copies.test.ts test/contract/masking-next-session.test.ts test/unit/terminal-ai-redact.test.ts --repeats 9` exit 0 · mac - · f42d0f6dc34f75833b8f7f8dd9279a3527758135
+  - evidence: review pass · PR #3617 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Время Masking и redaction на длинном тексте не выросло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · d405038c075001e840362812c06696ebed57333d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · f42d0f6dc34f75833b8f7f8dd9279a3527758135
+  - evidence: review pass · PR #3617 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

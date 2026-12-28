@@ -1,7 +1,8 @@
 # 579: Текст размышлений в чате, знак hook и связь шагов в строке значков
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: None — can start immediately
 Review: medium
 Source: владелец 2026-12-28, снимок строки значков Session (worfy-polish/559)
@@ -26,17 +27,22 @@ Source: владелец 2026-12-28, снимок строки значков Se
 
 - [ ] В новой Session на Opus 5.6 размышление открывается с текстом (test на параметры запуска).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-autocompact.test.ts test/unit/agent-options.test.ts test/unit/assistant-chat-options.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
+  - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] У кого размышления выключены, они не включаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
+  - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Пустое размышление не показывается ни в Compact, ни в Detailed и не входит в число шагов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/assistant-chat-steps.test.ts test/unit/assistant-chat-strip.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
+  - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Знак hook-а (молния) и рамка вызова с его hook-ами сделаны; спорный hook рамки не получает; ширина строки и `+N` считаются верно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-strip.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-strip.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · c15e26b98424da39cc6b1eb1114fec5dc5e89544
   - evidence: screenshot pass · `../evidence/579-strip-light.png` · mac dev · c15e26b98424da39cc6b1eb1114fec5dc5e89544 · scrub: 2026-12-28
   - evidence: screenshot pass · `../evidence/579-strip-dark.png` · mac dev · c15e26b98424da39cc6b1eb1114fec5dc5e89544 · scrub: 2026-12-28
+  - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Текст размышлений проходит Masking так же, как ответ, и находится поиском.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
+  - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI green.
 - [ ] (manual) Владелец открывает Thinking в новой Session и видит текст.
   - needs: mac stable

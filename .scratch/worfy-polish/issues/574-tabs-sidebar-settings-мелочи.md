@@ -1,7 +1,8 @@
 # 574: Tabs, sidebar и Settings: мелочи после 552, 553, 555 и 536
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 536, 552, 553, 555
 Source: review этих Ticket-ов, находки уровня low, 2026-12-28
 
@@ -19,6 +20,7 @@ Source: review этих Ticket-ов, находки уровня low, 2026-12-28
 
 - [ ] Пункты 1–5: test на каждый, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 78 test files of the changed modules, 2711 passed, 17 skipped, exit 0; 18 mutants red · mac - · ecd1c6c7f727fd3625dd2c350abd41dac0ce95ac
+  - evidence: review pass · PR #3622 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

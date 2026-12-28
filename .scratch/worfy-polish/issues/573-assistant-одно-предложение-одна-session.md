@@ -1,7 +1,8 @@
 # 573: Одно предложение Assistant-а начинает одну Session, и остатки одного экрана на двух Machine
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: None — can start immediately
 Source: review worfy-assistant-home/03 (PR #3565), находки уровня low, 2026-12-28
 
@@ -20,6 +21,7 @@ Source: review worfy-assistant-home/03 (PR #3565), находки уровня l
 - [ ] Пункты 1–5: test на каждый, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-pair.test.tsx test/unit/assistant-window.test.ts test/unit/assistant-home-ids.test.ts test/contract/assistant-home-view.test.ts` exit 0 · mac - · df432b090d19968802f38fd12d79628a53027def
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-pair.test.tsx test/unit/assistant-window.test.ts test/unit/assistant-home-ids.test.ts test/unit/assistant-window-app.test.ts test/contract/assistant-home-view.test.ts` exit 0 · mac - · 79c24596b1984ae437d1f0c8e3e7537835b0fa4b
+  - evidence: review pass · PR #3615 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/assistant.md` и русская страница верны. CI PR-а зелёный.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · df432b090d19968802f38fd12d79628a53027def
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 79c24596b1984ae437d1f0c8e3e7537835b0fa4b

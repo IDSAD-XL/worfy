@@ -1,7 +1,8 @@
 # 567: Autopilot: Cancel после «Start now» бережёт ход человека, и пять мелких остатков 535
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 535
 Source: review worfy-polish/535 (PR #3573), находки уровня low двух reviewer-ов, 2026-12-28
 
@@ -20,9 +21,11 @@ Source: review worfy-polish/535 (PR #3573), находки уровня low дв
 - [ ] Пункты 1–4: test на каждый, красный на коде 535.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/unit/autopilot-checkpoint.test.ts test/contract/autopilot-wait.test.ts test/contract/autopilot-epics-left.test.ts` exit 0; exit 1 on the code before · mac - · 459f8d2630a051a1b7e61f0fbb8719ac2888db4d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/unit/autopilot-checkpoint.test.ts test/unit/asks.test.ts test/contract/autopilot-wiring.test.ts` exit 0; exit 1 on the code before the review · mac - · 1de65465cfbe92f7ede4acb81fa3d0b0fd4d456a
+  - evidence: review pass · PR #3614 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Пункт 5: на каждое правило test, который краснеет без него; мутанты перечислены в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/contract/autopilot-epics-left.test.ts` exit 0; the mutants of the rules exit 1 · mac - · 459f8d2630a051a1b7e61f0fbb8719ac2888db4d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/contract/autopilot-epics-left.test.ts` exit 0; the mutants of the rules exit 1 · mac - · 1de65465cfbe92f7ede4acb81fa3d0b0fd4d456a
+  - evidence: review pass · PR #3614 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/autopilot.md:80` и русская страница верны. CI PR-а зелёный.
 
 ## Где в коде

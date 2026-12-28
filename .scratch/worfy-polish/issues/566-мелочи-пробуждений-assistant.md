@@ -1,7 +1,8 @@
 # 566: Пробуждения Assistant: верные слова и срочное первым
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 519
 Source: review PR-а Ticket-а 519 (третий круг), находки low
 
@@ -21,9 +22,11 @@ Source: review PR-а Ticket-а 519 (третий круг), находки low
 - [ ] Test на каждый пункт, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <108 test files of the Assistant and its neighbours>` exit 0 · mac - · bb4ab6c1bccb0e264e42eb809fe0616ba7d7f966
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-wake-planner.test.ts test/unit/assistant-partner-items.test.ts test/unit/assistant-wake-answer.test.ts --repeats 9` exit 0 · mac - · 8b272bb93c92ce9131e99f7547bbd193b4dc6442
+  - evidence: review pass · PR #3612 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] 3 плохих пункта из 20 при пределах 5 и 20: сколько дней ждёт последний хороший, до и после, — в «Итоге». Предел расхода дня из Ticket-а 519 не превышен ни в одном случае.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-wake-planner.test.ts --repeats 9` exit 0 · mac - · bb4ab6c1bccb0e264e42eb809fe0616ba7d7f966
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-wake-planner.test.ts --repeats 9` exit 0 · mac - · 8b272bb93c92ce9131e99f7547bbd193b4dc6442
+  - evidence: review pass · PR #3612 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/assistant.md` и русская страница. CI PR-а зелёный.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · bb4ab6c1bccb0e264e42eb809fe0616ba7d7f966
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 8b272bb93c92ce9131e99f7547bbd193b4dc6442

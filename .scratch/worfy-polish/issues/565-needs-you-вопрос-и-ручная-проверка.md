@@ -1,7 +1,8 @@
 # 565: Needs you показывает и вопрос, и ручную проверку
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: None — can start immediately
 Source: ответ владельца 2026-12-28 на вопрос 7 («да»)
 
@@ -21,15 +22,20 @@ Ticket ждёт ответа владельца (`waits: owner`, `Question:`) и
 
 - [ ] Ticket с вопросом и ждущей проверкой: обе строки в Needs you и в Acceptance; test, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/acceptance-queue.test.ts test/unit/asks.test.ts test/unit/acceptance-view.test.tsx -t <new tests>` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
+  - evidence: review pass · PR #3611 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Только вопрос, только проверка — как раньше; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts test/unit/asks.test.ts` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
+  - evidence: review pass · PR #3611 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Ответ отправлен: вопрос ушёл, проверка осталась; и наоборот; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/asks.test.ts test/contract/asks-hub.test.ts -t <new tests>` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/project-panel-needs-you.test.tsx`, `bash harness/bin/tests/owner-check.test.sh` (Pass, then the answer) exit 0 · mac - · 6493f69b6b526e336ba300c26a9c9b5946eaf52c
+  - evidence: review pass · PR #3611 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Счётчики в трёх местах; Linked machine видит то же; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx test/unit/view-zones.test.tsx test/unit/sidebar-all-projects.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
+  - evidence: review pass · PR #3611 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Первый запуск после Update не шлёт второго уведомления; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/notify.test.ts -t <new test>` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
+  - evidence: review pass · PR #3611 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/project-panel.md`, `acceptance.md`, русские страницы. CI PR-а зелёный.
 
 ## Где в коде

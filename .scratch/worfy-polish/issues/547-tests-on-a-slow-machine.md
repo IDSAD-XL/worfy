@@ -1,7 +1,8 @@
 # 547: Tests, которые иногда падают на медленной машине
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, чтение кода, head `17d054100`
 
@@ -15,6 +16,7 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 
 - [ ] Каждое изменённое место зелёное в одиночку (`-t`, `--repeats 9`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the ten changed files> --repeats 9 -t <the names ci-scope.mjs gives for the diff>` exit 0, 20 tests ten times each · mac - · 0cd11c6587ff29ddd75e3178a092e307cc04e670
+  - evidence: review pass · PR #3630 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI PR-а зелёный.
 
 ## Итог

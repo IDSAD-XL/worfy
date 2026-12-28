@@ -1,7 +1,8 @@
 # 561: Interrupt спрашивает, когда работают фоновые агенты
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 560
 Source: ответ владельца 2026-12-28 на вопрос 3 («да»): кнопка Interrupt просит подтверждение только тогда, когда у Session работают фоновые агенты
 
@@ -23,17 +24,23 @@ Interrupt во время turn-а убивает и фоновые задачи 
 
 - [ ] Нет фоновых задач: interrupt уходит с первого щелчка; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/unit/session-view.test.tsx test/unit/quiet-turn.test.tsx test/unit/session-node-drop.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Есть задачи: без ответа запроса нет, `Keep working` и Esc ничего не шлют, `Interrupt` шлёт один; test на каждой кнопке из пункта 4.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/quiet-turn.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-session.test.ts` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Задача началась или кончилась при открытом Dialog — число верное; turn кончился — Dialog закрыт; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Перезапуск окна во время работы агентов: число верное сразу после открытия, до первого нового события; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/contract/agent-session.test.ts test/contract/agent-controls.test.ts` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Старый worfy на Linked machine; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Снимки Dialog-а в обеих темах.
   - evidence: screenshot pass · `../evidence/561-question-light.png` · mac dev · bfab818c483155f74028d22cfb46c078e30bfecf · scrub: 2026-12-28
   - evidence: screenshot pass · `../evidence/561-question-dark.png` · mac dev · bfab818c483155f74028d22cfb46c078e30bfecf · scrub: 2026-12-28
+  - evidence: review pass · PR #3616 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/sessions.md` и русская страница. CI PR-а зелёный.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · bfab818c483155f74028d22cfb46c078e30bfecf
 

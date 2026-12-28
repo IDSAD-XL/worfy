@@ -1,7 +1,8 @@
 # 569: Замок Ticket-а не попадает в git, и все записи идут под ним
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: 538
 Source: review worfy-polish/538 (PR #3578), находки уровня low двух reviewer-ов, 2026-12-28
 
@@ -20,6 +21,7 @@ Source: review worfy-polish/538 (PR #3578), находки уровня low дв
 - [ ] Пункты 1–3 и 5: test на каждый, красный без исправления, в том числе замок по symlink и «`ticket evidence` без записи замок не берёт».
   - evidence: test-run pass · bash harness/bin/tests/{ticket-lock,owner-check}.test.sh, harness/hooks/tests/{stop-gate-cycle,session-hooks}.test.sh, test/contract/epic-edit.test.ts exit 0; each rule red without its line · mac - · 708d019f64ca3be8b6ea60ca70e855331f3d4acb
   - evidence: test-run pass · after the review: harness/bin/tests/{ticket-lock,owner-check}.test.sh, harness/hooks/tests/{stop-gate-cycle,session-hooks}.test.sh, test/contract/epic-edit.test.ts exit 0 · mac - · b00380bad7b85c7b73ba97f8e0c57932d285c1ca
+  - evidence: review pass · PR #3621 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] `docs/features/harness.md` и русская страница верны. CI PR-а зелёный.
   - evidence: test-run pass · docs.test.ts, feature-pages-in-build.test.ts exit 0; the CI of the PR is not in this line · mac - · 708d019f64ca3be8b6ea60ca70e855331f3d4acb
   - evidence: test-run pass · after the review: docs.test.ts, feature-pages-in-build.test.ts exit 0; the CI of the PR is not in this line · mac - · b00380bad7b85c7b73ba97f8e0c57932d285c1ca

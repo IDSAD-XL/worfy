@@ -1,7 +1,8 @@
 # 578: git worfy ходит на GitHub под аккаунтом Project-а
 
 Type: task
-Status: open
+Status: done 2026-12-28T19:36Z
+PR: #3632
 Blocked by: None — can start immediately
 Source: владелец, 2026-12-28, снимок экрана Schedules: первый запуск Schedule в Project-е с другим GitHub-аккаунтом кончился ошибкой
 
@@ -25,20 +26,25 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
+  - evidence: review pass · PR #3624 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
+  - evidence: review pass · PR #3624 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
+  - evidence: review pass · PR #3624 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/account-git.test.ts` exit 0 after the second review · mac - · 9c03d5f99be83fef81279120f1c11b3dbf2f8a53
+  - evidence: review pass · PR #3624 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
   - evidence: commit pass · the table of the git calls over the network in the ticket · - - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+  - evidence: review pass · PR #3624 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI green.
 
 ## Где в коде
