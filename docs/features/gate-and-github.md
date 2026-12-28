@@ -319,7 +319,8 @@ diff program, a text conversion, colours and `diff.ignoreSubmodules` are switche
 line ends at the very end included. A PR that changes nothing outside
 the tickets root has no such diff, so no mark is carried: its new head needs a review of its own.
 `land --carry-review <N> --from <old head> --to <new head>` does the same by the same rule for one PR without a state file. It
-answers in one line and an exit code: 0, the mark is on the new head; 1, it is not carried, with the reason; 2, it cannot tell.
+answers in one line and an exit code: 0, the mark is on the new head; 1, it is not carried, with the reason; 2, it cannot tell
+(GitHub refused the mark, or git could not fetch a head): run it again.
 The pass over [the cross-machine gate queue](#the-cross-machine-gate-queue) uses it.
 
 **Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the

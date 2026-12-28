@@ -105,9 +105,10 @@ in two attempts stops the skill with a question.
 A new Session resumes by running `wave-brief` first. In a Session without a person the brief of the end of a Wave is a file of its run
 folder in the Harness home. That folder is a protected area, so `wave-brief --save` writes the file, not a redirection.
 
-**A command of a skill passes the guard.** A test gives the guard the commands these texts write out, as a Session without a
-person would run them: the end of a Wave, the audit's PR, the verdicts and the pass over the gate queue. Findings and reasons go into
+**A command of a skill passes the guard.** A test gives the guard every command the skills write out, as a Session without a
+person would run it; a command that waits passes only in the background, and its text has to say so. Findings and reasons go into
 `gh pr comment`, `git commit` and `ticket block` from files: they quote commands in backticks, which the shell runs inside double quotes.
+Each text of `ticket block` is one line, with several findings joined by `; `: a list is refused, and the Ticket would stay claimed.
 
 **What a Profile changes.**
 
