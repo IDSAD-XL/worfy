@@ -9,44 +9,52 @@ Kind: pr · Epic: worfy-polish · Ticket: 566 · PR: - · Language: ru
 
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
 
-## 2. Пауза не растёт, пока половины ищут
+## 2. Плохой пункт ждёт один
 
-Code: `src/main/assistant/wake/planner.ts:540-542` · key lines: 540, 542
+Code: `src/main/assistant/wake/planner.ts:207-210` · key lines: 207, 210
 
 ```ts
-      if (alone || broke > SEARCH_BREAKS_MAX) pause = pauseAfter(broke)
-      if (alone && again[ids[0]!]!.tries === WAKE_TRIES_MAX) stuck = ids[0]!
-      else if (pause > BATCH_SPACING_MS) stuck = null
+const ownPause = (tries: number): number => (tries < WAKE_TRIES_MAX ? BATCH_SPACING_MS * 2 ** (tries - 1) : TRY_AGAIN_MS)
+
+/** How long all that broke wait after the `broke`th group in a row, once those are more than SEARCH_BREAKS_MAX. */
+const pauseAfter = (broke: number): number => Math.min(BATCH_SPACING_MS * 2 ** Math.max(0, broke - WAKE_TRIES_MAX), TRY_AGAIN_MS)
 ```
 
-- Что делает: оставляет час между половинами и удваивает паузу после поломки пункта в одиночку либо после шести поломок подряд. О том, что ломается всё, человек слышит, когда пауза начала расти.
-- Почему здесь: ticket называет `wake/planner.ts`; здесь считается исход каждой сломанной Session.
-- Без него: с тремя плохими из 20 последний хороший срочный пункт ждал до 1,22 дня при 20 пробуждениях в день, теперь до 0,80.
+- Что делает: задаёт два ожидания: своё у пункта, который сломал Session в одиночку (час, два, сутки), и общее, которое растёт только после шести сломанных групп подряд.
+- Почему здесь: ticket называет `wake/planner.ts`; оба ожидания читает `notBefore`, когда решает, что можно взять сейчас.
+- Без него: при одном плохом срочном пункте 19 хороших ждали бы до 64 часов: его поломки удваивали паузу всем.
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
-- Риски и пробелы test-ов: число шесть выведено из трёх плохих пунктов на двадцать. При другом составе пауза может начать расти раньше, чем поиск кончится.
+- Риски и пробелы test-ов: с двумя или тремя плохими семь сломанных групп подряд возможны, и общая пауза тогда вырастет раньше конца поиска; в «Итоге» это 19 случаев из 6600.
 
-## 3. Половина со срочным пунктом первой
+## 3. Группа со срочным пунктом первой, ночь экономна
 
-Code: `src/main/assistant/wake/planner.ts:283-283` · key lines: 283
+Code: `src/main/assistant/wake/planner.ts:290-297` · key lines: 292, 297
 
 ```ts
-    const halved = this.underWay.length > 0 ? [] : all.filter((item) => most(item) !== Number.POSITIVE_INFINITY).sort((a, b) => most(b) - most(a) || tries(a) - tries(b) || Number(urgent(b)) - Number(urgent(a)))
+    // Of two halves of one size the urgent one goes first; one that broke alone still goes after those that did not.
+    const [size, rank] = [(group: AttentionItem[]): number => most(group[0]!), (group: AttentionItem[]): number => tries(group[0]!) * 2 - Number(group.some(urgent))]
+    groups.sort((a, b) => size(b) - size(a) || b.length - a.length || rank(a) - rank(b))
+    const left = this.dailyLimit() - this.options.ledger.automaticWakesToday()
+    for (const [n, carried] of [all.filter((item) => most(item) === Number.POSITIVE_INFINITY), ...groups].entries()) {
+      if (carried.length === 0) continue
+      // An urgent one that broke alone tries at night too, but leaves each group that waits for the morning a wake.
+      if (tries(carried[0]!) > 0 && !inWorkHours(now, hours) && left <= groups.filter((group) => tries(group[0]!) === 0).length) continue
 ```
 
-- Что делает: сортирует пункты по размеру половины, затем по числу поломок в одиночку, затем срочные вперёд. Поэтому срочные попадают в первую из равных половин.
-- Почему здесь: здесь из ждущих пунктов собираются группы; ticket просит порядок при равном размере.
-- Без него: срочный пункт, который пришёл последним, ждал бы вторую половину, то есть ещё час или больше.
+- Что делает: из групп одного размера ставит вперёд ту, где есть срочный пункт. Ночью срочный пункт, сломавший Session в одиночку, пропускается, если пробуждений осталось не больше, чем групп, ждущих утра.
+- Почему здесь: здесь собираются группы и выбирается та, что пойдёт; ticket просит порядок при равном размере.
+- Без него: срочный пункт ждал бы вторую половину, а при пределе 5 ночные попытки плохого отодвигали бы хорошие на день.
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
 - Риски и пробелы test-ов: большая половина без срочного пункта по-прежнему идёт раньше меньшей со срочным: ticket говорит только о равных.
 
 ## 4. Ответ человеку снимает одно ожидание
 
-Code: `src/main/assistant/wake/planner.ts:398-406` · key lines: 405, 406
+Code: `src/main/assistant/wake/planner.ts:407-415` · key lines: 414, 415
 
 ```ts
   private bringForward(): void {
     const { again = {}, escalated } = this.state
-    const triedAt = (id: string): number | null => ((again[id]?.tries ?? 0) >= WAKE_TRIES_MAX ? (again[id]?.at ?? null) : null)
+    const triedAt = (id: string): number | null => again[id]?.at ?? null
     if (Object.keys(again).every((id) => triedAt(id) === null)) return
     try {
       const items = this.options.items()
@@ -55,7 +63,7 @@ Code: `src/main/assistant/wake/planner.ts:398-406` · key lines: 405, 406
       if (first !== undefined) this.keep({ ...this.state, again: { ...again, [first.id]: { ...again[first.id]!, at: null } } })
 ```
 
-- Что делает: среди пунктов, которые идут раз в сутки и видны человеку, находит тот, что пробовали раньше всех, и снимает его суточное ожидание.
+- Что делает: среди видимых пунктов, которые ломали Session в одиночку, находит тот, что пробовали раньше всех, и снимает его ожидание.
 - Почему здесь: ticket просит, чтобы ответ снимал ожидание одного такого пункта; вызывает это `settle`, куда приходит исход каждой Session.
 - Без него: обещание в Chat осталось бы неправдой: ответ снимал общую паузу, но не ожидание пункта.
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
@@ -63,7 +71,7 @@ Code: `src/main/assistant/wake/planner.ts:398-406` · key lines: 405, 406
 
 ## 5. Chat обещает только возможное
 
-Code: `src/main/assistant/wake/planner.ts:556-559` · key lines: 558, 559
+Code: `src/main/assistant/wake/planner.ts:565-568` · key lines: 567, 568
 
 ```ts
   private nextTry(itemId: string | null, uncounted: boolean): WakeStuck['next'] {
@@ -110,7 +118,7 @@ Code: `src/main/ipc/assistant-home.ts:186-188` · key lines: 186, 188
 
 ## 8. Home не забывает его пункты
 
-Code: `src/main/assistant/home/partner-items.ts:379-383` · key lines: 382, 383
+Code: `src/main/assistant/home/partner-items.ts:380-384` · key lines: 383, 384
 
 ```ts
     const there = (id: string | null): boolean => next.projects.some((project) => project.id === id)
@@ -126,24 +134,42 @@ Code: `src/main/assistant/home/partner-items.ts:379-383` · key lines: 382, 383
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
 - Риски и пробелы test-ов: карточка такого пункта говорит, что Machine ещё не ответила; точный текст в файле другого Ticket-а.
 
-## 9. Что сознательно не меняли
+## 9. Срочный пункт не теряется
+
+Code: `src/main/assistant/home/partner-items.ts:145-149` · key lines: 146, 148
+
+```ts
+    const { items, notRead = [] } = file.snapshot
+    const lines = escalationsOf(file.snapshot, (line) => line.projectId === null || !notRead.includes(line.projectId) || items.some((item) => item.id === line.item))
+    const done = new Set(file.escalated ?? lines.keys())
+    const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
+    if (due.size === 0) return
+```
+
+- Что делает: берёт из журнала другой Machine строки `escalated`, но пропускает строку Project-а, который там не прочитался, пока её пункт здесь не известен.
+- Почему здесь: здесь решается, какие строки обработаны; отмеченная строка второй раз не читается.
+- Без него: строка считалась бы обработанной, а срочного пробуждения не было бы никогда.
+- Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
+- Риски и пробелы test-ов: если Project не читается долго, пробуждение ждёт столько же.
+
+## 10. Что сознательно не меняли
 
 Порядок «большая половина первой», три попытки в одиночку и правило половины дневного предела остались из Ticket-а 519. Форма `wake.json` прежняя.
 
 - Требование: [Что делаем](../issues/566-мелочи-пробуждений-assistant.md#что-делаем)
 
-## 10. Как проверено
+## 11. Как проверено
 
-Все test-ы Assistant-а и соседних модулей: 108 файлов, exit 0. Изменённые test-файлы с `--repeats 9`: exit 0. Десять mutant-ов, test-ы красные на каждом. Типы и eslint: exit 0.
+Test-ы Assistant-а и соседних модулей в первом круге: 108 файлов, exit 0. После review 85 файлов Assistant-а: 83 зелёные, в двух файлах окна три timeout-а под высокой нагрузкой Mac; отдельно они прошли. Изменённые test-файлы с `--repeats 9`: exit 0. 22 mutant-а, test-ы красные на каждом. Перебор 17 040 смешанных случаев против прежнего planner-а — в «Итоге». Типы и eslint: exit 0.
 
 - Требование: [Готово, когда](../issues/566-мелочи-пробуждений-assistant.md#готово-когда)
 
 ## Проверить себя
 
-### 1. Почему после шести поломок подряд пауза растёт, хотя виновный ещё не найден?
-Ответ: три плохих пункта из 20 столько подряд не дают, значит ломается каждая Session, и поиск без паузы истратил бы дневной предел.
-Строки: `src/main/assistant/wake/planner.ts:56-59`
+### 1. Почему после шести сломанных групп подряд пауза растёт, хотя виновный ещё не найден?
+Ответ: один плохой пункт среди 64 находится за шесть групп. Если их больше, плохих много, и поиск без паузы истратил бы дневной предел.
+Строки: `src/main/assistant/wake/planner.ts:57-60`
 
 ### 2. Человек пишет каждые полчаса. Почему плохие пункты не съедают все пробуждения дня?
-Ответ: ответ снимает только суточное ожидание, а при истраченной половине предела пункт всё равно ждёт полуночи.
-Строки: `src/main/assistant/wake/planner.ts:311-313`
+Ответ: ответ снимает только собственное ожидание пункта, а при истраченной половине предела пункт всё равно ждёт полуночи.
+Строки: `src/main/assistant/wake/planner.ts:321-322`
