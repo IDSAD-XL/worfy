@@ -39,8 +39,10 @@ Source: сообщение владельца, 2026-12-28: «много техн
 
 - [ ] Test: сводка с тикетом несёт `what_it_is_for` из его ветки; секрет в нём закрыт; тикет без текста и непрочитанный файл — без поля; лишние тикеты не читаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/contract/workflow-read-from-main.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/contract/workflow-read-from-main.test.ts` exit 0 · mac - · 1ece48db3ae1e6e6e5c6b4aa7532f48120a30ab2
 - [ ] Test: запись `epic` без счётчиков; предел сводки держится, когда тикетов много, и записи о том, что ждёт человека, на месте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 1ece48db3ae1e6e6e5c6b4aa7532f48120a30ab2
 - [ ] Test: в инструкции есть правила из пункта 3; данные из сводки в неё не попадают.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Test: заголовок, три метки и выделение нарисованы; незнакомая метка, ссылка, HTML и незакрытое `**` остаются словами; прежний текст читается; метка слышна
