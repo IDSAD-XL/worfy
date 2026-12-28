@@ -688,6 +688,28 @@ describe('Force stop interrupts the Orchestrator (worfy-week tickets 17, 18)', (
     expect(screen.getByTestId('autopilot-status').textContent).toBe('stopped: user force stop')
   })
 
+  it.each([
+    ['a run of another Epic since', { epic: 'other', wave: 1, reason: 'no-ready-wave' as const }],
+    ['a restart of worfy since', {}],
+  ])('is available with them after %s: the state says what is left on this Epic (worfy-polish ticket 535)', async (_what, since) => {
+    tickets = [ticket(7, 'done'), ticket(8, 'work', [7]), ticket(9, 'work'), ticket(10, 'open', [9])]
+    autopilot = { ...autopilot, status: 'stopped', ...since, resumable: [], left: [{ epic: 'third', tickets: [1] }, { epic: 'demo', tickets: [8, 9] }] }
+    const { default: AutopilotAction } = await import('../../src/renderer/canvas/actions/AutopilotAction')
+    render(<AutopilotAction subject={epicSubject()} />)
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Autopilot' }).getAttribute('aria-disabled')).toBe('false'))
+    expect(screen.queryByTestId('autopilot-status')).toBeNull()
+  })
+
+  it('what is left on another Epic makes no Wave of this one', async () => {
+    tickets = [ticket(7, 'done'), ticket(8, 'work', [7]), ticket(9, 'work'), ticket(10, 'open', [9])]
+    autopilot = { ...autopilot, epic: 'other', status: 'stopped', wave: 1, reason: 'no-ready-wave', resumable: [8], left: [{ epic: 'third', tickets: [8, 9] }] }
+    const { default: AutopilotAction } = await import('../../src/renderer/canvas/actions/AutopilotAction')
+    render(<AutopilotAction subject={epicSubject()} />)
+    const button = () => screen.getByRole('button', { name: 'Autopilot' })
+    await vi.waitFor(() => expect(button().getAttribute('title')).toBe('No ready wave'))
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('without that list, the same Tickets in work leave no ready Wave', async () => {
     tickets = [ticket(7, 'done'), ticket(8, 'work', [7]), ticket(9, 'work'), ticket(10, 'open', [9])]
     autopilot = { ...autopilot, epic: 'demo', status: 'stopped', wave: 1, reason: 'no-progress', resumable: [] }

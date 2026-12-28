@@ -1013,7 +1013,7 @@ function leftWith(left: readonly LeftOver[], epic: string, num: number, claim: s
   const ticket = ticketNumber(num)
   const there = left.find((each) => each.epic === epic) ?? { epic, resumable: [] }
   const claims = [...(there.claims ?? []).filter((each) => each.ticket !== ticket), ...(claim === undefined ? [] : [{ ticket, claim }])]
-  return [...left.filter((each) => each.epic !== epic), { ...there, resumable: [...new Set([...there.resumable, ticket])], claims }]
+  return [...left.filter((each) => each.epic !== epic), { ...there, resumable: [...new Set([...there.resumable, ticket])].sort((a, b) => Number(a) - Number(b)), claims }]
 }
 
 /** The claim that one read of a Ticket's status shows (statusIn); undefined without one, and when its worktree branch could not be read. */
