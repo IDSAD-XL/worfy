@@ -379,7 +379,7 @@ A window on a Linked machine shows neither the view nor the line.
 | The question and the line in Project settings | `src/renderer/jira/SiteChoice.tsx` |
 | The channels `jira.sites` and `jira.chooseSite`; the state `choose-site` | `src/shared/ipc/jira.ts`, `src/shared/jira/state.ts` |
 
-Tests: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view.test.tsx`, `test/unit/integrations-section.test.tsx`.
+Tests: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view-site.test.tsx`, `test/unit/integrations-section.test.tsx`.
 
 ## Open epics of Jira
 

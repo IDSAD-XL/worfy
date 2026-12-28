@@ -378,7 +378,7 @@ epic-и. После смены списки и epic прежнего site ухо
 | Вопрос и строка в Project settings | `src/renderer/jira/SiteChoice.tsx` |
 | Каналы `jira.sites` и `jira.chooseSite`; состояние `choose-site` | `src/shared/ipc/jira.ts`, `src/shared/jira/state.ts` |
 
-Test-ы: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view.test.tsx`, `test/unit/integrations-section.test.tsx`.
+Test-ы: `test/contract/jira-project-site.test.ts`, `test/unit/jira-view-site.test.tsx`, `test/unit/integrations-section.test.tsx`.
 
 ## Open epics в Jira
 
