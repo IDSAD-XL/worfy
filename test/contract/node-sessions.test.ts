@@ -494,6 +494,7 @@ describe('Starts that overlap, and a start that fails', () => {
           throw new Error('Claude Code is not installed')
         },
         list: () => [],
+        leavingPids: () => [],
       },
       settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
       claude: () => Promise.resolve({ live: [], history: [] }),

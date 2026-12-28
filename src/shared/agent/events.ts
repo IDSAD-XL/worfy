@@ -14,6 +14,9 @@ import { sessionSettingsSchema } from './settings'
 export const sessionState = z.enum(['starting', 'busy', 'idle', 'needs_permission', 'error', 'closed'])
 export type SessionState = z.infer<typeof sessionState>
 
+/** How many background tasks a person agreed to end with the Session's process (closeRefusal, src/main/agent/resume.ts). */
+export const endTasksSchema = z.number().int().nonnegative()
+
 const nullableString = z.string().nullable()
 
 /**
