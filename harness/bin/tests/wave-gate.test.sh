@@ -45,7 +45,10 @@ merged="$(awk '$1=="pr" && $2=="merge"{print $3}' "$GH_LOG" | tr '\n' ' ')"
 # --- green set of three: base, order, heads, the tree of every prefix ----------------------
 new_world green3 1:a.txt 2:b.txt 3:c.txt
 S="$W/state.json"; state "$S" null 1 2 3
-"$WG" check "$S" >"$W/out" 2>&1; rc=$?
+# Its state file is open in another process for a moment (Windows: rename answers EPERM): the first save waits for it.
+. "$HERE/busy-rename.sh"
+busy_rename 5 state.json "$TN/busy.log" "$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$(busy_tries "$T/busy.log")" -ge 6 ] && ok "green set: a busy state file is waited for" || bad "green set: busy state file: $(busy_tries "$T/busy.log") tries"
 [ "$rc" -eq 0 ] && [ "$(q "$S" s.status)" = green ] && ok "green set: exit 0, status green" || bad "green set: exit $rc status $(q "$S" s.status 2>&1): $(tail -5 "$W/out")"
 [ "$(q "$S" s.base)" = "$(git -C "$W/origin.git" rev-parse main)" ] && ok "green set: base is the SHA of origin/main" || bad "green set: base $(q "$S" s.base)"
 [ "$(q "$S" 's.set')" = "[1,2,3]" ] && ok "green set: the set in merge order" || bad "green set: set $(q "$S" s.set)"
