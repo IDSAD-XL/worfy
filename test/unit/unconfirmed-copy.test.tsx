@@ -444,15 +444,14 @@ describe('an action over what an earlier visit of the Project left', () => {
   })
 
   it('Archive in Finished of the sidebar waits for the Sessions; New session, which goes by none of them, does not', async () => {
-    answers['layout.get'] = { projectId: PROJECT, layout: { nodes: [node('n1', 'session', { origin: 'external', sessionId: SAVED })], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }
+    answers['layout.get'] = { projectId: PROJECT, layout: { nodes: [node('n1', 'session', { origin: 'worfy', vendor: 'claude', sessionId: SAVED })], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }
     await visitAndLeave()
     const { default: SessionsSection } = await import('../../src/renderer/shell/sidebar/SessionsSection')
     render(<SessionsSection />)
     await settle()
-    const inactive = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true'
     const archive = () => screen.getByRole('button', { name: /^Archive Talk/ })
     expect(inactive(archive())).toBe(true)
-    expect(archive().outerHTML).toContain(SESSIONS_WAIT)
+    expect(tooltip(archive())).toBe(SESSIONS_WAIT)
     expect(inactive(screen.getByTestId('sidebar-new-session'))).toBe(false)
     await confirm()
     expect(inactive(archive())).toBe(false)

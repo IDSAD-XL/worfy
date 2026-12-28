@@ -400,9 +400,14 @@ no prices.
 | The Gate registry still has the demo's entry, but its Profile is gone, because a removal was cut short | Take the entry with the profile `worfy-demo` out of `gate/config.json` in the Harness home, then try again |
 | The Harness refuses the Project for another reason | The message gives the Harness's words |
 
-A failure while creating undoes what this call made: the Project leaves the list, the previously active Project is active again, the
-Profile is removed and the folder is deleted. What could not be undone is named after "Not undone:". The checks of the author and the
+A failure while creating undoes what this call made: the Project leaves the list, the previously active Project is active again
+unless you opened a third one meanwhile, the Profile is removed and the folder is deleted. What could not be undone is named after "Not undone:". The checks of the author and the
 home folder come first, so a refusal there creates nothing.
+
+**When a demo has to leave the list.** The Project of a demo whose folder was deleted by hand, of one that was cut short and of
+one that could not be created leaves the list, which closes its pages. When a page in it may hold unsaved changes, a native
+dialog asks first: "Remove with unsaved changes?", with the Browsers it is about. "Stay" is the default and changes nothing:
+the step says that the Project stays, and the next "Create demo project" asks again.
 
 **When worfy was closed in the middle.** The next "Create demo project" puts it right:
 

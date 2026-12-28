@@ -50,7 +50,8 @@ worfy.` и ничего не предлагает. Проверка или вх�
 **Аккаунты Vendor-а в Settings → Vendors.** У Vendor-а с одним аккаунтом остаётся строка, описанная выше. У Vendor-а с двумя
 аккаунтами и больше вместо неё список: метка, под кем вход в аккаунт был подтверждён (`<email> · <organisation>`), и состояние
 входа в его папке сейчас — `Signed in · <plan>`, `Not signed in` или `Signed in as another account: …`, когда в папке не тот
-вход, который подтверждён. У каждого аккаунта есть «Sign in again», «Rename» и, у всех кроме первого, «Remove». «Sign in
+вход, который подтверждён. У каждого аккаунта есть «Sign in again», «Rename» и, у всех кроме первого, «Remove». Метка,
+набранная в «Rename» и не сохранённая, не теряется: другой раздел и закрытие Settings сначала спрашивают. «Sign in
 again» открывает Terminal Node на Canvas активного Project-а и набирает команду с папкой аккаунта перед ней,
 `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; в PowerShell `$env:CODEX_HOME =
 '<folder>'; codex login`; у первого аккаунта такой переменной нет), поэтому профиль shell, который сам задаёт эту

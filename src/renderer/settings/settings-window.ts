@@ -56,7 +56,7 @@ function hold(part: symbol, edits: object | null): void {
 /** The calling component holds `edits` that are not saved, a new value with each edit; null — none. */
 export function useUnsavedEdits(edits: object | null): void {
   const [part] = useState(() => Symbol('unsaved edits'))
-  useEffect(() => hold(part, edits), [part, edits])
+  useEffect(() => { hold(part, edits) }, [part, edits])
   useEffect(() => () => hold(part, null), [part])
 }
 

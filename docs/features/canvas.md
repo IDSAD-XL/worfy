@@ -154,7 +154,8 @@ change the rest; the Browsers of a Session that does not come back stay away too
 whose Nodes is left, is dropped with the toast "Undo did not finish: …" or "Redo did not finish: …" and the reason, and
 the next ⌘Z takes the step before it. The reason names a Node by the title it shows, or by its kind when it has none;
 for a deletion it gives both ("Note “Buy milk” is on the Canvas again; delete it, then restore this one from the
-Trash"). Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
+Trash"). ⌘Z of Remove does not put a second Node of a Session on the Canvas: when it got another Node since, the toast
+says where that one is, as Restore of the Trash does. Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
 back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator
