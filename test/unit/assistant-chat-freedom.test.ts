@@ -50,6 +50,7 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
     freedom: () => ({ asker: questions.asker, directories: ['/work/shop'] }),
     facts: () => Promise.resolve(w.facts),
     over: () => void (w.over += 1),
+    waits: () => false,
   }
   const claude = (spec: AssistantSessionSpec, act: Act): AssistantQuery => {
     async function* messages(): AsyncGenerator<unknown> {
@@ -79,7 +80,7 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
   const wake = (reason: 'user' | 'batch') => ({ type: 'wake' as const, id: `wake-${++ids}`, reason, at: w.now, items: [] })
   return Object.assign(w, {
     questions,
-    say: (text: string) => sessions.wake(wake('user'), text, (start) => void w.news.push(start)),
+    say: (text: string) => sessions.message(() => wake('user'), text, { onNew: (start) => void w.news.push(start) }),
     wake: () => sessions.wake(wake('batch')),
     last: () => w.started.at(-1)!,
   })
@@ -376,7 +377,8 @@ describe('the work of the Chat, for a restart and a quit', () => {
 it('the end of an answer closes what its Claude Code still asked', async () => {
   const w = world()
   await w.say('Hello')
-  expect(w.over).toBe(1)
+  // At its end, and once its process is gone.
+  await vi.waitFor(() => expect(w.over).toBe(2))
 })
 
 it('a token of GitHub in an answer does not reach the window; the words around it, and other code, do', async () => {

@@ -8,8 +8,8 @@
 // already, and the key of a line stays while steps are added at its end.
 import { hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
-import { toolKind, type StepKind } from '../work-strip/steps'
-import type { ToolCall, TranscriptItem } from './fold'
+import { toolKind, type StepKind, type WorkStep } from '../work-strip/steps'
+import { rowOrder, type ToolCall, type TranscriptItem } from './fold'
 
 type ItemOf<Kind extends TranscriptItem['kind']> = Extract<TranscriptItem, { kind: Kind }>
 
@@ -218,6 +218,28 @@ export function partFacts(part: WorkPart): PartFacts {
 export function partRuns({ call, item }: WorkPart, turn: boolean): boolean {
   if (call !== undefined) return call.subagent?.status === null || (turn && call.result === null)
   return turn && item.kind === 'hook' && item.event.outcome === 'running'
+}
+
+/**
+ * A part as the step of a line (../work-strip/WorkStrip.tsx), for every chat that draws one: the Session view and the chat
+ * of the Assistant (../assistant/ChatSteps.tsx). `draw`: the step opened under the line.
+ */
+export function workStepOf(part: WorkPart, running: boolean, draw: WorkStep['draw']): WorkStep {
+  const { kind, name, detail, failed, error, approved } = partFacts(part)
+  return { id: part.key, kind, name, detail, state: failed ? 'error' : running ? 'running' : 'done', ms: running ? null : partTime(part), error, note: approved ? 'auto-approved' : undefined, draw }
+}
+
+/**
+ * Everything the agent did in `items` as the parts of one line, in order: the calls that started a Subagent too, which
+ * have cards of their own in a Session. For a chat with one line above each answer.
+ */
+export function allParts(items: readonly TranscriptItem[]): WorkPart[] {
+  return compactRows(items)
+    .flatMap((row): WorkPart[] => {
+      if (row.kind === 'work') return row.parts
+      return row.kind === 'tools' ? row.calls.map((call) => ({ key: call.key, start: call.at, end: call.endedAt, call })) : []
+    })
+    .sort((a, b) => rowOrder(a.key) - rowOrder(b.key))
 }
 
 /** How long a step took, ms: a command to the end of its task, not to the answer of its call; null when it is not known. */

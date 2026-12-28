@@ -16,8 +16,8 @@ describe('the groups of the channels of the Assistant', () => {
   })
 
   it('the groups are the ones decided', () => {
-    expect(groupOf('do')).toEqual(['apply', 'cardClosed', 'dismissProposal', 'forgetRule', 'item', 'newChat', 'rate', 'send', 'shown', 'snooze', 'start', 'summary', 'undo'].map((op) => `assistant.${op}`))
-    expect(groupOf('view')).toEqual(['assistant.changed', 'assistant.open'])
+    expect(groupOf('do')).toEqual(['apply', 'cardClosed', 'dismissProposal', 'forgetRule', 'item', 'newChat', 'rate', 'send', 'shown', 'snooze', 'start', 'stop', 'summary', 'undo', 'unsend'].map((op) => `assistant.${op}`))
+    expect(groupOf('view')).toEqual(['assistant.changed', 'assistant.open', 'assistant.steps'])
     expect(groupOf('here')).toEqual(['assistant.reveal', 'assistant.settings', 'assistant.waiting'])
     expect(groupOf('refused')).toEqual(['assistant.answer', 'assistant.checkNow', 'assistant.configureDuty', 'assistant.offer', 'assistant.pauseAfter', 'assistant.resumeDuty'])
   })

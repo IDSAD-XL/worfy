@@ -2,7 +2,7 @@
 // state lies, that the Limits and the daily limit of the settings hold its compaction, and that its start and end reach
 // who shows them; and that the first message of an automatic wake names no item the user put out of sight (worfy-polish 446). The decision to wake, the closed list, the Limits and Claude Code are stand-ins; the settings and the
 // usage ledger are the app's own, in a temporary data folder.
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,11 +59,13 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
   },
 }))
 
+const { appChangeCards } = await import('../../src/main/assistant/calls/app')
 const { appAssistant, onChatCompacting, startAssistant } = await import('../../src/main/assistant/session/app')
 const { appChatQuestions } = await import('../../src/main/assistant/session/question')
 const { appDuties } = await import('../../src/main/assistant/duties/app')
 const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
 const { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS } = await import('../../src/main/assistant/session/chat')
+const { CHAT_SILENCE_MS } = await import('../../src/main/assistant/session/runner')
 const { projectStore } = await import('../../src/main/projects/store')
 const { appSettingsStore } = await import('../../src/main/settings/store')
 const { removeTestTree } = await import('../remove')
@@ -123,6 +125,29 @@ describe('the Chat of the running app', () => {
     app.limits = { windows: { five_hour: { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
     app.refused = true
     expect(await say('Hi')).toMatchObject({ outcome: 'no-answer', trouble: { kind: 'limits', until: resetsAt * 1000 } })
+  })
+
+  // worfy-polish ticket 558.
+  it('an open question of Claude Code turns the limit of silence off; a card of the same turn that waits for Accept does not', async () => {
+    const reading = { title: 'Rename', about: null, rows: [], list: [], note: null, link: null, schedule: null }
+    const change = { id: 'c-1', channel: 'projects.rename', machine: null, reading, state: 'waiting', error: null, undo: null, undone: false }
+    mkdirSync(join(temp, 'assistant'), { recursive: true })
+    writeFileSync(join(temp, 'assistant', 'change-cards.json'), JSON.stringify({ cards: [{ id: 'card-1', at: Date.now(), turn: 'user-1', request: 'Hi', state: 'waiting', notice: null, changes: [change] }], untold: [] }))
+    expect(appChangeCards().view()).toMatchObject([{ id: 'card-1', state: 'waiting' }])
+    app.during = () => new Promise(() => undefined)
+    let run: { outcome: string } | undefined
+    void appAssistant()!.userMessage('Hi')!.then((ended) => (run = ended))
+    await vi.advanceTimersByTimeAsync(0)
+    const asked = appChatQuestions().asker.ask({ toolName: 'Bash', subject: 'Bash', title: null, description: null, blockedPath: null, suggestions: [], toolUseId: 'toolu_1', input: { command: 'rm -rf ./x' }, remember: null, signal: new AbortController().signal, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'deny', kind: 'deny', label: 'Deny' }] } as never)
+    await vi.advanceTimersByTimeAsync(2 * CHAT_SILENCE_MS)
+    expect(run).toBeUndefined()
+    appChatQuestions().answer(appChatQuestions().open()[0]!.requestId, 'allow')
+    expect(await asked).toBe('allow')
+    await vi.advanceTimersByTimeAsync(CHAT_SILENCE_MS - 1)
+    expect(run).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toMatchObject({ outcome: 'timed-out' })
+    expect(appChangeCards().view()).toMatchObject([{ state: 'waiting' }])
   })
 
   it('the first message of an automatic wake lists the open items worfy cannot check again, without those the user put out of sight', async () => {

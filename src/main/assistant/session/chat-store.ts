@@ -32,6 +32,8 @@ export const chatConversationSchema = z.object({
   rights: chatRightsSchema.optional().catch(undefined),
   /** The digest of what it was told of this Machine and its Projects (facts.ts); null or absent: nothing it still holds. */
   facts: z.string().nullable().optional().catch(undefined),
+  /** Its last answer was closed in its work and the model was not told yet: by the person's Stop, or for its silence. */
+  cut: z.enum(['user', 'silence']).optional().catch(undefined),
 })
 export type ChatConversation = z.output<typeof chatConversationSchema>
 

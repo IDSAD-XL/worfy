@@ -17,6 +17,8 @@
 // - `@path` in the prompt stays text here too (attachments.ts): the prompt carries what other people wrote. The switch is a
 //   narrower one, since the wide one takes the lists of skills and tools away as well
 //   (test/contract/assistant-session-claude.test.ts runs the real Claude Code).
+// - No `maxTurns` (worfy-polish ticket 558): an answer takes as many turns as its work, and is closed when it falls
+//   silent (src/main/assistant/session/silence.ts) or by the person's Stop.
 // - Its rules: WORFY_SESSION_KIND=assistant-chat, harness/hooks/rules/assistant-chat.md.
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { WORFY_APP_SERVER_NAME, WORFY_FUNCTIONS_SERVER_NAME } from '../../../shared/assistant/app-tools'
@@ -32,12 +34,12 @@ import { claudeCanUseTool } from './session'
 export const ASSISTANT_CHAT_SESSION_KIND = 'assistant-chat'
 
 /**
- * The most turns one answer may take: five times a wake's, for work with files and a shell. A ceiling against a Session
- * that loops; the time limit of the lane usually comes first. Decided without the owner (ticket 556, result section).
+ * The commands of gh that print its token: it would stand in the conversation. A flag may come after another one, so
+ * `*` stands for what is between; Claude Code compares each command of a line on its own.
  */
-export const CHAT_MAX_TURNS = 200
+export const GH_TOKEN_RULES: readonly string[] = Object.freeze(['Bash(gh auth token:*)', 'Bash(gh auth status *--show-token*)', 'Bash(gh auth status -t*)', 'Bash(gh auth status * -t*)'])
 
-/** How long a question of Claude Code waits for the person: a third of the longest answer. Decided without the owner. */
+/** How long a question of Claude Code waits for the person. Decided without the owner. */
 export const CHAT_QUESTION_WAIT_MS = 5 * 60_000
 
 /** What the model reads when nobody answered in time. */
@@ -115,7 +117,7 @@ export function secretFileRules(dataFolders: readonly string[], harnessHomes: re
 /**
  * canUseTool of the Chat: what Claude Code asks about in spite of `bypassPermissions`. The person sees Allow and Deny,
  * for this one call. With no answer in `waitMs` the call is refused and the model is told what to do, so that it ends
- * its answer instead of holding the wakes behind it.
+ * its answer instead of holding the messages behind it.
  */
 export function chatCanUseTool(asker: PermissionAsker, waitMs: number = CHAT_QUESTION_WAIT_MS): CanUseToolHandler {
   const once: PermissionAsker = { ...asker, ask: (request) => asker.ask({ ...request, remember: null, options: request.options.filter((option) => option.kind !== 'allow_always') }) }
@@ -144,8 +146,7 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
     ...conversation,
     settings: {
       ...(typeof conversation.settings === 'object' ? conversation.settings : {}),
-      // A token of GitHub printed by its own command would stand in the conversation.
-      permissions: { deny: [...secretFileRules(input.dataFolders, input.harnessHomes, input.runtime.platform), 'Bash(gh auth token:*)'] },
+      permissions: { deny: [...secretFileRules(input.dataFolders, input.harnessHomes, input.runtime.platform), ...GH_TOKEN_RULES] },
     },
     settingSources: ['user'],
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions, snapshot: false },
@@ -155,7 +156,8 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
     permissionMode: 'bypassPermissions',
     allowDangerouslySkipPermissions: true,
     canUseTool: chatCanUseTool(input.freedom.asker),
-    maxTurns: CHAT_MAX_TURNS,
+    // The hooks are steps of the answer the person sees, as in an ordinary Session.
+    includeHookEvents: true,
     ...(plugin === null ? {} : { plugins: [{ type: 'local' as const, path: plugin, skipMcpDiscovery: true }] }),
     ...(executable === undefined ? {} : { pathToClaudeCodeExecutable: executable }),
     ...(input.stderr === undefined ? {} : { stderr: input.stderr }),

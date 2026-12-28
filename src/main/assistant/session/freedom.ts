@@ -18,6 +18,8 @@ export interface ChatFreedomSource {
   facts: () => Promise<ChatFacts | null>
   /** A Claude Code of the Chat ended: a question of it that is still open waits for nobody. */
   over: () => void
+  /** Whether the answer waits for the person now, by a question that is open: such a pause is no silence (silence.ts). */
+  waits: () => boolean
 }
 
 /** What one message of the Chat takes from here. */

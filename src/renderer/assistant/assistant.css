@@ -957,6 +957,79 @@
 .w-asst-message:has(.w-asst-time) > .w-asst-avatar {
   margin-bottom: 17px;
 }
+/* What the Assistant did for the answer, above it (ChatSteps.tsx, worfy-polish ticket 558): a line of icons as in a
+   Session, as wide as the chat, for the line has no width of its own. Its height is kept while the steps are read. */
+.w-asst-said:has(> .w-asst-steps) {
+  flex: 1;
+  max-width: none;
+}
+.w-asst-said > .w-asst-steps + .w-asst-bubble {
+  max-width: 88%;
+}
+.w-asst-steps {
+  align-self: stretch;
+  min-width: 0;
+  min-height: 24px;
+}
+/* With no answer under it yet, the avatar stands on the line of icons. */
+.w-asst-message:has(.w-asst-steps):not(:has(.w-asst-bubble)) {
+  align-items: flex-start;
+}
+.w-asst-steps--gone {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 24px;
+  color: var(--text-muted);
+}
+/* The chat has no column of names and times beside its messages, and none beside the steps opened under a line. */
+.w-asst-steps .w-tr__who {
+  display: none;
+}
+/* In a narrow panel a long name of a tool gives way, so the mark of how the call ended stays in sight. */
+.w-asst-steps .w-tr__tool-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A message that waits for the answer before it (worfy-polish ticket 558). */
+.w-asst-message[data-waiting] .w-asst-bubble {
+  background: none;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+}
+.w-asst-queued {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.w-asst-queued__remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.w-asst-queued__remove:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.w-asst-queued__remove[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
 /* Border-box: in the column .w-asst-said, 100% with the padding and border on top would push the bubble past the panel. */
 .w-asst-bubble {
   box-sizing: border-box;
@@ -1159,6 +1232,13 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+/* Stop, beside Send while an answer is under way. */
+.w-asst-send--stop {
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
 }
 .w-asst-send:disabled,
 .w-asst-send[aria-disabled='true'] {

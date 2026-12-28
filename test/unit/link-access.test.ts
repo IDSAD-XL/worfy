@@ -212,6 +212,7 @@ describe('the initial marks', () => {
       'assistantHome.mark': ['invoke', 'project', 'write'],
       // Ticket 03: the Assistant's screen on the other Machine, and a click there.
       'assistantHome.open': ['invoke', 'project', 'read'],
+      'assistantHome.steps': ['invoke', 'project', 'read'],
       'assistantHome.changed': ['event', 'project', 'read'],
       'assistantHome.do': ['invoke', 'project', 'write'],
       'assistantHome.serve': ['invoke', 'project', 'write'],
@@ -299,6 +300,7 @@ describe('the read-or-write mark of `project` channels', () => {
     'assistantHome.items',
     // The Assistant's screen for the other Machine of its pair (worfy-assistant-home ticket 03), which alone is answered.
     'assistantHome.open',
+    'assistantHome.steps',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',

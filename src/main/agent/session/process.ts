@@ -118,6 +118,25 @@ export async function within(work: Promise<unknown>, ms: number): Promise<boolea
   }
 }
 
+/**
+ * Waits for one process its owner closed already, as Session.exited() does for those of a Session: EXIT_WAIT_MS, then
+ * SIGKILL, then KILL_EXIT_MS more. One that outlives even that is left with a warning. Never rejects. `name`: what the
+ * warnings call it.
+ */
+export async function exitedOrKilled(child: ClaudeCodeProcess, name: string): Promise<void> {
+  // Never started: there is no process to wait for.
+  if (child.pid === undefined || (await within(waitForExit(child), EXIT_WAIT_MS))) return
+  console.warn(`[agent] Claude Code ${child.pid} of ${name} did not exit ${EXIT_WAIT_MS} ms after the close; sending SIGKILL`)
+  try {
+    child.kill('SIGKILL')
+  } catch (error) {
+    console.warn(`[agent] could not kill Claude Code ${child.pid} of ${name}`, error)
+  }
+  if (await within(waitForExit(child), KILL_EXIT_MS)) return
+  console.warn(`[agent] Claude Code ${child.pid} of ${name} did not exit after SIGKILL; going on without it`)
+  stopWaiting(child)
+}
+
 /** The Session of a scheduled run refused its first message and was closed; `exited` settles once its processes are gone (Session.exited). */
 export class ScheduledTurnRefused extends Error {
   constructor(

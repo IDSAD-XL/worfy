@@ -1,13 +1,19 @@
 // The Chat with the Assistant: one Session of Claude Code that goes on (worfy-polish ticket 371; ADR-0114, the Amendment
-// of 2026-12-24). The automatic wakes stay Sessions of their own (runner.ts); both run in one lane (lane.ts).
+// of 2026-12-24). The automatic wakes stay Sessions of their own, in a lane of their own (runner.ts, lane.ts): a long
+// answer holds no wake, and a wake no answer (worfy-polish ticket 558).
 //
 // - A message of the person resumes the conversation, after a restart of worfy too: its Session is in chat.json
 //   (chat-store.ts). New chat lets it go; a message already sent stays with the conversation it was written in.
 // - A message goes to the model once. Claude Code says `init` when it takes a message; only when it ended by itself
 //   without one may the same message go again. A transcript that is not there (RESUME_TARGET_GONE) starts a new Session at
 //   once. Any other end says nothing of the conversation, which is still on the disk: it is resumed once more, and only
-//   when that ends so too a new Session takes the message. Cut by a stop or the time limit, which all of these share, or
+//   when that ends so too a new Session takes the message. Cut by a stop or its silence, which all of these share, or
 //   broken after `init`, it is sent nowhere again: the person sees that no answer came.
+// - An answer takes as long as it works: it is closed only after silenceMs without a step (silence.ts). While it goes on
+//   its steps are told to whoever follows the message (chat-steps.ts). The person may stop it, and take a message back that
+//   still waits (MessageFollower.signal); after a cut the conversation goes on, and its next message tells the model that
+//   the answer before it was cut. The next Claude Code starts once the process of the one before it is gone (lane.ts).
+// - What waits for the Assistant goes with a message at its turn, not when it is sent (message()).
 // - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
 //   (prompt.ts). They count as told once the model answered with them; an entry of the memory left out for the size of the
 //   message comes with the next one.
@@ -24,12 +30,14 @@ import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget
 import { costSinceLast } from '../../agent/turn-cost'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { AssistantWake } from '../wake/planner'
+import { stepEvents, type StepEvent } from './chat-steps'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
 import { chatWorkStarted } from './chat-work'
 import { chatMay, type ChatFreedomSource, type ChatMay } from './freedom'
 import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
 import { memoryChanges, memoryKnown, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
+import { SilenceLimit } from './silence'
 import { ENDED_BY_ITSELF, startupReasonOf } from './trouble'
 
 const MINUTE = 60_000
@@ -60,7 +68,10 @@ const OLDER_BASE_TOKENS = 25_000
 export const CHAT_COMPACT_TIME_LIMIT_MS = 5 * MINUTE
 /** The longest worfy waits between two looks at the clock while a compaction is due. */
 const LOOK_MS = MINUTE
-/** How long the Claude Code of the Chat may take to end after its answer: the next one reads the transcript it wrote. */
+/**
+ * How long the Claude Code of the Chat may take to end by itself, after its answer or after it was interrupted, before it
+ * is closed. The next one reads the transcript it wrote, so it waits for the real exit, whatever that takes (lane.ts, leave()).
+ */
 export const CHAT_EXIT_MS = 5_000
 /** The most messages of wakes kept for the conversation; older ones are counted, not told. */
 export const CHAT_NEWS_MAX = 20
@@ -83,8 +94,8 @@ export interface AssistantChatOptions {
   mayCompact: () => boolean
   newId: () => string
   now: () => number
-  /** The time limit of one answer, every start of Claude Code for it included. */
-  timeLimitMs: number
+  /** How long an answer may go without a step, every start of Claude Code for it included. */
+  silenceMs: number
   /** A compaction began or ended. */
   changed: () => void
   log: (message: string, error?: unknown) => void
@@ -92,8 +103,10 @@ export interface AssistantChatOptions {
 
 /** How a message of the person ended. */
 export interface ChatAnswer {
+  /** The wake it went with; null: it never had its turn. */
+  wakeId: string | null
   sessionId: string
-  /** The Claude Code it ended with; null: the lane was stopped before it began. */
+  /** The Claude Code it ended with; null: the lane was stopped, or the message taken back, before it began. */
   played: Played | null
   /** Whether that one took the message (`init`). */
   began: boolean
@@ -107,9 +120,27 @@ export interface ChatAnswer {
  */
 export type NewSessionListener = (start: { lost: boolean; doesMore?: true }) => void
 
+/** Who follows a message of the person: the window (../window/view.ts). A listener that throws costs no answer. */
+export interface MessageFollower {
+  onNew?: NewSessionListener | undefined
+  /** The message no longer waits: what was before it in the lane ended. */
+  onStart?: (() => void) | undefined
+  /** What went on in the answer. */
+  onSteps?: ((steps: StepEvent[]) => void) | undefined
+  /** Aborted while the message waits: it goes nowhere. Aborted later: its answer is closed as it is. */
+  signal?: AbortSignal | undefined
+}
+
 /** The conversation a message was written in: New chat puts another in its place, and messages under way keep theirs. */
 interface Talk {
   conversation: ChatConversation | null
+}
+
+/** A message whose turn has come: the wake it goes with, its words, and when it was written. */
+interface Message {
+  wake: AssistantWake
+  text: string
+  at: number
 }
 
 /** One Claude Code with the person's message. */
@@ -179,20 +210,60 @@ export class AssistantChat {
     return this.compaction !== null
   }
 
-  /** The person's message: the conversation it is written in goes on with it once what runs in the lane ended. */
-  message(wake: AssistantWake, text: string, onNew?: NewSessionListener): Promise<ChatAnswer> {
-    const talk = this.talk
+  /**
+   * The person's message: the conversation it is written in goes on with it once what runs in the lane ended. `take` makes
+   * the wake it goes with, then and not before: what waits for the Assistant until then stays free for a wake of its own,
+   * and what comes meanwhile goes with the message. It answers null once nothing wakes any more: the message goes nowhere.
+   */
+  message(take: () => AssistantWake | null, text: string, follow: MessageFollower = {}): Promise<ChatAnswer> {
+    const { talk } = this
+    const at = this.options.now()
+    const { signal } = follow
+    const notSent = (): ChatAnswer => ({ wakeId: null, sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false, acted: false })
     this.messages += 1
-    const over = chatWorkStarted()
-    return this.options.lane.run(async () => {
+    const workOver = chatWorkStarted()
+    let open = true
+    const over = (): void => {
+      if (!open) return
+      open = false
+      this.messages -= 1
+      workOver()
+      this.arm()
+    }
+    let waits = true
+    const answer = this.options.lane.run(async () => {
       try {
-        return await this.answer(talk, wake, text, onNew)
+        if (this.options.lane.stopped || signal?.aborted === true) return notSent()
+        const wake = take()
+        if (wake === null) return notSent()
+        waits = false
+        this.safely(() => follow.onStart?.())
+        return await this.answer(talk, { wake, text, at }, follow)
       } finally {
-        this.messages -= 1
         over()
-        this.arm()
       }
     })
+    if (signal === undefined) return answer
+    // Taken back: it does not wait for what is before it.
+    const back = new Promise<ChatAnswer>((done) => {
+      const takeBack = (): void => {
+        if (!waits) return
+        over()
+        done(notSent())
+      }
+      if (signal.aborted) takeBack()
+      else signal.addEventListener('abort', takeBack, { once: true })
+    })
+    return Promise.race([answer, back])
+  }
+
+  /** Runs what a follower does; it costs no answer. */
+  private safely(listener: () => void): void {
+    try {
+      listener()
+    } catch (error) {
+      this.options.log('[assistant] who follows a message of the chat failed', error)
+    }
   }
 
   /** The next message starts a new Session. What wakes said and the conversation was not told goes to the new one. */
@@ -234,11 +305,24 @@ export class AssistantChat {
     if (talk === this.talk) this.save()
   }
 
-  private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
-    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false, acted: false }
+  private async answer(talk: Talk, message: Message, follow: MessageFollower): Promise<ChatAnswer> {
+    const { options } = this
+    const silence = new SilenceLimit(
+      options.silenceMs,
+      () => options.freedom?.waits() === true,
+      () => options.log('[assistant] nothing went on in the answer of the chat for too long: it is closed'),
+    )
+    try {
+      return await this.tries(talk, message, follow, silence)
+    } finally {
+      silence.end()
+    }
+  }
+
+  private async tries(talk: Talk, message: Message, follow: MessageFollower, silence: SilenceLimit): Promise<ChatAnswer> {
     const resumed = talk.conversation !== null
-    const until = this.options.now() + this.options.timeLimitMs
-    const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
+    const signal = follow.signal === undefined ? silence.signal : AbortSignal.any([follow.signal, silence.signal])
+    const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, message, start, follow, { silence, signal })
     let last = await turn(resumed ? null : 'new')
     if (resumed && this.untaken(last) && !isGone(last)) {
       this.options.log(`[assistant] Claude Code did not take the message (${startupReasonOf(last.played) ?? last.played.end}): the conversation is resumed once more`)
@@ -250,6 +334,9 @@ export class AssistantChat {
       last = await turn('lost')
     }
     if (last.played.end !== 'not-started') this.note(talk, last, { kind: 'conversation', wakeId: null })
+    // What it did stays in the transcript, unfinished: without a word the next message would have the model go on with it.
+    if (last.began && last.played.end === 'dropped') this.change(talk, { cut: 'user' })
+    if (last.began && last.played.end === 'timed-out') this.change(talk, { cut: 'silence' })
     return last
   }
 
@@ -259,8 +346,9 @@ export class AssistantChat {
   }
 
   /** One Claude Code with the person's message: `start` says a new Session's, null the conversation's own. */
-  private async turn(talk: Talk, wake: AssistantWake, text: string, start: ChatPromptInput['start'], until: number, onNew: NewSessionListener | undefined): Promise<Turn> {
+  private async turn(talk: Talk, { wake, text, at }: Message, start: ChatPromptInput['start'], follow: MessageFollower, { silence, signal }: { silence: SilenceLimit; signal: AbortSignal }): Promise<Turn> {
     const { options } = this
+    const { onNew } = follow
     const before = start === null ? talk.conversation : null
     const sessionId = before?.sessionId ?? options.newId()
     const { news, newsLeftOut } = this.state
@@ -277,7 +365,7 @@ export class AssistantChat {
       told = true
       // Those that came during the answer stay for the next message.
       if (talk === this.talk) this.state = { ...this.state, news: this.state.news.filter((each) => !news.includes(each)), newsLeftOut: this.state.newsLeftOut - newsLeftOut }
-      this.change(talk, { memory: compacted ? null : known, ...(may === null ? {} : { facts: compacted ? null : may.facts }) })
+      this.change(talk, { cut: undefined, memory: compacted ? null : known, ...(may === null ? {} : { facts: compacted ? null : may.facts }) })
     }
     const played = await options.lane.play(
       async () => {
@@ -286,15 +374,17 @@ export class AssistantChat {
         const told = before?.memory ?? null
         const changes = told === null ? null : memoryChanges(memory, told)
         known = memoryKnown(memory, told, changes === null ? memory : changes.changed)
-        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: changes === null ? { whole: memory } : { changes }, start, worfy: may?.lines ?? [] })
+        const prompt = chatPrompt({ at, items: wake.items, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: changes === null ? { whole: memory } : { changes }, start, cut: before?.cut, worfy: may?.lines ?? [] })
         return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new', ...(may?.freedom === undefined ? {} : { freedom: may.freedom }) }, prompt)
       },
       {
         label: 'the Session of the chat',
-        // What is left of it; a clock set back does not make it longer.
-        timeLimitMs: Math.min(options.timeLimitMs, Math.max(0, until - options.now())),
+        signal,
         exitMs: CHAT_EXIT_MS,
         onMessage: (message) => {
+          silence.step(message)
+          const steps = follow.onSteps === undefined ? [] : stepEvents(message, options.now())
+          if (steps.length > 0) this.safely(() => follow.onSteps?.(steps))
           if (message.type === 'system' && message.subtype === 'init' && !began) {
             began = true
             const id = typeof message.session_id === 'string' ? message.session_id : sessionId
@@ -321,8 +411,10 @@ export class AssistantChat {
         },
       },
     )
+    // Now, and once its process is gone: what it asked while it ended waits for nobody either.
     options.freedom?.over()
-    return { sessionId: talk.conversation?.sessionId ?? sessionId, began, acted, played }
+    void options.lane.gone().then(() => options.freedom?.over())
+    return { wakeId: wake.id, sessionId: talk.conversation?.sessionId ?? sessionId, began, acted, played }
   }
 
   /** Notes a call of the conversation at what it cost since the last one. */
@@ -396,7 +488,7 @@ export class AssistantChat {
         exitMs: CHAT_EXIT_MS,
         signal: compaction.signal,
         onMessage: (message) => {
-          if (message.type === 'system') began = true
+          if (message.type === 'system' && !String(message.subtype).startsWith('hook_')) began = true
           const left = compactedTo(message)
           if (left === null) return
           done = true

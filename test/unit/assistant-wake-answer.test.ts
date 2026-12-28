@@ -186,6 +186,49 @@ describe('the items of a wake that got no answer', () => {
     expect(carried('RUN-WAITS')).toEqual([0, 1])
   })
 
+  it('a message that waits holds no item: a wake that comes meanwhile tells it, and what waits at its turn goes with the message (worfy-polish 558)', async () => {
+    acts = ['hang', 'answer']
+    const assistant = start()
+    await pass(50 * 60_000)
+    const stop = new AbortController()
+    const written = Date.now()
+    const first = assistant.userMessage('First', { signal: stop.signal })
+    const second = assistant.userMessage('Second')
+    // At the start of the work hours, before the silence of the first answer closes it.
+    await pass(9 * 60_000)
+    arrive('MORNING-ITEM')
+    await pass(60_000)
+    expect(runs).toMatchObject([{ reason: 'morning', outcome: 'answered' }])
+    expect(carried('MORNING-ITEM')).toEqual([1])
+    arrive('LATE-ITEM')
+    await pass(0)
+    stop.abort()
+    expect([(await first)?.outcome, (await second)?.outcome]).toEqual(['interrupted', 'answered'])
+    expect(prompts).toHaveLength(3)
+    expect([carried('MORNING-ITEM'), carried('LATE-ITEM')]).toEqual([[1], [2]])
+    // When it was written, not when its turn came.
+    expect(prompts[2]).toContain(new Date(written).toISOString())
+    await pass(24 * HOUR)
+    expect(carried('LATE-ITEM')).toEqual([2])
+  })
+
+  it('a message taken back before its turn takes no item', async () => {
+    acts = ['hang']
+    const assistant = start()
+    const [stop, back] = [new AbortController(), new AbortController()]
+    const first = assistant.userMessage('First', { signal: stop.signal })
+    const second = assistant.userMessage('Second', { signal: back.signal })
+    await pass(0)
+    arrive('MORNING-ITEM')
+    back.abort()
+    expect(await second).toMatchObject({ outcome: 'interrupted', wakeId: null })
+    stop.abort()
+    await first
+    await pass(HOUR)
+    expect(carried('MORNING-ITEM')).toEqual([1])
+    expect(runs.at(-1)).toMatchObject({ reason: 'morning', outcome: 'answered' })
+  })
+
   it('an item no Session gets through takes a few wakes of the day, not all of them, and the others still go', async () => {
     acts = Array<Act>(WAKE_TRIES_MAX).fill('crash')
     start()

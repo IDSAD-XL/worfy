@@ -94,6 +94,7 @@ function appChatFreedom(): ChatFreedomSource {
       (message, error) => console.warn(message, error),
     ),
     over: () => questions.cancel(),
+    waits: () => questions.open().length > 0,
   }
 }
 

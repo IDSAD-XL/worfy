@@ -8,11 +8,12 @@
 // - Without the screen the view holds the items of this Machine alone, from its own attention core, and why: `trouble`.
 // - Nothing is asked twice: a click whose answer the link lost says so, and what became of it comes with the next screen.
 // - A window shows the tab Summary: the home is told once for all of them, and again over a new connection.
+import type { z } from 'zod'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { NO_OFFER } from '../../../shared/assistant/intro'
 import type { AssistantView, HomeTrouble, HomeView, OpenTarget } from '../../../shared/assistant/window'
 import * as assistantChannels from '../../../shared/ipc/assistant'
-import { homeScreenSchema, assistantHomeDo, assistantHomeOpen, type HomeOp, type HomeScreen, type SentScreen } from '../../../shared/ipc/assistant-home-view'
+import { homeScreenSchema, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, type HomeOp, type HomeScreen, type SentScreen } from '../../../shared/ipc/assistant-home-view'
 import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
 import type { AccessLevel } from '../../../shared/ipc/link'
 import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
@@ -61,6 +62,8 @@ const CHANNELS: Readonly<Record<HomeOp, InvokeChannel>> = {
   start: assistantChannels.assistantStart,
   send: assistantChannels.assistantSend,
   newChat: assistantChannels.assistantNewChat,
+  stop: assistantChannels.assistantStop,
+  unsend: assistantChannels.assistantUnsend,
   shown: assistantChannels.assistantShown,
   cardClosed: assistantChannels.assistantCardClosed,
   apply: assistantChannels.assistantApply,
@@ -72,6 +75,8 @@ export const channelOf = (op: HomeOp): InvokeChannel => CHANNELS[op]
 
 /** What a channel answers for one its worfy does not have (src/main/link/ipc-adapter.ts, notOpenRefusal). */
 const NOT_OPEN = /: not open to Linked machines$/
+/** What `assistantHome.do` answers for an `op` it does not know (src/main/ipc/index.ts). */
+const UNKNOWN_INPUT = /: invalid input\b/
 /** RemoteCalls: the answer does not fit the channel. */
 const OUTSIDE = / answered outside the contract$/
 
@@ -222,7 +227,8 @@ export class HomeForward {
     const result = await this.deps.call(home.id, assistantHomeDo.name, { op, input: turnInput(op, input, outward(self)) })
     if (!result.ok) {
       const reason = shownReason(assistantHomeDo.name, result.error)
-      if (NOT_OPEN.test(result.error)) throw new Error(this.updateText(home.id))
+      // An operation the worfy there does not have yet is an input it does not know.
+      if (NOT_OPEN.test(result.error) || ((op === 'stop' || op === 'unsend') && UNKNOWN_INPUT.test(result.error))) throw new Error(this.updateText(home.id))
       throw new Error(LINK_LOST_ANSWER.test(result.error) || OUTSIDE.test(result.error) ? lostText(op, reason) : reason)
     }
     const { value } = assistantHomeDo.output.parse(result.value)
@@ -231,6 +237,16 @@ export class HomeForward {
     if (op !== 'start') return answer.data
     const started = answer.data as { projectId: string }
     return { ...started, projectId: turn({ from: home.id, to: self, items: [] }).project(started.projectId) }
+  }
+
+  /** The steps of answers in the home's chat; rejects with the reason. It changes nothing there, so read-only access has them. */
+  async steps(asked: z.output<typeof assistantHomeSteps.input>): Promise<z.output<typeof assistantHomeSteps.output>> {
+    const home = this.home()
+    if (home === null) throw new Error('The Assistant works on this Machine')
+    if (!this.deps.link(home.id).online) throw new Error(`${home.name} is offline`)
+    const result = await this.deps.call(home.id, assistantHomeSteps.name, asked)
+    if (result.ok) return assistantHomeSteps.output.parse(result.value)
+    throw new Error(NOT_OPEN.test(result.error) || OUTSIDE.test(result.error) ? this.updateText(home.id) : shownReason(assistantHomeSteps.name, result.error))
   }
 
   /** `watcher`, a window, shows the tab Summary, or no longer does; `again`: the person's «Update now». */

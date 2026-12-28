@@ -87,6 +87,10 @@ describe('the line of each tool, Claude Code and Codex', () => {
     ['ToolSearch', { query: 'select:Monitor' }, 'Loading tools'],
     ['mcp__plugin_worfy_qmd__query', { searches: [] }, 'Searching the docs'],
     ['mcp__worfy-browser__browser_open', { url: 'x' }, 'Using browser_open'],
+    // The chat of the Assistant: worfy's own functions (worfy-polish ticket 558).
+    ['mcp__worfy-functions__worfy_find', { query: 'schedules' }, 'Looking for a function of worfy'],
+    ['mcp__worfy-functions__worfy_call', { channel: 'schedules.list' }, 'worfy: schedules.list'],
+    ['mcp__worfy-functions__worfy_call', {}, 'Using a function of worfy'],
     // Codex: its items as the driver names them (src/main/vendors/codex/items.ts, toolUse).
     ['commandExecution', { command: 'pnpm lint', cwd: '/repo' }, 'Running pnpm lint'],
     ['webSearch', { query: 'codex app-server' }, 'Searching the web for “codex app-server”'],

@@ -61,7 +61,10 @@ function subagentStatus(input: unknown): string {
 
 const NODE_KIND_ARTICLE: Readonly<Record<string, string>> = { idea: 'an idea', question: 'a question', decision: 'a decision', objection: 'an objection' }
 
-/** The tools of the Mind map server (src/shared/product/tools.ts) and of qmd, in plain English; null for any other. */
+/**
+ * The tools of the Mind map server (src/shared/product/tools.ts), of worfy's functions (src/main/mcp/calls-server.ts) and
+ * of qmd, in plain English; null for any other.
+ */
 function mcpStatus(server: string, tool: string, input: unknown): string | null {
   switch (tool) {
     case 'mind_map_read': {
@@ -78,6 +81,12 @@ function mcpStatus(server: string, tool: string, input: unknown): string | null 
       return 'Removing a Mind map node'
     case 'product_save':
       return 'Asking to save the work'
+    case 'worfy_find':
+      return 'Looking for a function of worfy'
+    case 'worfy_call': {
+      const channel = field(input, 'channel')
+      return channel === null ? 'Using a function of worfy' : `worfy: ${short(channel)}`
+    }
   }
   if (!server.includes('qmd')) return null
   if (tool === 'query' || tool === 'search') return 'Searching the docs'

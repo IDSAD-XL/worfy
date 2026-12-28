@@ -10,7 +10,7 @@ import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../src
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
 import { instructionsFor } from '../../src/main/mcp/app-instructions'
-import { assistantChatOptions, CHAT_QUESTION_UNANSWERED, CHAT_QUESTION_WAIT_MS, chatCanUseTool, secretFileRules } from '../../src/main/vendors/claude/assistant-chat-options'
+import { assistantChatOptions, CHAT_QUESTION_UNANSWERED, CHAT_QUESTION_WAIT_MS, chatCanUseTool, GH_TOKEN_RULES, secretFileRules } from '../../src/main/vendors/claude/assistant-chat-options'
 import { assistantSessionOptions, type AssistantSessionOptionsInput } from '../../src/main/vendors/claude/assistant-session'
 import type { ClaudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import { removeTestTree } from '../remove'
@@ -63,6 +63,8 @@ describe('what stays as it was', () => {
   it("the Chat under «Only worfy's own data»: a wake's options, and its conversation", () => {
     const rest: Partial<typeof WAKE> = { ...WAKE }
     delete rest.sessionId
+    // The cap of turns is a wake's alone (worfy-polish ticket 558).
+    delete rest.maxTurns
     expect(assistantSessionOptions({ ...input, chat: 'resume' })).toStrictEqual({
       ...rest,
       resume: ID,
@@ -101,6 +103,9 @@ describe('the Chat that may do everything', () => {
     expect(options.additionalDirectories).toEqual(['/code/shop', '/code/site'])
     expect([options.permissionMode, options.allowDangerouslySkipPermissions]).toEqual(['bypassPermissions', true])
     expect(options.canUseTool).toBeTypeOf('function')
+    // An answer is as long as its work, and its hooks are among the steps the person sees (worfy-polish ticket 558).
+    expect(options).not.toHaveProperty('maxTurns')
+    expect(options.includeHookEvents).toBe(true)
   })
 
   it('is a kind of its own for the Harness, runs on the subscription, and leaves nothing behind its answer', () => {
@@ -123,7 +128,7 @@ describe('the Chat that may do everything', () => {
   })
 
   it("closes worfy's own keys and tokens to its file tools, by path", () => {
-    expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Read(//home/someone/.claude/worfy-harness/secrets/**)', 'Edit(//home/someone/.claude/worfy-harness/secrets/**)', 'Bash(gh auth token:*)']) } })
+    expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Read(//home/someone/.claude/worfy-harness/secrets/**)', 'Edit(//home/someone/.claude/worfy-harness/secrets/**)', ...GH_TOKEN_RULES]) } })
     expect(secretFileRules(['C:\\Users\\someone\\AppData\\worfy (dev)'], ['C:\\Users\\someone\\.claude\\worfy-harness'], 'win32')).toEqual(expect.arrayContaining(['Read(//c/Users/someone/AppData/worfy ?dev?/link/secrets.json*)', 'Read(//c/Users/someone/.claude/worfy-harness/secrets/**)']))
   })
 })

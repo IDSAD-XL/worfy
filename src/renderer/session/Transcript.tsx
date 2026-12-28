@@ -17,7 +17,7 @@ import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { type StepKind, type WorkStep } from '../work-strip/steps'
+import type { StepKind } from '../work-strip/steps'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
@@ -42,7 +42,7 @@ import { rowTypes } from './rows/index'
 import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
-import { compactRows, hookFailed, partFacts, partRuns, partTime, sameWork, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
+import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -231,6 +231,9 @@ function useKept<Open>(id: string, closed: Open, asks: readonly Asks<Open>[]): [
 
 /** Whether the row drawn is the one step opened under a line of icons: its closed line shows its content at once. */
 const Alone = createContext(false)
+
+/** What a line opens to in place of its content: a step whose texts are on another Machine (PartRow). Null: its content. */
+const Instead = createContext<string | null>(null)
 
 /** Whether line `id` is open; it also opens when find's current match is in it (`reveal`). */
 function useLine(id: string, reveal: string | null = null): [boolean, (open: boolean) => void] {
@@ -604,6 +607,7 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
   const setOpen = working ? setStepsOpen : setClosedOpen
   const stepsId = useId()
   const summary = call.subagent?.description ?? toolSummary(call.input)
+  const instead = useContext(Instead)
   return (
     <div className="w-tr__tool" data-testid="tool-call" data-tool={call.name}>
       <div className="w-tr__tool-head">
@@ -621,7 +625,9 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
         </button>
         <MoveRowToBackground id={call.id} />
       </div>
-      {open ? (
+      {open && instead !== null ? (
+        <div className="w-tr__tool-details w-tr__muted">{instead}</div>
+      ) : open ? (
         <div className="w-tr__tool-details">
           {working && call.subagent !== null ? <SubagentStepList id={stepsId} run={call.subagent} callId={call.id} /> : null}
           <pre className="w-tr__pre w-mono">{clip(json(call.input))}</pre>
@@ -636,13 +642,14 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
 function Disclosure({ summary, children, testId, reveal = null }: { summary: ReactNode; children: ReactNode; testId: string; reveal?: string | null }) {
   // One closed line per row (thinking, hook, notice).
   const [open, setOpen] = useLine(`${useContext(RowKey) ?? ''}:fold`, reveal)
+  const instead = useContext(Instead)
   return (
     <div className="w-tr__fold" data-testid={testId}>
       <button type="button" className="w-tr__fold-line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Chevron open={open} />
         {summary}
       </button>
-      {open ? <div className="w-tr__fold-body">{children}</div> : null}
+      {open ? <div className={`w-tr__fold-body${instead === null ? '' : ' w-tr__muted'}`}>{instead ?? children}</div> : null}
     </div>
   )
 }
@@ -746,7 +753,7 @@ function HookRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind:
   const failed = hookFailed(event)
   // A Codex Stop hook while it runs (the Harness's runs the gate): the turn waits for it after the answer.
   const running = event.outcome === 'running'
-  const output = hookOutput(event)
+  const output = useContext(Instead) ?? hookOutput(event)
   const line = (
     <span className="w-tr__hook-line">
       {running ? (
@@ -791,27 +798,32 @@ function AddedRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind
   )
 }
 
-/** A step of a line of icons as its row in «Detailed». `row`: the key of the line, which names the call's parts for find. */
-function PartRow({ part, row, reveal, alone }: { part: WorkPart; row: string; reveal: string | null; alone: boolean }) {
+/**
+ * A step of a line of icons as its row in «Detailed», here and in the chat of the Assistant. `row`: the key of the line,
+ * which names the call's parts for find. `instead`: what it opens to when its content is not here.
+ */
+export function PartRow({ part, row, reveal, alone, instead = null }: { part: WorkPart; row: string; reveal: string | null; alone: boolean; instead?: string | null }) {
   const find = (name: string): string => partId(part.key, name)
   const { item } = part
   return (
     <Alone.Provider value={alone}>
-      <RowKey.Provider value={part.key}>
-        {part.call !== undefined ? (
-          <Row testId="transcript-tools">
-            <div className="w-tr__tools">
-              <ToolRow call={part.call} row={row} />
-            </div>
-          </Row>
-        ) : item?.kind === 'thinking' ? (
-          <ThinkingRow item={item} find={find} reveal={reveal} />
-        ) : item?.kind === 'hook' ? (
-          <HookRow item={item} find={find} reveal={reveal} />
-        ) : item?.kind === 'notice' ? (
-          <AddedRow item={item} find={find} reveal={reveal} />
-        ) : null}
-      </RowKey.Provider>
+      <Instead.Provider value={instead}>
+        <RowKey.Provider value={part.key}>
+          {part.call !== undefined ? (
+            <Row testId="transcript-tools">
+              <div className="w-tr__tools">
+                <ToolRow call={part.call} row={row} />
+              </div>
+            </Row>
+          ) : item?.kind === 'thinking' ? (
+            <ThinkingRow item={item} find={find} reveal={reveal} />
+          ) : item?.kind === 'hook' ? (
+            <HookRow item={item} find={find} reveal={reveal} />
+          ) : item?.kind === 'notice' ? (
+            <AddedRow item={item} find={find} reveal={reveal} />
+          ) : null}
+        </RowKey.Provider>
+      </Instead.Provider>
     </Alone.Provider>
   )
 }
@@ -845,21 +857,11 @@ const Work = memo(
     const last = row.parts.at(-1)
     // «Thinking…» of the line is the step of thinking when that came, and an icon of its own until it does.
     const thinks = line?.key.startsWith('thinking') === true
-    const steps = row.parts.map((part): WorkStep => {
-      const facts = partFacts(part)
-      const running = partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking')
-      return {
-        id: part.key,
-        kind: facts.kind,
-        name: facts.name,
-        detail: facts.detail,
-        state: facts.failed ? 'error' : running ? 'running' : 'done',
-        ms: running ? null : partTime(part),
-        error: facts.error,
-        note: facts.approved ? 'auto-approved' : undefined,
-        draw: (alone) => <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />,
-      }
-    })
+    const steps = row.parts.map((part) =>
+      workStepOf(part, partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking'), (alone) => (
+        <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />
+      )),
+    )
     const coming: StepKind | undefined = thinks && last?.item?.kind !== 'thinking' ? 'thinking' : undefined
     const approved = steps.filter((step) => step.note !== undefined).length
     // Which of these can be moved the button itself knows: the first runs, those after it may wait for it.

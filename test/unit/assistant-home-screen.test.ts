@@ -110,6 +110,8 @@ describe('the names in a click', () => {
     start: [{ projectId: ownProject, text: 'go', itemId: own, proposalId: null }, { projectId: farProject, text: 'go', itemId: far, proposalId: null }, { projectId: farProject, text: 'go', itemId: null, proposalId: 'p-1' }],
     send: [{ text: own }],
     newChat: [undefined],
+    stop: [{ messageId: 'm-1' }],
+    unsend: [{ messageId: 'm-1' }],
     shown: [{ itemIds: [own, far] }],
     cardClosed: [{ items: [{ id: own, events: 2 }, { id: far }] }],
     apply: [{ proposalId: 'p-1' }],
