@@ -152,7 +152,7 @@ Code: `src/main/diagnostics/app-log.ts:223-236` · key lines: 226, 231
 
 ## 7. Сбой сборки Update
 
-Code: `src/main/update/build.ts:446-449` · key lines: 448
+Code: `src/main/update/build.ts:508-511` · key lines: 510
 
 ```ts
   private logFailure(): void {

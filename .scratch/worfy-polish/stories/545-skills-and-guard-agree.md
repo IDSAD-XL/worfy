@@ -48,7 +48,7 @@ Code: `harness/bin/wave-brief:177-185` · key lines: 178, 184
 
 ## 4. Отметка review после rebase
 
-Code: `harness/bin/land:2462-2467` · key lines: 2463, 2465, 2466
+Code: `harness/bin/land:2594-2599` · key lines: 2595, 2597, 2598
 
 ```js
         if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
@@ -112,7 +112,7 @@ git add "$T$A" && git commit -m "docs: audit $A — N tickets" \
 
 ## 8. Кто вливает утренний PR
 
-Code: `harness/skills/overnight-fix-loop/SKILL.md:352-356` · key lines: 354, 355
+Code: `harness/skills/overnight-fix-loop/SKILL.md:350-354` · key lines: 352, 353
 
 ```text
 - `pr` — **the human merges the PR on GitHub**: "Create a merge commit" (module commits stay separate; "Squash and
@@ -164,8 +164,8 @@ gh pr comment <N> --body-file <scratchpad>/gate-<N>.md; echo "EXIT=$?"
 
 ### 2. Что будет, если rebase изменил diff PR-а?
 Ответ: `sameChange` прервёт перенос, `land` ответит «waits» и exit 1, а новый head получит своё ревью. Прежний `success` к нему не относится.
-Строки: `harness/bin/land:2462-2467`
+Строки: `harness/bin/land:2594-2599`
 
 ### 3. Почему утренний PR ночи не получает отметку `review` тем же способом?
 Ответ: переносить нечего: отметка принадлежит Ticket-у, а у ночного PR-а его нет. Поэтому при `pr` его вливает человек.
-Строки: `harness/skills/overnight-fix-loop/SKILL.md:352-356`
+Строки: `harness/skills/overnight-fix-loop/SKILL.md:350-354`

@@ -70,7 +70,7 @@ export async function chatMay(source: ChatFreedomSource, before: Pick<ChatConver
 
 ## 4. Вопрос без ответа — отказ
 
-Code: `src/main/vendors/claude/assistant-chat-options.ts:117-130` · key lines: 118, 122, 125
+Code: `src/main/vendors/claude/assistant-chat-options.ts:120-133` · key lines: 121, 125, 128
 
 ```ts
 export function chatCanUseTool(asker: PermissionAsker, waitMs: number = CHAT_QUESTION_WAIT_MS): CanUseToolHandler {
@@ -181,4 +181,4 @@ Code: `src/main/quit-grace.ts:398-407` · key lines: 400, 401
 
 ### 3. Почему после отказа по времени модель получает другой текст, чем после Deny?
 Ответ: никто не ответил, и это не отказ человека. Модель должна закончить ответ и назвать команду, чтобы человек вернулся к ней сам.
-Строки: `src/main/vendors/claude/assistant-chat-options.ts:122-125`
+Строки: `src/main/vendors/claude/assistant-chat-options.ts:125-128`

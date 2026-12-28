@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 531 · PR: - · Language: ru
 
 ## 2. Сначала узнать, не идёт ли ещё прежний шаг
 
-Code: `src/main/update/build.ts:490-497` · key lines: 492, 495, 497
+Code: `src/main/update/build.ts:529-536` · key lines: 531, 534, 536
 
 ```ts
     const earlier = await this.earlierStep()
@@ -58,7 +58,7 @@ export async function stillRuns(started: StartedProcess, platform: NodeJS.Platfo
 
 ## 4. Какие замки и где
 
-Code: `src/main/update/build.ts:578-592` · key lines: 581, 582, 586
+Code: `src/main/update/build.ts:617-631` · key lines: 620, 621, 625
 
 ```ts
   private removeLocks(clone: string): void {
@@ -86,7 +86,7 @@ Code: `src/main/update/build.ts:578-592` · key lines: 581, 582, 586
 
 ## 5. Недоделанный clone
 
-Code: `src/main/update/build.ts:165-174` · key lines: 167, 169, 172
+Code: `src/main/update/build.ts:168-177` · key lines: 170, 172, 175
 
 ```ts
 function wholeRepository(clone: string): boolean {
@@ -224,7 +224,7 @@ Code: `src/main/update/harness-lag.ts:108-115` · key lines: 112, 114
 
 ### 1. Почему сборка сначала ждёт прежний шаг, а не убирает замки сразу?
 Ответ: замок может принадлежать живому git, который worfy оставил при падении. Убрать его значит пустить второй git в тот же index.
-Строки: `src/main/update/build.ts:490-497`
+Строки: `src/main/update/build.ts:529-536`
 
 ### 2. Почему копия, открытая слишком рано, не рассказывает об удавшейся замене?
 Ответ: замену расскажет новая копия, которую процесс поставил на место. Файл итога остаётся ей.

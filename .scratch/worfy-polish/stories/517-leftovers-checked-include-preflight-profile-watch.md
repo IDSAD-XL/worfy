@@ -100,7 +100,7 @@ Code: `src/main/autopilot/run.ts:5281-5282` · key lines: 5282
 
 ## 6. Полное имя ветки в preflight
 
-Code: `harness/bin/preflight:457-459` · key lines: 459
+Code: `harness/bin/preflight:458-460` · key lines: 460
 
 ```js
     // Written in full, `refs/heads/develop` is the branch develop and `refs/remotes/upstream/dev` the one of upstream, as worfy

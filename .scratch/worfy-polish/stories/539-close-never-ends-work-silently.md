@@ -123,7 +123,7 @@ Code: `src/main/agent/session-states.ts:270-278` · key lines: 272, 274, 275, 27
 
 ## 8. Сообщение закрытой Session сначала открывает её
 
-Code: `src/renderer/session/SessionView.tsx:340-345` · key lines: 342, 343
+Code: `src/renderer/session/SessionView.tsx:341-346` · key lines: 343, 344
 
 ```tsx
   const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {

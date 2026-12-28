@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 538 · PR: - · Language: ru
 
 ## 2. PR закрывает Ticket, только если идёт в главную ветку
 
-Code: `harness/bin/land:487-501` · key lines: 497
+Code: `harness/bin/land:496-510` · key lines: 506
 
 ```js
 function intoMain(st, v) {
@@ -38,7 +38,7 @@ function intoMain(st, v) {
 
 ## 3. База ещё раз, прямо перед merge
 
-Code: `harness/bin/land:1342-1344` · key lines: 1343
+Code: `harness/bin/land:1351-1353` · key lines: 1352
 
 ```js
         // the base once more, right before the merge: verify asks gh many times, and --match-head-commit holds the head only
@@ -54,7 +54,7 @@ Code: `harness/bin/land:1342-1344` · key lines: 1343
 
 ## 4. Squash не прячет влитый stack
 
-Code: `harness/bin/land:506-525` · key lines: 519
+Code: `harness/bin/land:515-534` · key lines: 528
 
 ```js
 function broughtToMain(st, base, sha, seen = new Set()) {
@@ -87,7 +87,7 @@ function broughtToMain(st, base, sha, seen = new Set()) {
 
 ## 5. Отменённая правка не засчитывается
 
-Code: `harness/bin/land:546-567` · key lines: 560
+Code: `harness/bin/land:555-576` · key lines: 569
 
 ```js
 function revertedIn(st, head, sha) {
@@ -211,7 +211,7 @@ Code: `harness/hooks/stop.mjs:277-283` · key lines: 282
 
 ## 10. Preflight берёт base с его remote
 
-Code: `harness/bin/preflight:551-558` · key lines: 552
+Code: `harness/bin/preflight:556-563` · key lines: 557
 
 ```js
     // origin always, for its branches claim numbers (refSources), and the remote of the base when it is another one.
@@ -246,7 +246,7 @@ Test-ы Harness на временных репозиториях со stub-ом 
 
 ### 1. Базу stacked PR-а меняют на другую ветку через секунду после того, как `land` её прочитал. Что будет?
 Ответ: Её прочитают ещё раз прямо перед merge, и PR будет ждать. Если смена попала между этим чтением и merge, чтение после merge оставит Ticket открытым.
-Строки: `harness/bin/land:1343-1343`
+Строки: `harness/bin/land:1352-1352`
 
 ### 2. Почему lock берётся до чтения файла, а не перед записью?
 Ответ: Обе команды прочитали бы одно и то же состояние, и вторая записала бы свою копию без строки первой.
