@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { launchApp, parkPointer, repoRoot, type LaunchedApp } from './helpers'
+import { launchApp, parkPointer, repoRoot, showSidebarSection, type LaunchedApp } from './helpers'
 import { clickMenuItem } from './menu'
 import { snapshotThemes } from './snapshots'
 import { nodeScript } from '../harness-node'
@@ -13,7 +13,7 @@ import { nodeScript } from '../harness-node'
 // «harbor», whose epic-status answers Epics of their own. The rail shows one section at a time and remembers it; the
 // Project switcher at the top mixes the Projects («All Projects») or shows one, which it opens; the Epics follow it,
 // the Sessions say that they show the open Project only; both choices outlive a restart. The button that hides the
-// sidebar is in the sidebar's strip, and in the toolbar only while the sidebar is hidden; ⌘B is unchanged.
+// sidebar is in the sidebar's strip, and in the toolbar only while the sidebar is collapsed to its rail (ticket 554).
 // A third Project, «meadow», has no Epics, a long name, for the pill of the switcher, and a long branch, which its card
 // and the switcher's menu cut with an ellipsis and which leaves its name in place (worfy-polish ticket 111).
 // Under «All Projects» the Sessions and the ADRs of every Project show too, each under its name, and the Projects are
@@ -106,6 +106,8 @@ async function setWindowSize(launched: LaunchedApp, size: { width: number; heigh
 
 const sidebar = (window: Page) => window.getByRole('navigation', { name: 'Sidebar' })
 const rail = (window: Page) => sidebar(window).getByRole('tablist', { name: 'Sidebar sections' })
+/** What a collapsed sidebar folds away: the sections beside the rail. */
+const panel = (window: Page) => window.locator('.w-sidebar__sections')
 const tab = (window: Page, name: string) => rail(window).getByRole('tab', { name, exact: true })
 const epics = (window: Page) => window.getByRole('region', { name: 'Epics', exact: true })
 const epicNames = (window: Page): Promise<(string | null)[]> => epics(window).getByTestId('sidebar-epic').evaluateAll((all) => all.map((row) => row.getAttribute('data-epic')))
@@ -192,34 +194,72 @@ test('one section at a time on the rail; the switcher mixes the Projects or show
   }
 })
 
-test('the button that hides the sidebar is in its strip; while hidden, the toolbar has the one that shows it; ⌘B does both', async () => {
+test('the button that collapses the sidebar is in its strip; collapsed, the rail stays with its icons in their column, and the toolbar has the button that opens it; ⌘B does both', async () => {
   const launched = await launch()
   try {
     const { window } = launched
     const toolbar = window.locator('.w-toolbar')
-    await expect(sidebar(window).getByRole('button', { name: 'Hide sidebar' })).toBeVisible()
+    await expect(sidebar(window).getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
     await expect(toolbar.getByRole('button', { name: /sidebar/ })).toHaveCount(0)
 
-    await sidebar(window).getByRole('button', { name: 'Hide sidebar' }).click()
-    await expect(sidebar(window)).toHaveCount(0)
-    // The focus was on the button that went away: it is on the one that brings the sidebar back.
-    await expect(toolbar.getByRole('button', { name: 'Show sidebar' })).toBeFocused()
+    const place = async (locator: Locator) => {
+      const found = await locator.boundingBox()
+      if (found === null) throw new Error('no box')
+      return found
+    }
+    const open = await place(tab(window, 'Projects'))
+    const switcherRow = await place(sidebar(window).locator('.w-sidebar__switcher'))
+    await ticketShots(window, 'rail-open', '554')
+    await sidebar(window).getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(panel(window)).toBeHidden()
+    await expect(sidebar(window)).toHaveAttribute('data-collapsed', '')
+    await expect(switcher(window)).toHaveCount(0)
+    // The icons stay in their column, no further up than the switcher's row was high.
+    const collapsed = await place(tab(window, 'Projects'))
+    expect(collapsed.x).toBeCloseTo(open.x, 0)
+    expect(open.y - collapsed.y).toBeGreaterThanOrEqual(0)
+    expect(open.y - collapsed.y).toBeLessThanOrEqual(switcherRow.height)
+    // The toolbar runs across the window, the rail stands under it down to the footer, the main area beside it.
+    const [bar, side, main, foot] = [await place(toolbar), await place(sidebar(window)), await place(window.locator('.w-shell__content')), await place(window.getByTestId('footer'))]
+    expect(bar).toMatchObject({ x: 0, y: 0 })
+    expect(bar.width).toBeCloseTo(foot.width, 0)
+    expect(side).toMatchObject({ x: 0, width: 48 })
+    expect(side.y).toBeCloseTo(bar.height, 0)
+    expect(side.y + side.height).toBeCloseTo(foot.y, 0)
+    expect(main.x).toBeCloseTo(48, 0)
+    await ticketShots(window, 'rail-collapsed', '554')
+    // The focus was on the button that went away: it is on the one that opens the sidebar.
+    await expect(toolbar.getByRole('button', { name: 'Expand sidebar' })).toBeFocused()
 
-    await toolbar.getByRole('button', { name: 'Show sidebar' }).click()
-    await expect(sidebar(window)).toBeVisible()
+    await toolbar.getByRole('button', { name: 'Expand sidebar' }).click()
+    await expect(panel(window)).toBeVisible()
     await expect(toolbar.getByRole('button', { name: /sidebar/ })).toHaveCount(0)
     // The toolbar's button went away with the press: the focus is on the one in the sidebar's strip, not on <body>.
-    await expect(sidebar(window).getByRole('button', { name: 'Hide sidebar' })).toBeFocused()
-    // And the keyboard alone does both: Enter hides the sidebar and Enter brings it back.
+    await expect(sidebar(window).getByRole('button', { name: 'Collapse sidebar' })).toBeFocused()
+    // And the keyboard alone does both: Enter collapses the sidebar and Enter opens it.
     await window.keyboard.press('Enter')
-    await expect(toolbar.getByRole('button', { name: 'Show sidebar' })).toBeFocused()
+    await expect(toolbar.getByRole('button', { name: 'Expand sidebar' })).toBeFocused()
     await window.keyboard.press('Enter')
-    await expect(sidebar(window).getByRole('button', { name: 'Hide sidebar' })).toBeFocused()
+    await expect(sidebar(window).getByRole('button', { name: 'Collapse sidebar' })).toBeFocused()
 
     // View ▸ Toggle Sidebar, the item behind ⌘B.
     await clickMenuItem(launched.app, 'view.sidebar')
-    await expect(sidebar(window)).toHaveCount(0)
-    await expect(toolbar.getByRole('button', { name: 'Show sidebar' })).toBeVisible()
+    await expect(panel(window)).toBeHidden()
+    await expect(toolbar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+
+    // The arrows walk the icons and open nothing; Enter opens the section there, and the focus stays on its icon.
+    await tab(window, 'Epics').focus()
+    await window.keyboard.press('ArrowDown')
+    await expect(tab(window, 'ADR')).toBeFocused()
+    await expect(panel(window)).toBeHidden()
+    await window.keyboard.press('Enter')
+    await expect(window.getByRole('region', { name: 'ADR', exact: true })).toBeVisible()
+    await expect(tab(window, 'ADR')).toBeFocused()
+    await expect(tab(window, 'ADR')).toHaveAttribute('aria-expanded', 'true')
+    // A press on the icon of the open section collapses the sidebar.
+    await tab(window, 'ADR').click()
+    await expect(panel(window)).toBeHidden()
+    await expect(tab(window, 'ADR')).toHaveAttribute('aria-expanded', 'false')
   } finally {
     await launched.close()
   }
@@ -242,7 +282,7 @@ test('the top as the owner chose: the wordmark after the traffic lights, the but
     const nav = await box(sidebar(window))
     const strip = await box(sidebar(window).locator('.w-sidebar__titlebar'))
     const wordmark = await box(sidebar(window).getByTestId('sidebar-wordmark'))
-    const hide = await box(sidebar(window).getByRole('button', { name: 'Hide sidebar' }))
+    const hide = await box(sidebar(window).getByRole('button', { name: 'Collapse sidebar' }))
     const pill = await box(switcher(window))
     await expect(sidebar(window).getByTestId('sidebar-wordmark')).toHaveText('worfy')
     // Row 1: 92 px for the traffic lights (macOS), the wordmark, the button 8 px from the right edge.
@@ -261,10 +301,9 @@ test('the top as the owner chose: the wordmark after the traffic lights, the but
     expect(pill.x + pill.width - (chevron.x + chevron.width)).toBeLessThan(12)
     // The strip drags the window, its button does not; the switcher's row is no drag area.
     expect(await appRegion(sidebar(window).locator('.w-sidebar__titlebar'))).toBe('drag')
-    expect(await appRegion(sidebar(window).getByRole('button', { name: 'Hide sidebar' }))).toBe('no-drag')
+    expect(await appRegion(sidebar(window).getByRole('button', { name: 'Collapse sidebar' }))).toBe('no-drag')
     expect(await appRegion(switcher(window))).not.toBe('drag')
-    await tab(window, 'Projects').click()
-    await expect(window.getByRole('region', { name: 'Projects', exact: true })).toBeVisible()
+    await showSidebarSection(window, 'Projects')
     await ticketShots(window, 'projects-long-name')
 
     await switcher(window).click()

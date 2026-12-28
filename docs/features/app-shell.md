@@ -31,14 +31,14 @@ The column on the left of the window, 264 pixels wide until you drag its right e
 top:
 
 - **The strip**, as high as the toolbar. On macOS the traffic lights sit on its left. Then comes the wordmark "worfy" and,
-  at the right edge, the button that hides the sidebar (⌘B, Ctrl+B on Windows). Dragging the strip moves the window.
+  at the right edge, the button "Collapse sidebar" (⌘B, Ctrl+B on Windows). Dragging the strip moves the window.
 - **The Project switcher**, a row of its own under the strip, as wide as the sidebar: the name of what the sidebar shows
   and a chevron at its right end. A long Project name has the whole row.
 - **The rail**, a column of icons, one per section: first the Assistant, in its own colour and above a rule, then
   Projects, Sessions, Pull requests, Acceptance, Pipeline, Epics, ADR, and at its foot Health check, Machines and Settings. Under
   the sections of the top, after a thin line, stand the View buttons of the Sidebar zone, Pull requests, Jira and Acceptance by
   default (see [View buttons](#view-buttons)). The chosen section has an accent bar. A section's icon carries a badge that shows while
-  another section is open: the number of busy Sessions of the Projects the switcher shows, in the colour of work, the
+  its panel is not on screen, so while another section is open or the sidebar is collapsed: the number of busy Sessions of the Projects the switcher shows, in the colour of work, the
   number of pull requests that need you (review, answer or fix), the number of checks in Ready to check of
   [Acceptance](acceptance.md), in the colour of work, a dot while a Ticket in work is blocked or waits for
   someone, and the dot of the Linked machines.
@@ -51,16 +51,32 @@ dragged. Dragging it changes the width of the whole sidebar, live. The width is 
 go; Escape during a drag puts the width back where the drag started and saves nothing. The handle is a Tab stop: ← and →
 move it by 16 pixels, Home and End to its bounds, and a key that moves it saves. A double click puts the default 264
 pixels back. A press without a move, a drag back to where it started and a key against a bound save nothing; the drag
-is also cancelled when the window loses focus, at the next press if a release was missed, and when the sidebar is hidden
-mid-drag.
+is also cancelled when the window loses focus, at the next press if a release was missed, and when the sidebar is collapsed
+or hidden mid-drag.
 The width stays between 220 and 640 pixels, and never wider than leaves the rest of the window 480 pixels; a window made
 narrower only shows the sidebar narrower, never below 264 pixels, and a wider one shows the saved width again. The width
-is one per Machine, the same in the normal view and in focus mode, and a sidebar shown again after hiding comes back at
+is one per Machine, the same in the normal view and in focus mode, and a sidebar opened again after it was collapsed or hidden comes back at
 it. It counts in pixels of the page, so the interface scale enlarges it as it enlarges the rest of the window.
 
 The rail is one Tab stop. ↑ and ↓ walk it and wrap round, Home and End go to its ends, and the section under the focus
 opens at once. The section that is open is remembered for the window. A window that never chose a section opens on
 Projects, not on the Assistant above it.
+
+**The collapsed sidebar.** ⌘B and the button "Collapse sidebar" leave the rail in its place and take away the rest: the
+panel, the Project switcher and the handle of the width. The toolbar then takes the whole width of the window, with the
+button "Expand sidebar" at its left, and the rail, 48 pixels wide, stands under it down to the footer. The icons keep
+their distance from the left edge of the window.
+
+- **A click on an icon** of a section opens the sidebar on that section. A click on the icon of the section that is already
+  open collapses the sidebar, in the normal view only.
+- **No icon is chosen** while the sidebar is collapsed, and every section shows its number or dot, the last open one too.
+- **The keys.** ↑, ↓, Home and End move only the focus; Enter or Space opens the section under it.
+- **The focus** never gets lost: from the panel, the switcher or the handle it goes to the icon of the section that was open, and
+  on an icon it stays there both ways.
+- The View buttons, the card of the Assistant beside its icon, the tooltips, Health check and Settings work as in the open sidebar.
+  The sections stay mounted, so what was typed in one is there when the sidebar opens.
+
+The sidebar is hidden whole, with its rail, only in [focus mode](focus-mode.md), which has an answer of its own.
 
 **The [Assistant](assistant.md)** (worfy-assistant ticket 14) is a section of its own: what waits over every Project of this Machine,
 each item with its reason, its source and its duty, and Open, Prepare, Snooze and Dismiss; like and dislike on each of
@@ -153,11 +169,11 @@ The answer is remembered for the window, as the open section is. A new window an
 made in any window. On one Project with no Project open, the sections show every Project. With no Project open, Epics,
 Sessions and ADR keep their header and say "Open a Project to see its …".
 
-While the sidebar is hidden, the button that shows it again is at the left of the toolbar. In focus mode the bar of focus
-mode has that button, and the sidebar's strip has none. The keyboard focus follows the button: hidden from its strip, the
-focus is on the toolbar's button; shown from the toolbar, it is on the button in the strip. The toolbar's title names the open
-Project alone while the sidebar shows the wordmark ("No Project open" with none), and "worfy — <Project>" while the sidebar
-is hidden.
+While the sidebar is collapsed, the button that opens it again is at the left of the toolbar. In focus mode the bar of focus
+mode has a button that hides and shows the sidebar whole, and the sidebar's strip has none. The keyboard focus follows the
+button: collapsed from its strip, the focus is on the toolbar's button; opened from the toolbar, it is on the button in the
+strip. The toolbar's title names the open Project alone while the sidebar shows the wordmark ("No Project open" with none),
+and "worfy — <Project>" while the sidebar is collapsed.
 
 ### How it works
 
@@ -179,7 +195,7 @@ compares may have been read up to 30 seconds before, so a reused number is told 
 Project inside the open one is listed and counted once, under its own Project. A Linked machine gets no Project that
 is kept on this Machine only. It takes the pull requests from the PR inbox as last read, so it makes no GitHub call of its own. It
 takes the waits from the Stages it already computes for the windows. A window subscribes once and stays subscribed until
-it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel, with no
+it closes. The other Projects' ADRs are read once with `docs.adrs`, each time the ADR section comes into the panel or a collapsed sidebar opens on it, with no
 watcher. Only the open Project's documents are watched.
 
 ### Implementation
@@ -201,7 +217,7 @@ watcher. Only the open Project's documents are watched.
 | What a part that fails to render shows | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; placed in `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` and `src/renderer/main.tsx` |
 | Rail entries of the sections | `src/renderer/shell/registry.ts` |
 
-Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
+Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/sidebar-collapse.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
 `test/e2e/sidebar-sections.spec.ts`.
 
 ## View buttons
@@ -255,9 +271,9 @@ icons alone in a window 1400 pixels wide or less, and with any number at 1100 pi
 show in a window wider than 1100 pixels; at 1100 or less a button shows its icon and badge, and its tooltip names it. On
 the rail a button always shows its icon alone.
 
-**The sidebar hidden.** While the sidebar is hidden (⌘B), the rail is not drawn, and its View buttons stand at the end of
-the toolbar's group after a thin line. The layout does not change. Their menu and keys work as on the rail (⌥← and ⌥→
-move them within the rail's order), but they are no place to drop a button on.
+**The sidebar collapsed.** The rail stays in a [collapsed sidebar](#sidebar), and its View buttons stay on it: their menu,
+their keys and a drag work as in the open one. Only where there is no rail, with the sidebar hidden in focus mode, do they
+belong to the end of the toolbar's group after a thin line, and there the layer of focus mode covers them.
 
 **Focus mode.** The layer of [focus mode](focus-mode.md) covers the toolbar with the main area. The View buttons of the
 rail and of the footer are inert while it is on: the view under the layer is not seen, so there is nothing to switch.
@@ -269,8 +285,7 @@ The version chip of the footer keeps working.
   button opens its menu. Under the heading "Move to" come **Header**, **Sidebar** and **Footer** as a choice of one: the
   zone the button stands in is checked and inactive. "Move to" is a heading, not a submenu. Then a line and **Reset
   layout**, inactive while the layout is the default one. Move to puts the button at the end of that zone, and the focus
-  follows it there. While the sidebar is hidden, Sidebar puts it at the end of the rail, and it shows at the end of the
-  toolbar after the line.
+  follows it there, on the rail of a collapsed sidebar too.
 - **The keys.** ⌥← and ⌥→ in the toolbar and the footer, ⌥↑ and ⌥↓ on the rail, move the focused button within its zone,
   and the focus stays on it. At the edge of a zone the keys do nothing: only the menu or a drag takes a button to another
   zone. A key pressed again before the last move is saved steps on from the place that move asked for.
@@ -801,7 +816,7 @@ Some rows exist only in some states:
   Available update, or checks for one, and its detail says which: see [Updates](updates.md).
 
 A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first. A Ticket of a
-collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. With the sidebar hidden, the ADR opens when the sidebar is shown. The Orchestrator row
+collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. It opens with the sidebar collapsed too; with the sidebar hidden in focus mode, it opens when the sidebar is shown. The Orchestrator row
 opens the Session view and starts the Orchestrator if it does not run. "Acceptance" opens the
 [Acceptance](acceptance.md) view, with or without a Project. A Manual check row opens the Acceptance view on that item
 when the item is in its queue, and otherwise goes to its Ticket; it ticks nothing. Picking an "In transcripts" row opens that Session in the Session view.
@@ -890,7 +905,7 @@ primary key is Ctrl, where macOS has ⌘.
 |---|---|---|---|
 | Window | Search or run a command | ⌘K | Ctrl+K |
 | Window | Settings | ⌘, | Ctrl+, |
-| Window | Hide or show the sidebar | ⌘B | Ctrl+B |
+| Window | Collapse or open the sidebar | ⌘B | Ctrl+B |
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, outside a text field | ? | ? |
 | Window | Bigger, Smaller, Actual size of the interface | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
@@ -983,8 +998,8 @@ The app menu is built on Electron's default menu, plus worfy's own items.
 - **Bigger and Smaller** change the interface scale of the Machine by a tenth, from 80 % to 150 %, and **Actual size** sets it
   to 100 %, in every window. They stand where Electron's zoom items stand and do not zoom one window. Their keys carry ⌥ (Alt), because ⌘= and ⌘- zoom
   the Canvas. Bigger is disabled at 150 % and Smaller at 80 %, also when the scale changed in Settings.
-- **Toggle Sidebar** (⌘B) hides or shows the sidebar, wherever the focus is. The one exception is inside a Terminal on Windows,
-  below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
+- **Toggle Sidebar** (⌘B) collapses the sidebar to its rail or opens it, wherever the focus is; in focus mode it hides the
+  sidebar whole or shows it. The one exception is inside a Terminal on Windows, below. The normal view and focus mode have separate answers, and the switch changes the answer of what the window it was
   chosen for shows now. Both answers are settings of the Machine: every window in that mode follows, and they outlive a
   restart. The button in the toolbar and in the focus mode bar does the same.
 - **Library** (⇧⌘L) opens the Library of the Project the window shows, wherever the focus is: on the Canvas, in a Session
@@ -1130,7 +1145,7 @@ setting stays as it was. Most sections word it "Not saved: …".
   reserve and the thresholds of Schedules.
 
 The sidebar has three more settings of the same kind and no row in this window: whether the «Older» Epics of a Project are
-folded, whether the sidebar is shown (separately for the normal view and focus mode), and its width (dragged at its right
+folded, whether the sidebar is open (separately for the normal view, where the other answer is collapsed, and focus mode, where it is hidden), and its width (dragged at its right
 edge, see [Sidebar](#sidebar)).
 
 Settings of a Project, such as its Terminal shell, are not here. They are in "Project settings…": see
@@ -1281,7 +1296,7 @@ Terminal included.
 #### macOS
 
 No title bar. The traffic lights sit in the sidebar's top strip, at the toolbar's height, before the wordmark, and over
-the toolbar while the sidebar is hidden. The sidebar is translucent, so the system's vibrancy shows through it.
+the toolbar while the sidebar is collapsed, as they are wider than its rail. The sidebar is translucent, so the system's vibrancy shows through it.
 
 #### Windows
 

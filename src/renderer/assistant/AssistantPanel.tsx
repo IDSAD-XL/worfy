@@ -19,6 +19,7 @@ import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
 import { openSettings } from '../settings/settings-window'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
+import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
@@ -30,7 +31,7 @@ import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateButtons } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -434,8 +435,23 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const count = view.conversation.length
-  // In braces: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count])
+  const last = view.conversation.at(-1)
+  const newest = `${count} ${last?.id} ${last?.state}`
+  const onScreen = useSectionOnScreen(ASSISTANT_SECTION)
+  // What the conversation was when it was last on the screen. Out of sight, in a collapsed sidebar or behind another
+  // section, it cannot be scrolled: what came meanwhile — a message, or the answer in place of its dots — is caught up
+  // when it is back; with nothing new the place the person left it at stays.
+  const seen = useRef<{ count: number; newest: string; now: boolean } | null>(null)
+  useEffect(() => {
+    const before = seen.current
+    if (!onScreen) {
+      if (before !== null) before.now = false
+      return
+    }
+    seen.current = { count, newest, now: true }
+    // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
+    if (before === null || before.count !== count || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [count, newest, onScreen])
   return (
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}

@@ -169,7 +169,7 @@ The qmd collections `<name>-docs` and `<name>-tickets` keep indexing the old pla
    `<name>-memory` keeps its path, so it is taken as it is.
 
 **"Add project".** The "+" of the Projects section opens it, and "Connect…" of Getting started asks for the same thing,
-with the sidebar hidden too. The header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that
+with the sidebar collapsed too. The header names five steps: Folder, Mode, Harness, Draft and Review. The footer says that
 nothing is written until Connect.
 
 **The account step.** When a Vendor has two Vendor accounts or more on the Machine of the Project, "Add project" first
@@ -246,9 +246,9 @@ started anew: it opens no window, and the open one keeps its folder and answers.
 list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it.
 Another folder always starts the form from its first step.
 
-Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
-"Remove project…" stay with what was typed in them. While the Projects section is not on screen, with the sidebar hidden
-or another section in it, a toast says why something failed, a folder that does not fit for example. Any other message
+Collapsing the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
+"Remove project…" stay with what was typed in them. While the Projects section is not on screen, with the sidebar collapsed
+or hidden or another section in it, a toast says why something failed, a folder that does not fit for example. Any other message
 waits above the list.
 
 **The GitHub account.** The form lists the accounts gh knows for the hosts of the folder's `origin` remotes, each with its
@@ -980,8 +980,8 @@ title and the status in its header. Esc or Close closes it, but not the Esc that
 in the message field of the chat beside it closes
 the panel and leaves the turn running. A change of the file shows in the open panel, an ADR that is gone
 hides it until the file is back, and another Project does not show it. "Go to" of the Command palette lists every ADR by title and finds it by
-number too (`12`, `0012`, `adr 0012`). With the sidebar hidden, such a request waits until the sidebar is shown and is carried
-out once.
+number too (`12`, `0012`, `adr 0012`). A collapsed sidebar carries such a request out at once. With the sidebar
+hidden in focus mode, it waits until the sidebar is shown and is carried out once.
 
 **"Open in Editor"** hands the file to the app the system assigns to it. It goes by the path relative to the Project root.
 
@@ -1055,7 +1055,7 @@ Project's Machine. "Open in Editor" and file links show `File is on <Machine>` i
   reads again the topics already known; `critic/` and names that are not topic names are dropped.
 - **A version per file.** The state carries a hash of each file, not its text. A view reads the text through `docs.read` when
   the hash changes and keeps the old text on screen until the new one is in.
-- **main keeps the active Project's documents open itself,** so the HANDOFF Node follows the file with the sidebar hidden too. It
+- **main keeps the active Project's documents open itself,** so the HANDOFF Node follows the file with the sidebar collapsed or hidden too. It
   does the same for a Project held by a screen of a Linked machine.
 - **A hide has an owner.** The mark `missing` tells main's own hide from anyone else's, so main undoes only its own.
 

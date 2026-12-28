@@ -78,7 +78,7 @@ const shownMachine = (): string => (windowMachine() === null ? 'this machine' : 
 // Acceptance and Schedules every Project of the window's Machine, Pull requests the open one. The Pipeline's dot keeps
 // its own rule over the board (a Ticket blocked or waiting for anyone but an agent): the Asks hold only the Tickets
 // that wait for the owner, and the dot is where a Ticket that waits for the team still shows (the spec's risks). The
-// sections' rail badges (useRailBadge) cannot serve: the sections are unmounted while the sidebar is hidden.
+// sections' rail badges (useRailBadge) cannot serve: the sections are unmounted while focus mode hides the sidebar.
 
 /**
  * The number an Ask stands for: the one Ask of the pull requests and the one of Ready to check carry theirs at the

@@ -26,13 +26,26 @@ Source: слова владельца 2026-12-28: «при закрытии са
 ## Готово, когда
 
 - [ ] ⌘B, кнопка и клик по иконке сворачивают и открывают по пунктам 1 и 3; состояние переживает перезапуск; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] Числа и точки видны у всех разделов в свёрнутом виде; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] Стрелки в свёрнутом виде раздел не открывают; фокус не теряется ни в одном переходе; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] Кнопки View в свёрнутом виде на rail-е, в toolbar-е их копий нет; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-zones.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-zones.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] Focus mode прячет sidebar целиком; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shell.test.tsx test/unit/focus-mode.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shell.test.tsx test/unit/focus-mode.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] e2e, которые ждут скрытый sidebar (`sidebar-rail.spec.ts`, `focus-sidebar.spec.ts`, `focus.spec.ts`, `interface-scale.spec.ts`), переписаны под новое поведение.
+  - evidence: commit pass · The sidebar collapses to its rail instead of going away (worfy-polish 554) · - - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
 - [ ] Снимки в обеих темах: открыт и свёрнут рядом (Session и Canvas), interface scale 100 % и 150 %, macOS и Windows, окно 700 px высотой.
 - [ ] `docs/features/app-shell.md`, `focus-mode.md`, русские страницы, Guide и список shortcut-ов описывают новое.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -40,3 +53,29 @@ Source: слова владельца 2026-12-28: «при закрытии са
 - `src/renderer/shell/sidebar-visibility.ts`, `src/renderer/shell/AppShell.tsx` (`SidebarFocusKeeper`), `src/renderer/shell/Sidebar.tsx`, `src/renderer/shell/shell.css`
 - `src/renderer/shell/Toolbar.tsx`, `src/renderer/shell/ViewZone.tsx` — место кнопок View
 - `src/shared/shortcuts.ts`, `src/main/menu.ts`
+
+## Итог
+
+⌘B, кнопка и клик по иконке открытого раздела сворачивают sidebar до rail-а: иконки, числа и точки остаются на экране, а
+любая иконка открывает sidebar на своём разделе. Целиком sidebar скрывается только в focus mode.
+
+1. **Место.** Rail шириной 48 px стоит под toolbar-ом до footer-а, toolbar занимает всю ширину окна. По горизонтали иконки
+   не сдвигаются; по вертикали верхние поднимаются на 30 px (строка переключателя — 36 px), нижние стоят на месте.
+2. **Разделы не монтируются заново.** Панель только спрятана, поэтому числа живые, а набранное в разделе на месте.
+3. **Фокус** из панели, переключателя, его меню и с края уходит на иконку раздела; кнопка в полосе и кнопка в toolbar-е передают его друг другу.
+   Открытое меню строки при сворачивании закрывается, окно, открытое из панели, остаётся со своим фокусом.
+4. **Assistant.** Карточка стоит у иконки в обоих видах. Клик по уведомлению, «Meet Assistant» и «N more in Assistant» открывают
+   sidebar, в focus mode тоже. Пока он свёрнут, Summary не считается показанной, и запрос за текстом не уходит.
+5. **После открытия** Chat стоит на сообщении, которое пришло, пока его не было видно, а раздел ADR читает другие Project-ы заново.
+   Chat так же ведёт себя и после другого раздела в панели.
+
+Решено здесь:
+
+- В focus mode кнопка по-прежнему называется «Hide sidebar» и «Show sidebar»: там она прячет sidebar целиком.
+- В focus mode клик по иконке открытого раздела ничего не делает: он убрал бы и сам rail.
+- Кнопки View в конце toolbar-а остались только для вида без rail-а. Это один focus mode, где toolbar закрыт слоем.
+- ADR, выбранный в Command palette, при свёрнутом sidebar открывается сразу: раздел смонтирован.
+
+Проверено: 228 test-файлов, types, eslint всего репозитория, 14 mutant-ов, 16 снимков страницы в Chromium (Canvas и Session, macOS и
+Windows, 100 % и 150 %, обе темы, высота окна 700 px). Содержимое Canvas и Session на снимках условное. Не запускались e2e, gate fast,
+окно приложения и Windows.

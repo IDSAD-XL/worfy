@@ -29,7 +29,7 @@ introduced itself, and the user has neither turned it on nor refused it.
   "Turn on and meet" and "Not now". Either answer goes on to the checks of First run.
 - An existing user gets one notice in the corner: "New: Assistant, worfy’s own agent, tells you what waits across your
   Projects and why. It is off until you turn it on.", with "Meet Assistant" and "Not now". "Not now" refuses the offer
-  for good. "Meet Assistant" opens the Assistant's section. A notice closed any other way does not come back.
+  for good. "Meet Assistant" opens the Assistant's section, and the sidebar when it is collapsed or hidden. A notice closed any other way does not come back.
 - While the offer stands, a card "Meet Assistant" heads the Assistant's section, above the list, with "Turn on and meet"
   and "Not now".
 
@@ -180,7 +180,7 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 
 - It is written only while the Summary tab can be seen and something changed since the last text: an answer of the
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
-  writes while it still works is no change. With another tab, another section of the sidebar, a hidden sidebar or window, or nothing changed
+  writes while it still works is no change. With another tab, another section of the sidebar, a collapsed or hidden sidebar, a hidden window, or nothing changed
   there is no request.
 - A change marks the whole text "Updating…" at once, above it; the old text stays, muted with its labels, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
@@ -208,7 +208,8 @@ does, then scrolls, and is one line again after a send. What is typed and not se
 another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
-answered." after the next start.
+answered." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
+another section, is in sight when it is back.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
 there on its own wakes.
@@ -896,10 +897,11 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   the card or on the Assistant's rail button; anywhere else Escape stays with the Canvas, Focus mode or the field. A
   click outside the card leaves it as it is.
 - **The backlog line.** Until the card is closed for the first time, a backlog of several items is one line, "N
-  waiting in Assistant", with the link to the section, not its oldest item; one Close clears it. An urgent item is
+  waiting in Assistant", with the link to the section, which opens a collapsed or hidden sidebar too, not its oldest item; one Close clears it. An urgent item is
   never folded into the line: the card tells of the first urgent one, with "N more in Assistant" under it.
 - **System notifications**, while worfy is not in front: only of an urgent item, only in work hours, titled "worfy
-  Assistant", the text "<Project>: <item>". A click raises worfy's window and opens the section. One notification per
+  Assistant", the text "<Project>: <item>". A click raises worfy's window and opens the section, and
+  the sidebar when it is collapsed or hidden. One notification per
   item, also after a restart or an update of worfy; an item seen while worfy was in front never comes later, and one that
   came outside the work hours waits for them. The switch "System notifications" (on by default) turns them off; an item that came while they were off is not
   told of once they are on again.

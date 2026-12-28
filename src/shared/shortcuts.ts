@@ -71,7 +71,7 @@ export const SHORTCUTS = {
   // Window: the app menu and what acts everywhere.
   palette: { id: 'palette', title: 'Search or run a command', group: 'Window', scope: 'app', keys: primary('K') },
   settings: { id: 'settings', title: 'Settings', group: 'Window', scope: 'app', keys: primary(',') },
-  toggleSidebar: { id: 'sidebar', title: 'Hide or show the sidebar', group: 'Window', scope: 'app', keys: primary('B') },
+  toggleSidebar: { id: 'sidebar', title: 'Collapse or open the sidebar', group: 'Window', scope: 'app', keys: primary('B') },
   shortcuts: { id: 'shortcuts', title: 'Keyboard shortcuts', group: 'Window', scope: 'app', keys: primary('/'), rendererCatchesOn: ['windows', 'linux'] },
   shortcutsKey: { id: 'shortcuts.question', title: 'Keyboard shortcuts, outside a text field', group: 'Window', scope: 'app', keys: { key: '?' } },
   scaleBigger: { id: 'scale.bigger', title: 'Bigger interface', group: 'Window', scope: 'app', keys: primary('=', { alt: true }) },

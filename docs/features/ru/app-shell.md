@@ -33,14 +33,14 @@ failed to render» (или «This tab…», «This view…») с сообщен�
 Колонка слева в окне, шириной 264 пикселя, пока не потянешь её правый край (worfy-polish ticket 158). Сверху вниз:
 
 - **Полоса** высотой с toolbar. На macOS слева на ней стоят кнопки окна. Дальше идёт надпись «worfy», а у правого края —
-  кнопка, которая скрывает sidebar (⌘B, Ctrl+B на Windows). Перетаскивание полосы двигает окно.
+  кнопка «Collapse sidebar» (⌘B, Ctrl+B на Windows). Перетаскивание полосы двигает окно.
 - **Project switcher** — отдельная строка под полосой, шириной с sidebar: название того, что показывает sidebar, и шеврон на
   её правом конце. Длинному имени Project-а отдана вся строка.
 - **Rail** — колонка иконок, по одной на секцию: первым Assistant, своим цветом и над чертой, затем Projects, Sessions,
   Pull requests, Acceptance, Pipeline, Epics, ADR, а внизу
   Health check, Machines и Settings. Под секциями верхней группы, после тонкой линии, стоят View button-ы зоны Sidebar, по
   умолчанию Pull requests, Jira и Acceptance (см. [View buttons](#view-buttons)). У выбранной секции акцентная полоса. На иконке секции есть badge, который виден, пока
-  открыта другая секция: число занятых Session-ов в Project-ах, которые показывает switcher, цветом работы; число pull
+  её панели нет на экране, то есть открыта другая секция или sidebar свёрнут: число занятых Session-ов в Project-ах, которые показывает switcher, цветом работы; число pull
   request-ов, которым нужны вы (review, ответ или исправление); число проверок в Ready to check вида
   [Acceptance](acceptance.md), цветом работы; точка, пока Ticket в работе заблокирован или кого-то ждёт; и точка Linked machine-ов.
 - **Панель** рядом с rail. Она показывает одну секцию: её название, какие Project-ы она показывает, её собственные кнопки и её
@@ -52,15 +52,30 @@ sidebar сразу. Ширина сохраняется один раз, ког�
 drag начался, и ничего не сохраняет. Полоса — позиция в порядке Tab: ← и → двигают край на 16 пикселей, Home и End — к
 пределам, и клавиша, которая сдвинула край, сохраняет. Двойной щелчок возвращает 264 пикселя. Нажатие без движения,
 drag, вернувшийся к началу, и клавиша у предела ничего не сохраняют; drag отменяется и когда окно теряет фокус, и при
-следующем нажатии, если отпускание было пропущено, и когда sidebar прячут посреди drag. Ширина — от 220 до 640 пикселей и не больше,
+следующем нажатии, если отпускание было пропущено, и когда sidebar сворачивают или скрывают посреди drag. Ширина — от 220 до 640 пикселей и не больше,
 чем оставляет остальному окну 480 пикселей; более узкое окно только показывает sidebar уже, но не уже 264 пикселей, а
 более широкое снова показывает сохранённую ширину. Ширина одна на Machine, одна для обычного вида и focus mode, и
-sidebar, показанный снова после скрытия, возвращается с ней. Она считается в пикселях страницы, поэтому масштаб
+sidebar, открытый снова после сворачивания или скрытия, возвращается с ней. Она считается в пикселях страницы, поэтому масштаб
 интерфейса увеличивает её так же, как остальное окно.
 
 Rail — одна позиция в порядке Tab. ↑ и ↓ ходят по нему и заворачивают по кругу, Home и End ведут к его концам, а секция под
 фокусом открывается сразу. Открытая секция запоминается для окна. Окно, в котором секцию ещё не выбирали, открывается на
 Projects, а не на Assistant-е над ними.
+
+**Свёрнутый sidebar.** ⌘B и кнопка «Collapse sidebar» оставляют rail на месте и убирают остальное: панель, Project switcher
+и полосу, за которую тянут ширину. Toolbar тогда занимает всю ширину окна, слева в нём кнопка «Expand sidebar», а rail
+шириной 48 пикселей стоит под ним до footer-а. Расстояние от иконок до левого края окна не меняется.
+
+- **Клик по иконке** секции открывает sidebar на этой секции. Клик по иконке уже открытой секции сворачивает sidebar, только
+  в обычном виде.
+- **Выбранной иконки нет,** пока sidebar свёрнут, и число или точка видны у каждой секции, у открытой последней тоже.
+- **Клавиши.** ↑, ↓, Home и End двигают только фокус; Enter или пробел открывает секцию под ним.
+- **Фокус** не теряется: из панели, switcher-а и с полосы ширины он переходит на иконку секции, которая была открыта, а на
+  иконке остаётся в обе стороны.
+- View button-ы, карточка Assistant-а у его иконки, tooltip-ы, Health check и Settings работают как в открытом sidebar. Секции
+  остаются смонтированными, поэтому набранное в секции на месте, когда sidebar открывают.
+
+Целиком, вместе с rail, sidebar скрывается только в [focus mode](focus-mode.md), у которого свой ответ.
 
 **[Assistant](assistant.md)** (worfy-assistant, Ticket 14) — отдельная секция: что ждёт во всех Project-ах этой Machine, у каждого пункта
 причина, источник и обязанность, и кнопки Open, Prepare, Snooze и Dismiss; like и dislike на каждом его сообщении; journal
@@ -153,10 +168,10 @@ Session» и History работают с открытым Project-ом.
 окне. Когда switcher стоит на одном Project-е, а Project не открыт, секции показывают все Project-ы. Без открытого Project-а
 Epics, Sessions и ADR сохраняют заголовок и пишут «Open a Project to see its …».
 
-Пока sidebar скрыт, кнопка, которая показывает его снова, стоит слева в toolbar. В focus mode эта кнопка есть в панели focus
-mode, а в полосе sidebar её нет. Фокус клавиатуры следует за кнопкой: после скрытия из полосы фокус на кнопке toolbar, после
-показа из toolbar — на кнопке в полосе. Заголовок toolbar называет только открытый Project, пока sidebar показывает надпись
-worfy («No Project open», если Project не открыт), и «worfy — <Project>», пока sidebar скрыт.
+Пока sidebar свёрнут, кнопка, которая открывает его снова, стоит слева в toolbar. В focus mode кнопка, которая скрывает и
+показывает sidebar целиком, есть в панели focus mode, а в полосе sidebar её нет. Фокус клавиатуры следует за кнопкой: после
+сворачивания из полосы фокус на кнопке toolbar, после открытия из toolbar — на кнопке в полосе. Заголовок toolbar называет только открытый Project, пока sidebar показывает надпись
+worfy («No Project open», если Project не открыт), и «worfy — <Project>», пока sidebar свёрнут.
 
 ### How it works
 
@@ -180,7 +195,7 @@ Session Project-а внутри открытого перечисляется и
 Project, который хранится только на этой Machine. Pull request-ы main берёт из PR inbox в том виде, в каком он прочитан
 последним, поэтому сам не делает запросов к GitHub. Ожидания он берёт из Stage-ей, которые уже вычисляет для окон. Окно
 подписывается один раз и остаётся подписанным, пока не закроется. ADR других Project-ов читаются один раз через `docs.adrs`,
-каждый раз, когда секция ADR появляется в панели, без watcher-а. Следят только за документами открытого Project-а.
+каждый раз, когда секция ADR появляется в панели или свёрнутый sidebar открывают на ней, без watcher-а. Следят только за документами открытого Project-а.
 
 ### Implementation
 
@@ -201,7 +216,7 @@ Project, который хранится только на этой Machine. Pul
 | Что показывает часть, которая не смогла отрисоваться | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; стоит в `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` и `src/renderer/main.tsx` |
 | Записи секций в rail | `src/renderer/shell/registry.ts` |
 
-Главные test-ы: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
+Главные test-ы: `test/unit/sidebar-scope.test.tsx`, `test/unit/sidebar-collapse.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
 `test/e2e/sidebar-sections.spec.ts`.
 
 ## View buttons
@@ -257,9 +272,9 @@ rail не входит в секции, по которым ходят ↑ и �
 видны в окне шире 1100 пикселей; при 1100 и меньше кнопка показывает иконку и badge, а её tooltip её называет. На rail
 кнопка всегда показывает только иконку.
 
-**Скрытый sidebar.** Пока sidebar скрыт (⌘B), rail не рисуется, и его View button-ы стоят в конце группы toolbar-а после
-тонкой линии. Layout не меняется. Их меню и клавиши работают как на rail (⌥← и ⌥→ двигают их в порядке rail), но
-бросить на них кнопку при drag нельзя.
+**Свёрнутый sidebar.** В [свёрнутом sidebar](#sidebar) rail остаётся, и его View button-ы остаются на нём: меню, клавиши и
+drag работают как в открытом. Только там, где rail нет, то есть при скрытом sidebar в focus mode, их место — конец группы
+toolbar-а после тонкой линии, и там их закрывает слой focus mode.
 
 **Focus mode.** Слой [focus mode](focus-mode.md) закрывает toolbar вместе с main area. View button-ы rail и footer-а не
 реагируют, пока он включён: вид под слоем не виден, поэтому переключать нечего. Version chip footer-а продолжает работать.
@@ -269,8 +284,8 @@ rail не входит в секции, по которым ходят ↑ и �
 - **Меню.** Правый клик по View button, клик двумя пальцами по touchpad или Shift+F10 на кнопке в фокусе открывает её
   меню. Под заголовком «Move to» идут **Header**, **Sidebar** и **Footer** — выбор одного из трёх: зона, где стоит
   кнопка, отмечена и неактивна. «Move to» — заголовок, а не подменю. Дальше идут линия и **Reset layout**, неактивный,
-  пока layout по умолчанию. Move to ставит кнопку в конец этой зоны, и фокус переходит за ней туда. Пока sidebar скрыт,
-  Sidebar ставит её в конец rail, и она показывается в конце toolbar-а после линии.
+  пока layout по умолчанию. Move to ставит кнопку в конец этой зоны, и фокус переходит за ней туда, на rail
+  свёрнутого sidebar тоже.
 - **Клавиши.** ⌥← и ⌥→ в toolbar и footer-е, ⌥↑ и ⌥↓ на rail двигают кнопку в фокусе внутри её зоны, и фокус остаётся
   на ней. У края зоны клавиши ничего не делают: в другую зону кнопку переносят только меню или drag. Клавиша, нажатая
   снова до того, как прошлое перемещение сохранено, шагает дальше от места, которое просило это перемещение.
@@ -742,8 +757,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
   update или проверяет, есть ли он; подробности строки говорят, что именно: см. [Updates](updates.md).
 
 Строка «Go to» показывает Canvas и центрирует его на Node-е. Архивный или скрытый Node сначала возвращается. Ticket в свёрнутом
-frame центрирует этот frame. Строка ADR открывает этот ADR только для чтения и не двигает Canvas. При скрытом sidebar ADR
-откроется, когда sidebar покажут. Строка Orchestrator открывает Session view и запускает Orchestrator, если он не работает.
+frame центрирует этот frame. Строка ADR открывает этот ADR только для чтения и не двигает Canvas. При свёрнутом sidebar
+он открывается тоже; при sidebar, скрытом в focus mode, откроется, когда sidebar покажут. Строка Orchestrator открывает Session view и запускает Orchestrator, если он не работает.
 «Acceptance» открывает вид [Acceptance](acceptance.md), с Project-ом и без. Строка Manual check открывает вид Acceptance на
 своём пункте, когда пункт есть в его очереди, а иначе ведёт к своему Ticket-у; она ничего не отмечает. Выбор строки «In transcripts» открывает эту Session в Session
 view.
@@ -830,7 +845,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 |---|---|---|---|
 | Window | Search or run a command | ⌘K | Ctrl+K |
 | Window | Settings | ⌘, | Ctrl+, |
-| Window | Hide or show the sidebar | ⌘B | Ctrl+B |
+| Window | Collapse or open the sidebar | ⌘B | Ctrl+B |
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, вне текстового поля | ? | ? |
 | Window | Bigger, Smaller, Actual size интерфейса | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
@@ -923,7 +938,8 @@ Windows на Windows.
 - **Bigger и Smaller** меняют масштаб интерфейса Machine на десятую, от 80 % до 150 %, а **Actual size** ставит 100 %, во всех окнах.
   Они стоят там, где пункты zoom у Electron, и не меняют масштаб одного окна. Их клавиши содержат ⌥ (Alt), потому что ⌘= и ⌘- меняют
   масштаб Canvas. Bigger отключён на 150 %, Smaller на 80 %, также когда масштаб изменён в Settings.
-- **Toggle Sidebar** (⌘B) скрывает или показывает sidebar, где бы ни был фокус. Единственное исключение — внутри Terminal на Windows,
+- **Toggle Sidebar** (⌘B) сворачивает sidebar до rail или открывает его, где бы ни был фокус; в focus mode скрывает sidebar целиком
+  или показывает. Единственное исключение — внутри Terminal на Windows,
   см. ниже. У обычного вида и focus mode отдельные ответы, и переключатель меняет ответ того, что сейчас показывает окно, для которого
   выбран пункт. Оба ответа — настройки Machine: все окна в этом режиме следуют за ними, и ответы переживают перезапуск. Кнопка в toolbar
   и в панели focus mode делает то же.
@@ -1063,8 +1079,8 @@ Settings — это настройки самого worfy на этой Machine.
 - Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser,
   резерва и порогов Schedules.
 
-У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, показан ли
-sidebar (отдельно для обычного вида и focus mode) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).
+У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, открыт ли
+sidebar (отдельно для обычного вида, где другой ответ — свёрнут, и для focus mode, где он скрыт) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).
 
 Настроек Project-а, например его Terminal shell, здесь нет. Они в «Project settings…»: см. [Projects](projects.md).
 
@@ -1210,8 +1226,8 @@ Node-ов, а у Machine, Project и Tools собственные цвета Gui
 
 #### macOS
 
-Заголовка окна нет. Кнопки окна стоят в верхней полосе sidebar, на высоте toolbar, перед надписью worfy, а пока sidebar скрыт — поверх
-toolbar. Sidebar полупрозрачный, сквозь него видна vibrancy системы.
+Заголовка окна нет. Кнопки окна стоят в верхней полосе sidebar, на высоте toolbar, перед надписью worfy, а пока sidebar свёрнут — поверх
+toolbar: они шире rail. Sidebar полупрозрачный, сквозь него видна vibrancy системы.
 
 #### Windows
 

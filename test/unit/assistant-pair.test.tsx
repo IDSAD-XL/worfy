@@ -421,11 +421,11 @@ describe('the speech card', () => {
     ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'assistant.open' ? { view: speaks, reveal: false } : {} }))
     ipc.machine = LAPTOP
     useAssistant.setState({ view: speaks })
-    const third = render(<AssistantSpeech sidebarVisible={false} />)
+    const third = render(<AssistantSpeech sidebar="collapsed" />)
     expect(third.container.textContent).toBe('')
     third.unmount()
     ipc.machine = MAC
-    render(<AssistantSpeech sidebarVisible={false} />)
+    render(<AssistantSpeech sidebar="collapsed" />)
     await waitFor(() => expect(within(document.querySelector<HTMLElement>('.w-asst-say')!).getAllByRole('button').filter((button) => hintOf(button) === READ_ONLY).length).toBeGreaterThan(2))
   })
 })
