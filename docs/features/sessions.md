@@ -722,8 +722,8 @@ the next change of a topic, and says that the share counts the owner's decisions
 advice is. main counts it from the files on `product.share` and the header asks again on every `product.changed` of the
 Project, so a `mind_map_decide` shows at once; a change of a critic's review alone shows with the next change of a topic
 or the next open of the Session. Nothing of it is stored. The view shows
-the Session opened last in this Project while its Node is on the Canvas, and otherwise the Orchestrator. The memory of that
-choice lives as long as the window.
+the Session opened last in this Project, and the Orchestrator before one is opened. When the Node of that Session leaves
+the Canvas, the Session of the tab beside it shows. The memory of that choice lives as long as the window.
 
 **Tabs of the open Sessions.** Over the header stands a row of tabs, as the open files of an IDE: the Orchestrator first,
 then the Sessions of this Project you have open, in the order you opened them. Whatever shows a Session in the Session view
@@ -732,7 +732,8 @@ has. The first time, the row holds the Orchestrator, the Sessions that run and t
 
 - **A tab** shows the state's dot, in the colours of the Node's chip, and the Session's name, cut with "…" when it is long;
   its tooltip gives the whole name and the state's word. A Session that waits for you has a ring around its dot, so you
-  see it on a tab that is not selected.
+  see it on a tab that is not selected. A press on the selected tab, over a transcript of its Session opened read-only
+  ("Open in Sequence", the palette), brings the Session itself back.
 - **✕ closes the tab, never the Session**: its process, its Node and its chat stay. So do the middle mouse button on the tab
   and Delete or ⌫ on the tab in focus. The tab right of the closed one shows next, or else the one left of it. The
   Orchestrator's tab has no ✕.

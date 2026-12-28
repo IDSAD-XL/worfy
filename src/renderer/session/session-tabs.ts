@@ -161,8 +161,18 @@ export function noteOpened(opened: OpenedSession, nodes: readonly LayoutNode[] |
 const sameTab = (a: SessionTab, b: SessionTab): boolean => a.nodeId === b.nodeId && a.sessionId === b.sessionId && a.agentId === b.agentId && a.placed === b.placed
 
 /**
+ * The tab of what the Session view shows. A transcript opened by its id is on the tab of the Node its Session has got since:
+ * found by that id when the Layout has the Node no more.
+ */
+export function tabShowing(tabs: readonly SessionTab[], opened: OpenedSession, nodes: readonly LayoutNode[] | undefined): SessionTab | undefined {
+  const { nodeId, sessionId, agentId } = tabOf(opened, nodes)
+  const key = tabKey({ nodeId, agentId })
+  return tabs.find((tab) => tabKey(tab) === key) ?? tabs.find((tab) => sessionId !== undefined && tab.sessionId === sessionId && tab.agentId === agentId)
+}
+
+/**
  * The tabs on the Nodes the Layout has now: a transcript whose Session has a Node since takes that Node, a second tab of
- * one Session joins the first, a Node seen on the Canvas is noted (`placed`), and the Orchestrator's own is left out.
+ * one Session joins the first and leaves it its transcript, a Node seen on the Canvas is noted (`placed`), and the Orchestrator's own is left out.
  */
 export function canonical(tabs: readonly SessionTab[], nodes: readonly LayoutNode[]): readonly SessionTab[] {
   const orchestrator = nodes.find((node) => node.kind === 'orchestrator')?.id
@@ -174,7 +184,8 @@ export function canonical(tabs: readonly SessionTab[], nodes: readonly LayoutNod
     const next = nodeId === tab.nodeId && placed === (tab.placed === true) ? tab : { ...tab, nodeId, ...(placed ? { placed: true as const } : {}) }
     const key = tabKey(next)
     if (next !== tab || kept.has(key) || key === orchestrator) changed = true
-    if (key !== orchestrator && !kept.has(key)) kept.set(key, next)
+    const first = kept.get(key)
+    if (key !== orchestrator) kept.set(key, first === undefined ? next : { ...next, ...first })
   }
   return changed ? [...kept.values()] : tabs
 }

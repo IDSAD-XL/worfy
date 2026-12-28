@@ -20,7 +20,7 @@ import { openOrchestrator, openSession, showInstead, useNavigation, type OpenedS
 import { ensureProject, useSessionNodeViews, useViewsAnswered } from './node-sessions'
 import { pickerSessions, type PickerSession } from './session-picker'
 import { ORCHESTRATOR_TAB, orchestratorItem, tabItem, type TabInput, type TabItem } from './session-tab-items'
-import { canonical, changeTabs, closeTab, neighbour, noteVendors, openedOf, startRow, tabKey, tabOf, tabsNow, useRow, withoutGone } from './session-tabs'
+import { canonical, changeTabs, closeTab, neighbour, noteVendors, openedOf, startRow, tabKey, tabOf, tabShowing, tabsNow, useRow, withoutGone } from './session-tabs'
 import './session-tabs.css'
 
 // The row of tabs over the Session view (worfy-polish ticket 552), in the place of the drop-down its header had (ticket
@@ -32,6 +32,7 @@ import './session-tabs.css'
 //   Canvas (removed, archived, hidden), whose tab goes with it.
 // - The arrows move the focus alone; Enter or Space shows the Session. ⌃Tab and ⌃⇧Tab go round the tabs from anywhere in
 //   the view, the message field too, whose focus moves to the next Session's field; a terminal keeps the keys.
+// - A press on the tab shown leaves a transcript open under it («Open in Sequence», the palette) for the Session itself.
 // - «All Sessions» at the end lists every Session on the Canvas (session-picker.ts), so a closed tab is not a lost way.
 // - The row scrolls sideways by the wheel, with no scrollbar; an edge with tabs behind it fades, and the tab shown is kept
 //   in sight until the person scrolls away from it.
@@ -48,15 +49,20 @@ function FollowOrchestrator({ nodeId }: { nodeId: string }) {
   return null
 }
 
+/** The message field of the Session shown (MessageInput.tsx); a Session that does not run has it off, and it takes no focus. */
+const FIELD = '.w-composer__field:enabled'
+
 const Dot = ({ status }: { status: Status }) => <span className="w-session-dot" data-status={status} aria-hidden="true" />
 
 interface TabHandlers {
+  /** A press on the tab that is shown already, of which the kit's Tabs say nothing. */
+  onPressShown: (item: TabItem) => void
   onClose: (key: string) => void
   onKeyDown: (event: ReactKeyboardEvent, key: string) => void
 }
 
 /** One tab: the state's dot and the name, and beside them, not inside the tab, its ✕; the Orchestrator's has none. */
-function SessionTabView({ item, selected, onClose, onKeyDown }: { item: TabItem; selected: boolean } & TabHandlers) {
+function SessionTabView({ item, selected, onPressShown, onClose, onKeyDown }: { item: TabItem; selected: boolean } & TabHandlers) {
   const { key, title, chip, running } = item
   const closable = key !== ORCHESTRATOR_TAB
   return (
@@ -70,7 +76,7 @@ function SessionTabView({ item, selected, onClose, onKeyDown }: { item: TabItem;
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault() }}
       onAuxClick={(event) => { if (event.button === 1 && closable) onClose(key) }}
     >
-      <Tab value={key} className="w-session-tabs__open" {...{ [HINT_ATTRIBUTE]: `${title} · ${chip.label}` }} aria-keyshortcuts={closable ? 'Delete' : undefined} onKeyDown={(event) => onKeyDown(event, key)}>
+      <Tab value={key} className="w-session-tabs__open" {...{ [HINT_ATTRIBUTE]: `${title} · ${chip.label}` }} aria-keyshortcuts={closable ? 'Delete' : undefined} onClick={() => { if (selected) onPressShown(item) }} onKeyDown={(event) => onKeyDown(event, key)}>
         <Dot status={chip.status} />
         <span className="w-session-tabs__title">{title}</span>
         <span className="w-session-tabs__state">, {chip.label}</span>
@@ -196,9 +202,9 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
     if (nodes === undefined) return
     const before = canonical(tabsNow(projectId), nodes)
     const rest = withoutGone(before, nodes)
-    const key = lastOpened === undefined ? null : tabKey(tabOf(lastOpened, nodes))
-    if (key !== null && rest !== before && before.some((tab) => tabKey(tab) === key) && !rest.some((tab) => tabKey(tab) === key)) {
-      const next = neighbour(before, key, rest)
+    const last = lastOpened === undefined ? undefined : tabShowing(before, lastOpened, nodes)
+    if (last !== undefined && !rest.includes(last)) {
+      const next = neighbour(before, tabKey(last), rest)
       showInstead(projectId, next === null ? null : (tabItem(next, input).opens ?? openedOf(next, projectId)))
     }
     changeTabs(projectId, () => rest)
@@ -221,14 +227,24 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
     if (item.opens === null) void openOrchestrator(projectId)
     else openSession(item.opens)
   }
+  /** Under the tab shown may stand a transcript of its Session, read-only: a press on the tab shows the Session itself. */
+  const showItself = (item: TabItem) => {
+    const read = shown?.external
+    if (read !== undefined && (item.opens?.external?.sessionId !== read.sessionId || item.opens.external.agentId !== read.agentId)) show(item)
+  }
 
   const list = useRef<HTMLDivElement>(null)
   /** The person moved along the row by the wheel or the keys: it stays where they left it until another Session is shown. */
   const scrolledAway = useRef(false)
   /** The tab the focus goes to once the row is drawn again: the one after a tab closed by Delete, or the one ⌃Tab came to. */
   const focusNext = useRef<string | null>(null)
-  /** ⌃Tab was pressed in the message field: the field of the Session shown next takes the focus. */
+  /** ⌃Tab or a ✕ took the person from the message field: the field of the Session shown next takes the focus. */
   const fieldNext = useRef(false)
+  const fieldElement = (): HTMLElement | null => list.current?.closest('.w-session-view')?.querySelector<HTMLElement>(FIELD) ?? null
+  const leaveField = () => {
+    const field = fieldElement()
+    if (field !== null) fieldNext.current = field === document.activeElement
+  }
   const tabElement = (key: string): HTMLElement | undefined => [...(list.current?.children ?? [])].find((each): each is HTMLElement => each instanceof HTMLElement && each.dataset['key'] === key)
 
   /** The tab after `key` once it is closed: the one right of it, else the one left of it. */
@@ -238,7 +254,10 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
   }
   const close = (key: string) => {
     const next = after(key)
-    if (key === selected && next !== undefined) showInstead(projectId, next.key === ORCHESTRATOR_TAB ? null : next.opens)
+    if (key === selected && next !== undefined) {
+      leaveField()
+      showInstead(projectId, next.key === ORCHESTRATOR_TAB ? null : next.opens)
+    }
     closeTab(projectId, key)
   }
 
@@ -263,7 +282,7 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
     const at = items.findIndex((item) => item.key === selected)
     const next = items[(at + (back ? -1 : 1) + items.length) % items.length]
     if (next === undefined || next.key === selected) return
-    fieldNext.current = target?.matches('.w-composer__field') === true
+    leaveField()
     if (target !== null && list.current?.contains(target) === true) focusNext.current = next.key
     show(next)
   })
@@ -278,9 +297,13 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
   }, [view])
   useLayoutEffect(() => {
     if (focusNext.current !== null) tabElement(focusNext.current)?.querySelector<HTMLElement>('[role="tab"]')?.focus()
-    if (fieldNext.current) list.current?.closest('.w-session-view')?.querySelector<HTMLElement>('.w-composer__field')?.focus()
     focusNext.current = null
-    fieldNext.current = false
+    if (!fieldNext.current) return
+    // A Session shown read-only has no field: the next one with a field takes the focus, unless the person took it elsewhere.
+    const elsewhere = document.activeElement !== null && document.activeElement !== document.body
+    const field = fieldElement()
+    if (!elsewhere) field?.focus()
+    fieldNext.current = !elsewhere && field === null
   }, [selected, items.length])
 
   // ── the row wider than the view ──
@@ -312,12 +335,15 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
   }, [selected])
   // A name that came changes the width of its tab.
   useLayoutEffect(() => { resized() }, [items])
+  // The row, and the tab shown: the name of a Subagent comes from its Session's tree and widens the tab alone.
   useEffect(() => {
     if (list.current === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => resized())
     observer.observe(list.current)
+    const tab = tabElement(selected)
+    if (tab !== undefined) observer.observe(tab)
     return () => observer.disconnect()
-  }, [])
+  }, [selected])
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     scrolledAway.current = true
     if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY
@@ -337,9 +363,9 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
         <TabList ref={list} focusOnly aria-label="Open Sessions" className="w-session-tabs__row" data-more-left={edges.left ? '' : undefined} data-more-right={edges.right ? '' : undefined} onScroll={place} onWheel={onWheel}>
           {items.map((item) =>
             item.subagent === undefined ? (
-              <SessionTabView key={item.key} item={item} selected={item.key === selected} onClose={close} onKeyDown={onTabKey} />
+              <SessionTabView key={item.key} item={item} selected={item.key === selected} onPressShown={showItself} onClose={close} onKeyDown={onTabKey} />
             ) : (
-              <SubagentTab key={item.key} root={root} item={item} subagent={item.subagent} selected={item.key === selected} onClose={close} onKeyDown={onTabKey} />
+              <SubagentTab key={item.key} root={root} item={item} subagent={item.subagent} selected={item.key === selected} onPressShown={showItself} onClose={close} onKeyDown={onTabKey} />
             ),
           )}
         </TabList>

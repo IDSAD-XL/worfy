@@ -5,11 +5,12 @@
 // state draws its tab again and not the chat. Rendered against a fake bridge: no main process, no ~/.claude. How the row
 // looks and scrolls in the app is test/e2e/session-picker.spec.ts.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionState } from '../../src/shared/agent/events'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import type { LayoutNode, LayoutState } from '../../src/shared/layout/types'
+import { ms } from '../time-scale'
 
 const A = 'alpha-0000000a'
 const ROOT = '/repo/alpha'
@@ -18,6 +19,7 @@ const PROJECTS = { projects: [{ id: A, name: 'alpha', path: ROOT, branch: 'main'
 const S_ONE = '11111111-1111-4111-8111-111111111111'
 const S_TWO = '22222222-2222-4222-8222-222222222222'
 const S_DONE = '33333333-3333-4333-8333-333333333333'
+const S_ORCH = '55555555-5555-4555-8555-555555555555'
 const S_LOOSE = '44444444-4444-4444-8444-444444444444'
 const KEY = `worfy.session.tabs:${A}`
 
@@ -50,6 +52,9 @@ const layoutState = (): LayoutState => ({ projectId: A, layout: { nodes, viewpor
 const sentOn = (channel: string): unknown[] => sent.filter((each) => each.channel === channel).map((each) => each.input)
 const emit = (channel: string, payload: unknown): void => act(() => { for (const each of listeners) if (each.channel === channel) each.handler(payload) })
 
+// The first import of the whole Session view takes seconds on a loaded machine: not on the first test's time.
+beforeAll(async () => { await import('../../src/renderer/session/SessionView') }, ms(60_000))
+
 beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
@@ -80,6 +85,13 @@ afterEach(() => {
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
+
+/** The Orchestrator runs, so its message field is on. */
+function orchestratorRuns(): void {
+  const running = { ...orchestratorView, sessionId: 'live-orch' }
+  answers['orchestrator.open'] = () => running
+  answers['orchestrator.view'] = () => ({ view: running })
+}
 
 async function settle(): Promise<void> {
   await act(async () => { await new Promise((done) => setTimeout(done, 0)) })
@@ -134,6 +146,13 @@ const button = (key: string): HTMLElement => within(tab(key)).getByRole('tab')
 const cross = (key: string): HTMLElement | null => within(tab(key)).queryByTestId('session-tab-close')
 const selected = (): (string | undefined)[] => within(row()).getAllByTestId('session-tab').filter((each) => within(each).getByRole('tab').getAttribute('aria-selected') === 'true').map((each) => each.dataset['key'])
 const shownNode = (): string | undefined => screen.getByTestId('session-view').dataset['nodeId']
+const field = (): HTMLElement => screen.getByRole('textbox', { name: /^Message / })
+/** Enter on a button: the browser clicks it, which jsdom does not, unless the key was taken. */
+const enter = async (target: Element): Promise<void> => {
+  const free = fireEvent.keyDown(target, { key: 'Enter' })
+  if (free) fireEvent.click(target, { detail: 0 })
+  await settle()
+}
 const press = async (target: Element, init: KeyboardEventInit): Promise<void> => {
   await act(async () => {
     fireEvent.keyDown(target, init)
@@ -190,6 +209,41 @@ describe('what stands in the row', () => {
     await show({ nodeId: `session:${S_ONE}`, projectId: A, external: { sessionId: S_ONE } })
     expect(keys()).toEqual(['orchestrator', 'one', 'two'])
     expect(selected()).toEqual(['one'])
+  })
+
+  it('two saved tabs that turn out to be one Session join into the first', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{ nodeId: `session:${S_TWO}`, sessionId: S_TWO }, { nodeId: 'one' }, { nodeId: 'two' }, { nodeId: `session:${S_ONE}`, sessionId: S_ONE }]))
+    await open()
+    expect(keys()).toEqual(['orchestrator', 'two', 'one'])
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([{ nodeId: 'two', sessionId: S_TWO, placed: true }, { nodeId: 'one', sessionId: S_ONE, placed: true }])
+  })
+
+  it('a Session saved twice on one Node has one tab', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{ nodeId: 'two', placed: true }, { nodeId: 'one', placed: true }, { nodeId: 'two', placed: true }]))
+    await open()
+    expect(keys()).toEqual(['orchestrator', 'two', 'one'])
+  })
+
+  it.each([
+    ['the Orchestrator', 'orchestrator', 'orch', S_ORCH],
+    ['a running Session', 'two', 'session:' + S_TWO, S_TWO],
+  ])('a press on the tab of %s, by click or Enter, brings its live chat back from a transcript open under it', async (_, key, nodeId, sessionId) => {
+    nodes = nodesA().map((each) => (each.kind === 'orchestrator' ? { ...each, data: { sessionId: S_ORCH } } : each))
+    const { show, navigation } = await open()
+    for (const how of [async () => { fireEvent.click(button(key)); await settle() }, () => enter(button(key))]) {
+      await show({ nodeId, projectId: A, external: { sessionId } })
+      expect(selected()).toEqual([key])
+      expect(screen.queryByRole('textbox', { name: /^Message / })).toBeNull()
+      await how()
+      expect(selected()).toEqual([key])
+      expect(field()).toBeTruthy()
+      expect(navigation.useNavigation.getState().opened[A]?.external).toBeUndefined()
+    }
+    // What is shown already is not opened again.
+    sent = []
+    fireEvent.click(button(key))
+    await settle()
+    expect(sentOn('layout.apply')).toEqual([])
   })
 
   it('a tab says the name and the state of its Session to a screen reader, and both in its tooltip', async () => {
@@ -273,6 +327,32 @@ describe('closing a tab', () => {
     expect(keys()).toEqual(['orchestrator'])
   })
 
+  it('a held Delete closes one tab, not one after another', async () => {
+    await open()
+    act(() => button('one').focus())
+    await press(button('one'), { key: 'Delete' })
+    await press(button('two'), { key: 'Delete', repeat: true })
+    expect(keys()).toEqual(['orchestrator', 'two'])
+  })
+
+  it('closed from the message field, the tab gives the focus to the field of the Session shown next', async () => {
+    orchestratorRuns()
+    const { show } = await open()
+    await show({ nodeId: 'one', projectId: A })
+    act(() => field().focus())
+    // The ✕ takes no focus: its press is prevented.
+    expect(fireEvent.mouseDown(cross('one')!)).toBe(false)
+    fireEvent.click(cross('one')!)
+    await settle()
+    expect(shownNode()).toBe('two')
+    expect(document.activeElement).toBe(field())
+    // The middle button on the last tab, to the Orchestrator.
+    fireEvent(tab('two'), new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    await settle()
+    expect(shownNode()).toBe('orch')
+    expect(document.activeElement).toBe(field())
+  })
+
   it('the ✕ lies beside its tab, out of the Tab order, and says that a running Session goes on', async () => {
     const { show } = await open()
     await show({ nodeId: 'done', projectId: A, external: { sessionId: S_DONE } })
@@ -299,6 +379,31 @@ describe('closing a tab', () => {
     expect(keys()).toEqual(['orchestrator', 'two'])
     fireEvent.click(screen.getByRole('button', { name: 'All Sessions' }))
     await waitFor(() => expect(screen.getAllByTestId('session-all-item').map((each) => each.dataset['nodeId'])).toContain('one'))
+  })
+
+  it.each([
+    ['its Node has a tab already', undefined],
+    ['its Node came later', 'two'],
+  ])('a Session opened by its transcript goes with its Node, and leaves no tab that is not saved: %s', async (_, late) => {
+    nodes = nodesA().filter((each) => each.id !== late)
+    const { show, change } = await open()
+    await show({ nodeId: `session:${S_TWO}`, projectId: A, external: { sessionId: S_TWO } })
+    await change(nodesA())
+    expect(selected()).toEqual(['two'])
+    await change(nodesA().filter((each) => each.id !== 'two'))
+    expect(keys()).toEqual(['orchestrator', 'one'])
+    expect(shownNode()).toBe('one')
+    expect((JSON.parse(localStorage.getItem(KEY)!) as { nodeId: string }[]).map((each) => each.nodeId)).toEqual(['one'])
+  })
+
+  it('the transcript shown keeps its tab when main has not found it; the others go', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{ nodeId: `session:${S_LOOSE}`, sessionId: S_LOOSE }, { nodeId: 'done', sessionId: S_DONE }]))
+    answers['claudeHome.transcript'] = () => ({ found: false, events: [], reset: false, more: false, cursor: { offset: 0, fileId: null } })
+    const navigation = await import('../../src/renderer/session/navigation')
+    navigation.openSession({ nodeId: `session:${S_LOOSE}`, projectId: A, external: { sessionId: S_LOOSE } })
+    await open()
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([{ nodeId: `session:${S_LOOSE}`, sessionId: S_LOOSE }]))
+    expect(selected()).toEqual([`session:${S_LOOSE}`])
   })
 
   it('a Node gone while worfy was closed, and a transcript that is gone, leave no tab', async () => {
@@ -356,7 +461,6 @@ describe('the keys', () => {
 
   it('Ctrl+Tab and Ctrl+Shift+Tab go round the tabs, from the message field too, whose focus goes along; a terminal and a dialog keep the keys', async () => {
     await open()
-    const field = () => screen.getByRole('textbox', { name: /^Message / })
     await press(document.body, { key: 'Tab', ctrlKey: true })
     expect(shownNode()).toBe('one')
     act(() => field().focus())
@@ -383,6 +487,35 @@ describe('the keys', () => {
       box.remove()
     }
     expect(shownNode()).toBe('one')
+  })
+
+  it('Ctrl+Tab passes a read-only Session, which has no field, and the field after it takes the focus; not when the person took it elsewhere', async () => {
+    orchestratorRuns()
+    const { show } = await open()
+    await show({ nodeId: 'done', projectId: A, external: { sessionId: S_DONE } })
+    await show({ nodeId: 'two', projectId: A })
+    act(() => field().focus())
+    await press(field(), { key: 'Tab', ctrlKey: true })
+    expect(selected()).toEqual(['done'])
+    expect(document.activeElement).toBe(document.body)
+    await press(document.body, { key: 'Tab', ctrlKey: true })
+    expect(shownNode()).toBe('orch')
+    expect(document.activeElement).toBe(field())
+    await press(field(), { key: 'Tab', ctrlKey: true, shiftKey: true })
+    expect(selected()).toEqual(['done'])
+    act(() => button('done').focus())
+    await press(button('done'), { key: 'Tab', ctrlKey: true })
+    expect(document.activeElement).toBe(button('orchestrator'))
+  })
+
+  it('Ctrl+Tab in the message field is the row’s and not the slash menu’s, which takes Tab', async () => {
+    const { show } = await open()
+    await show({ nodeId: 'one', projectId: A })
+    const seen = vi.fn()
+    field().addEventListener('keydown', seen)
+    await press(field(), { key: 'Tab', ctrlKey: true })
+    expect(shownNode()).toBe('two')
+    expect(seen).not.toHaveBeenCalled()
   })
 
   it('on the Canvas the keys are not the row’s', async () => {
@@ -443,6 +576,30 @@ describe('the saved row', () => {
 })
 
 describe('a row wider than the view', () => {
+  it('a tab shown that grows comes into sight again', async () => {
+    const observers: { watched: Element[]; notify: () => void }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      watched: Element[] = []
+      constructor(readonly notify: () => void) { observers.push(this) }
+      observe(element: Element) { this.watched.push(element) }
+      unobserve() {}
+      disconnect() { this.watched = [] }
+    })
+    const { show } = await open()
+    await show({ nodeId: 'two', projectId: A })
+    const box = row()
+    Object.defineProperty(box, 'clientWidth', { configurable: true, value: 300 })
+    Object.defineProperty(box, 'scrollWidth', { configurable: true, value: 420 })
+    Object.defineProperty(tab('two'), 'offsetLeft', { configurable: true, value: 200 })
+    Object.defineProperty(tab('two'), 'offsetWidth', { configurable: true, value: 220 })
+    const watching = observers.filter((each) => each.watched.includes(tab('two')))
+    expect(watching).toHaveLength(1)
+    expect(observers.some((each) => each.watched.includes(tab('one')))).toBe(false)
+    act(() => watching[0]!.notify())
+    expect(box.scrollLeft).toBe(144)
+    vi.unstubAllGlobals()
+  })
+
   it('scrolls by the wheel, fades the edges with tabs behind them, and brings the tab shown into sight', async () => {
     const { show } = await open()
     const box = row()

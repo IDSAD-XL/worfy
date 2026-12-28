@@ -390,6 +390,8 @@ describe('the last Session of each Project (Q3)', () => {
     render(<SessionView projectId={A} projectName="alpha" />)
     await settle()
     expect(shownNode()).toBe('orch-a')
+    // Its tab went with the Node, too.
+    expect(screen.getAllByTestId('session-tab').map((each) => each.dataset['key'])).not.toContain(added.id)
   })
 
   it('shownSession: the record while its Node is on the Canvas; the Orchestrator (null) when its Node is gone, archived or hidden; the record before the Layout came', async () => {
