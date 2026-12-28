@@ -272,6 +272,25 @@ describe('Notifier', () => {
     expect(h.shown[1]?.note).toEqual({ title: 'alpha', body: 'Needs permission: Bash git push origin main', sessionId: 's1', projectRoot: null })
   })
 
+  it('cuts a long line before a hidden character spelled out, never inside it (worfy-polish ticket 511)', () => {
+    const start = 'Needs permission: Bash '
+    // Before the cut at 159 characters: nothing of `\\u202E`, each of its first characters, and all of it.
+    for (const before of [0, 1, 2, 3, 4, 5, 6]) {
+      const h = harness()
+      const dots = '.'.repeat(159 - start.length - before)
+      h.notifier.sessionEvent('s1', permission(`${dots}\u202Eabc abc`))
+      expect(h.shown[0]?.note.body).toBe(`${start}${dots}${before === 6 ? '\\u202E' : ''}…`)
+    }
+    // Five digits, and a backslash that spells nothing.
+    const h = harness()
+    const dots = '.'.repeat(159 - start.length - 6)
+    h.notifier.sessionEvent('s1', permission(`${dots}\u{E0001}abc`))
+    expect(h.shown[0]?.note.body).toBe(`${start}${dots}…`)
+    h.wait(NOTIFY_INTERVAL_MS)
+    h.notifier.sessionEvent('s1', permission(`${dots}\\usr\\local\\bin`))
+    expect(h.shown[1]?.note.body).toBe(`${start}${dots}\\usr\\l…`)
+  })
+
   it('stays quiet for a Session a scheduled run drives, and shows the run\'s own note (worfy-schedules ticket 06)', () => {
     const shown: Note[] = []
     const runs = new Set(['run-session'])

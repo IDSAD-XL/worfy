@@ -62,7 +62,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
 import { APPROVE_ALL_RULE } from '../../shared/agent/auto-approval'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
-import { notStartedNotice } from '../../shared/agent/quoting-notices'
+import { notStartedNotice, quotingNotice } from '../../shared/agent/quoting-notices'
 import type { SessionBeforeYes } from './session/types'
 import { NOT_STARTED, type AskServer, type PermissionAsk, type PermissionAsker, type PermissionPick, type QuestionAsk, type QuestionReply } from '../vendors/session'
 import { fileToolField } from './tool-targets'
@@ -297,7 +297,7 @@ export class PermissionGate implements PermissionAsker {
       }
       const failed = (): void => {
         if (!this.passing.has(yes)) return
-        this.emit({ type: 'notice', kind: 'notification', text: notStartedText(request) })
+        this.emit(quotingNotice(notStartedText(request)))
         end(NOT_STARTED)
       }
       this.passing.add(yes)

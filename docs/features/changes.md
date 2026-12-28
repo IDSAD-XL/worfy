@@ -37,7 +37,7 @@ only when git answered in every repository and the Ticket has neither there.
 
 The changes are counted from the merge-base of the Ticket with a base branch, never from the tip of the base: a
 commit that reached the main branch after the Ticket's branch was made is not part of the Ticket's changes. The base
-comes from the Project's Profile, in the order the Harness preflight uses:
+comes from the Project's Profile, in this order:
 
 1. `worktree.base` (`origin/main`), when that branch exists;
 2. else `origin/<default branch>`, the branch `origin/HEAD` points to, then `origin/main`;

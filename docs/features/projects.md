@@ -416,7 +416,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   lock; their field of the Profile joins the commit under the lock again while it is still the last one. When another connection has
   committed meanwhile, the field gets a commit of its own; when the lock stays taken, the field stays uncommitted in the
   Harness home, and the answer says so. A write of a Profile by `harness/bin/profile-set` commits in the same Harness home, so it
-  takes this lock too, before it writes: when the lock stays taken, nothing is written and the answer says to try again.
+  takes this lock too, for the write and its commit: when the lock stays taken, nothing is written and the answer says to try
+  again. A move to the other mode takes it only once the workflow files have moved, and puts them back when it stays taken.
   In Silent mode the repositories get one thing, the line `.claude/worktrees/` in `.git/info/exclude`. Nothing goes into a
   working tree or `.gitignore`.
 - **One Ticket, one repository** ([ADR-0045](../adr/0045-one-ticket-one-repository.md)), so each repository answers for its

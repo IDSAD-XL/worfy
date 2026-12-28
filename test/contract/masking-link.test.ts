@@ -41,7 +41,7 @@ import { codexSubagentTree, type CodexSubagents } from '../../src/main/vendors/c
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
 import type { PermissionAsk } from '../../src/main/vendors/session'
-import { mcpInputNotice, shownNotice } from '../../src/shared/agent/quoting-notices'
+import { mcpInputNotice, quotingNotice, shownNotice } from '../../src/shared/agent/quoting-notices'
 import type { SubagentInfo } from '../../src/shared/transcript/subagents'
 import { visibleLines } from '../../src/shared/visible'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -493,9 +493,9 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     gate.cancelAll()
   })
 
-  it('a declined form, a file change and a call that was not started: a word right after a hidden character is masked, and the Linked machine shows what was hidden (worfy-polish ticket 511)', async () => {
+  it.each([[['Borealis']], [['Borealis', 'worfy', 'MCP']]])('a declined form, a file change and a call that was not started: a word right after a hidden character is masked, and the Linked machine shows what was hidden, with the Own words %j (worfy-polish ticket 511)', async (ownWords) => {
     const b = await started()
-    b.answers.ownWords = ['Borealis']
+    b.answers.ownWords = ownWords
     const changes = [
       { path: '/p/\u200BBorealis.md', kind: { type: 'update', move_path: '/p/\u202EBorealis' }, diff: '' },
       { path: '/p/x\nBorealis\r', kind: { type: 'add' }, diff: '' },
@@ -503,20 +503,22 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const notStarted: PermissionAsk = { subject: 'x', toolName: 'Bash', toolUseId: null, input: { command: 'git push \u200BBorealis' }, title: null, description: null, blockedPath: null, suggestions: [], options: [], signal: new AbortController().signal }
     const events: AgentEvent[] = [
       toolResult({ type: 'fileChange', id: 'f', status: 'completed', changes } as unknown as ThreadItem)!,
-      { type: 'notice', kind: 'notification', text: mcpInputNotice('x\u200BBorealis\n') },
-      { type: 'notice', kind: 'notification', text: notStartedText(notStarted) },
+      quotingNotice(mcpInputNotice('x\u200BBorealis\n')),
+      quotingNotice(notStartedText(notStarted)),
     ]
     for (const event of events) b.sink()(SESSION.id, event)
     // As the transcript of either Machine shows them (fold.ts of the renderer, test/unit/quoting-notices.test.tsx).
     const shown = (sent: readonly AgentEvent[]): string[] =>
-      sent.flatMap((event) => (event.type === 'tool_result' ? [visibleLines(event.content)] : event.type === 'notice' ? [shownNotice(event.text).replace(/"?,? (?:asked|though).*/u, '')] : []))
+      sent.flatMap((event) => (event.type === 'tool_result' ? [visibleLines(event.content)] : event.type === 'notice' ? [shownNotice(event).replace(/"?,? (?:asked|though).*/u, '')] : []))
     const lines = (word: string): string[] => [
       `update /p/\\u200B${word}.md → /p/\\u202E${word}\nadd /p/x\\u{A}${word}\\u{D}`,
       `The MCP server x\\u200B${word}\\u000A`,
       `worfy did not start "git push \\u200B${word}`,
     ]
     expect(shown(eventsOf(b.windowEvents) as AgentEvent[])).toEqual(lines('Borealis'))
-    expect(shown(eventsOf(b.linkedEvents) as AgentEvent[])).toEqual(lines('‹WORD_1›'))
+    // Masking changes the words of worfy's own too: it does not hide that the notice quotes.
+    const own = (text: string): string => text.replace(/‹WORD_[2-9]›/gu, () => 'x')
+    expect(shown(eventsOf(b.linkedEvents) as AgentEvent[]).map(own)).toEqual(lines('‹WORD_1›').map((line) => (ownWords.length === 1 ? line : line.replace(/MCP|worfy/u, 'x'))))
     expect(JSON.stringify(b.linkedEvents)).not.toContain('Borealis')
   })
 

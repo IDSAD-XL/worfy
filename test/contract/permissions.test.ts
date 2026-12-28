@@ -12,7 +12,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { notStartedText, PermissionGate } from '../../src/main/agent/permissions'
-import { shownNotice } from '../../src/shared/agent/quoting-notices'
+import { quotingNotice, shownNotice } from '../../src/shared/agent/quoting-notices'
 import { UNATTENDED_MODE_MESSAGE } from '../../src/main/agent/session-settings'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import type { YesEnd } from '../../src/main/agent/session/types'
@@ -671,7 +671,7 @@ describe('PermissionGate', () => {
       const answer = claudeCanUseTool(gate)('Bash', { command: 'git push' }, { signal: withdrawn.signal, toolUseID: 't1' })
       void answer.then((result) => (given = result.behavior))
       const request = events.find((event) => event.type === 'permission_request')
-      return { gate, asked, withdrawn, answer, requestId: request?.requestId ?? '', given: () => given, finish: (may: YesEnd | Error) => finish(may), over: () => over?.aborted, notices: () => events.flatMap((event) => (event.type === 'notice' ? [event.text] : [])) }
+      return { gate, asked, events, withdrawn, answer, requestId: request?.requestId ?? '', given: () => given, finish: (may: YesEnd | Error) => finish(may), over: () => over?.aborted, notices: () => events.flatMap((event) => (event.type === 'notice' ? [event.text] : [])) }
     }
     const turns = () => new Promise((done) => setTimeout(done, 5))
 
@@ -711,6 +711,8 @@ describe('PermissionGate', () => {
         // No `interrupt`: that would stop the turn, and nobody asked for it.
         expect(await at.answer).toEqual({ behavior: 'deny', message: NOT_STARTED_MESSAGE })
         expect(at.notices()).toEqual([expect.stringContaining('worfy did not start "git push"')])
+        // It quotes the command, so whoever shows it spells its hidden characters out (worfy-polish ticket 511).
+        expect(at.events.filter((event) => event.type === 'notice')).toMatchObject([{ kind: 'notification', quotes: true }])
         expect(at.notices()[0]).toContain('could not save its record of this Session')
       }
       expect(error).toHaveBeenCalledTimes(1)
@@ -720,7 +722,7 @@ describe('PermissionGate', () => {
     it('the line to the person claims no words to the agent, which Codex does not get, and quotes the command as it came: Masking reads it before the window spells its hidden characters out (worfy-polish ticket 511)', () => {
       const text = notStartedText({ subject: 'x', toolName: 'commandExecution', toolUseId: 't1', input: { command: 'git push \u202Eniam' }, title: null, description: null, blockedPath: null, suggestions: [], options: [], signal: new AbortController().signal })
       expect(text).toContain('worfy did not start "git push \u202Eniam"')
-      expect(shownNotice(text)).toContain('worfy did not start "git push \\u202Eniam", though')
+      expect(shownNotice(quotingNotice(text))).toContain('worfy did not start "git push \\u202Eniam", though')
       expect(text).toContain('Nothing was run, and the turn goes on')
       expect(text).not.toMatch(/agent (was told|reads)/u)
     })

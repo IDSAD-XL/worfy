@@ -160,7 +160,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
             key,
             at,
             noticeKind: event.kind,
-            text: event.kind === 'notification' ? shownNotice(event.text) : event.text,
+            text: shownNotice(event),
             ...(event.action === undefined ? {} : { action: event.action }),
             ...(event.title === undefined ? {} : { title: event.title }),
             ...(event.details === undefined ? {} : { details: event.details }),

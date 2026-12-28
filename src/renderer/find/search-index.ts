@@ -9,6 +9,7 @@
 //   (set/remove), never per keystroke. A query scans the lower-cased texts; a query that only adds
 //   characters to the previous one scans only the documents that matched it.
 
+import { shownNotice } from '../../shared/agent/quoting-notices'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import type { ArchiveRecord } from '../../shared/layout/types'
 
@@ -280,7 +281,7 @@ export class FindIndex {
 // ── what the search runs over ───────────────────────────────────────────────
 
 /** The parts of a Session's events that are its transcript's text. */
-type TranscriptEvent = { type: string; text?: unknown; kind?: unknown }
+type TranscriptEvent = { type: string; text?: unknown; kind?: unknown; quotes?: unknown }
 
 const transcriptCache = new WeakMap<readonly TranscriptEvent[], string>()
 
@@ -301,7 +302,7 @@ export function transcriptText(events: readonly TranscriptEvent[]): string {
     }
     if (event.type === 'text' || event.type === 'notice') {
       streaming = []
-      if (typeof event.text === 'string') parts.push(event.text)
+      if (typeof event.text === 'string') parts.push(shownNotice({ text: event.text, ...(event.quotes === true ? { quotes: true } : {}) }))
     }
   }
   if (streaming.length) parts.push(streaming.join(''))

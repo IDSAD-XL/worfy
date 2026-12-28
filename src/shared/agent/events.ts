@@ -375,6 +375,11 @@ export const agentEvent = z.discriminatedUnion('type', [
     title: z.string().min(1).optional(),
     /** What "Copy details" under the notice copies; absent: no such button. */
     details: z.string().min(1).optional(),
+    /**
+     * `text` quotes another side (an MCP server's name, a command) as it came: whoever shows it spells its hidden characters
+     * out (src/shared/agent/quoting-notices.ts). A build that does not know the field drops it.
+     */
+    quotes: z.literal(true).optional(),
   }),
   /**
    * A task of the Session started (task_started: a subagent of the Agent tool, a Bash or a workflow

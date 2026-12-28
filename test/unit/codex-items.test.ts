@@ -655,9 +655,10 @@ describe('the pieces of the translation', () => {
       { path: '/p/c.md', kind: { type: 'update', move_path: null }, diff: '' },
       { path: '/p/d\ne.md', kind: { type: 'add' }, diff: '' },
       { path: '/p/f.md', kind: { type: 'delete' }, diff: '' },
+      { path: '/p/g.md', kind: { type: 'update', move_path: '/p/h\r\ni.md' }, diff: '' },
     ]
     expect(toolResult({ type: 'fileChange', id: 'f', status: 'completed', changes } as unknown as ThreadItem)?.content).toBe(
-      'update /p/a.md → /p/b\u202E.md\nupdate /p/c.md\nadd /p/d\\u{A}e.md\ndelete /p/f.md',
+      'update /p/a.md → /p/b\u202E.md\nupdate /p/c.md\nadd /p/d\\u{A}e.md\ndelete /p/f.md\nupdate /p/g.md → /p/h\\u{D}\\u{A}i.md',
     )
   })
 

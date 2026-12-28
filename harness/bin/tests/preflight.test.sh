@@ -449,7 +449,10 @@ uprepo up-two "master develop" upstream=develop fork=develop
 uprepo up-far "master" upstream=develop
 uprepo up-none "trunk" upstream=develop
 uprepo up-slash "master feature/dev" upstream=feature/dev
-node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),j=JSON.parse(fs.readFileSync(f,"utf8"));for(const r of ["up-dev","up-main","up-two","up-far","up-none","up-slash"])j.repos.push({key:r,match:`${t}/${r}`,profile:"n",pm:"npm"});fs.writeFileSync(f,JSON.stringify(j))' "$T/n.json" "$T"
+uprepo up-long "master team/dev dev" up=dev up/team=dev
+uprepo up-whole "master upstream/dev dev" upstream=dev
+uprepo up-xhead "master fix/xHEAD" upstream=master
+node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),j=JSON.parse(fs.readFileSync(f,"utf8"));for(const r of ["up-dev","up-main","up-two","up-far","up-none","up-slash","up-long","up-whole","up-xhead"])j.repos.push({key:r,match:`${t}/${r}`,profile:"n",pm:"npm"});fs.writeFileSync(f,JSON.stringify(j))' "$T/n.json" "$T"
 # upbase <repo> <worktree.base JSON> <branch> <what> — GO on that local branch.
 upbase() {
     nprofile '"local-green"' "$2"
@@ -465,6 +468,9 @@ upbase up-far null master "no main, the HEAD of the only remote at a branch that
 upbase up-dev '"origin/HEAD"' develop "which names no branch"
 upbase up-dev '"upstream/develop"' develop "a branch of the only remote"
 upbase up-slash '"feature/dev"' feature/dev "a branch with a slash and no such remote"
+upbase up-long '"up/team/dev"' dev "a branch of the remote up/team, not team/dev of the remote up"
+upbase up-whole '"upstream/dev"' upstream/dev "a branch of that whole name before the one of the remote"
+upbase up-xhead '"fix/xHEAD"' fix/xHEAD "a branch whose name ends in HEAD"
 nprofile '"local-green"' null
 npf "$T/up-none"
 [ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch develop" ] \

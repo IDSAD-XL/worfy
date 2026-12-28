@@ -1251,7 +1251,7 @@ describe('a Codex Session: the approval of an MCP tool call (worfy-polish ticket
       expect(session.refused).toEqual([])
       // The third is a form with fields under the mark of Codex's own approval.
       expect(at.answers()).toEqual([1, 2, 3].map((id) => ({ id, result: MCP_DECLINED })))
-      const said = { type: 'notice', kind: 'notification', text: 'The MCP server capture asked for input, which worfy does not show here: the request was declined.' }
+      const said = { type: 'notice', kind: 'notification', text: 'The MCP server capture asked for input, which worfy does not show here: the request was declined.', quotes: true }
       expect(session.events.filter((event) => event.type === 'notice' || event.type === 'unknown')).toEqual([said, said, said])
     }
   })

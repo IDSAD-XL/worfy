@@ -45,7 +45,8 @@
 // --expect takes the fingerprint --read printed (`null` — the field was absent). Then the change is
 // committed in the git repository of the Harness home, as bin/project-connect commits a new profile.
 // Writers of one profile take turns: a lock folder next to profile.json is held from reading the file
-// to the end of the commit. A writer killed from outside (SIGKILL, taskkill /F, a caller's timeout)
+// to the end of the commit; the lock of the Harness home, which bin/project-connect commits under, only from the
+// write to the end of the commit. A writer killed from outside (SIGKILL, taskkill /F, a caller's timeout)
 // leaves it behind; the next writer takes it over once it is 60 s old.
 // A commit that cannot be made — no repository there, git missing, the commit refused — does not undo
 // the write: the commit is the history, not a condition. It is reported as a warning.
@@ -88,9 +89,10 @@
 // a field breaks a rule or is not JSON, the profile cannot be read or written: nothing written, the reason
 // in stderr; 2 — usage
 // error; 3 — the directory is in no registered project, or the project has no profile (bin/profile's
-// code); 5 — the Pipeline in the file is not the one the caller read: nothing written; 6 — another
-// profile-set held the profile's lock for the whole wait (10 s), or a project-connect the lock of the Harness home:
-// nothing written, try again.
+// code); 5 — the Pipeline in the file is not the one the caller read, or the file changed before the write:
+// nothing written; 6 — another profile-set held the profile's lock, or a project-connect the lock of the Harness
+// home, for the whole wait (10 s for the two together): nothing written, try again. A move that finds one of these only
+// once its files have moved puts them back and ends with 1.
 // Output on 0 after a write (stdout, JSON): { written, fingerprint, warning } — `written` false when
 // the file already said that; `warning` null, or why the change was not committed (also a line
 // "profile-set: warning: …" in stderr). On 5: { conflict: true, fingerprint } with the fingerprint now.
@@ -415,6 +417,8 @@ const LOCK_STALE_MS = Number(process.env.PROFILE_SET_LOCK_STALE_MS) || 60_000
 const LOCK_KEEP_MS = Math.min(5_000, Math.floor(LOCK_STALE_MS / 4))
 // shortcut: a fixed wait; PROFILE_SET_LOCK_WAIT_MS exists for the tests only, redo when a caller needs its own wait.
 const LOCK_WAIT_MS = Number(process.env.PROFILE_SET_LOCK_WAIT_MS) || 10_000
+// One deadline for both locks of a write: worfy kills the script 15 s after its start, and two whole waits in a row would pass that.
+const lockDeadline = Date.now() + LOCK_WAIT_MS
 let lock
 try {
     lock = takeWriteLock(LOCK, { staleMs: LOCK_STALE_MS, waitMs: LOCK_WAIT_MS, sync: process.env.PROFILE_SET_STALE_SYNC })
@@ -422,43 +426,7 @@ try {
     die(1, `${e.message} — not written`)
 }
 if (lock === null) die(6, `another profile-set is writing ${pjPath} (lock ${LOCK}) — not written; try again`)
-const OWNERS = [lock.owner]
-
-// --- the lock of the Harness home: one commit there at a time ---------------------------
-// bin/project-connect reads HEAD of the Harness home and amends that commit under its lock: a commit made in between would
-// be the one amended. So this script takes the same lock for its commit, and before the write, so that a busy one leaves
-// nothing written. Always after the lock of the profile, which project-connect never takes.
-const run = (args) => spawnSync(GIT, args, { encoding: "utf8", windowsHide: true })
-const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim())
-const realDir = (p) => {
-    try {
-        return fs.realpathSync.native(p)
-    } catch {
-        return path.resolve(p)
-    }
-}
-/** Where the commit of profile.json goes: { home, file }, or { why } there is none. */
-const place = (() => {
-    const home = realDir(harnessHome(realDir(target)))
-    const rel = path.relative(home, realDir(pjPath))
-    if (rel.startsWith("..") || path.isAbsolute(rel)) return { why: `${pjPath} is outside the Harness home ${home}: the change is not committed` }
-    const top = run(["-C", home, "rev-parse", "--show-toplevel"])
-    if (top.error) return { why: `git could not be started (${top.error.message}): the change is not committed` }
-    // A Harness home inside another repository is not a repository of its own: nothing is committed there.
-    if (top.status !== 0 || realDir(top.stdout.trim()) !== home) return { why: `no git repository in the Harness home ${home}: the change is not committed` }
-    return { home, file: rel.split(path.sep).join("/") }
-})()
-if (place.home !== undefined) {
-    const HOME_LOCK = path.join(place.home, ".project-connect.lock")
-    let homeLock
-    try {
-        homeLock = takeWriteLock(HOME_LOCK, { waitMs: LOCK_WAIT_MS, deadOwner: true })
-    } catch (e) {
-        die(1, `${e.message} — not written`)
-    }
-    if (homeLock === null) die(6, `another project-connect is writing the Harness home (lock ${HOME_LOCK}) — not written; try again`)
-    OWNERS.push(homeLock.owner)
-}
+const OWNER = lock.owner
 
 // --- the move of the workflow files (--move), under the lock ------------------------------
 /**
@@ -510,18 +478,16 @@ function moveFiles() {
 }
 
 // --- the lock kept fresh during a move ---------------------------------------------------
-/** Touches the owner files of the locks now. */
+/** Touches the lock's owner file now. */
 function alive() {
-    const now = new Date()
-    for (const owner of OWNERS) {
-        try {
-            fs.utimesSync(owner, now, now)
-        } catch {}
-    }
+    try {
+        const now = new Date()
+        fs.utimesSync(OWNER, now, now)
+    } catch {}
 }
 // A move outlasts LOCK_STALE_MS — thousands of files, gh asked for up to 30 s, one long git add or commit —
-// while this script is blocked in a synchronous call. A separate node process touches the owner files every
-// few seconds meanwhile; it ends when this process is gone or an owner file is (the lock released), and is
+// while this script is blocked in a synchronous call. A separate node process touches the owner file every
+// few seconds meanwhile; it ends when this process is gone or the owner file is (the lock released), and is
 // stopped when this process exits. A signal to the group does not end it, as it does not end this process: without
 // it the lock would go stale under a move that goes on, and a second one could start beside it.
 function keepLockFresh() {
@@ -529,9 +495,9 @@ function keepLockFresh() {
         process.execPath,
         [
             "-e",
-            `const fs=require("fs");const [pid,...owners]=process.argv.slice(1);for(const s of ["SIGTERM","SIGINT","SIGHUP"])process.on(s,()=>{});setInterval(()=>{try{process.kill(Number(pid),0);const t=new Date();for(const owner of owners)fs.utimesSync(owner,t,t)}catch{process.exit(0)}},${LOCK_KEEP_MS})`,
+            `const fs=require("fs");const [owner,pid]=process.argv.slice(1);for(const s of ["SIGTERM","SIGINT","SIGHUP"])process.on(s,()=>{});setInterval(()=>{try{process.kill(Number(pid),0);const t=new Date();fs.utimesSync(owner,t,t)}catch{process.exit(0)}},${LOCK_KEEP_MS})`,
+            OWNER,
             String(process.pid),
-            ...OWNERS,
         ],
         { stdio: "ignore", windowsHide: true },
     )
@@ -603,6 +569,64 @@ if (after === before) {
     out(JSON.stringify({ written: false, fingerprint, warning: null }))
     process.exit(0)
 }
+/**
+ * Ends without the write, for the reason `why` and with what to do (`then`): with `code`; after a move with exit 1 and
+ * the files put back, so that the profile and the files agree again.
+ */
+function notWritten(code, why, then = "") {
+    if (moved === null) die(code, `${why} — not written${then}`)
+    const back = moved.undo()
+    refuse([{ path: "", message: `${why}${then}; ${back.said}` }], back)
+}
+
+// --- the lock of the Harness home: one commit there at a time ---------------------------
+// bin/project-connect reads HEAD of the Harness home and amends that commit under its lock: a commit made in between would
+// be the one amended. So the write and its commit take the same lock: before the write, so that a busy one leaves nothing
+// written, and after a move of the files, which may last minutes and would hold up the writes of every other project.
+// Always after the lock of the profile, which project-connect never takes.
+const run = (args) => spawnSync(GIT, args, { encoding: "utf8", windowsHide: true })
+const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim())
+const realDir = (p) => {
+    try {
+        return fs.realpathSync.native(p)
+    } catch {
+        return path.resolve(p)
+    }
+}
+/** Where the commit of profile.json goes: { home, file }, or { why } there is none. */
+const place = (() => {
+    const home = realDir(harnessHome(realDir(target)))
+    const rel = path.relative(home, realDir(pjPath))
+    if (rel.startsWith("..") || path.isAbsolute(rel)) return { why: `${pjPath} is outside the Harness home ${home}: the change is not committed` }
+    const top = run(["-C", home, "rev-parse", "--show-toplevel"])
+    if (top.error) return { why: `git could not be started (${top.error.message}): the change is not committed` }
+    // A Harness home inside another repository is not a repository of its own: nothing is committed there.
+    if (top.status !== 0 || realDir(top.stdout.trim()) !== home) return { why: `no git repository in the Harness home ${home}: the change is not committed` }
+    return { home, file: rel.split(path.sep).join("/") }
+})()
+if (place.home !== undefined) {
+    const HOME_LOCK = path.join(place.home, ".project-connect.lock")
+    // A move has passed that deadline long ago, and its caller waits for minutes: it gets a wait of its own.
+    const waitMs = moved === null ? Math.max(0, lockDeadline - Date.now()) : LOCK_WAIT_MS
+    let homeLock
+    try {
+        homeLock = takeWriteLock(HOME_LOCK, { waitMs, deadOwner: true })
+    } catch (e) {
+        notWritten(1, e.message)
+    }
+    if (homeLock === null) notWritten(6, `another project-connect is writing the Harness home (lock ${HOME_LOCK})`, "; try again")
+}
+// Read again under it: project-connect writes a whole profile under this lock, and qmd-collections its field under none.
+// What they wrote since the read above is not overwritten.
+let now = null
+try {
+    now = fs.readFileSync(pjPath, "utf8")
+} catch {}
+if (now !== before) {
+    if (moved === null) out(JSON.stringify({ conflict: true, fingerprint: readProfile().fingerprint }))
+    notWritten(5, `${pjPath} changed since it was read`, "; read it again")
+}
+
 try {
     if (moved !== null && process.env.PROFILE_SET_MOVE_KILL_AT === "profile") process.exit(137)
     if (moved !== null && process.env.PROFILE_SET_MOVE_FAIL_AT === "profile") throw new Error("failed at profile (PROFILE_SET_MOVE_FAIL_AT)")
@@ -610,10 +634,7 @@ try {
     fs.writeFileSync(tmp, after)
     fs.renameSync(tmp, pjPath)
 } catch (e) {
-    if (moved === null) die(1, `cannot write ${pjPath}: ${e.message} — not written`)
-    // The files moved, the profile did not: the files go back, so the profile and the files agree again.
-    const back = moved.undo()
-    refuse([{ path: "", message: `cannot write ${pjPath}: ${e.message}; ${back.said}` }], back)
+    notWritten(1, `cannot write ${pjPath}: ${e.message}`)
 }
 // The profile has the new mode: the move is whole, and its marker goes.
 if (moved !== null && process.env.PROFILE_SET_MOVE_KILL_AT === "done") process.exit(137)

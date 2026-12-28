@@ -88,7 +88,7 @@ export function eventFindTexts(event: AgentEvent): FindText[] {
   switch (event.type) {
     case 'notice':
       if (event.kind === 'user') return INTERRUPT_NOTICE.test(event.text) ? [] : plain(event.text)
-      return plain(event.kind === 'synthetic' ? clipText(event.text) : event.kind === 'notification' ? shownNotice(event.text) : event.text)
+      return plain(event.kind === 'synthetic' ? clipText(event.text) : shownNotice(event))
     case 'text':
       return event.parentToolUseId === null ? [{ text: event.text, markdown: true }] : []
     case 'thinking':

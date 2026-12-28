@@ -376,6 +376,27 @@ check "held home lock: the other writer's lock is left alone" [ -d "$HOMELOCK" ]
 check "held home lock: the profile's own lock is given back" [ ! -e "$LOCKDIR" ]
 PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --read >/dev/null 2>"$T/err"
 check "held home lock: --read waits for no lock" [ $? -eq 0 ]
+cur="$(field "$PJ")"
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --expect "$fp" --set "$cur" >"$T/out" 2>"$T/err"
+check "held home lock: a write that changes nothing waits for no lock" [ $? -eq 0 ]
+# Both locks busy: one wait for the two, for worfy kills the script 15 s after its start. The writer finds the
+# profile's lock, and gets it when its wait is over; for the lock of the Harness home nothing is left then.
+mkdir "$LOCKDIR" "$T/two"
+: >"$T/two/hold-waiting"
+PROFILE_SET_STALE_SYNC="$T/two" PROFILE_SET_LOCK_WAIT_MS=3000 run "$SET" -C "$T/r/demo" --expect "$fp" --set "$NEXT" >/dev/null 2>"$T/err" &
+WRITER=$!
+i=0
+while [ ! -e "$T/two/waiting" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+sleep 3
+rmdir "$LOCKDIR"
+start="$(node -p 'Date.now()')"
+: >"$T/two/resume-waiting"
+wait "$WRITER"
+rc=$?
+took=$(($(node -p 'Date.now()') - start))
+check "both locks busy: exit 6 on the second" [ "$rc" -eq 6 ]
+check "both locks busy: the second lock is named" grep -q "another project-connect" "$T/err"
+check "both locks busy: no second whole wait (took $took ms)" [ "$took" -lt 3000 ]
 # Without a repository in the Harness home there is no commit, so nothing to wait for.
 mkdir "$HH2/.project-connect.lock"
 fp2="$(RUN_HH="$HH2" run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
@@ -400,6 +421,23 @@ EOF
     fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
     PATH="$T/seen:$PATH" run "$SET" -C "$T/r/demo" --expect "$fp" --reset >/dev/null 2>"$T/err"
     check "home lock: the commit is made under it" [ "$(cat "$T/commit-lock" 2>/dev/null)" = held ]
+    # Something writes the profile after it was read: the git asked where the commit goes does it, just before the lock.
+    mkdir "$T/writes"
+    cat >"$T/writes/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *" -C $HH rev-parse --show-toplevel "*) node -e 'const fs=require("fs"),f=process.argv[1],p=JSON.parse(fs.readFileSync(f,"utf8")); p.later=true; fs.writeFileSync(f,JSON.stringify(p,null,2)+"\\n")' "$PJ" ;; esac
+exec "$REAL_GIT" "\$@"
+EOF
+    chmod +x "$T/writes/git"
+    cp "$PJ" "$T/pj-before"
+    before_commits="$(commits)"
+    fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
+    PATH="$T/writes:$PATH" run "$SET" -C "$T/r/demo" --expect "$fp" --set "$OTHER" >"$T/out" 2>"$T/err"
+    check "the profile written before the lock: exit 5" [ $? -eq 5 ]
+    check "the profile written before the lock: a conflict with the fingerprint now" [ "$(json_get conflict <"$T/out"):$(json_get fingerprint <"$T/out")" = "true:$fp" ]
+    check "the profile written before the lock: what was written stays" grep -q '"later": true' "$PJ"
+    check "the profile written before the lock: no commit" [ "$(commits)" -eq "$before_commits" ]
+    cp "$T/pj-before" "$PJ"
 fi
 # The cases below start from this value in the file.
 fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"

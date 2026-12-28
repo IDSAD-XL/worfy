@@ -471,7 +471,8 @@ function checkTree() {
 
 // Whether the repository has a remote named origin, asked of git by name: the text of a failed fetch reads the same
 // for a missing remote and for one that does not answer. Without origin the base is the local main branch, and the
-// steps below count from it. Its order is that of worfy itself, for one repository must not have two main branches:
+// steps below count from it. Its order is that of worfy itself, for one repository must not have two main branches; but
+// worfy reads no layout.repos.<repo>.default_branch, so with worktree.base null and such a field the two may differ:
 // - named (worktree.base, then layout.repos.<repo>.default_branch): the branch of the whole name, then the one of its name on
 //   the remote it begins with;
 // - not named, or by a HEAD, which names none: main, the branch the HEAD of the only remote points to, master.

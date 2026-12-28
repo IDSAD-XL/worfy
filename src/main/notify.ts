@@ -253,9 +253,16 @@ function unlessFocused(focused: boolean | Promise<boolean>, then: () => void): v
     .catch((error: unknown) => console.warn(`[notify] a notification was not shown: ${error instanceof Error ? error.message : String(error)}`))
 }
 
+/** `start`, the beginning of `line`, without a hidden character spelled out (visible, `\u202E`) that the cut went through. */
+const wholeSpelled = (line: string, start: string): string => {
+  const at = start.lastIndexOf('\\')
+  const spelled = at === -1 ? undefined : /^\\u[0-9A-F]{4,6}/u.exec(line.slice(at))?.[0]
+  return spelled !== undefined && at + spelled.length > start.length ? start.slice(0, at) : start
+}
+
 const clip = (text: string, cut = (line: string, max: number): string => line.slice(0, max)): string => {
   const line = text.trim().replace(/\s+/g, ' ')
-  return line.length > BODY_LIMIT ? `${cut(line, BODY_LIMIT - 1)}…` : line
+  return line.length > BODY_LIMIT ? `${wholeSpelled(line, cut(line, BODY_LIMIT - 1))}…` : line
 }
 
 /**
