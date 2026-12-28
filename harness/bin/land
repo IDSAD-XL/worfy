@@ -2362,9 +2362,9 @@ function oneSetup(dir, n) {
     const check = field(profile, "workflow", "ci_check")
     if ((typeof check !== "string" || check.trim() === "")) return { code: 2, line: "unverified: the profile names no workflow.ci_check, the CI check a merge waits for" }
     // the base branch: worktree.base (origin/main), else the branch origin/HEAD points to
-    const { base, remote, branch } = baseBranch(profile, () => {
-        const h = run([GIT, []], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repo)
-        return h.code === 0 ? h.out.trim() : ""
+    const { base, remote, branch } = baseBranch(profile, (args) => {
+        const r = run([GIT, []], args, repo)
+        return r.code === 0 ? r.out.trim() : ""
     })
     if (!remote) return { code: 2, line: `unverified: the base branch cannot be told: worktree.base is ${JSON.stringify(base || null)}` }
     const checks = (field(profile, "_resolved", "pipeline") || []).filter((s) => s && s.kind === "check" && typeof s.name === "string").map((s) => s.name)
