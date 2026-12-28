@@ -34,13 +34,21 @@ Source: поиск ошибок 2026-12-28, области «link» и «docs3»
 ## Готово, когда
 
 - [ ] Test: ключ в query, в `user:password@`, в аргументе, в `env` и в заголовке не приходит ни в одном ответе и событии Linked machine; своё окно видит запись как прежде.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-linked-machine.test.ts test/contract/integrations-key-in-address.test.ts test/unit/integrations-private-parts.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test: правка с Linked machine сохраняет настоящий ключ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-linked-machine.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test: отказ записи при подключении — вызовы получают ответ, необработанной ошибки нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-refused-write.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test на пункт 3 в `test/contract/linked-answers.test.ts`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-answers.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test-ы на пункт 4: название правила и ответ на команду чата приходят с Masking, поздний ответ не возвращает доступ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts test/contract/agent-send-autopilot.test.ts test/contract/remote-calls.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test: ответ `agent.controls` от v0.4.0 читается, `quietSince` в нём — null.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/remote-calls.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test: часы Linked machine отстают на 5 минут — комментарии становятся отправленными; прежнее сообщение с тем же текстом их не засчитывает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quote-comments-ui.test.tsx` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] Test-ы на пункт 7: отказ записи при повторном связывании оставляет прежнюю связь рабочей; второй клик «Process gate queue» отказан, пока первый в работе.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-refused-write.test.ts test/contract/run-wave-again.test.ts` exit 0 · mac - · 2cc420102d72df072dafa7ef64d8a12613072504
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -67,4 +75,4 @@ Linked machine не получает ключей Integration, связь дву
 
 Не сделано: окно этого компьютера не прячет ключ, который прислала старая сборка с другого. Это закрывается обновлением той Machine.
 
-Проверено: test-ы затронутых модулей, 34 mutant-а, типы и lint. Не запускались gate fast целиком, e2e, две настоящие Machine и Windows.
+Проверено: test-ы затронутых модулей, 32 mutant-а, типы и lint. Не запускались gate fast целиком, e2e, две настоящие Machine и Windows.
