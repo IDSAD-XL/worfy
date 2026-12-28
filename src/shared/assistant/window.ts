@@ -287,6 +287,8 @@ export const homeViewSchema = z.object({
   access: accessLevelSchema,
   /** The Assistant works here: when the items of the other Machine were last read, ms; absent before the first read. */
   knownAt: z.number().optional(),
+  /** The Assistant works here: the Projects of the other Machine whose items it could not read then, by their names here; absent: it read every one, or did not say. */
+  notRead: z.array(z.string()).optional(),
   /** The Assistant works there and its screen is not here: the view then holds the items of this Machine alone. */
   trouble: homeTroubleSchema.optional(),
 })

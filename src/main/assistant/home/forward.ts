@@ -48,6 +48,8 @@ export interface HomeForwardDeps {
   openOf(item: AttentionItem): OpenTarget | null
   /** The Assistant works here: when the items of the other Machine were last read. */
   knownAt(): number | null
+  /** The Projects of the other Machine, by their names here, whose items it could not read then. */
+  notRead?(): readonly string[]
   /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
@@ -174,7 +176,8 @@ export class HomeForward {
     const home: HomeView = { here: pair.here, machine: { id: pair.partner, name }, online, access }
     if (pair.here) {
       const knownAt = this.deps.knownAt()
-      return { ...own, home: { ...home, ...(knownAt === null ? {} : { knownAt }) } }
+      const notRead = this.deps.notRead?.() ?? []
+      return { ...own, home: { ...home, ...(knownAt === null ? {} : { knownAt }), ...(notRead.length === 0 ? {} : { notRead: [...notRead] }) } }
     }
     const trouble = this.trouble()
     if (trouble !== null || this.screen === null) return { ...own, on: false, snoozed: [], hidden: [], proposals: [], journal: [], conversation: [], offer: { ...NO_OFFER }, home: { ...home, trouble: trouble ?? { kind: 'reading' } } }

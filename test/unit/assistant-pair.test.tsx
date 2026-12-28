@@ -241,6 +241,25 @@ describe('whose an item is', () => {
     expect(screen.getByTestId('assistant-item-note').textContent).toBe(`As of ${shortTime(knownAt)}: Mac gives this Machine no access.`)
   })
 
+  it('at the home, an item of a Project the other Machine could not read says so, and nothing of an answer that did not come', () => {
+    const knownAt = NOW - 2 * 3_600_000
+    const gone = { ...THERE, unavailable: true as const }
+    const note = (over: Partial<HomeView>, item = gone): string | null => {
+      const shown = render(<AssistantPanel view={view({ items: [], [item.state === 'snoozed' ? 'snoozed' : 'items']: [item], home: home({ here: true, knownAt, ...over }) })} />)
+      const { textContent } = screen.getByTestId('assistant-item-note')
+      shown.unmount()
+      return textContent
+    }
+    const notRead = [THERE.projectId!]
+    const words = `Mac could not read the items of ${THERE.projectName}. This is from before ${shortTime(knownAt)}.`
+    expect(note({ notRead })).toBe(words)
+    expect(note({ notRead }, { ...gone, state: 'snoozed', snoozedUntil: NOW - 60_000 })).toBe(`${words} Its Snooze ends once Mac can read them.`)
+    // Another Project, a worfy there that does not say, and a Machine that cannot be asked at all.
+    const waits = `As of ${shortTime(knownAt)}: Mac has not answered yet.`
+    expect([note({ notRead: [`${MAC}/other`] }), note({})]).toEqual([waits, waits])
+    expect(note({ notRead, online: false })).toBe(`As of ${shortTime(knownAt)}: Mac is offline.`)
+  })
+
   it('at the home, a snoozed item of a Machine that lets it only look says why its Snooze does not end', () => {
     render(<AssistantPanel view={view({ items: [], snoozed: [{ ...THERE, state: 'snoozed', snoozedUntil: NOW - 60_000 }, { ...OWN, state: 'snoozed', snoozedUntil: NOW + 60_000 }], home: home({ here: true, access: 'read' }) })} />)
     expect(screen.getAllByTestId('assistant-item-note').map((note) => note.textContent)).toEqual([`Its Snooze does not end: ${READ_ONLY}.`])

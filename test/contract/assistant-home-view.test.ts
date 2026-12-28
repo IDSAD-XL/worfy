@@ -318,6 +318,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     projectOfSchedule: (schedule) => schedules.get(schedule) ?? null,
     summaryText: () => ({ shown: text.shown, writing: false, problem: null }),
   })
+  const unread: string[] = []
   const forward = new HomeForward({
     pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true }),
     self: () => ({ id, name, build: link.build[side] }),
@@ -326,6 +327,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     items: () => [null, ...projects.map((project) => project.id)].flatMap((scope) => core.items(scope)),
     openOf: (item) => openTargetOf(item, nodeOf),
     knownAt: () => partner.readAt(),
+    notRead: () => unread,
     later: soon,
     log: () => undefined,
   })
@@ -387,6 +389,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     section,
     forward,
     partner,
+    /** The Projects of the other Machine that could not be read there. */
+    unread,
     duties,
     proposals,
     journal,
@@ -468,6 +472,9 @@ describe('the same screen on both Machines', () => {
     expect(JSON.stringify([view, await link.call('mac', 'assistantHome.open'), link.heard.pc])).not.toContain(mac.core.items(SHOP)[0]!.id)
     expect(itemIn(mac.window.view(), demo.id)).toBeDefined()
     expect(mac.window.view().home).toEqual({ here: true, machine: { id: PC, name: 'PC' }, online: true, access: 'all', knownAt: T0 })
+    // A Project of the other Machine that could not be read there is named to the window, by its name here.
+    mac.unread.push(idOn(PC, DOCS))
+    expect(await mac.window.ask('assistant.open')).toMatchObject({ ok: true, value: { view: { home: { here: true, notRead: [idOn(PC, DOCS)] } } } })
   })
 
   it('a like, a Snooze and a message of the chat from the other Machine show on both; the answer of the model came to both', async () => {
