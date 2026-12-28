@@ -351,10 +351,12 @@ describe('mergeLimits', () => {
       expect(limitsStateSchema.parse(mergeLimits(refused, at(0.05, reset, AT + 1000))).windows.five_hour?.liftedUntil).toBe(reset * 1000)
     })
 
-    it('a window the status line told of itself is no proof: another terminal with an earlier reset counts', () => {
-      const known = line(emptyLimits(), 0.9, reset + 3 * 3600, AT)
-      expect(line(known, 0.1, reset, AT + 1000).windows.five_hour).toMatchObject({ utilization: 0.1, resetsAt: reset })
-      expect(line(known, 1, AT / 1000 - 60, AT + 1000)).toBe(known)
+    it('by a new window that a terminal then told of: an old terminal with the refused numbers changes nothing', () => {
+      const lifted = mergeLimits(refused, at(0.02, reset + 7 * 24 * 3600, AT + 1000))
+      const drawn = line(lifted, 0.03, reset + 7 * 24 * 3600, AT + 2000)
+      expect(drawn.windows.five_hour).toMatchObject({ utilization: 0.03, source: 'statusline' })
+      expect(line(drawn, 1, reset, AT + 3000)).toBe(drawn)
+      expect(mergeLimits(drawn, at(0.04, reset, AT + 3000)).windows.five_hour).toMatchObject({ utilization: 0.04, resetsAt: reset })
     })
 
     it('refused anew, it stays refused for the status line, and a later lift starts the time anew', () => {
@@ -375,6 +377,25 @@ describe('mergeLimits', () => {
     // Asked at AT - 2000, answered at AT: the answer still counts.
     const asked = limitsStampedBy(stamped, AT, AT - 2000)
     expect(mergeLimits(asked, [{ window: 'five_hour', state: window(0.1, AT - 2000) }, { window: 'other', state: window(0.2, AT - 2000) }]).windows).toMatchObject({ five_hour: { utilization: 0.1 }, other: { utilization: 0.2 } })
+  })
+
+  // worfy-polish ticket 570: the hour of a refusal without a reset time was counted by that clock.
+  it('limitsStampedBy: the time of a lifted refusal comes back with the stamp, unless the Vendor told it', () => {
+    const HOUR = 3_600_000
+    const ahead = AT + 10 * 24 * HOUR
+    const reset = AT / 1000 + 4 * 3600
+    const told = (state: Partial<LimitWindowState>): { window: string; state: LimitWindowState }[] => [{ window: 'five_hour', state: { ...window(0.05, ahead), resetsAt: reset, source: 'usage', ...state } }]
+    const refusedAhead = (resetsAt: number | null) => mergeLimits(emptyLimits(), told({ utilization: 1, resetsAt, status: 'rejected', source: 'sdk' }))
+    const back = limitsStampedBy(mergeLimits(refusedAhead(null), told({ receivedAt: ahead + 1000 })), AT)
+    expect(back.windows.five_hour).toMatchObject({ receivedAt: AT, liftedUntil: AT + HOUR - 1000 })
+    const terminal = told({ utilization: 0.3, source: 'statusline' })[0]!.state
+    expect(mergeLimits(back, [{ window: 'five_hour', state: { ...terminal, receivedAt: AT + HOUR - 1001 } }])).toBe(back)
+    expect(mergeLimits(back, [{ window: 'five_hour', state: { ...terminal, receivedAt: AT + HOUR } }]).windows.five_hour?.utilization).toBe(0.3)
+    // The reset of the refused window, told by the Vendor: days after the clock, or the one the window still has.
+    for (const [refusedReset, liftedReset] of [[ahead / 1000 + 2 * 24 * 3600, ahead / 1000 + 24 * 3600], [ahead / 1000 + 1800, ahead / 1000 + 1800]] as const) {
+      const lifted = mergeLimits(refusedAhead(refusedReset), told({ resetsAt: liftedReset, receivedAt: ahead + 1000 }))
+      expect(limitsStampedBy(lifted, AT).windows.five_hour).toMatchObject({ receivedAt: AT, liftedUntil: refusedReset * 1000 })
+    }
   })
 
   it('returns the same state when nothing changed', () => {

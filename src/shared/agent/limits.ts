@@ -351,14 +351,15 @@ function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowS
  * Whether `next`, though received later, tells of the numbers of before `known`, whose reset is still ahead:
  * - its own reset had passed as it came (worfy-polish ticket 576): a window that is over;
  * - from the status line, which a terminal draws anew with its own last answer (worfy-polish ticket 570): a reset more
- *   than SAME_WINDOW_RESET_GAP_S before the one a live source told, or any numbers while a lifted refusal would have lasted.
+ *   than SAME_WINDOW_RESET_GAP_S before the known one, or any numbers while a lifted refusal would have lasted. The known
+ *   one counts whoever told it: after a new window began, the first terminal that has its numbers hides the live source.
  * The usage request asks about a window the status line no longer keeps fresh.
  */
 function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
   const live = LIVE_SOURCES.includes(next.source)
   if (!live && !beganSince(known, next) && known.liftedUntil !== undefined && known.liftedUntil > next.receivedAt) return true
   if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return false
-  return next.resetsAt * 1000 <= next.receivedAt || (!live && LIVE_SOURCES.includes(known.source) && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+  return next.resetsAt * 1000 <= next.receivedAt || (!live && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
 }
 
 /**
@@ -424,9 +425,19 @@ export function limitsStampedBy(state: LimitsState, now: number, to = now): Limi
   if (!Object.values(state.windows).some((window) => ahead(window.receivedAt)) && !Object.values(absent).some(ahead)) return state
   return {
     ...state,
-    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? { ...window, receivedAt: to } : window])),
+    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? stampedAt(window, to) : window])),
     ...(state.absent === undefined ? {} : { absent: Object.fromEntries(Object.entries(absent).map(([id, at]) => [id, ahead(at) ? to : at])) }),
   }
+}
+
+/**
+ * `window`, stamped `to` instead. The hour of a refusal without a reset time was counted by the clock of the stamp, so
+ * what is left of it moves too. A time further off than that hour, or the reset the window has, is the Vendor's: it stays.
+ */
+function stampedAt(window: LimitWindowState, to: number): LimitWindowState {
+  const until = window.liftedUntil
+  if (until === undefined || until > window.receivedAt + LIMITS_STATUS_TTL_MS || until === (window.resetsAt ?? 0) * 1000) return { ...window, receivedAt: to }
+  return { ...window, receivedAt: to, liftedUntil: to + until - window.receivedAt }
 }
 
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {

@@ -1097,6 +1097,30 @@ describe('ScheduleScheduler: the clock is set anew', () => {
     expect(datesOf(id)).toEqual([hour(7), hour(10), hour(9)])
   })
 
+  it('a date that waits its turn as the clock ahead is set back stands for the one that passed meanwhile: no catch-up of that', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    vi.setSystemTime(hour(9) + 5 * MINUTE)
+    const slow = store.create(fields({ name: 'slow', rule: HOURLY }), { kind: 'form' }).id
+    startScheduler()
+    let open!: () => void
+    startGate = new Promise((done) => (open = done))
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    vi.setSystemTime(Date.now() + 3 * HOUR)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // It is 11:10, and the clock says 14:10: the date of 14:00 waits for the run of the other Schedule, with no line yet.
+    expect(starts).toEqual([[slow, 'scheduled', hour(10)]])
+    vi.setSystemTime(Date.now() - 3 * HOUR)
+    store.update(id, { name: 'right' })
+    startGate = null
+    open()
+    await pass(30 * MINUTE)
+    expect(datesOf(id)).toEqual([hour(14)])
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([hour(14), hour(12)])
+  })
+
   it('a run of an earlier clock, a day ahead, stands for nothing of a later jump: the date skipped by it still comes', async () => {
     const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
     quickRuns = true
