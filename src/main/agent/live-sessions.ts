@@ -101,6 +101,13 @@ function pause(ms: number, over: AbortSignal): Promise<void> {
   })
 }
 
+/**
+ * Whether a message of before the restart waits for the Session of a Node. `continue`: its Node has it, or gets it from the
+ * start or the lift of the pause; `next start`: its file was read too late for this start (late); `not read`: the file cannot
+ * be read, so one may wait.
+ */
+export type MessageWaits = false | 'continue' | 'next start' | 'not read'
+
 /** The file operations of a write; tests pass ones that fail or wait. */
 export interface LiveSessionsFs {
   mkdir(dir: string): Promise<unknown>
@@ -283,6 +290,8 @@ export class LiveSessions {
   private readonly leftRuns = new Map<string, LiveSession[]>()
   /** The Projects whose file the system refuses to read, with the reason: nothing is written there (read). */
   private readonly unread = new Map<string, string>()
+  /** Those whose file was read only after a refusal: what waits there may have missed the start, which gives it to its Node. */
+  private readonly late = new Set<string>()
   private readonly slots = new Map<string, Slot>()
   /** The tries under way of what a Project's disk refused, one row of them a Project (tryAgain). */
   private readonly trying = new Map<string, symbol>()
@@ -385,17 +394,31 @@ export class LiveSessions {
     }
     this.left.set(projectId, found.sessions)
     this.leftRuns.set(projectId, found.runs)
-    this.unread.delete(projectId)
+    if (this.unread.delete(projectId)) this.late.add(projectId)
     if (found.aside === null) return
     console.warn(`[agent] ${found.refused.length} of the records in ${LIVE_SESSIONS_FILE} of ${projectId} could not be read and are left out; the file with them is kept as ${found.aside}: ${found.refused.join('; ')}`)
     // Written without them now: the next start would make one more copy.
     this.schedule(projectId, true)
   }
 
-  /** The Sessions of scheduled runs of the Project with a message of a person the run before left, which nobody has yet. */
+  /** Whether the system refuses the Project's file, so what the run before left there is not known. */
+  notRead(projectId: string): boolean {
+    this.read(projectId)
+    return this.unread.has(projectId)
+  }
+
+  /** Throws while the file cannot be read: "nothing waits" would let a worktree or a Node go that a message needs. */
+  private known(projectId: string): void {
+    if (this.notRead(projectId)) throw new Error(`${LIVE_SESSIONS_FILE} of ${projectId} cannot be read: which Nodes wait is not known`)
+  }
+
+  /**
+   * The Sessions of scheduled runs of the Project with a message of a person the run before left, which nobody has yet.
+   * Throws while the file cannot be read (known), as runQueue does.
+   */
   runQueues(projectId: string): readonly LiveSession[] {
-    this.before(projectId)
-    return this.leftRuns.get(projectId) ?? []
+    this.known(projectId)
+    return this.runsLeft(projectId)
   }
 
   /** The one of Session Node `nodeId`; null without one. */
@@ -403,9 +426,15 @@ export class LiveSessions {
     return this.runQueues(projectId).find((record) => record.nodeId === nodeId) ?? null
   }
 
+  /** runQueues for this watcher itself: none while the file is not read, when nothing is written either. */
+  private runsLeft(projectId: string): readonly LiveSession[] {
+    this.read(projectId)
+    return this.leftRuns.get(projectId) ?? []
+  }
+
   /** The queue a scheduled run left on Node `nodeId` is in a Session now, or its Node is gone. */
   releaseRun(projectId: string, nodeId: string): void {
-    const left = this.runQueues(projectId)
+    const left = this.runsLeft(projectId)
     const rest = left.filter((record) => record.nodeId !== nodeId)
     if (rest.length === left.length) return
     this.leftRuns.set(projectId, rest)
@@ -446,20 +475,21 @@ export class LiveSessions {
    * while the file cannot be read, so that it archives nothing then: a start drops the record of an archived Node.
    */
   waitingNodes(projectId: string): ReadonlySet<string> {
-    this.read(projectId)
-    if (this.unread.has(projectId)) throw new Error(`${LIVE_SESSIONS_FILE} of ${projectId} cannot be read: which Nodes wait is not known`)
-    return new Set([...[...this.before(projectId), ...this.runQueues(projectId)].map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
+    this.known(projectId)
+    return new Set([...[...this.before(projectId), ...this.runsLeft(projectId)].map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
   }
 
   /** Whether a message the run before left in a queue still waits for the Session of Node `nodeId`, by the records of waitingNodes. */
-  messageWaits(projectId: string, nodeId: string): boolean {
-    const waiting = [...this.before(projectId), ...this.runQueues(projectId), ...(this.held.get(projectId)?.values() ?? [])]
-    return waiting.some((record) => record.nodeId === nodeId && record.queue.items.length > 0)
+  messageWaits(projectId: string, nodeId: string): MessageWaits {
+    if (this.notRead(projectId)) return 'not read'
+    const waiting = [...this.before(projectId), ...this.runsLeft(projectId), ...(this.held.get(projectId)?.values() ?? [])]
+    if (!waiting.some((record) => record.nodeId === nodeId && record.queue.items.length > 0)) return false
+    return this.late.has(projectId) ? 'next start' : 'continue'
   }
 
   /** When the Session the run before left on Node `nodeId` was last active, by its record that still waits (`run`: a scheduled run's); null without one. */
   leftAt(projectId: string, nodeId: string, run: boolean): number | null {
-    const records = run ? this.runQueues(projectId) : [...(this.held.get(projectId)?.values() ?? []), ...this.before(projectId)]
+    const records = run ? this.runsLeft(projectId) : [...(this.held.get(projectId)?.values() ?? []), ...this.before(projectId)]
     return records.find((record) => record.nodeId === nodeId)?.lastEventAt ?? null
   }
 
@@ -689,7 +719,7 @@ export class LiveSessions {
    */
   private records(projectId: string): { sessions: LiveSession[]; runs: LiveSession[] } {
     const records: LiveSession[] = []
-    const runs = [...this.runQueues(projectId)]
+    const runs = [...this.runsLeft(projectId)]
     const held = this.held.get(projectId)
     for (const [sessionId, owner] of this.owners) {
       if (owner.projectId !== projectId) continue
@@ -767,9 +797,11 @@ export class LiveSessions {
     const { sessions, runs } = this.records(projectId)
     // What the file holds is not known: a write would lose it.
     if (!this.left.has(projectId)) return
-    // The file of the run before stays until this run has a record to write there.
-    const left = [...this.before(projectId), ...this.runQueues(projectId)]
-    if (!always && slot.wanted === null && [...sessions, ...runs].every((record) => left.includes(record))) return
+    // The file of the run before stays until this run has a record to write there, or one there is over: a turn made and
+    // ended while the file was not read takes the old record of its Node away.
+    const left = [...this.before(projectId), ...this.runsLeft(projectId)]
+    const now = [...sessions, ...runs]
+    if (!always && slot.wanted === null && now.length === left.length && now.every((record) => left.includes(record))) return
     const file: LiveSessionsFile = { version: LIVE_SESSIONS_VERSION, sessions, ...(runs.length === 0 ? {} : { runs }) }
     const parsed = liveSessionsFileSchema.safeParse(file)
     if (!parsed.success) {

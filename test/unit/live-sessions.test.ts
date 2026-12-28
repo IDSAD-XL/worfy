@@ -564,6 +564,35 @@ describe('a file of the run before this build cannot read (worfy-polish ticket 5
       made.live.stop()
     })
 
+    it('until it is read nothing says that no message waits; read late, one there waits for the next start', async () => {
+      const ofRun = { ...queued, nodeId: 'node-run' }
+      writeFileSync(fileOf(), JSON.stringify({ ...good, sessions: [queued, { ...queued, nodeId: 'node-2', queue: { items: [], held: false } }], runs: [ofRun] }))
+      refuse()
+      const { live } = watcher()
+      expect(live.notRead('p1')).toBe(true)
+      expect(() => live.runQueues('p1')).toThrow('cannot be read')
+      expect(() => live.runQueue('p1', 'node-run')).toThrow('cannot be read')
+      expect(['node-1', 'node-run', 'node-2'].map((nodeId) => live.messageWaits('p1', nodeId))).toEqual(['not read', 'not read', 'not read'])
+      allow()
+      await vi.waitFor(() => expect(live.notRead('p1')).toBe(false), { timeout: ms(5_000) })
+      expect(live.runQueue('p1', 'node-run')).toEqual(ofRun)
+      expect(['node-1', 'node-run', 'node-2'].map((nodeId) => live.messageWaits('p1', nodeId))).toEqual(['next start', 'next start', false])
+      // Read at once, it waits for a Continue of this start.
+      expect(['node-1', 'node-run', 'node-2'].map((nodeId) => watcher().live.messageWaits('p1', nodeId))).toEqual(['continue', 'continue', false])
+    })
+
+    it('a turn made and ended meanwhile takes the old record of its Node away: the next start does not find it cut off', async () => {
+      writeFileSync(fileOf(), JSON.stringify({ ...good, sessions: [{ ...record, nodeId: 'node-9', queue: { items: [], held: false } }, queued] }))
+      refuse()
+      const made = watcher()
+      works(made)
+      made.registry.state('s9', 'idle')
+      await made.live.settled()
+      expect(made.live.notRead('p1')).toBe(true)
+      allow()
+      await vi.waitFor(() => expect(nodesIn()).toEqual(['node-1']), { timeout: ms(5_000) })
+    })
+
     it('a refusal of a moment is waited out: the records are there at the first question', () => {
       writeFileSync(fileOf(), JSON.stringify(good))
       refuse()

@@ -3,12 +3,14 @@
 // file go once the Session has it. The app's own registry, Node Sessions, Layout and record of live Sessions over a data
 // folder of the test, with the fake agent. The rules themselves are in schedule-run-handover.test.ts.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PAUSE_FILE } from '../../src/main/projects/pause'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
+import type { ScheduledRun } from '../../src/shared/schedules/schedule'
 import { removeTestTree, saveLayoutNow } from '../remove'
 import { ms } from '../time-scale'
 
@@ -198,6 +200,74 @@ it('a run cut off by the restart is continued on its own Node, in its Project an
     sharedLiveSessions().stop()
   }
 })
+
+// The system refuses the read: a mode keeps nobody out on Windows, nor root anywhere.
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('while live-sessions.json cannot be read, the worktree of a run stays at the start and from Remove worktree, a run cut off is not continued, and another Project gets its message (worfy-polish ticket 521)', async () => {
+  const OTHER = 'other-00000521'
+  const repo = join(scratch, 'repo')
+  const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=user', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  git('init', '-q')
+  git('commit', '-q', '--allow-empty', '-m', 'first')
+  const base = git('rev-parse', 'HEAD')
+  mkdirSync(join(scratch, 'other'))
+  mkdirSync(join(scratch, 'data', OTHER))
+  writeFileSync(join(scratch, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'repo', path: repo }, { id: OTHER, name: 'other', path: join(scratch, 'other') }], activeId: PROJECT }))
+  const { layoutStore } = await import('../../src/main/layout/store')
+  const node = (projectId: string, x = 0): string =>
+    layoutStore().apply(projectId, { op: 'create', node: { kind: 'session', x, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude' } } }).layout.nodes.at(-1)!.id
+  const [over, cut, others] = [node(PROJECT), node(PROJECT, 900), node(OTHER)]
+  const record = (nodeId: string) => ({ nodeId, kind: 'session-node', vendor: 'claude', vendorSessionId: SESSION, state: 'busy', queue: { items: [{ text: 'and the docs', files: [], images: [] }], held: false }, runId: null, lastEventAt: 1, continuedAt: [] })
+  writeFileSync(join(scratch, 'data', OTHER, 'live-sessions.json'), JSON.stringify({ version: 1, sessions: [], runs: [record(others)] }))
+  writeFileSync(file(), JSON.stringify({ version: 1, sessions: [], runs: [record(over)] }))
+  chmodSync(file(), 0o000)
+
+  const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
+  const { sharedLiveSessions } = await import('../../src/main/agent/app-registry')
+  const { scheduleStore } = await import('../../src/main/schedules/store')
+  const { removeScheduleWorktree, startSchedules } = await import('../../src/main/schedules/app')
+  const now = Date.now()
+  /** A Schedule with one run in a clean worktree of its own, cut off by the restart. */
+  const cutOff = (name: string, nodeId: string, closing?: ScheduledRun['closing']) => {
+    const worktree = join(repo, '.claude', 'worktrees', `schedule-${name}-20261204-0740`)
+    const branch = `schedule/${name}/2026-12-04-0740`
+    git('worktree', 'add', '-q', '-b', branch, worktree)
+    const { id } = scheduleStore().create({ name, projectId: PROJECT, vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit the demo.', rule: { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }, limits: 'global' }, { kind: 'form' })
+    const run = { id: randomUUID(), plannedAt: now, kind: 'scheduled', startedAt: now, endedAt: null, outcome: null, projectId: PROJECT, vendor: 'claude', sessionId: SESSION, nodeId, worktree, branch, base, pr: null, lastEventAt: now, ...(closing === undefined ? {} : { closing }) } as const
+    scheduleStore().putRun(id, run)
+    return { id, run: run.id, worktree, line: () => scheduleStore().history(id)[0] }
+  }
+  const timedOut = cutOff('over', over, { at: now, outcome: { kind: 'timed-out' } })
+  const underWay = cutOff('cut', cut)
+  const resumed = vi.spyOn(sharedNodeSessions(), 'resumeScheduled')
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const stop = startSchedules({ on: () => undefined })
+  try {
+    expect(sharedNodeSessions().list(OTHER)).toMatchObject([{ nodeId: others, restart: {} }])
+    await vi.waitFor(() => expect([timedOut.line()?.outcome, underWay.line()?.outcome]).toEqual([{ kind: 'timed-out' }, { kind: 'interrupted' }]), { timeout: ms(20_000) })
+    expect(resumed).not.toHaveBeenCalled()
+    for (const each of [timedOut, underWay]) {
+      expect(each.line()?.worktree).toBe(each.worktree)
+      expect(existsSync(each.worktree)).toBe(true)
+      await expect(removeScheduleWorktree(each.id, each.run)).rejects.toThrow('worfy cannot read now whether a message you wrote waits')
+    }
+    chmodSync(file(), 0o600)
+    await vi.waitFor(() => expect(sharedLiveSessions().notRead(PROJECT)).toBe(false), { timeout: ms(10_000) })
+    await expect(removeScheduleWorktree(timedOut.id, timedOut.run)).rejects.toThrow('its Node has no Continue yet: restart worfy')
+    expect(existsSync(timedOut.worktree)).toBe(true)
+    // Once its Node has it, as after the next start.
+    sharedNodeSessions().interrupted(PROJECT, over, { at: now, reason: 'x', sessionId: SESSION, run: true, delivery: { text: null, queue: { items: [], paused: true, lostImages: 0 }, before: [], after: [] } })
+    await expect(removeScheduleWorktree(timedOut.id, timedOut.run)).rejects.toThrow('open it with Continue on its Node first')
+    await expect(removeScheduleWorktree(timedOut.id, timedOut.run)).rejects.not.toThrow('restart worfy')
+    // No message waits for the other one: its worktree goes.
+    await removeScheduleWorktree(underWay.id, underWay.run)
+    expect(existsSync(underWay.worktree)).toBe(false)
+  } finally {
+    stop()
+    warned.mockRestore()
+    await sharedLiveSessions().settled()
+    sharedLiveSessions().stop()
+  }
+}, ms(40_000))
 
 it.each(['runs', 'sessions', 'paused', 'no message'] as const)('keeps the worktree of its run from Remove worktree while it waits (%s: a run, a person`s Session of one, one its paused Project holds, one cut off with an empty queue); one of a Node that was removed keeps nothing', async (kept) => {
   const repo = join(scratch, 'repo')

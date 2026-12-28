@@ -93,7 +93,7 @@ import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, scheduleOfRun, 
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
-import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
+import { CONTINUED_WINDOW_MS, TOUCH_MS, type MessageWaits } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import { ScheduledTurnRefused, within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
@@ -1813,7 +1813,7 @@ export interface KeptRunDeps {
   /** Whether a live Session works in the folder: a Needs you run a person goes on with. */
   sessionLiveIn(path: string): boolean
   /** Whether a message a person wrote to the run, or to its Session once it was theirs, waits at its Node since a restart (LiveSessions.messageWaits): Continue needs the folder. */
-  messageWaits(projectId: string, nodeId: string): boolean
+  messageWaits(projectId: string, nodeId: string): MessageWaits
 }
 
 /** Whether `path` is a folder a run makes: `<root>/.claude/worktrees/schedule-…`, directly in it. */
@@ -1841,6 +1841,13 @@ export function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, runId:
   return done
 }
 
+/** Why the worktree stays while a message waits for the Session of the run, or may wait, and what to do. */
+const WAITS_REFUSAL: Readonly<Record<Exclude<MessageWaits, false>, string>> = {
+  continue: 'A message you wrote still waits for the Session of this run: open it with Continue on its Node first',
+  'next start': 'A message you wrote still waits for the Session of this run, and its Node has no Continue yet: restart worfy, then open it with Continue on its Node first',
+  'not read': 'worfy cannot read now whether a message you wrote waits for the Session of this run: try again later, or restart worfy',
+}
+
 /** The removals under way, by the run (removeKeptWorktree). */
 const removing = new Map<string, Promise<ScheduledRun>>()
 
@@ -1861,7 +1868,8 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   const { repositories } = line
   if (foldersOf(line).some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
   // The Session is resumed in this folder; without it nobody could read the message any more.
-  if (line.nodeId !== null && deps.messageWaits(projectOfRun(schedule, line), line.nodeId)) throw new Error('A message you wrote still waits for the Session of this run: open it with Continue on its Node first')
+  const waits = line.nodeId !== null && deps.messageWaits(projectOfRun(schedule, line), line.nodeId)
+  if (waits !== false) throw new Error(WAITS_REFUSAL[waits])
   if (repositories !== undefined) {
     const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
     const kept: ScheduledRun = { ...line, ...places }

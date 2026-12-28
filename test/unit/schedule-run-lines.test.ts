@@ -62,10 +62,10 @@ function worktrees(branchRemoved: boolean): KeptWorktrees & { removed: unknown[]
 }
 
 describe('removeKeptWorktree', () => {
-  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT }), live: readonly string[] = [], written: readonly string[] = []) => {
+  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT }), live: readonly string[] = [], written: readonly string[] = [], how: 'continue' | 'next start' | 'not read' = 'continue') => {
     const each = store([schedule(1)], { [uuid(1)]: lines })
     const git = worktrees(branchRemoved)
-    return { each, git, deps: { store: each, project, worktrees: git, sessionLiveIn: (path: string) => live.includes(path), messageWaits: (projectId: string, nodeId: string) => written.includes(`${projectId} ${nodeId}`) } satisfies KeptRunDeps }
+    return { each, git, deps: { store: each, project, worktrees: git, sessionLiveIn: (path: string) => live.includes(path), messageWaits: (projectId: string, nodeId: string) => written.includes(`${projectId} ${nodeId}`) && how } satisfies KeptRunDeps }
   }
 
   it('refuses a folder outside <Project>/.claude/worktrees/schedule-* and a branch outside schedule/ (round 2)', async () => {
@@ -101,6 +101,17 @@ describe('removeKeptWorktree', () => {
     expect(each.written).toEqual([])
     // One of another Node, or of the same one in another Project, holds nothing back.
     await removeKeptWorktree(deps([kept], false, project, [], [`${DOCS} node-other`, `${SHOP} node-run`]).deps, uuid(1), kept.id)
+  })
+
+  it.each([
+    ['its Node gets the Continue only at the next start', 'next start', 'its Node has no Continue yet: restart worfy, then open it with Continue on its Node first'],
+    ['worfy cannot read whether there is one', 'not read', 'worfy cannot read now whether a message you wrote waits for the Session of this run'],
+  ] as const)('refuses also while %s, and says so (worfy-polish ticket 521)', async (_what, how, text) => {
+    const kept = line(1, { nodeId: 'node-run' })
+    const { each, git, deps: d } = deps([kept], false, undefined, [], [`${SHOP} node-run`], how)
+    await expect(removeKeptWorktree(d, uuid(1), kept.id)).rejects.toThrow(text)
+    expect(git.removed).toEqual([])
+    expect(each.written).toEqual([])
   })
 
   it('removes the kept worktree of a finished run; a branch with commits stays on the line', async () => {
