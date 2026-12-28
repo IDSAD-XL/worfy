@@ -4,7 +4,15 @@ Status: accepted 2026-12-28
 Critic: [docs/product/critic/worfy-insights-2026-12-28.md](../../docs/product/critic/worfy-insights-2026-12-28.md) — draft 1, Reorder, applied: модель
 сначала проверяется на исправленных ошибках, диагностика на сервере больше не ждёт digest-а и диагностики на машине, строка «Fixed» стала toast-ом.
 Source: [исследование 2026-12-28](../../docs/research/2026-12-28-user-analytics/README.md). Номера строк сверены с commit-ом `725e1ff1b` 2026-12-28.
-Ticket-ы: ещё не заведены; план — в разделе «Waves».
+Ticket-ы заведены 2026-12-28: [issues](issues/). Где они расходятся с этим текстом, верен Ticket.
+
+## Уточнено при нарезке (2026-12-28)
+
+- `src/main/update/check.ts` не знает папки `insights-server/`: каждый commit сервера выглядел бы для друзей новым Update. Исправляет Ticket 04.
+- Workers по умолчанию пишут в log заголовки запроса, а в них IP: Ticket 04 это выключает. Предел 10 ms CPU действует и на расписания.
+- Banner не помещается в toast из одной строки: в Ticket-е 05 свой компонент.
+- Ticket 08 ждёт 07 и 09; из 06 и 09 первым идёт 09, он и пишет общий `quotes.ts`.
+- Собранное до показа banner-а удаляется и не уходит. Без адреса сервера сбор выключен.
 
 ## Зачем и для кого
 
@@ -273,7 +281,7 @@ DIAGNOSES  7 · quotes rejected 1 · marked right 3 of 5
 | 6 | 09 | диагностика на сервере, проба в этой форме | причина для Codex и для всех, если локальная нельзя | `insights-server/` | M | 07 |
 | 6 | 06 | диагностика на машине, проверка цитат, ADR | причина с цитатами | `src/main/insights/diagnose/`, `src/shared/insights/quotes.ts` | L | 00, 05 |
 | 6 | 11 | toast `Fixed: …` после перезапуска | друг видит, что его ошибка исправлена | `src/renderer/update/`, `src/main/insights/fixed/` | S | 07 |
-| 7 | 08 | digest и Promise | одна страница в неделю | `insights-server/` | M | 07 |
+| 7 | 08 | digest и Promise | одна страница в неделю | `insights-server/` | M | 07, 09 |
 | 8 | 10 | Feature page, Guide, проверка первых 15 групп | решение: оставить ли диагностику | `docs/features/` | S | 08 и первый готовый из 06 и 09 |
 
 ## Не входит в первую версию
