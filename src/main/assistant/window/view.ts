@@ -61,7 +61,7 @@ import { cutMasked } from '../../agent/session/masking'
 import { ScopeReads } from '../core/scope-reads'
 import { digestOf } from '../home/ids'
 import type { AssistantRun } from '../session/runner'
-import { noAnswerText } from './no-answer'
+import { noAnswerText, stuckText } from './no-answer'
 import type { Snooze, WindowState, WindowStateStore } from './store'
 
 const MINUTE = 60_000
@@ -1024,9 +1024,14 @@ export class AssistantWindow {
   /**
    * A finished run of the Assistant (ticket 10, onAssistantRun): the text of a wake that answered joins the conversation.
    * The run of the user's message is not posted again — send() shows its answer — and a run without an answer posts
-   * nothing.
+   * nothing, but for the one that says that the wakes break one after another.
    */
-  noteWakeRun(run: { reason: 'urgent' | 'batch' | 'morning' | 'user'; outcome: AssistantRunLike['outcome']; text: string | null }): void {
+  noteWakeRun(run: { reason: 'urgent' | 'batch' | 'morning' | 'user'; outcome: AssistantRunLike['outcome']; text: string | null; stuck?: AssistantRun['stuck'] }): void {
+    if (run.stuck != null) {
+      const { stuck } = run
+      const text = stuckText(stuck, this.allItems().find((item) => item.id === stuck.itemId)?.text ?? null)
+      this.keep((state) => void state.conversation.push({ id: this.newId(), at: this.deps.now(), who: 'assistant', text, state: 'failed', reason: run.reason, rating: null }))
+    }
     if (run.reason === 'user' || run.outcome !== 'answered' || run.text === null) return
     this.noteAssistantMessage(run.reason, run.text)
   }

@@ -436,6 +436,15 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(file.read().conversation.map((message) => message.text)).toEqual(['What waits?', 'Two wait.', 'Good morning.', 'A Run stopped.'])
   })
 
+  it('the Chat says that the wakes break: which item, with its words as they are, or that they all do', () => {
+    const w = world()
+    const item = w.core.ingest({ ...question(), text: 'Fix the `cut` [link](https://example.com)' })!
+    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId } })
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: null })
+    const texts = w.window.view().conversation.map((message) => message.text)
+    expect(texts).toEqual([expect.stringContaining('tell you of `` Fix the `cut` [link](https://example.com) ``.'), expect.stringContaining('tell you of one item.'), expect.stringContaining('several times in a row')])
+  })
+
   it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {
     const file = memoryWindowState()
     let full = false

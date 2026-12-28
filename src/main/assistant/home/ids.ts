@@ -141,7 +141,6 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
       escalated: all(state.escalated),
       ...(state.underWay === undefined ? {} : { underWay: state.underWay.map((wake) => ({ ...wake, items: byItem(wake.items), escalated: all(wake.escalated) })) }),
       ...(state.again === undefined ? {} : { again: byItem(state.again) }),
-      ...(state.trouble === undefined ? {} : { trouble: { ...state.trouble, broke: all(state.trouble.broke) } }),
     }),
   }
 }

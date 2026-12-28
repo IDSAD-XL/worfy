@@ -80,7 +80,7 @@ const window: WindowState = {
   notices: { told: [OWN_2, FAR_2] },
 }
 
-const wake: WakeState = { since: 1, delivered: { [OWN]: 1, [FAR]: 2 }, escalated: [OWN_2, FAR_2], lastWakeAt: 3, morningDay: '2026-12-28', pendingSince: { [OWN_2]: 4, [FAR_2]: 5 }, underWay: [{ id: 'urgent-3', reason: 'urgent', items: { [OWN]: { events: 2, since: 3 }, [FAR]: { events: 3, since: null } }, escalated: [OWN, FAR], morningDay: null, uncounted: false }], again: { [OWN_2]: { tries: 1, alone: true }, [FAR_2]: { tries: 0, alone: false } }, trouble: { at: 3, until: 6, outside: false, broke: [OWN_2, FAR_2] } }
+const wake: WakeState = { since: 1, delivered: { [OWN]: 1, [FAR]: 2 }, escalated: [OWN_2, FAR_2], lastWakeAt: 3, morningDay: '2026-12-28', pendingSince: { [OWN_2]: 4, [FAR_2]: 5 }, underWay: [{ id: 'urgent-3', reason: 'urgent', items: { [OWN]: { events: 2, since: 3 }, [FAR]: { events: 3, since: null } }, escalated: [OWN, FAR], morningDay: null, uncounted: false }], again: { [OWN_2]: { tries: 1, at: 3, most: 1 }, [FAR_2]: { tries: 0, at: null, most: null } }, trouble: { at: 3, until: 6, outside: false, broke: 1, said: false } }
 
 describe('what a Machine keeps, turned to the other one of the pair', () => {
   it('there and back it is as it was, in each file that moves', () => {

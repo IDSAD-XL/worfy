@@ -4,6 +4,7 @@
 import { clockText } from '../../agent/orchestrator-continue'
 import type { AssistantRun } from '../session/runner'
 import type { Trouble } from '../session/trouble'
+import type { WakeStuck } from '../wake/planner'
 
 /** A conversation that ends in an error each time would do so for ever: worfy begins no other by itself once it took a message. */
 const WAY_OUT = 'If this happens again, New chat above starts another conversation.'
@@ -31,4 +32,14 @@ export function noAnswerText({ outcome, trouble }: Pick<AssistantRun, 'outcome' 
   }
   if (trouble != null) return BY_TROUBLE[trouble.kind]
   return BY_OUTCOME[outcome === 'answered' ? 'no-answer' : outcome]
+}
+
+/** What the Chat says, once, when the wakes of the Assistant break one after another; `text`: of the item, null when it is gone. */
+export function stuckText({ itemId }: WakeStuck, text: string | null): string {
+  // Whole, for Masking acts on it later, and in a code span: the words are other people's, and this message is Markdown.
+  const fence = '`'.repeat(Math.max(0, ...[...(text ?? '').matchAll(/`+/g)].map(([run]) => run.length)) + 1)
+  const which = itemId === null ? null : text === null ? 'one item' : `${fence} ${text} ${fence}`
+  return which === null
+    ? 'I broke off several times in a row before I could tell you what waits. It is still in your list. I try again less and less often, once a day in the end, and at once when you write to me.'
+    : `I broke off each time I tried to tell you of ${which}. It is still in your list. I try it again once a day.`
 }
