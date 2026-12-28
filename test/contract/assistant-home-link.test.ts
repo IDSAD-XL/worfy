@@ -120,7 +120,7 @@ describe('the record over the link', () => {
     expect([mac.works(), pc.works()]).toEqual([true, false])
   })
 
-  it('Remove in Settings → Linked machines ends the pair on both; the Assistant goes on where it works', async () => {
+  it('Remove in Settings → Machines ends the pair on both; the Assistant goes on where it works', async () => {
     const [a, b] = [await bench.machine('mac'), await bench.machine('pc')]
     await bench.link(a, b)
     const [one, two] = pairOf(a, b, a, 3)

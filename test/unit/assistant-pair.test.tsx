@@ -151,8 +151,8 @@ describe('the states of the second Machine', () => {
   })
 
   it.each([
-    ['access off', { kind: 'off' }, { access: 'off' }, 'Assistant is on Mac', 'Turn on access there: Settings → Linked machines'],
-    ['no link', { kind: 'offline' }, { online: false }, 'Assistant is on Mac, offline', 'Mac is gone for good? Remove it in Settings → Linked machines, then turn the Assistant on here'],
+    ['access off', { kind: 'off' }, { access: 'off' }, 'Assistant is on Mac', 'Turn on access there: Settings → Machines'],
+    ['no link', { kind: 'offline' }, { online: false }, 'Assistant is on Mac, offline', 'Mac is gone for good? Remove it in Settings → Machines, then turn the Assistant on here'],
     ['a move under way', { kind: 'moving' }, { online: false }, 'Moving to Mac', 'It continues when Mac is connected'],
     ['an answer of another form', { kind: 'update', machines: ['PC'] }, {}, 'Update worfy on PC', 'Assistant is on Mac, and the worfy of the two Machines do not understand each other'],
     ['the screen on its way', { kind: 'reading' }, {}, 'Assistant is on Mac', 'Reading its screen…'],

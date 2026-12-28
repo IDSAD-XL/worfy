@@ -351,7 +351,7 @@ Projects are duties too.
 **On the other Machine** the section is the same screen as at the home, with "Works on Mac" under the status: Waits,
 Summary, Journal and Chat, up to date within about a second. A click there is done at the home and shows on both. The
 speech card and the number on the icon follow the same screen. What the other Machine sees goes by its access level at
-the home (Settings → Linked machines there):
+the home (Settings → Machines there):
 
 | State | What the other Machine shows |
 |---|---|
