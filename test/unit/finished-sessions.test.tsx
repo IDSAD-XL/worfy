@@ -264,6 +264,21 @@ describe('the group «Finished» of the sidebar', () => {
     expect(screen.getByTestId('sidebar-session').compareDocumentPosition(group()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('a Session that has just ended stands first with the time it wrote last, not with the one read as the Project opened', async () => {
+    finished(6)
+    put(node('t', { id: 'session:t', x: 4000 }, { origin: 'external', source: 'terminal', cwd: ROOT_A }))
+    live = [{ pid: 1, sessionId: 't', cwd: ROOT_A, status: 'busy' }]
+    // Resumed a moment ago: its last record is still the one of nine days ago when the window reads the history.
+    history.push(ended('t', 9 * DAY))
+    await draw()
+    expect(names()).toEqual(['s1', 's2', 's3', 's4', 's5'])
+    history = [...history.filter((each) => each.sessionId !== 't'), ended('t', 0)]
+    live = []
+    await act(async () => emit('claudeHome.livePushed', { projectRoot: ROOT_A, version: 1, result: { ok: true, value: { live } } }))
+    await waitFor(() => expect(names()).toEqual(['t', 's1', 's2', 's3', 's4']))
+    expect(rows()[0]!.textContent).toBe('Work tjust now')
+  })
+
   it('is not there with nothing finished', async () => {
     await draw()
     expect(group()).toBeNull()
@@ -405,6 +420,25 @@ describe('the group «Finished» of the sidebar', () => {
     await waitFor(() => expect(screen.queryByTestId('archive-toast')).toBeNull())
   })
 
+  it('a refused Undo of the toast says why and leaves the step to ⌘Z', async () => {
+    finished(2)
+    await draw()
+    await press(screen.getByTestId('sidebar-archive-all'))
+    const toast = await screen.findByTestId('archive-toast')
+    const apply = answers['layout.apply']!
+    answers['layout.apply'] = () => {
+      throw new Error('the disk is full')
+    }
+    await press(within(toast).getByRole('button', { name: 'Undo' }))
+    await screen.findByText(/Could not undo the archive: .*the disk is full/)
+    answers['layout.apply'] = apply
+    const { historyOf } = await import('../../src/renderer/canvas/history')
+    await act(async () => {
+      expect(await historyOf(A).undo()).toBe(true)
+    })
+    expect(archived()).toEqual([])
+  })
+
   it('Undo of the toast asks main for the batch once another screen has changed one of its Nodes', async () => {
     finished(2)
     await draw()
@@ -427,12 +461,14 @@ describe('the group «Finished» of the sidebar', () => {
     expect(archived()).toEqual(['s1'])
   })
 
-  it('«Archive all» says why when main takes none of them', async () => {
+  it('«Archive all» says that nothing went when main takes none of them, and names no reason it does not know', async () => {
     finished(1)
     queued.add('n-s1')
     await draw()
     await press(screen.getByTestId('sidebar-archive-all'))
-    expect(await said()).toMatch(/^Nothing was archived/)
+    const text = await said()
+    expect(text).toMatch(/^Nothing was archived/)
+    expect(text).not.toMatch(/kept|pinned|running|waiting/)
     expect(archived()).toEqual([])
   })
 
@@ -501,7 +537,7 @@ describe('«New session» opens the Session at once', () => {
     const { MessageInput } = await import('../../src/renderer/session/MessageInput')
     const { askFieldFocus } = await import('../../src/renderer/session/field-focus')
     const field = (sessionId: string | null) => <MessageInput nodeId="n-new" sessionId={sessionId} busy={false} history={[]} recipient="Session" onSend={() => Promise.resolve(null)} onInterrupt={() => undefined} />
-    askFieldFocus('n-new')
+    askFieldFocus('n-new', null)
     const drawn = render(field(null))
     const box = screen.getByRole('textbox', { name: 'Message Session' })
     expect(document.activeElement).not.toBe(box)
@@ -511,5 +547,39 @@ describe('«New session» opens the Session at once', () => {
     drawn.rerender(field(null))
     drawn.rerender(field('s'))
     expect(document.activeElement).not.toBe(box)
+  })
+
+  it('the field leaves the focus in a dialog opened after the click, and takes it from the palette the Session was asked in', async () => {
+    answers['sessions.new'] = () => ({ nodeId: 'n-new' })
+    const { MessageInput } = await import('../../src/renderer/session/MessageInput')
+    const { startNewSession } = await import('../../src/renderer/session/new-session')
+    const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+    acceptProjectsState(PROJECTS)
+    const page = (sessionId: string | null) => (
+      <>
+        <div role="dialog" aria-label="Command palette">
+          <input aria-label="Search" />
+        </div>
+        <MessageInput nodeId="n-new" sessionId={sessionId} busy={false} history={[]} recipient="Session" onSend={() => Promise.resolve(null)} onInterrupt={() => undefined} />
+      </>
+    )
+    const drawn = render(page(null))
+    const box = screen.getByRole('textbox', { name: 'Message Session' })
+    const search = screen.getByRole('textbox', { name: 'Search' })
+    await act(async () => void (await startNewSession({ projectId: A })))
+    search.focus()
+    drawn.rerender(page('s'))
+    expect(document.activeElement).toBe(search)
+    // Closed again: the field does not jump in later.
+    search.blur()
+    drawn.rerender(page(null))
+    drawn.rerender(page('s'))
+    expect(document.activeElement).not.toBe(box)
+
+    drawn.rerender(page(null))
+    search.focus()
+    await act(async () => void (await startNewSession({ projectId: A })))
+    drawn.rerender(page('s'))
+    expect(document.activeElement).toBe(box)
   })
 })

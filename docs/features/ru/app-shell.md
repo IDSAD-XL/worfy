@@ -142,6 +142,8 @@ Badge её rail — число Ready to check в Project-ах, которые п
 
 **Секция Sessions** показывает live Session-ы, а под ними законченные Session-ы открытого Project-а в группе «Finished», каждую
 с Archive: см. [Session](sessions.md#session). «New session» и «Product Session» сразу открывают новую Session.
+Когда sidebar уже 264 пикселей, «All Projects» или имя Project-а занимает свою строку под заголовком, а кнопки, которым не
+хватает места рядом, стоят друг под другом, и всё читается целиком.
 
 В группе другого Project-а Session показывает имя, которое ей даёт Claude Code, иначе «Session <id>», и «terminal» или
 «desktop». Canvas того Project-а не читается, поэтому его Session-ы worfy там не помечены «worfy». «New session», «Product

@@ -11,7 +11,7 @@ Session уводила на Canvas, и чат открывался только 
 
 ## 2. Почему законченные Session-ы не уходили сами
 
-Code: `src/renderer/canvas/history.ts:625-627` · key lines: 627
+Code: `src/renderer/canvas/history.ts:629-631` · key lines: 631
 
 ```ts
     // The undo of a layout command (Tidy up, Arrange by Epic) is no more the user's work with each Node than the command
@@ -60,11 +60,11 @@ Code: `src/main/layout/archive.ts:649-653` · key lines: 651
 - Почему здесь: какие Session-ы живы и чья очередь ждёт, знает main; `src/main/layout/archive.ts` назван в Ticket-е.
 - Без него: одно нажатие потеряло бы сообщения, которые человек уже отправил.
 - Требование: [Что делаем](../issues/553-законченные-session-в-sidebar-и-archive.md#что-делаем)
-- Риски и пробелы test-ов: Keep, закрепление, живые, очередь и сбой списка worktree проверены в `test/contract/layout-archive.test.ts`. Более старый worfy на Linked machine не знает `all` и ответит по обычному правилу.
+- Риски и пробелы test-ов: Keep, закрепление, живые, очередь и сбой списка worktree проверены в `test/contract/layout-archive.test.ts`, связь с очередями настоящего main — в `test/contract/main-archive-wiring.test.ts`. Более старый worfy на Linked machine не знает `all` и ответит по обычному правилу.
 
 ## 5. Один шаг и свой Undo
 
-Code: `src/renderer/canvas/archive-now.ts:45-49` · key lines: 46, 49
+Code: `src/renderer/canvas/archive-now.ts:48-52` · key lines: 49, 52
 
 ```ts
   const before = history.latest
@@ -78,35 +78,52 @@ Code: `src/renderer/canvas/archive-now.ts:45-49` · key lines: 46, 49
 - Почему здесь: «Archive finished sessions now» уже отправляет такой шаг из этого файла.
 - Без него: Undo в toast-е вернул бы Session-ы, а их шаг остался бы в истории, и следующее ⌘Z ушло бы впустую.
 - Требование: [Что делаем](../issues/553-законченные-session-в-sidebar-и-archive.md#что-делаем)
-- Риски и пробелы test-ов: если шаг устарел или вытеснен из истории, Undo просит main вернуть партию; проверено для шага, который изменил другой экран.
+- Риски и пробелы test-ов: если шаг устарел или вытеснен из истории, Undo просит main вернуть партию; проверено для шага, который изменил другой экран. Если в Undo отказано, шаг остаётся для ⌘Z: test в `test/unit/finished-sessions.test.tsx`.
 
 ## 6. Новая Session сразу открывается
 
-Code: `src/renderer/session/new-session.ts:21-29` · key lines: 23, 25, 26, 27
+Code: `src/renderer/session/new-session.ts:21-30` · key lines: 22, 24, 26, 27, 28
 
 ```ts
 export async function startNewSession({ projectId, vendor, kind }: NewSession): Promise<string | undefined> {
+  const from = focusedLayer()
   const result = await invoke('sessions.new', { projectId, ...(vendor === undefined ? {} : { vendor }), ...(kind === undefined ? {} : { kind }) })
   if (!result.ok) return result.error
   const open = projectsNow()
   if ((open !== undefined && open.activeId !== projectId) || isLeaving(projectId)) return undefined
-  askFieldFocus(result.value.nodeId)
+  askFieldFocus(result.value.nodeId, from)
   openSession({ nodeId: result.value.nodeId, projectId })
   return undefined
 }
 ```
 
-- Что делает: отказ возвращает словами и вид не трогает; иначе просит фокус для поля новой Session и показывает её.
+- Что делает: отказ возвращает словами и вид не трогает; иначе просит фокус для поля новой Session и показывает её. `from` — слой, из которого её просили: диалог, открытый позже, фокус сохраняет.
 - Почему здесь: sidebar и Command palette раньше делали это каждый по-своему, и «New session» уводила на Canvas.
 - Без него: до первого сообщения оставался двойной щелчок по карточке.
 - Требование: [Что делаем](../issues/553-законченные-session-в-sidebar-и-archive.md#что-делаем)
 - Риски и пробелы test-ов: фокус проверен на поле отдельно от всего окна; целый путь смотрит e2e через `toNewSessionNode`, локально он не запускался.
 
-## 7. Как проверено
+## 7. Только что законченная Session стоит первой
 
-- `pnpm test` по 143 файлам затронутых модулей и стилей: exit 0; `types.sh` и eslint по изменённым файлам: exit 0.
-- Восемь мутантов новых правил красные; один сначала выжил, для него добавлен test с Codex thread-ом.
-- Снимки раздела 240 и 264 px в обеих темах; окно Electron и e2e не запускались.
+Code: `src/renderer/claude-home/useClaudeHome.ts:293-295` · key lines: 294, 295
+
+```ts
+  const running = new Set(result.value.live.map((session) => session.sessionId))
+  const ended = entry.live?.some((session) => !running.has(session.sessionId)) === true
+  if (fresh.length > 0 || changed.length > 0 || ended) void refreshAll(root)
+```
+
+- Что делает: когда Session выходит из списка живых, окно читает историю Project-а ещё раз.
+- Почему здесь: здесь окно решает, когда перечитать историю, и это одно место для всех, кто её показывает.
+- Без него: Session трёхдневной давности, которую продолжили и закончили, стояла бы последней со словами «3 days ago».
+- Требование: [Что делаем](../issues/553-законченные-session-в-sidebar-и-archive.md#что-делаем)
+- Риски и пробелы test-ов: Codex не называет живых Session-ов, и их время догоняет до 30 с.
+
+## 8. Как проверено
+
+- `pnpm test` по файлам затронутых модулей и стилей: exit 0; `types.sh` и eslint по изменённым файлам: exit 0.
+- Пятнадцать мутантов новых правил красные; один сначала выжил, для него добавлен test с Codex thread-ом.
+- Снимки раздела от 220 до 320 px в обеих темах: при 240 px заголовок и кнопки видны целиком; окно Electron и e2e не запускались.
 
 ## Проверить себя
 
@@ -115,4 +132,4 @@ export async function startNewSession({ projectId, vendor, kind }: NewSession): 
    - Строки: `src/main/layout/archive.ts:649-653`
 2. Почему ⌘Z одной команды раскладки задерживал архив сразу всех Session-ов?
    - Ответ: отмена двигала каждый Node без пометки `arrange`, и main ставил каждому свежее касание.
-   - Строки: `src/renderer/canvas/history.ts:625-627`
+   - Строки: `src/renderer/canvas/history.ts:629-631`

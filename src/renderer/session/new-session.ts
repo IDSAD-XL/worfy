@@ -7,7 +7,7 @@ import type { SessionKind } from '../../shared/ipc/sessions'
 import { invoke } from '../ipc'
 import { projectsNow } from '../projects/useProjects'
 import { isLeaving } from '../projects/switch-hold'
-import { askFieldFocus } from './field-focus'
+import { askFieldFocus, focusedLayer } from './field-focus'
 import { openSession } from './navigation'
 
 export interface NewSession {
@@ -19,11 +19,12 @@ export interface NewSession {
 
 /** Asks main for the Session and opens it. Resolves to main's answer to a refusal, else to undefined. */
 export async function startNewSession({ projectId, vendor, kind }: NewSession): Promise<string | undefined> {
+  const from = focusedLayer()
   const result = await invoke('sessions.new', { projectId, ...(vendor === undefined ? {} : { vendor }), ...(kind === undefined ? {} : { kind }) })
   if (!result.ok) return result.error
   const open = projectsNow()
   if ((open !== undefined && open.activeId !== projectId) || isLeaving(projectId)) return undefined
-  askFieldFocus(result.value.nodeId)
+  askFieldFocus(result.value.nodeId, from)
   openSession({ nodeId: result.value.nodeId, projectId })
   return undefined
 }

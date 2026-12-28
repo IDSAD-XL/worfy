@@ -666,12 +666,40 @@ describe('history: the undo of one step a toast names (undoStep, worfy-polish 55
     expect(sent).toEqual([])
   })
 
-  it("a refusal is main's reason", async () => {
+  it("a refusal is main's reason, and the step stays for ⌘Z", async () => {
     await user({ op: 'move', id: 'a', x: 0, y: 500 })
     const step = history().latest!
+    await user({ op: 'move', id: 'b', x: 400, y: 500 })
     agent({ op: 'remove', id: 'a' })
     expect(await history().undoStep(step)).toEqual(expect.any(String))
-    expect(history().size).toBe(0)
+    expect(history().size).toBe(2)
+    expect(history().latest).not.toBe(step)
+  })
+
+  it('on a read-only screen it sends nothing, says why, and the step stays for when it may again', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const { answerReadOnly } = await import('../../src/renderer/projects/read-only-now')
+    answerReadOnly(() => 'read-only access')
+    try {
+      expect(await history().undoStep(step)).toBe('read-only access')
+      expect(sent).toEqual([])
+      expect(history().latest).toBe(step)
+    } finally {
+      answerReadOnly(() => null)
+    }
+    expect(await history().undoStep(step)).toBeUndefined()
+    expect(nodeOf('a')?.y).toBe(0)
+  })
+
+  it('waits for the undo asked before it: a step ⌘Z has just taken back is not undone twice', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const [byKey, byToast] = await Promise.all([history().undo(), history().undoStep(step)])
+    expect([byKey, byToast]).toEqual([true, false])
+    expect(sent).toHaveLength(1)
   })
 })
 

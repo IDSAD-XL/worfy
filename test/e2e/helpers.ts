@@ -1278,6 +1278,9 @@ export async function toNewSessionNode(window: Page): Promise<void> {
   await expect(view.getByRole('textbox', { name: 'Message Session' })).toBeFocused()
   const nodeId = await view.getAttribute('data-node-id')
   await window.keyboard.press('ControlOrMeta+k')
+  // With an empty field the list ends at 50 rows, and a Project with many Tickets has more before the Nodes. The row of a
+  // Session matches this word by its title or by its detail.
+  await window.getByTestId('palette-input').fill('session')
   await window.locator(`[data-testid="palette-option"][data-command="node:${nodeId}"]`).click()
   await expect(window.getByTestId('command-palette')).toHaveCount(0)
   await expect(viewButton(window, 'canvas')).toHaveAttribute('aria-pressed', 'true')

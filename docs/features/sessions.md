@@ -154,8 +154,8 @@ each Vendor's sign-in, and a badge shows each Session's Vendor: all three are on
 **A new Session opens at once.** "New session" and "Product Session" of the sidebar, and their commands of the Command
 palette, show the Session view of the new Session with the focus in its input field. Its Node stands on the Canvas as
 before. A refusal says its reason where it was asked for, the section or the palette, and changes no view. If you went to
-another Project before the Session was there, you stay where you are, and the Session waits on its Canvas. A Session that
-a Schedule, Autopilot or an agent starts changes no view.
+another Project before the Session was there, you stay where you are, and the Session waits on its Canvas. A dialog or the
+Command palette you opened meanwhile keeps the focus. A Session that a Schedule, Autopilot or an agent starts changes no view.
 
 **Product Session.** A Product Session is a Session of kind `product`: the Product owner's advisor, apart from the
 development Sessions. It starts from the "Product Session" button of the sidebar's Sessions section, next to "New session"
@@ -423,7 +423,8 @@ custom title, then the AI title, then the first prompt.
 **Finished Sessions in the sidebar.** Under the live Sessions of the open Project stands the group "Finished": its
 Sessions that have a Node on the Canvas and no running process, without the Orchestrator, the one that wrote last first.
 A row shows the name and when the Session last wrote, such as "3 days ago"; a click opens it as a live row does. The first
-five show, "Show N more" the rest. The group is not there with nothing finished, "N live" and the badge do not count it,
+five show, "Show N more" the rest. As a Session ends, the window reads the history again, so its row comes first with the
+time of its last record; a Codex Session's time follows within about half a minute. The group is not there with nothing finished, "N live" and the badge do not count it,
 and the other Projects under "All Projects" have none. A Codex thread that changed within the last 10 minutes is not in
 it: it may still run in its terminal.
 
@@ -433,7 +434,8 @@ in the group's heading takes every one that can go, the rows not shown too, what
 toast "Archived N finished sessions" and Undo. A Session the automatic archive leaves says why: "kept", "pinned",
 "Product Session", or "interrupted" when a restart cut it off. The first two cannot be archived until you take Keep or the
 pin away, so their icon is inactive and says so; the icon takes the other two. "Archive all" leaves a Session with a
-message that waits since a restart. On a read-only screen of a Linked machine every Archive is inactive with the usual
+message that waits since a restart, and says so when none could go. When an Undo is refused, ⌘Z still has the step. On a
+read-only screen of a Linked machine every Archive is inactive with the usual
 reason.
 
 **Where a Session was started.** The history and the read-only view of a Session ([Transcripts](transcripts-and-usage.md))

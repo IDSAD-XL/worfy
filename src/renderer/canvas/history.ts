@@ -113,19 +113,23 @@ export class History {
   }
 
   /**
-   * Undoes `step` alone, wherever it stands among the steps done: the Undo of a toast, which names its own action. The
-   * step leaves the history. Resolves to false when it is not there any more or another screen changed its Nodes since:
-   * nothing is sent then. Else to the reason it was refused, or undefined.
+   * Undoes `step` alone, wherever it stands among the steps done: the Undo of a toast, which names its own action. An
+   * undone step leaves the history, and so does one whose Nodes another screen changed since: false then, as for a step
+   * that is not there any more, and nothing is sent. Else resolves to undefined, or to the reason it was refused: a
+   * read-only screen, or main's own. A refused step stays where it was, for ⌘Z.
    */
   undoStep(step: HistoryStep): Promise<string | undefined | false> {
     const next = this.queue.then(async () => {
-      const at = this.past.indexOf(step)
-      if (at === -1) return false
-      this.past.splice(at, 1)
+      if (!this.past.includes(step)) return false
+      const readOnly = readOnlyNow()
+      if (readOnly !== null) return readOnly
       const stale = step.stale?.() === true
-      const error = stale ? false : await step.undo()
+      const error = stale ? undefined : await step.undo()
+      if (error !== undefined) return error
+      // A step pushed meanwhile may have taken this one out by the depth.
+      this.past = this.past.filter((each) => each !== step)
       step.drop?.()
-      return error
+      return stale ? false : undefined
     })
     this.queue = next.catch(() => undefined)
     return next

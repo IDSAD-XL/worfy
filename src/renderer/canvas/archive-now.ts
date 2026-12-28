@@ -26,8 +26,11 @@ export async function archiveFinishedNow(projectId: string, channel: LayoutChann
   return applyRecorded(projectId, { op: 'archive', batch: crypto.randomUUID(), nodes: result.value.map(({ id, rule }) => ({ id, rule })) }, channel)
 }
 
-/** What «Archive all» says when main takes none of the Sessions: each is kept, pinned, runs again or has a message waiting. */
-export const NOTHING_TO_ARCHIVE = 'Nothing was archived: these Sessions are kept, pinned, running again, or have a message waiting since the restart'
+/**
+ * What «Archive all» says when main takes none of the Sessions. Main names no reason: a message may wait in the queue, one
+ * may run again, the worktrees may not have been listed, or an older worfy on a Linked machine does not know `all`.
+ */
+export const NOTHING_TO_ARCHIVE = 'Nothing was archived: none of these Sessions could go now. Archive on a row takes that one alone'
 
 /**
  * Archives those of `nodeIds`, the finished Sessions the sidebar lists, that main says can go, as one step of the undo
