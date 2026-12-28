@@ -123,7 +123,7 @@ describe('the Chat that may do everything', () => {
 
   it("closes worfy's own keys and tokens to its file tools, by path", () => {
     expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Bash(gh auth token:*)']) } })
-    expect(secretFileRules(['C:\\Users\\me\\AppData\\worfy (dev)'], 'win32')).toContain('Read(//c/Users/me/AppData/worfy ?dev?/link/secrets.json*)')
+    expect(secretFileRules(['C:\\Users\\someone\\AppData\\worfy (dev)'], 'win32')).toContain('Read(//c/Users/someone/AppData/worfy ?dev?/link/secrets.json*)')
   })
 })
 
