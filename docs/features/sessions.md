@@ -434,7 +434,9 @@ badge and the chip `unknown`; an older one gets its Node through Show. Its trans
 labelled `codex`. Resume of such a Node, or of its history row, continues the same Codex thread on a live Node in its place;
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
-**Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
+**Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
+picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), the level a
+Codex Session runs at while none is picked, and the permission mode the Session last reported, where it is not the picked one.
 Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
 after a second, and the pause between two tries doubles, up to a minute.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
@@ -442,12 +444,13 @@ owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
   The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session reports it runs on — its last
-  `system/init`, else the model its view names, as the header does: Claude Code may label `opus` "Opus 5.5" while it
+  `system/init`, else the model its view names: Claude Code may label `opus` "Opus 5.5" while it
   runs `claude-opus-5-6`, and the row then reads "Opus 5.6"; only the family and version change ("Opus (1M context)"
   reads "Opus 5.6 (1M context)"). Before the Session names a model, while a just picked model waits for the next
   `system/init`, for a model of another family and for an id of another form, the row keeps Claude Code's label.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
-  own model is a Haiku, the Session asks for Sonnet. A picked model shows in the header at once.
+  own model is a Haiku, the Session asks for Sonnet. After a pick the tooltip says that the
+  Session will name the model on its next turn.
 - Effort: low, medium, high, xhigh, max, as far as the model supports them. A slider sends the choice after 600 ms of rest
   or when its popover closes.
 - Permission mode: Bypass permissions (the default), Accept edits, Ask before tools, Plan only.
@@ -699,10 +702,12 @@ the text as a new comment.
   when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
-and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
+and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Week,
 the switch `Transcript | Sequence`, "Detailed" (over the Transcript only) and Interrupt; Sequence is on
-[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor "Detailed". In a header under 1400 px wide (the default window) the switch shows
-its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor "Detailed". In a header under 1300 px wide (the default window) the switch shows
+its icons only and Week drops its trailing words «this session»: their room goes to the Session's name in the picker, up to
+420 px. A header short of room shortens that name first, then the title; under about 790 px it hides the Vendor and shows the
+state as its icon. Week is the share
 of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
 Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
@@ -797,7 +802,7 @@ and Getting started stand at the right edge of the conversation, left of the pan
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
 one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
-conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
+conversation, as the palette's "Go to Orchestrator" does. A header under 1300 pixels wide shows its arrow alone, so the
 header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.
 
 The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its

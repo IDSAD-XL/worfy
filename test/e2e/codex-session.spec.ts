@@ -158,10 +158,10 @@ test('a Codex Session: its presets, its slash menu and its approval with four an
 })
 
 // worfy-polish 52: a thread that names no model (thread/start answers an empty one) on Default model and
-// effort. The header names the model the turn runs on, Codex's default of `model/list`, and the
-// effort that model runs at, marked as the default; the tooltip speaks of Codex, not Claude Code.
+// effort. The tooltips of the pickers under the input field name the model the turn runs on, Codex's default of
+// `model/list`, and the effort that model runs at with none picked (the header did until worfy-polish ticket 559).
 // The fake plays test/fixtures/codex-scripts/default-model.jsonl.
-test('a Codex Session on Default: the header names the default model and its default effort', async () => {
+test('a Codex Session on Default: the tooltips of its pickers name the default model and its default effort', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_AGENT_SCRIPT: 'turn', CODEX_HOME: codexHome, WORFY_CODEX_SCRIPT: 'default-model', WORFY_CODEX_LOG: codexLog } })
   try {
     const { window } = launched
@@ -173,30 +173,30 @@ test('a Codex Session on Default: the header names the default model and its def
     await live.getByTestId('session-node-title').dblclick()
     const view = window.getByTestId('session-view')
     await expect(view.getByTestId('session-vendor')).toHaveText('Codex')
-    const effort = view.getByTestId('session-effort')
-    await expect(effort).toHaveText('medium')
-    await expect(effort).toHaveAttribute('data-default', 'true')
-    await expect(effort.locator('..')).toHaveAttribute('title', /or the model's default level/)
+    const effort = view.getByTestId('picker-effort')
+    await expect(effort).toHaveAttribute('data-value', '')
+    await expect(effort).toHaveAttribute('title', /^No level is picked: Codex runs at medium,/u)
 
     const field = view.getByTestId('message-input').getByRole('textbox')
     await field.fill('hi')
     await field.press('Enter')
-    await expect(view.getByTestId('session-model')).toHaveText('gpt-5.5-codex')
-    await expect(effort).toHaveText('medium')
-    await expect(effort).toHaveAttribute('data-default', 'true')
+    await expect(view.getByTestId('picker-model')).toHaveAttribute('title', /\ngpt-5\.5-codex$/u)
+    await expect(effort).toHaveAttribute('title', /^No level is picked: Codex runs at medium,/u)
     expect(sent().filter((message) => message.method === 'turn/start').map((message) => message.params?.['model'])).toEqual([undefined])
     await screenshots(window, 'codex-default-header', view.locator('.w-session__header'))
 
-    // At the default window, 1280 px (src/shared/window/bounds.ts), the model's name gives way but keeps
-    // some room: a mark such as « (default)» in the effort's text took all of it, and the cell read empty.
-    // The sidebar is 24 px wider since worfy-polish ticket 94 (264 px): the cell keeps 18 px there, its first
-    // characters and the «…», so the floor is 12 px, no longer 20.
+    // At the default window, 1280 px (src/shared/window/bounds.ts), the header has room for the Session picker's
+    // floor of 140 px at least (session.css), and Interrupt stays inside.
     await launched.app.evaluate(({ BrowserWindow }) => {
       const [win] = BrowserWindow.getAllWindows()
       win?.setContentSize(1280, win.getContentSize()[1] ?? 800)
     })
     await expect.poll(() => window.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(1280)
-    await expect.poll(() => view.getByTestId('session-model').evaluate((element) => element.clientWidth)).toBeGreaterThan(12)
+    await expect.poll(async () => (await view.getByTestId('session-picker').boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(139)
+    const header = await view.locator('.w-session__header').boundingBox()
+    const interrupt = await view.getByTestId('session-interrupt').boundingBox()
+    if (header === null || interrupt === null) throw new Error('the header or Interrupt has no box')
+    expect(interrupt.x + interrupt.width).toBeLessThanOrEqual(header.x + header.width)
   } finally {
     await launched.close()
   }

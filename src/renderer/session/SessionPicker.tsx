@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type CSSProperties } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useOrchestratorView, useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { useClaudeHome } from '../claude-home/useClaudeHome'
@@ -11,11 +11,7 @@ import { pickerSessions, pickerValue } from './session-picker'
 // The Session picker in the header of the Session view (worfy-polish ticket 44): the shared Select
 // (theme/Select.tsx) over the rows of session-picker.ts. A pick shows that Session at once, as a
 // double click on its Node does (navigation.ts, openSession); on a read-only screen it writes nothing.
-
-// It gives way with the model when the header is short of room; a longer name ends in «…». In a Product Session's
-// header it stops at 140 px (session.css, `.w-session__picker`; worfy-polish ticket 137: it shrank to an empty box).
-// A plain header keeps no floor: there the model shares the shrink with it, and a floor left the model none.
-const PICKER_STYLE: CSSProperties = { flex: '0 1 auto', maxWidth: 240 }
+// How wide it is, and how it gives way in a header short of room: session.css, `.w-session__picker`.
 
 /** Asks main for the Orchestrator's view, so its row has its state while another Session is shown. */
 function FollowOrchestrator({ nodeId }: { nodeId: string }) {
@@ -55,7 +51,6 @@ export function SessionPicker({ projectId, shown, shownTitle }: SessionPickerPro
         hint={shownName}
         data-testid="session-picker"
         className="w-session__picker"
-        style={PICKER_STYLE}
         onChange={(nodeId) => {
           const entry = entries.find((each) => each.nodeId === nodeId)
           if (entry !== undefined) openSession(entry.opens)

@@ -110,7 +110,8 @@ const SUBAGENT_CHIPS: Record<SubagentStatus, { status: Status; label: string }> 
 const styles = {
   composer: { fontSize: 'var(--text-13)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' },
   problem: { color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
-  source: { fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
+  /** Gives way with the Session picker, before the title (session.css, `.w-session__title`). */
+  source: { fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flexShrink: 10000 },
   back: { width: 26, padding: 0, justifyContent: 'center' },
   link: { padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 2 },
 } satisfies Record<string, CSSProperties>

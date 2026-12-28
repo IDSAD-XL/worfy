@@ -209,8 +209,9 @@ test('the Session view: opened from the Orchestrator Node, a turn, an interrupte
     await expect(view.getByTestId('session-state')).toHaveText('idle')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
     await expect(view.getByTestId('session-cost').locator('..')).toHaveAttribute('title', /\$0\.0021 API-equivalent/u)
-    await expect(view.getByTestId('session-model')).toHaveText('claude-haiku-4-5-20251001')
-    await expect(view.getByTestId('session-permissions')).toHaveText('bypass')
+    // The model the Session runs on is in the tooltip of its picker, under the input field (worfy-polish ticket 559).
+    await expect(view.getByTestId('picker-model')).toHaveAttribute('title', /\nclaude-haiku-4-5-20251001$/u)
+    await expect(view.getByTestId('picker-permissions')).toHaveAttribute('title', 'Bypass permissions')
     // main sends `orchestrator.changed` (the header) before the `agent.event` of the same change.
     await expect.poll(async () => (await states(window)).slice(-2)).toEqual(['busy', 'idle'])
 
@@ -345,7 +346,7 @@ test('a turn’s work is one line of icons, its error in sight; «Detailed» dra
     await expect(view.getByTestId('work-error')).toHaveText('EditString to replace not found in file.')
     const line = await view.getByTestId('work-strip').locator('.w-work__line').boundingBox()
     expect(line?.height).toBeLessThanOrEqual(28)
-    // At 1280 px the header keeps the title whole and Interrupt inside it; the model's name gives way.
+    // At 1280 px the header keeps the title whole and Interrupt inside it; the Session picker gives way.
     const title = view.locator('.w-session__title')
     await expect(title).toHaveText('Orchestrator · alpha')
     expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)

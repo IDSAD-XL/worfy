@@ -42,13 +42,13 @@
   border-bottom: 1px solid var(--border);
   min-width: 0;
   overflow: hidden;
-  /* Its width says whether «← Orchestrator» shows its word (below). */
+  /* Its width says what shows its words and what gives way (below); it is the width inside the padding, 30 px less than the header. */
   container: w-session-bar / inline-size;
 }
 
 /* «← Orchestrator» in the header of any Session but the Orchestrator (worfy-project-panel ticket 03,
    project-panel/ToOrchestrator.tsx): the arrow alone, as wide as the icon it stands in place of, so a header short
-   of room loses nothing to it (at 1280 px the model's name keeps 18 px); its word only in a header with room to spare. */
+   of room loses nothing to it; its word only in a header with room to spare. */
 .w-session__button.w-session__to-orchestrator {
   width: 24px;
   padding: 0;
@@ -59,7 +59,7 @@
   display: none;
 }
 
-@container w-session-bar (width >= 1400px) {
+@container w-session-bar (width >= 1270px) {
   .w-session__button.w-session__to-orchestrator {
     width: auto;
     padding: 0 9px 0 7px;
@@ -120,12 +120,12 @@
   font-weight: 600;
   white-space: nowrap;
   /*
-   * A header short of room never cuts the buttons at its right end (Detailed, Interrupt): the
-   * model's value gives way first (.w-session__fact--model), the title only once that is not enough.
-   * Shrink is weighed by size, so the title's weight is tiny: a few pixels of overflow round to none
-   * on the title.
+   * A header short of room never cuts the buttons at its right end (Detailed, Interrupt): the Session
+   * picker gives way first, down to its floor (.w-session__picker), the title only once that is not
+   * enough. Shrink is weighed by size, so the picker's weight dwarfs the title's: a few pixels of
+   * overflow round to none on the title.
    */
-  flex-shrink: 0.0001;
+  flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -134,6 +134,15 @@
 .w-session__dot {
   color: var(--text-muted);
   font-weight: 400;
+}
+
+/* The Session picker (SessionPicker.tsx): as wide as its Session's name up to 420 px, the room the model, the effort and
+   the permission mode had in the header (worfy-polish ticket 559); short of room it ends in «…» and stops at 140 px,
+   never an empty box (ticket 137). Two classes: theme/select.css sets the widths of every Select. */
+.w-session__header .w-session__picker {
+  flex: 0 10000 auto;
+  min-width: 140px;
+  max-width: 420px;
 }
 
 .w-session__divider {
@@ -153,18 +162,6 @@
   white-space: nowrap;
 }
 
-.w-session__fact--model {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.w-session__fact--model .w-session__fact-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .w-session__fact-label {
   color: var(--text-muted);
 }
@@ -173,33 +170,10 @@
   font-weight: 600;
 }
 
-/* A level the Vendor runs by default, not one picked (a Codex Session at Default effort; worfy-polish 52). */
-.w-session__fact-value--default {
-  font-weight: 400;
-  color: var(--text-muted);
-}
-
 .w-session__cost {
   font-size: var(--text-13);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.w-session__mode {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-chip);
-  background: var(--surface-raised);
-  color: var(--text-secondary);
-  font-size: var(--text-11);
-  font-weight: 600;
-}
-
-.w-session__mode--bypass {
-  background: var(--blocked-bg);
-  color: var(--blocked-text);
 }
 
 .w-session__spacer {
@@ -211,20 +185,20 @@
  * A Product Session's header short of room (worfy-polish ticket 137, the owner's screenshot of 2026-11-20).
  * The share of accepted advice, with its divider, gives way first: its shrink weight dwarfs every other one,
  * so it ends in «…» while the Session picker keeps its width; the picker then shrinks to its floor of 140 px
- * (`.w-session__picker` below), never to an empty box. A narrower header drops the share altogether, then shows the
+ * (`.w-session__picker` above), never to an empty box. A narrower header drops the share altogether, then shows the
  * state chip as its icon alone (the word stays for a screen reader and in the chip's kit tooltip), and the
  * narrowest drops the Vendor, so Interrupt stays inside the header down to the smallest window.
  */
-/* The Session picker's floor, a Product Session's header only: in a plain one the model shares the shrink. */
-.w-session--product .w-session__picker {
-  min-width: 140px;
+/* The share of advice stands in this header: the picker leaves it the room. */
+.w-session--product .w-session__header .w-session__picker {
+  max-width: 240px;
 }
 
 .w-session__advice {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex: 0 1000 auto;
+  flex: 0 10000000 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -247,12 +221,6 @@
   .w-session__advice {
     display: none;
   }
-
-  /* With the share gone and the picker at its floor, the title is left alone to shrink, and with its tiny weight
-     (flex factors under 1 in sum shrink by that fraction only) it pushed Interrupt out of the header. */
-  .w-session__title {
-    flex-shrink: 1;
-  }
 }
 
 @container w-session-header (width < 640px) {
@@ -271,6 +239,29 @@
 @container w-session-header (width < 600px) {
   .w-session__vendor {
     display: none;
+  }
+}
+
+/* The other Sessions' header in a small window beside the sidebar: the Vendor goes (the rail and the pickers name it),
+   the state chip is its icon alone, as above, and in the smallest window the picker is narrower, so Interrupt stays inside. */
+@container w-session-bar (width < 760px) {
+  .w-session:not(.w-session--product) .w-session__vendor {
+    display: none;
+  }
+
+  .w-session:not(.w-session--product) .w-session__state-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container w-session-bar (width < 640px) {
+  .w-session:not(.w-session--product) .w-session__header .w-session__picker {
+    min-width: 90px;
   }
 }
 
@@ -321,14 +312,13 @@
   display: none;
 }
 
-/* The switch takes about 66 px of a header short of room (at 1280 px the model's name kept 18 px before it). The
-   words «this session» after the week's share give those back below 1400 px: «Week ≈1.6%» stays, and the field's
-   tooltip says whose share it is. */
+/* The words «this session» after the week's share leave their room to the Session's name below 1300 px: «Week ≈1.6%»
+   stays, and the field's tooltip says whose share it is. */
 .w-session__fact-label--share-tail {
   display: none;
 }
 
-@container w-session-bar (width >= 1400px) {
+@container w-session-bar (width >= 1270px) {
   .w-session__fact-label--share-tail {
     display: inline;
   }

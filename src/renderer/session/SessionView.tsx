@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { AgentEvent } from '../../shared/agent/events'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
@@ -20,8 +19,7 @@ import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { showToast } from '../toast/toasts'
-import { apiDollars, permissionLabel, shareHeading } from './format'
-import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from './header-facts'
+import { apiDollars, shareHeading } from './format'
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
@@ -56,10 +54,10 @@ import { useSessionDetailed } from './transcript-view'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
-// full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), model,
-// effort, permission mode and the share of the week (once its Cost), and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
-// servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the right the rail, made of the blocks in
-// rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
+// full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), the share of the week (once its
+// Cost), and an Interrupt button; the transcript; the input field, whose bar holds the model, the effort and the permission
+// mode (composer/Pickers.tsx) and the chip of its MCP servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on
+// the right the rail, made of the blocks in rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
 // or else the active Project's Orchestrator. The Orchestrator has the Project panel in place of the rail, whose
 // tab Session holds the rail's blocks (project-panel/ProjectPanel.tsx, worfy-project-panel ticket 03); every other
 // Session has «← Orchestrator» in its header. When main refuses to start the Orchestrator, «Starting the
@@ -77,7 +75,7 @@ import './session.css'
 // A Product Session (a Session Node of kind `product`, worfy-product-session ticket 07) is headed
 // «Product Session» and has its own body (ProductSessionPanel.tsx): the Mind map, a divider and the
 // chat, with an agents strip in place of the rail and no Binding. As in the owner's prototype (ticket 19),
-// its header names the topic and has no Model, Effort, Permissions, Week or «Compact / Detailed», its chat has a
+// its header names the topic and has no Week or «Compact / Detailed», its chat has a
 // heading of its own and draws the conversation only, and its input field has no pickers, meter or queue.
 
 export interface SessionViewProps {
@@ -157,21 +155,6 @@ function ReadOnlyOrchestrator({ projectId, projectName, hint }: { projectId: str
     )
   }
   return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} />
-}
-
-/** The Session's model and permission mode as its last system/init and system/status said. */
-function sessionFacts(events: readonly AgentEvent[]): { model: string | null; permissionMode: string | null } {
-  let model: string | null = null
-  let permissionMode: string | null = null
-  for (const event of events) {
-    if (event.type === 'init') {
-      model = event.model
-      permissionMode = event.permissionMode
-    } else if (event.type === 'status' && event.permissionMode !== null) {
-      permissionMode = event.permissionMode
-    }
-  }
-  return { model, permissionMode }
 }
 
 interface SessionPanelProps {
@@ -264,14 +247,13 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // a live event keeps its row as the turns before it grow or shrink.
   const firstIndex = log.first - (events.length - live.length)
   const history = useMemo(() => promptHistory(live), [live])
-  const facts = useMemo(() => sessionFacts(live), [live])
   const state = view?.state ?? 'starting'
   // A window that opened or reloaded after a request went out asks main for the open ones, so their cards
   // stand in the transcript, a Product Session's chat too (worfy-product-session ticket 30).
   const { unseen } = useWaitingRequests(sessionId, view === undefined ? null : state)
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
-  const { settings, modelPick, queue } = useSessionControls(sessionId)
+  const { queue } = useSessionControls(sessionId)
   // The SDK session id: the live id once it is Claude Code's own — a resumed Session's is a temporary
   // `pending-…` until system/init (src/main/agent/session.ts) — else the one the Session resumes.
   const claudeSessionId = sessionId !== null && !sessionId.startsWith('pending-') ? sessionId : (transcriptId ?? null)
@@ -312,11 +294,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
             settle: loadPast,
           },
   })
-  // A model picked since the last system/init shows at once, as the picker shows it; the next
-  // init names the model it runs (store.ts, modelPick; worfy-week ticket 12). Claude Code's
-  // default model is «default» until then: only init says which model it stands for.
-  // An empty name reads as unknown («—»), as none does (worfy-polish 52).
-  const model = headerModel(modelPick, facts.model, view?.model ?? null)
   const heading = orchestrator !== undefined || nodeSession === undefined ? 'Orchestrator' : product ? 'Product Session' : 'Session'
   // The Vendor whose agent runs the Session, the Orchestrator's too (worfy-multi-vendor ticket 24, worfy-polish ticket
   // 310): its view's, else the one its Node saved, Claude Code for a Node saved without one.
@@ -327,10 +304,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const conversationVendor = orchestratorNode && claudeSessionId !== sessionId ? savedVendor : vendor
   // «orch» is the Orchestrator's alone (worfy-daily ticket 24); any other Session answers by its Vendor's name, «claude» or «codex».
   const assistantLabel = orchestrator !== undefined || orchestratorNode ? 'orch' : vendorLabel(vendor, 'agent')
-  // A Codex Session with no level picked shows its model's default level (header-facts.ts; worfy-polish 52).
-  const runningModel = headerModel(null, facts.model, view?.model ?? null)
-  const codexModels = useCodexModels(sessionId, vendor, runningModel)
-  const effort = headerEffort(settings?.effort ?? null, vendor, codexDefaultEffort(codexModels, modelPick, runningModel))
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
@@ -516,47 +489,12 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
         <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
-        {/* A Product Session's header has no Model, Effort, Permissions, Week or «Compact / Detailed» (ticket 19, Q3), and no
-            layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
+        {/* The model, the effort and the permission mode are under the input field only (composer/Pickers.tsx; the owner's
+            decision of 2026-12-28, worfy-polish ticket 559). A Product Session's header has no Week or «Compact / Detailed»
+            either (ticket 19, Q3), and no layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
         {product ? null : (
           <>
             <span className="w-session__divider" aria-hidden="true" />
-            {/* The model gives way first when the header is short of room: its value ends in «…», the whole name in the tooltip. */}
-            <span className="w-session__fact w-session__fact--model">
-              <span className="w-session__fact-label">Model</span>
-              <span
-                className="w-mono w-session__fact-value"
-                data-testid="session-model"
-                title={modelPick !== null ? 'Picked for the next turn: its system/init will name the model' : (model ?? undefined)}
-              >
-                {model ?? '—'}
-              </span>
-            </span>
-            <span className="w-session__fact" title={effort.title}>
-              <span className="w-session__fact-label">Effort</span>
-              <span
-                className={`w-mono w-session__fact-value${effort.isDefault ? ' w-session__fact-value--default' : ''}`}
-                data-testid="session-effort"
-                data-default={effort.isDefault ? 'true' : undefined}
-              >
-                {effort.text}
-              </span>
-            </span>
-            <span className="w-session__fact">
-              <span className="w-session__fact-label">Permissions</span>
-              {facts.permissionMode !== null ? (
-                <span
-                  className={`w-session__mode w-mono${facts.permissionMode === 'bypassPermissions' ? ' w-session__mode--bypass' : ''}`}
-                  data-testid="session-permissions"
-                >
-                  {permissionLabel(facts.permissionMode)}
-                </span>
-              ) : (
-                <span className="w-mono w-session__fact-value" data-testid="session-permissions">
-                  —
-                </span>
-              )}
-            </span>
             <SessionShare projectId={projectId} sessionId={claudeSessionId} vendor={vendor} cost={orchestrator?.costUsd} />
           </>
         )}

@@ -1,7 +1,6 @@
 /* The chip «MCP n/m» of a Session and its popover (McpChip.tsx, worfy-mcp-live ticket 04), in the bar under
-   the input field beside the context meter since ticket 09. Values come from tokens.css only. The chip has the
-   shape of the header's permission mode chip (.w-session__mode): 18 px, radius 4 px, 11 px semibold on surface
-   raised; it warns in the blocked colours with the warning icon, never by colour alone. The popover has the look
+   the input field beside the context meter since ticket 09. Values come from tokens.css only. The chip is
+   18 px high, radius 4 px, 11 px semibold on surface raised; it warns in the blocked colours with the warning icon, never by colour alone. The popover has the look
    of the Modes menu (.w-modes__menu): surface, 1 px border, radius 10 px, node shadow; it opens upward from the
    chip, on the popover layer (--z-popover), its height kept to the room above the chip (McpChip.tsx). */
 

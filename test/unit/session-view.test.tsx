@@ -2,7 +2,7 @@
 // renderer's event store, the input field's keys and prompt history, its pickers and queue chip
 // (composer/, ticket 19), the rail made of files in rail/, and opening the view by a double click
 // on the Orchestrator's Node.
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -276,6 +276,10 @@ const view = (overrides: Partial<OrchestratorView> = {}): OrchestratorView => ({
   version: 1,
   ...overrides,
 })
+
+/** A picker under the input field, by its testid, and what it is set to. */
+const picker = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
+const value = (testId: string) => picker(testId).getAttribute('data-value')
 
 const DEFAULTS = { model: null, effort: null, permissionMode: 'bypassPermissions' } as const
 const MODELS = [
@@ -605,8 +609,6 @@ describe('composer: pickers and queue (ticket 19)', () => {
   const modelsAsked = (): number => asked.filter((each) => each.channel === 'agent.models').length
   // The model and the permission mode are lists on the shared Select: a button that opens a
   // listbox. The effort is a button that opens a popover with a slider.
-  const picker = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
-  const value = (testId: string) => picker(testId).getAttribute('data-value')
   const list = (testId: string) => within(screen.getByTestId(`${testId}-list`))
   /** The rows of a Select, read from its open list. */
   const options = (testId: string) => {
@@ -647,7 +649,7 @@ describe('composer: pickers and queue (ticket 19)', () => {
     emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
     expect(value('picker-model')).toBe('sonnet')
     expect(picker('picker-model').textContent).toBe('ModelSonnet')
-    expect(picker('picker-model').title).toBe('Sonnet')
+    expect(picker('picker-model').title).toMatch(/^Sonnet\n/u)
     choose('picker-model', 'Default (recommended)')
     expect(asked).toContainEqual({ channel: 'agent.configure', input: { sessionId: 's', change: { model: null } } })
   })
@@ -715,7 +717,7 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(picker('picker-model').textContent).toBe('ModelOpus 5.5')
     emit('s', init('claude-opus-5-6'))
     expect(picker('picker-model').textContent).toBe('ModelOpus 5.6')
-    expect(picker('picker-model').title).toBe('Opus 5.6')
+    expect(picker('picker-model').title).toBe('Opus 5.6\nclaude-opus-5-6')
     // Only the picked alias's row is named by the running model; another alias keeps the SDK's label.
     expect(options('picker-model')).toEqual(['Default model', 'Opus 5.6', 'Opus 5.5 (1M context)', 'Sonnet 5.5'])
     // A suffix of the SDK's label stays; the `[1m]` suffix of the id is not part of the name.
@@ -1015,7 +1017,7 @@ describe('the field «Week» in the header (worfy-limits-ledger ticket 10)', () 
     answers['orchestrator.view'] = () => ({ view: view(over) })
     const { SessionPanel } = await import('../../src/renderer/session/SessionView')
     render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={[]} />)
-    await screen.findByText('claude-opus-5-5')
+    await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
   }
 
   it('names the share of the week, not a price: «≈» and the share, the dollars in its tooltip «API-equivalent»', async () => {
@@ -1082,7 +1084,7 @@ describe('comments on the messages of a Session', () => {
     ensureAgentEvents()
     const panel = (id: string) => <SessionPanel projectId="alpha" projectName="alpha" nodeId={id} blocks={[]} />
     const { rerender } = render(panel(nodeId))
-    await screen.findByText('claude-opus-5-5')
+    await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
     emit(sessionId, text(ANSWER))
     /** Shows another Session of the Project, as a click on its Node does. */
     const show = async (id: string) => {
@@ -1337,8 +1339,9 @@ describe('SessionPanel', () => {
     const { collectRailBlocks: collect } = await import('../../src/renderer/session/rail/index')
     guard()
     render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={collect(blocks)} />)
-    if (fakeClock) await vi.waitFor(() => screen.getByText('claude-opus-5-5'))
-    else await screen.findByText('claude-opus-5-5')
+    const shown = () => expect(picker('picker-model').title).toContain('claude-opus-5-5')
+    if (fakeClock) await vi.waitFor(shown)
+    else await waitFor(shown)
   }
 
   it('shows the header facts, sends a message as a prompt row, and draws the answer and the cost', async () => {
@@ -1361,7 +1364,7 @@ describe('SessionPanel', () => {
     emit('pending-1', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
     emit('pending-1', text('| a | b |\n| - | - |\n| 1 | 2 |'))
     emit('pending-1', result())
-    expect(screen.getByTestId('session-permissions').textContent).toBe('bypass')
+    expect(picker('picker-permissions').title).toBe('Bypass permissions')
     expect(within(screen.getByTestId('transcript-text')).getByRole('table')).toBeTruthy()
     expect(screen.getByTestId('transcript-turn-done')).toBeTruthy()
   })
@@ -1425,15 +1428,19 @@ describe('SessionPanel', () => {
     }
   })
 
-  it('takes the permission mode from a later system/status', async () => {
+  it("the permission picker's tooltip names the mode a later system/status reports, where it is not the picked one", async () => {
     await mountPanel()
+    emit('pending-1', { type: 'settings', settings: DEFAULTS })
     emit('pending-1', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('bypass')
+    await vi.waitFor(() => expect(picker('picker-permissions').title).toBe('Bypass permissions'))
     emit('pending-1', { type: 'status', status: null, permissionMode: 'plan' })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('plan')
+    expect(picker('picker-permissions').title).toBe('Bypass permissions\nThe Session last reported: Plan only')
     // A status without a mode keeps the last one.
     emit('pending-1', { type: 'status', status: 'requesting', permissionMode: null })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('plan')
+    expect(picker('picker-permissions').title).toBe('Bypass permissions\nThe Session last reported: Plan only')
+    // Picked too: nothing more to say.
+    emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'plan' } })
+    expect(picker('picker-permissions').title).toBe('Plan only')
   })
 
   it('a message that was not sent never enters the transcript or the history', async () => {
@@ -1497,36 +1504,41 @@ describe('SessionPanel', () => {
     expect(screen.getByRole('alert').textContent).toBe('Session pending-1 is closed')
   })
 
-  it('shows the effort worfy asked for in the header, and — while it is the model default', async () => {
+  // worfy-polish ticket 559: the header said again what the pickers under the input field show.
+  it('the header has no Model, Effort or Permissions, and one divider before Week, which stays', async () => {
     await mountPanel()
-    await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.controls')).toBe(true))
-    expect(screen.getByTestId('session-effort').textContent).toBe('—')
-    emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, effort: 'high' } })
-    expect(screen.getByTestId('session-effort').textContent).toBe('high')
+    const header = screen.getByRole('banner')
+    for (const label of ['Model', 'Effort', 'Permissions']) expect(within(header).queryByText(label), label).toBeNull()
+    expect(header.textContent).not.toContain('claude-opus-5-5')
+    expect(within(header).getByText('Week')).toBeTruthy()
+    expect(within(header).getByTestId('session-cost')).toBeTruthy()
+    const dividers = header.querySelectorAll('.w-session__divider')
+    expect(dividers).toHaveLength(1)
+    expect(dividers[0]!.nextElementSibling?.textContent).toMatch(/^Week/)
   })
 
-  // worfy-week ticket 12: after a pick in the model picker the header kept the model of the last
-  // system/init until the next turn, while the picker already showed the new one.
-  it('shows the model picked in the picker until the next system/init confirms which model it is', async () => {
+  // worfy-week ticket 12: a pick shows at once, and the Session runs the model before it until its next system/init.
+  it("the model picker's tooltip has the whole name of the model the Session runs on; after a pick, that the Session has not named it yet", async () => {
     const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'sdk-1', model, permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    const PICKED = 'Picked for the next turn: the Session will name the model then'
     await mountPanel()
-    const header = () => screen.getByTestId('session-model').textContent
+    const second = () => picker('picker-model').title.split('\n')[1]
     emit('pending-1', { type: 'settings', settings: DEFAULTS })
     emit('pending-1', init('claude-opus-5-5'))
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
     // A change of effort alone is no pick of a model.
     emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, effort: 'high' } })
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
     emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
-    expect(header()).toBe('sonnet')
-    expect(screen.getByTestId('picker-model').getAttribute('data-value')).toBe('sonnet')
+    expect(second()).toBe(PICKED)
+    expect(value('picker-model')).toBe('sonnet')
     emit('pending-1', init('claude-sonnet-4-5'))
-    expect(header()).toBe('claude-sonnet-4-5')
-    // «Default (recommended)»: until init names the model it stands for, the header says default.
+    expect(second()).toBe('claude-sonnet-4-5')
+    // «Default (recommended)»: only the next init says which model it stands for.
     emit('pending-1', { type: 'settings', settings: DEFAULTS })
-    expect(header()).toBe('default')
+    expect(second()).toBe(PICKED)
     emit('pending-1', init('claude-opus-5-5'))
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
   })
 
   it('keeps the rows (and an opened Thinking) when the store drops the oldest events', async () => {
@@ -1614,7 +1626,7 @@ describe('SessionPanel', () => {
       guard()
       nodeSessions.acceptSessionNodeView({ projectId: 'alpha', nodeId: 'node-1', vendor, sessionId: 'thr-1', sdkSessionId: null, state: 'idle', error: null, cwd: '/p', model, version: 1 })
       render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={railBlocks.filter((block) => block.id === 'VendorRail')} />)
-      await vi.waitFor(() => expect(screen.getByTestId('session-model').textContent).toBe(model === '' ? '—' : model))
+      await vi.waitFor(() => expect(picker('picker-model').title).toBe(model === '' ? 'Default model' : `Default model\n${model}`))
     }
 
     it('a Codex Session: its answers are labelled «codex», the header and the rail show the Codex badge', async () => {
@@ -1629,8 +1641,8 @@ describe('SessionPanel', () => {
       expect(within(screen.getByTestId('session-rail')).getByTestId('vendor-rail-badge').textContent).toBe('Codex')
     })
 
-    // worfy-polish 52: the header of a Codex Session showed Model with no value and Effort «—» at Default.
-    it('a Codex Session header: the model init names, «—» for an empty one; at Default effort the model\'s default level, marked so', async () => {
+    // worfy-polish 52, and 559, which moved both from the header to the tooltips of the pickers.
+    it("a Codex Session's pickers: the model init names, none for an empty name; with no level picked the level Codex runs at by itself", async () => {
       const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'thr-1', model, permissionMode: 'full-access', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: '0.166.0', slashCommands: [] })
       answers['agent.models'] = () => ({
         models: [
@@ -1641,50 +1653,49 @@ describe('SessionPanel', () => {
       })
       // A view and an init with an empty model name: unknown, as none is — and the effort is Codex's default model's.
       await mountNode('codex', '')
-      const model = () => screen.getByTestId('session-model').textContent
-      const effort = () => screen.getByTestId('session-effort')
-      // The default level shows muted and marked (data-default), with no mark in its text, which would take the model's room.
-      const shown = () => `${effort().textContent ?? ''}, ${effort().dataset['default'] === 'true' ? 'default' : 'picked'}`
-      expect(model()).toBe('—')
+      const model = () => picker('picker-model').title
+      const effort = () => picker('picker-effort').title
+      const runsAt = (level: string) => `No level is picked: Codex runs at ${level}, its default for this Session`
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
-      await vi.waitFor(() => expect(shown()).toBe('medium, default'))
-      expect(effort().parentElement?.title).toBe("The default: no level is picked. The level Codex named when the Session started or resumed, or the model's default level")
-      expect(effort().parentElement?.title).not.toMatch(/Claude Code/)
+      await vi.waitFor(() => expect(effort()).toBe(runsAt('medium')))
+      expect(model()).toBe('Default (GPT-5.5)')
       emit('thr-1', init(''))
-      expect(model()).toBe('—')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)')
+      expect(effort()).toBe(runsAt('medium'))
+      const askedModels = () => asked.filter((each) => each.channel === 'agent.models').length
+      const before = askedModels()
       emit('thr-1', init('gpt-5.4'))
-      expect(model()).toBe('gpt-5.4')
-      await vi.waitFor(() => expect(shown()).toBe('low, default'))
-      // A level picked: that level, no default mark.
+      expect(model()).toBe('Default (GPT-5.5)\ngpt-5.4')
+      expect(effort()).toBe(runsAt('low'))
+      // Main is asked again: the row of the model the Session runs names the level it took when it started.
+      await vi.waitFor(() => expect(askedModels()).toBeGreaterThan(before))
+      // A level picked: the button shows it, the tooltip whose word it is.
       emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.4', effort: 'high', permissionMode: 'bypassPermissions' } })
-      expect(model()).toBe('gpt-5.4')
-      expect(shown()).toBe('high, picked')
-      expect(effort().parentElement?.title).toBe('The level worfy asked Codex for')
-      // Default picked again: «default» until the next init names the model, whose default level shows.
+      expect(effort()).toBe('The level worfy asked Codex for')
+      expect(value('picker-effort')).toBe('high')
+      // Default picked again: the level of the default model, whose name the next init says.
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
-      expect(model()).toBe('default')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)\nPicked for the next turn: the Session will name the model then')
+      expect(effort()).toBe(runsAt('medium'))
       emit('thr-1', init('gpt-5.5'))
-      expect(model()).toBe('gpt-5.5')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)\ngpt-5.5')
+      expect(effort()).toBe(runsAt('medium'))
     })
 
-    it('a Codex Session whose model/list names no default level: Effort «—» at Default', async () => {
+    it('a Codex Session whose model/list names no default level: the tooltip of Effort says so and names none', async () => {
       answers['agent.models'] = () => ({ models: [] })
       await mountNode('codex')
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.models')).toBe(true))
-      expect(screen.getByTestId('session-effort').textContent).toBe('—')
+      expect(picker('picker-effort').title).toBe("No level is picked: Codex runs the model's default level")
     })
 
-    it('a Claude Code Session: Effort «—» at Default even when a model row names a default level, with the Claude Code tooltip', async () => {
-      answers['agent.models'] = () => ({ models: [{ value: null, displayName: 'Default', efforts: ['high'], defaultEffort: 'high' }] })
+    it('a Claude Code Session: the tooltip of Effort names no default level, even when a model row does', async () => {
+      answers['agent.models'] = () => ({ models: [{ value: null, displayName: 'Default model', efforts: ['high'], defaultEffort: 'high' }] })
       await mountNode('claude')
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.models')).toBe(true))
-      expect(screen.getByTestId('session-effort').textContent).toBe('—')
-      expect(screen.getByTestId('session-effort').parentElement?.title).toBe('The level worfy asked for: Claude Code does not report the level it applies')
+      expect(picker('picker-effort').title).toBe('Claude Code does not report the effort it applies: this is the level worfy asked for')
     })
 
     it('a Claude Code Session: «claude», and the badge says Claude Code', async () => {
@@ -1731,7 +1742,7 @@ describe('SessionPanel', () => {
       })
       const view = render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={collect(blocks)} />)
       await vi.waitFor(() => expect(screen.getByTestId('session-vendor').textContent).toBe('Claude Code'))
-      if (kind === undefined) await vi.waitFor(() => expect(screen.getByTestId('session-model').textContent).toBe('claude-opus-5-5'))
+      if (kind === undefined) await vi.waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
       return view.container
     }
 
@@ -1769,7 +1780,7 @@ describe('SessionPanel', () => {
     it('the header of a Product Session has no Model, Effort, Permissions, Cost or Detailed; the Vendor, the state and the advice stay', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-detailed']) expect(within(header).queryByTestId(testId), testId).toBeNull()
+      for (const testId of ['session-cost', 'session-detailed']) expect(within(header).queryByTestId(testId), testId).toBeNull()
       for (const label of ['Model', 'Effort', 'Permissions', 'Week']) expect(within(header).queryByText(label), label).toBeNull()
       expect(within(header).getByTestId('session-vendor').textContent).toBe('Claude Code')
       expect(within(header).getByTestId('session-state').textContent).toBe('idle')
@@ -1959,7 +1970,7 @@ describe('SessionPanel', () => {
     it('a plain Session keeps its header facts, Detailed, the input field\'s bar and no chat heading', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-detailed', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
+      for (const testId of ['session-cost', 'session-detailed', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
       expect(screen.queryByTestId('product-chat-head')).toBeNull()
       const input = screen.getByTestId('message-input')
       await vi.waitFor(() => expect(within(input).getByTestId<HTMLButtonElement>('picker-model').disabled).toBe(false))
