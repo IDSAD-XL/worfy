@@ -182,7 +182,7 @@ describe('the Getting started panel', () => {
 
   it('in the Session view the panel and its pill stand under the Session header and its find bar; elsewhere under the toolbar (Q22)', async () => {
     const UNDER_TOOLBAR = 'calc(var(--toolbar-height) + var(--space-3))'
-    const UNDER_SESSION = 'calc(var(--toolbar-height) + 44px + var(--space-2) + 32px + var(--space-2))'
+    const UNDER_SESSION = 'calc(var(--toolbar-height) + 34px + 44px + var(--space-2) + 32px + var(--space-2))'
     const { rerender, GettingStartedPanel } = await renderPanel(twoDone(), appSettings, true)
     const panel = await waitFor(region)
     expect(panel.style.top).toBe(UNDER_SESSION)

@@ -37,6 +37,7 @@ import { interruptTurn } from '../../session/interrupt'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
+import { EndTasksQuestion } from '../../session/EndTasksQuestion'
 import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { VendorBadge } from '../../session/VendorBadge'
 import { Menu, MenuCheckboxItem, MenuItem } from '../../theme/kit/Menu'
@@ -48,6 +49,7 @@ import { KIND, type NodeKindColour } from '../kind-colours'
 import { KindBand, KindIcon } from '../kind-icons'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
+import { applySaid } from '../said-refusal'
 import { useElementSize } from '../use-element-size'
 import { screenChannel, useLayoutOps } from '../useLayout'
 import type { CanvasNodeProps } from './index'
@@ -738,13 +740,22 @@ function LiveSessionNode({
   // The header's buttons, the action of the state first (Interrupt, Close, Continue or Resume): the
   // last go into the «⋯» menu first when the header is too narrow (worfy-polish ticket 153).
   const resume = () => act(() => invoke('sessions.start', { projectId: project.id, nodeId: id }))
+  const tasks = running ? (view.backgroundTasks ?? 0) : 0
+  // Close with live background tasks asks first (worfy-polish ticket 539); with none left there is nothing to ask.
+  const [asksToEnd, setAsksToEnd] = useState(false)
+  if (asksToEnd && tasks === 0) setAsksToEnd(false)
+  const close = (endTasks?: number) => {
+    setAsksToEnd(false)
+    act(() => invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }) }))
+  }
   const primary: HeaderTool[] = running
     ? [
-        ...(busy ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: () => act(() => interruptTurn(view.sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))) }] : []),
+        // A turn that waits for an answer is one too, and one that works on beside a Subagent's question.
+        ...(turn ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: () => act(() => interruptTurn(view.sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))) }] : []),
         {
           label: 'Close',
           testId: 'session-node-close',
-          run: () => act(() => invoke('sessions.close', { nodeId: id })),
+          run: () => (tasks > 0 ? setAsksToEnd(true) : close()),
           hint: busy ? 'Interrupt the turn before closing the Session' : 'Close the Session; the Node stays',
           disabled: busy,
         },
@@ -756,12 +767,12 @@ function LiveSessionNode({
         : []
   const tools: HeaderTool[] = [
     ...primary,
-    keepTool(keep, () => void ops.apply({ op: 'keep', id, keep: !keep })),
-    { label: 'Hide', run: () => void ops.apply({ op: 'hide', id, hidden: true }), hint: 'Hide the Node; the Session goes on' },
+    keepTool(keep, () => void applySaid(ops, { op: 'keep', id, keep: !keep }, 'change Keep')),
+    { label: 'Hide', run: () => void applySaid(ops, { op: 'hide', id, hidden: true }, 'hide the Session'), hint: 'Hide the Node; the Session goes on' },
     {
       label: 'Remove',
       testId: 'session-node-remove',
-      run: () => void ops.apply({ op: 'remove', id }),
+      run: () => void applySaid(ops, { op: 'remove', id }, 'remove the Session'),
       hint: running ? 'Close the Session before removing its Node' : 'Remove the Node; the transcript stays',
       disabled: running,
     },
@@ -845,12 +856,13 @@ function LiveSessionNode({
             {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
           </div>
         )}
+        {asksToEnd ? <EndTasksQuestion count={tasks} what="closing it" confirm="Close anyway" onCancel={() => setAsksToEnd(false)} onConfirm={() => close(tasks)} /> : null}
         {problems.length > 0 ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">
             {problems.join('\n')}
           </div>
         ) : null}
-        {subject !== null && badges.length ? (
+        {subject !== null && badges.length && !asksToEnd ? (
           <div style={styles.badges}>
             {badges.map(({ id: badgeId, Component }) => (
               <Component key={badgeId} subject={subject} />
@@ -963,9 +975,9 @@ function SessionNode({ id, data, selected }: CanvasNodeProps) {
         title={title}
         chip={chip}
         tools={[
-          keepTool(data.node.keep === true, () => void ops.apply({ op: 'keep', id, keep: data.node.keep !== true })),
-          { label: 'Hide', run: () => void ops.apply({ op: 'hide', id, hidden: true }), hint: `Hide the Node; ${leaves}` },
-          { label: 'Remove', run: () => void ops.apply({ op: 'remove', id }), hint: `Remove the Node; ${leaves}` },
+          keepTool(data.node.keep === true, () => void applySaid(ops, { op: 'keep', id, keep: data.node.keep !== true }, 'change Keep')),
+          { label: 'Hide', run: () => void applySaid(ops, { op: 'hide', id, hidden: true }, 'hide the Session'), hint: `Hide the Node; ${leaves}` },
+          { label: 'Remove', run: () => void applySaid(ops, { op: 'remove', id }, 'remove the Session'), hint: `Remove the Node; ${leaves}` },
         ]}
         readOnly={readOnly}
       />

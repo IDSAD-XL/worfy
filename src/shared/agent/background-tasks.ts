@@ -80,6 +80,16 @@ export function liveTasks(fold: TaskFold): BackgroundTask[] {
   return [...fold.edges.values()].filter((task) => task.backgrounded && !task.ambient).map(({ taskId, taskType, description }) => ({ taskId, taskType, description }))
 }
 
+/**
+ * The words of every action that ends the Session's process while `count` of its background tasks live, and them with it:
+ * a Restart, Close, a new Orchestrator Session (worfy-polish ticket 539). `what`: that action.
+ */
+export function tasksWouldEnd(count: number, what: string): string {
+  return count === 1
+    ? `1 background task of this Session is still running, and ${what} would end it.`
+    : `${count} background tasks of this Session are still running, and ${what} would end them.`
+}
+
 /** Whether two lists name the same tasks, in the same order, with the same fields. */
 export function sameTasks(a: readonly BackgroundTask[], b: readonly BackgroundTask[]): boolean {
   return a.length === b.length && a.every((task, index) => task.taskId === b[index]?.taskId && task.taskType === b[index]?.taskType && task.description === b[index]?.description)

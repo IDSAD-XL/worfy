@@ -311,11 +311,11 @@ describe('the log of blocks', () => {
     expect(statSync(join(dir, BLOCK_LOG_FILE)).size).toBe(MiB + 2 * Buffer.byteLength('2026-12-01T10:00:00.000Z 250 timer:x\n'))
   })
 
-  it('the watchdog module reaches no network and no other folder: it imports only fs, path, async_hooks, perf_hooks and the removal helper', () => {
+  it('the watchdog module reaches no network and no other folder: it imports only fs, path, async_hooks, perf_hooks and the file that rotates', () => {
     // A Windows checkout may end the lines with \r\n.
     const source = readFileSync(join(__dirname, '../../src/main/perf/watchdog.ts'), 'utf8')
     const imports = [...source.matchAll(/^import .* from '([^']+)'\r?$/gm)].map((match) => match[1])
-    expect(imports.sort()).toEqual(['../../shared/ipc/diagnostics', '../storage/remove', 'node:async_hooks', 'node:fs', 'node:fs/promises', 'node:path', 'node:perf_hooks'])
+    expect(imports.sort()).toEqual(['../../shared/ipc/diagnostics', '../storage/rotating-file', 'node:async_hooks', 'node:fs/promises', 'node:path', 'node:perf_hooks'])
   })
 })
 

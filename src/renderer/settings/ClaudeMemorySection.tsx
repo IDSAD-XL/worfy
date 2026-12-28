@@ -13,6 +13,7 @@ export const order = 46
 export const title = 'Claude memory'
 export const group: SettingsGroup = 'Agents'
 export const icon: SettingsIconName = 'list'
+export const searchWords = 'CLAUDE.md remember notes files'
 
 export default function ClaudeMemorySection(): ReactElement {
   const project = activeProject(useProjects())

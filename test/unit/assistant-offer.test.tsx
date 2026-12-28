@@ -96,7 +96,7 @@ describe('the offer on the welcome step of a new user', () => {
     await welcomeWith({ owed: true, notice: false })
     const offer = await screen.findByRole('dialog', { name: 'Meet Assistant' })
     expect(offer.textContent).toContain('It does')
-    expect(offer.textContent).toContain('It never')
+    expect(offer.textContent).toContain('On its own it never')
     expect(offer.textContent).toContain('worfy asks once')
     expect(offer.textContent).not.toMatch(/[$€]|USD|price/iu)
     fireEvent.click(within(offer).getByRole('button', { name: 'Not now' }))

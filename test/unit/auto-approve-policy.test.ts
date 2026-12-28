@@ -475,6 +475,9 @@ describe('more hard-deny edges', () => {
     expect(outcome(`git -C ${REPO} push origin @`)).toBe('hard-deny')
     expect(outcome('git push origin HEAD')).toBe('park')
     expect(outcome('git push origin HEAD:worfy-demo/03')).toBe('park')
+    // The branch worktree.base names (worfy-polish ticket 526): a Run of Autopilot, which names none, asks the person.
+    expect(outcome('git push origin HEAD:develop')).toBe('park')
+    expect(outcome('git push origin HEAD:develop', posix({ baseBranch: 'develop' }))).toBe('hard-deny')
   })
   it('a push whose current branch is not known, or with a glob refspec', () => {
     expect(outcome('git push', posix({ checkouts: [] }))).toBe('hard-deny')

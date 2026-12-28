@@ -58,12 +58,14 @@ export function SidebarSection({ id, title, scope, meta, trailing, actions, noti
   return (
     <section className="w-sidebar-section" aria-labelledby={headingId} data-section-id={id} data-notice={hasNotice ? 'true' : undefined} data-testid={testId}>
       <div className="w-sidebar-section__header">
-        <h2 id={headingId} className="w-sidebar-section__heading">
-          {title}
-        </h2>
-        {scope !== undefined ? <ScopeLabel /> : null}
-        {meta !== undefined && meta !== null ? <span className="w-sidebar-section__meta">{meta}</span> : null}
-        {trailing !== undefined && trailing !== null ? <span className="w-sidebar-section__trailing">{trailing}</span> : null}
+        <div className="w-sidebar-section__line">
+          <h2 id={headingId} className="w-sidebar-section__heading">
+            {title}
+          </h2>
+          {scope !== undefined ? <ScopeLabel /> : null}
+          {meta !== undefined && meta !== null ? <span className="w-sidebar-section__meta">{meta}</span> : null}
+          {trailing !== undefined && trailing !== null ? <span className="w-sidebar-section__trailing">{trailing}</span> : null}
+        </div>
       </div>
       {actions !== undefined && actions !== null ? <div className="w-sidebar-section__actions">{actions}</div> : null}
       <div className="w-sidebar-section__notice">{notice}</div>

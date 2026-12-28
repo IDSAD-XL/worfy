@@ -52,6 +52,10 @@ BLB="$(SKILL="$SHIP" blockf 'cross_machine_gate.exempt')"
 [ -n "$BLB" ] || bad "label block not found in $SHIP"
 printf -- '- `pnpm icons` — exit 0\n' >"$T/section.md"
 BLB="$(sub "${BLB//<repo>/$CR}")"; BLB="${BLB//<N>/7}"; BLB="${BLB//<scratchpad>/$T}"; BLB="${BLB//<section file>/$T/section.md}"
+# The command after it, which sends what the block wrote: the guard refuses a file the same command writes.
+BLS="$(SKILL="$SHIP" blockf 'gh pr edit <N> --add-label')"
+[ -n "$BLS" ] || bad "the command that sends the label not found in $SHIP"
+BLS="$(sub "${BLS//<repo>/$CR}")"; BLS="${BLS//<N>/7}"; BLS="${BLS//<scratchpad>/$T}"
 label_case() { # label_case <want: label|no-label> <name> <body> <file>...
     local want="$1" name="$2" body="$3" sh got; shift 3
     jq -n --arg body "$body" '{body: $body, files: [$ARGS.positional[] | {path: .}]}' --args "$@" >"$T/ghx.json"
@@ -62,7 +66,9 @@ label_case() { # label_case <want: label|no-label> <name> <body> <file>...
             [ "$got" = no-label ] && ! grep -q '^pr edit' "$T/ghx.log" && [ ! -e "$T/ghx-body.md" ] \
                 && ok "$sh: label block, $name -> no-label, gh pr edit not called" || bad "$sh: label block, $name: [$got] gh [$(cat "$T/ghx.log")]"
         else
-            [ "$got" = $'label\nEXIT=0' ] && grep -qxF 'pr edit 7 --add-label needs-mac-gate --body-file '"$T/pr-7-body.md" "$T/ghx.log" \
+            grep -q '^pr edit' "$T/ghx.log" && bad "$sh: label block, $name: gh pr edit in the command that writes the file"
+            [ "$got" = label ] && got="$("${SENV[@]}" "${XENV[@]}" $sh -c "$BLS" 2>&1)"
+            [ "$got" = EXIT=0 ] && grep -qxF 'pr edit 7 --add-label needs-mac-gate --body-file '"$T/pr-7-body.md" "$T/ghx.log" \
                 && grep -qxF 'Old description.' "$T/ghx-body.md" && grep -qxF '## Mac checks' "$T/ghx-body.md" && grep -qxF -- '- `pnpm icons` — exit 0' "$T/ghx-body.md" \
                 && [ "$(grep -c '^## Mac checks$' "$T/ghx-body.md")" = 1 ] \
                 && ok "$sh: label block, $name -> label, --add-label needs-mac-gate and --body-file with the old description and ## Mac checks" \
@@ -113,7 +119,8 @@ printf 'Old description.\r\n\r\n## Mac checks\r\n\r\n- `pnpm icons` — exit 0\r
 for sh in "${SHELLS[@]}"; do
     : >"$T/ghx.log"; rm -f "$T/ghx-body.md"
     got="$("${SENV[@]}" "${XENV[@]}" GH_BODY_RAW="$T/ghx-crlf-body.md" $sh -c "$BLB" 2>&1)"
-    [ "$got" = $'label\nEXIT=0' ] && [ "$(tr -d '\r' <"$T/ghx-body.md" | grep -c '^## Mac checks$')" = 1 ] \
+    [ "$got" = label ] && got="$("${SENV[@]}" "${XENV[@]}" $sh -c "$BLS" 2>&1)"
+    [ "$got" = EXIT=0 ] && [ "$(tr -d '\r' <"$T/ghx-body.md" | grep -c '^## Mac checks$')" = 1 ] \
         && ok "$sh: label block, a CRLF description that has the section gets no second one" || bad "$sh: label block, CRLF description: [$got] body [$(cat "$T/ghx-body.md" 2>&1)]"
 done
 
@@ -122,11 +129,16 @@ done
 BST="$(SKILL="$SHIP" blockf 'story section skipped')"
 [ -n "$BST" ] || bad "story section block not found in $SHIP"
 STP=".scratch/cart/stories/04-total.md"
+BSS="$(SKILL="$SHIP" blockf 'pr-<N>-story-body.md; echo')"
+[ -n "$BSS" ] || bad "the command that sends the story section not found in $SHIP"
+BSS="${BSS//<N>/7}"; BSS="${BSS//<scratchpad>/$T}"
 story_block() { local b; b="$(sub "${BST//<repo>/$1}")"; b="${b//<N>/7}"; b="${b//<scratchpad>/$T}"; b="${b//<story path>/$STP}"; printf '%s' "${b//<branch>/cart/04}"; }
 for sh in "${SHELLS[@]}"; do
     jq -n '{body: "Old description."}' >"$T/ghx.json"
     : >"$T/ghx.log"; rm -f "$T/ghx-body.md"
     got="$("${SENV[@]}" "${XENV[@]}" $sh -c "$(story_block "$CR")" 2>&1)"
+    grep -q '^pr edit' "$T/ghx.log" && bad "$sh: story block, on: gh pr edit in the command that writes the file"
+    [ "$got" = "story section: written, not sent yet" ] && got="$("${SENV[@]}" "${XENV[@]}" $sh -c "$BSS" 2>&1)"
     [ "$got" = EXIT=0 ] && grep -qxF "browse $STP --branch cart/04 --no-browser" "$T/ghx.log" && grep -qxF "pr edit 7 --body-file $T/pr-7-story-body.md" "$T/ghx.log" \
         && grep -qxF 'Old description.' "$T/ghx-body.md" && [ "$(grep -c '^## Code story$' "$T/ghx-body.md")" = 1 ] \
         && grep -qF "[\`$STP\`](https://github.com/o/r/blob/cart/04/$STP)" "$T/ghx-body.md" \

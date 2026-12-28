@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ENDED_KEPT } from '../../src/main/followed-calls'
-import { readAskAnswer, StoryAsker } from '../../src/main/stories/ask'
+import { readAskAnswer, StoryAsker, type StoryAskerDeps } from '../../src/main/stories/ask'
+import { maskQuestion } from '../../src/main/stories/ask-masking'
+import { DEFAULT_MASKING } from '../../src/shared/projects/action-templates'
 import { storySchema, type Story } from '../../src/shared/stories/schema'
 import type { Capabilities } from '../../src/shared/vendors/capabilities'
 
@@ -34,6 +36,7 @@ describe('the answer of the invisible agent', () => {
     questionId: 'q-1',
     folder: '/checkout',
     dataDir: '/data',
+    projectId: 'p1',
     key: 'demo-cart/stories/04-cart-total.md',
     vendor: 'claude' as const,
     story: STORY,
@@ -41,6 +44,7 @@ describe('the answer of the invisible agent', () => {
     code: 'x',
     question: 'Why?',
   }
+  const mask: StoryAskerDeps['mask'] = (_request, texts, check) => maskQuestion('/checkout', () => ({ ...DEFAULT_MASKING, ownWords: [] }), texts, check)
   const material = () => Promise.resolve({ diff: null, prText: null, ticket: null, verdicts: [], missing: [] })
 
   it('answers a failure with the reason for an answer that does not fit, and keeps nothing', async () => {
@@ -50,6 +54,7 @@ describe('the answer of the invisible agent', () => {
       capabilities: () => Promise.resolve(can),
       runDir: () => join(FIXTURES, 'no-such-run-dir-is-made-here'),
       material,
+      mask,
       commit: () => Promise.resolve(HEAD),
       save,
       mkdir: () => undefined,
@@ -74,6 +79,7 @@ describe('the answer of the invisible agent', () => {
       capabilities: () => Promise.resolve(can),
       runDir: () => '/run',
       material,
+      mask,
       commit: () => Promise.resolve(HEAD),
       save,
       mkdir: () => undefined,
@@ -99,6 +105,7 @@ describe('the answer of the invisible agent', () => {
       capabilities: () => Promise.resolve(can),
       runDir: () => '/run',
       material,
+      mask,
       commit: () => Promise.resolve(HEAD),
       save,
       mkdir: () => undefined,
@@ -119,6 +126,7 @@ describe('the answer of the invisible agent', () => {
       capabilities: () => new Promise((resolve) => (answerCapabilities = resolve)),
       runDir: () => '/run',
       material,
+      mask,
       commit: () => Promise.resolve(HEAD),
       save,
       mkdir: () => undefined,
@@ -145,7 +153,7 @@ describe('the answer of the invisible agent', () => {
           started()
         }),
     )
-    const asker = new StoryAsker({ oneShot: () => oneShot, capabilities: () => Promise.resolve(can), runDir: () => '/run', material, commit: () => Promise.resolve(HEAD), save, mkdir: () => undefined })
+    const asker = new StoryAsker({ oneShot: () => oneShot, capabilities: () => Promise.resolve(can), runDir: () => '/run', material, mask, commit: () => Promise.resolve(HEAD), save, mkdir: () => undefined })
     expect(asker.follow('q-1')).toBeNull()
     const asked = asker.ask(request, () => undefined)
     const followed = asker.follow('q-1')
@@ -168,6 +176,7 @@ describe('the answer of the invisible agent', () => {
       capabilities: () => Promise.resolve(can),
       runDir: () => '/run',
       material,
+      mask,
       commit: () => Promise.resolve(HEAD),
       save: vi.fn(),
       mkdir: () => undefined,

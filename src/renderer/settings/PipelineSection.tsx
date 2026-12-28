@@ -35,6 +35,7 @@ export const order = 70
 export const title = 'Pipeline'
 export const group: SettingsGroup = 'Workflow'
 export const icon: SettingsIconName = 'columns'
+export const searchWords = 'stages order label stuck after environment check CI gate merge deploy review reset to default'
 
 /** The line under Save: a change is never blocked, every Stage is computed again. */
 export const RECOMPUTE_NOTE = 'The Stage of every Ticket will be computed again.'

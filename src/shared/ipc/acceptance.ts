@@ -109,6 +109,10 @@ export type AcceptanceItemRow = z.infer<typeof acceptanceItemRowSchema>
 export const acceptanceGroupSchema = z.object({ group: acceptanceGroupNameSchema, rows: z.array(acceptanceRowSchema) })
 export type AcceptanceGroup = z.infer<typeof acceptanceGroupSchema>
 
+/** A Project whose Tickets have not been read well once: its checks are not in the groups, and `reason` says why. */
+export const acceptanceUnreadSchema = z.object({ projectId: z.string().min(1), projectName: z.string(), reason: z.string() })
+export type AcceptanceUnread = z.infer<typeof acceptanceUnreadSchema>
+
 export const acceptanceStateSchema = z.object({
   /** Every group of ACCEPTANCE_GROUPS, in that order, an empty one too; its count is the number of its rows. */
   groups: z.array(acceptanceGroupSchema),
@@ -118,6 +122,8 @@ export const acceptanceStateSchema = z.object({
    * Absent without a Stable copy line, from an older worfy, and while no commit is known.
    */
   stableCommit: z.string().min(1).optional(),
+  /** The Projects whose checks are not known (worfy-polish ticket 543); absent when there is none, and from an older worfy. */
+  unread: z.array(acceptanceUnreadSchema).optional(),
 })
 export type AcceptanceState = z.infer<typeof acceptanceStateSchema>
 

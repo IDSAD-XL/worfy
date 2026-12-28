@@ -49,7 +49,7 @@ does not allow, the same status in Project settings, and the rows of the [Integr
   buttons of its row wait, and "Allow all" and "Restart Session" wait too. A refused action shows a toast that names the action, the server and the reason, and the
   reason stays in the row ("Allow failed: …") until the next action there succeeds; the rows after an action come with
   its answer. A refused "Allow all" or "Restart Session" stays under its group's heading instead.
-- Esc closes the popover and does not interrupt the turn. A press outside it, a resize of the window and the window
+- Esc closes the popover and nothing else. A press outside it, a resize of the window and the window
   losing focus close it too.
 
 #### Actions

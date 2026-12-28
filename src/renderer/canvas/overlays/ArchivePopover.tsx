@@ -171,7 +171,7 @@ function Archive({ projectId, root }: { projectId: string; root: string }) {
               ? { 'aria-disabled': 'true' as const, title: 'The Bindings of the archived Sessions are still being read' }
               : today.length === 0
                 ? { 'aria-disabled': 'true' as const, title: 'Nothing was archived today' }
-                : writeAction(readOnly, () => void restoreFrom(today), `Restore the ${today.length} Sessions archived today`))}
+                : writeAction(readOnly, () => void restoreFrom(today), today.length === 1 ? 'Restore the Session archived today' : `Restore the ${today.length} Sessions archived today`))}
           >
             Restore all from today
           </button>

@@ -64,12 +64,14 @@ import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { gitWorktrees } from '../claude-home/registry'
 import { remoteRepos } from '../github/inbox'
-import { readProjectSettings } from '../projects/settings'
+import { appMaskingStore } from '../masking/store'
+import { projectMaskingSettings, readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
 import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type Remotes, type TicketPr } from '../stories/code'
 import type { StoryFile } from '../../shared/stories/schema'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { maskQuestion } from '../stories/ask-masking'
 import { askFolder, gatherMaterial, StoryAsker, storyHeadOf, type AskSources } from '../stories/ask'
 import { profileLanguage, StoryMaker, type PrRead, type StoryRepo } from '../stories/by-button'
 import { StoryBuilder, storyFolder } from '../stories/one-shot'
@@ -321,6 +323,7 @@ const asker = (): StoryAsker =>
           : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: async (_folder, epic, num) => (await ticketPr(root, epic, num, false))?.number ?? null, ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
       return gatherMaterial(request.folder, request.story, request.about, sources)
     },
+    mask: (request, texts, check) => maskQuestion(projectStore().get(request.projectId).path, () => projectMaskingSettings(request.dataDir, request.projectId, appMaskingStore()), texts, check),
     commit: headOf,
     save: (dataDir, key, answer) => addStoryAnswer(dataDir, key, answer),
   }))
@@ -499,7 +502,7 @@ const handlers: HandlerModule = [
     const vendor = readProjectSettings(store.dataDir(project.id)).defaultVendor ?? 'claude'
     const key = madeKey ?? (await answersKey(project.path, story))
     const where = made === null ? {} : { made: { repo: made.repo?.slug ?? null, root: project.path } }
-    return answering.ask({ questionId, folder: chosen.folder, dataDir: store.dataDir(project.id), key, vendor, story, about, code, question, ...where }, (text) =>
+    return answering.ask({ questionId, folder: chosen.folder, dataDir: store.dataDir(project.id), projectId: project.id, key, vendor, story, about, code, question, ...where }, (text) =>
       toSender(event.sender, (target) => emit(target, storiesActivity, { storyId: questionId, text })),
     )
   }),

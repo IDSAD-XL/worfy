@@ -81,7 +81,7 @@ afterEach(() => {
 /** The transcript with its find bar, as SessionView.tsx and ExternalSessionPanel.tsx put them together. */
 function View({ events, source }: { events: readonly AgentEvent[]; source?: FindSource }) {
   const log = useRef<HTMLDivElement>(null)
-  const find = useTranscriptFind({ events, firstIndex: 0, hideTools: false, source, log })
+  const find = useTranscriptFind({ events, firstIndex: 0, compact: false, source, log })
   return (
     <section>
       <SessionFind find={find} />
@@ -181,17 +181,17 @@ describe('the work of find in a long transcript', () => {
     })([[EMAIL_PH, EMAIL]])
     parsed.texts = 0
     // No message has these letters in this order: nothing is parsed.
-    expect(rowMatches(items, 'zzzz', false, false, values)).toEqual([])
+    expect(rowMatches(items, 'zzzz', false, values)).toEqual([])
     expect(parsed.texts).toBe(0)
-    for (const needle of ['an', 'ann', 'anna', 'anna.', 'anna.m']) expect(rowMatches(items, needle, false, false, values).length).toBeGreaterThanOrEqual(MESSAGES)
+    for (const needle of ['an', 'ann', 'anna', 'anna.', 'anna.m']) expect(rowMatches(items, needle, false, values).length).toBeGreaterThanOrEqual(MESSAGES)
     expect(parsed.texts).toBe(MESSAGES)
     // One look a query at each placeholder, and one more when the message is parsed.
     expect(looked).toBeLessThanOrEqual(MESSAGES * 7)
     // A new table is read anew; the texts without a placeholder are not.
     const plain = findItems([says('no value here at all'), says(`with ${EMAIL_PH}`, 'm2')], 0, false)
     parsed.texts = 0
-    rowMatches(plain, 'al', false, false, new Map([[EMAIL_PH, 'alma@example.com']]))
-    rowMatches(plain, 'al', false, false, new Map([[EMAIL_PH, 'olga-al@example.com']]))
+    rowMatches(plain, 'al', false, new Map([[EMAIL_PH, 'alma@example.com']]))
+    rowMatches(plain, 'al', false, new Map([[EMAIL_PH, 'olga-al@example.com']]))
     expect(parsed.texts).toBe(3)
   })
 })

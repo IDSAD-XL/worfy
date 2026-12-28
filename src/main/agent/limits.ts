@@ -32,7 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStateSchema, mergeLimits, type AccountLimitsEntry, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
+import { emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStampedBy, limitsStateSchema, mergeLimits, type AccountLimitsEntry, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
 import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, vendorAccountIdSchema, type VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
@@ -143,7 +143,9 @@ export class LimitsTracker {
 
   /** Applies updates; a state that changed is saved and sent to the subscribers. */
   record(updates: readonly LimitUpdate[]): void {
-    const next = mergeLimits(this.state, updates)
+    const now = this.now()
+    const earliest = Math.min(now, ...updates.map((update) => ('absentAt' in update ? update.absentAt : update.state.receivedAt)))
+    const next = mergeLimits(limitsStampedBy(this.state, now, earliest), updates)
     if (next === this.state) return
     this.state = next
     try {
@@ -362,7 +364,8 @@ export function observeSessionLimits(
   })
 }
 
-function sessionLimitsStatusOf(event: Extract<AgentEvent, { type: 'limits' | 'limit_reached' }>): SessionLimitsStatus | null {
+/** The Limits status an event tells its Session (observeSessionLimits); null for a `limits` event without one. */
+export function sessionLimitsStatusOf(event: Extract<AgentEvent, { type: 'limits' | 'limit_reached' }>): SessionLimitsStatus | null {
   if (event.type === 'limit_reached') return { status: limitStatusOf('reached'), window: event.windowId, resetsAt: event.resetsAt, ...(event.reason === 'quota' ? { quota: true as const } : {}) }
   const told = event.status
   return told === null ? null : { status: told.text, window: told.windowId, resetsAt: told.resetsAt }
@@ -527,6 +530,14 @@ export function statuslineWatchFor(platform: NodeJS.Platform): WatchFolder | nul
 export function appAccountLimits(): LimitsByAccount {
   appAccounts ??= new LimitsByAccount({ dataDir: dataRoot(), watch: statuslineWatchFor(process.platform), accounts: () => vendorAccountStore().list(), follow: true })
   return appAccounts
+}
+
+/**
+ * `query`, a request worfy starts by itself under the login of the first account, beside the Sessions (observe): what it
+ * is told of the Limits, a refusal above all, reaches the app's Limits, or the next one would ask in vain (worfy-polish 519).
+ */
+export function observedByLimits<T extends object>(query: T): T {
+  return observeMessages(query, (message) => appLimits().recordSdkMessage(message))
 }
 
 /** The app's tracker of `account` (appAccountLimits): of the first account of each Vendor when none is named. */

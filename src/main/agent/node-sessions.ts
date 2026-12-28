@@ -112,7 +112,7 @@ export interface NodeSessionsDeps {
    * no account is recorded or checked.
    */
   account?(projectId: string, vendor: VendorId): SessionAccount
-  registry: Pick<SessionRegistry, 'start' | 'list'>
+  registry: Pick<SessionRegistry, 'start' | 'list' | 'leavingPids'>
   /** Where the picked model, effort and permission mode of a Node are kept (session-settings.ts). */
   settings: {
     read(projectId: string, nodeId: string): SessionSettings | undefined
@@ -673,7 +673,7 @@ export class NodeSessions {
    */
   async resumable(projectId: string, sessionIds: readonly string[], local = false): Promise<Record<string, ResumeVerdict>> {
     const root = this.deps.projectPath(projectId)
-    const claude = await this.deps.claude(local ? { path: root, local: true } : root)
+    const { known: claude, live } = await this.outsideWorfy(() => this.deps.claude(local ? { path: root, local: true } : root))
     const running = this.runningIds()
     const nodes = this.deps.layout.get(projectId).layout.nodes
     const verdicts: Record<string, ResumeVerdict> = {}
@@ -685,7 +685,7 @@ export class NodeSessions {
       verdicts[sessionId] = await resumeVerdict({
         sessionId,
         projectRoot: root,
-        live: claude.live,
+        live,
         running,
         recorded,
         isDirectory: this.deps.isDirectory,
@@ -700,12 +700,15 @@ export class NodeSessions {
     return [...this.views.values()].filter((view) => view.projectId === projectId)
   }
 
-  /** Closes the Session behind a Node; refused during a turn. */
-  close(nodeId: string): void {
+  /**
+   * Closes the Session behind a Node; refused during a turn, and while more background tasks of it live than the
+   * `endTasks` the person agreed to end (closeRefusal).
+   */
+  close(nodeId: string, endTasks = 0): void {
     const run = this.runs.get(nodeId)
     const view = this.views.get(nodeId)
     if (!run || !view) throw new Error(`No live Session on ${nodeId}`)
-    const refusal = closeRefusal(view.state)
+    const refusal = run.session === null ? null : closeRefusal(run.session, 'closing it', endTasks)
     if (refusal !== null) throw new Error(refusal)
     run.session?.close()
     if (view.kind === 'product') this.productEnded(run.projectId, nodeId)
@@ -748,6 +751,18 @@ export class NodeSessions {
     return ids
   }
 
+  /**
+   * What `read` knows of the Sessions, and the live processes of it that are not worfy's own: one of a Session worfy
+   * closed lives on for some seconds and is no terminal (worfy-polish ticket 539). The next process on its conversation
+   * waits for it (SessionRegistry.start). Its pid is taken before the read too: it may exit, or be closed, meanwhile.
+   */
+  private async outsideWorfy(read: () => Promise<KnownSessions>): Promise<{ known: KnownSessions; live: KnownSessions['live'] }> {
+    const before = this.deps.registry.leavingPids()
+    const known = await read()
+    const own = new Set([...before, ...this.deps.registry.leavingPids()])
+    return { known, live: known.live.filter((each) => !own.has(each.pid)) }
+  }
+
   /** Runs `start` unless a start under one of `keys` is in flight; then answers that one. */
   private once(keys: readonly string[], start: () => Promise<SessionNodeView>): Promise<SessionNodeView> {
     for (const key of keys) {
@@ -765,14 +780,14 @@ export class NodeSessions {
     // `local` for any caller: a resume needs the access to write, which gives a Linked machine a
     // Terminal in the Project as well (ADR-0052), so a strict read would guard nothing.
     const projectRoot = { path: root, local: true }
-    const known = await (this.deps.vendorSessions ? this.deps.vendorSessions(vendor, projectRoot) : this.deps.claude(projectRoot))
+    const { known, live } = await this.outsideWorfy(() => (this.deps.vendorSessions ? this.deps.vendorSessions(vendor, projectRoot) : this.deps.claude(projectRoot)))
     const recorded = known.history.find((each) => each.sessionId === sessionId)
     // The record of the account is the worfy Node's; a read-only Node's Session has its folder's (resume.ts).
     const check = this.accountCheck(projectId, vendor, node !== undefined && isWorfyNode(node) ? readSessionAccount(node.data) : null)
     const verdict = await resumeVerdict({
       sessionId,
       projectRoot: root,
-      live: known.live,
+      live,
       running: this.runningIds(),
       recorded,
       isDirectory: this.deps.isDirectory,
@@ -1020,6 +1035,8 @@ export class NodeSessions {
       next.state = event.state
       next.error = event.error
       if (event.state === 'closed') this.runs.delete(run.nodeId)
+    } else if (event.type === 'background_tasks') {
+      next.backgroundTasks = event.tasks.length
     } else if (event.type === 'settings') {
       // The start's own event saves only picks the Session corrected (a haiku saved before ticket 07).
       if (!sameSettings(run.settings, event.settings)) {

@@ -10,7 +10,8 @@
 // <target>.installing-<pid>, <target>.replaced-<pid> — is cleared by the next run that has a build
 // to install. Writes the commit and the build time next to the copy,
 // in <target>.json: nothing is written inside the copy afterwards, since that would break the
-// ad-hoc signature of a .app. Refuses with a non-zero exit code while the copy is running.
+// ad-hoc signature of a .app. Refuses with a non-zero exit code while the copy is running; it looks
+// for the last time right before the swap, since the copy may be opened while the new one is copied.
 // Last, the installed commit gets the GitHub commit status `deploy: success` (markDeploy): Full mode, a copy
 // built here from a clean tree, origin on GitHub; otherwise — gh missing too — one line "deploy mark skipped"
 // (a prebuilt app, the tests' path: no line).
@@ -137,14 +138,22 @@ export function metadataPath(platform, target) {
 const pidOf = (value) => (typeof value === 'number' && Number.isInteger(value) ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : null)
 
 /**
+ * A command of `ps` whose program runs a script: node, python, perl, ruby or a shell, a login shell (`-zsh`) too. The
+ * folder of the program may have a space in its name; ` -` and ` /` end it, for there its arguments begin.
+ */
+const RUNS_A_SCRIPT = /^-?(?:\/(?:(?! [-/]).)*\/|\S*\/)?(?:node[\d.]*|bun|deno|[Pp]ython[\d.]*|perl[\d.]*|ruby[\d.]*|env|(?:ba|z|da|k|c|tc|fi)?sh)(?= )/
+
+/**
  * The processes of the copy that run, each as { pid, line, outside }: `line` is `<pid> <command>` (the
  * line runningCopies answers), `outside` says the process was started outside worfy (worfy-polish
  * ticket 58), see below.
  *
  * macOS: `listing` is the output of `ps -axo pid=,ppid=,command=` (a list without the ppid column,
- * `pid command`, reads too: the parent of each is then unknown). A process counts when its command
+ * `pid command`, reads too: the parent of each is then unknown). A process counts when its program
  * lies inside one of `targets` (the path as written and its real path: a process started through a
- * symlinked folder shows the path it was started by).
+ * symlinked folder shows the path it was started by), or when it is node, python or a shell that runs
+ * something inside one, such as a hook of the Harness. A path of the copy among the arguments of another
+ * program (`tail -f <copy>/Contents/…`) is no process of the copy (worfy-polish ticket 531).
  * Windows: `listing` is the JSON PowerShell prints for `Get-CimInstance Win32_Process` with
  * ProcessId, ParentProcessId, Name and ExecutablePath. A process counts when its executable lies
  * inside one of `targets`, in any case of the letters, as Windows shows it or as `spell` gives it:
@@ -175,7 +184,7 @@ export function copyProcesses(platform, targets, listing, { spell = (path) => pa
         pid: match === null ? null : Number(match[1]),
         ppid: match?.[2] === undefined ? null : Number(match[2]),
         line: match === null ? line : `${match[1]} ${command}`,
-        inside: needles.some((needle) => command.includes(needle)),
+        inside: needles.some((needle) => command.startsWith(needle) || (RUNS_A_SCRIPT.test(command) && command.includes(needle))),
         main: mains.some((main) => command === main || command.startsWith(`${main} `)),
       })
     }
@@ -1056,6 +1065,17 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
   const own = new Set(early === null ? [] : copyProcesses(platform, [...spellings], early, { spell, worfy: options.waitPid }).filter((each) => !each.outside).map((each) => each.pid))
   const retry = options.waitPid === undefined ? 'run this again' : options.rollback ? 'press Roll back again' : 'press Restart now again'
 
+  // The refusal of a copy that did not run a moment ago. Under --wait-pid it is worfy, opened by hand too early: it
+  // needs no quit, since the restart it is told to ask for again quits it.
+  const opened = () =>
+    options.waitPid === undefined
+      ? `the stable copy at ${logical} is running. Quit it (stop Autopilot first, or wait for the gap between waves), then run this again.`
+      : `worfy was opened before the restart had ended: ${retry}. Nothing was changed.`
+
+  // The main program of the copy without arguments, not there while the worfy of --wait-pid ran. With arguments it may be
+  // a child of that worfy: the same program runs scripts as node. Windows lists no arguments, so there none is known.
+  const openedByHand = (each) => platform !== 'win32' && !own.has(each.pid) && [...spellings].some((spelling) => each.line === `${each.pid} ${spelling}/Contents/MacOS/${APP}`)
+
   // `wait`: worfy has quit (--wait-pid), and its children get WAIT_LIMIT_MS to quit too (worfy-polish ticket 53).
   // A process of the copy started outside worfy is not waited for: it is refused at once, by name (ticket 58).
   const refuseIfRunning = (wait = false) => {
@@ -1066,6 +1086,11 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
       if (outside.length > 0) {
         process.stderr.write(`${lines.join('\n')}\n`)
         fail(startedOutside(outside, retry))
+      }
+      // worfy opened by hand while its children quit is not waited for either: it does not quit by itself.
+      if (wait && found.some(openedByHand)) {
+        process.stderr.write(`${lines.join('\n')}\n`)
+        fail(opened())
       }
       return lines
     }
@@ -1079,12 +1104,13 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
     process.stderr.write(`${running.join('\n')}\n`)
     if (!waited) fail(`process ${options.waitPid} is still running after ${WAIT_LIMIT_MS / 1000} s: nothing was changed`)
     if (wait) fail(copyStillRuns(running))
-    fail(`the stable copy at ${logical} is running. Quit it (stop Autopilot first, or wait for the gap between waves), then run this again.`)
+    fail(opened())
   }
 
   // Before the build, so a refusal costs nothing; again before the copy, since the copy may have
-  // been started while the build ran. Only the first one waits: a copy started during the build was
-  // started by someone.
+  // been started while the build ran; and right before the swap, since a copy of the app takes a
+  // while too (worfy-polish ticket 531). Only the first one waits: a copy started during the build
+  // was started by someone.
   refuseIfRunning(options.waitPid !== undefined && waited)
 
   // The build to install; a rollback has none, the copy it puts back lies next to the target.
@@ -1170,6 +1196,7 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
   // and the file of the previous copy replaces the file of that one.
   const rollBack = () => {
     if (there(logical) && there(aside)) fail(`${aside} is in the way: this run needs that name, and what lies there is not a leftover it could clear. Remove it by hand, then run this again.`)
+    refuseIfRunning()
     let earlier
     try {
       earlier = swapIn({ staging: prior.copy, target: logical, aside }, { there, rename: move })
@@ -1243,6 +1270,7 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
       // build is copied from its real folder: cpSync would copy a link to it as a link.
       if (platform === 'win32') cpSync(realpathSync(source), staging, { recursive: true })
       else run('ditto', [source, staging])
+      refuseIfRunning()
       earlier = swapIn({ staging, target: logical, aside }, { there, rename: move })
     } finally {
       try {

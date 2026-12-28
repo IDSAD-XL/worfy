@@ -250,6 +250,77 @@ describe('the MCP endpoint over HTTP', () => {
     expect(nodesOf(PROJECT)).toHaveLength(1)
   })
 
+  it('a cancel that comes while the tools are still listed stops the call before it runs; the call beside it goes on (worfy-polish ticket 544)', async () => {
+    const at = await endpoint()
+    let listed = (): void => undefined
+    const list = new Promise<void>((resolve) => (listed = resolve))
+    const asked = vi.fn()
+    const ran = vi.fn(() => Promise.resolve({ content: [{ type: 'text' as const, text: 'ran' }] }))
+    const slow: McpServer = {
+      name: 'slow',
+      version: '1.0.0',
+      tools: [],
+      listTools: async () => {
+        asked()
+        await list
+        return [{ name: 'write', description: 'Writes', inputSchema: { type: 'object' }, call: ran }]
+      },
+    }
+    const grant = at.grant([slow])
+    const url = grant.urls.slow!
+    const call = (id: string): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'write', arguments: { by: id } } })
+    const cancelled = call('cancelled')
+    const kept = call('kept')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    expect((await post(url, grant.token, { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'cancelled' } })).status).toBe(202)
+    listed()
+    expect((await cancelled).body?.result).toEqual({ content: [{ type: 'text', text: 'the call was cancelled' }], isError: true })
+    expect(toolText(await kept)).toBe('ran')
+    expect(ran.mock.calls).toEqual([[{ by: 'kept' }, expect.anything()]])
+  })
+
+  it('a cancel finds each running call of its id and no call that ended; an unknown tool with that id takes nothing away (worfy-polish ticket 544)', async () => {
+    const at = await endpoint()
+    const signals: AbortSignal[] = []
+    let finish = (): void => undefined
+    const holding: McpServer = {
+      name: 'holding',
+      version: '1.0.0',
+      tools: [
+        {
+          name: 'hold',
+          description: 'Waits for its end or its cancel',
+          shape: {},
+          call: (_args, extra) =>
+            new Promise((resolve) => {
+              const done = (text: string) => (): void => resolve({ content: [{ type: 'text', text }] })
+              signals.push(extra!.signal!)
+              extra!.signal!.addEventListener('abort', done('cancelled'))
+              finish = done('finished')
+            }),
+        },
+      ],
+    }
+    const grant = at.grant([holding])
+    const url = grant.urls.holding!
+    const call = (name: string): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', id: 'same', method: 'tools/call', params: { name, arguments: {} } })
+    const cancel = (): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'same' } })
+
+    const first = call('hold')
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    finish()
+    expect(toolText(await first)).toBe('finished')
+    await cancel()
+    expect(signals[0]?.aborted).toBe(false)
+
+    const second = call('hold')
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    expect((await call('nothing')).body?.error?.message).toBe('Unknown tool: nothing')
+    await cancel()
+    expect(signals[1]?.aborted).toBe(true)
+    expect(toolText(await second)).toBe('cancelled')
+  })
+
   it('close() ends every token and stops listening', async () => {
     const at = await endpoint()
     const grant = at.grant([canvasServer(context())])

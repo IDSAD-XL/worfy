@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBrowserProfiles } from '../../src/renderer/browser/profiles'
 import { LayoutOpsContext } from '../../src/renderer/canvas/useLayout'
 import { createCanvasNode } from '../../src/renderer/find/canvas-requests'
+import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
 import type { BrowserProfile } from '../../src/shared/browser/profiles'
 import type { LayoutOpInput } from '../../src/shared/layout/types'
 
@@ -80,10 +81,13 @@ describe('the palette\'s "New browser"', () => {
     expect(left, 'reads this test left unanswered').toBe(0)
   })
 
+  /** Why main refuses the new Node, when a test says so. */
+  let refusal: string | undefined
+
   /** Draws the Canvas of `shown.projectId`; `newBrowser` runs the palette's command and gives the op it sent. */
   async function drawCanvas() {
     const { default: CanvasFind } = await import('../../src/renderer/find/CanvasFind')
-    const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
+    const apply = vi.fn<(op: LayoutOpInput) => Promise<string | void>>(() => Promise.resolve(refusal))
     render(
       <div style={{ width: 800, height: 600 }}>
         <LayoutOpsContext.Provider value={{ apply }}>
@@ -126,6 +130,20 @@ describe('the palette\'s "New browser"', () => {
     expect(main.reads.map(({ projectId }) => projectId), 'the read after the change is unanswered').toEqual(['p2'])
     expect(await newBrowser()).toHaveProperty('node.data', { profile: null })
     await reply('p2', 'admin-aaaaaa', 'work-bbbbbb')
+  })
+
+  it('a refusal of main shows in a toast (worfy-polish ticket 536)', async () => {
+    shown.projectId = 'p4'
+    refusal = 'the disk is full'
+    try {
+      const newBrowser = await drawCanvas()
+      await reply('p4', 'default')
+      await newBrowser()
+      await waitFor(() => expect(toasts.getState().toasts.map(({ text }) => text)).toEqual(['Could not create the Browser: the disk is full']))
+    } finally {
+      refusal = undefined
+      resetToasts()
+    }
   })
 
   it('gives it `profile: null` when that Project has several', async () => {

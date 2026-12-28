@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { canvasReady, launchApp, repoRoot, showSidebarSection } from './helpers'
+import { canvasReady, launchApp, repoRoot, showSidebarSection, toNewSessionNode } from './helpers'
 
 // The Vendor picker of "New session" and the VendorBadge (worfy-multi-vendor ticket 24), against the built
 // app with both agents on their fakes: Claude Code on the fake agent, Codex on the fake app-server
@@ -123,6 +123,7 @@ test('a pick of Codex runs a Codex Session: its Node, the Session view and the a
     await showSidebarSection(window, 'Sessions')
     await window.getByTestId('sidebar-new-session').click()
     await option(window, 'codex').click()
+    await toNewSessionNode(window)
     const live = window.locator('[data-testid="session-node"][data-live="true"]')
     await expect(live).toHaveCount(1)
     await expect(live.getByTestId('session-node-status')).toHaveText('idle')
@@ -211,6 +212,7 @@ test('not signed in to Codex: Codex stays in the picker, inactive, with the tool
 
     // Claude Code starts as before, and its Node says so.
     await option(window, 'claude').click()
+    await toNewSessionNode(window)
     const live = window.locator('[data-testid="session-node"][data-live="true"]')
     await expect(live).toHaveCount(1)
     await expect(live.getByTestId('session-node-vendor')).toHaveAttribute('data-vendor', 'claude')

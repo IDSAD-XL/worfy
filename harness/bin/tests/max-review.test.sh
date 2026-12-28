@@ -72,14 +72,14 @@ check "max-review: nothing is dropped silently" has 'No finding is dropped silen
 check "max-review: verdict VERIFIED" has '`MAX-REVIEW: VERIFIED`'
 check "max-review: verdict REJECTED with the Act on group" has '`MAX-REVIEW: REJECTED: <Act on>`'
 check "max-review: REJECTED when Act on is not empty after the sceptics" has 'when at least one finding is left in Act on after the sceptics'
-check "max-review: written as a PR comment" has 'gh pr comment <N> --body "MAX-REVIEW: VERIFIED"'
-check "max-review: local-green — an empty gate: MAX-REVIEW: commit" has 'commit --allow-empty -m "gate: MAX-REVIEW: VERIFIED"'
+check "max-review: written as a PR comment" has 'gh pr comment <N> --body-file <scratchpad>/max-review-<NN>.md'
+check "max-review: local-green — an empty gate: MAX-REVIEW: commit" has 'commit --allow-empty -F <scratchpad>/max-review-<NN>.md'
 check "max-review: Silent mode — a gate: MAX-REVIEW: line in the ticket file" has "printf '\\n%s\\n' \"gate: MAX-REVIEW: VERIFIED — \$(date +%F)\" >>\"\$f\""
 check "max-review: the prefix keeps the verdict out of the round counts" has 'The prefix keeps the verdict out of the counts of gate rounds'
 
 # --- 5. What REJECTED does ------------------------------------------------------------------------------
 check "max-review: REJECTED — ticket block, no rework round" has '`MAX-REVIEW: REJECTED` → `ticket block`, without a rework round'
-check "max-review: the block command with the reason" has '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: <Act on>"'
+check "max-review: the block command with the reason" has '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: $(cat <scratchpad>/act-on-<NN>.txt)"'
 check "max-review: Autopilot — the waiting line, in English only" has "max-review REJECTED — the owner's decision"
 check "max-review: outside a wave the verdict blocks nothing" has 'Outside a wave the verdict blocks nothing: the owner decides.'
 check "max-review: VERIFIED — merge as usual" has '`MAX-REVIEW: VERIFIED` — the merge goes on as usual'

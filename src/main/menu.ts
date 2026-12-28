@@ -11,7 +11,7 @@
 // Alt: Cmd/Ctrl+= and Cmd/Ctrl+- zoom the Canvas (src/renderer/canvas/Canvas.tsx), and Cmd/Ctrl+0
 // does nothing.
 //
-// View ▸ Toggle Sidebar (Cmd/Ctrl+B) hides and shows the sidebar of the window it is chosen for.
+// View ▸ Toggle Sidebar (Cmd/Ctrl+B) collapses and opens the sidebar of the window it is chosen for.
 // The key is the item's accelerator, not a key handler of the page, so it works wherever the focus
 // is: on the Canvas, in the Session view, in focus mode, in a text field. Which of the two saved
 // answers changes — the normal view's or focus mode's — only that window knows, so the item sends

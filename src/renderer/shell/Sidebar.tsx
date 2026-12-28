@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { worstLevel, type HealthLevel } from '../../shared/health/severity'
 import { uncheckedText, type Check, type FirstRunReport } from '../../shared/ipc/first-run'
 import { SHORTCUTS } from '../../shared/shortcuts'
@@ -7,14 +7,16 @@ import { hasPreloadBridge, invoke, showSubscribeError, subscribe } from '../ipc'
 import { openHealthCheck, openSettings } from '../settings/settings-window'
 import { label } from '../shortcuts/match'
 import { GearIcon } from '../theme/GearIcon'
+import { KIT_DIALOG_ATTRIBUTE } from '../theme/kit/Dialog'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { KIT_POPUP_ATTRIBUTE } from '../theme/open-layers'
 import { ErrorBoundary } from './ErrorBoundary'
 import { useFirstRun } from './first-run-store'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { collectExtensions, type ShellExtension } from './registry'
 import { pickSection, showSidebarSection, useRailBadge, useSidebarScope } from './sidebar-scope'
 import { SidebarResizeHandle } from './SidebarResizeHandle'
-import { SidebarToggle } from './sidebar-visibility'
+import { focusRailTab, SidebarToggle } from './sidebar-visibility'
 import { ViewZone, type ViewSwitch } from './ViewZone'
 
 // Each sidebar section is its own file, src/renderer/shell/sidebar/<Name>Section.tsx, with a
@@ -22,16 +24,22 @@ import { ViewZone, type ViewSwitch } from './ViewZone'
 // `RailIcon` and `railEnd` (registry.ts). This file never changes when a section is added.
 //
 // The layout is variant C of the sidebar prototype (worfy-polish ticket 94): a strip as high as the
-// toolbar with the room for the traffic lights, the button that hides the sidebar and the Project
+// toolbar with the room for the traffic lights, the button that collapses the sidebar and the Project
 // switcher; under it a rail with a button per section and the panel, which shows one section at a
 // time. Every section stays mounted while another one is shown — it keeps what it read, and its badge
 // on the rail stays current — and the ones not chosen are only hidden.
+//
+// Collapsed (worfy-polish ticket 554), the rail is all that is left of it, under the toolbar: the strip,
+// the switcher and the edge go, and the panel is hidden with every section still mounted, for the same
+// two reasons. No icon is the chosen one then; a press on one opens the sidebar on its section.
 const sections = collectExtensions(import.meta.glob('./sidebar/*Section.tsx', { eager: true }))
 
 export interface SidebarViewProps {
   sections: readonly ShellExtension[]
-  /** The button that hides the sidebar, in the strip at the top; without it (a unit test) there is none. */
+  /** Collapses or opens the sidebar: the button in the strip at the top, and the icons of the rail; without it (a unit test) there is no button. */
   onToggle?: () => void
+  /** Only the rail is on screen. */
+  collapsed?: boolean
   /** The edge that changes the sidebar's width (worfy-polish ticket 158); without it (a unit test) there is none. */
   resizable?: boolean
   /** The View buttons of the Sidebar zone, under the sections of the top (worfy-layout ticket 04); without it there are none. */
@@ -63,7 +71,10 @@ function RailBadgeMark({ id }: { id: string }) {
 
 interface RailTabProps {
   section: ShellExtension
+  /** Its section is on screen, in the panel. */
   selected: boolean
+  /** The one Tab stop of the rail. */
+  tabStop: boolean
   /** The first of the sections at the foot of the rail (`railEnd`). */
   first: boolean
   tabId: string
@@ -72,7 +83,7 @@ interface RailTabProps {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
 }
 
-function RailTab({ section, selected, first, tabId, panelId, onSelect, onKeyDown }: RailTabProps) {
+function RailTab({ section, selected, tabStop, first, tabId, panelId, onSelect, onKeyDown }: RailTabProps) {
   const title = railTitle(section)
   const badge = useRailBadge(section.id)
   const Icon = section.rail?.Icon ?? PlainIcon
@@ -85,11 +96,12 @@ function RailTab({ section, selected, first, tabId, panelId, onSelect, onKeyDown
         id={tabId}
         className="w-sidebar__rail-button"
         aria-selected={selected}
+        aria-expanded={selected}
         aria-controls={panelId}
         aria-label={title}
         // A screen reader hears the badge as the description of the tab; its name stays the section's.
         aria-description={badge?.label}
-        tabIndex={selected ? 0 : -1}
+        tabIndex={tabStop ? 0 : -1}
         data-section-tab={section.id}
         // The first of the sections at the foot of the rail: the room above it pushes them down (shell.css).
         data-rail-foot={first ? '' : undefined}
@@ -210,7 +222,7 @@ export function HealthRailButton() {
   )
 }
 
-export function SidebarView({ sections, onToggle, resizable = false, views }: SidebarViewProps) {
+export function SidebarView({ sections, onToggle, collapsed = false, resizable = false, views }: SidebarViewProps) {
   const base = useId()
   const saved = useSidebarScope((state) => state.section)
   // Focus mode has its own button for the sidebar in its bar (focus/FocusMode.tsx); one is enough.
@@ -225,8 +237,25 @@ export function SidebarView({ sections, onToggle, resizable = false, views }: Si
   const tabId = (id: string) => `${base}-tab-${id}`
   const panelId = (id: string) => `${base}-panel-${id}`
 
+  // Collapsed, the arrows move the focus alone, so the Tab stop is where they left it, not the section last open.
+  const [walkedTo, setWalkedTo] = useState<string | null>(null)
+  if (!collapsed && walkedTo !== null) setWalkedTo(null)
+  const tabStop = collapsed ? (walkedTo ?? active) : active
+
+  // A menu of a row is drawn on <body> and would stay over the window without its panel: the focus leaves it for the
+  // icon of the section, which closes it (theme/kit/ContextMenu.tsx). React hands the panel the focus of its portals too.
+  const nav = useRef<HTMLElement>(null)
+  const panelFocus = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    const focused = document.activeElement
+    if (!collapsed || nav.current === null || focused === null || focused !== panelFocus.current) return
+    const popup = focused.closest(`[${KIT_POPUP_ATTRIBUTE}]`)
+    if (popup !== null && !popup.hasAttribute(KIT_DIALOG_ATTRIBUTE)) focusRailTab(nav.current)
+  }, [collapsed])
+
   // The rail is one tab stop: ↑ and ↓ walk it and wrap round, Home and End go to its ends, and the
-  // section under the focus is shown at once (the tabs pattern with automatic activation).
+  // section under the focus is shown at once (the tabs pattern with automatic activation) — but not
+  // while the sidebar is collapsed: walking the icons must not open it, Enter and Space do.
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const last = ordered.length - 1
     const next = event.key === 'ArrowDown' ? (index === last ? 0 : index + 1) : event.key === 'ArrowUp' ? (index === 0 ? last : index - 1) : event.key === 'Home' ? 0 : event.key === 'End' ? last : null
@@ -234,8 +263,17 @@ export function SidebarView({ sections, onToggle, resizable = false, views }: Si
     event.preventDefault()
     const section = ordered[next]
     if (section === undefined) return
-    showSidebarSection(section.id)
+    if (collapsed) setWalkedTo(section.id)
+    else showSidebarSection(section.id)
     rail.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+  }
+
+  // A press on an icon: its section, in an open sidebar. On the icon of the section already open it collapses the sidebar;
+  // not in focus mode, where the rail would go with it (its own button and Cmd/Ctrl+B do that).
+  const onSelect = (id: string) => {
+    const open = !collapsed && id === active
+    showSidebarSection(id)
+    if (collapsed || (open && !focusMode)) onToggle?.()
   }
 
   const top = ordered.filter((section) => !section.rail?.end)
@@ -243,29 +281,34 @@ export function SidebarView({ sections, onToggle, resizable = false, views }: Si
     <RailTab
       key={section.id}
       section={section}
-      selected={section.id === active}
+      selected={!collapsed && section.id === active}
+      tabStop={section.id === tabStop}
       first={index === top.length}
       tabId={tabId(section.id)}
       panelId={panelId(section.id)}
-      onSelect={() => showSidebarSection(section.id)}
+      onSelect={() => onSelect(section.id)}
       onKeyDown={onKeyDown(index)}
     />
   )
   return (
-    <nav aria-label="Sidebar" className="w-sidebar">
-      {/* Room for the native traffic lights, the wordmark and, at the right edge, the button that hides the sidebar
-          (the owner's layout, 2026-11-10). Dragging here moves the window; the button does not drag. */}
-      <div className="w-sidebar__titlebar">
-        <span className="w-sidebar__wordmark" data-testid="sidebar-wordmark">
-          worfy
-        </span>
-        <span className="w-sidebar__titlebar-gap" />
-        {onToggle !== undefined && !focusMode ? <SidebarToggle className="w-sidebar__icon-button" visible onToggle={onToggle} /> : null}
-      </div>
-      {/* The Project switcher across the whole sidebar, under the strip: a long Project name has room. */}
-      <div className="w-sidebar__switcher">
-        <ProjectSwitcher />
-      </div>
+    <nav ref={nav} aria-label="Sidebar" className="w-sidebar" data-collapsed={collapsed ? '' : undefined}>
+      {collapsed ? null : (
+        <>
+          {/* Room for the native traffic lights, the wordmark and, at the right edge, the button that collapses the sidebar
+              (the owner's layout, 2026-11-10). Dragging here moves the window; the button does not drag. */}
+          <div className="w-sidebar__titlebar">
+            <span className="w-sidebar__wordmark" data-testid="sidebar-wordmark">
+              worfy
+            </span>
+            <span className="w-sidebar__titlebar-gap" />
+            {onToggle !== undefined && !focusMode ? <SidebarToggle className="w-sidebar__icon-button" visible onToggle={onToggle} /> : null}
+          </div>
+          {/* The Project switcher across the whole sidebar, under the strip: a long Project name has room. */}
+          <div className="w-sidebar__switcher">
+            <ProjectSwitcher />
+          </div>
+        </>
+      )}
       <div className="w-sidebar__body">
         <div className="w-sidebar__rail">
           {/* Only the tabs are in the tablist: Settings and Health check open a dialog, not a section. The
@@ -284,7 +327,7 @@ export function SidebarView({ sections, onToggle, resizable = false, views }: Si
             </button>
           </Tooltip>
         </div>
-        <div className="w-sidebar__sections">
+        <div className="w-sidebar__sections" hidden={collapsed} onFocus={(event) => (panelFocus.current = event.target)}>
           {ordered.map(({ id, Component }) => (
             <div key={id} className="w-sidebar__section" data-section={id} role="tabpanel" id={panelId(id)} aria-labelledby={tabId(id)} hidden={id !== active}>
               {/* A throw inside one section stays in it: the rail and the other sections keep working (worfy-polish 163). */}
@@ -296,11 +339,11 @@ export function SidebarView({ sections, onToggle, resizable = false, views }: Si
         </div>
       </div>
       {/* Last in the sidebar: its right edge, over the border, drawn above the panel. */}
-      {resizable ? <SidebarResizeHandle /> : null}
+      {resizable && !collapsed ? <SidebarResizeHandle /> : null}
     </nav>
   )
 }
 
-export function Sidebar({ onToggle, views }: { onToggle?: () => void; views?: ViewSwitch }) {
-  return <SidebarView sections={sections} onToggle={onToggle} resizable views={views} />
+export function Sidebar({ onToggle, collapsed, views }: { onToggle?: () => void; collapsed?: boolean; views?: ViewSwitch }) {
+  return <SidebarView sections={sections} onToggle={onToggle} collapsed={collapsed} resizable views={views} />
 }

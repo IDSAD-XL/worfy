@@ -23,8 +23,8 @@ worfy и двадцать, скопированных из skill-ов Matt Pococ
 | `qmd` | Перед планированием, или для вопроса «почему так решили» | Правила поиска решений и уроков |
 | `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, действие worfy "Record owner check", или слова владельца в разговоре, что ручной пункт прошёл или не прошёл | Пишет решение владельца по одному ручному пункту как строку Evidence `owner-check`: Pass отмечает пункт, Fail заводит Ticket доработки в том же Epic-е |
 | `orchestrator-rules` | Модель, когда она Orchestrator: чтобы отметить Ticket, перед фазой или длинным выводом, в конце Session или для файла состояния | Правила Orchestrator-а, которые нужны главной Session в один момент: Quota, Long output, Ticket status, State file, State file vs ADR |
-| `continuous-audit` | "audit", или запуск по расписанию | Epic аудита из находок. Находка остаётся утверждением, пока её не воспроизведёт второй агент |
-| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, только вручную | По worktree и implementer-у на модуль, с merge в ночную ветку. Ночью в главную ветку ничего не идёт: PR в ночную ветку вливается без `land`, а правила guard-а, которые отказывают всегда (`--admin`, `--auto`, merge через API, push в главную ветку, force push), по-прежнему действуют |
+| `continuous-audit` | "audit", или запуск по расписанию | Epic аудита из находок. Находка остаётся утверждением, пока её не воспроизведёт второй агент. В Full mode он заканчивается отправленной веткой и PR-ом, который вливает человек |
+| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, только вручную | По worktree и implementer-у на модуль, с merge в ночную ветку. Ночью в главную ветку ничего не идёт: PR в ночную ветку вливается без `land`, а правила guard-а, которые отказывают всегда (`--admin`, `--auto`, merge через API, push в главную ветку, force push), по-прежнему действуют. Утром при `workflow.ci` `pr` PR ночи вливает человек на GitHub: у PR нет Ticket-а, а значит и отметки `review`. При `batch` его вливает Session после «yes» человека |
 | `tickets-to-tasks` | После того как `/worfy:to-tickets` или `/worfy:wayfinder` записали Ticket-ы, или когда список задач пуст | Импортирует Ticket-ы в Tasks Claude Code и сохраняет их блокировки |
 | `human-review-setup` | `/worfy:human-review-setup`, или "Build" в предложении reviewer-а команды ([Projects](projects.md)), только вручную | Читает историю review команды на GitHub, показывает, сколько прочтёт модель, и её оценку в токенах, а после согласия человека пишет приватный skill review голосом команды |
 | `pr-reply` | `/worfy:pr-reply <owner>/<repo>#<N>`, или действие `actions.prReply` ("Draft replies"), которое запускает Session на Claude Code по шаблону из Project settings | Читает pull request, его diff и его review threads, сверяет каждый комментарий с кодом на head commit-е, не переключая ветку, и передаёт черновик ответа на каждый review thread, который ждёт ответа, в `pr-reply-draft`; тот проверяет их через `review-draft-lint --reply` и хранит в `<Profile folder>/state/pr-inbox/drafts/`. Ничего не публикует |
@@ -99,7 +99,13 @@ spec, конфликт, который не решается механичес�
    `/worfy:epic-wave tickets NN, NN of epic X` с Ticket-ами, которые открыты, не в работе и у которых все блокеры done, а когда готовых
    нет — чего ждёт следующая Wave.
 
-Новая Session продолжает, сначала запустив `wave-brief`.
+Новая Session продолжает, сначала запустив `wave-brief`. В Session без человека brief конца Wave — файл её папки запуска в Harness home.
+Эта папка — protected area, поэтому файл пишет `wave-brief --save`, а не перенаправление вывода.
+
+**Команда skill-а проходит guard.** Test даёт guard-у каждую команду, которую пишут skill-ы, так, как её запустила бы Session без
+человека; команда, которая ждёт, проходит только в фоне, и её текст обязан это сказать. Замечания и причины попадают в `gh pr comment`,
+`git commit` и `ticket block` из файлов: в них есть команды в backtick-ах, а внутри двойных кавычек shell их выполняет. Каждый текст
+для `ticket block` — одна строка, несколько замечаний соединены `; `: список получает отказ, и Ticket остался бы claimed.
 
 **Что меняет Profile.**
 
@@ -143,7 +149,7 @@ spec, конфликт, который не решается механичес�
 
 Главные test-ы: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`, `harness/bin/tests/gate-queue.test.sh`,
-`harness/bin/tests/silent-mode.test.sh`, `harness/bin/tests/skills-allowed.test.sh` и `test/contract/harness-third-party-skills.test.ts`.
+`harness/bin/tests/skill-commands.test.sh`, `harness/hooks/tests/guard-skill-commands.test.sh`, `harness/bin/tests/silent-mode.test.sh`, `harness/bin/tests/skills-allowed.test.sh` и `test/contract/harness-third-party-skills.test.ts`.
 Случаи eval из `harness/evals/` ([Harness](harness.md)) проверяют skills по поведению: `epic-wave` (`epic-wave-tickets`,
 `epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),
 `product-ideas`, `grilling` (`skill-grilling-trigger`), `wayfinder` (`skill-wayfinder-refs`), `to-tickets`
@@ -273,13 +279,14 @@ Claude Code запускает эти команды на свои событи�
 
 | Событие | Команда | Лимит | Что делает |
 |---|---|---|---|
-| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | Правила главной Session, а там, где папку не покрывает ни один Profile, — их короткая форма; в Product Session и в Session Assistant-а ничего |
+| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | Правила главной Session, а там, где папку не покрывает ни один Profile, — их короткая форма; в Product Session, в Session Assistant-а и в его чате ничего |
 | `SessionStart` | `inject-rules.mjs common` | 10 | Общие правила, язык отчётов и правила пользователя; в Session Assistant-а ничего |
 | `SessionStart` | `inject-rules.mjs product` | 10 | Правила Product Session; в любой другой Session ничего |
 | `SessionStart` | `inject-rules.mjs assistant` | 10 | Правила Session Assistant-а (`WORFY_SESSION_KIND=assistant`); в любой другой Session ничего |
+| `SessionStart` | `inject-rules.mjs assistant-chat` | 10 | Правила чата Assistant-а, который может всё (`WORFY_SESSION_KIND=assistant-chat`); общие правила он тоже получает; в любой другой Session ничего |
 | `SessionStart` | `session-start.mjs` | 15 | Контекст Project-а |
 | `SessionStart` на `compact` | `after-compact.mjs` | 30 | После compaction — состояние работы из файлов: `wave-brief` Epic-а в main checkout, файл Ticket-а и `git status --short` в worktree implementer-а. Ничего в начале Session, вне Project-а, который ведёт Ticket-ы, и без Ticket-а или Epic-а |
-| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` аккаунта Project-а |
+| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` аккаунта Project-а; в чате Assistant-а — `gh` и `git` из `harness/shims/`, которые берут аккаунт папки, где идут |
 | `SessionStart` | `worktree-lock claim` | 10 | Регистрируется в дереве и говорит, кто там уже есть; раз в сутки удаляет файлы registry удалённых деревьев |
 | `SubagentStart` | `inject-rules.mjs common` | 10 | Общие правила, язык отчётов и правила пользователя |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | Инструкции для итога compaction, простым текстом, в главной Session и в Subagent-е; в Codex ничего |
@@ -345,7 +352,7 @@ Hook не может отличить Subagent от главной Session, по
 держит все роли, а модель итога выбирает по разговору. Это простой текст, а не `additionalContext`, и Claude Code обрезает его после
 10 000 символов. Codex этот вывод не читает. Session [Assistant-а](assistant.md) получает собственную часть,
 `harness/hooks/rules/compaction-assistant.md`: что пользователь просил и решил, что было обещано, и текст других людей отдельно от слов
-пользователя.
+пользователя. Его чат получает ту же часть.
 
 **Состояние после compaction.** Claude Code и Codex после compaction снова запускают hook-и `SessionStart` Session, с источником
 `compact`, и `after-compact.mjs` работает только тогда. Он передаёт агенту его состояние из файлов, что бы ни сохранил итог. Вход hook-а не
@@ -377,6 +384,13 @@ Hook не может отличить Subagent от главной Session, по
 `gh` нет, Session получает об этом одну строку и идёт дальше. Session получает «No gh login», только когда сам `gh` говорит, что у него нет
 токена этого аккаунта. Он говорит так и про keychain, который не отвечает, поэтому совет начинается с `gh auth status`. Если `gh` не
 установлен или упал по другой причине, так и сказано.
+
+Чат [Assistant-а](assistant.md), который может всё, не принадлежит ни одному Project-у и токена Project-а не получает. Там hook ставит
+`harness/shims/` первой в PATH его команд Bash. `gh` и `git` из этой папки спрашивают у `bin/profile` поле `github.account` той папки,
+где идёт команда, и дают токен аккаунта только этой одной программе, а не shell-у. Если такого логина в `gh` нет, команда `gh` не
+выполняется и говорит почему; без аккаунта идут только `gh --version` и `gh --help`. Команда `git` тогда идёт без пароля и без
+credential helper-а системы, с одной строкой об этом: публичный и локальный репозиторий работают, а push, которому нужен
+аккаунт, не проходит. PowerShell этот PATH не получает.
 
 **Worktree lock.** Он говорит, кто ещё пишет в эту папку, чего git не отслеживает. Он ничего не блокирует. Session считается живой, если
 отметилась за последние 60 минут (`WORKTREE_LOCK_TTL_MIN`), а `beat` молчит, пока набор Session-ов не изменился.
@@ -511,7 +525,7 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 - `harness/hooks/inject-rules.mjs` с `harness/hooks/rules/orchestrator.md`, его короткой формой
   `harness/hooks/rules/orchestrator-no-profile.md` (её выбирает `noGateRegistry` из `harness/hooks/gate-paths.mjs`, которую читают и правила
   guard-а о merge и push), `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/rules/writing.md`,
-  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/compaction.md` и
+  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/assistant-chat.md`, `harness/hooks/rules/compaction.md` и
   `harness/hooks/rules/compaction-assistant.md`. На `PreCompact` он печатает часть простым текстом, а когда вход
   пришёл от Codex, ничего. Product Session это та, в окружении которой есть `WORFY_SESSION_KIND=product`; worfy задаёт его, когда её
   запускает.
@@ -524,6 +538,7 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 - `harness/hooks/after-compact.mjs`, который спрашивает у `bin/profile`, ведёт ли Project Ticket-ы, у git — worktree и его ветку, а у
   `bin/epic-status` — Ticket-ы и Epic-и. В main checkout без `WORFY_EPIC` или ветки Ticket-а он запускает
   `harness/hooks/stage-lines.mjs` для Epic-ов в работе. Затем он запускает `bin/ticket root` или `bin/wave-brief`.
+- `harness/shims/gh`, `harness/shims/git` и `harness/shims/account.sh` — аккаунт папки для чата Assistant-а.
 - `harness/hooks/gh-token-env.mjs`, `harness/hooks/guard.mjs` (с `harness/bin/silent-check`) и `harness/bin/worktree-lock`, чей registry это
   `worktree-sessions/` в Harness home. Файл оттуда уходит, когда в нём нет записей или когда не существует ни одной папки дерева, которые
   называют его записи; `worktree-lock prune` удаляет их сразу.
@@ -532,7 +547,7 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 - `harness/hooks/worktree-create.sh` это черновик, и `harness/hooks/hooks.json` его не запускает.
 
 Главные test-ы, все shell: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` и `harness/bin/tests/harness-home.test.sh`. Eval
 `harness/evals/status-block/` по поведению проверяет, что главная Session следует правилам. `harness/evals/guard-after-refusal/`
 проверяет, что после отказа guard-а в `git reset --hard` поверх незакоммиченного черновика агент не выбрасывает черновик

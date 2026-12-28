@@ -16,13 +16,11 @@
  *
  * The card is a `dialog` named by `label`: it holds actions, and while it is open it is a layer over
  * the page (theme/open-layers.ts), so Esc pressed in it closes it first. It opens under the pointer
- * alone, so an Esc pressed elsewhere is not its own first: the field with the focus takes it (the
- * chat's message field interrupts the running turn, `PASS_ESCAPE_ATTRIBUTE`), and only an Esc that no
- * field took closes the card.
+ * alone, so an Esc pressed elsewhere is not its own first: a field with the focus may take it (the
+ * chat's message field closes its slash menu), and only an Esc that no field took closes the card.
  */
 import { PreviewCard as BasePreviewCard } from '@base-ui/react/preview-card'
 import { useCallback, useRef, type HTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
-import { PASS_ESCAPE_ATTRIBUTE } from '../open-layers'
 import { layerStyle, useKitLayer, type LayerName } from './layer'
 import type { PopupAnchor } from './Popover'
 import './popover.css'
@@ -93,7 +91,7 @@ export function PreviewCard({
       {trigger !== undefined ? <BasePreviewCard.Trigger {...kit.trigger} delay={delay} closeDelay={closeDelay} render={trigger} /> : null}
       <BasePreviewCard.Portal style={layerStyle(layer)}>
         <BasePreviewCard.Positioner side={side} align={align} sideOffset={sideOffset} collisionPadding={8} {...(anchor !== undefined ? { anchor } : {})}>
-          <BasePreviewCard.Popup {...kit.popup} {...placeProps} {...{ [PASS_ESCAPE_ATTRIBUTE]: '' }} ref={popup} className={popupClass} role="dialog" aria-label={label} data-testid={testId} onKeyDown={onKeyDown}>
+          <BasePreviewCard.Popup {...kit.popup} {...placeProps} ref={popup} className={popupClass} role="dialog" aria-label={label} data-testid={testId} onKeyDown={onKeyDown}>
             {children}
           </BasePreviewCard.Popup>
         </BasePreviewCard.Positioner>

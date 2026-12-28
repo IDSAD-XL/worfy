@@ -3,7 +3,7 @@
 //
 // - The rows the view holds are searched here, over the rows of fold.ts: the parts of each row
 //   find looks in (findParts) are the fields src/shared/transcript/find.ts names. A match inside a
-//   folded «N tools» line or a closed thinking, hook or notice row says what to open (`reveal`).
+//   step of a line of icons or a closed thinking, hook or notice row says what to open (`reveal`).
 // - The part of the file before them (behind «Load earlier», ticket 21) is searched by main
 //   (`claudeHome.transcriptFind`): it answers the lines with matches and their counts. Going to such
 //   a match loads windows until its line is read; then it is a match of the rows like the others.
@@ -24,22 +24,25 @@ import { clipText, findNeedle, hookOutput, promptShowsValues, textMatches, toolS
 import { stepMatch } from '../find/search-index'
 import { invoke } from '../ipc'
 import { matches as matchesShortcut } from '../shortcuts/match'
-import { foldTranscript, rowOrder, toolSegments, type TranscriptItem } from './fold'
+import { foldTranscript, rowOrder, type ToolCall } from './fold'
 import { useNavigation } from './navigation'
 import { shownInProductChat } from './product-session'
 import { rowTypes } from './rows/index'
 import { NO_VALUES, type MaskedValues, type MaskingView } from './transcript-view'
+import { compactRows, type TranscriptRow } from './work-rows'
 
 /** The event types drawn by a row file (rows/index.ts): the same set the Transcript folds with. */
 export const extensionTypes: ReadonlySet<string> = new Set(rowTypes.keys())
 
 /**
  * The rows find looks in: the rows of the events, as the Transcript folds them; of a Product Session's
- * chat, only the ones it draws (product-session.ts, shownInProductChat; worfy-product-session ticket 19).
+ * chat, only the ones it draws (product-session.ts, shownInProductChat; worfy-product-session ticket 19). `compact`:
+ * the work between two messages is one row (work-rows.ts), and a match in it belongs to that row.
  */
-export function findItems(events: readonly AgentEvent[], firstIndex: number, product: boolean): TranscriptItem[] {
+export function findItems(events: readonly AgentEvent[], firstIndex: number, product: boolean, compact = false): readonly TranscriptRow[] {
   const items = foldTranscript(events, extensionTypes, firstIndex)
-  return product ? items.filter(shownInProductChat) : items
+  if (product) return items.filter(shownInProductChat)
+  return compact ? compactRows(items) : items
 }
 
 /** The find bar's note in a Product Session's chat whose earlier messages are not read (findItems). */
@@ -56,9 +59,9 @@ export const partId = (row: string, part: string): string => `${row}:${part}`
 
 /**
  * What a match in a part needs opened to be seen: `fold` — the row's closed line (thinking, hook,
- * notice); `tools:<call id>` — the «N tools» line whose first call has that id; null — nothing.
+ * notice); `step:<key>` — that step of a line of icons (work-rows.ts, WorkPart); null — nothing.
  */
-export type Reveal = 'fold' | `tools:${string}` | null
+export type Reveal = 'fold' | `step:${string}` | null
 
 export interface FindPart extends FindText {
   id: string
@@ -71,8 +74,9 @@ export interface FindPart extends FindText {
  * main searches; a Subagent row whose Agent call lies there is left out then, as main counts the
  * call and not the Subagent.
  */
-export function findParts(item: TranscriptItem, hideTools: boolean, partial = false): FindPart[] {
+export function findParts(item: TranscriptRow, partial = false): FindPart[] {
   const part = (name: string, text: string, reveal: Reveal = null, drawn: Pick<FindText, 'markdown' | 'masked'> = {}): FindPart => ({ id: partId(item.key, name), text, reveal, ...drawn })
+  const callParts = (call: ToolCall): FindPart[] => [part(`${call.id}:name`, call.name), part(`${call.id}:line`, call.subagent?.description ?? toolSummary(call.input))]
   switch (item.kind) {
     case 'prompt':
       return [part('prompt', item.text, null, { masked: promptShowsValues(item.text) })]
@@ -80,14 +84,10 @@ export function findParts(item: TranscriptItem, hideTools: boolean, partial = fa
       return [part('text', item.text, null, { markdown: true, masked: true })]
     case 'thinking':
       return [part('thinking', item.text, 'fold', { masked: true })]
-    case 'tools': {
-      const folded = new Map<string, Reveal>()
-      if (hideTools) for (const segment of toolSegments(item.calls)) if (segment.folded) for (const call of segment.calls) folded.set(call.id, `tools:${segment.calls[0]?.id ?? ''}`)
-      return item.calls.flatMap((call) => [
-        part(`${call.id}:name`, call.name, folded.get(call.id) ?? null),
-        part(`${call.id}:line`, call.subagent?.description ?? toolSummary(call.input), folded.get(call.id) ?? null),
-      ])
-    }
+    case 'tools':
+      return item.calls.flatMap((call) => callParts(call))
+    case 'work':
+      return item.parts.flatMap((step) => (step.call !== undefined ? callParts(step.call) : findParts(step.item)).map((each) => ({ ...each, reveal: `step:${step.key}` as const })))
     case 'subagent':
       return item.run.description === null || (partial && item.toolUseId !== undefined) ? [] : [part('subagent', item.run.description)]
     case 'hook': {
@@ -112,11 +112,11 @@ export interface RowMatch {
 }
 
 /** Every match of `needle` (findNeedle) in the rows, oldest first; `partial` as for findParts, `values`: the real values the rows show. */
-export function rowMatches(items: readonly TranscriptItem[], needle: string, hideTools: boolean, partial = false, values: MaskedValues = NO_VALUES): RowMatch[] {
+export function rowMatches(items: readonly TranscriptRow[], needle: string, partial = false, values: MaskedValues = NO_VALUES): RowMatch[] {
   const found: RowMatch[] = []
   if (needle === '') return found
   for (const item of items) {
-    for (const each of findParts(item, hideTools, partial)) {
+    for (const each of findParts(item, partial)) {
       const count = textMatches(each, needle, values)
       for (let occurrence = 0; occurrence < count; occurrence += 1) found.push({ row: item.key, part: each.id, occurrence, reveal: each.reveal })
     }
@@ -130,7 +130,7 @@ export interface TranscriptFind {
   parts: ReadonlySet<string>
   current: RowMatch | null
   /**
-   * Grows on each step and each ⌘F: the current match is scrolled to, and its folded line or closed
+   * Grows on each step and each ⌘F: the current match is scrolled to, and its step of a line of icons or closed
    * row opens, again even when the match is the same one (the reader may have closed the row).
    */
   seq: number
@@ -244,7 +244,8 @@ export function startingMatch(log: HTMLElement | null, found: readonly RowMatch[
 export interface TranscriptFindOptions {
   events: readonly AgentEvent[]
   firstIndex: number
-  hideTools: boolean
+  /** The transcript is shown as «Compact» (work-rows.ts). */
+  compact: boolean
   /** A Product Session's chat: find looks only in the rows it draws (findItems). */
   product?: boolean | undefined
   /** The transcript file behind the events, when the view reads one; undefined without. */
@@ -283,7 +284,7 @@ export interface TranscriptFindState {
  * Find in the Session view's transcript: the bar's state, ⌘F (Ctrl+F on Windows and Linux) while
  * the Session view is on screen, the matches of the rows and of the file before them.
  */
-export function useTranscriptFind({ events, firstIndex, hideTools, product = false, source: given, log }: TranscriptFindOptions): TranscriptFindState {
+export function useTranscriptFind({ events, firstIndex, compact, product = false, source: given, log }: TranscriptFindOptions): TranscriptFindState {
   // shortcut: main counts matches in every line of the file before the rows (tool output too), so a Product
   // Session's chat does not ask it and searches only the rows it holds; redo when claudeHome.transcriptFind
   // can be told to look in the conversation only.
@@ -307,14 +308,14 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
   const partial = (source?.earlier ?? 0) > 0
 
   // The rows are folded only while the bar is open.
-  const items = useMemo(() => (open ? findItems(events, firstIndex, product) : []), [open, events, firstIndex, product])
-  const found = useMemo(() => rowMatches(items, needle, hideTools, partial, values), [items, needle, hideTools, partial, values])
+  const items = useMemo(() => (open ? findItems(events, firstIndex, product, compact) : []), [open, events, firstIndex, product, compact])
+  const found = useMemo(() => rowMatches(items, needle, partial, values), [items, needle, partial, values])
 
   // What the handlers and the effects read of the last render: the panel makes a new source each
   // render, so the effects follow its key and read the source here.
-  const latest = useRef({ source, events, firstIndex, hideTools, product, found, open, query, values })
+  const latest = useRef({ source, events, firstIndex, compact, product, found, open, query, values })
   useLayoutEffect(() => {
-    latest.current = { source, events, firstIndex, hideTools, product, found, open, query, values }
+    latest.current = { source, events, firstIndex, compact, product, found, open, query, values }
   })
 
   /** Where a query starts: near what the reader looks at (startingMatch). */
@@ -323,7 +324,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
     const wanted = findNeedle(next)
     if (wanted === '') return setCurrent(null)
     const now = latest.current
-    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product), wanted, now.hideTools, (now.source?.earlier ?? 0) > 0, now.values))
+    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product, now.compact), wanted, (now.source?.earlier ?? 0) > 0, now.values))
     setCurrent(start === null ? null : { kind: 'row', match: start })
     },
     [log],

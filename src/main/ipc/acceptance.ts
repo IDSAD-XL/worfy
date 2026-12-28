@@ -25,10 +25,16 @@ function appLocalOnly(): ReadonlySet<string> {
   return new Set(projectStore().list().filter((project) => project.localOnly === true).map((project) => project.id))
 }
 
-/** The queue without the rows of the Projects of `hidden`. */
+/** The queue without the rows of the Projects of `hidden`, and without their names among those not read. */
 function without(state: AcceptanceState, hidden: ReadonlySet<string>): AcceptanceState {
   if (hidden.size === 0) return state
-  return { ...state, groups: state.groups.map(({ group, rows }) => ({ group, rows: rows.filter((row) => !hidden.has(row.ticket.projectId)) })) }
+  const { unread = [], ...rest } = state
+  const named = unread.filter((project) => !hidden.has(project.projectId))
+  return {
+    ...rest,
+    groups: state.groups.map(({ group, rows }) => ({ group, rows: rows.filter((row) => !hidden.has(row.ticket.projectId)) })),
+    ...(named.length === 0 ? {} : { unread: named }),
+  }
 }
 
 /** The handlers over a service; tests pass their own service and list of local-only Projects. */

@@ -1,0 +1,125 @@
+/* The cards of the changes the chat proposes (worfy-polish ticket 557; ChangeCards.tsx), over the card «before → after» of
+   assistant.css (.w-asst-change). */
+.w-asst-changes,
+.w-asst-changes__ready {
+  margin: 8px 0;
+}
+.w-asst-changes--gone {
+  box-shadow: none;
+  opacity: 0.65;
+}
+.w-asst-changes__change + .w-asst-changes__change {
+  border-top: 1px solid var(--border-strong);
+}
+.w-asst-changes__name {
+  margin: 0;
+  padding: 7px 10px 6px;
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+.w-asst-changes__about {
+  margin: 0;
+}
+.w-asst-changes__row {
+  align-items: start;
+}
+.w-asst-changes__row .w-asst-changes__value {
+  grid-column: 2 / -1;
+}
+.w-asst-changes__value,
+.w-asst-changes__cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.w-asst-changes__value {
+  font-weight: 600;
+}
+.w-asst-changes__long {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.w-asst-changes__long .w-asst-changes__text {
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+.w-asst-changes__long[data-open='true'] .w-asst-changes__text {
+  max-height: 260px;
+  overflow: auto;
+}
+.w-asst-changes__list {
+  max-height: 180px;
+  margin: 0;
+  padding: 6px 10px 6px 26px;
+  overflow: auto;
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+.w-asst-changes__note,
+.w-asst-changes__notice,
+.w-asst-changes__error {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: var(--text-12);
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.w-asst-changes__note {
+  color: var(--text-secondary);
+}
+.w-asst-changes__notice {
+  border-top: 1px solid var(--border);
+  background: var(--assistant-tint);
+  color: var(--text);
+}
+.w-asst-changes__error {
+  color: var(--blocked-text);
+}
+.w-asst-changes__outcome {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
+.w-asst-changes__outcome[data-state='done'] {
+  background: var(--ready-bg);
+  color: var(--ready-text);
+}
+.w-asst-changes__outcome[data-state='failed'] {
+  color: var(--blocked-text);
+}
+.w-asst-changes__became {
+  flex: 1;
+  font-weight: 600;
+}
+.w-asst-changes__correct {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.w-asst-changes__ready .w-asst-changes__correct {
+  padding: 6px 0 0;
+  border-top: 0;
+}
+.w-asst-changes__correct input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-12);
+}
+.w-asst-changes__correct input::placeholder {
+  color: var(--text-muted);
+}
