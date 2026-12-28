@@ -1,7 +1,8 @@
 # 01: Общий log worfy и ошибки окна
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: —
 Source: [spec.md](../spec.md), «Log и ошибки (Ticket 01)»; «Проба модели, 2026-12-28»; «Waves», Wave 1
 
@@ -91,25 +92,36 @@ Windows: переименование занятого файла падает �
 
 - [ ] Unit test: `console.error('[update] …')` даёт строку со временем, сборкой и уровнем; строка без метки не пишется, но посчитана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Unit test: ротация на 1 MiB оставляет три старых файла; сбой записи не бросает исключение и даёт одну строку в console.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Unit test: ключ из набора fixture `redactSecrets` в файле не найден.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Unit test: две обёртки console снимаются в любом порядке, и console остаётся исходной; строка `[link]` попадает в оба log-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Contract test: `diagnostics.windowError` — `local`; длинный стек отклонён схемой; 21-я ошибка за минуту только посчитана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/diagnostics-ipc.test.ts test/contract/link-access.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Component test: ошибка React под `ErrorBoundary`, `error` и `unhandledrejection` вызывают канал по одному разу; `ResizeObserver loop` — ни разу.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/window-errors.test.tsx test/unit/error-boundary.test.tsx` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Unit test: сбой шага сборки Update даёт запись `[update] build failed` с хвостом вывода; остановка человеком — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-build.test.ts test/unit/update-build-light.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Unit test: `process-gone.jsonl` больше предела обрезан до 500 последних строк; новая строка содержит `build`; старая без него читается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/process-gone.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Необработанное исключение до открытия файла по-прежнему видно в stderr; test `uncaught-stderr.test.ts` зелёный без правок.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/uncaught-stderr.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Старт worfy не стал заметно дольше: время открытия файла — в «Итог», предел 5 ms.
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Обе страницы Feature и ADR-0005 говорят правду; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
+  - evidence: review pass · PR #3556 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 

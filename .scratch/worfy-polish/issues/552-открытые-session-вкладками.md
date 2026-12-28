@@ -1,7 +1,8 @@
 # 552: Открытые Session-ы вкладками, как файлы в IDE
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: слова владельца 2026-12-28: «давай вместо селектора сделай табы типа как в IDE открытые файлы»
 
@@ -29,23 +30,30 @@ Source: слова владельца 2026-12-28: «давай вместо се
 - [ ] Открытая Session получает вкладку, повторное открытие её выбирает; ряд и порядок те же после перезапуска; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] ✕, средний клик и Delete закрывают вкладку, а Session идёт дальше; показывается соседняя; у Orchestrator-а ✕ нет; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] «All Sessions» открывает любую Session прежнего списка; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Стрелки двигают только фокус, Enter открывает; ⌃Tab и ⌃⇧Tab ходят по кругу, в поле ввода тоже; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Смена состояния Session меняет точку её вкладки без перерисовки чата; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Прежнего списка нет ни в одной из трёх шапок; test-ы и e2e (`session-picker.spec.ts`, `product-session.spec.ts`, `message-draft.spec.ts`) переведены на вкладки.
 - [ ] Снимки в обеих темах: 3 вкладки, 14 вкладок, ширина 420 px, Product Session, наведение на ✕.
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/sessions.md`, `product-session.md` и русские страницы описывают вкладки; Guide, если он показывает список, поправлен.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
+  - evidence: review pass · PR #3572 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

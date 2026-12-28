@@ -1,7 +1,8 @@
 # 528: Limits после досрочного сброса и extra usage не останавливают Schedules, часы вперёд тоже
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «sched», head `17d054100`
 
@@ -26,10 +27,13 @@ Limits сбросили раньше срока или тариф подняли
 
 - [ ] Пункт 1: test на досрочный сброс с тем же временем сброса, на подъём тарифа, на событие без доли и на поздний старый ответ; красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits.test.ts test/unit/limits-usage.test.ts test/contract/limits.test.ts test/unit/schedule-limits.test.ts test/unit/limits-wait-still-refused.test.ts test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · b4aa578795a3347b1fcbe646a159eabab9058d94
+  - evidence: review pass · PR #3562 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Пункт 2: test на `rejected` с успешным концом хода и на `rejected` с ошибкой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts` exit 0 · mac - · b4aa578795a3347b1fcbe646a159eabab9058d94
+  - evidence: review pass · PR #3562 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Пункт 3: test на часы вперёд и назад, на переход часового пояса; ни одна дата не запущена дважды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · b4aa578795a3347b1fcbe646a159eabab9058d94
+  - evidence: review pass · PR #3562 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

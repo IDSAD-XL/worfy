@@ -1,7 +1,8 @@
 # 556: Чат Assistant-а получает полную свободу: файлы, терминал, сеть, GitHub, skills
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:16Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: слова владельца 2026-12-28: «ассистенту нужно дать прям много свободы … потому что он не может ни посмотреть мой гитхаб аккаунт, ни проверить гитхаб репозиторий и даже прочитать описание скилла … давай дадим конкретно чату ассистента полную свободу действий, что бы юзер при обращении к нему чувствовал что он всевидящий и всемогущий в инфраструктуре ворфи»
 
@@ -35,23 +36,30 @@ Source: слова владельца 2026-12-28: «ассистенту нуж�
 - [ ] Options чата дают все tools, настройки и skills пользователя; options пробуждения побитово прежние; test на оба.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Во втором положении переключателя options чата прежние; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/unit/assistant-chat-freedom.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/unit/assistant-chat-freedom.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `gh` в папке Project-а получает аккаунт этого Project-а; test с подставным `gh`; token не попадает ни в сообщение, ни в log.
   - evidence: test-run pass · `bash harness/hooks/tests/gh-account-shims.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `bash harness/hooks/tests/gh-account-shims.test.sh` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Факты о Machine и Project-ах приходят в начале беседы и при изменении; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-freedom.test.ts test/contract/assistant-chat-facts.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-freedom.test.ts test/contract/assistant-chat-facts.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Действие, о котором Claude Code спрашивает, без ответа человека не делается; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-answer.test.ts test/unit/assistant-chat-options.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-answer.test.ts test/unit/assistant-chat-options.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Правила чата и пробуждения выбираются по виду Session; test в `harness/hooks/tests/`.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/assistant.md` (раздел «What the Assistant never does» тоже), русские страницы и Guide говорят новое.
   - evidence: commit pass · docs(assistant): what the chat may do, and the decision in ADR-0114 (worfy-polish 556) · - - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: review pass · PR #3582 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

@@ -1,7 +1,8 @@
 # 543: Needs you и Acceptance: очередь не пропадает и ведёт куда надо
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, чтение кода, head `17d054100`
 
@@ -25,8 +26,10 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 
 - [ ] Каждый взятый пункт: test, красный без исправления. Пункт, который test-ом не подтвердился, назван в «Итоге» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t <changed tests> <10 changed test files>` exit 0 · mac - · 0946292aaa00bb25d347a9111804fe2939afd6a5
+  - evidence: review pass · PR #3585 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Страницы docs/features говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 0946292aaa00bb25d347a9111804fe2939afd6a5
+  - evidence: review pass · PR #3585 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Итог

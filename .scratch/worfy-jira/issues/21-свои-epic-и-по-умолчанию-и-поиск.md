@@ -1,7 +1,8 @@
 # 21: Open epics — по умолчанию только свои, поиск по всем
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: 19
 Source: слова владельца 2026-12-28 о виде Jira на настоящем сайте: «для джиры нужно показывать по дефолту только тикеты которые на юзера assigned, опционально поиск можно делать по всем»
 
@@ -45,22 +46,27 @@ Source: слова владельца 2026-12-28 о виде Jira на наст�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · cb8d4b73f5db961af14acf7408e8aef62086ae46
+  - evidence: review pass · PR #3570 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Contract test: слова с кавычкой, `\`, скобкой, `OR`, кириллицей уходят одним безопасным запросом; tools — только из списка чтения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · cb8d4b73f5db961af14acf7408e8aef62086ae46
+  - evidence: review pass · PR #3570 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Component test: переключатель, поиск и Clear, пустой Mine с «Show all», ошибка в каждом списке, старый ответ после переключения; клавиатура.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 5` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · cb8d4b73f5db961af14acf7408e8aef62086ae46
+  - evidence: review pass · PR #3570 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Ключ и адрес в том же поле открывают epic, как раньше; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 916ec6edf5888a0bbed010b7dc294b6bc0737ff8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 5` exit 0 · mac - · ab167a26e17eb0a570f3fcd9db6a5f04fb9e714e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 12dbb1a378aabc1f90720fbdc45811d9dafe5458
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · cb8d4b73f5db961af14acf7408e8aef62086ae46
+  - evidence: review pass · PR #3570 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Снимки в обеих темах: Mine, All, найденное, пусто; узкая левая колонка.
+  - evidence: review pass · PR #3570 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Итог

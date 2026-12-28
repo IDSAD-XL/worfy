@@ -1,7 +1,8 @@
 # 532: Masking скрывает пароль с `@` в адресе и обычные записи телефона
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «docs2», head `17d054100`
 
@@ -26,13 +27,16 @@ Source: поиск ошибок 2026-12-28, область «docs2», head `17d0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts` and `bash harness/bin/tests/evidence-check.test.sh` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · d9bb682dab63bbd8bac9805d42ede2aa191db506
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts test/unit/terminal-ai-redact.test.ts --repeats 9` exit 0 · mac - · 77fae9164a7f7397327c0cff8070b68978429363
+  - evidence: review pass · PR #3566 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Время Masking на длинном тексте не выросло: счёт работы или размер входа, на котором выражение начинает ходить назад.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/masking-url-phone.test.ts` exit 0 · mac - · d9bb682dab63bbd8bac9805d42ede2aa191db506
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/masking-url-phone.test.ts` exit 0 · mac - · 77fae9164a7f7397327c0cff8070b68978429363
+  - evidence: review pass · PR #3566 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 - [ ] Пункты 6–10: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-own-words.test.ts test/contract/masking-settings.test.ts test/contract/story-ask.test.ts test/contract/stories-handler.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
+  - evidence: review pass · PR #3566 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 
 ## Где в коде
 

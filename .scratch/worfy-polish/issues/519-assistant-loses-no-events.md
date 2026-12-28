@@ -1,7 +1,8 @@
 # 519: Assistant не теряет события: пробуждение без ответа, отказ Limits, один нечитаемый файл
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «assist», head `17d054100`
 
@@ -35,14 +36,17 @@ Mac открыли утром без сети: когда сеть вернул�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <82 test files of the touched modules>` exit 0 · mac - · f5aee5e9a540eef204314aef68ec5ab7058f7872
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <87 test files of the touched modules and the guards>` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <87 test files of the touched modules and the guards>` exit 0 · mac - · b9b5d06876cf360fde316aecac576e906d8fbc36
+  - evidence: review pass · PR #3558 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Каждое подозрение подтверждено test-ом и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session.test.ts test/unit/assistant-chat.test.ts` exit 0 · mac - · f5aee5e9a540eef204314aef68ec5ab7058f7872
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session.test.ts test/unit/assistant-chat.test.ts --repeats 9` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session.test.ts test/unit/assistant-chat.test.ts` exit 0 · mac - · b9b5d06876cf360fde316aecac576e906d8fbc36
+  - evidence: review pass · PR #3558 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/assistant.md` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b43328d7c4e64aba58fb847bd71fc56f08bf3b23
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b9b5d06876cf360fde316aecac576e906d8fbc36
+  - evidence: review pass · PR #3558 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

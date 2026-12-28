@@ -84,9 +84,12 @@ results 02.4, 02.5, 11.5* · throughput 41.8 · ticket-path 08.4* · ui 03.4, 03
 - [ ] У каждого из 48 пунктов один исход; у «Доказан» — test и exit code; сумма исходов 48.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 22 files named in the result section exit 0 (51 files, 1940 passed); e2e read, green in run 52197535365 · mac - · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts test/unit/health-rail-button.test.tsx test/unit/settings-health.test.tsx test/contract/asks-hub.test.ts test/unit/show-archived-node.test.tsx` exit 0 · mac - · 9578d387d93a7c02c9899df4f413c0ffda89ef66
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] В «Итоге» число пунктов «Глаза» и решение по Ticket-у 06: строится или нет.
   - evidence: commit pass · worfy-guided-acceptance/01: 48 manual checks compared with the tests, ten check recipes for the trial · - - · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `ticket evidence` пишет строки, `needs:` изменён только у «Доказан»; `evidence-check --changed` — exit 0.
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Десять recipe-ов лежат в `trial/`; каждый агент открыл сам до владельца.
   - evidence: screenshot pass · `../trial/pictures/guide-integrations-en-light.jpg` · mac dev · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa · scrub: 2026-12-28
   - evidence: screenshot pass · `../trial/pictures/guide-integrations-en-dark.jpg` · mac dev · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa · scrub: 2026-12-28
@@ -96,11 +99,14 @@ results 02.4, 02.5, 11.5* · throughput 41.8 · ticket-path 08.4* · ui 03.4, 03
   - evidence: screenshot pass · `../trial/pictures/guide-vendors-en-dark.jpg` · mac dev · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa · scrub: 2026-12-28
   - evidence: screenshot pass · `../trial/pictures/guide-vendors-ru-light.jpg` · mac dev · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa · scrub: 2026-12-28
   - evidence: screenshot pass · `../trial/pictures/guide-vendors-ru-dark.jpg` · mac dev · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa · scrub: 2026-12-28
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Commit настоящей Stable copy, её Limits и список Project-ов до и после работы копии одинаковы; вывод — в «Итоге».
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] (вручную) Сделай: пройди пятнадцать проверок в порядке списка → Должно быть: у каждой твой ответ, и в конце ты говоришь, какой способ
       удобнее и почему.
   - needs: mac stable
 - [ ] Таблица и медианы — в «Итоге»; решение «дальше» или «стоп» названо по порогу, а не по впечатлению.
+  - evidence: review pass · PR #3557 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Повтор через неделю: число открывшихся из десяти — в «Итоге».
 - [ ] `ci-ok` зелёный на head docs PR.
 

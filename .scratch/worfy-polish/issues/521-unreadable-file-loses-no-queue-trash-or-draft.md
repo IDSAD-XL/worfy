@@ -1,7 +1,8 @@
 # 521: Очереди сообщений, Trash и черновик review не теряются от одного нечитаемого файла
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «disk», head `17d054100`
 
@@ -30,18 +31,22 @@ Source: поиск ошибок 2026-12-28, область «disk», head `17d05
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts` exit 0 · mac - · d9f14c69ac8a11c1231dcbb60666c56680ccf68f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts` exit 0 · mac - · a7daa236ea5d8787ae6781f9297b2868b55e5b1d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts` exit 0 · mac - · bb4ec63050adadc41403aae2306508c0ba829395
+  - evidence: review pass · PR #3563 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Пункт 2: test на crash после каждого шага удаления: Card и картинка либо на Canvas, либо в Trash, и через три дня не стёрто то, чего не было в списке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/trash.test.ts` exit 0 · mac - · d9f14c69ac8a11c1231dcbb60666c56680ccf68f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/trash.test.ts` exit 0 · mac - · a7daa236ea5d8787ae6781f9297b2868b55e5b1d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/trash.test.ts` exit 0 · mac - · bb4ec63050adadc41403aae2306508c0ba829395
+  - evidence: review pass · PR #3563 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Пункты 3 и 4: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · d9f14c69ac8a11c1231dcbb60666c56680ccf68f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · a7daa236ea5d8787ae6781f9297b2868b55e5b1d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-sessions.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · bb4ec63050adadc41403aae2306508c0ba829395
+  - evidence: review pass · PR #3563 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] `docs/features/storage-and-diagnostics.md` говорит то, что делает код.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · d9f14c69ac8a11c1231dcbb60666c56680ccf68f
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a7daa236ea5d8787ae6781f9297b2868b55e5b1d
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · bb4ec63050adadc41403aae2306508c0ba829395
+  - evidence: review pass · PR #3563 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

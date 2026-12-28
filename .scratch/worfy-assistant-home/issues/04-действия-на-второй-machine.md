@@ -1,7 +1,8 @@
 # 04: Assistant действует в Project-ах второй Machine
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: 02
 Source: [spec.md](../spec.md), «Действия на второй Machine»; «Решено владельцем», 1; «Wave-ы», Wave 3
 
@@ -95,47 +96,56 @@ Limits, не больше шести пробуждений за сутки (`sr
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test: Read only, Off, меньшая `version` и третья Machine — отказ в main второй Machine; в Session ничего не ушло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test: связи с `home` нет — Session второй Machine после сброса лимита продолжена один раз; escalation разбудила модель после соединения один раз.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test: доступ снижен до Read only — проход остановлен без перезапуска; вернули Full access — снова идёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test: режим `ask` сам не выполняется; лишнее поле в `act` отклонено схемой; седьмое пробуждение за сутки отклонено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test: `serve` изменил Duties второй Machine сразу, её proposals и commitments прежние; переезд на неё начал Assistant с закрытым списком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Contract test `worfy-app`: `action_run` и `proposal_create` с Prepare проходят для Project-а второй Machine при Full access и отклонены при Read only;
       Autopilot и Schedule отклонены с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] Тексты для модели не говорят больше, что Project-ы другой Machine всегда только для чтения; test на этот текст есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [x] `link-access.test.ts`: `serve` и `act` — `write`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · fcedf17662b05d3191b589ff55df82572e22797b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 24b5e0bf99b11c3da35ab293dcadb979b13930bd
+  - evidence: review pass · PR #3560 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 

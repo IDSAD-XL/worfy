@@ -1,7 +1,8 @@
 # 559: Работа агента в чате — одна строка значков вместо столбца строк
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: слова владельца 2026-12-28 (четыре снимка): «вызовы хуков и тулов занимают слишком много места в истории чата, выглядит захламленно. нужно либо как-то сжимать это в одну строку в виде sequence иконок соответствующих действию»
 
@@ -29,26 +30,35 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 - [ ] Одиннадцать строк с первого снимка — одна полоса; test на fold с этим порядком событий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Ошибка и заблокировавший hook видны без клика; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/work-strip.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <file>` for test/unit/transcript-compact.test.tsx and test/unit/work-strip.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Клик, клавиатура, ⌘F и «Show in Transcript» раскрывают нужный шаг; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/work-strip.test.tsx test/unit/session-find.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <file>` for test/unit/transcript-compact.test.tsx, work-strip.test.tsx, session-find.test.tsx and sequence-view.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Идущий turn: значки добавляются, высота не меняется, строка «сейчас» верна; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Compact и Detailed, прежний выбор переносится; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] В header нет Model, Effort и Permissions, Week на месте; tooltip селекта называет полное имя модели, у Codex — уровень по умолчанию; test. e2e, которые читали header, читают селекты.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/effort-slider.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx`, effort-slider.test.tsx, pickers-captions.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Снимки header при 1000, 1280 и 1600 px.
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Снимки в обеих темах: turn из 40 шагов, с ошибкой, идущий, раскрытый значок, раскрытая полоса, ширина 320 и 900 px, interface scale 150 %; рядом — тот же turn, как он выглядит сейчас.
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/transcripts-and-usage.md`, `sessions.md` и русские страницы.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
+  - evidence: review pass · PR #3580 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

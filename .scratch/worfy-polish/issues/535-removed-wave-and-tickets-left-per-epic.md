@@ -1,7 +1,8 @@
 # 535: Autopilot не зависает без своей Wave и помнит остановленные Tickets каждого Epic
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «run», head `17d054100`
 
@@ -27,10 +28,13 @@ Autopilot раньше Start window.
 
 - [ ] Пункты 1–5: test, красный без исправления, с тем же порядком событий, что у настоящего Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/contract/autopilot-faults-process.test.ts` exit 0 · mac - · 288c222a037b94e3860e9a1b240cd467a01290bf
+  - evidence: review pass · PR #3573 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Пункт 2: test на A–B–A, на отменённый B, на перезапуск worfy между ними и на журнал прежней сборки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-epics-left.test.ts test/unit/autopilot-checkpoint.test.ts test/unit/canvas-actions.test.tsx` exit 0 · mac - · 288c222a037b94e3860e9a1b240cd467a01290bf
+  - evidence: review pass · PR #3573 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts -t "Masking settings that do not read"` exit 0; the other two are in the result section · mac - · 288c222a037b94e3860e9a1b240cd467a01290bf
+  - evidence: review pass · PR #3573 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

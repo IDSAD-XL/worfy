@@ -1,7 +1,8 @@
 # 539: Close и New Orchestrator Session не обрывают работу молча
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, чтение областей «session» и «orchestrators», head `17d054100`
 
@@ -30,11 +31,13 @@ Source: поиск ошибок 2026-12-28, чтение областей «sess
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-states.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/run-wave-again.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: review pass · PR #3581 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Autopilot, Schedules, Remove project и смена аккаунта закрывают Session как прежде.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-background.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-account.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: review pass · PR #3581 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

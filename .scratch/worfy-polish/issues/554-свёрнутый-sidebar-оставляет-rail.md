@@ -1,7 +1,8 @@
 # 554: Свёрнутый sidebar оставляет узкий rail
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: слова владельца 2026-12-28: «при закрытии сайдбара оставь тонкий сайдбар на месте, закрывай только его большую часть. хотя тогда это будет не сворачивание, а закрытие, я не уверен что это правильное решение, но нужно как-то это обыграть»
 
@@ -28,24 +29,31 @@ Source: слова владельца 2026-12-28: «при закрытии са
 - [ ] ⌘B, кнопка и клик по иконке сворачивают и открывают по пунктам 1 и 3; состояние переживает перезапуск; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Числа и точки видны у всех разделов в свёрнутом виде; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Стрелки в свёрнутом виде раздел не открывают; фокус не теряется ни в одном переходе; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-collapse.test.tsx test/unit/shell.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Кнопки View в свёрнутом виде на rail-е, в toolbar-е их копий нет; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-zones.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-zones.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Focus mode прячет sidebar целиком; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shell.test.tsx test/unit/focus-mode.test.tsx` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shell.test.tsx test/unit/focus-mode.test.tsx` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] e2e, которые ждут скрытый sidebar (`sidebar-rail.spec.ts`, `focus-sidebar.spec.ts`, `focus.spec.ts`, `interface-scale.spec.ts`), переписаны под новое поведение.
   - evidence: commit pass · The sidebar collapses to its rail instead of going away (worfy-polish 554) · - - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
 - [ ] Снимки в обеих темах: открыт и свёрнут рядом (Session и Canvas), interface scale 100 % и 150 %, macOS и Windows, окно 700 px высотой.
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/app-shell.md`, `focus-mode.md`, русские страницы, Guide и список shortcut-ов описывают новое.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9512d4cf36a3e71757f56cf614ae2f5f1a71a1a3
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · c7032f37c10f9601df186ca5534cfac514d587c8
+  - evidence: review pass · PR #3571 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

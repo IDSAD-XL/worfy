@@ -1,7 +1,8 @@
 # 560: Esc больше не останавливает работу Session
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: слова владельца 2026-12-28 о кнопке «Interrupt esc»: «думаю надо убрать возможность убить сессию на эскейп, слишком велика цены миссклика»
 
@@ -23,14 +24,19 @@ Esc в поле ввода обрывает идущий turn вместе с е
 
 - [ ] Идущий turn, Esc в поле один раз и десять раз подряд, с открытым popup-ом и без: запроса на interrupt нет; test, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-input-escape.test.tsx test/unit/kit-layer.test.tsx` exit 0, exit 1 before the change · mac - · 730cf942740de1b98451441cb2f28ed010905ade
+  - evidence: review pass · PR #3575 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Кнопка Interrupt останавливает, как раньше, и мышью, и с клавиатуры; test.
+  - evidence: review pass · PR #3575 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Esc закрывает меню `/`, список очереди, tooltip, картинку и панель ADR, focus mode выходит; прежние test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/composer-popovers.test.tsx test/unit/message-input-slash.test.tsx test/unit/chat-attachments.test.tsx` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
+  - evidence: review pass · PR #3575 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] В интерфейсе и Guide нет слов о том, что Esc останавливает; снимок header в обеих темах.
   - evidence: screenshot pass · `../evidence/560-header-light.png` · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
   - evidence: screenshot pass · `../evidence/560-header-dark.png` · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
+  - evidence: review pass · PR #3575 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/sessions.md`, `app-shell.md`, `mcp-servers.md` и русские страницы.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
+  - evidence: review pass · PR #3575 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

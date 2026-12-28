@@ -1,7 +1,8 @@
 # 517: Остатки 511: старое сообщение после «Checked, include», полное имя ветки, Profile без перезапуска
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: 511
 Source: review Ticket-а 511, раунд 2, 2026-12-28 (PR #3548, head `2fc3cf0f6`); пункт 5 — находка автора 511
 
@@ -27,8 +28,10 @@ Source: review Ticket-а 511, раунд 2, 2026-12-28 (PR #3548, head `2fc3cf0f
 - [ ] Test на пункты 1, 3 и 5, красный без исправления; test, который показывает, что I3 ловит второй повтор.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <new and changed tests of 517>` exit 0 · mac - · 84737855c1a43fa6ddcfe806ddc4bf5a470353e2
   - evidence: test-run pass · `bash harness/bin/tests/preflight.test.sh` exit 0 · mac - · 84737855c1a43fa6ddcfe806ddc4bf5a470353e2
+  - evidence: review pass · PR #3564 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/` и `harness/profiles/README.md` говорят то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 84737855c1a43fa6ddcfe806ddc4bf5a470353e2
+  - evidence: review pass · PR #3564 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

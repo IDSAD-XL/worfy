@@ -1,7 +1,8 @@
 # 19: Остатки экрана разбора: повторённый вопрос, прежний ответ, пустой epic
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: 09
 Source: review Ticket-а 09, раунд 2, 2026-12-28 (PR #3552, head `e4099f05e`)
 
@@ -30,12 +31,15 @@ Source: review Ticket-а 09, раунд 2, 2026-12-28 (PR #3552, head `e4099f05e
 - [ ] Contract test или unit test на пункты 1–3, component test на 4 и 5; каждый красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-plan-state.test.ts test/unit/jira-scoping.test.ts test/unit/jira-scoping-screen.test.tsx test/unit/jira-triage-view.test.tsx test/contract/jira-decisions.test.ts --repeats 9` exit 0 · mac - · cdc766beb2f33906aebe170e33e6fa844b9e858e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-plan-state.test.ts test/unit/jira-scoping.test.ts test/unit/jira-scoping-screen.test.tsx test/unit/jira-triage-view.test.tsx test/contract/jira-decisions.test.ts --repeats 9` exit 0 · mac - · 01c44381c70b1726a11115414c690d68c226c500
+  - evidence: review pass · PR #3555 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Test на каждое правило пункта 6.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-scoping-screen.test.tsx test/unit/jira-triage-view.test.tsx --repeats 9` exit 0 · mac - · cdc766beb2f33906aebe170e33e6fa844b9e858e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-scoping-screen.test.tsx test/unit/jira-triage-view.test.tsx --repeats 9` exit 0 · mac - · 01c44381c70b1726a11115414c690d68c226c500
+  - evidence: review pass · PR #3555 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] `docs/features/` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · cdc766beb2f33906aebe170e33e6fa844b9e858e
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 01c44381c70b1726a11115414c690d68c226c500
+  - evidence: review pass · PR #3555 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

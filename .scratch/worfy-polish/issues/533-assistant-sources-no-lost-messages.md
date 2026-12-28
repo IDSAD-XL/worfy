@@ -1,7 +1,8 @@
 # 533: Источники Assistant: Jira не встаёт на пределе, сообщения не теряются и не возвращаются
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «sources», head `17d054100`
 
@@ -28,9 +29,11 @@ Source: поиск ошибок 2026-12-28, область «sources», head `17
 - [ ] Пункты 1–7: test, красный без исправления; пункты 1 и 4 — ещё и на случайных рядах времён с постоянным seed: ни одного потерянного и ни одного повторного пункта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant- test/contract/assistant- test/contract/worfy-app-tools.test.ts` exit 0 · mac - · 1b6e21568eeb12b20453aea4d1f18e97751464c1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant- test/unit/connector-check-options.test.ts test/contract/assistant- test/contract/worfy-app-tools.test.ts test/contract/test-timeout-scale.test.ts` exit 0 · mac - · e8419768efa44a6302b7e314690aeddc98969a39
+  - evidence: review pass · PR #3561 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-windows.test.ts` exit 0 · mac - · 1b6e21568eeb12b20453aea4d1f18e97751464c1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-windows.test.ts` exit 0 · mac - · e8419768efa44a6302b7e314690aeddc98969a39
+  - evidence: review pass · PR #3561 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

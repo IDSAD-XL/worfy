@@ -1,7 +1,8 @@
 # 551 — Проверки кода перестают съедать память и поток событий файлов
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Branch: worfy-polish/551
 Blocked by: —
 Source: нехватка памяти у владельца 2026-12-28 в 05:56 и частые `sudo killall fseventsd`; измерения того же дня
@@ -28,6 +29,7 @@ Source: нехватка памяти у владельца 2026-12-28 в 05:56 
 
 - [x] Числа до и после: память, время, созданные файлы на один worktree.
   - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, both compilers alike on 18 deliberate mistakes · mac - · 642687ee6aff794fb3b5559e0f539a1085a489fc
+  - evidence: review pass · PR #3568 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI зелёный на трёх системах; внесённая ошибка типа красит CI.
 
 ## Где в коде

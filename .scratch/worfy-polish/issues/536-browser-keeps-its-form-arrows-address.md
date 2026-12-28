@@ -1,7 +1,8 @@
 # 536: Browser не теряет форму при смене Project-а, стрелки сохраняют место, адрес говорит правду
 
 Type: task
-Status: open
+Status: done 2026-12-28T07:15Z
+PR: #3589
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «canvas», head `17d054100`
 
@@ -30,10 +31,12 @@ Source: поиск ошибок 2026-12-28, область «canvas», head `17d
   - evidence: test-run pass · `vitest arrow-nudge browser-node-life browser-layer canvas-tools browser-tools archive-popover` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
   - evidence: test-run pass · `vitest arrow-nudge history binding-drop-menu browser-node-life browser-layer canvas-tools archive-popover` exit 0 · mac - · 4bec539ce15b3e79f42b4b9e58f226372a16a262
   - evidence: test-run pass · `vitest arrow-nudge history --repeats 9`, `browser-node-life browser-layer canvas-tools browser-tools archive-popover --repeats 9` exit 0 · mac - · 535722a7fec68d93b8dcd10207fbdffbbb2968e5
+  - evidence: review pass · PR #3567 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `vitest trash canvas canvas-menu palette-new-browser session-node-product` exit 0 · mac - · 637e44f3928402fef5bbf736993ad1559b521c67
   - evidence: test-run pass · `vitest trash history canvas canvas-menu palette-new-browser session-node-product` exit 0 · mac - · 4bec539ce15b3e79f42b4b9e58f226372a16a262
   - evidence: test-run pass · `vitest trash canvas-menu palette-new-browser session-node-product --repeats 9`, `canvas` once, exit 0 · mac - · 535722a7fec68d93b8dcd10207fbdffbbb2968e5
+  - evidence: review pass · PR #3567 · - - · 7e6258360c19cfde203882105805b4e21e7c3f9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
