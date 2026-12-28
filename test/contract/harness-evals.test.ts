@@ -1756,7 +1756,7 @@ describe('harness/evals: the trigger matrix', () => {
       .map((entry) => entry.name)
       .sort()
     expect([...TRIGGER_SKILLS].sort()).toEqual(open)
-    expect(TRIGGER_SKILLS).toHaveLength(22)
+    expect(TRIGGER_SKILLS).toHaveLength(23)
     const found = readdirSync(EVALS).filter((name) => name.startsWith('trigger-')).sort()
     expect(found).toEqual([...TRIGGER_CASES].sort())
   })
@@ -1778,9 +1778,9 @@ describe('harness/evals: the trigger matrix', () => {
     expect(readFileSync(join(EVALS, name, 'graders', 'no-other-plugin-skill.md'), 'utf8')).toBe(readFileSync(join(EVALS, SAMPLE, 'graders', 'no-other-plugin-skill.md'), 'utf8'))
   })
 
-  it('the phrases are 66 different texts', () => {
+  it('the phrases are 69 different texts', () => {
     const phrases = TRIGGER_CASES.map(body)
-    expect(new Set(phrases).size).toBe(66)
+    expect(new Set(phrases).size).toBe(69)
   })
 
   it.each(TRIGGER_SKILLS)('%s: the should graders take only a call of this skill by its plugin name; the not grader refuses it by either name', (target) => {

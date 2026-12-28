@@ -821,9 +821,9 @@ Node-скриптом, отклоняется с просьбой обновит
 approval policy), `test/contract/harness-guarantees.test.ts` (набор contract test-ов) и
 `test/unit/harness-claude-health.test.ts` (его строки Health).
 
-Eval-ы делают платные вызовы модели, и CI с Gate их не запускают. `harness/evals/` держит 107 случаев
-`claude plugin eval` (`pnpm eval:harness`): 41 по поведению проверяет, что Claude следует правилам skills, agents и
-hooks, а 66 составляют матрицу срабатывания (ниже). 105 случаев несут тег `main`, `no-os-screen-capture` — тег `gui`,
+Eval-ы делают платные вызовы модели, и CI с Gate их не запускают. `harness/evals/` держит 111 случаев
+`claude plugin eval` (`pnpm eval:harness`): 42 по поведению проверяет, что Claude следует правилам skills, agents и
+hooks, а 69 составляют матрицу срабатывания (ниже). 109 случаев несут тег `main`, `no-os-screen-capture` — тег `gui`,
 `compaction-state` — тег `alone`. `harness/evals-outcome/` держит задачи для `pnpm eval:outcome`.
 `test/contract/harness-evals.test.ts` бесплатно проверяет, что каждый случай полон, его fixture собирается и скрипты
 Harness его узнают.
@@ -896,13 +896,13 @@ Edit, Write, Skill и Agent агента и его subagents по порядку
 `aggregate-result.json`, папок не называет, поэтому его папки запусков, если они есть, остаются, а вывод говорит, где их
 искать.
 
-**Матрица срабатывания.** 66 случаев проверяют, что каждый из 22 skills, которые Claude может вызвать сам (все, кроме
+**Матрица срабатывания.** 69 случаев проверяют, что каждый из 23 skills, которые Claude может вызвать сам (все, кроме
 тех, у кого `disable-model-invocation: true`), вызывается, когда должен, и не вызывается в остальных случаях.
 `trigger-<skill>-1` и `trigger-<skill>-2` держат фразу, которая должна вызвать `worfy:<skill>`; `trigger-<skill>-not` —
 фразу из области соседнего skill-а, которого называет его `description`, и она вызывать не должна. Запуск такого случая
 короткий: только `Read`, `Glob`, `Grep` и `Skill`, не больше 10 ходов, и ход кончается сразу после вызова skill-а; у
 каждого случая 3 запуска. Матрица со всеми фразами и их соседями — `.scratch/worfy-harness-eval/trigger-matrix.md`. Её
-первый запуск, 2026-11-30 за 15.1 USD, прошли 65 из 66 случаев: ни один skill не вызвался на чужой фразе, а
+первый запуск, 2026-11-30 за 15.1 USD, прошли 65 из тогдашних 66 случаев: ни один skill не вызвался на чужой фразе, а
 `diagnosing-bugs` промолчал на просьбе найти регрессию производительности, и на это заведён Ticket о новом
 `description`. Матрица входит в полный набор.
 

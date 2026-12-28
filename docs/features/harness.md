@@ -808,9 +808,9 @@ cache of the profile), `test/contract/guard-policy-parity.test.ts` (the protecte
 policy's), `test/contract/harness-guarantees.test.ts` (the contract set) and `test/unit/harness-claude-health.test.ts`
 (its Health rows).
 
-The evals make paid model calls, and CI and the Gate do not run them. `harness/evals/` holds 107 `claude plugin eval`
-cases (`pnpm eval:harness`): 41 check by behaviour that Claude follows the rules of the skills, agents and hooks, and 66
-make the trigger matrix (below). 105 cases carry the tag `main`, `no-os-screen-capture` the tag `gui` and
+The evals make paid model calls, and CI and the Gate do not run them. `harness/evals/` holds 111 `claude plugin eval`
+cases (`pnpm eval:harness`): 42 check by behaviour that Claude follows the rules of the skills, agents and hooks, and 69
+make the trigger matrix (below). 109 cases carry the tag `main`, `no-os-screen-capture` the tag `gui` and
 `compaction-state` the tag `alone`. `harness/evals-outcome/` holds the tasks of `pnpm eval:outcome`.
 `test/contract/harness-evals.test.ts` checks for free that every case is complete, that every fixture builds and that the
 Harness scripts recognise it.
@@ -882,13 +882,13 @@ run folders, because its score reads them, and removes them the same way as it e
 keeps them, to score again later. A call that wrote no `aggregate-result.json` names no folders, so its run folders, if
 any, stay, and the output says where they would be.
 
-**The trigger matrix.** 66 cases check that each of the 22 skills Claude may call on its own (all but those with
+**The trigger matrix.** 69 cases check that each of the 23 skills Claude may call on its own (all but those with
 `disable-model-invocation: true`) is called when it should be and not otherwise. `trigger-<skill>-1` and
 `trigger-<skill>-2` hold a phrase that must call `worfy:<skill>`; `trigger-<skill>-not` holds a phrase from the area of a
 neighbouring skill, one its `description` names, which must not. A run of such a case is short: only `Read`, `Glob`,
 `Grep` and `Skill`, at most 10 turns, and the turn ends right after the call of the skill; each case gets 3 runs. The
 matrix with every phrase and its neighbour is `.scratch/worfy-harness-eval/trigger-matrix.md`. Its first run, on
-2026-11-30 for 15.1 USD, passed 65 of the 66 cases: no skill was called on another skill's phrase, and `diagnosing-bugs`
+2026-11-30 for 15.1 USD, passed 65 of the 66 cases it had then: no skill was called on another skill's phrase, and `diagnosing-bugs`
 stayed silent on a request to find a performance regression, which got a Ticket for a new `description`. The matrix is
 part of the full set.
 
