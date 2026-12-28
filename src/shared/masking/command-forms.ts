@@ -18,8 +18,21 @@ const NOT_BEFORE_COMMAND = String.raw`[^\s;&|("'${'`'}]`
 export const COMMAND_START = String.raw`(?:(?<!${NOT_BEFORE_COMMAND})|(?<=(?<!${NOT_BEFORE_COMMAND})(?:\+{1,2}|-)))`
 const CURL = String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?curl(?=\s)`
 
-/** `redis://:password@host`: a URL with no user. */
-export const URL_WITHOUT_USER = /(?<=[A-Za-z0-9]):\/\/:(?<value>[^\s/@'"]{1,512})(?=@)/dg
+/**
+ * The password of `scheme://user:password@host`, the user possibly empty (`redis://:password@host`) or an email. It ends at the
+ * last `@` before a `/`, `?`, `#`, a space or a quote, where Node ends it too: `Kq9x@7Wz2` of `://u:Kq9x@7Wz2@host`, and not
+ * `p@host?to=a` of `://u:p@host?to=a@b`. Node refuses the last two forms, and people paste them all the same:
+ * - with a `?` or `#` before its first `@` it ends at that `@`;
+ * - with a `/` or a `'` in it (URL_WITH_SLASH) it does not start as a port does (`localhost:8080/@scope`), and the `'` closes
+ *   no string (`'http://db:x','a@b'`).
+ * No part takes `//`, so no two URLs are read as one, and each character is read a fixed number of times.
+ */
+const URL_AS_NODE = String.raw`[^\s/:'"?#]*:(?=[^\s/'"?#]+@)`
+const URL_WITH_SLASH = String.raw`(?![0-9]{0,5}[/']|port[/'])[^\s/@'"?#]+(?:(?:/(?!/)|'(?![\s,;:.)\]}+&|'"\\]|$))[^\s/@'"?#]*)+(?:@[^\s/@'"?#]*)*(?=@[\w[$\u2039{<%])`
+export const URL_PASSWORD = new RegExp(
+  String.raw`(?<=[A-Za-z0-9+.-])://(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,
+  'dg',
+)
 /** Flags of curl that take no value and may stand before the letter of an option. */
 const FLAGS = '-[BfgGiIjJkLlnNOqRsSvV#0-3]{0,8}'
 const curlPassword = (option: string): RegExp =>

@@ -761,11 +761,12 @@ export class HistoryMasker {
   /**
    * `rest`, which stands behind the values of `followed` and may be the second half of a password, with each of those that
    * is looked for nowhere alone: `sunshine;Kq9` is hidden in a later text whole, though `sunshine` stays (worfy-polish ticket 512).
+   * Behind any of them when `rest` is short: such a one is looked for as a whole word, and glued to `Kq9x` it is none.
    */
   private withHeads(followed: ReadonlySet<string>, rest: string, placeholder: string): KnownValue[] {
     return [...followed].flatMap((each) => {
       const value = this.table.valueOf(each)
-      if (value === undefined || reachOf(this.table, each, value) !== 'nowhere') return []
+      if (value === undefined || (rest.length >= MIN_ANYWHERE && reachOf(this.table, each, value) !== 'nowhere')) return []
       const spelling = value + rest
       return [{ spelling, placeholder, others: null, asItIs: true, whole: spelling.length < MIN_ANYWHERE, head: { length: value.length, placeholder: this.table.first(each) } }]
     })

@@ -5,7 +5,7 @@
 // - AWS access key ids (`AKIA…`, `ASIA…`);
 // - GitHub tokens (`ghp_…`, `gho_…`, `ghu_…`, `ghs_…`, `ghr_…`, `github_pat_…`);
 // - `sk-…` keys of key shape (Anthropic `sk-ant-…`, OpenAI), Stripe `sk_live_…`/`rk_live_…`, Google `AIza…`;
-// - Slack tokens (`xoxb-…`, `xoxp-…`, …);
+// - Slack tokens (`xoxb-…`, `xoxp-…`, `xapp-…`, …);
 // - JWTs (`eyJ….….…`);
 // - the credential after `Bearer`, `Authorization:`, and after `Basic` when it is base64-shaped;
 // - the value of a variable whose name says it is a secret: `*TOKEN=` (npm's `:_authToken=` too),
@@ -13,9 +13,9 @@
 //   `export …` and a query string);
 // - the value of `--password`, `--token`, `--secret`, `--api-key` options;
 // - the password of `curl -u user:pass`, `wget --user user:pass`, `http -a user:pass` and of `mysql -pSecret`;
-// - the password of a `user:pass@` URL;
+// - the password of a `user:pass@` URL, with a user or without, up to its last `@` (URL_PASSWORD of command-forms.ts);
 // - a PEM private key block;
-// - after all these, the forms of src/shared/masking/command-forms.ts: a URL with a password and no user, another
+// - after all these, the forms of src/shared/masking/command-forms.ts: another
 //   scheme of `Authorization:`, `curl -uuser:pass` and `-su`, `curl -U user:pass`, a quoted password of curl and mysql, a
 //   value with an escaped character, `"token":"…"` of JSON, escaped too. They only hide more of what the patterns above left.
 //
@@ -30,7 +30,7 @@ import {
   ESCAPED_VALUES,
   JSON_VALUES,
   MYSQL_QUOTED_PASSWORD,
-  URL_WITHOUT_USER,
+  URL_PASSWORD,
 } from '../masking/command-forms'
 
 export const REDACTED = '[redacted]'
@@ -58,6 +58,7 @@ const PATTERNS: readonly RegExp[] = [
   /(?<![A-Za-z0-9_])[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/g,
   /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g,
   /(?<![A-Za-z0-9_-])xox[abposr]-[A-Za-z0-9-]{10,}/g,
+  /(?<![A-Za-z0-9_-])xapp-[0-9]-[A-Za-z0-9-]{10,}/g,
   /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g,
 ]
 
@@ -67,8 +68,6 @@ const PATTERNS: readonly RegExp[] = [
  * The digit keeps a word such as `feature/sk-learn-upgrade-for-models`.
  */
 const SK_KEY = /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g
-/** `scheme://user:password@host` — the password goes. */
-const URL_PASSWORD = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/:@'"]+):([^\s/@'"]+)@/g
 /** `Bearer <credential>`, as in an Authorization header. */
 const BEARER = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi
 /** `Basic <credential>` wherever it stands; isBase64Credential() decides whether the word is one. */
@@ -135,7 +134,7 @@ export function redactSecrets(text: string): string {
   let result = text
   for (const pattern of PATTERNS) result = result.replace(pattern, REDACTED)
   result = result.replace(SK_KEY, (match) => (/\d/.test(match) ? REDACTED : match))
-  result = result.replace(URL_PASSWORD, (_match, head: string) => `${head}:${REDACTED}@`)
+  result = result.replace(URL_PASSWORD, (match, value: string) => match.slice(0, -value.length) + REDACTED)
   result = result.replace(BEARER, (_match, word: string) => `${word} ${REDACTED}`)
   result = result.replace(BASIC, (match, word: string, credential: string) => (isBase64Credential(credential) ? `${word} ${REDACTED}` : match))
   result = result.replace(AUTH_HEADER, (_match, head: string) => `${head}${REDACTED}`)
@@ -144,7 +143,7 @@ export function redactSecrets(text: string): string {
   result = result.replace(USER_OPTION, (_match, option: string, quote: string, user: string) => `${option}${quote}${user}:${REDACTED}${quote}`)
   result = result.replace(MYSQL_PASSWORD, (_match, head: string) => `${head}${REDACTED}`)
   result = hideTails(text, result)
-  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...JSON_VALUES]) {
+  for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...JSON_VALUES]) {
     result = result.replace(pattern, (...match) => {
       const { name, value } = match.at(-1) as { name?: string; value: string }
       return name === undefined || isSecretName(name) ? match[0].slice(0, -value.length) + REDACTED : match[0]
