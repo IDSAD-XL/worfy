@@ -128,7 +128,7 @@ Code: `harness/bin/profile-set:608-618` · key lines: 613
 
 ## 7. Второй fetch только после ответа сервера
 
-Code: `src/main/workflow/watch.ts:552-558` · key lines: 557
+Code: `src/main/workflow/watch.ts:550-556` · key lines: 555
 
 ```ts
         const failed = await run(root, target.branch, signal).then(() => null, (error: unknown) => ({ error }))
@@ -164,5 +164,5 @@ Profile читается один раз, при старте watch-а Project-�
 
 ### 3. Когда второй fetch идёт, хотя первый упал?
 Ответ: Когда сервер ответил, что читаемой ветки у него нет: её могли переименовать в ту, что назвал Profile.
-Строки: `src/main/workflow/watch.ts:557-557`
+Строки: `src/main/workflow/watch.ts:555-555`
 
