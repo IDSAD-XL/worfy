@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIND_LIMITS, findInTranscript } from '../../src/main/claude-home/transcript-find'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { countMatches, eventFindTexts, eventMatches, findNeedle } from '../../src/shared/transcript/find'
+import { countMatches, eventFindTexts, eventMatches, findNeedle, toolSummary } from '../../src/shared/transcript/find'
 import { mainThreadEvents, timedEvent } from '../../src/shared/transcript/parse'
 import { removeTestTree } from '../remove'
 
@@ -57,6 +57,13 @@ describe('the fields find counts in', () => {
     ]
     expect(events.map((event) => eventMatches(event, 'zebra'))).toEqual([1, 0, 1, 0, 1, 1, 0, 2])
     expect(eventFindTexts(events[5]!).map((field) => field.text)).toEqual(['Bash', 'grep zebra src'])
+  })
+
+  it('names a tool call by the first line with words on it (worfy-polish ticket 524)', () => {
+    expect(toolSummary({ command: 'pnpm test\nsecond' })).toBe('pnpm test')
+    expect(toolSummary({ command: '\npnpm test' })).toBe('pnpm test')
+    expect(toolSummary({ command: '\r\n  \r\npnpm test\r\nsecond' })).toBe('pnpm test')
+    expect(toolSummary({ command: ' \n ', description: 'Runs the tests' })).toBe('Runs the tests')
   })
 })
 
@@ -163,6 +170,24 @@ describe('findInTranscript', () => {
     // …only the shown «docs» counts, not the one in the address.
     expect((await findInTranscript(path, 'docs', 1e9, mainThreadEvents)).total).toBe(1)
     expect((await findInTranscript(path, 'example', 1e9, mainThreadEvents)).total).toBe(0)
+  })
+
+  it('counts the real values of Masking where the chat shows them, and the placeholders without them (worfy-polish ticket 524)', async () => {
+    const [placeholder, value] = ['‹EMAIL_1›', 'anna.made-up@example.com']
+    const lines = [
+      user(`mail ${placeholder}`),
+      assistant([{ type: 'text', text: `Mailed **${placeholder}**, see [${placeholder}](https://example.com)` }]),
+      assistant([{ type: 'tool_use', id: 't', name: 'Bash', input: { command: `mail ${placeholder}` } }]),
+      user(`Comments on parts of your messages (1):\n\n${placeholder}`),
+    ]
+    const path = file(lines.map((line) => `${line}\n`).join(''))
+    const find = async (needle: string, values?: ReadonlyMap<string, string>) => (await findInTranscript(path, findNeedle(needle), 1e9, mainThreadEvents, FIND_LIMITS, 0, values)).hits.map((hit) => hit.count)
+    const values = new Map([[placeholder, value]])
+    expect(await find('made-up@', values)).toEqual([1, 1])
+    // The link, the tool call and the comments show the placeholder.
+    expect(await find('EMAIL_1', values)).toEqual([1, 1, 1])
+    expect(await find('EMAIL_1')).toEqual([1, 2, 1, 1])
+    expect(await find('made-up@')).toEqual([])
   })
 
   it('answers found: false for a missing file', async () => {

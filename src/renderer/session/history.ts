@@ -2,20 +2,22 @@
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { INTERRUPT_NOTICE } from '../../shared/transcript/parse'
+import { lineFeeds } from './line-ends'
 import { ownText } from './quote-comments'
 
 export { INTERRUPT_NOTICE }
 
 /**
  * The user's messages of a Session, oldest first, as the user typed them: without the lines naming
- * their attachments (ticket 20), which are not brought back with the text.
+ * their attachments (ticket 20), which are not brought back with the text. With the line ends of the field, as its text is
+ * compared with them.
  */
 export function promptHistory(events: readonly AgentEvent[]): string[] {
   const prompts: string[] = []
   for (const event of events) {
     if (event.type !== 'notice' || event.kind !== 'user' || INTERRUPT_NOTICE.test(event.text)) continue
     // A round of comments on quotes gives back the text the user typed after them (worfy-polish ticket 102).
-    const typed = ownText(typedText(event.text))
+    const typed = lineFeeds(ownText(typedText(event.text)))
     if (typed.trim() !== '') prompts.push(typed)
   }
   return prompts

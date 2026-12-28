@@ -1,6 +1,7 @@
 import { createContext, createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Question } from '../../shared/agent/questions'
 import { PLACEHOLDER } from '../../shared/masking/placeholders'
+import { unmask, type MaskedValues } from '../../shared/masking/shown'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { hasPreloadBridge, invoke, windowMachine } from '../ipc'
 
@@ -189,10 +190,9 @@ export interface LiveSessionRef {
   live: string
 }
 
-/** The real value behind each placeholder of a Session's table. */
-export type MaskedValues = ReadonlyMap<string, string>
+export { unmask, type MaskedValues }
 
-const NO_VALUES: MaskedValues = new Map()
+export const NO_VALUES: MaskedValues = new Map()
 
 /** A piece of a text: as it is, or a placeholder of the table with its real value. */
 export type MaskedPart = string | { placeholder: string; value: string }
@@ -210,11 +210,6 @@ export function maskedParts(text: string, values: MaskedValues): MaskedPart[] {
   }
   if (from < text.length || parts.length === 0) parts.push(text.slice(from))
   return parts
-}
-
-/** `text` with the real value in place of each placeholder `values` knows: what Copy takes. */
-export function unmask(text: string, values: MaskedValues): string {
-  return values.size === 0 ? text : text.replace(PLACEHOLDER, (placeholder) => values.get(placeholder) ?? placeholder)
 }
 
 /** Every placeholder in `texts`. */

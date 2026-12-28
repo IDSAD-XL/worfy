@@ -11,11 +11,16 @@
 // Matches are in the order of the transcript, oldest first: «1 of M» is the oldest. The Transcript
 // (Transcript.tsx) paints them with the CSS Custom Highlight API and scrolls to the current one; the
 // bar is SessionFind.tsx. Everything here only reads.
+//
+// With Masking the rows are searched as they are drawn, with the real values in place of the placeholders, or with the
+// placeholders while «As the model saw it» is on (worfy-polish ticket 524): the Transcript hands over what it shows
+// (`setMasking`). The values stay in this window: main puts its own table in the part of the file it searches, and is
+// told only which of the two the chat shows (`asModel`).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { TRANSCRIPT_FIND } from '../../shared/ipc/claude-home'
-import { clipText, findNeedle, hookOutput, textMatches, toolSummary, type FindText } from '../../shared/transcript/find'
+import { clipText, findNeedle, hookOutput, promptShowsValues, textMatches, toolSummary, type FindText } from '../../shared/transcript/find'
 import { stepMatch } from '../find/search-index'
 import { invoke } from '../ipc'
 import { matches as matchesShortcut } from '../shortcuts/match'
@@ -23,6 +28,7 @@ import { foldTranscript, rowOrder, toolSegments, type TranscriptItem } from './f
 import { useNavigation } from './navigation'
 import { shownInProductChat } from './product-session'
 import { rowTypes } from './rows/index'
+import { NO_VALUES, type MaskedValues, type MaskingView } from './transcript-view'
 
 /** The event types drawn by a row file (rows/index.ts): the same set the Transcript folds with. */
 export const extensionTypes: ReadonlySet<string> = new Set(rowTypes.keys())
@@ -66,14 +72,14 @@ export interface FindPart extends FindText {
  * call and not the Subagent.
  */
 export function findParts(item: TranscriptItem, hideTools: boolean, partial = false): FindPart[] {
-  const part = (name: string, text: string, reveal: Reveal = null, markdown = false): FindPart => ({ id: partId(item.key, name), text, reveal, ...(markdown ? { markdown } : {}) })
+  const part = (name: string, text: string, reveal: Reveal = null, drawn: Pick<FindText, 'markdown' | 'masked'> = {}): FindPart => ({ id: partId(item.key, name), text, reveal, ...drawn })
   switch (item.kind) {
     case 'prompt':
-      return [part('prompt', item.text)]
+      return [part('prompt', item.text, null, { masked: promptShowsValues(item.text) })]
     case 'text':
-      return [part('text', item.text, null, true)]
+      return [part('text', item.text, null, { markdown: true, masked: true })]
     case 'thinking':
-      return [part('thinking', item.text, 'fold')]
+      return [part('thinking', item.text, 'fold', { masked: true })]
     case 'tools': {
       const folded = new Map<string, Reveal>()
       if (hideTools) for (const segment of toolSegments(item.calls)) if (segment.folded) for (const call of segment.calls) folded.set(call.id, `tools:${segment.calls[0]?.id ?? ''}`)
@@ -105,13 +111,13 @@ export interface RowMatch {
   reveal: Reveal
 }
 
-/** Every match of `needle` (findNeedle) in the rows, oldest first; `partial` as for findParts. */
-export function rowMatches(items: readonly TranscriptItem[], needle: string, hideTools: boolean, partial = false): RowMatch[] {
+/** Every match of `needle` (findNeedle) in the rows, oldest first; `partial` as for findParts, `values`: the real values the rows show. */
+export function rowMatches(items: readonly TranscriptItem[], needle: string, hideTools: boolean, partial = false, values: MaskedValues = NO_VALUES): RowMatch[] {
   const found: RowMatch[] = []
   if (needle === '') return found
   for (const item of items) {
     for (const each of findParts(item, hideTools, partial)) {
-      const count = textMatches(each, needle)
+      const count = textMatches(each, needle, values)
       for (let occurrence = 0; occurrence < count; occurrence += 1) found.push({ row: item.key, part: each.id, occurrence, reveal: each.reveal })
     }
   }
@@ -269,6 +275,8 @@ export interface TranscriptFindState {
   loading: boolean
   /** What the Transcript draws; undefined while the bar is closed or the query too short. */
   transcript: TranscriptFind | undefined
+  /** The Transcript says which real values of Masking its rows show (Transcript.tsx, `onMasking`). */
+  setMasking: (view: MaskingView) => void
 }
 
 /**
@@ -287,6 +295,12 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
   const [answer, setAnswer] = useState<EarlierAnswer | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [seq, setSeq] = useState(0)
+  // What the rows show in place of the placeholders of Masking; `asModel`: the placeholders themselves, by the person's choice.
+  const [{ values, asModel }, setShown] = useState<{ values: MaskedValues; asModel: boolean }>({ values: NO_VALUES, asModel: false })
+  const setMasking = useCallback((view: MaskingView) => {
+    const next = { values: view.shown, asModel: view.shown.size === 0 && view.values.size > 0 }
+    setShown((now) => (now.values === next.values && now.asModel === next.asModel ? now : next))
+  }, [])
   const needle = open ? findNeedle(query) : ''
   const view = useNavigation((store) => store.view)
   // The rows start after the beginning of the file: main searches the part before them.
@@ -294,13 +308,13 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
 
   // The rows are folded only while the bar is open.
   const items = useMemo(() => (open ? findItems(events, firstIndex, product) : []), [open, events, firstIndex, product])
-  const found = useMemo(() => rowMatches(items, needle, hideTools, partial), [items, needle, hideTools, partial])
+  const found = useMemo(() => rowMatches(items, needle, hideTools, partial, values), [items, needle, hideTools, partial, values])
 
   // What the handlers and the effects read of the last render: the panel makes a new source each
   // render, so the effects follow its key and read the source here.
-  const latest = useRef({ source, events, firstIndex, hideTools, product, found, open, query })
+  const latest = useRef({ source, events, firstIndex, hideTools, product, found, open, query, values })
   useLayoutEffect(() => {
-    latest.current = { source, events, firstIndex, hideTools, product, found, open, query }
+    latest.current = { source, events, firstIndex, hideTools, product, found, open, query, values }
   })
 
   /** Where a query starts: near what the reader looks at (startingMatch). */
@@ -309,7 +323,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
     const wanted = findNeedle(next)
     if (wanted === '') return setCurrent(null)
     const now = latest.current
-    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product), wanted, now.hideTools, (now.source?.earlier ?? 0) > 0))
+    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product), wanted, now.hideTools, (now.source?.earlier ?? 0) > 0, now.values))
     setCurrent(start === null ? null : { kind: 'row', match: start })
     },
     [log],
@@ -333,7 +347,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
   }, [view, begin])
 
   // ── main, for the part of the file before the rows ──
-  const sourceKey = source === undefined ? '' : `${source.root}\0${source.sessionId}\0${source.agentId ?? ''}\0${source.opening ?? ''}`
+  const sourceKey = source === undefined ? '' : `${source.root}\0${source.sessionId}\0${source.agentId ?? ''}\0${source.opening ?? ''}\0${asModel ? 'model' : ''}`
   const earlier = source?.earlier ?? null
   const settled = source?.settled !== false
   const searchable = needle !== '' && source !== undefined && earlier !== null && earlier > 0
@@ -353,7 +367,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
     if (start === null || source === undefined || earlier === null) return
     const ask = (asked.current += 1)
     const timer = setTimeout(() => {
-      const input = { projectRoot: source.root, sessionId: source.sessionId, query: needle, before: earlier, ...(start > 0 ? { from: start } : {}), ...(source.agentId === undefined ? {} : { agentId: source.agentId }) }
+      const input = { projectRoot: source.root, sessionId: source.sessionId, query: needle, before: earlier, ...(start > 0 ? { from: start } : {}), ...(source.agentId === undefined ? {} : { agentId: source.agentId }), ...(asModel ? { asModel } : {}) }
       void invoke('claudeHome.transcriptFind', input).then((result) => {
         if (ask !== asked.current) return
         if (!result.ok) {
@@ -368,7 +382,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
       })
     }, FIND_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [from, sourceKey, needle, earlier])
+  }, [from, sourceKey, needle, earlier, asModel])
   // A resumed Session whose window shows only turns since Resume: read on before main is asked.
   const settling = searchable && !settled ? `${sourceKey}\0${earlier}` : null
   useEffect(() => {
@@ -446,7 +460,7 @@ export function useTranscriptFind({ events, firstIndex, hideTools, product = fal
   const parts = useMemo(() => new Set(found.map((match) => match.part)), [found])
   // One object while nothing changed: the Transcript paints again only when it does.
   const transcript = useMemo(() => (needle === '' ? undefined : { needle, parts, current: shown, seq }), [needle, parts, shown, seq])
-  return { open, query, setQuery, focusSeq, close, step, count, note, limit, loading: target !== null, transcript }
+  return { open, query, setQuery, focusSeq, close, step, count, note, limit, loading: target !== null, transcript, setMasking }
 }
 
 // ── painting in the log ─────────────────────────────────────────────────────

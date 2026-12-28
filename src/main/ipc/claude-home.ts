@@ -26,7 +26,7 @@
 // `claudeHome.subagentTranscript`, the texts of `claudeHome.subagents` and its push (an Agent tool's result, a
 // Subagent's answer, a Codex tree), the titles of `claudeHome.sessions` and the names of the live Sessions in it and in
 // `claudeHome.live` (worfy-polish ticket 290), the snippets and titles of `claudeHome.search`, and the text
-// `claudeHome.transcriptFind` counts in. A window of this Machine reads it as it is: its chat shows the real values through the `local` table channel (ticket 08). The texts of
+// `claudeHome.transcriptFind` counts in. A window of this Machine reads it as it is: its chat shows the real values through the `local` table channel (ticket 08), and its Find counts in them (worfy-polish ticket 524). The texts of
 // `claudeHome.subagents` come whole from the readers and are cut to their limits here, after masking for a Linked
 // machine and as they are for a window.
 import { resolve } from 'node:path'
@@ -84,6 +84,7 @@ import {
   type LiveSession,
 } from '../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { MaskedValues } from '../../shared/masking/shown'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { SHORT_MAX, SUMMARY_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
@@ -587,6 +588,20 @@ export function claudeHomeHandlers(
     const masking = await historyMasking()
     return masking === null ? null : historyMaskers(masking, rootPath(root))
   }
+  /**
+   * The real values the chat of a window shows in place of the placeholders of Session `sessionId`, for its Find
+   * (worfy-polish ticket 524); undefined for a Linked machine, which is shown none. A table that cannot be read shows
+   * none in the chat either (agent.maskingTable).
+   */
+  const shownValues = async (event: { readonly sender?: unknown }, sessionId: string): Promise<MaskedValues | undefined> => {
+    if (isRemoteCall(event)) return undefined
+    const masking = await historyMasking()
+    try {
+      return masking === null ? undefined : new Map(Object.entries(masking.store.table({ vendor: 'claude', id: sessionId }).snapshot().values))
+    } catch {
+      return undefined
+    }
+  }
   // The search reads the Codex threads the last list of the Project's Codex Sessions named, never asking for a list itself.
   const codexThreads: VendorThreads = { vendor: 'codex', cached: (root) => codex.cached(root), transcript: (root, id) => codex.transcript(root, id) }
   const finder = search ?? new TranscriptSearch(registry, SEARCH_LIMITS, [codexThreads])
@@ -795,7 +810,7 @@ export function claudeHomeHandlers(
         return { text: (text) => masker.text(text), done: () => masker.save() }
       })
     }),
-    defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from }, { event }) => {
+    defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from, asModel }, { event }) => {
       const root = await rootOf(projectRoot, event)
       const maskers = await maskersFor(event, root)
       const session = await registry.transcriptPath(root, sessionId)
@@ -803,7 +818,7 @@ export function claudeHomeHandlers(
       if (path === null) return { found: false, hits: [], total: 0, skipped: 0 }
       // The same events as the reads above: the Session's own thread, or every record of a Subagent's file.
       const events = agentId === undefined ? mainThreadEvents : (entries: TranscriptEntry[]) => entries.map(timedEvent)
-      if (maskers === null) return findInTranscript(path, findNeedle(query), before, events, FIND_LIMITS, from)
+      if (maskers === null) return findInTranscript(path, findNeedle(query), before, events, FIND_LIMITS, from, asModel === true ? undefined : await shownValues(event, sessionId))
       // For a Linked machine, in the masked text: a real value is counted nowhere. Each line that may hold the query is
       // masked with its own masker, made and saved at once: the find awaits between the slices it reads.
       // shortcut: a line is read only when its raw text may hold the query (findInTranscript), so a placeholder the

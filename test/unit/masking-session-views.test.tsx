@@ -3,7 +3,7 @@
 // (ExternalSessionPanel). Each asks `agent.maskingTable` with the Session's Vendor and the Vendor's id of it — never
 // worfy's temporary `pending-…` id — and its chat shows the real value. Rendered against a fake bridge: no main
 // process, no ~/.claude.
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -163,5 +163,56 @@ describe('the read-only Session view after a restart', () => {
     await settle()
     await waitFor(() => expect(masked().map((value) => value.textContent)).toEqual([KEY]))
     expect(tableCalls()).toEqual([{ vendor: 'codex', id: SESSION }])
+  })
+})
+
+// worfy-polish ticket 524: find, the links and ↑ go by what the chat of the view shows.
+describe('the Session views and the chat they show', () => {
+  const WORKTREE = `${ROOT}/.claude/worktrees/7`
+  const PAST = [{ type: 'notice', kind: 'user', text: 'run the tests\r\nof the chat', at: 1000 }, { ...says(`The key ${KEY_PH} is in [notes](notes.md:3)`), at: 2000 }]
+  const find = async (query: string) => {
+    act(() => void fireEvent.keyDown(window, { key: 'f', code: 'KeyF', metaKey: true }))
+    await act(async () => void fireEvent.change(screen.getByTestId('session-find-input'), { target: { value: query } }))
+    return screen.getByTestId('session-find-count').textContent
+  }
+  const openNotes = async () => {
+    await act(async () => void fireEvent.click(screen.getByRole('link', { name: 'notes' })))
+    return asked.filter((each) => each.channel === 'shell.openInEditor').map((each) => (each.input as { path: string }).path)
+  }
+  beforeEach(async () => {
+    document.documentElement.dataset.platform = 'mac'
+    answers['claudeHome.transcript'] = () => ({ found: true, events: PAST, reset: false, more: false, cursor: { offset: 0, fileId: null } })
+    answers['shell.openInEditor'] = (input) => ({ path: (input as { path: string }).path, outcome: 'opened' })
+    ;(await import('../../src/renderer/session/navigation')).useNavigation.setState({ view: 'session' })
+  })
+
+  it('live: ↑ brings back a message sent before a restart, find counts the shown value, a link is read from the worktree', async () => {
+    nodes = [sessionNode({ sessionId: SESSION })]
+    answers['sessions.views'] = () => ({ views: [{ projectId: PROJECT, nodeId: NODE, vendor: 'claude', sessionId: 'pending-1', sdkSessionId: SESSION, state: 'idle', error: null, cwd: WORKTREE, model: null, version: 1 }] })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+    await waitFor(() => expect(masked()).toHaveLength(1))
+    const field = screen.getByRole('textbox', { name: /^Message/ }) as HTMLTextAreaElement
+    act(() => void fireEvent.keyDown(field, { key: 'ArrowUp' }))
+    expect(field.value).toBe('run the tests\nof the chat')
+    act(() => handlers.get('agent.event')?.({ sessionId: 'pending-1', event: { type: 'notice', kind: 'user', text: 'sent in this run', at: 3000 } }))
+    act(() => void fireEvent.keyDown(field, { key: 'ArrowDown' }))
+    expect(field.value).toBe('sent in this run')
+    expect(await find(KEY.slice(0, 12))).toBe('1 of 1')
+    expect(await openNotes()).toEqual([`${WORKTREE}/notes.md`])
+  })
+
+  it('read-only: find counts the shown value, a link is read from the folder the history names, the root as it was', async () => {
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    answers['claudeHome.sessions'] = () => ({ live: [], history: [{ sessionId: SESSION, title: 'Deploy talk', size: 10, modifiedAt: 0, live: false, cwd: WORKTREE }] })
+    const view = render(<ExternalSessionPanel projectId={PROJECT} nodeId={NODE} sessionId={SESSION} />)
+    await waitFor(() => expect(masked()).toHaveLength(1))
+    expect(await find(KEY.slice(0, 12))).toBe('1 of 1')
+    expect(await openNotes()).toEqual([`${WORKTREE}/notes.md`])
+    view.unmount()
+    const { sessionDirOf } = await import('../../src/renderer/session/session-dir')
+    expect(sessionDirOf(ROOT, ROOT)).toBeUndefined()
+    expect(sessionDirOf('c:/repo/alpha', 'C:\\repo\\alpha')).toBeUndefined()
+    expect(sessionDirOf(undefined, ROOT)).toBeUndefined()
   })
 })

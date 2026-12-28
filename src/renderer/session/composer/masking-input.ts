@@ -97,6 +97,21 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
   return masked + text.slice(from).split(value).join(placeholder)
 }
 
+/**
+ * `text` with the placeholder of each value of the Session's table where the value stands, a longer value first; one inside
+ * a longer word is no value, and a placeholder stays whole.
+ */
+export function hideKnown(text: string, masking: Pick<InputMasking, 'values' | 'first'>): string {
+  const known = new Map(Object.entries(masking.values).flatMap(([placeholder, value]) => (value !== '' && text.includes(value) ? [[value, placeholder] as const] : [])))
+  if (known.size === 0) return text
+  const values = [...known.keys()].sort((one, other) => other.length - one.length).map((value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'))
+  const found = new RegExp(`${PLACEHOLDER.source}|(?<![\\p{L}\\p{N}])(?:${values.join('|')})(?![\\p{L}\\p{N}])`, 'gu')
+  return text.replace(found, (piece) => {
+    const placeholder = known.get(piece)
+    return placeholder === undefined ? piece : masking.first(placeholder)
+  })
+}
+
 /** The field's Masking: what the shield, the menu of a masked piece and the send work with. */
 export interface InputMasking {
   /** Main answered for this Session: the field masks its pastes and shows the shield. */

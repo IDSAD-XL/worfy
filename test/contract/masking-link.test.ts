@@ -1373,6 +1373,33 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     }
   })
 
+  it('counts the real value behind a placeholder of the file for a window, the placeholder with asModel, and no value for a Linked machine (worfy-polish ticket 524)', async () => {
+    const h = await history()
+    const said = ['log', 'warn', 'error'].map((name) => vi.spyOn(console, name as 'log').mockImplementation(() => undefined))
+    try {
+      writeFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        `${JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: `mail ${emailPlaceholder}, then ${emailPlaceholder}` } })}\n`,
+      )
+      const find = (query: string, more: object = {}) => ({ projectRoot: repo, sessionId: SESSION.id, query, before: 1_000_000, ...more })
+      const name = emailPlaceholder.slice(1, -1)
+      const window = async (query: string, more?: object) => ((await h.window('claudeHome.transcriptFind', find(query, more))) as { total: number }).total
+      expect([await window(EMAIL), await window(name)]).toEqual([2, 0])
+      expect([await window(EMAIL, { asModel: true }), await window(name, { asModel: true })]).toEqual([0, 2])
+      const linked = async (query: string) => ((await h.linked('claudeHome.transcriptFind', find(query))) as { total: number }).total
+      expect([await linked(EMAIL), await linked(name)]).toEqual([0, 2])
+      // A table that cannot be read shows the placeholders in the chat, and find counts them.
+      vi.spyOn(h.store, 'table').mockImplementation(() => {
+        throw new Error('the table cannot be read')
+      })
+      expect([await window(EMAIL), await window(name)]).toEqual([0, 2])
+      expect(realIn(said.flatMap((spy) => spy.mock.calls.map((call) => call.map(String))))).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+      await h.close()
+    }
+  })
+
   it('with a table that cannot be written a Linked machine gets every answer all the same, masked, and the log says so (worfy-polish ticket 475)', async () => {
     const h = await history()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
