@@ -101,7 +101,8 @@ for you»; раздел Acceptance в sidebar называет его вмест
   в его очередь, пока идёт ход. Текст пункта, как его показывает вид, тоже уходит: main отклоняет решение по пункту, чей
   текст с тех пор изменился («… has changed since you looked at it: reload the Acceptance view»). Пока main не ответил, обе
   кнопки неактивны с tooltip-ом «Sending…». Когда ответил, строка пишет **Sent · waits for the line (pass)** (или `fail`), и
-  выбирается следующая строка. Пока пункт Sent, его Pass и Fail остаются неактивными («Sent: the decision waits for its
+  выбирается следующая строка; после нажатия с клавиатуры фокус встаёт на неё, поэтому ↓ идёт дальше от неё, а второй
+  Enter ничего не решает. Пока пункт Sent, его Pass и Fail остаются неактивными («Sent: the decision waits for its
   line in the Ticket»), так что второе решение по ошибке не уйдёт. Через 24 часа без строки строка пишет **Not recorded
   yet (pass)**, с **Send again**, и Pass и Fail снова активны. Когда пункт получает другой номер, пока его
   решение ждёт строки, его строка пишет «This item changed or moved after you sent pass, so that decision may not be recorded:

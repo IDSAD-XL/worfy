@@ -58,7 +58,7 @@ out N of M, the Sessions history. On this Machine it shows only after 300 ms, so
 6. Otherwise: the Canvas pans.
 
 **Active Node.** A plain click on a Node that can be selected selects it and makes it active. A click on the empty plane, a press outside the Node,
-Esc outside a Terminal, or losing the selection ends it. A Card takes the mouse only while it is active. No Card takes
+Esc outside a Terminal, or losing the selection ends it. Esc in another view leaves the active Node of the Canvas behind it active. A Card takes the mouse only while it is active. No Card takes
 the mouse during a drag, a resize or a pan.
 
 **Canvas menu.** It holds "New browser", "New terminal", then "Tidy up", "Arrange by Epic" and "Re-pack". The arrows and

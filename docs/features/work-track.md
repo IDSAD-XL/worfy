@@ -87,7 +87,7 @@ Ticket worked only by Codex) has its tokens and `—` for its share, with no dol
 on this Machine**, with no names. **Roles** ends with a hint about Eco mode and a **Modes** link that opens the
 Orchestrator's Modes menu. **Cache losses** lists each cause that lost anything — compaction, model switch, after a
 Limits wait, pause > cache life, tools changed, unknown — with the losses, the tokens written again and their share.
-**Esc**, `✕` and a second click on the total close it. Work outside this Machine (a Linked machine, claude.ai) is not counted. How the estimate is
+**Esc**, `✕` and a second click on the total close it, and the keyboard focus goes back to the total. Work outside this Machine (a Linked machine, claude.ai) is not counted. How the estimate is
 counted and what it leaves out: [Limits ledger](limits-ledger.md).
 
 #### The lanes
@@ -197,7 +197,8 @@ A click on a bar, on a PR's diamond or on a mark of CI runs or status changes op
   Ticket or Session with tokens and no weight — says `no share: Codex responses are not weighed`;
 - the line `Source: <source>. Only titles are shown here; the contents of turns never enter Work track.`
 
-**Esc** and `✕` close the panel; that Esc does not leave for the Canvas. Another period or Project closes it too. The
+**Esc** and `✕` close the panel; that Esc does not leave for the Canvas. A panel left open while another view is on
+screen, this one or «Where the Limits went», takes no Esc of that view and is still open on the way back. Another period or Project closes it too. The
 chosen bar is not highlighted, and the panel opens only with the pointer.
 
 #### What is not in it

@@ -91,6 +91,13 @@ the section Assistant, whether the Assistant is on or off. Then four tabs, **Wai
 **Chat**, the usage line and the box to write to the Assistant. The texts of the section are in English; the Assistant
 itself speaks the language of the Guide.
 
+**By the keyboard and with a screen reader.** The tabs are one Tab stop: ← and →, Home and End choose among them. Chat is
+a log: a screen reader reads a new message once, whole, and not the messages that were there when the tab opened. A
+button that goes away with its press gives the focus on: Dismiss of an item to Dismiss of the next one, and after the last
+to the tab; New chat, the cards of changes and the questions to the field to write in; Close of the card in the window to
+the next card, else to the Assistant's rail button; Delete in Settings → Assistant → Memory to the next rule. A press of
+the mouse leaves the focus where it was put, and a focus the user has moved meanwhile stays.
+
 **Waits** carries the number of items that wait. From top to bottom:
 
 - a banner "Summary · since 18:00" with "12 came · 3 done on its own · 4 wait for you", which opens the Summary tab;
