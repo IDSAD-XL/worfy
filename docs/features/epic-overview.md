@@ -223,8 +223,10 @@ refused, and from a commit a symbolic link is not a file. `ADR-NNNN` is found as
 - **Silent mode.** The edit is the write of the file in the Workflow folder, the one exception ADR-0123 adds to
   ADR-0005 and ADR-0002. worfy writes only while the file is still the version that was read, its SHA-256 and its time,
   because `bin/ticket` and the agents write these files too. The write goes through a temporary file in the same folder
-  and a rename, as `bin/ticket` does, and the version is checked once more just before the rename. That narrows the race
-  with `bin/ticket` but does not close it: worfy takes no lock.
+  and a rename, as `bin/ticket` does, and the version is checked once more just before the rename. An edit and an
+  **Undo** of a Ticket hold the lock `bin/ticket` writes under ([Harness](harness.md)), so neither loses the other's line.
+  While another command holds it, worfy waits up to 10 seconds, then refuses and writes nothing. An agent that edits the
+  file by hand takes no lock: for it the check of the version only narrows the race.
 - **Both modes.** The version before each edit or write is kept in the data folder, so **Undo** works without git. An
   edit keeps the file's line endings (CRLF when it has them) and a BOM at its start; the header of a Ticket is never
   part of the section an edit replaces.

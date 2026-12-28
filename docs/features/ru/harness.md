@@ -648,7 +648,7 @@ Ticket-ов, режим параллельной работы, финиш, ну�
 | `profile` | Печатает Profile папки, целиком или одно поле |
 | `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`), и коммитит изменение в Harness home под тем же lock-ом, под которым коммитит `project-connect`. `--check` только проверяет |
 | `project-connect` | Пишет или удаляет Profile и записи registry для Project-а |
-| `ticket` | Единственный автор строк статуса Ticket-а. Также пишет отметки |
+| `ticket` | Единственный автор строк статуса Ticket-а. Также пишет отметки. Пишет под lock-ом Ticket-а; тот же lock берут skill `owner-check` и правка Ticket-а в [Epic overview](epic-overview.md), поэтому ни одна запись не теряет строку другой. Lock лежит в Harness home (`ticket-locks/`), а не в папке Ticket-ов: команда, прерванная Ctrl+C, не оставляет ничего, что git взял бы в commit, а оставленный ею lock забирает следующая запись |
 | `epic-status` | Строка Stage для Epic-а, или все Ticket-ы как JSON. Epic, которого он не нашёл, или Project без папки Ticket-ов, когда Epic назван, — это exit 1 |
 | `epic-board` | Снимок всех Epic-ов и Ticket-ов на одной странице |
 | `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций. Без remote `origin` он считает от локальной главной ветки, найденной в том же порядке, в каком её читает worfy. `worktree.base`, записанный целиком (`refs/heads/develop`, `refs/remotes/upstream/dev`), он читает так же, как worfy |

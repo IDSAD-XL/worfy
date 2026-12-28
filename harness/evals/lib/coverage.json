@@ -172,10 +172,11 @@
     "lib/qmd-copy.cjs": ["bin/qmd-sync-main"],
     "lib/rename-busy.cjs": ["bin/land", "bin/ticket", "bin/wave-gate"],
     "lib/scheduled-run-command.mjs": ["hooks/guard.mjs"],
+    "lib/ticket-lock.cjs": ["owner-check-fail", "bin/ticket"],
     "lib/tickets-place.cjs": ["bin/land", "hooks/guard.mjs"],
     "lib/verdict.cjs": ["reviewer-verdict", "bin/land", "bin/verdict"],
     "lib/workflow-traces.cjs": ["bin/review-draft-lint", "bin/silent-check"],
-    "lib/write-lock.cjs": ["bin/ticket"]
+    "lib/write-lock.cjs": ["lib/ticket-lock.cjs"]
   },
   "uncovered": {
     "bin/loop-log": "Prints by hand the loops hooks/calls.mjs logged: no skill and no case runs it.",

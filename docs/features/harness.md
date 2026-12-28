@@ -640,7 +640,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `profile` | Prints the Profile of a folder, whole or one field |
 | `profile-set` | Writes the Pipeline, or with `--field` other fields of a Profile, checked by the draft schema and by the rules `bin/profile` reads a Profile by (not `name`, `mode`, `schema`, `workflow.folder`), and commits the change in the Harness home under the lock `project-connect` commits under. `--check` only checks |
 | `project-connect` | Writes or removes the Profile and registry entries of a Project |
-| `ticket` | The one writer of a Ticket's status lines. Also writes the marks |
+| `ticket` | The one writer of a Ticket's status lines. Also writes the marks. It writes under the lock of the Ticket, which the skill `owner-check` and an edit of a Ticket in the [Epic overview](epic-overview.md) take too, so no writer loses the line of another. The lock lies in the Harness home (`ticket-locks/`), never in the Tickets folder, so a command ended with Ctrl+C leaves nothing for git to commit; the next writer takes over what it left |
 | `epic-status` | The Stage line of an Epic, or every Ticket as JSON. An Epic it does not find, or a Project without a Tickets folder when an Epic is named, is exit 1 |
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers. Without a remote `origin` it counts from the local main branch, found in the order worfy reads it by. A `worktree.base` written in full (`refs/heads/develop`, `refs/remotes/upstream/dev`) is read as worfy reads it |
