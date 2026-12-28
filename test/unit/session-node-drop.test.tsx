@@ -478,6 +478,30 @@ describe('Close of a Session with live background tasks', () => {
 })
 
 describe('Interrupt of a Session Node (worfy-polish ticket 443)', () => {
+  // worfy-polish ticket 561.
+  it('asks while a background agent works: Keep working and Esc send nothing, Interrupt sends one; the question does not reach the Canvas', async () => {
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const before = bridge.invoke
+    const controls = { settings: { model: null, effort: null, permissionMode: 'default' }, queue: { items: [], paused: false }, backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }] }
+    bridge.invoke = (channel, input) => (channel === 'agent.controls' ? Promise.resolve({ ok: true, value: controls }) : before(channel, input))
+    views = [{ ...view('live-1'), state: 'busy' }]
+    await mount({ origin: 'worfy' }, 'busy')
+    const press = (testId: string) => act(async () => void fireEvent.click(screen.getByTestId(testId)))
+    await press('session-node-interrupt')
+    expect(screen.getByTestId('interrupt-question-list').textContent).toBe('Fix the login')
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    fireEvent.doubleClick(screen.getByTestId('interrupt-question'))
+    expect(useNavigation.getState().opened).toEqual({})
+    await press('interrupt-question-keep')
+    await press('session-node-interrupt')
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }))
+    expect(screen.queryByTestId('interrupt-question')).toBeNull()
+    expect(called('agent.interrupt')).toEqual([])
+    await press('session-node-interrupt')
+    await press('interrupt-question-confirm')
+    expect(called('agent.interrupt')).toEqual([{ sessionId: 'live-1' }])
+  })
+
   // worfy-polish ticket 539: a turn beside the question of a background Subagent reads needs_permission.
   it('is there while the turn waits for an answer too', async () => {
     views = [{ ...view('live-1'), state: 'needs_permission' }]

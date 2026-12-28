@@ -27,6 +27,7 @@ import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
 import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
+import { useInterruptQuestion } from './InterruptQuestion'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
@@ -385,12 +386,14 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const input = useRef<MessageInputHandle>(null)
   const drop = useChatDrop(dropRefusal(sessionId, readOnly), (files) => input.current?.drop(files))
 
-  const interrupt = () => {
-    if (sessionId === null) return
-    void interruptTurn(sessionId).then((reason) => {
-      if (reason !== null) showToast({ kind: reason === NOTHING_TO_INTERRUPT ? 'info' : 'error', key: 'interrupt', text: reason, testId: 'interrupt-toast' })
+  // The header's Interrupt and the input field's: both ask first while background agents or commands work (InterruptQuestion.tsx).
+  const { ask, question } = useInterruptQuestion(sessionId, busy)
+  const interrupt = () =>
+    ask('Interrupt', (sessionId) => {
+      void interruptTurn(sessionId).then((reason) => {
+        if (reason !== null) showToast({ kind: reason === NOTHING_TO_INTERRUPT ? 'info' : 'error', key: 'interrupt', text: reason, testId: 'interrupt-toast' })
+      })
     })
-  }
 
   // The Session as the Masking store keys its table, for the real values in the chat (worfy-prompt-privacy ticket 08):
   // its Vendor and the Vendor's id of it.
@@ -557,6 +560,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           )}
         </div>
       )}
+      {question}
     </div>
   )
 }

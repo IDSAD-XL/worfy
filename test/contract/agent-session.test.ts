@@ -845,6 +845,9 @@ describe('agent channels on the fake agent', () => {
       await h.ok('agent.send', { sessionId: id, text: 'hello' })
       await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'delta').map((e) => e.text)).toEqual(['Two tasks run ']))
 
+      // A window that opens now gets the task by name: its Interrupt asks about it (worfy-polish ticket 561).
+      expect(await h.ok('agent.controls', { sessionId: id })).toMatchObject({ backgroundTasks: [{ taskId: 'task_live', taskType: 'local_bash', description: 'pnpm test' }] })
+
       expect(await h.ok('agent.restart', { sessionId: id })).toEqual({ restarted: false, reason: restartWouldEndTasks(1) })
       expect(starts(calls)).toEqual(['new'])
       expect(h.closes[0]).not.toHaveBeenCalled()
@@ -853,6 +856,23 @@ describe('agent channels on the fake agent', () => {
       release('turn')
       await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('idle'))
       expect(ofType(h.eventsOf([id]), 'result').at(-1)?.interrupted).toBe(false)
+    })
+
+    // worfy-polish ticket 561: the person saw the question and said yes to that many tasks.
+    it('with a live background task the person agreed to end: the turn is interrupted, and a new process resumes the conversation without the task', async () => {
+      const calls: FakeCall[] = []
+      // test/fixtures/agent-scripts/interrupt-tasks.jsonl: task_live runs beside a turn that stands until it is interrupted.
+      const h = await harness('interrupt-tasks', undefined, (call) => calls.push(call))
+      const id = await h.start()
+      await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
+      await h.ok('agent.send', { sessionId: id, text: 'hello' })
+      await vi.waitFor(() => expect(h.registry.get(id).backgroundTasks()).toHaveLength(1))
+
+      expect(await h.ok('agent.restart', { sessionId: id, endTasks: 0 })).toEqual({ restarted: false, reason: restartWouldEndTasks(1) })
+      expect(await h.ok('agent.restart', { sessionId: id, endTasks: 1 })).toEqual({ restarted: true, reason: null })
+      expect(starts(calls)).toEqual(['new', id])
+      expect(h.closes[0]).toHaveBeenCalledTimes(1)
+      expect(await h.ok('agent.controls', { sessionId: id })).toMatchObject({ backgroundTasks: [] })
     })
 
     it('an unattended Session is refused, and nothing restarts', async () => {

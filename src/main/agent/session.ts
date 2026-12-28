@@ -523,7 +523,7 @@ export class Session {
   }
 
   controls(): SessionControls {
-    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue === null ? null : this.quietSinceValue + this.sleptSince(this.quietWatch.now()) }
+    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue === null ? null : this.quietSinceValue + this.sleptSince(this.quietWatch.now()), backgroundTasks: this.backgroundTasks() }
   }
 
   /** The permission and question requests still open, as their events went out (agent.requests, worfy-product-session ticket 30). */
@@ -1335,15 +1335,15 @@ export class Session {
    * Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): the Session's process restarted with
    * the same conversation (restartProcess), asked by a person. Throws — nothing changes — for a closed, unattended
    * or halted Session (an unattended one is the run's, as restartFor refuses it) and one whose agent is not running.
-   * Answers the reason, nothing restarted and the turn running on, while background tasks of the Session live
-   * (the words of keptForTasks, ADR-0029).
+   * Answers the reason, nothing restarted and the turn running on, while more background tasks of the Session live
+   * than `endTasks`, the number the person agreed to end (the words of keptForTasks, ADR-0029; worfy-polish ticket 561).
    */
-  async restart(): Promise<RestartAnswer> {
+  async restart(endTasks = 0): Promise<RestartAnswer> {
     this.assertOpen()
     if (this.launch.unattended) throw new Error('An unattended Session is not restarted by hand: its run decides')
     if (this.halted) throw new Error('This Session was stopped: a Restart would start a second process on its conversation')
-    if (this.liveTaskList.length > 0) return { restarted: false, reason: restartWouldEndTasks(this.liveTaskList.length) }
-    if (await this.restartProcess()) return { restarted: true, reason: null }
+    if (this.liveTaskList.length > endTasks) return { restarted: false, reason: restartWouldEndTasks(this.liveTaskList.length) }
+    if (await this.restartProcess({ endTasks })) return { restarted: true, reason: null }
     // A task started while the turn was ending kept the process: the turn stays interrupted, as after an Interrupt.
     return { restarted: false, reason: restartWouldEndTasks(this.liveTaskList.length) }
   }
@@ -1365,14 +1365,15 @@ export class Session {
    * the new process has started, or failed to (the Session is then in `error`). false, the process kept: live
    * background tasks of the Session (ADR-0029, worfy-mcp-live ticket 13), also one the interrupted turn started
    * before it ended; the turn stays interrupted and what was in the queue held, as after an Interrupt, and what was sent
-   * since goes on in that process. `atOnce` (stopWork): no
-   * turn is waited for, and live background tasks end with the process.
+   * since goes on in that process. `endTasks`: that
+   * many live tasks do not keep it, a person said they may end. `atOnce` (stopWork): no turn is waited for, and live
+   * background tasks end with the process.
    */
-  private async restartProcess({ atOnce = false } = {}): Promise<boolean> {
+  private async restartProcess({ atOnce = false, endTasks = 0 } = {}): Promise<boolean> {
     const run = this.run
     const handle = run?.handle ?? null
     if (run === null || handle === null) throw new Error("The Session's agent is not running")
-    if (!atOnce && this.liveTaskList.length > 0) return false
+    if (!atOnce && this.liveTaskList.length > endTasks) return false
     if (!atOnce && inTurn(this.stateValue)) {
       this.queue.pause()
       this.permissions.cancelAll()
@@ -1386,7 +1387,7 @@ export class Session {
     // Closed (close() clears the run), halted or restarted by another Restart while the turn was
     // ending: a new process here would be a second one on the same conversation (ADR-0064).
     if (this.halted || this.run !== run) return true
-    if (!atOnce && this.liveTaskList.length > 0) {
+    if (!atOnce && this.liveTaskList.length > endTasks) {
       if (this.stateValue === 'idle') this.next()
       return false
     }

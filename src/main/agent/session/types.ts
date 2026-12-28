@@ -2,6 +2,7 @@
 // (src/main/vendors/claude/session.ts): what it reads of the SDK's query and how a query is started.
 // Structural, without the SDK's import (ADR-0094 item 4). The Session's own types (EventSink,
 // SessionInfo, SessionControls) live here too, as importers read them from src/main/agent/session.ts.
+import type { BackgroundTask } from '../../../shared/agent/background-tasks'
 import type { AgentEvent, QueueSnapshot, SessionCacheFacts, SessionState } from '../../../shared/agent/events'
 import type { EffortChoice, PermissionModeChoice, SessionSettings } from '../../../shared/agent/settings'
 import type { SessionKind } from '../../../shared/ipc/sessions'
@@ -296,10 +297,12 @@ export interface SessionInfo {
   state: SessionState
 }
 
-/** What the input field shows of a Session besides its events: its settings, its queue, and since when its turn has been quiet. */
+/** What a window shows of a Session besides its events: its settings, its queue, since when its turn has been quiet, and its live background tasks. */
 export interface SessionControls {
   settings: SessionSettings
   queue: QueueSnapshot
   /** When the quiet of the running turn began, once it was marked (worfy-stuck-agents ticket 03); null otherwise. */
   quietSince: number | null
+  /** What Interrupt would stop with the turn (worfy-polish ticket 561). */
+  backgroundTasks: BackgroundTask[]
 }

@@ -52,7 +52,7 @@ export const MCP_ANSWER_SHAPE = record([], { servers: MCP_ROWS_SHAPE })
 /** The shape of a text, or of a record whose every field is one: a side answer, an error. */
 export const TEXT_SHAPE = record([])
 /** The shape of what `agent.controls` answers. */
-export const CONTROLS_SHAPE = record([], { settings: SETTINGS_SHAPE, queue: record([], { items: QUEUED_SHAPE }) })
+export const CONTROLS_SHAPE = record([], { settings: SETTINGS_SHAPE, queue: record([], { items: QUEUED_SHAPE }), backgroundTasks: record(['taskId', 'taskType']) })
 
 /**
  * What stays of the events only a live Session sends: the ids a Linked machine answers with, and worfy's own words,

@@ -53,7 +53,7 @@
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
-import { agentEventEnvelope, endTasksSchema, openRequestEvent, permissionOptionIdSchema, queueSnapshotSchema, sessionState } from '../agent/events'
+import { agentEventEnvelope, backgroundTaskSchema, endTasksSchema, openRequestEvent, permissionOptionIdSchema, queueSnapshotSchema, sessionState } from '../agent/events'
 import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
@@ -212,10 +212,11 @@ export const agentMoveToBackground = invokeChannel(
 /**
  * Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): the turn is interrupted, the old
  * process exits, and a new one resumes the same conversation in the same Session (ADR-0064). Refused with an
- * error for an unattended or stopped Session. While background tasks of the Session live nothing restarts:
- * `restarted` false, and `reason` says why.
+ * error for an unattended or stopped Session. Background tasks of the Session end with its process, so the person says
+ * yes to them first (worfy-polish ticket 561): while more of them live than `endTasks` nothing restarts, `restarted` is
+ * false, and `reason` says why.
  */
-export const agentRestart = invokeChannel('agent.restart', z.object({ sessionId }), z.object({ restarted: z.boolean(), reason: z.string().nullable() }), 'project', 'write')
+export const agentRestart = invokeChannel('agent.restart', z.object({ sessionId, endTasks: endTasksSchema.optional() }), z.object({ restarted: z.boolean(), reason: z.string().nullable() }), 'project', 'write')
 
 export const agentClose = invokeChannel('agent.close', z.object({ sessionId, endTasks: endTasksSchema.optional() }), z.void(), 'project', 'write')
 
@@ -225,11 +226,13 @@ export const agentList = invokeChannel('agent.list', z.void(), z.array(z.object(
  * The Session's settings and queue as they are now, and since when its running turn has been quiet (null:
  * it is not; worfy-stuck-agents ticket 03) — what the `settings`, `queue` and `quiet` events last said.
  * A Linked machine on a worfy that knows no quiet turns (v0.4.0) answers without `quietSince`.
+ * `backgroundTasks`: its live background tasks, as its `background_tasks` event last listed them; what Interrupt asks
+ * about (worfy-polish ticket 561). Absent: a Linked machine on an older worfy.
  */
 export const agentControls = invokeChannel(
   'agent.controls',
   z.object({ sessionId }),
-  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null) }),
+  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null), backgroundTasks: z.array(backgroundTaskSchema).optional() }),
   'project',
   'read',
 )

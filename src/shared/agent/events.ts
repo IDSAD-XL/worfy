@@ -19,6 +19,9 @@ export const endTasksSchema = z.number().int().nonnegative()
 
 const nullableString = z.string().nullable()
 
+/** One live background task (BackgroundTask, src/shared/agent/background-tasks.ts), as `background_tasks` and `agent.controls` name it. */
+export const backgroundTaskSchema = z.object({ taskId: z.string(), taskType: nullableString, description: nullableString })
+
 /**
  * Strings keyed by any text, "__proto__" too. z.record builds its output by assignment into a plain
  * {}, where "__proto__" sets the prototype and the key is lost; this keeps the input object, whose
@@ -467,7 +470,7 @@ export const agentEvent = z.discriminatedUnion('type', [
    */
   timed({
     type: z.literal('background_tasks'),
-    tasks: z.array(z.object({ taskId: z.string(), taskType: nullableString, description: nullableString })),
+    tasks: z.array(backgroundTaskSchema),
   }),
   /** A slash command the user typed (`/name args`); only a transcript file records it as such. */
   timed({ type: z.literal('command'), name: z.string(), args: z.string() }),

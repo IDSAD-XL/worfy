@@ -1700,7 +1700,37 @@ describe('SessionPanel', () => {
     answers['orchestrator.view'] = () => ({ view: view({ state: 'busy' }) })
     await mountPanel()
     fireEvent.click(screen.getByTestId('session-interrupt'))
-    expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
+    await waitFor(() => expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  // worfy-polish ticket 561: Interrupt ends the background agents of the Session too, so it asks while any works.
+  describe.each(['session-interrupt', 'input-interrupt'])('%s while a background agent works', (button) => {
+    const interrupts = () => asked.filter((each) => each.channel === 'agent.interrupt').map((each) => each.input)
+    const press = (testId: string) => act(async () => void fireEvent.click(screen.getByTestId(testId)))
+    beforeEach(async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'busy' }) })
+      answers['agent.controls'] = () => ({ settings: DEFAULTS, queue: { items: [], paused: false }, backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }] })
+      await mountPanel()
+      await press(button)
+      expect(within(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).getByText('Fix the login')).toBeTruthy()
+      expect(interrupts()).toEqual([])
+    })
+
+    it('Keep working and Esc send nothing', async () => {
+      await press('interrupt-question-keep')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await press(button)
+      await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(interrupts()).toEqual([])
+    })
+
+    it('Interrupt sends one', async () => {
+      await press('interrupt-question-confirm')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(interrupts()).toEqual([{ sessionId: 'pending-1' }])
+    })
   })
 
   it('says that nothing was interrupted when main found no turn, and why an Interrupt failed (worfy-polish ticket 443)', async () => {
@@ -1732,7 +1762,7 @@ describe('SessionPanel', () => {
     expect(interrupt.textContent).toMatch(/^Interrupt/u)
     expect(interrupt.disabled).toBe(false)
     fireEvent.click(interrupt)
-    expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
+    await waitFor(() => expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } }))
   })
 
   // worfy-polish ticket 208: SnippetRuns around the chat's Transcript.
@@ -2051,6 +2081,20 @@ describe('SessionPanel', () => {
       for (let press = 0; press < 10; press++) fireEvent.keyDown(field, { key: 'Escape' })
       expect(interrupts()).toEqual([])
       fireEvent.click(header)
+      await waitFor(() => expect(interrupts()).toEqual([{ channel: 'agent.interrupt', input: { sessionId: 'live-1' } }]))
+    })
+
+    it('a Product Session\'s Interrupt asks while the advisor\'s agents work in the background (worfy-polish ticket 561)', async () => {
+      answers['agent.controls'] = () => ({ settings: DEFAULTS, queue: { items: [], paused: false }, backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Review the pricing spec' }] })
+      await mountKind('product', 'busy')
+      const interrupts = () => asked.filter((each) => each.channel === 'agent.interrupt')
+      const press = (testId: string) => act(async () => void fireEvent.click(screen.getByTestId(testId)))
+      await press('session-interrupt')
+      expect(screen.getByTestId('interrupt-question-list').textContent).toBe('Review the pricing spec')
+      await press('interrupt-question-keep')
+      expect(interrupts()).toEqual([])
+      await press('session-interrupt')
+      await press('interrupt-question-confirm')
       expect(interrupts()).toEqual([{ channel: 'agent.interrupt', input: { sessionId: 'live-1' } }])
     })
 

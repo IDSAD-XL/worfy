@@ -279,6 +279,18 @@ export function useSubagentTree(root: string | undefined, sessionId: string | nu
   return (sessionId ? trees.get(sessionId) : undefined) ?? EMPTY_TREE
 }
 
+/**
+ * The Subagents at work in a Session whose Vendor names no background tasks: its tree is built in main (a Codex Session's).
+ * As a view that reads the tree has it, the Canvas and the tabs of the Session view among them; none before one did.
+ */
+export function vendorSubagentsAtWork(sessionId: string, { bySession }: SubagentsStore = useSubagentsStore.getState()): readonly SubagentInfo[] {
+  const key = Object.keys(bySession).find((each) => each.endsWith(`\0${sessionId}`))
+  return flattenSubagents((key === undefined ? undefined : bySession[key]?.tree) ?? EMPTY_TREE).filter((info) => info.status === 'running')
+}
+
+/** The same, kept current while the calling component is mounted. */
+export const useVendorSubagentsAtWork = (sessionId: string): readonly SubagentInfo[] => useSubagentsStore(useShallow((store) => vendorSubagentsAtWork(sessionId, store)))
+
 // ── the status line of a working Subagent ───────────────────────────────────
 
 // What a working Subagent does now (worfy-agent-activity ticket 04): the lines of agent-status.ts, from the live events
