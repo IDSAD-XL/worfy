@@ -90,6 +90,12 @@ for sh in "${SHELLS[@]}"; do
     run "$sh" "$FR" FENV "p-$sh" 02 9 pass -
     [[ "$out" == *"refused: p-$sh 02 has no item 9"* && "$out" == *"EXIT=1"* ]] && cmp -s "$F" "$T/before" \
         && ok "$sh: an item the ticket lacks is refused" || bad "$sh: missing item: [$out]"
+    # --- a personal list that cannot be read: its words could not be replaced, so nothing is written --------------
+    mkdir -p "$FHH/user"; printf '{"deny":["quuxley",]}' >"$FHH/user/privacy.json"
+    run "$sh" "$FR" FENV "p-$sh" 02 2 fail -
+    [[ "$out" == *"refused: the personal list <Harness home>/user/privacy.json is not valid JSON"* && "$out" == *"EXIT=1"* && "$out" != *quuxley* ]] && cmp -s "$F" "$T/before" \
+        && ok "$sh: a broken personal list is refused and the file is untouched" || bad "$sh: a broken personal list: [$out]"
+    rm -f "$FHH/user/privacy.json"
     run "$sh" "$FR" FENV "p-$sh" 02 2 maybe -
     [[ "$out" == *'refused: the verdict is pass or fail, got "maybe"'* && "$out" == *"EXIT=1"* ]] && cmp -s "$F" "$T/before" \
         && ok "$sh: a verdict other than pass or fail is refused" || bad "$sh: verdict maybe: [$out]"

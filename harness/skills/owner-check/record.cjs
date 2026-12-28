@@ -41,7 +41,8 @@ if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} 
 let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
 words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
 const STAND_IN = { "home-path": "<home>", host: "<host>", "tailscale-ip": "<ip>", uuid: "<uuid>", email: "<email>", token: "<token>", deny: "<private>" }
-const privacyOptions = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+const personalWords = () => { try { return privacy.personal(harnessHome()).deny } catch (e) { stop(e.message) } }
+const privacyOptions = { hostname: os.hostname(), deny: personalWords() }
 const replaced = []
 for (const f of privacy.findings(words, privacyOptions).reverse()) {
     let start = f.index
