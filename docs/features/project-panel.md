@@ -108,12 +108,12 @@ waits. The Asks, in the order of the list:
 | Resume | A Session in error | The error and a field: your message continues the conversation | That Session |
 | Resume | A Session a restart cut off | Why worfy did not continue it, Continue | That Session |
 | Resume | A Ticket a run left to you over unknown side effects | The calls without a result, "Checked, include" | Autopilot, which takes the Ticket back |
-| Resume | A Schedule paused after three failed runs | Its last error (none of a run that went in another Project), Resume | The Schedules view |
+| Resume | A Schedule paused after three failed runs | Its last error (none of a run that went in another Project), Resume | The Schedules view, on that Schedule |
 | Question, Action or Answer | A Ticket of the group Waits for you | Its question whole with its options, or its one step, or — an old Ticket — its `Blocked reason:`; Details, Open Ticket | The Orchestrator, in your words |
 | Answer | A Product Session that ended its turn and waits | Its topic and the first lines of its last message | That Session, which the line opens |
 | Review | The pull requests of Needs my review, Needs my answer and Needs a fix | One Ask for all of them, "N PRs need you" | The Pull requests view |
-| Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view |
-| Accept | Ready to check of Acceptance | One Ask for the whole group, "N checks are ready" | The Acceptance view |
+| Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view, on that Schedule |
+| Accept | Ready to check of Acceptance | One Ask for the whole group, "N checks are ready" | The Acceptance view, on the first of them |
 
 The questions and permission requests come first, the oldest first. Update first, Failed, In work and Older of
 [Acceptance](acceptance.md) are not Asks.
@@ -172,10 +172,11 @@ Wave, only blocked Tickets left, or the last Epic of a queue waiting for you. "S
 window over its Epic; Dismiss takes the Ask away for good, also after a restart of worfy, and so does the next
 run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue, also when it was cut off before it got its id;
 a Node the user hid asks too, an archived one does not. A Ticket
-left over unknown side effects has "Checked, include". A paused Schedule's Resume opens the Schedules view.
+left over unknown side effects has "Checked, include". A paused Schedule's Resume opens the Schedules view on its card.
 
 **A Product Session that waits** — its turn ended, none of its Subagents or background tasks is at work, and you have
-written nothing since — is an Answer line that opens it. The Ask goes with your message or when its Node is archived. A
+written nothing since — is an Answer line that opens it. While it works there is no such line, also in the turn it begins
+by itself with the report of a Subagent. The Ask goes with your message or when its Node is archived. A
 turn that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
 
 **When an Ask goes.** An Ask goes once it is answered anywhere: in the panel, in the Session, in its view or in another

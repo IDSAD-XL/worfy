@@ -10,7 +10,7 @@ import { windowMachine } from '../ipc'
 import { isLeaving } from '../projects/switch-hold'
 import { openProject, projectsNow } from '../projects/useProjects'
 import { openOrchestrator, setView } from '../session/navigation'
-import { focusAcceptance } from './useAcceptance'
+import { focusAcceptance, useAcceptanceStore, waitsForOwner } from './useAcceptance'
 
 /**
  * Opens the view; with `target`, on that Ticket's item (or its first row). With a target the queue has no row of (or
@@ -20,6 +20,16 @@ export function openAcceptance(target?: { projectId: string; epic: string; num: 
   if (target !== undefined && !focusAcceptance(target)) return false
   setView('acceptance')
   return true
+}
+
+/**
+ * Opens the view on the first check of Ready to check of Project `projectId` that is not Sent, as "N checks are ready" of
+ * the Project counts them (worfy-polish ticket 543); as it stands when the queue has none.
+ */
+export function openAcceptanceOf(projectId: string): void {
+  const { state, sentHere } = useAcceptanceStore.getState()
+  const first = state?.groups.find(({ group }) => group === 'ready')?.rows.find((row) => row.ticket.projectId === projectId && waitsForOwner(row, sentHere))
+  if (first === undefined || !openAcceptance({ projectId, epic: first.ticket.epic, num: first.ticket.num, ...(first.kind === 'item' ? { item: first.item.index } : {}) })) openAcceptance()
 }
 
 /** Selects Project `projectId` when it is not the active one; the reason when it could not be, null when another was picked meanwhile. */

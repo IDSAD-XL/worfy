@@ -13,6 +13,7 @@ import { RUN_MODES, WINDOW_WAIT_REASONS } from '../autopilot/run-mode'
 import { DURATION_WAVES } from '../autopilot/wave-duration'
 import { epicNameSchema, ticketNumSchema } from '../binding/resolve'
 import { visible } from '../visible'
+import { ticketNumberSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
 import { runIdSchema } from './runs'
 
@@ -214,7 +215,7 @@ export const autopilotStateSchema = z.object({
    * resumable again. Absent when there is none, and while the Run waits for Resume or Discard (`cutOff`).
    */
   unknownSideEffects: z
-    .array(z.object({ epic: z.string().min(1), ticket: z.number().int().positive(), actions: z.array(z.string().min(1)).min(1) }))
+    .array(z.object({ epic: z.string().min(1), ticket: ticketNumberSchema, actions: z.array(z.string().min(1)).min(1) }))
     .optional(),
   revision: z.number().int().nonnegative(),
 })
@@ -322,7 +323,7 @@ export const autopilotDiscard = invokeChannel('autopilot.discard', z.object({ pr
  */
 export const autopilotInclude = invokeChannel(
   'autopilot.include',
-  z.object({ projectId, epic: z.string().min(1), ticket: z.number().int().positive() }),
+  z.object({ projectId, epic: z.string().min(1), ticket: ticketNumberSchema }),
   autopilotStateSchema,
   'project',
   'write',

@@ -110,12 +110,12 @@ Project panel открывается на Work; после окна Subagent-а 
 | Resume | Session в ошибке | Ошибка и поле: ваше сообщение продолжает разговор | В эту Session |
 | Resume | Session, оборванная перезапуском | Почему worfy не продолжил её сам, Continue | В эту Session |
 | Resume | Ticket, который run оставил вам из-за неизвестных побочных эффектов | Вызовы без результата, «Checked, include» | Autopilot, который берёт Ticket обратно |
-| Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка (у запуска, который шёл в другом Project-е, её нет), Resume | Вид Schedules |
+| Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка (у запуска, который шёл в другом Project-е, её нет), Resume | Вид Schedules, на этом Schedule |
 | Question, Action или Answer | Ticket группы Waits for you | Его вопрос целиком с вариантами, или его один шаг, или — у старого Ticket-а — его `Blocked reason:`; Details, Open Ticket | Orchestrator-у, вашими словами |
 | Answer | Product Session кончила turn и ждёт | Её тема и первые строки её последнего сообщения | В эту Session, которую строка открывает |
 | Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Один Ask на все, «N PRs need you» | Вид Pull requests |
-| Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules |
-| Accept | Ready to check из Acceptance | Один Ask на всю группу, «N checks are ready» | Вид Acceptance |
+| Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules, на этом Schedule |
+| Accept | Ready to check из Acceptance | Один Ask на всю группу, «N checks are ready» | Вид Acceptance, на первой из них |
 
 Вопросы и запросы разрешения идут первыми, старшие первыми. Update first, Failed, In work и Older из
 [Acceptance](acceptance.md) — не Ask-и.
@@ -178,10 +178,11 @@ Run, кончившийся сбоем, даёт причину из своег�
 тоже, и так же его убирает следующий run Project-а. Session в ошибке показывает ошибку и поле. У Session, оборванной
 перезапуском, — Continue, и когда её оборвало раньше, чем она получила свой id, тоже; Node, который пользователь скрыл,
 тоже даёт Ask, а Node в архиве — нет. У Ticket-а, оставленного из-за неизвестных побочных эффектов, — «Checked,
-include». Resume у Schedule на паузе открывает вид Schedules.
+include». Resume у Schedule на паузе открывает вид Schedules на его карточке.
 
 **Product Session, которая ждёт**, — её turn кончился, ни один её Subagent и ни одна её фоновая задача не работают, и
-вы с тех пор ничего не написали, — это строка Answer, которая её открывает. Ask уходит с вашим сообщением или когда её
+вы с тех пор ничего не написали, — это строка Answer, которая её открывает. Пока она работает, такой строки нет, и в turn-е,
+который она начинает сама с отчётом Subagent-а, тоже. Ask уходит с вашим сообщением или когда её
 Node уходит в архив. Turn, который кончился, пока ни одно окно не слушало Ask-и Project-а, не даёт Answer до конца её
 следующего turn-а.
 
