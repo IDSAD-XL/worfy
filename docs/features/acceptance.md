@@ -413,7 +413,7 @@ too many leaves one check more to look at.
 The last Pass on an acceptance Ticket also closes the Ticket: the skill `owner-check` runs `ticket done` for it in the
 same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too. A Ticket without a
 `Blocked by:` line, one `ticket done` refuses, or one whose `Question:` you have not answered stays as it is, and the skill
-says so. The skill refuses a Pass on the line
+says so. When you answer that `Question:` later, your answer asks the Orchestrator to close the Ticket. The skill refuses a Pass on the line
 that the owner accepted the Epic while another manual item of the Epic waits, and names those items; another such line, as
 in the rework Ticket after a Fail of it, does not count.
 

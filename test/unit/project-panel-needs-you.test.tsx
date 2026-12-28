@@ -67,6 +67,9 @@ const HOUR = 3_600_000
 const READ_ONLY = 'Studio gives this Machine read-only access'
 /** The Orchestrator's live id, and the one Claude Code gave its files. */
 const ORCHESTRATOR = 'orch-live'
+/** What an answer to a Ticket asks for too: the last check may have passed before it, and that Pass closed nothing. */
+const CLOSE =
+  'Then, if the Ticket has no `PR:` and no `Branch:` line, every item of its done section is ticked, its blockers are done and this asks for no more work, close it with `ticket done`: no merge will.'
 
 function ask(overrides: Partial<Ask> & Pick<Ask, 'id' | 'kind' | 'verb' | 'target'>): Ask {
   return { title: overrides.id, text: `text of ${overrides.id}`, since: NOW - HOUR, answerHere: true, sent: null, ...overrides }
@@ -243,11 +246,11 @@ describe('which Ask stands open, and the message an answer to a Ticket sends', (
     expect(ticketAnswerMessage(ticket, words, false)).toBe(
       'The owner answers Ticket worfy-memory 04 «04: Keep the memory index», which waits for them.\n' +
         'Its Blocked reason: Which folder?\n' +
-        'Write this answer into the Ticket and set the Ticket back to open.\n\n' +
+        `Write this answer into the Ticket and set the Ticket back to open.\n${CLOSE}\n\n` +
         "The owner's words:\n" +
         words,
     )
-    expect(ticketAnswerMessage(ticket, words, true)).toContain('Write this answer into the Ticket and set the Ticket back to open.\nAn Autopilot run goes on: do not start this Ticket in this Wave.\n\n')
+    expect(ticketAnswerMessage(ticket, words, true)).toContain(`Write this answer into the Ticket and set the Ticket back to open.\n${CLOSE}\nAn Autopilot run goes on: do not start this Ticket in this Wave.\n\n`)
     expect(ticketAnswerMessage({ ...ticket, blockedReason: null }, 'x', false)).toContain('Its Blocked reason: none given')
   })
 })
@@ -474,7 +477,7 @@ describe('Answer to a Ticket of Waits for you', () => {
         text:
           'The owner answers Ticket worfy-memory 04 «04: Keep the memory index», which waits for them.\n' +
           'Its Blocked reason: Which folder holds the index: the data folder or the Project?\n' +
-          'Write this answer into the Ticket and set the Ticket back to open.\n\n' +
+          `Write this answer into the Ticket and set the Ticket back to open.\n${CLOSE}\n\n` +
           "The owner's words:\n" +
           words,
       },
@@ -1203,17 +1206,17 @@ describe('a Ticket that waits: Question, Action, the old Answer, and Waiting', (
     expect(ticketAnswerMessage(ticket, 'The Project', false, 'choice')).toBe(
       'The owner answers Ticket worfy-memory 04 «04: Keep the memory index», which waits for them.\n' +
         'Its question: Which folder?\n' +
-        'Write this answer into the Ticket and set the Ticket back to open.\n\n' +
+        `Write this answer into the Ticket and set the Ticket back to open.\n${CLOSE}\n\n` +
         "The owner's choice:\nThe Project",
     )
-    expect(ticketAnswerMessage(ticket, 'Neither.', false)).toContain("Its question: Which folder?\nWrite this answer into the Ticket and set the Ticket back to open.\n\nThe owner's words:\nNeither.")
+    expect(ticketAnswerMessage(ticket, 'Neither.', false)).toContain(`Its question: Which folder?\nWrite this answer into the Ticket and set the Ticket back to open.\n${CLOSE}\n\nThe owner's words:\nNeither.`)
     const step = { epic: 'worfy-memory', num: 5, title: '05: Pass the check', blockedReason: null, action: 'Open the Acceptance view and pass item 2' }
     expect(ticketActionDoneMessage(step, false)).toBe(
       'The owner did the step Ticket worfy-memory 05 «05: Pass the check» waits for:\n' +
         'Open the Acceptance view and pass item 2\n' +
-        'Record it in the Ticket and set the Ticket back to open.',
+        `Record it in the Ticket and set the Ticket back to open.\n${CLOSE}`,
     )
-    expect(ticketActionDoneMessage(step, true)).toContain('\nAn Autopilot run goes on: do not start this Ticket in this Wave.')
+    expect(ticketActionDoneMessage(step, true)).toContain(`\n${CLOSE}\nAn Autopilot run goes on: do not start this Ticket in this Wave.`)
   })
 
   it('Details reads «What happens» by its English heading, else the first section; the link of Source:', () => {

@@ -147,10 +147,13 @@ one of three forms; its line starts with the form's word.
 - **Question** — the Ticket's `Question:` and `Options:`. The Ask shows the question whole, wrapped and never cut, its
   options as buttons (the recommended one marked "(recommended)" and framed), and a field for your own answer. An option
   or Send writes to the Orchestrator: worfy's words first — the Ticket, its question, and the request to write the
-  answer into the Ticket and set it back to open — then the option you chose, or your words unchanged.
+  answer into the Ticket and set it back to open — then the option you chose, or your words unchanged. When your last
+  check passed before this answer, nothing is left of the Ticket: worfy's words also ask to close it then, if it has no
+  PR whose merge would.
 - **Action** — the Ticket's `Action:`, one step. The Ask shows the step, **Done** and, when the step names a link or
   the Acceptance, Pull requests or Schedules view, **Open**, which goes there; there is no field. Done tells the
-  Orchestrator the step is done and asks it to record that and set the Ticket back to open; worfy writes no status.
+  Orchestrator the step is done and asks it to record that and set the Ticket back to open,
+  or to close it, as above; worfy writes no status.
 - **Answer** — an older Ticket with `Waits: owner` and neither line. The Ask shows "No question recorded", its
   `Blocked reason:` and a field; Send writes the Ticket, its `Blocked reason:` and your words as before.
 

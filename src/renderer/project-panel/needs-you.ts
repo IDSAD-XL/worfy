@@ -51,12 +51,19 @@ export interface AnsweredTicket {
   action?: string | null
 }
 
+/**
+ * What closes a Ticket whose last check passed before its answer came: the skill `owner-check` leaves it open for its
+ * question, and with no PR no merge closes it. The Orchestrator writes the answer in, so it closes the Ticket too.
+ */
+const CLOSE_LINE =
+  'Then, if the Ticket has no `PR:` and no `Branch:` line, every item of its done section is ticked, its blockers are done and this asks for no more work, close it with `ticket done`: no merge will.'
+
 const RUN_LINE = 'An Autopilot run goes on: do not start this Ticket in this Wave.'
 
 /**
  * The message an answer to a Ticket of Waits for you sends the Orchestrator (the spec, the adviser decision on the answer to a Ticket): worfy's
  * words first — the Ticket, its question (an old Ticket without one: its `Blocked reason:`), and the request to write
- * the answer into the Ticket and set it back to open; while a Run goes on, also not to start it in this Wave — then
+ * the answer into the Ticket, set it back to open and close it when nothing is left of it; while a Run goes on, also not to start it in this Wave — then
  * the owner's words unchanged, or the option the owner chose (`said: 'choice'`, worfy-polish ticket 220).
  */
 export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, running: boolean, said: 'words' | 'choice' = 'words'): string {
@@ -65,6 +72,7 @@ export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, runni
     `The owner answers Ticket ${ticket.epic} ${nn(ticket.num)} «${ticket.title}», which waits for them.`,
     question !== null && question.trim() !== '' ? `Its question: ${question}` : `Its Blocked reason: ${ticket.blockedReason ?? 'none given'}`,
     'Write this answer into the Ticket and set the Ticket back to open.',
+    CLOSE_LINE,
   ]
   if (running) lines.push(RUN_LINE)
   return `${lines.join('\n')}\n\n${said === 'choice' ? "The owner's choice" : "The owner's words"}:\n${words}`
@@ -76,6 +84,7 @@ export function ticketActionDoneMessage(ticket: AnsweredTicket, running: boolean
     `The owner did the step Ticket ${ticket.epic} ${nn(ticket.num)} «${ticket.title}» waits for:`,
     ticket.action ?? 'none given',
     'Record it in the Ticket and set the Ticket back to open.',
+    CLOSE_LINE,
   ]
   if (running) lines.push(RUN_LINE)
   return lines.join('\n')
