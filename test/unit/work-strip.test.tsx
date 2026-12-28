@@ -129,7 +129,7 @@ describe('the line of icons from plain steps', () => {
 
 describe('the rules of the line', () => {
   it('names a kind for the tools of both Vendors, of another server and for any other', () => {
-    expect(['Read', 'Write', 'fileChange', 'Bash', 'commandExecution', 'Grep', 'WebFetch', 'Skill', 'mcp__docs__query', 'TodoWrite', 'constructor'].map(toolKind)).toEqual([
+    expect(['Read', 'Write', 'fileChange', 'Bash', 'commandExecution', 'Grep', 'WebFetch', 'webSearch', 'imageView', 'Skill', 'mcp__docs__query', 'TodoWrite', 'constructor'].map(toolKind)).toEqual([
       'read',
       'edit',
       'edit',
@@ -137,6 +137,8 @@ describe('the rules of the line', () => {
       'terminal',
       'search',
       'web',
+      'web',
+      'read',
       'skill',
       'mcp',
       'other',

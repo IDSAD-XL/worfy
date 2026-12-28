@@ -94,7 +94,7 @@ states: its waits are the stream's permission and question requests, a `quiet N 
 quiet signal, and its sections' headers show no tokens or cost. It does not say it has no journal.
 
 **What the Sequence does not show.** An older turn of a Codex Session is read from Codex only when you open it, by a
-short `codex app-server`. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
+short `codex app-server`; the last one is read again while it is open and the thread changed. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
 start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
 Project of a Linked machine reads no older turn of its Sessions: the channel of a turn is `local`, so the window asks
 its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn
@@ -167,7 +167,8 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   do.
 - **The Sequence draws a finished model.** A Session's turn comes from `claudeHome.agentTurn`, read from its files where
   the transcript index runs, not in the window ([ADR-0116](../adr/0116-main-thread-budget.md)). The window subscribes to
-  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked once. A Subagent's
+  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked when it opens, and the last
+  one again when the Project's history gives the thread another time of change (`src/renderer/claude-home/reread.ts`). A Subagent's
   window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
   visible part. Main hands the index the folder of the journals of states with the question; the index reads the
   Session's journal there next to its transcript, so the main thread parses neither.

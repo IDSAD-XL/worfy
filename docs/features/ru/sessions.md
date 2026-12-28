@@ -483,6 +483,13 @@ running in Claude desktop», а Resume возвращается, когда эт
 Node на его месте; для thread-а, который запустил не worfy, сначала спрашивается «This Session may be open in a terminal», с
 Cancel и «Resume anyway».
 
+Открытый transcript Codex Session следует за ней: worfy читает thread снова, когда список Codex впервые называет Session,
+например сразу после запуска, и когда список даёт ей другое время изменения, поэтому добавленное в терминале видно примерно
+через минуту. Место чтения остаётся, а вызов, который за это время закончился, получает результат в своей строке. Session,
+которая стоит, снова не читается. Когда Codex не отвечает, текст на экране остаётся, а следующий список пробует ещё раз.
+Открытый Sequence так же следует за своим последним ходом. Ход, который упал или был прерван, говорит об этом в конце, с
+причиной от Codex, и после перезапуска тоже.
+
 **Model, effort и permission mode.** Три picker-а стоят под полем ввода; шапка их не повторяет. Tooltip picker-а
 говорит то, что Session сообщила о себе: полное имя модели, на которой она работает (`claude-opus-5-6`), уровень, на котором
 работает Session на Codex, когда он не выбран. Picker permission mode показывает режим, в котором Session работает: Claude
@@ -1213,7 +1220,8 @@ Session закрывается или останавливается с ошиб
   и что предлагает список Vendor-ов у «New session».
 - `test/contract/codex-sessions-on-canvas.test.ts`: thread-ы Codex в корне Project-а и его worktree на fake app-server,
   правило путей Windows, предел в 30 секунд и ответы `claudeHome`; `test/e2e/codex-sessions-on-canvas.spec.ts`: Session
-  Codex из терминала, её transcript и Resume с вопросом.
+  Codex из терминала, её transcript и Resume с вопросом. `test/unit/codex-chat-follows.test.tsx`: её открытый transcript и
+  Sequence, которые читаются снова, когда thread изменился, и только тогда.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here;

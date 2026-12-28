@@ -467,6 +467,13 @@ badge and the chip `unknown`; an older one gets its Node through Show. Its trans
 labelled `codex`. Resume of such a Node, or of its history row, continues the same Codex thread on a live Node in its place;
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
+An open transcript of a Codex Session follows it: worfy reads the thread again when Codex's list first names the Session, as
+just after a start, and when the list gives it another time of change, so what a terminal adds shows within about a minute.
+The reader's place stays, and a call that ended since gets its result in its own row. A Session that rests is not read
+again. When Codex does not answer, the text on screen stays and the next list tries once more. The open Sequence follows
+its last turn the same way. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
+restart.
+
 **Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
 picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
 a Codex Session runs at while none is picked. The permission mode picker shows the mode the Session runs in: Claude Code may
@@ -1200,7 +1207,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   the fake app-server, and what the Vendor list of "New session" offers.
 - `test/contract/codex-sessions-on-canvas.test.ts`: the Codex threads of a Project's root and worktrees on the fake
   app-server, the Windows path rule, the 30-second limit and the `claudeHome` answers; `test/e2e/codex-sessions-on-canvas.spec.ts`:
-  a Codex Session from a terminal, its transcript and Resume with the question.
+  a Codex Session from a terminal, its transcript and Resume with the question. `test/unit/codex-chat-follows.test.tsx`: its
+  open transcript and Sequence, read again when the thread changed and only then.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:

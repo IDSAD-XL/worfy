@@ -171,6 +171,13 @@ describe('the open chat of a Codex Session', () => {
     expect(screen.getAllByText(ANSWER, { exact: false })).toHaveLength(1)
   })
 
+  it('a turn that failed says why, under what it did', async () => {
+    turns = [{ ...FIRST, status: 'failed', error: { message: 'The model is overloaded.', codexErrorInfo: null, additionalDetails: null } }]
+    await openChat()
+    await polls(1)
+    expect(screen.getByTestId('transcript-turn-error').textContent).toContain('The model is overloaded.')
+  })
+
   it('a Session that rests is read once, however long it is open', async () => {
     await openChat()
     await polls(1)

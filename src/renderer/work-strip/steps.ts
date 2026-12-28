@@ -56,6 +56,8 @@ const TOOL_KINDS: Readonly<Record<string, StepKind>> = {
   ToolSearch: 'search',
   WebSearch: 'web',
   WebFetch: 'web',
+  webSearch: 'web',
+  imageView: 'read',
   Skill: 'skill',
 }
 
