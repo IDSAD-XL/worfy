@@ -1,14 +1,15 @@
 // A log file that never grows past its limit (worfy-link ticket 36, shared since worfy-insights ticket 01): the link
-// journal (src/main/link/log-file.ts) and worfy's own log (src/main/diagnostics/app-log.ts) are written through it.
+// journal (src/main/link/log-file.ts), worfy's own log (src/main/diagnostics/app-log.ts) and the logs of blocks and long
+// frames (src/main/perf/watchdog.ts) are written through it.
 //
 // - Size: when the file would grow past `maxBytes` (1 MiB), it becomes <file>.1, the older ones move up to
 //   <file>.<files>, and the oldest goes. At most (files + 1) · maxBytes in all, 4 MiB by default.
 // - Nothing is created before the first line. The file is this user's only (0600).
 // - A file that cannot be written never stops worfy: it is said once on the console and nothing more is written. A
 //   rotation that fails (on Windows a rename meets EBUSY or EPERM while another program holds the file) is said once
-//   too, and the lines go on into the same file; the next line that does not fit tries the rotation again.
-//
-// The log of main-thread blocks (src/main/perf/watchdog.ts) keeps its own copy of the same rules.
+//   too, and the lines go on into the same file; the next line that does not fit tries the rotation again. However often
+//   it fails, it takes no more than the oldest file: the current one is set aside, as <file>.next, before an old one is
+//   touched, and the old ones move only as far as there is no free number.
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { removeFile } from './remove'
@@ -68,6 +69,7 @@ export class RotatingFile {
       this.rotate()
       this.rotationFailed = false
     } catch (error) {
+      this.size = sizeOf(this.path) ?? 0
       if (this.rotationFailed) return
       this.rotationFailed = true
       console.warn(`[worfy] ${this.options.what} ${this.path} could not rotate, it goes on in the same file: ${error instanceof Error ? error.message : String(error)}`)
@@ -75,13 +77,31 @@ export class RotatingFile {
   }
 
   private rotate(): void {
-    removeFile(`${this.path}.${this.files}`)
-    for (let index = this.files - 1; index >= 1; index -= 1) {
-      const from = `${this.path}.${index}`
-      if (sizeOf(from) !== undefined) this.rename(from, `${this.path}.${index + 1}`)
+    const aside = `${this.path}.next`
+    // A file set aside whose rotation did not end: worfy stopped in the middle, or it could not be put back.
+    if (sizeOf(aside) !== undefined) this.keep(aside)
+    this.rename(this.path, aside)
+    try {
+      this.keep(aside)
+    } catch (error) {
+      try {
+        this.rename(aside, this.path)
+      } catch {
+        // It stays aside, for the next rotation.
+      }
+      throw error
     }
-    this.rename(this.path, `${this.path}.1`)
     this.size = 0
+  }
+
+  /** Makes `aside` the newest of the old files. */
+  private keep(aside: string): void {
+    const old = (index: number): string => `${this.path}.${index}`
+    let free = 1
+    while (free < this.files && sizeOf(old(free)) !== undefined) free += 1
+    removeFile(old(free))
+    for (let index = free - 1; index >= 1; index -= 1) this.rename(old(index), old(index + 1))
+    this.rename(aside, old(1))
   }
 }
 

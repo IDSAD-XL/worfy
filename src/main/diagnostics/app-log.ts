@@ -21,7 +21,8 @@
 // What never goes in: a secret redactSecrets knows (src/shared/terminal-ai/redact.ts), and in a `[link]` line what the
 // link journal hides; an object printed whole, which may hold an environment or a prompt — an Error gives its stack and
 // its causes, nothing of its other fields; the arguments of a command that failed; the piece of a text that JSON.parse
-// quotes. Paths and names of Projects do go in: the file stays on this Machine.
+// quotes; the user, the password, the query and the fragment of a URL, where sign-in links and signed links carry their
+// key. Paths and names of Projects do go in: the file stays on this Machine.
 //
 // Size, rights and a file that cannot be written: src/main/storage/rotating-file.ts. A line printed while a record is
 // being written, the log's own warning too, goes to the console only: the log never writes about itself in a circle.
@@ -103,15 +104,19 @@ function labelOf(text: string): string | null {
 }
 
 const COMMAND_FAILED = 'Command failed: '
+/** Follows COMMAND_FAILED where errorText has cut the command itself; a control character, so no record keeps it. */
+const COMMAND_CUT = '\0'
 
 /** An error as the log shows it: its stack, or its name and message, then those of its causes; none of its other fields. */
 function errorText(error: Error, depth = 0): string {
-  let text = typeof error.stack === 'string' && error.stack !== '' ? error.stack : `${error.name}: ${error.message}`
-  if (error.message.startsWith(COMMAND_FAILED)) {
+  // Anything may be assigned to the message of an error.
+  const message = String(error.message)
+  let text = typeof error.stack === 'string' && error.stack !== '' ? error.stack : `${error.name}: ${message}`
+  if (message.startsWith(COMMAND_FAILED)) {
     // node:child_process puts the whole command line, of any number of lines, before what the command said.
     const said = String((error as { stderr?: unknown }).stderr ?? '')
-    const command = error.message.slice(COMMAND_FAILED.length, said !== '' && error.message.endsWith(said) ? -said.length : undefined)
-    text = text.replace(COMMAND_FAILED + command, () => `${COMMAND_FAILED}${commandName(command)}\n`)
+    const command = message.slice(COMMAND_FAILED.length, said !== '' && message.endsWith(said) ? -said.length : undefined)
+    text = text.replace(COMMAND_FAILED + command, () => `${COMMAND_FAILED}${COMMAND_CUT}${commandName(command)}\n`)
   }
   if (error.cause === undefined || depth === 3) return text
   return `${text}\nCaused by: ${types.isNativeError(error.cause) ? errorText(error.cause, depth + 1) : String(plain(error.cause))}`
@@ -131,18 +136,40 @@ function plain(value: unknown): unknown {
   return typeof value === 'object' && value !== null ? (Array.isArray(value) ? '(array)' : '(object)') : value
 }
 
-/** Far more than a record keeps: a text of megabytes is not searched for secrets to its end. */
-const READ_CHARS = 64_000
+/**
+ * How much of a text is searched for secrets: more than a record keeps, so a secret the record's limit cuts is still seen
+ * whole. No more: the time redactSecrets takes grows with the square of a text without a space.
+ */
+const READ_CHARS = APP_LOG_TEXT_CHARS + 2_000
+
+/**
+ * The message of a failed command that came without its error (errorText has the error itself): a printed message, a
+ * rejection, an error of a window. Nothing says where the command, of any number of lines, ends and what it said begins,
+ * so both go, up to the first line of the stack.
+ */
+const COMMAND_TEXT = new RegExp(String.raw`(\b${COMMAND_FAILED})(?!${COMMAND_CUT})([\s\S]*?)(?=\n {4}at [^\n]*:\d+\)?(?:\n|$)|$)`, 'g')
+
+const URLS = /([a-z][a-z0-9+.-]{0,19}:\/\/)([^\s"<>]+)/gi
+
+/**
+ * What follows `scheme://` without the user, the password, the query and the fragment. The line and the column a stack
+ * puts after a URL stay, with the bracket or the full stop behind it.
+ */
+function address(rest: string): string {
+  const place = rest.replace(/^(?:[^/?#:@]*:[^/]*@|[^/?#]*@)/, '')
+  const cut = place.search(/[?#]/)
+  return cut === -1 ? place : `${place.slice(0, cut)}?…${/(?::\d{1,7}:\d{1,7})?[)\]'`,.;:]{0,3}$/.exec(place.slice(cut))![0]}`
+}
 
 /** `text` as a record holds it: no control characters, no secret, no text of others the known messages quote, cut to size. */
 function cleaned(text: string, label: string): string {
   let clean = stripVTControlCharacters(text.slice(0, READ_CHARS))
     .replace(/\r\n?/g, '\n')
+    .replace(COMMAND_TEXT, (_match, head: string, command: string) => head + commandName(command))
     .replace(/[^\P{Cc}\t\n]/gu, '')
     // `Unexpected token 'W', "Write the "... is not valid JSON`: V8 quotes the text it could not read.
     .replace(/(?:\.\.\.)?"[\s\S]{0,80}?"(?:\.\.\.)? is not valid JSON/g, 'the text is not valid JSON')
-    // The message of a failed command that its caller printed without the error (errorText has the error itself).
-    .replace(/(\bCommand failed: )([^\n]+)/g, (_match, head: string, command: string) => head + commandName(command))
+    .replace(URLS, (_match, scheme: string, rest: string) => scheme + address(rest))
   clean = redactSecrets(clean)
   if (label === 'link') clean = redactLinkSecrets(clean)
   return clean.split('\n', APP_LOG_TEXT_LINES).join('\n').slice(0, APP_LOG_TEXT_CHARS).trimEnd()
@@ -182,7 +209,6 @@ export class AppLog {
 
   /** A call of console.warn or console.error: a labelled one is written, any other counted. */
   print(level: 'warn' | 'error', args: unknown[]): void {
-    if (this.writing) return
     const label = typeof args[0] === 'string' ? labelOf(args[0]) : null
     if (label === null) this.unlabelled += 1
     else this.write(level, label, () => format(...args.map(plain)))

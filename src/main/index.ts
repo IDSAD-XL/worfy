@@ -27,6 +27,7 @@ import { browserProfilePartitions } from './browser/profiles'
 import { installCardRuntime } from './cards/protocol'
 import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
+import { openAppLog } from './diagnostics/app-log'
 import { ignoreStdioErrors } from './diagnostics/closed-stdio'
 import { installProcessGone } from './diagnostics/process-gone'
 import { reportUncaughtToStderr } from './diagnostics/uncaught-stderr'
@@ -148,7 +149,14 @@ function dataFolderUsable(): boolean {
 }
 
 function start(): void {
-  // The main-thread watchdog (worfy-perf ticket 03): first, so a block during the start is logged too. Each block over
+  // worfy's own log (worfy-insights ticket 01), before anything else of the start prints: the data folder is usable and
+  // this process alone runs over it. The labelled warnings and errors of main, what it did not catch and the errors of
+  // the windows go to <data folder>/diagnostics/app.log; nothing is sent anywhere. The quit only writes the counts: the
+  // log stays on for what the later steps of the quit print.
+  const { log } = openAppLog({ dir: diagnosticsDir() })
+  app.on('will-quit', () => log.flush())
+
+  // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
   // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log; nothing is sent anywhere.
   app.on('will-quit', startAppWatchdog(diagnosticsDir()))
 

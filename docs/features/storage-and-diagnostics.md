@@ -216,7 +216,7 @@ folder:
 | `linked-prototypes` (folder) | The cache of a Linked machine's prototypes, cleared when worfy starts | `src/main/results/linked-prototypes.ts` |
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
-| `diagnostics` (folder) | `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
+| `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -274,18 +274,61 @@ The subfolder of a Project:
 
 | What happened | Where it shows |
 |---|---|
+| Something in worfy went wrong: a warning or an error of main, an error of a window, a failed build of an Update | A record in `app.log` in the data folder |
 | worfy could not start | An error window and stderr, then exit code 1 |
 | A renderer or helper process ended | One line in a log file in the data folder |
-| An uncaught exception in main | The stack on stderr, then Electron's error box |
+| An uncaught exception in main | The stack on stderr and in `app.log`, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
 | The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
 | A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
 | A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
 
-worfy has no general log file. Console output goes to the stdout and stderr of the process. Two Features keep files of
-their own: the [Autopilot](autopilot.md) journal, and the `[link]` lines of [Link](link.md), which rotate at 1 MiB and
-take 4 MiB at most. The log of main-thread blocks and the log of long frames rotate the same way.
+Console output goes to the stdout and stderr of the process, and what went wrong goes to `app.log` as well (see
+[worfy's own log](#worfys-own-log)). Two Features keep files of their own: the [Autopilot](autopilot.md) journal, and the
+`[link]` lines of [Link](link.md), which rotate at 1 MiB and take 4 MiB at most. `app.log`, the log of main-thread blocks
+and the log of long frames rotate the same way.
+
+#### worfy's own log
+
+`diagnostics/app.log` in the data folder says what went wrong in worfy, when and in which build. "Open log folder" in
+Settings → Diagnostics opens its folder, and the file can be sent to the developer by hand: worfy itself sends it nowhere.
+
+```text
+2026-12-28T09:15:02.113Z 3522 error [update] build failed: package, exit 1
+  $ pnpm package
+  pnpm exited with 1
+```
+
+A record holds the time, the build number (`-` for a build without one), the level and the text. The text begins with a
+label in square brackets, and each further line of it with two spaces. The levels:
+
+| Level | What it is |
+|---|---|
+| `warn`, `error` | A warning or an error main printed on its console, when its text begins with a label such as `[update]` |
+| `uncaught` | An uncaught exception or an unhandled rejection in main, with its stack; the label is `main-uncaught` |
+| `window` | An error of a window: `react` for a part that failed to render, with its component, `error` for one nothing caught, `rejection` for a promise nobody handled |
+
+A line of the console without a label may hold another program's text, so it is only counted: once an hour and at the quit
+comes `[app-log] unlabelled: <n>`, the number since the last such line. One window writes at most 20 errors a minute; the
+rest become one line, `[window] <n> more errors`. The browser's "ResizeObserver loop" notice is no error and is not written.
+A failed build of an Update is one record: the step, its exit code and the last 20 lines of its output. A build that the
+quit stopped is none.
+
+A record is at most 30 lines and 8,000 characters. Before it is written, secrets of known shapes become `[redacted]`: keys
+and tokens, a credential after `Bearer`, the value of a variable or option whose name says it is a secret. In a `[link]`
+line a pairing code and a device token are hidden too. An object is written only as `(object)`, since it may hold an
+environment or a prompt, and an error only as its stack and causes. The piece of a text that a JSON error quotes is left out.
+Of a command that failed only the program and its subcommand stay. What the command said stays when worfy has the error
+itself; when it has only the text of the message, as with an unhandled rejection or an error of a window, that goes too, up
+to the stack. A URL loses its user, password, query and fragment: `https://example.com/a?…`. Paths and names of Projects are
+not hidden.
+
+The file is created with the first record, for this user only (rights 0600, not on Windows). When it would grow past 1 MiB
+it becomes `app.log.1`, the older files move up to `.3`, and the oldest goes. When the file cannot be written, worfy says so
+once on the console and runs without it. While another program holds one of the files (Windows), the lines go on into
+`app.log`, and at most the oldest file is lost. A native crash of main, `console.log` lines and what a second start prints before
+it quits are not in it.
 
 #### A failed start
 
@@ -321,22 +364,23 @@ When a renderer process or a helper process (GPU, utility) ends, worfy appends o
 the `logs` folder of the data folder:
 
 ```json
-{"time":"2026-10-10T12:00:00.000Z","process":"renderer","reason":"crashed","exitCode":11}
-{"time":"2026-10-10T12:00:05.000Z","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
+{"time":"2026-10-10T12:00:00.000Z","build":"3522","process":"renderer","reason":"crashed","exitCode":11}
+{"time":"2026-10-10T12:00:05.000Z","build":"3522","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
 ```
 
-The line holds the time, the kind of process, the reason, the exit code and, when Electron names one, the service. It
-holds no URL, no path and nothing of a Session. In a text value, each character other than a letter, a digit, a space,
+The line holds the time, the build number (`-` for a build without one; lines of older builds have no such field), the
+kind of process, the reason, the exit code and, when Electron names one, the service. It holds no URL, no path and nothing of a Session. In a text value, each character other than a letter, a digit, a space,
 `.`, `_` or `-` becomes `?`, and the value is cut to 80 characters. A value that is not text is `unknown`, and an exit
 code that is not a whole number is `null`.
 
-This is only a record: worfy shows nothing and does not reopen the window. The file appears with the first event and is
-not trimmed. A line that cannot be written goes to `console.error`.
+This is only a record: worfy shows nothing and does not reopen the window. The file appears with the first event.
+When worfy starts and finds it over 256 KB, it keeps the last 500 lines. A line that cannot be written goes to `console.error`.
 
 #### An uncaught exception
 
-An uncaught exception in main writes `[worfy] uncaught exception in main (<origin>): <stack>` to stderr. Electron's own
-error box then appears as usual and blocks the main thread until someone clicks it.
+An uncaught exception in main writes `[worfy] uncaught exception in main (<origin>): <stack>` to stderr and, once the
+log is open, a record to `app.log`. Electron's own error box then appears as usual and blocks the main thread until someone
+clicks it. An unhandled rejection shows no box: it stays a warning on stderr and is a record in `app.log`.
 
 #### Stacks of a hung app (macOS)
 
@@ -449,9 +493,9 @@ diagnostics on this page has no branch by system, and their files go to the data
 #### On a Linked machine
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
-reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
+reaches them. Each Machine writes its own `app.log`, `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
 `diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
-Machine, a window showing a Linked machine writes its long frames to its own Machine's log, and a Linked machine can
+Machine, a window showing a Linked machine writes its long frames and its errors to its own Machine's logs, and a Linked machine can
 neither write a line nor record a profile.
 
 ### How it works
@@ -505,6 +549,10 @@ neither write a line nor record a profile.
 | `src/main/index.ts` | The order of the start and which parts are steps. |
 | `src/main/window.ts` | Reports a failed page load of the first window as step `loadURL` or `loadFile`. |
 | `src/main/diagnostics/process-gone.ts` | `installProcessGone` subscribes to `render-process-gone` and `child-process-gone`, as the first step after `ready`. |
+| `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
+| `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
+| `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
+| `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
 | `src/main/diagnostics/uncaught-stderr.ts` | `reportUncaughtToStderr`, the first statement of `src/main/index.ts` after its imports. |
 | `src/main/diagnostics/memory.ts` | `MemorySampler` over `app.getAppMetrics()`, following the `memoryIndicator` setting. |
 | `src/shared/memory.ts` | The sum by process kind, the format and the tooltip. Pure. |
@@ -513,7 +561,7 @@ neither write a line nor record a profile.
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` and `diagnostics.cpuProfile`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog`, `diagnostics.windowError` and `diagnostics.cpuProfile`. |
 | `src/renderer/perf/long-frames.ts` | The window's observer of long frames, their labels and the send to main; installed once in `src/renderer/main.tsx`. |
 | `src/main/perf/cpu-profile.ts` | The CPU profile of main and the window, and the closing of both targets. |
 | `src/main/workflow/reader.ts` | Labels the parse of `epic-status` as `epic-status.parse`. |
@@ -532,8 +580,13 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 #### Tests
 
 - `test/contract/startup-failure.test.ts`: the window, the advice, the exit code and the steps, over a mocked Electron.
-- `test/unit/process-gone.test.ts`: the record, what stays out of it, and that the start subscribes before the first
-  window.
+- `test/unit/app-log.test.ts`: which lines become records, their form read back, the limits of a record and of the file, a
+  file that cannot be written or rotated, what stays out of it, and the log next to the link journal.
+- `test/contract/uncaught-log.test.ts`: an unhandled rejection in a real Node, in Electron's mode for main.
+- `test/contract/main-app-log-wiring.test.ts`: only the first worfy over a data folder writes the log.
+- `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
+- `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
+  before the first window.
 - `test/unit/uncaught-stderr.test.ts`: the text, and that only the monitor event is used.
 - `test/unit/hang-sample.test.ts`: which processes are sampled, the exit codes and the folder, with `ps`, `pgrep` and
   `sample` faked.
@@ -546,7 +599,7 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   "Open log folder", and "Record CPU profile" with its stop and its failure.
 - `test/unit/renderer-long-frames.test.tsx`: a 150 ms frame is sent and an 80 ms one is not, 100 ms against 99.4 ms, the
   `longtask` fallback, and labels without a URL or a path.
-- `test/contract/diagnostics-ipc.test.ts`: the long frames' log, the count and newest lines of both logs, and the CPU
+- `test/contract/diagnostics-ipc.test.ts`: the errors of a window with their limits, the long frames' log, the count and newest lines of both logs, and the CPU
   profile over a fake debugger and the real `node:inspector` Session, closed on success, on an error and on a second
   call.
 - `test/contract/epic-status-parse.test.ts`: the parse is labelled `epic-status.parse` for one ref and for several, and
