@@ -11,7 +11,7 @@ Project, на это не действовал.
 
 ## 2. Без Masking ничего не уходит
 
-Code: `src/main/stories/build-masking.ts:66-72` · key lines: 68, 69
+Code: `src/main/stories/build-masking.ts:70-76` · key lines: 72, 73
 
 ```ts
   const masker = new JiraMasker(root, read, WHOLE)
@@ -54,27 +54,51 @@ Code: `src/main/stories/one-shot.ts:248-257` · key lines: 250
 
 ## 4. Какие файлы дать вместо чтения
 
-Code: `src/main/stories/masked-code.ts:98-104` · key lines: 100, 101
+Code: `src/main/stories/masked-code.ts:162-169` · key lines: 163, 166
 
 ```ts
-  let room = FILES_MAX_CHARS
+  let room = most
+  const place = (path: string): number => (path === first ? -1 : rankOf(path))
   const fits = new Set<string>()
-  for (const [path, text] of [...texts].sort(([one, a], [other, b]) => rankOf(one) - rankOf(other) || a.length - b.length)) {
+  for (const [path, text] of [...texts].sort(([one, a], [other, b]) => place(one) - place(other) || a.length - b.length)) {
     if (text.length > room) continue
     room -= text.length
     fits.add(path)
   }
 ```
 
-- Что делает: раздаёт место в 200 000 символов: сначала код, потом test-ы, потом документы, внутри группы меньшие первыми. Остальные файлы названы в запросе с причиной.
+- Что делает: раздаёт место: не больше 200 000 символов и около 400 000 вместе с остальным запросом. Первым идёт файл, о котором вопрос, потом код, test-ы и документы, внутри группы меньшие первыми. Остальные файлы названы в запросе с причиной.
 - Почему здесь: ticket просит изменённые файлы целиком до общего предела. Порядок выбран по сравнению на трёх PR: без групп документы вытесняли главный код.
 - Без него: у PR с большими документами модель не получила бы ни одного изменённого модуля целиком.
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
 - Риски и пробелы test-ов: группа угадана по имени файла и влияет только на порядок. У большого PR часть кода видна лишь строками diff-а.
 
-## 5. Один повтор ради одного шага
+## 5. Скрытое узнают раньше, чем маскируют
 
-Code: `src/main/stories/masked-answer.ts:85-94` · key lines: 87, 90, 94
+Code: `src/main/stories/request-masking.ts:121-130` · key lines: 124, 126, 129
+
+```ts
+        const lines = value.split(/\r?\n/u)
+        if (VALUE_TYPES[type] === 'secrets') {
+          for (const line of lines) {
+            const bare = line.replace(/^[+\- ]/u, '').trim()
+            // Not the BEGIN of a key: it says what stands there, and is no secret.
+            if (bare.length >= LINE_MIN_CHARS && !bare.startsWith('---') && stands(type, bare)) table.spelled(type, bare)
+          }
+        } else if (value.length <= FORM_MAX_CHARS) {
+          for (const [form] of diff.matchAll(new RegExp(lines.map(literal).join(String.raw`\r?\n[+\- ]`), 'gu'))) table.spelled(type, form)
+        }
+```
+
+- Что делает: перед Masking worfy смотрит каждый изменённый файл, и не вошедший в запрос, и обе стороны diff-а. Найденное, которое стоит в запросе, попадает в таблицу. От секрета из нескольких строк скрывается каждая его строка, от другого значения с переносом — его вид в diff-е.
+- Почему здесь: review нашёл приватный ключ, открытый в diff-е: его начало осталось за краем куска, а рядом в файле тот же ключ был скрыт.
+- Без него: diff показывал бы пароль, который называет только файл.
+- Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
+- Риски и пробелы test-ов: если файл не прочитан (head нет в clone, файл больше 8 МБ), узнать его строки не по чему.
+
+## 6. Один повтор ради одного шага
+
+Code: `src/main/stories/masked-answer.ts:88-97` · key lines: 90, 93, 97
 
 ```ts
     let again: Raw
@@ -95,30 +119,31 @@ Code: `src/main/stories/masked-answer.ts:85-94` · key lines: 87, 90, 94
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
 - Риски и пробелы test-ов: повторов столько, сколько испорченных шагов, и каждый стоит как отдельный запрос. Как часто модель портит placeholder-ы, не измерено.
 
-## 6. Цитата сверяется с настоящим файлом
+## 7. Цитата сверяется с настоящим файлом
 
-Code: `src/main/stories/masked-answer.ts:207-216` · key lines: 210, 216
+Code: `src/main/stories/masked-answer.ts:273-283` · key lines: 273, 281, 282
 
 ```ts
-  const lines = new Map(text === null ? diffOf(path)?.lines : linesOf(text).map((line, at) => [at + 1, line] as const))
-  if (text !== null) {
-    const place = placeFragment(text, each)
-    if (!place.fromHead) return { path, code: place.code, ...rangeOf(place.code, place.startLine, place.keyLines) }
-  }
+  const found = standing(runsOf(lines), { ...each, path })
+  if (found !== null) return found
   const own: string[] = []
   for (let number = each.startLine; number <= each.endLine && lines.has(number); number++) own.push(lines.get(number) ?? '')
   // The end of a range may lie past the end of a file; a line in the middle the diff does not show leaves the quote as it is.
   const whole = own.length === each.endLine - each.startLine + 1 || text !== null
-  if (whole && own.join('').trim() !== '') return { path, code: own.join('\n'), ...rangeOf(own.join('\n'), each.startLine, each.keyLines) }
+  const written = textOf(from.code)
+  const { text: opened, strange } = open(written)
+  const isMasked = strange || opened !== written || lostValue(own, written, sources.values)
+  if (isMasked && whole && own.join('').trim() !== '') return { path, code: own.join('\n'), ...rangeOf(own.join('\n'), each.startLine, each.keyLines) }
+  const cleaned = (value: unknown): string => open(textOf(value), NO_VALUE).text
 ```
 
-- Что делает: после возврата настоящих слов ищет цитату в файле. Нашлась — остаётся, не нашлась — берутся строки файла по номерам. Если файла в clone нет, строки берутся из diff-а.
+- Что делает: после возврата настоящих слов ищет цитату в файле: как есть, потом без пробелов и без номеров строк. Не нашлась и в ней был placeholder (или он потерян) — берутся строки файла по номерам. Любая другая остаётся с прежней пометкой. Если файла в clone нет, строки берутся из diff-а.
 - Почему здесь: ticket ставит сравнение после обратной замены.
 - Без него: искажённый placeholder в цитате показывал бы код, которого в файле нет.
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
-- Риски и пробелы test-ов: если модель ошиблась и в номерах, строки будут настоящие, но не те.
+- Риски и пробелы test-ов: если модель испортила placeholder и ошиблась в номерах, строки будут настоящие, но не те.
 
-## 7. Что остаётся на диске
+## 8. Что остаётся на диске
 
 Code: `src/main/stories/store.ts:97-103` · key lines: 99
 
@@ -138,7 +163,7 @@ Code: `src/main/stories/store.ts:97-103` · key lines: 99
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
 - Риски и пробелы test-ов: у story, сохранённых до этого изменения, такого списка нет: там скрывается только то, что находят правила.
 
-## 8. Другая машина видит placeholder-ы
+## 9. Другая машина видит placeholder-ы
 
 Code: `src/main/stories/linked.ts:49-54` · key lines: 50, 53
 
@@ -157,17 +182,17 @@ Code: `src/main/stories/linked.ts:49-54` · key lines: 50, 53
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
 - Риски и пробелы test-ов: story-файл из git показывается как есть, как и остальные файлы Project-а. Две машины вживую не проверялись.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Запрос без Masking прежний байт в байт: четыре образца записаны до правок и сравниваются в test-е.
 - Интерфейс одного запроса к Vendor-у (`oneShot`) не изменён.
-- Таблица placeholder-ов не пишется на диск, хотя ticket называл образцом Jira. Причина в шаге 7 и в Amendment к ADR-0094.
+- Таблица placeholder-ов не пишется на диск, хотя ticket называл образцом Jira. Причина в шаге 8 и в Amendment к ADR-0094.
 - Вопрос о строках не повторяется: placeholder без значения становится «…».
 
-## 10. Как проверено
+## 11. Как проверено
 
 - Test-ы story и Masking с `--repeats 9`: exit code 0. Типы и eslint: exit code 0.
-- Десять правил сломаны по одному, все mutant-ы красные.
+- Правила сломаны по одному, все mutant-ы красные. После review 21 новый test был красным на прежнем коде.
 - Сравнение на трёх PR: все 15 строк-цитат их story есть в новом запросе.
 - Не запускались: настоящая модель, e2e, Windows.
 
@@ -179,7 +204,7 @@ Code: `src/main/stories/linked.ts:49-54` · key lines: 50, 53
 
 ### 2. Что увидит человек, если модель дважды испортила placeholder в одном шаге?
 Ответ: код шага из файла и «не записано» вместо пояснений. Остальные шаги на месте.
-Строки: `src/main/stories/masked-answer.ts:85-94`
+Строки: `src/main/stories/masked-answer.ts:88-97`
 
 ### 3. Почему в stories.json вообще есть скрытые значения?
 Ответ: только те, что уже стоят в тексте story. По ним другая машина и следующий вопрос знают, что скрывать.
