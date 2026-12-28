@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { LimitsState } from '../../src/shared/agent/limits'
 import type { SummarySources } from '../../src/main/assistant/summary/install'
 
-const app = vi.hoisted(() => ({ assistant: null as object | null, limits: { windows: {} } as LimitsState, sources: null as unknown, ledger: null as unknown, stopped: 0, queries: [] as unknown[] }))
+const app = vi.hoisted(() => ({ assistant: null as object | null, limits: { windows: {} } as LimitsState, sources: null as unknown, ledger: null as unknown, stopped: 0, queries: [] as unknown[], reads: [] as unknown[] }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-summary-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -28,6 +28,14 @@ vi.mock('../../src/main/assistant/summary/install', () => ({
   installSummary: (sources: unknown) => {
     app.sources = sources
     return { teller: {}, stop: () => void (app.stopped += 1) }
+  },
+}))
+vi.mock('../../src/main/workflow/folder', async (original) => ({ ...(await original<typeof import('../../src/main/workflow/folder')>()), projectLayouts: () => ({ get: (root: string) => Promise.resolve({ root }) }) }))
+vi.mock('../../src/main/ipc/tickets', async (original) => ({
+  ...(await original<typeof import('../../src/main/ipc/tickets')>()),
+  readTicketFile: (...asked: unknown[]) => {
+    app.reads.push(asked)
+    return Promise.resolve({ path: '', relative: null, text: 'the file' })
   },
 }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<typeof import('../../src/main/agent/env')>()), agentEnv: () => Promise.resolve({ env: {} }) }))
@@ -50,7 +58,7 @@ let ledger: InstanceType<typeof AssistantUsageLedger>
 let stop: () => void
 beforeEach(() => {
   ledger = new AssistantUsageLedger({ dataDir: mkdtempSync(join(temp, 'ledger-')), now: () => Date.now() })
-  Object.assign(app, { assistant: null, limits: { windows: {} }, ledger, stopped: 0, queries: [] })
+  Object.assign(app, { assistant: null, limits: { windows: {} }, ledger, stopped: 0, queries: [], reads: [] })
   stop = startAssistantSummary(window as never)
   sources = app.sources as SummarySources
 })
@@ -90,6 +98,12 @@ describe('what the app gives the writer', () => {
     ledger.noteCall(call)
     expect(sources.gate(false)).toMatchObject({ ok: false, reason: 'daily-limit' })
     expect(sources.gate(true)).toEqual({ ok: true })
+  })
+
+  it('the text of a Ticket by the layout of its Project, from the branch its status came from', async () => {
+    const ticket = { epic: 'cart', num: 1, slug: 'vat', title: 'VAT', state: 'work', fromBranch: 'cart/01' }
+    expect(await sources.ticketText('/work/shop-api', ticket as never)).toBe('the file')
+    expect(app.reads).toEqual([[{ root: '/work/shop-api' }, { epic: 'cart', num: 1, slug: 'vat' }, { branch: 'cart/01' }]])
   })
 
   it('stops with the section', () => {

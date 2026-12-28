@@ -262,6 +262,32 @@ export interface ResolveOptions {
   now?: number
 }
 
+/** placeOf, kept for PLACE_TTL_MS; null also when git did not start. */
+async function keptPlace(root: string, ticketsRoot: string, { git = runGit, paths = nativePath, now = Date.now() }: ResolveOptions): Promise<Place | null> {
+  const key = `${paths.resolve(root)}\0${paths.resolve(ticketsRoot)}`
+  const cached = git === runGit ? places.get(key) : undefined
+  let place: Promise<Place | null>
+  if (cached !== undefined && now - cached.at < PLACE_TTL_MS) place = cached.place
+  else {
+    place = placeOf(root, ticketsRoot, git, paths)
+    if (git === runGit) places.set(key, { at: now, place })
+  }
+  return place.catch(() => {
+    // Not kept: the folder that comes a moment later is asked at once (worfy-polish ticket 312).
+    if (places.get(key)?.place === place) places.delete(key)
+    return null
+  })
+}
+
+/**
+ * The Tickets of a local branch, for `refTree`: where the status of a Ticket with `fromBranch` was read (reader.ts). Null
+ * where no branch holds them: Silent mode, a Tickets root outside git. Whether the branch is there, its first read says.
+ */
+export async function branchSource(root: string, layout: SourceLayout, branch: string, options: ResolveOptions = {}): Promise<Pick<MainRef, 'top' | 'sha' | 'committedAt' | 'ticketsRel'> | null> {
+  const place = layout.mode === 'silent' ? null : await keptPlace(root, layout.ticketsRoot, options)
+  return place === null ? null : { top: place.top, ticketsRel: place.ticketsRel, sha: `refs/heads/${branch}`, committedAt: 0 }
+}
+
 /**
  * Where the workflow of the Project at `root` is read from now (see the top of the file). Never throws: a git that
  * fails is a Tickets root outside git, read from the working tree; a main branch that does not resolve is the
@@ -269,21 +295,10 @@ export interface ResolveOptions {
  * git one question more than before (`for-each-ref`) once that place is known.
  */
 export async function resolveSource(root: string, layout: SourceLayout, options: ResolveOptions | RefGitRunner = {}): Promise<WorkflowSource> {
-  const { git = runGit, paths = nativePath, details = true, now = Date.now() } = typeof options === 'function' ? { git: options } : options
+  const given = typeof options === 'function' ? { git: options } : options
+  const { git = runGit, details = true } = given
   if (layout.mode === 'silent') return TREE
-  const key = `${paths.resolve(root)}\0${paths.resolve(layout.ticketsRoot)}`
-  const cached = git === runGit ? places.get(key) : undefined
-  let place: Promise<Place | null>
-  if (cached !== undefined && now - cached.at < PLACE_TTL_MS) place = cached.place
-  else {
-    place = placeOf(root, layout.ticketsRoot, git, paths)
-    if (git === runGit) places.set(key, { at: now, place })
-  }
-  const found = await place.catch(() => {
-    // Not kept: the folder that comes a moment later is asked at once (worfy-polish ticket 312).
-    if (places.get(key)?.place === place) places.delete(key)
-    return null
-  })
+  const found = await keptPlace(root, layout.ticketsRoot, given)
   if (found === null) return TREE
   const { top, ticketsRel, rootRel } = found
 

@@ -186,6 +186,27 @@ describe('the workflow is read from the main branch', () => {
     expect(model.source?.ref).toBe('refs/remotes/origin/main')
   })
 
+  it.each(['pr-green-ci', 'local-green'] as const)('the text of a Ticket is read from the branch its status came from when it is asked so (%s, worfy-polish 516)', async (finish) => {
+    const { project } = fixture()
+    const worktree = join(project, '.claude', 'worktrees', '01')
+    git(project, 'worktree', 'add', '-q', '-b', 'old/01', worktree, 'origin/main')
+    const claimed = ticket(1, 'claimed 2026-11-16', 'First, said better')
+    write(worktree, '.scratch/old/issues/01-first.md', claimed)
+    git(worktree, 'commit', '-qam', 'claim')
+    // Not committed: the status came from the commit, and so does the text.
+    write(worktree, '.scratch/old/issues/01-first.md', ticket(1, 'claimed 2026-11-16', 'Half written'))
+    const before = folderState(project)
+    // In local-green the folder stands on main, and its working tree is what is read.
+    const layout = layoutOf(project, finish)
+    const first = { epic: 'old', num: 1, slug: 'first' }
+
+    expect((await readTicketFile(layout, first, { branch: 'old/01' })).text).toBe(claimed)
+    expect((await readTicketFile(layout, first, { branch: null })).text).toBe(ticket(1, 'open', 'First'))
+    await expect(readTicketFile(layout, first, { branch: 'old/09' })).rejects.toThrow()
+    await expect(readTicketFile(layout, { ...first, epic: '..' }, { branch: 'old/01' })).rejects.toThrow('not an Epic name')
+    expect(folderState(project)).toBe(before)
+  })
+
   it('a folder on a Ticket\'s branch under pr-green-ci shows main, with that branch\'s committed status over it', async () => {
     const { project } = fixture()
     git(project, 'checkout', '-qb', 'old/02')

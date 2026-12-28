@@ -2,15 +2,41 @@
 // (src/main/assistant/summary/), the moment it holds for, and what is wrong with it when it could not be written anew. The
 // whole text is marked «Updating…» as soon as something changed (owner, 2026-12-24), never a paragraph of it.
 //
-// The text is plain: no Markdown, no link and no command of it works. It was written from texts of Sessions, Tickets and
-// strangers, so nothing in it may be more than words.
-import { useEffect, useRef, type ReactElement } from 'react'
+// The text has a heading per feature, a coloured label at the start of a line and bold words, and nothing more
+// (summary-marks.ts, ticket 516): no link, picture, HTML, code or command of it works. It was written from texts of
+// Sessions, Tickets and strangers, so the rest of it is only words.
+import { Fragment, useEffect, useRef, type ReactElement } from 'react'
+import { summaryBlocks, type SummaryBlock, type SummaryLabel, type SummaryWords } from '../../shared/assistant/summary-marks'
 import type { AssistantView, SummaryProblem } from '../../shared/assistant/window'
 import { useSidebarScope } from '../shell/sidebar-scope'
+import { Chip, type Status } from '../theme/Chip'
 import { momentText } from './format'
 import { Icon, Spark } from './icons'
 import { RateButtons } from './parts'
 import { ASSISTANT_SECTION, showSummary, updateSummary } from './useAssistant'
+
+const LABELS: Readonly<Record<SummaryLabel, { variant: Status; word: string }>> = {
+  waits: { variant: 'blocked', word: 'Waits for you' },
+  ready: { variant: 'ready', word: 'Ready' },
+  work: { variant: 'working', word: 'In work' },
+}
+
+/* The text is replaced whole: no part of it has a name of its own, so each is known by its place. */
+const words = (of: readonly SummaryWords[]): ReactElement[] => of.map(({ text, bold }, index) => (bold ? <strong key={index}>{text}</strong> : <Fragment key={index}>{text}</Fragment>))
+
+function Block({ block }: { block: SummaryBlock }): ReactElement {
+  if (block.kind === 'heading') return <h5>{words(block.words)}</h5>
+  if (block.kind === 'paragraph') return <p>{words(block.words)}</p>
+  return (
+    <ul>
+      {block.lines.map((line, index) => (
+        <li key={index}>
+          <Chip variant={LABELS[line.label].variant} label={LABELS[line.label].word} icon={null} /> {words(line.words)}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 function reasonText(problem: SummaryProblem): string {
   switch (problem.kind) {
@@ -91,9 +117,8 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
       ) : (
         <>
           <div className="w-asst-now__text">
-            {shown.text.split(/\n{2,}/u).map((paragraph, index) => (
-              // The text is replaced whole: a paragraph has no name of its own.
-              <p key={index}>{paragraph}</p>
+            {summaryBlocks(shown.text).map((block, index) => (
+              <Block key={index} block={block} />
             ))}
           </div>
           <div className="w-asst-now__foot">

@@ -13,6 +13,8 @@
 //   characters. Each kind of record has an equal share first, so a flood of one, such as messages of Slack, never leaves
 //   the others out.
 // - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
+// - A Ticket says what the person gets by it: the first section of its file (ticket-text.ts, ticket 516), which install.ts
+//   reads only for the Tickets that go into a digest. The workflow model and the window never have it.
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { isUrgentItem, SOURCE_LABELS, SUMMARY_HOURS } from '../../../shared/assistant/window'
@@ -29,6 +31,8 @@ export const DIGEST_MAX = 16_000
 export const DIGEST_TEXT_MAX = 400
 /** The most characters of a title or a reason in it. */
 export const DIGEST_LINE_MAX = 200
+/** The most characters of what a Ticket is for. */
+export const DIGEST_PURPOSE_MAX = 700
 /** How far back what is over is told of, and how far ahead a Schedule's next run. */
 export const LOOK_BACK_MS = SUMMARY_HOURS * 60 * 60_000
 
@@ -51,7 +55,10 @@ export interface SummaryEntry {
   until: number | null
   /** Null: nothing about it makes a text old by itself. */
   mark: unknown
-  record(say: Say): Record<string, unknown>
+  /** The Ticket the record tells of: its file says what it is for. */
+  ticket?: { projectId: string; ticket: Ticket }
+  /** `purpose`: what the Ticket's file says it is for (ticket-text.ts), when it was read. */
+  record(say: Say, purpose?: string | null): Record<string, unknown>
 }
 
 export interface ScheduleNote {
@@ -192,12 +199,15 @@ function ticketEntries(projectId: string, project: string, { epics, tickets }: {
       rank: works ? RANK.ticket : RANK.over,
       at: Number.isNaN(at) ? 0 : at,
       until: works ? null : at + LOOK_BACK_MS,
+      // Not the text of its file: an agent edits that while it works.
       mark: [ticket.state, ticket.title],
-      record: (say) => ({
+      ticket: { projectId, ticket },
+      record: (say, purpose) => ({
         kind: 'ticket',
         project,
         number: `${say(ticket.epic, DIGEST_LINE_MAX) ?? ''} ${two(ticket.num)}`,
         about: say(ticket.title, DIGEST_LINE_MAX),
+        what_it_is_for: say(purpose, DIGEST_PURPOSE_MAX),
         epic: say(titles.get(ticket.epic), DIGEST_LINE_MAX),
         state: works ? 'in work' : 'done',
         ...(Number.isNaN(at) ? {} : { since: clockText(at) }),
@@ -205,8 +215,7 @@ function ticketEntries(projectId: string, project: string, { epics, tickets }: {
     })
   }
   for (const name of active) {
-    const own = tickets.filter((ticket) => ticket.epic === name)
-    const count = (state: Ticket['state']): number => own.filter((ticket) => ticket.state === state).length
+    const over = tickets.every((ticket) => ticket.epic !== name || ticket.state === 'done')
     out.push({
       id: `epic:${projectId}:${name}`,
       owner,
@@ -215,7 +224,8 @@ function ticketEntries(projectId: string, project: string, { epics, tickets }: {
       until: null,
       // The records of its Tickets say what changed; one of them leaving by its age must not make the Epic news.
       mark: null,
-      record: (say) => ({ kind: 'epic', project, name: say(name, DIGEST_LINE_MAX), about: say(titles.get(name), DIGEST_LINE_MAX), tickets: own.length, done: count('done'), in_work: count('work'), blocked: count('blocked') }),
+      // No counts, and its short name only when it has no other: a small model repeats what it gets.
+      record: (say) => ({ kind: 'epic', project, about: say(titles.get(name), DIGEST_LINE_MAX) ?? say(name, DIGEST_LINE_MAX), state: over ? 'all done' : 'goes on' }),
     })
   }
   return out
@@ -329,12 +339,27 @@ export function marksChanged(then: readonly SummaryMark[], now: readonly Summary
   return now.some((each) => !before.has(each.mark)) || then.some((each) => !after.has(each.mark) && (each.until === null || each.until > at))
 }
 
+export type MaskOf = (owner: EntryOwner) => ((text: string) => string) | null
+
+/** What the files of the Tickets say they are for, by the id of the record; null: nothing, or it could not be read. */
+export type Purposes = ReadonlyMap<string, string | null>
+
 /** The digest of `entries` for the model. `maskOf` answers null for an owner whose texts may not go. */
-export function digestText(entries: readonly SummaryEntry[], now: number, maskOf: (owner: EntryOwner) => ((text: string) => string) | null, max = DIGEST_MAX): string {
+export function digestText(entries: readonly SummaryEntry[], now: number, maskOf: MaskOf, max = DIGEST_MAX, purposes: Purposes = new Map()): string {
+  return digestOf(entries, now, maskOf, max, purposes).text
+}
+
+export interface Digest {
+  text: string
+  /** The records that are in it, in the order of `entries`. */
+  told: SummaryEntry[]
+}
+
+export function digestOf(entries: readonly SummaryEntry[], now: number, maskOf: MaskOf, max: number, purposes: Purposes): Digest {
   const lines = [JSON.stringify({ kind: 'now', time: clockText(now), zone: Intl.DateTimeFormat().resolvedOptions().timeZone })]
   const rest = (count: number): string => JSON.stringify({ kind: 'left out', records: count, why: 'they do not fit here; the tab Waits for you shows everything that waits' })
   let size = lines[0]!.length + 1 + rest(entries.length).length
-  const made: { kind: string; line: string; in: boolean }[] = []
+  const made: { entry: SummaryEntry; kind: string; line: string; in: boolean }[] = []
   for (const entry of entries) {
     const mask = maskOf(entry.owner)
     if (mask === null) continue
@@ -343,10 +368,10 @@ export function digestText(entries: readonly SummaryEntry[], now: number, maskOf
       const masked = mask(text).replace(/\s+/gu, ' ').trim()
       return masked.length > cut ? `${cutMasked(masked, cut - 1)}…` : masked
     }
-    const record = entry.record(say)
+    const record = entry.record(say, purposes.get(entry.id))
     // The name of a Project may hold a word it hides, as any other text of it.
     const line = JSON.stringify('project' in record ? { ...record, project: say(String(record['project'] ?? ''), DIGEST_LINE_MAX) } : record)
-    made.push({ kind: entry.id.slice(0, entry.id.indexOf(':')), line, in: false })
+    made.push({ entry, kind: entry.id.slice(0, entry.id.indexOf(':')), line, in: false })
   }
   const kinds = new Map(made.map((each) => [each.kind, 0]))
   const share = (max - size) / Math.max(1, kinds.size)
@@ -361,8 +386,8 @@ export function digestText(entries: readonly SummaryEntry[], now: number, maskOf
       size += length
     }
   }
-  lines.push(...made.filter((each) => each.in).map((each) => each.line))
-  const leftOut = made.filter((each) => !each.in).length
-  if (leftOut > 0) lines.push(rest(leftOut))
-  return lines.join('\n')
+  const told = made.filter((each) => each.in)
+  lines.push(...told.map((each) => each.line))
+  if (told.length < made.length) lines.push(rest(made.length - told.length))
+  return { text: lines.join('\n'), told: told.map((each) => each.entry) }
 }

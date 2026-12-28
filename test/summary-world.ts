@@ -9,7 +9,7 @@ import type { AttentionItem } from '../src/shared/assistant/attention'
 import type { UsageCallInput } from '../src/shared/assistant/budget'
 import type { AutopilotState } from '../src/shared/ipc/autopilot'
 import type { Schedule, ScheduledRun } from '../src/shared/schedules/schedule'
-import type { Epic, Ticket, WorkflowDelta, WorkflowModel } from '../src/shared/workflow/types'
+import { ticketKey, type Epic, type Ticket, type WorkflowDelta, type WorkflowModel } from '../src/shared/workflow/types'
 import type { WakeVerdict } from '../src/main/assistant/budget/wake-gate'
 import { installSummary } from '../src/main/assistant/summary/install'
 import type { KeptSummary, SummaryTeller } from '../src/main/assistant/summary/teller'
@@ -18,6 +18,9 @@ import { maskedSessions, type MaskedStandIn } from './masked-sessions'
 
 export const SHOP = { id: 'p-shop', name: 'shop-api', path: '/work/shop-api' }
 export const MOBILE = { id: 'p-mobile', name: 'mobile-app', path: '/work/mobile-app' }
+
+/** What the reason of a failed read of a Ticket says: no log and no request may have it. */
+export const TICKET_READ_SECRET = 'words of the file'
 
 /** One request the model got; it stays out until the test answers it. */
 export interface Asked extends SummaryRequest {
@@ -39,6 +42,10 @@ export interface SummaryWorld {
   schedules: Schedule[]
   runs: ScheduledRun[]
   answers: TicketAnswerSent[]
+  /** The Ticket files by `<epic>/<num>`; one that is not here cannot be read. A promise is a slow disk. */
+  ticketTexts: Map<string, string | Promise<string>>
+  /** Each read of a Ticket file: the Project's folder, the Ticket, the branch its status came from. */
+  ticketReads: string[]
   on: boolean
   verdict: WakeVerdict
   /** What the gate says to the button; the verdict of the rest when undefined. */
@@ -76,7 +83,7 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
   const model = (path: string): WorkflowModel => ({ root: path, epics: [], tickets: [], error: null, branchErrors: [] })
   let revision = 0
   let id = 0
-  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], on: true, verdict: { ok: true }, handVerdict: undefined, open: new Map(), next: null, told: 0 } as unknown as SummaryWorld
+  const w = { masked, asked: [], calls: [], logged: [], kept: { value: kept }, items: [], schedules: [], runs: [], answers: [], ticketTexts: new Map(), ticketReads: [], on: true, verdict: { ok: true }, handVerdict: undefined, open: new Map(), next: null, told: 0 } as unknown as SummaryWorld
   const { teller, stop } = installSummary({
     now: () => Date.now(),
     on: () => w.on,
@@ -127,6 +134,12 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
       history: () => w.runs,
     },
     ticketAnswers: () => w.answers,
+    ticketText: (path, ticket) => {
+      const key = ticketKey(ticket)
+      w.ticketReads.push(`${path} ${key} ${ticket.fromBranch ?? '-'}`)
+      const text = w.ticketTexts.get(key)
+      return text === undefined ? Promise.reject(new Error(`cannot read ${key}: ${TICKET_READ_SECRET}`)) : Promise.resolve(text)
+    },
     ask: ({ instructions, digest }, signal, spent) =>
       new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => {
