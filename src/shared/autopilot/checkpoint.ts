@@ -284,8 +284,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'ticket-status':
         if (event.epic !== epic) break
-        // A line does not tell a Ticket opened again from one whose worktree branch could not be read: `open` says nothing of its claim.
-        claims.read(numOf(event.ticket), event, event.state === 'open')
+        // An `open` line does not tell a Ticket opened again from one whose worktree branch could not be read: it says nothing of its claim.
+        claims.read(numOf(event.ticket), event, event.state === 'open' || event.unread === true)
         unheld.delete(event.ticket)
         statuses.set(event.ticket, { state: event.state, statusAt: event.statusAt, reason: event.reason, waits: event.waits })
         if (open === null) break

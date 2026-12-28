@@ -916,9 +916,11 @@ function statusIn(tickets: WorkflowModel['tickets'], epic: string, num: number):
   return ticket === undefined ? null : { read: statusOf(ticket), unread: ticket.unreadBranch !== undefined }
 }
 
-/** The line of `status`, read of Ticket `num`; none when it could not be read. */
-const statusLine = (num: number, { state, statusAt, reason, waits }: TicketStatusRead): JournalEventFields[] =>
-  state === null ? [] : [{ kind: 'ticket-status', ticket: ticketNumber(num), state, ...(statusAt ? { statusAt } : {}), ...(reason ? { reason } : {}), ...(waits ? { waits } : {}) }]
+/** The line of `status`, read of Ticket `num`; none when it could not be read. A claim is marked `unread` when its worktree branch could not be read, and may hold a newer one. */
+const statusLine = (num: number, { state, statusAt, reason, waits }: TicketStatusRead, unread: boolean): JournalEventFields[] =>
+  state === null
+    ? []
+    : [{ kind: 'ticket-status', ticket: ticketNumber(num), state, ...(statusAt ? { statusAt } : {}), ...(reason ? { reason } : {}), ...(waits ? { waits } : {}), ...(unread && state === 'claimed' ? { unread } : {}) }]
 
 /**
  * The `ticket-status` lines for the Tickets of the run's Epic whose status differs from the last
@@ -937,7 +939,7 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
     const key = statusKey(status)
     const before = run.statuses.get(ticket.num)
     run.statuses.set(ticket.num, key)
-    if (before !== key) lines.push(...statusLine(ticket.num, status))
+    if (before !== key) lines.push(...statusLine(ticket.num, status, ticket.unreadBranch !== undefined))
     run.claims.read(ticket.num, status, ticket.unreadBranch !== undefined)
     const unread = ticket.state === 'open' && ticket.unreadBranch !== undefined
     if (unread) run.unread.add(ticket.num)
@@ -958,10 +960,17 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
 function firstClaims(run: Run, nums: readonly number[], lines: readonly JournalEventFields[] = []): JournalEventFields[] {
   const told = new Set(lines.flatMap((line) => (line.kind === 'ticket-status' ? [Number(line.ticket)] : [])))
   return [...new Set(nums)].flatMap((num) => {
-    const ticket = run.read.find((each) => each.epic === run.epic && each.num === num)
-    return ticket === undefined || told.has(num) || STATUS_STATES[ticket.state] !== 'claimed' || ticket.unreadBranch !== undefined ? [] : statusLine(num, statusOf(ticket))
+    const status = statusIn(run.read, run.epic, num)
+    return status?.read.state !== 'claimed' || told.has(num) ? [] : statusLine(num, status.read, status.unread)
   })
 }
+
+/**
+ * The lines of those of `nums`, Tickets of a Wave that is over, whose worktree branch the last read could not read while it shows the
+ * claim read before: the Wave may have claimed them anew there, and no change of the status says so. None that `lines` has already.
+ */
+const unreadClaims = (run: Run, nums: readonly number[], lines: readonly JournalEventFields[]): JournalEventFields[] =>
+  firstClaims(run, nums, lines).filter((line) => line.kind === 'ticket-status' && line.unread === true)
 
 /** Those of `nums` whose claim `claims`, from the journals, does not name. */
 const claimUnknown = (nums: readonly number[], claims: readonly KnownClaim[] = []): number[] => nums.filter((num) => !claims.some((each) => Number(each.ticket) === num))
@@ -3066,7 +3075,7 @@ export class Autopilot {
       if (model.error !== null) throw new Error(`Cannot read the workflow: ${model.error.message}`)
       status = statusIn(model.tickets, epic, ticket)
       const journal = await this.reopen(before.run)
-      for (const fields of status === null ? [] : statusLine(ticket, status.read)) await journal.append(fields, epic)
+      for (const fields of status === null ? [] : statusLine(ticket, status.read, status.unread)) await journal.append(fields, epic)
       await journal.append({ kind: 'side-effects-checked', ticket: ticketNumber(ticket) }, epic)
     } catch (error) {
       refusal = messageOf(error)
@@ -3095,8 +3104,9 @@ export class Autopilot {
       const model = await this.freshModel(run)
       if (typeof model === 'string') throw new Error(model)
       const lines = epic === run.epic ? statusChanges(run, model.tickets) : []
+      const status = statusIn(model.tickets, epic, ticket)
       // Also when the run knows it: the read of a start writes no line (statusChanges).
-      if (!lines.some((line) => line.kind === 'ticket-status' && Number(line.ticket) === ticket)) lines.push(...statusLine(ticket, statusIn(model.tickets, epic, ticket)?.read ?? { state: null }))
+      if (!lines.some((line) => line.kind === 'ticket-status' && Number(line.ticket) === ticket)) lines.push(...(status === null ? [] : statusLine(ticket, status.read, status.unread)))
       for (const fields of lines) await run.journal.append(fields, epic)
       await run.journal.append({ kind: 'side-effects-checked', ticket: ticketNumber(ticket) }, epic)
     } catch (error) {
@@ -3316,7 +3326,8 @@ export class Autopilot {
       console.warn(`[autopilot] ${run.projectId}: the quit goes on without the statuses of its Wave: ${model}`)
       return false
     }
-    for (const fields of statusChanges(run, model.tickets)) await this.write(run, fields)
+    const changed = statusChanges(run, model.tickets)
+    for (const fields of [...changed, ...unreadClaims(run, run.cycle.tickets, changed)]) await this.write(run, fields)
     return run.cycle.tickets.every((num) => stateOf(run, num) !== null)
   }
 
@@ -3516,8 +3527,8 @@ export class Autopilot {
    * told. After a workflow change it is skipped: the next change reads again. After a wait before a Wave
    * (`after-wait`) it stops the run too, but a click made meanwhile decides first, whether the read failed or not.
    * `statuses`: the changes of the Tickets' statuses go to the journal first (ticket-status), and with them whose each Ticket
-   * is. `claims`, at the end of a Wave, whose own claim is to be known before `wave-finished`: only those of a claimed Ticket, or
-   * of one whose worktree branch could not be read; the watch says the others. `make` answers null: no event.
+   * is. `claims`, at the end of a Wave, whose own claim is to be known before `wave-finished`: only those of a claimed Ticket;
+   * the watch says the others. `make` answers null: no event.
    */
   private async readAndFeed(run: Run, onError: 'stop' | 'after-wait' | 'ignore', make: (tickets: WorkflowModel['tickets']) => CycleEvent | null, statuses: 'all' | 'claims' = 'all'): Promise<void> {
     // A suspended run reads nothing more: the quit halts its turn, and its cycle takes no event.
@@ -3541,7 +3552,7 @@ export class Autopilot {
       }
       return
     }
-    const told = statuses === 'all' ? model.tickets : model.tickets.filter((ticket) => STATUS_STATES[ticket.state] === 'claimed' || ticket.unreadBranch !== undefined)
+    const told = statuses === 'all' ? model.tickets : model.tickets.filter((ticket) => STATUS_STATES[ticket.state] === 'claimed')
     for (const fields of statusChanges(run, told)) await this.write(run, fields)
     run.read = model.tickets
     const event = make(model.tickets)
@@ -3827,6 +3838,7 @@ export class Autopilot {
     run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     // The statuses it was decided by, which the watch may not have said yet: what differs from them later is somebody's.
     const changed = statusChanges(run, run.read)
+    changed.push(...unreadClaims(run, nums, changed))
     run.claims.leave(nums)
     for (const fields of changed) await this.write(run, fields)
     if (await this.stoppedOnRedMain(run)) return

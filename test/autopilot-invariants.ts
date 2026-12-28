@@ -8,7 +8,7 @@
 //   I2  worfy changes nothing on GitHub: every gh call is a read
 //   I3  one ticket-status line per change of a Ticket's Status:, none lost, none repeated, but where the run says by which claim it
 //       has a Ticket (claims.ts, worfy-polish ticket 511): a `claimed` right after run-started or run-continued, or right before
-//       side-effects-checked
+//       side-effects-checked, or with `unread`
 //   I4  the journal names the expected reason and ends (no run-stopped only for a killed app, or for
 //       a run a quit suspended: run-suspended last, worfy-continuity ticket 02); a quit, an Update or a
 //       shutdown suspends a Run — run-suspended with its cause last — and never stops one with app-quit
@@ -162,7 +162,7 @@ const NO_LAST_READ = new Set(['user-force-stop', 'app-quit', 'discarded'])
 /**
  * The run's events without the `ticket-status` lines that say no change but the claim the run has a Ticket by (claims.ts, worfy-polish
  * ticket 511): one that repeats the claim the Ticket had, among those right after run-started or run-continued, or right before
- * side-effects-checked. The claim it had is that of the run's last such line, or before its first one the one `hadBefore` says.
+ * side-effects-checked, or with `unread` (its worktree branch could not be read). The claim it had is that of the run's last such line, or before its first one the one `hadBefore` says.
  */
 function withoutKnownClaims(events: readonly JournalEvent[], hadBefore: (ticket: string) => boolean): JournalEvent[] {
   const state = new Map<string, TicketStatusState>()
@@ -173,7 +173,7 @@ function withoutKnownClaims(events: readonly JournalEvent[], hadBefore: (ticket:
     if (event.state !== 'claimed' || (before === undefined ? !hadBefore(event.ticket) : before !== 'claimed')) return true
     const begun = events.slice(0, index).findLast((each) => each.kind !== 'ticket-status')?.kind
     const next = events.slice(index).find((each) => each.kind !== 'ticket-status')
-    return !(begun === 'run-started' || begun === 'run-continued' || (next?.kind === 'side-effects-checked' && next.ticket === event.ticket))
+    return !(event.unread === true || begun === 'run-started' || begun === 'run-continued' || (next?.kind === 'side-effects-checked' && next.ticket === event.ticket))
   })
 }
 

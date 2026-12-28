@@ -156,7 +156,7 @@ The run's claim of a Ticket is not known where its Session may have claimed it w
 | How the work on the Ticket ended | Whose a claim the next read finds is |
 |---|---|
 | The Wave ended: its turn and its background tasks are over, and the statuses were read | The claim of that read is the run's; another one is somebody's |
-| The same, but the worktree branch could not be read then | The run's |
+| The same, but the worktree branch could not be read then (`unread` of `ticket-status`, or an `open` there) | The run's |
 | Quit or an Update in the middle of the Wave: the statuses are read once more after the Session has stopped (`read` of `run-suspended`) | The claim of that read is the run's, one made in the grace too; another one is somebody's |
 | The same, and that read failed or took over 5 seconds | The run's |
 | A shutdown of the system, or a crash of worfy or of the machine, asleep or not | The run's |
@@ -582,7 +582,7 @@ returns one line per violation, and every scenario expects none. The rules:
 - **I2.** Every `gh` call is a read: `pr list`, `auth status`, `auth token`, or `api` on a repository without an option that writes.
 - **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. A line that
   repeats a `claimed` says by which claim the run has the Ticket: right after `run-started` or `run-continued`, or right before
-  `side-effects-checked`, and nowhere else. After a Force stop,
+  `side-effects-checked`, or with `unread`, and nowhere else. After a Force stop,
   a quit, a Discard, or in a run without `run-stopped` (as after a killed app) the latest changes may be missing, never earlier ones.
 - **I4.** The scenario's run has one `run-stopped` with the expected reason, after the line that reason needs (for example `session-error`
   before `turn-error`). A killed app leaves no `run-stopped`. A run that outlived the fault has a `resumed` line. A quit suspends a run:
