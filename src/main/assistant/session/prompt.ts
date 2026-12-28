@@ -141,14 +141,17 @@ export interface ChatPromptInput {
   memory: { whole: MemoryView } | { changes: MemoryChanges }
   /** `new`: the first message of its Session; `lost`: so too, as the conversation before it could not go on. */
   start: 'new' | 'lost' | null
+  /** What worfy tells of the Chat's rights, this Machine and its Projects (freedom.ts); none when absent. */
+  worfy?: readonly string[]
 }
 
 /** One message of the Chat: what is new to the conversation, as data, and the words of the person last. */
-export function chatPrompt({ wake, itemRecord, message, news, newsLeftOut, memory, start }: ChatPromptInput): string {
+export function chatPrompt({ wake, itemRecord, message, news, newsLeftOut, memory, start, worfy = [] }: ChatPromptInput): string {
   const at = new Date(wake.at).toISOString()
   return [
     start === null ? `The user wrote to you in this conversation at ${at}.` : `The user wrote to you, the Assistant, in the chat of worfy at ${at}. A new conversation starts with this message; their next messages go on in it.`,
     ...(start === 'lost' ? ['The conversation before it could not be continued: you do not know what was said there. When this message refers to it, say so and ask.'] : []),
+    ...worfy,
     ...(wake.items.length === 0 ? [] : handedOver(wake.items, itemRecord)),
     ...newsLines(news, newsLeftOut),
     ...('whole' in memory ? ['', ...memoryLines(WHOLE_MEMORY, memory.whole)] : changeLines(memory.changes)),

@@ -23,6 +23,7 @@ import type { WakeLoop } from '../wake/loop'
 import type { AssistantWake, WakeReason } from '../wake/planner'
 import { AssistantChat, type NewSessionListener } from './chat'
 import type { ChatNews, ChatStore } from './chat-store'
+import type { ChatFreedomSource } from './freedom'
 import { SessionLane, type Played } from './lane'
 import type { MemoryView } from './memory'
 import { wakePrompt } from './prompt'
@@ -68,6 +69,8 @@ export interface AssistantSessionsOptions {
     now: () => number
     /** Its compaction began or ended. */
     changed?: () => void
+    /** What it may do (freedom.ts); absent: only worfy's own data, as a wake. */
+    freedom?: ChatFreedomSource
   }
   /** A new Session's id; a random UUID by default. */
   newId?: () => string
@@ -120,6 +123,7 @@ export class AssistantSessions {
       memory: options.memory,
       itemRecord: options.itemRecord,
       ledger: options.ledger,
+      freedom: options.chat.freedom,
       mayCompact: options.chat.mayCompact,
       newId: this.newId,
       now: options.chat.now,

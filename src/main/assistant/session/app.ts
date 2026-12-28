@@ -9,11 +9,15 @@
 //
 // Under WORFY_AGENT=fake (the e2e runs) a Session does not start: it is refused and logged, so a test of the app never
 // reaches the model. The e2e scenario with the fake agent is tickets 14–16.
-import { dailyWakeLimitOf } from '../../../shared/assistant/settings'
+import { existsSync } from 'node:fs'
+import { app } from 'electron'
+import { chatRightsOf, dailyWakeLimitOf } from '../../../shared/assistant/settings'
+import { guideLanguage } from '../../../shared/guide/language'
 import { appLimits } from '../../agent/limits'
 import { publicItemId, wakeItemRecord } from '../../mcp/app-server'
 import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
+import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
 import { claudeAssistantQuery, type AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import { startClosedList } from '../actions/app'
@@ -25,6 +29,9 @@ import { appJoinedCore, appJoinedItems } from '../home/joined-app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { startAssistantWake } from '../wake/app'
 import { chatStateFile, chatStatePath } from './chat-store'
+import { factsReader } from './facts'
+import type { ChatFreedomSource } from './freedom'
+import { appChatQuestions } from './question'
 import { readMemoryView, SessionMemory } from './memory'
 import { AssistantSessions, composeAssistant, type Assistant, type AssistantRun } from './runner'
 
@@ -63,6 +70,23 @@ function appStarter(env: NodeJS.ProcessEnv = process.env): AssistantQueryStarter
 }
 
 /**
+ * What the Chat may do now (worfy-polish ticket 556): by the switch of Settings → Assistant, read at each message, with
+ * the folders of this Machine's Projects that are there. Its facts are read by facts-app.ts, loaded with the first one.
+ */
+function appChatFreedom(): ChatFreedomSource {
+  const questions = appChatQuestions()
+  return {
+    rights: () => chatRightsOf(appSettingsStore().get()),
+    freedom: () => ({ asker: questions.asker, directories: projectStore().list().map((project) => project.path).filter((path) => existsSync(path)) }),
+    facts: factsReader(
+      async () => (await import('./facts-app')).gatherChatFacts(guideLanguage(appSettingsStore().get().guideLanguage, app.getPreferredSystemLanguages())),
+      (message, error) => console.warn(message, error),
+    ),
+    over: () => questions.cancel(),
+  }
+}
+
+/**
  * Turns the Assistant on: the decision to wake and the closed list over the app (the attention core must run:
  * startAttentionCore), each wake a new Session, the user's messages one that goes on (`power`: Electron's powerMonitor).
  * Answers the stop; null when it runs already or the attention core does not.
@@ -77,6 +101,7 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
     ledger,
     chat: {
       store: chatStateFile(chatStatePath(dataRoot())),
+      freedom: appChatFreedom(),
       now: appNow,
       limits: () => appLimits().snapshot(),
       mayCompact: () => assistantWakeGate({ limits: appLimits().snapshot(), urgent: false, wakesToday: ledger.automaticWakesToday(), limit: dailyWakeLimitOf(appSettingsStore().get()), now: appNow() }).ok,

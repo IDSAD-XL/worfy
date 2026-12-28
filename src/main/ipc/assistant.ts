@@ -8,6 +8,7 @@
 // ticket 18): it reads what waits here, and the link adapter answers it by the caller's access level. The texts of the items
 // go there masked, by the table of the Session an item is about or by the Project's detectors (worfy-polish ticket 290).
 import {
+  assistantAnswer,
   assistantApply,
   assistantCardClosed,
   assistantChanged,
@@ -111,6 +112,7 @@ export function assistantHandlers(
       section().newChat()
       return {}
     }),
+    defineHandler(assistantAnswer, ({ requestId, optionId }) => ({ answered: section().answerQuestion(requestId, optionId) })),
     defineHandler(assistantWaiting, (_input, { event }) => {
       if (!isRemoteCall(event)) return section().waiting()
       return linkedAnswer(sessions(), (textsOf) =>

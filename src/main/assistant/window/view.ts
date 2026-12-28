@@ -40,12 +40,14 @@ import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import { changeBefore, changedSince, changeRows, type SettingsChange, type SettingsNow, type SettingsRestore } from '../../../shared/assistant/settings-change'
 import { inWorkHours, nextWorkHoursStart, type WorkHours } from '../../../shared/assistant/schedule/work-hours'
 import {
+  CHAT_DOES_MORE,
   CHAT_LINE_TEXT,
   isUrgentItem,
   SOURCE_LABELS,
   SUMMARY_HOURS,
   type AssistantView,
   type ChatLine,
+  type ChatQuestion,
   type ConversationMessage,
   type JournalRow,
   type OpenTarget,
@@ -88,9 +90,10 @@ export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble'
 export interface AssistantConversation {
   /**
    * The conversation goes on with the user's text; null once stopped. `onNew`: a new Session took the text; `lost` — as
-   * the conversation before it could not go on.
+   * the conversation before it could not go on. `doesMore`: no new Session, but the first text of the one there since the
+   * chat may do everything.
    */
-  userMessage(text: string, onNew: (start: { lost: boolean }) => void): Promise<AssistantRunLike> | null
+  userMessage(text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void): Promise<AssistantRunLike> | null
   /** The next text begins a new conversation. */
   newChat(): void
   /** The conversation learns with the next text of what the Assistant said beside it. */
@@ -161,6 +164,8 @@ export interface AssistantWindowDeps {
   /** The Assistant's tokens today and this week, and its estimated share (0..1) of each Limits window. */
   usage(): { today: number; week: number; shares: readonly { window: string; share: number; method?: LimitsShareMethod }[] }
   workHours(): WorkHours
+  /** What Claude Code asks in the chat now (session/question.ts); nothing when absent. */
+  questions?: { open(): ChatQuestion[]; answer(requestId: string, optionId: string): boolean }
   /** The settings Apply changes; absent: a card shows no rows and Apply is refused. */
   settings?: WindowSettings
   store: WindowStateStore
@@ -578,6 +583,7 @@ export class AssistantWindow {
       const found = usage.shares.find((each) => each.window === window)
       return found === undefined ? null : Math.round(found.share * 1000) / 10
     }
+    const questions = this.deps.questions?.open() ?? []
 
     return {
       on: this.deps.assistant() !== null,
@@ -596,6 +602,7 @@ export class AssistantWindow {
       offer: this.deps.offer?.() ?? { ...NO_OFFER },
       ...(card === undefined ? { cardBacklog: true } : {}),
       ...(this.deps.assistant()?.compacting() === true ? { compacting: true } : {}),
+      ...(questions.length === 0 ? {} : { questions }),
     }
   }
 
@@ -988,6 +995,20 @@ export class AssistantWindow {
     if (lost || answered) this.save((state) => void state.conversation.splice(at, 0, this.lineOf('not-continued')))
   }
 
+  /** The note above the message `id` that the chat may do everything now (worfy-polish ticket 556); the conversation goes on. */
+  private doesMore(id: string): void {
+    this.save(({ conversation }) => {
+      const at = conversation.findIndex((message) => message.id === id)
+      // Not of the reason `user`: it is no answer the Assistant remembers (startedAnew).
+      if (at >= 0) conversation.splice(at, 0, { id: this.newId(), at: this.deps.now(), who: 'assistant', text: CHAT_DOES_MORE, state: 'done', reason: 'intro', rating: null, note: true })
+    })
+  }
+
+  /** The user's Allow or Deny to what Claude Code asks in the chat; false when it is no longer open. */
+  answerQuestion(requestId: string, optionId: string): boolean {
+    return this.deps.questions?.answer(requestId, optionId) ?? false
+  }
+
   /** The user writes to the Assistant: their message, then the Assistant's answer when it comes. */
   send(text: string): void {
     const assistant = this.deps.assistant()
@@ -1000,7 +1021,7 @@ export class AssistantWindow {
       const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
       this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
     }
-    const run = assistant.userMessage(text, ({ lost }) => this.startedAnew(mine.id, lost))
+    const run = assistant.userMessage(text, ({ lost, doesMore }) => (doesMore === true ? this.doesMore(mine.id) : this.startedAnew(mine.id, lost)))
     if (run === null) return settle({ outcome: 'stopped', text: null })
     run.then(settle, (error: unknown) => {
       this.deps.log?.('[assistant] a message of the user got no answer', error)

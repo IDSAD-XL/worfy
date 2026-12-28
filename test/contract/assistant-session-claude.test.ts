@@ -25,7 +25,10 @@ import { SessionMemory } from '../../src/main/assistant/session/memory'
 import { AssistantSessions, type AssistantQuery, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
 import { ASSISTANT_SESSION_MODEL, assistantSessionOptions } from '../../src/main/vendors/claude/assistant-session'
 import { ASSISTANT_SESSION_KIND, SESSION_KIND_VARIABLE } from '../../src/main/vendors/claude/options'
-import { claudeEnv, startMessagesApiStandIn, startScriptedStandIn, type ScriptedToolUse } from '../../src/main/harness/contract/messages-api-stand-in'
+import { assistantChatOptions } from '../../src/main/vendors/claude/assistant-chat-options'
+import type { ChatFreedomSource } from '../../src/main/assistant/session/freedom'
+import { ChatQuestions } from '../../src/main/assistant/session/question'
+import { claudeEnv, startMessagesApiStandIn, startScriptedStandIn, type ScriptedChain, type ScriptedToolUse } from '../../src/main/harness/contract/messages-api-stand-in'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere' } }))
@@ -149,8 +152,8 @@ describe('the Session of the Assistant on the real Claude Code', () => {
  * stand-in, one temporary HOME, where the transcripts of the conversation lie, and one cwd. worfy starts a Claude Code for
  * each message and lets it end by itself; each is ended in the cleanup whatever became of it.
  */
-async function chat() {
-  const standIn = await startScriptedStandIn([])
+async function chat(chains: ScriptedChain[] = []) {
+  const standIn = await startScriptedStandIn(chains)
   // The real paths: Claude Code names a transcript's folder by the real path of its cwd.
   const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-assistant-home-')))
   const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-assistant-cwd-')))
@@ -177,13 +180,17 @@ async function chat() {
     remembered: '',
     /** What the next Claude Code gets on top of claudeEnv. */
     env: {} as Record<string, string>,
+    /** What the Chat may do (worfy-polish ticket 556); null: only worfy's own data. */
+    freedom: null as ChatFreedomSource | null,
+    /** worfy's data folder, whose keys are denied to the full Chat. */
+    data: join(home, 'worfy-data'),
     home,
     transcripts: () => join(home, '.claude', 'projects'),
   }
   const start = async (spec: AssistantSessionSpec, prompt: string): Promise<AssistantQuery> => {
     c.specs.push(spec)
     const server = await claudeMcpServer({ name: 'worfy-app', version: '1', tools: [{ name: c.tool, description: 'A tool of the test.', shape: {}, call: () => Promise.resolve({ content: [{ type: 'text', text: 'ok' }] }) }] })
-    const options = assistantSessionOptions({
+    const input = {
       cwd,
       env: {},
       runtime: { packaged: false, resourcesPath: '/nowhere', platform: process.platform, arch: process.arch },
@@ -192,7 +199,10 @@ async function chat() {
       server,
       instructions: c.instructions,
       harnessPlugin: c.plugin,
-    })
+    }
+    // As claudeAssistantQuery chooses.
+    const options =
+      spec.chat !== undefined && spec.freedom !== undefined ? assistantChatOptions({ ...input, chat: spec.chat, freedom: spec.freedom, dataFolders: [c.data] }) : assistantSessionOptions(input)
     let child: ChildProcess | null = null
     const run = query({
       prompt,
@@ -218,7 +228,7 @@ async function chat() {
       memory: () => ({ pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: c.remembered === '' ? [] : [{ id: 'a-1', topic: 'notes', text: c.remembered, at: '2026-12-24T09:00:00.000Z' }] }),
       ledger: { noteCall: (call) => void c.calls.push(call), noteWake: () => undefined },
       itemRecord: (item) => ({ id: item.id }),
-      chat: { store: c.store, mayCompact: () => true, limits: () => ({ windows: {} }), now: () => c.now },
+      chat: { store: c.store, mayCompact: () => true, limits: () => ({ windows: {} }), now: () => c.now, ...(c.freedom === null ? {} : { freedom: c.freedom }) },
       newId: () => `b6f0c3c4-5f00-4d4e-9b70-0000000003${String(++ids).padStart(2, '0')}`,
       log: (message) => void c.logs.push(message),
     })
@@ -307,6 +317,101 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
     expect(second.sessionId).not.toBe(first.sessionId)
     expect(c.specs.map((spec) => spec.chat)).toEqual(['new', 'resume', 'new'])
     expect(c.standIn.requests().filter((request) => request.messages.join('\n').includes('What is it called?'))).toHaveLength(1)
+  }, ms(60_000))
+})
+
+describe('the Chat that may do everything, on the real Claude Code (worfy-polish ticket 556)', () => {
+  /** A Chat with everything allowed, over a Project's folder of the test; the person answers through `questions`. */
+  async function fullChat(call: ScriptedToolUse | null = null) {
+    const c = await chat(call === null ? [] : [{ marker: 'Please do it', calls: [call] }])
+    const project = join(c.home, 'project')
+    const questions = new ChatQuestions()
+    mkdirSync(join(c.data, 'link'), { recursive: true })
+    mkdirSync(join(project, 'build'), { recursive: true })
+    writeFileSync(join(project, 'notes.txt'), 'notes of the project')
+    c.freedom = {
+      rights: () => 'everything',
+      freedom: () => ({ asker: questions.asker, directories: [project] }),
+      facts: () => Promise.resolve({ timeZone: 'Europe/Lisbon', language: 'en', skills: '/skills', projects: [] }),
+      over: () => questions.cancel(),
+    }
+    c.restart()
+    return Object.assign(c, { project, questions, result: () => JSON.stringify(c.standIn.toolResult(call?.id ?? '')) })
+  }
+  const tool = (name: string, input: Record<string, unknown>): ScriptedToolUse => ({ id: 'toolu_full_1', name, input })
+
+  it("runs Bash without a question and has every tool of a Session, the user's skills and worfy's facts; a wake beside it has worfy-app alone", async () => {
+    const c = await fullChat(tool('Bash', { command: 'echo made-by-$((40 + 2))', description: 'Print a word' }))
+    const skill = join(c.home, '.claude', 'skills', 'weekly-digest')
+    mkdirSync(skill, { recursive: true })
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: weekly-digest\ndescription: Writes the digest of the week.\n---\nWrite it.\n')
+    expect(await c.say('Please do it'), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(c.result()).toContain('made-by-42')
+    expect(c.questions.open()).toEqual([])
+    const [first] = c.standIn.requests()
+    expect(first!.tools).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write', 'Edit', 'Skill', 'Agent', 'ToolSearch']))
+    // The others are named to the model, which loads them with ToolSearch, as in any Session.
+    for (const name of ['WebFetch', 'WebSearch', 'mcp__worfy-app__items_list']) expect(first!.messages.join('\n')).toContain(name)
+    for (const name of ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'ScheduleWakeup', 'Workflow']) expect(first!.tools).not.toContain(name)
+    expect(`${first!.system}\n${first!.messages.join('\n')}`).toContain('Writes the digest of the week.')
+    expect(first!.messages.join('\n')).toContain('Europe/Lisbon')
+
+    expect(await c.wake()).toMatchObject({ outcome: 'answered' })
+    const wake = c.standIn.requests().at(-1)!
+    for (const name of ['Bash', 'Read', 'Write', 'Edit', 'Skill', 'Agent', 'WebFetch']) expect(wake.tools).not.toContain(name)
+    expect(wake.messages.join('\n')).not.toContain('Europe/Lisbon')
+  }, ms(90_000))
+
+  it('reads a file of a Project, and not the keys of worfy', async () => {
+    const open = await fullChat()
+    const read = await fullChat(tool('Read', { file_path: join(open.project, 'notes.txt') }))
+    expect(await read.say('Please do it'), read.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(read.result()).toContain('notes of the project')
+  }, ms(60_000))
+
+  it.each(['secrets.json', '.secrets.json.1.2.tmp'])('is refused %s of the link', async (name) => {
+    const call = tool('Read', { file_path: '' })
+    const c = await fullChat(call)
+    const file = join(c.data, 'link', name)
+    call.input.file_path = file
+    writeFileSync(file, 'a key of the test')
+    expect(await c.say('Please do it'), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(c.standIn.toolResult(call.id)?.is_error).toBe(true)
+    expect(c.result()).not.toContain('a key of the test')
+  }, ms(60_000))
+
+  it.each(['deny', 'nobody'] as const)('asks before an `rm -rf` it cannot check, and does not do it without a yes (%s)', async (answer) => {
+    const call = tool('Bash', { command: '', description: 'Delete the build' })
+    const c = await fullChat(call)
+    // What it deletes is known only when it runs; without the folder, the test's own, it deletes nothing.
+    call.input.command = `cd '${join(c.project, 'build')}' && rm -rf *`
+    writeFileSync(join(c.project, 'build', 'kept.txt'), 'kept')
+    const said = c.say('Please do it')
+    await vi.waitFor(() => expect(c.questions.open(), c.logs.join()).toHaveLength(1), { timeout: ms(10_000), interval: 50 })
+    const [question] = c.questions.open()
+    expect(question).toMatchObject({ toolName: 'Bash', input: { command: call.input.command } })
+    expect(question!.options.map((option) => option.kind)).toEqual(['allow', 'deny'])
+    if (answer === 'deny') {
+      c.questions.answer(question!.requestId, question!.options[1]!.id)
+      expect(await said).toMatchObject({ outcome: 'answered' })
+      expect(c.result()).toContain('denied')
+    } else {
+      // worfy quits, or the Assistant is turned off, with the question open.
+      c.restart()
+      expect(await said).toMatchObject({ outcome: 'stopped' })
+      expect(c.questions.open()).toEqual([])
+    }
+    expect(existsSync(join(c.project, 'build', 'kept.txt'))).toBe(true)
+  }, ms(60_000))
+
+  it('takes `@path` in what worfy writes as text, though its attachments are on', async () => {
+    const c = await fullChat()
+    writeFileSync(join(c.home, 'private.txt'), 'the words inside the file')
+    c.remembered = `Look at @${join(c.home, 'private.txt')} first`
+    expect(await c.say('Hello'), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    const sent = c.standIn.requests()[0]!.messages.join('\n')
+    expect(sent).toContain('private.txt')
+    expect(sent).not.toContain('the words inside the file')
   }, ms(60_000))
 })
 

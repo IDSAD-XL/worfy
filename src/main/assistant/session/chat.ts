@@ -10,6 +10,8 @@
 //   broken after `init`, it is sent nowhere again: the person sees that no answer came.
 // - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
 //   (prompt.ts). They count as told once the model answered with them.
+// - What it may do is asked before each message (freedom.ts; worfy-polish ticket 556): everything, with what worfy knows of
+//   this Machine and its Projects, or worfy's own data alone. The conversation is the same one either way.
 // - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
 //   prompt cache of an hour still holds the conversation, and only for one of CHAT_COMPACT_MIN_TOKENS or more. worfy
 //   looks by the clock, a minute at most at a time, so a Mac that slept past the hour, or a worfy started after it,
@@ -22,6 +24,7 @@ import { costSinceLast } from '../../agent/turn-cost'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { AssistantWake } from '../wake/planner'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
+import { chatMay, type ChatFreedomSource, type ChatMay } from './freedom'
 import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
 import { memoryChanges, memoryDigests, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
@@ -67,6 +70,8 @@ export interface AssistantChatOptions {
   memory: () => MemoryView
   itemRecord: ChatPromptInput['itemRecord']
   ledger: { noteCall(call: UsageCallInput): void; noteWake(id: string, urgent: boolean): void }
+  /** What the Chat may do (freedom.ts); absent: only worfy's own data. */
+  freedom?: ChatFreedomSource | undefined
   /** Whether an automatic call may go now: the Limits and the daily limit (assistantWakeGate). */
   mayCompact: () => boolean
   newId: () => string
@@ -87,8 +92,11 @@ export interface ChatAnswer {
   began: boolean
 }
 
-/** Told once a new Session took the person's message; `lost`: the conversation before it could not go on. */
-export type NewSessionListener = (start: { lost: boolean }) => void
+/**
+ * Told once a new Session took the person's message; `lost`: the conversation before it could not go on. With `doesMore` it is
+ * no new one, but the first message of a conversation from before the Chat could do everything (freedom.ts).
+ */
+export type NewSessionListener = (start: { lost: boolean; doesMore?: true }) => void
 
 /** The conversation a message was written in: New chat puts another in its place, and messages under way keep theirs. */
 interface Talk {
@@ -242,20 +250,22 @@ export class AssistantChat {
     let told = false
     let compacted = false
     let known: Record<string, string> = {}
+    let may: ChatMay | null = null
     const tookIt = (): void => {
       if (told) return
       told = true
       // Those that came during the answer stay for the next message.
       if (talk === this.talk) this.state = { ...this.state, news: this.state.news.filter((each) => !news.includes(each)), newsLeftOut: this.state.newsLeftOut - newsLeftOut }
-      this.change(talk, { memory: compacted ? null : known })
+      this.change(talk, { memory: compacted ? null : known, ...(may === null ? {} : { facts: compacted ? null : may.facts }) })
     }
     const played = await options.lane.play(
-      () => {
+      async () => {
+        may = options.freedom === undefined ? null : await chatMay(options.freedom, before)
         const memory = options.memory()
         known = memoryDigests(memory)
         const told = before?.memory ?? null
-        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: told === null ? { whole: memory } : { changes: memoryChanges(memory, told) }, start })
-        return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new' }, prompt)
+        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: told === null ? { whole: memory } : { changes: memoryChanges(memory, told) }, start, worfy: may?.lines ?? [] })
+        return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new', ...(may?.freedom === undefined ? {} : { freedom: may.freedom }) }, prompt)
       },
       {
         label: 'the Session of the chat',
@@ -266,15 +276,16 @@ export class AssistantChat {
           if (message.type === 'system' && message.subtype === 'init' && !began) {
             began = true
             const id = typeof message.session_id === 'string' ? message.session_id : sessionId
-            talk.conversation = { ...(before ?? { spent: { costUsd: 0, usage: NO_USAGE }, contextTokens: 0, memory: null }), sessionId: id, lastMessageAt: wake.at, compacted: false }
+            talk.conversation = { ...(before ?? { spent: { costUsd: 0, usage: NO_USAGE }, contextTokens: 0, memory: null }), sessionId: id, lastMessageAt: wake.at, compacted: false, ...(may === null ? {} : { rights: may.rights }) }
             if (talk === this.talk) this.save()
             if (start !== null) onNew?.({ lost: start === 'lost' })
+            else if (before?.rights === undefined && may?.rights === 'everything') onNew?.({ lost: false, doesMore: true })
           }
           const left = compactedTo(message)
           if (left !== null) {
             // Claude Code compacted a full context by itself: the memory it was told is a summary's words now.
             compacted = true
-            this.change(talk, { contextTokens: left, memory: null })
+            this.change(talk, { contextTokens: left, memory: null, facts: null })
           }
           const context = contextOf(message)
           if (context === null) return
@@ -283,6 +294,7 @@ export class AssistantChat {
         },
       },
     )
+    options.freedom?.over()
     return { sessionId: talk.conversation?.sessionId ?? sessionId, began, played }
   }
 
@@ -349,7 +361,9 @@ export class AssistantChat {
     let done = false
     let began = false
     try {
-      const played = await options.lane.play(() => options.start({ sessionId: conversation.sessionId, wakeId, chat: 'resume' }, COMPACT_PROMPT), {
+      // The options of the messages before it: with others it would not find their prompt cache.
+      const freedom = conversation.rights === 'everything' && options.freedom?.rights() === 'everything' ? { freedom: options.freedom.freedom() } : {}
+      const played = await options.lane.play(() => options.start({ sessionId: conversation.sessionId, wakeId, chat: 'resume', ...freedom }, COMPACT_PROMPT), {
         label: 'the compaction of the chat',
         timeLimitMs: CHAT_COMPACT_TIME_LIMIT_MS,
         exitMs: CHAT_EXIT_MS,
@@ -359,7 +373,7 @@ export class AssistantChat {
           const left = compactedTo(message)
           if (left === null) return
           done = true
-          this.change(talk, { contextTokens: left, memory: null })
+          this.change(talk, { contextTokens: left, memory: null, facts: null })
         },
       })
       if (played.end !== 'not-started') this.note(talk, { played, began }, { kind: 'wake', wakeId })

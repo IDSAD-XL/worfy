@@ -34,6 +34,7 @@ import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
 import { appAssistant, onAssistantRun, onChatCompacting } from '../session/app'
+import { appChatQuestions } from '../session/question'
 import { appAssistantSummary, startAssistantSummary } from '../summary/app'
 import { AssistantNotices } from './notices'
 import { LinkedWaits } from './linked'
@@ -114,6 +115,7 @@ export function appAssistantWindow(): AssistantWindow {
     },
     store: windowStateFile(windowStatePath(dataRoot())),
     assistant: runningAssistant,
+    questions: appChatQuestions(),
     nodeOf: (projectId, sessionId) => sharedNodeSessions().list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? null,
     start: (projectId, text) => {
       const view = sharedNodeSessions().create(projectId, undefined, PREPARED_VENDOR)
@@ -175,6 +177,7 @@ export function startAssistantWindow(): () => void {
   const stopWatch = window.watch()
   const stopRuns = followAssistantRuns(window)
   const stopCompacting = onChatCompacting(() => window.changed())
+  const stopQuestions = appChatQuestions().onChange(() => window.changed())
   const stopLook = window.subscribe(look)
   const stopLinked = followLinkedWaits(appLinkedWaits(), window)
   const stopPartner = startPartnerItems()
@@ -197,6 +200,7 @@ export function startAssistantWindow(): () => void {
     stopWatch()
     stopRuns()
     stopCompacting()
+    stopQuestions()
     stopLinked()
     stopPartner()
     stopSummary()

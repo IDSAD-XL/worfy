@@ -7,6 +7,7 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import { callUsageSchema } from '../../../shared/assistant/budget'
+import { chatRightsSchema } from '../../../shared/assistant/settings'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 
 export const chatConversationSchema = z.object({
@@ -22,6 +23,10 @@ export const chatConversationSchema = z.object({
   compacted: z.boolean(),
   /** The digest of each entry of the memory file the conversation was told, by its key; null: the whole memory goes with the next message. */
   memory: z.record(z.string(), z.string()).nullable(),
+  /** With which rights its last message went (freedom.ts); absent: it began before worfy-polish ticket 556. */
+  rights: chatRightsSchema.optional().catch(undefined),
+  /** The digest of what it was told of this Machine and its Projects (facts.ts); null or absent: nothing it still holds. */
+  facts: z.string().nullable().optional().catch(undefined),
 })
 export type ChatConversation = z.output<typeof chatConversationSchema>
 
