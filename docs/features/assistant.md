@@ -296,7 +296,12 @@ What changes something it does not do: it puts a card into the chat, and nothing
   question and waits for a second Accept. Only that Accept says yes; the Assistant cannot say it in the call. It is a yes to
   the question shown: worfy asks the function again first, and when more is at stake by then, the new question is shown.
 - What goes to a model past Masking stands on the card as "goes as it is, unmasked": an answer to a question, a message or
-  some of its values.
+  some of its values. Another Masking for one message stands beside the Masking of its Project.
+- A card that turns on Auto-approval All says the same as the question of the Modes menu: what the agents may then do
+  without asking, in which Sessions, and that worfy cannot undo it. Its Undo brings back the mode only. Full access of a
+  Linked machine, a permission mode of a Session and all the tools of an Integration stand with what they allow. A message
+  that is a command of Autopilot, such as `/worfy:epic-wave tickets 05, 06 of epic demo`, says that it starts Autopilot
+  and does not reach the agent.
 - **Dismiss** drops the card. **What should be different?** takes the user's words: they go to the chat as a message, and
   the card is dropped.
 - After Accept the card says "Done" — only when the function says so — leads to the place, and offers **Undo** where worfy can

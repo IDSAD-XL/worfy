@@ -12,21 +12,30 @@
 // - A change with more to it than its fields says so in the note: a Schedule that stops until its next Accept, a Canvas
 //   that is lost. What cannot be written by this function (the Vendor account of a Project among its settings) is
 //   refused with the name of the one that writes it.
-// - A field by which something is lost, or goes out as it is, says so in words: `asIs`, the Masking of one message, LOSES. One
+// - A field by which something is lost, or goes out as it is, and a value that allows an agent or a Machine more,
+//   says so in words, those of the window where it has them: `asIs`, the Masking of one message, Auto-approval, WORDS. One
 //   that answers a question of the handler is not here at all: the handler asks, and the card shows its question (yes.ts).
 // - Undo is offered only when it puts back all of it, and `still` holds it to what Accept left.
 import type { z } from 'zod'
 import { consentChanges, limitsWords, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal } from '../../../shared/assistant/schedule-proposal'
 import type { CardRow, Reading } from '../../../shared/assistant/change-cards'
 import { pathWords, settingLabel, valueWords } from '../../../shared/assistant/change-labels'
+import { APPROVE_ALL_ALLOWS, APPROVE_ALL_SAYS, APPROVE_ALL_STAYS, approveAllCovers, AUTO_APPROVAL_LABELS, AUTO_APPROVAL_TITLES } from '../../../shared/autopilot/auto-approval-words'
+import { parseChatCommand, type ChatCommand } from '../../../shared/autopilot/chat-command'
+import { INTEGRATION_AUTOPILOT_HINT } from '../../../shared/integrations/types'
 import type { InvokeChannel, InvokeInput, InvokeName, InvokeOutput, IpcContract } from '../../../shared/ipc/channels'
+import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, accessLevelSchema } from '../../../shared/ipc/link'
 import type { LayoutNode } from '../../../shared/layout/types'
+import { enabledCategories, type MaskingCategory } from '../../../shared/masking/categories'
+import { projectMasking, type ProjectMasking } from '../../../shared/projects/action-templates'
 import { describeRule } from '../../../shared/schedules/recurrence'
 import { PRODUCT_SESSION_VENDOR } from '../../../shared/ipc/sessions'
 import type { ScheduleFields } from '../../../shared/schedules/schedule'
+import { CLAUDE_CAPABILITIES } from '../../../shared/vendors/capabilities'
 import { vendorLabel } from '../../../shared/vendors/vendor'
 import { CallRefused } from './calls'
 import { firstSentence } from './catalog'
+import { YES_FIELDS } from './yes'
 
 /** A function that takes a change back, and how to tell that nobody changed the same since. */
 export interface UndoCall {
@@ -59,6 +68,8 @@ export interface Presented extends Reading {
 }
 
 export interface PresentDeps {
+  /** The name of the Linked machine the change goes to; null — this Machine. */
+  machine: string | null
   /** What a function that reads answers now, on the Machine of the change; null when it is not there or refuses. */
   read(channel: string, input: unknown): Promise<unknown>
   /** What the comment of a channel says. */
@@ -329,6 +340,25 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     }
   },
 
+  'autoApproval.set': async ({ projectId, mode }, deps) => {
+    const project = await projectName(deps, projectId)
+    // The mode the person chose: while worfy keeps it Off, that is not the one in force.
+    const before = (await read(deps, 'autoApproval.read', { projectId }))?.saved
+    const base = {
+      title: `Auto-approval of ${project}: ${AUTO_APPROVAL_LABELS[mode]}`,
+      rows: [row('Mode', AUTO_APPROVAL_LABELS[mode], before === undefined ? null : AUTO_APPROVAL_LABELS[before])],
+      link: { kind: 'project', projectId } as const,
+      same: before === mode,
+      // Back to All only by the menu, which asks first.
+      undo: before === undefined || before === 'all' ? null : async () => ({ channel: 'autoApproval.set', input: { projectId, mode: before }, still: await stillOf(deps, 'autoApproval.read', { projectId }, ['saved']) }),
+    }
+    if (mode !== 'all') return { ...base, note: [AUTO_APPROVAL_TITLES[mode], base.undo !== null ? RETURNS : before === 'all' ? 'Back to All only in the Modes menu of a Session, which asks first.' : null].filter((each) => each !== null).join(' ') }
+    const back = `${APPROVE_ALL_STAYS}${base.undo === null ? '' : ' Undo brings back the mode only.'}`
+    const list = [...APPROVE_ALL_ALLOWS]
+    // The note goes once it is done, and Undo stands there then: beside it the card says it again.
+    return { ...base, about: APPROVE_ALL_SAYS, list, note: `${approveAllCovers(deps.machine)} ${back}`, became: () => Promise.resolve({ title: base.title, list, note: back }) }
+  },
+
   'layout.apply': async ({ projectId, op }, deps) => {
     const project = await projectName(deps, projectId)
     const nodes = await nodesOf(deps, projectId)
@@ -457,9 +487,10 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     const session = await sessionOf(deps, input.sessionId)
     return {
       title: `Send a message to the Session «${session.title}»`,
-      rows: [...session.rows, row('Message', input.text), ...(input.attachments.length === 0 ? [] : [row('Attached', input.attachments.map(({ name }) => name).join(', '))]), ...maskingRows(input.masking)],
+      rows: [...session.rows, row('Message', input.text), ...(input.attachments.length === 0 ? [] : [row('Attached', input.attachments.map(({ name }) => name).join(', '))]), ...(await maskingRows(input.masking, session, deps))],
       link: session.link,
-      note: 'Its agent gets the message as yours.',
+      // As agent.send reads it: with a file attached it is no command.
+      note: sentNote(input.attachments.length === 0 ? parseChatCommand(input.text) : null),
     }
   },
 
@@ -467,7 +498,7 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     const session = await sessionOf(deps, sessionId)
     return {
       title: `Ask the Session «${session.title}» a side question`,
-      rows: [...session.rows, row('Question', question), ...maskingRows(masking)],
+      rows: [...session.rows, row('Question', question), ...(await maskingRows(masking, session, deps))],
       link: session.link,
       note: 'It is answered from the conversation of the Session and kept out of it.',
     }
@@ -541,19 +572,51 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
   }),
 }
 
-const UNMASKED = 'goes as it is, unmasked'
-
-/** The Masking choices of one message, in place of the Project's: what of it goes to the model as it is. */
-function maskingRows(masking: Parsed<'agent.send'>['masking']): CardRow[] {
-  if (masking === undefined) return []
-  const { override, reveal } = masking
-  const choice = override === undefined ? null : override.level === 'off' || override.mode === 'detect' ? `the whole message ${UNMASKED}` : `${valueWords(override.level, ['masking', 'level'])}, for this message alone`
-  const exceptions = override?.categories === undefined ? [] : settingRows({ categories: override.categories }, {}).map(({ label, after }) => row(`Masking: ${label.toLowerCase()}`, after))
-  return [...(choice === null ? [] : [row('Masking', choice)]), ...exceptions, ...(reveal.length === 0 ? [] : [row('Masking of these values', `${reveal.join(', ')}: ${UNMASKED}`)])]
+/** Who gets a message: the agent of the Session, or Autopilot, whose command it is. */
+function sentNote(command: ChatCommand | null): string {
+  const agent = 'Its agent gets the message as yours.'
+  const starts = 'this command starts Autopilot, as its button does, and does not reach the agent.'
+  if (command === null) return agent
+  if (command.kind === 'invalid') return `A command of Autopilot worfy will refuse: ${command.message}. It does not reach the agent.`
+  return command.kind === 'epic' && command.bare ? `With an Epic ${command.epic} in the Project ${starts} Without one its agent gets the message as yours.` : `T${starts.slice(1)}`
 }
 
-/** What a function without a card of its own loses, by its input; null when nothing. */
-const LOSES: Readonly<Record<string, (input: Record<string, unknown>) => string | null>> = {
+const UNMASKED = 'goes as it is, unmasked'
+
+/** The categories a Masking hides; none while it only detects. */
+const hides = ({ level, categories, mode }: ProjectMasking): ReadonlySet<MaskingCategory> => (mode === 'detect' ? new Set<MaskingCategory>() : enabledCategories(level, categories))
+
+/** A Masking on one line: its level, with the categories turned on or off over it. */
+const maskingWords = (masking: ProjectMasking): string =>
+  masking.mode === 'detect' ? 'Detect only' : hides(masking).size === 0 ? 'Off' : [valueWords(masking.level, ['masking', 'level']), ...Object.entries(masking.categories ?? {}).map(([category, on]) => `${pathWords([category]).toLowerCase()}: ${valueWords(on)}`)].join(', ')
+
+/** The Masking choices of one message, beside the Masking of its Project: what of it goes to the model as it is. */
+async function maskingRows(masking: Parsed<'agent.send'>['masking'], session: SessionNamed, deps: PresentDeps): Promise<CardRow[]> {
+  if (masking === undefined) return []
+  const { override, reveal } = masking
+  const projectId = session.link?.kind === 'session' ? session.link.projectId : null
+  const settings = projectId === null || override === undefined ? null : await read(deps, 'projects.settings.get', { id: projectId })
+  const before = settings === null ? null : `${maskingWords(projectMasking(settings))}, in the Project`
+  const after = override === undefined ? null : hides(override).size === 0 ? `the whole message ${UNMASKED}` : `${maskingWords(override)}, for this message alone`
+  return [...(after === null ? [] : [row('Masking', after, before)]), ...(reveal.length === 0 ? [] : [row('Masking of these values', `${reveal.join(', ')}: ${UNMASKED}`)])]
+}
+
+/** What a function without a card of its own should say beside its fields: what is lost by them, and what they allow; null when nothing. */
+const WORDS: Readonly<Record<string, (input: Record<string, unknown>, deps: PresentDeps) => Promise<string | null> | string | null>> = {
+  'agent.configure': async ({ sessionId, change }, deps) => {
+    const mode = isRecord(change) ? change.permissionMode : undefined
+    if (typeof mode !== 'string') return null
+    const presets = (await read(deps, 'agent.capabilities', { sessionId: String(sessionId) }))?.permissionPresets ?? CLAUDE_CAPABILITIES.permissionPresets
+    const found = presets.find(({ id }) => id === mode)
+    return found === undefined ? null : `${found.label}: ${found.description}`
+  },
+  'integrations.setAutopilot': ({ autopilot }) => (autopilot === true ? INTEGRATION_AUTOPILOT_HINT : null),
+  'integrations.setTools': ({ tools }) => (tools === 'all' ? 'All: the Sessions of the Project get every tool of this Integration, those that change something there too.' : null),
+  'link.setAccess': ({ projectsAccess }) => (projectsAccess === true ? `${ACCESS_LABEL}: each by the access it has in Settings.` : `${ACCESS_HINT}.`),
+  'link.setMachineAccess': ({ access }) => {
+    const level = accessLevelSchema.safeParse(access).data
+    return level === undefined ? null : `${ACCESS_LEVEL_LABELS[level]}: ${ACCESS_LEVEL_HINTS[level]}.`
+  },
   'product.layout': ({ clearPlaces }) => (clearPlaces === true ? `The places of all the nodes of this mind map are dropped. ${STAYS_GONE}` : null),
   'prReview.submit': ({ removed }) => (Array.isArray(removed) && removed.length > 0 ? 'The comments under «Removed» are not sent, and go from your draft with it.' : null),
   'stories.make': ({ rebuild }) => (rebuild === true ? `The story kept before is replaced by the new one. ${STAYS_GONE}` : null),
@@ -710,19 +773,20 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
   const projectKey = isRecord(input) && typeof input.projectId === 'string' ? 'projectId' : isRecord(input) && channel.name.startsWith('projects.') && typeof input.id === 'string' ? 'id' : null
   const projectId = projectKey === null ? null : (at(input, [projectKey]) as string)
   const project = projectId === null ? null : await projectName(deps, projectId)
-  const base = { title: nameWords(channel.name), about: about === '' ? null : firstSentence(about), link: projectId === null ? null : ({ kind: 'project', projectId } as const) }
+  const base = { title: nameWords(channel.name), about: about === '' ? null : firstSentence(about), link: projectId === null ? null : ({ kind: 'project', projectId } as const), note: isRecord(input) && Object.hasOwn(WORDS, channel.name) ? ((await WORDS[channel.name]?.(input, deps)) ?? null) : null }
   const reader = readerOf(channel.name, deps.has)
   const target = isRecord(input) ? pick(input, ['projectId', 'id', 'root', 'machine']) : {}
   const now = reader === null ? null : await deps.read(reader, Object.keys(target).length === 0 ? undefined : target)
   const ids = await namedIds(channel.name, input, projectId, deps)
-  const changed = isRecord(input) ? omit(input, [...Object.keys(target), ...ids.keys]) : input
+  // A yes only the person gives stands in the input as «no» where the function wants the field: nothing to show.
+  const changed = isRecord(input) ? omit(input, [...Object.keys(target), ...ids.keys, ...Object.keys(YES_FIELDS[channel.name] ?? {})]) : input
   const named = [
     ...(project === null ? [] : [row('Project', project)]),
     ...ids.rows,
     ...generalRows(omit(target, [...ids.keys, ...(projectKey === null ? [] : [projectKey])])),
   ]
   const keys = isRecord(changed) ? Object.keys(changed) : []
-  if (reader === null || !isRecord(now) || keys.length === 0 || !keys.every((key) => key in now)) return { ...base, note: (isRecord(input) && Object.hasOwn(LOSES, channel.name) ? LOSES[channel.name]?.(input) : null) ?? null, rows: [...named, ...generalRows(changed)] }
+  if (reader === null || !isRecord(now) || keys.length === 0 || !keys.every((key) => key in now)) return { ...base, rows: [...named, ...generalRows(changed)] }
   const rows = settingRows(changed, now)
   const before = { ...pick(input, ids.keys), ...target, ...pick(now, keys) }
   if (changedLeaves(changed, now).some((each) => each.before === undefined) || !(await deps.valid(channel.name, before))) return { ...base, rows: [...named, ...rows], same: rows.length === 0 }
@@ -730,7 +794,7 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
     ...base,
     rows: [...named, ...rows],
     same: rows.length === 0,
-    note: RETURNS,
+    note: base.note === null ? RETURNS : `${base.note} ${RETURNS}`,
     undo: async () => ({ channel: channel.name, input: before, still: await stillOf(deps, reader, Object.keys(target).length === 0 ? undefined : target, keys) }),
   }
 }

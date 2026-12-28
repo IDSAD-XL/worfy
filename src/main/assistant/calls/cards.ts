@@ -206,14 +206,15 @@ export class ChangeCards {
     }))
   }
 
-  private presentDeps(machine: string | null): PresentDeps & { ready(definition: InvokeChannel): Promise<void> } {
+  private presentDeps(machine: Change['machine']): PresentDeps & { ready(definition: InvokeChannel): Promise<void> } {
     const known = new Map<string, boolean>()
     return {
+      machine: machine?.name ?? null,
       about: this.deps.about,
       has: (channel) => known.get(channel) === true,
       valid: async (channel, input) => (await (await this.deps.functions.definition(channel))?.input.safeParseAsync(input))?.success === true,
       read: async (channel, input) => {
-        const result = await this.deps.functions.run(channel, input, machine)
+        const result = await this.deps.functions.run(channel, input, machine?.id ?? null)
         return result.ok ? (result.value ?? null) : null
       },
       // The names a general card may read beside a write, asked once: `has` answers at once.
@@ -224,7 +225,7 @@ export class ChangeCards {
     }
   }
 
-  private async present(definition: InvokeChannel, input: unknown, machine: string | null): Promise<Presented> {
+  private async present(definition: InvokeChannel, input: unknown, machine: Change['machine']): Promise<Presented> {
     const { parsed } = await readInput(definition, input)
     const deps = this.presentDeps(machine)
     await deps.ready(definition)
@@ -248,7 +249,7 @@ export class ChangeCards {
       const first = card?.changes[twin(card)]
       if (first !== undefined) input = (await readInput(definition, await this.addedTo(first, input))).input
     }
-    const presented = await this.present(definition, input, machine?.id ?? null)
+    const presented = await this.present(definition, input, machine)
     if (presented.same) throw new CallRefused(`${definition.name}: nothing would change, it is already so.`)
     const state = this.load()
     if (request.replace === true) state.cards = state.cards.filter((card) => card.state !== 'waiting' || begun(card))
@@ -271,7 +272,7 @@ export class ChangeCards {
   private async addedTo(first: Change, input: unknown): Promise<unknown> {
     const [before, after] = [first.input, input] as { id: string; settings: object }[]
     if (before === undefined || after === undefined) return input
-    const now = await this.presentDeps(first.machine?.id ?? null).read('projects.settings.get', { id: after.id })
+    const now = await this.presentDeps(first.machine).read('projects.settings.get', { id: after.id })
     return { ...after, settings: added(before.settings, after.settings, now) }
   }
 
@@ -317,7 +318,7 @@ export class ChangeCards {
   private async presentOf(change: Change): Promise<Presented> {
     const definition = await this.deps.functions.definition(change.channel)
     if (definition === undefined) throw new CallRefused(`worfy has no function ${change.channel} any more`)
-    return this.present(definition, change.input, change.machine?.id ?? null)
+    return this.present(definition, change.input, change.machine)
   }
 
   /** Reads what has not run anew into the card; false when that is not what it showed. */
@@ -417,11 +418,10 @@ export class ChangeCards {
     if (change === undefined || change.state !== 'done' || change.undo === null || change.undone || this.undoing.has(changeId)) throw new Error('There is nothing to undo here')
     this.undoing.add(changeId)
     try {
-      const { undo } = change
-      const machine = change.machine?.id ?? null
+      const { undo, machine } = change
       if (!(await stillSo(undo, this.presentDeps(machine).read))) throw new Error('It was changed again since: undo would overwrite that')
       const input = await freshened(undo, this.presentDeps(machine).read)
-      const result = await this.deps.functions.run(undo.channel, input, machine)
+      const result = await this.deps.functions.run(undo.channel, input, machine?.id ?? null)
       const outcome: Outcome = result.ok ? outcomeOf(undo.channel, result.value, input) : { kind: 'refused', text: shownReason(undo.channel, result.error) }
       const error = outcome.kind === 'done' ? null : value(outcome.text)
       this.record(card, change, `Undo: ${change.reading.title}`, error)

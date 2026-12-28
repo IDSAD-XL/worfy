@@ -111,7 +111,9 @@ policy is not asked, so neither its hard deny nor its park holds here.
   parked, a question or a plan, is named there only when there was some: `Auto-approval All: allowed 5, denied 2`. A
   Schedule has no such journal.
 
-The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it. A
+The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it.
+The chat of the Assistant can only propose it: a card with the text of that question, and your Accept
+([Assistant](assistant.md)). A
 worfy older than this mode reads it as Off for that Project and keeps the other settings; it skips such a journal line. A
 window of an older worfy on a Linked machine shows the mode as not available. This
 window cannot turn All on there: the toast says that worfy on that Machine does not know the mode yet and needs an update.

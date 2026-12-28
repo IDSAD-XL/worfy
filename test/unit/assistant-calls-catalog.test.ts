@@ -157,7 +157,7 @@ describe('the lists of the chat', () => {
   })
 
   it('say in words what a function without a card of its own loses', async () => {
-    const deps = { read: () => Promise.resolve(null), about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
+    const deps = { machine: null, read: () => Promise.resolve(null), about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
     const noteOf = async (name: string, input: object): Promise<string | null> => (await present(channels.find((channel) => channel.name === name) as InvokeChannel, input, deps)).note
     expect(await noteOf('product.layout', { projectId: 'shop', name: 'plans', clearPlaces: true })).toContain('places of all the nodes of this mind map are dropped')
     expect(await noteOf('product.layout', { projectId: 'shop', name: 'plans', id: 'n1', collapsed: true })).toBeNull()
@@ -165,6 +165,25 @@ describe('the lists of the chat', () => {
     expect(await noteOf('stories.make', { projectId: 'shop', rebuild: false })).toBeNull()
     expect(await noteOf('prReview.submit', { projectId: 'shop', removed: [{ body: 'Rename it' }] })).toContain('are not sent')
     expect(await noteOf('prReview.submit', { projectId: 'shop', removed: [] })).toBeNull()
+  })
+
+  it('say in the words of the window what a value allows, and show no field of a yes', async () => {
+    const read = (name: string): Promise<unknown> => Promise.resolve(name === 'agent.capabilities' ? { permissionPresets: [{ id: 'full', label: 'Full access', description: 'Codex asks nothing.' }] } : null)
+    const deps = { machine: null, read, about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
+    const shown = (name: string, input: object, more: object = {}): ReturnType<typeof present> => present(channels.find((channel) => channel.name === name) as InvokeChannel, input, { ...deps, ...more })
+    const noteOf = async (name: string, input: object, more: object = {}): Promise<string | null> => (await shown(name, input, more)).note
+    expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'all' })).toBe('Full access: Works with your Projects as you do: Sessions, Terminal, Autopilot.')
+    expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'off' })).toBe('Off: Cannot see or change your Projects.')
+    expect(await noteOf('link.setAccess', { projectsAccess: true })).toContain('Linked machines can work with my Projects')
+    expect(await noteOf('link.setAccess', { projectsAccess: false })).toContain('Work already started from a Linked machine keeps running')
+    expect(await noteOf('agent.configure', { sessionId: 'one', change: { permissionMode: 'full' } })).toBe('Full access: Codex asks nothing.')
+    expect(await noteOf('agent.configure', { sessionId: 'one', change: { permissionMode: 'bypassPermissions' } }, { read: () => Promise.resolve(null) })).toContain('Claude Code runs every tool without asking.')
+    expect(await noteOf('agent.configure', { sessionId: 'one', change: { effort: 'high' } })).toBeNull()
+    expect(await noteOf('integrations.setTools', { projectId: 'shop', id: 'a', tools: 'all' })).toContain('every tool of this Integration')
+    expect(await noteOf('integrations.setTools', { projectId: 'shop', id: 'a', tools: ['search'] })).toBeNull()
+    expect(await noteOf('integrations.setAutopilot', { projectId: 'shop', id: 'a', autopilot: true })).toContain('Autopilot never opens a sign-in window')
+    expect(await noteOf('integrations.setAutopilot', { projectId: 'shop', id: 'a', autopilot: false })).toBeNull()
+    expect((await shown('vendors.removeAccount', { accountId: 'work', confirmed: false })).rows.map(({ label }) => label)).not.toContain('Confirmed')
   })
 
   it('take such a field out of the input and of the schema', async () => {

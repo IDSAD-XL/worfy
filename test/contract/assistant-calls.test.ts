@@ -15,6 +15,7 @@ import type { LayoutStore } from '../../src/main/layout/store'
 import type { McpToolResult } from '../../src/main/vendors/mcp'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import type { ChangeCardView } from '../../src/shared/assistant/change-cards'
+import { APPROVE_ALL_ALLOWS, APPROVE_ALL_SAYS, approveAllCovers, AUTO_APPROVAL_TITLES } from '../../src/shared/autopilot/auto-approval-words'
 import type { InvokeChannel, IpcResult } from '../../src/shared/ipc/channels'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { removeTestTree, saveLayoutNow } from '../remove'
@@ -22,7 +23,7 @@ import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ windows: [] as unknown[], dialogs: [] as unknown[], picked: [] as string[] }))
 vi.mock('electron', () => ({
-  app: { on: () => undefined, getVersion: () => '0.2.0', isPackaged: false, getAppPath: () => '/', getPath: () => '/' },
+  app: { on: () => undefined, getVersion: () => '0.2.0', isPackaged: false, getAppPath: () => '/', getPath: () => '/', commandLine: { hasSwitch: () => false } },
   BrowserWindow: {
     getAllWindows: () => electron.windows,
     getFocusedWindow: () => null,
@@ -79,6 +80,7 @@ const FAKED = [
   'firstRun.close',
   'integrations.machine',
   'integrations.remove',
+  'projects.accounts.set',
   'quitGrace.answer',
   'quitGrace.state',
   'sessions.close',
@@ -138,7 +140,7 @@ beforeEach(async () => {
 
   const { defineHandler } = await import('../../src/main/ipc/index')
   const faked = async (): Promise<unknown> => {
-    const contract = await Promise.all([import('../../src/shared/ipc/agent'), import('../../src/shared/ipc/autopilot'), import('../../src/shared/ipc/first-run'), import('../../src/shared/ipc/integrations'), import('../../src/shared/ipc/quit-grace'), import('../../src/shared/ipc/sessions'), import('../../src/shared/ipc/terminal'), import('../../src/shared/ipc/update'), import('../../src/shared/ipc/vendors')])
+    const contract = await Promise.all([import('../../src/shared/ipc/agent'), import('../../src/shared/ipc/autopilot'), import('../../src/shared/ipc/first-run'), import('../../src/shared/ipc/integrations'), import('../../src/shared/ipc/projects'), import('../../src/shared/ipc/quit-grace'), import('../../src/shared/ipc/sessions'), import('../../src/shared/ipc/terminal'), import('../../src/shared/ipc/update'), import('../../src/shared/ipc/vendors')])
     const channels = contract.flatMap((module) => Object.values(module) as unknown[]).filter((each): each is InvokeChannel => typeof each === 'object' && each !== null && 'kind' in each && each.kind === 'invoke' && 'name' in each && FAKED.includes(String(each.name)))
     return channels.map((channel) =>
       defineHandler(channel as never, ((input: never, { event }: { event: { sender: unknown } }) => {
@@ -151,6 +153,7 @@ beforeEach(async () => {
   const modules = {
     './faked.ts': faked,
     './app-settings.ts': () => import('../../src/main/ipc/app-settings').then((module) => module.default),
+    './auto-approve.ts': () => import('../../src/main/ipc/auto-approve').then((module) => module.default),
     './habits.ts': () => import('../../src/main/ipc/habits').then((module) => module.default),
     './layout.ts': () => import('../../src/main/ipc/layout').then((module) => module.default),
     './projects.ts': () => import('../../src/main/ipc/projects').then((module) => module.default),
@@ -702,6 +705,25 @@ describe('what the answer of a handler says', () => {
       expect(card().state).toBe('done')
     })
 
+    it('the yes names what it was asked about: another Session of the same name is asked about anew', async () => {
+      let sessionId = 'one'
+      const inputs: { stop?: string[] }[] = []
+      fakes.set('projects.accounts.set', (input: { stop?: string[] }) => {
+        inputs.push(input)
+        return { status: 'confirm', sessions: [{ sessionId, name: 'Fix the login' }] }
+      })
+      await ask('projects.accounts.set', { id: PROJECT, vendor: 'claude', accountId: 'work' })
+      await accept()
+      const question = card().notice
+      expect(question).toContain('Fix the login')
+      sessionId = 'two'
+      await accept()
+      expect(inputs.filter(({ stop }) => stop !== undefined)).toEqual([])
+      expect(card()).toMatchObject({ state: 'waiting', notice: question })
+      await accept()
+      expect(inputs.filter(({ stop }) => stop !== undefined).map(({ stop }) => stop)).toEqual([['two']])
+    })
+
     it('a click from a window that did not show the question answers nothing, and the question stays', async () => {
       await ask('integrations.remove', REMOVE)
       const { id, seen } = card()
@@ -990,20 +1012,74 @@ describe('what a card must say', () => {
     const question = { type: 'question_request', requestId: 'q1', toolUseId: null, questions: [{ question: 'Which key?', header: 'Key', options: ['Old', 'New'].map((label) => ({ label, description: '', preview: null })), multiSelect: false }] }
     fakes.set('agent.requests', () => ({ requests: [question] }))
     const answers = [{ selected: [], other: 'user@example.com' }]
+    /** The rows of Masking: the level of the Project beside that of the message. */
     const rowsOf = async (channel: string, input: object, turn: string): Promise<unknown> => {
       tool = toolOf(turn)
       await ask(channel, { sessionId: 'one', ...input })
-      return card().changes[0]?.rows.filter(({ label }) => label.startsWith('Masking')).map(({ label, after }) => `${label}: ${after}`)
+      return card().changes[0]?.rows.filter(({ label }) => label.startsWith('Masking')).map(({ label, before, after }) => `${label}: ${before ?? '-'} > ${after}`)
     }
     expect(await rowsOf('agent.answerQuestion', { requestId: 'q1', answers }, 'turn-2')).toEqual([])
-    expect(await rowsOf('agent.answerQuestion', { requestId: 'q1', answers, asIs: true }, 'turn-3')).toEqual(['Masking: goes as it is, unmasked'])
+    expect(await rowsOf('agent.answerQuestion', { requestId: 'q1', answers, asIs: true }, 'turn-3')).toEqual(['Masking: - > goes as it is, unmasked'])
     const off = { override: { level: 'off', mode: 'mask' } }
     expect(await rowsOf('agent.send', { text: 'Hello' }, 'turn-4')).toEqual([])
-    expect(await rowsOf('agent.send', { text: 'Hello', masking: off }, 'turn-5')).toEqual(['Masking: the whole message goes as it is, unmasked'])
-    expect(await rowsOf('agent.send', { text: 'Hello', masking: { override: { level: 'secrets', mode: 'detect' } } }, 'turn-6')).toEqual(['Masking: the whole message goes as it is, unmasked'])
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: off }, 'turn-5')).toEqual(['Masking: Secrets, in the Project > the whole message goes as it is, unmasked'])
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: { override: { level: 'secrets', mode: 'detect' } } }, 'turn-6')).toEqual(['Masking: Secrets, in the Project > the whole message goes as it is, unmasked'])
     const some = { override: { level: 'secrets', mode: 'mask', categories: { people: false } }, reveal: ['\u2039EMAIL_1\u203a'] }
-    expect(await rowsOf('agent.sideQuestion', { id: 'q1', question: 'Is it fixed?', masking: some }, 'turn-7')).toEqual(['Masking: Secrets, for this message alone', 'Masking: categories: people: Off', 'Masking of these values: \u2039EMAIL_1\u203a: goes as it is, unmasked'])
+    expect(await rowsOf('agent.sideQuestion', { id: 'q1', question: 'Is it fixed?', masking: some }, 'turn-7')).toEqual(['Masking: Secrets, in the Project > Secrets, people: Off, for this message alone', 'Masking of these values: - > \u2039EMAIL_1\u203a: goes as it is, unmasked'])
     expect(card().changes[0]?.title).toBe('Ask the Session «Fix the login» a side question')
+    // A level Off that keeps a category is not the whole message; and a Project that masks more says so beside it.
+    const settings = await now<object>('projects.settings.get', { id: PROJECT })
+    await now('projects.settings.set', { id: PROJECT, settings: { ...settings, masking: { level: 'allPersonal', categories: { network: false }, mode: 'mask' } } })
+    const people = { override: { level: 'off', mode: 'mask', categories: { people: true } } }
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: people }, 'turn-8')).toEqual(['Masking: All personal, network: Off, in the Project > Off, people: On, for this message alone'])
+    await now('projects.settings.set', { id: PROJECT, settings: { ...settings, masking: { level: 'allPersonal', mode: 'detect' } } })
+    expect(await rowsOf('agent.send', { text: 'Hello', masking: people }, 'turn-9')).toEqual(['Masking: Detect only, in the Project > Off, people: On, for this message alone'])
+  })
+
+  it('a message that is a command of Autopilot: it starts Autopilot and does not reach the agent', async () => {
+    keptSession(false)
+    let turn = 0
+    const noteOf = async (text: string, more: object = {}): Promise<string | null | undefined> => {
+      tool = toolOf(`note-${(turn += 1)}`)
+      await ask('agent.send', { sessionId: 'one', text, ...more })
+      return card().changes[0]?.note
+    }
+    expect(await noteOf('/worfy:epic-wave tickets 05, 06 of epic demo')).toBe('This command starts Autopilot, as its button does, and does not reach the agent.')
+    expect(await noteOf('/worfy:epic-wave demo')).toBe('With an Epic demo in the Project this command starts Autopilot, as its button does, and does not reach the agent. Without one its agent gets the message as yours.')
+    expect(await noteOf('/worfy:epic-wave epics demo, demo')).toBe('A command of Autopilot worfy will refuse: Epic demo is named twice in the queue. It does not reach the agent.')
+    expect(await noteOf('/worfy:epic-wave resume after a session break')).toBe('Its agent gets the message as yours.')
+  })
+
+  it('Auto-approval All: the list and the sentences of its window, and Undo brings back the mode only', async () => {
+    await ask('autoApproval.set', { projectId: PROJECT, mode: 'all' })
+    expect(card().changes[0]).toMatchObject({
+      title: 'Auto-approval of demo: All',
+      about: APPROVE_ALL_SAYS,
+      list: [...APPROVE_ALL_ALLOWS],
+      rows: [{ label: 'Mode', before: 'Off', after: 'All' }],
+      note: `${approveAllCovers(null)} worfy cannot undo what the agents do with it. Undo brings back the mode only.`,
+    })
+    expect(await now('autoApproval.read', { projectId: PROJECT })).toMatchObject({ saved: 'off' })
+    await accept()
+    expect(await now('autoApproval.read', { projectId: PROJECT })).toMatchObject({ saved: 'all' })
+    expect(card()).toMatchObject({ state: 'done', changes: [{ undo: 'offered', list: [...APPROVE_ALL_ALLOWS], result: 'worfy cannot undo what the agents do with it. Undo brings back the mode only.' }] })
+    await undo()
+    expect(await now('autoApproval.read', { projectId: PROJECT })).toMatchObject({ saved: 'off' })
+  })
+
+  it('another mode of Auto-approval says what it does, and nobody comes back to All by Undo', async () => {
+    await ask('autoApproval.set', { projectId: PROJECT, mode: 'on' })
+    expect(card().changes[0]).toMatchObject({ list: [], note: `${AUTO_APPROVAL_TITLES.on} You can undo it here.` })
+    await now('autoApproval.set', { projectId: PROJECT, mode: 'all' })
+    tool = toolOf('turn-2')
+    await ask('autoApproval.set', { projectId: PROJECT, mode: 'off' })
+    expect(card().changes[0]).toMatchObject({ rows: [{ before: 'All', after: 'Off' }], note: `${AUTO_APPROVAL_TITLES.off} Back to All only in the Modes menu of a Session, which asks first.` })
+    await accept()
+    expect(card()).toMatchObject({ state: 'done', changes: [{ undo: 'none' }] })
+    elsewhere = (channel) => (channel === 'autoApproval.read' ? { ok: true, value: { mode: 'off', saved: 'off', blocked: null } } : undefined)
+    tool = toolOf('turn-3')
+    await ask('autoApproval.set', { projectId: PROJECT, mode: 'all' }, { machine: 'mini' })
+    expect(card().changes[0]?.note).toContain('every Session of this Project on mini:')
   })
 
   it('what a quit loses, by the question worfy asks and not by the call', async () => {

@@ -180,7 +180,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
 | ---- | ----- |
 | The Modes button and menu, the question before All | `src/renderer/session/composer/Modes.tsx`, `src/renderer/session/modes/ApproveAllDialog.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
-| Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
+| Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts`, `src/shared/autopilot/auto-approval-words.ts` |
 | How a reason names the Machine of the Project | `src/renderer/session/modes/project-machine.ts` |
 | Auto-continue, the setting and the wait's channels | `src/main/ipc/auto-continue.ts`, `src/shared/ipc/auto-continue.ts`, `src/main/settings/store.ts`, `src/shared/settings/app-settings.ts`, `src/renderer/session/modes/auto-continue.ts` |
 | Continuing a manual turn | `src/main/agent/orchestrator-continue.ts`, wired in `src/main/agent/app-orchestrators.ts` |
