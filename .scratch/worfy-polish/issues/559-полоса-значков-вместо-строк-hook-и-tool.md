@@ -27,14 +27,28 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 ## Готово, когда
 
 - [ ] Одиннадцать строк с первого снимка — одна полоса; test на fold с этим порядком событий.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] Ошибка и заблокировавший hook видны без клика; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/work-strip.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <file>` for test/unit/transcript-compact.test.tsx and test/unit/work-strip.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] Клик, клавиатура, ⌘F и «Show in Transcript» раскрывают нужный шаг; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/work-strip.test.tsx test/unit/session-find.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <file>` for test/unit/transcript-compact.test.tsx, work-strip.test.tsx, session-find.test.tsx and sequence-view.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] Идущий turn: значки добавляются, высота не меняется, строка «сейчас» верна; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] Compact и Detailed, прежний выбор переносится; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/transcript-compact.test.tsx` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] В header нет Model, Effort и Permissions, Week на месте; tooltip селекта называет полное имя модели, у Codex — уровень по умолчанию; test. e2e, которые читали header, читают селекты.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/effort-slider.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx`, effort-slider.test.tsx, pickers-captions.test.tsx, exit 0 each · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] Снимки header при 1000, 1280 и 1600 px.
 - [ ] Снимки в обеих темах: turn из 40 шагов, с ошибкой, идущий, раскрытый значок, раскрытая полоса, ширина 320 и 900 px, interface scale 150 %; рядом — тот же turn, как он выглядит сейчас.
 - [ ] `docs/features/transcripts-and-usage.md`, `sessions.md` и русские страницы.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · aa2c0a4d6023b6acbe522a356e215489bff9a297
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b5052a189702564202fc76fe3c4738064cf93c23
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -44,3 +58,31 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 - `src/shared/transcript/find.ts`, `src/renderer/session/transcript-find.ts` — поиск
 - `src/renderer/session/SessionView.tsx`, `header-facts.ts`, `composer/Pickers.tsx` — header и селекты; `test/e2e/session-controls.spec.ts`, `session-view.spec.ts`, `codex-session.spec.ts`
 - `src/renderer/session/agent-status.ts` — слова о текущем шаге
+
+## Итог
+
+Работа агента между двумя сообщениями — одна строка значков высотой 24 px. Model, Effort и Permissions из header Session ушли, Week остался.
+
+1. **Fold.** Compact — второй проход над прежним `foldTranscript` (`work-rows.ts`), Detailed — прежние строки. Ключ полосы — ключ её первого события, поэтому окно строк, поиск и переходы работают как раньше. Прежняя строка «N tools» убрана.
+2. **Карточки Agent.** Между двумя карточками тихие шаги полосу не создают: они уходят в полосу перед карточками, а если её нет — в следующую. Упавший hook и вызов tool-а карточки разделяют.
+3. **Ошибки.** Под полосой до трёх последних ошибок, остальные — строкой «N more failed».
+4. **Ширина.** Значков не больше 48; старые уходят в «+N», клик по нему раскрывает все шаги. На узкой полосе время прячется, пока turn идёт.
+5. **Полоса ничего не знает о Session** (`src/renderer/work-strip/`): шаги, раскрытое и слова «сейчас» приходят в props.
+6. **Переключатель** — одна кнопка-значок «Detailed», а не два слова: в header мало места. Прежний `localStorage` ключ сохранён: кто прятал tools, получает Compact.
+7. **Tooltip-ы селектов** называют полное имя модели и уровень, на котором работает Codex, если его не выбирали. Permissions показывает режим, в котором Session работает: если она сама ушла из выбранного, это видно в селекте, а прежний режим можно выбрать снова (для этого `configure` в main отправляет его ещё раз).
+8. **Header** после того, как Session-ы стали tab-ами. Сокращается только заголовок. Слова переключателя, «this session» и «Orchestrator» видны при ширине header от 1200 px, а уже 700 px прячутся Vendor и слово состояния: Interrupt остаётся внутри при любой ширине от 560 px.
+9. **Что ещё идёт.** Команда в фоне и вызов без ответа остаются идущими, пока не кончатся, и после конца turn-а тоже.
+10. **Hook, который ответил JSON** (`decision: block` или `continue: false`), — ошибка с его причиной.
+11. **«Show in Transcript»** раскрывает и подсвечивает один шаг, а не все шаги значка.
+
+### Замер, 5000 событий
+
+| | раньше (Detailed) | Compact |
+|---|---|---|
+| Fold | 0,34 ms | 0,42 ms |
+| Ещё одно событие в окне | 1,7–1,9 ms | 1,7–1,8 ms |
+| Первый показ | 6,9–7,8 ms | 11,7–11,8 ms |
+
+Это худший случай: turn-ы по 38 шагов с ошибками. Новое событие рисуется не медленнее. Первый показ чата дольше на 4–5 ms, предел из пункта 11 для него не выдержан.
+
+Проверено: test-ы затронутых модулей, каждый изменённый файл test-ов отдельно по десять раз, types, eslint, тринадцать mutant-ов, снимки в обеих темах. Не запускались e2e (specs исправлены чтением), окно приложения, gate fast и Windows.
