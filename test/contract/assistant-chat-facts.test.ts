@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { gatherChatFacts } from '../../src/main/assistant/session/facts-app'
-import { appJiraSites } from '../../src/main/assistant/sources/jira-sites-app'
 import { removeTestTree } from '../remove'
 
 const at = vi.hoisted(() => ({ root: '', projects: [] as { id: string; name: string; path: string }[] }))
@@ -76,6 +75,10 @@ it('names the folder of the skills only a Project has', async () => {
 
 it('names the Jira sites of the connectors with the switch of each, once worfy found any (worfy-polish 564)', async () => {
   at.projects = []
+  // The app keeps the sites it read: this test begins with an app that read none.
+  vi.resetModules()
+  const { gatherChatFacts } = await import('../../src/main/assistant/session/facts-app')
+  const { appJiraSites } = await import('../../src/main/assistant/sources/jira-sites-app')
   expect(await gatherChatFacts('English')).not.toHaveProperty('jiraSites')
   const sites = appJiraSites()
   sites.found('claude.ai Atlassian', [{ id: 'cloud-a', url: 'https://acme.atlassian.net' }, { id: 'cloud-b', url: 'https://birch.atlassian.net' }])
