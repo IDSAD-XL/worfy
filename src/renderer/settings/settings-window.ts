@@ -13,6 +13,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { followMenuCommand } from '../menu-command'
 import { LAYERS } from '../theme/layers'
+import { findIn, wordsOf, type SearchedSection } from './search'
 
 export interface SettingsWindowState {
   open: boolean
@@ -23,7 +24,10 @@ export interface SettingsWindowState {
 export interface SettingsSearchState {
   /** What the search field holds; empty — no search. */
   query: string
-  /** The section with unsaved edits the search did not find: it stays, whole, until the next query or section. */
+  /**
+   * The section shown though the query does not find it: one with unsaved edits, or one chosen after the query changed.
+   * It stays, whole, until the next query or section.
+   */
   kept: string | null
   /** Where the focus goes on opening: the chosen section, or the search field ("Search settings" of the palette). */
   startAt: 'section' | 'search'
@@ -118,17 +122,22 @@ export function closeSettings(): void {
  * first.
  */
 export function selectSection(sectionId: string): void {
-  showSection(sectionId, NO_SEARCH)
+  showSection(sectionId, () => NO_SEARCH)
 }
 
-/** Shows section `sectionId` of the list the search left; over unsaved edits of another one it asks first. */
-export function selectFoundSection(sectionId: string): void {
-  showSection(sectionId, { kept: null })
+/**
+ * Shows `section` of the list the search left; over unsaved edits of another one it asks first. The query may have
+ * changed by the answer, or never have found the section (unsaved edits held it in the list): it stays all the same.
+ * Else another section would be on screen than the one chosen, and the first letter typed there would take it away.
+ */
+export function selectFoundSection(section: SearchedSection & { id: string }): void {
+  showSection(section.id, ({ query }) => ({ kept: findIn(section, wordsOf(query)) === null ? section.id : null }))
 }
 
-function showSection(sectionId: string, search: Partial<SettingsSearchState>): void {
+/** `searchOf`: what the search becomes as the section shows, from what it is then. */
+function showSection(sectionId: string, searchOf: (search: SettingsSearchState) => Partial<SettingsSearchState>): void {
   const show = (): void => {
-    useSettingsSearch.setState(search)
+    useSettingsSearch.setState(searchOf)
     useSettingsWindow.setState({ section: sectionId })
   }
   if (useSettingsWindow.getState().section === sectionId) show()

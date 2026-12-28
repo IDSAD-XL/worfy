@@ -3,15 +3,20 @@
 // paints, the keyboard, and what it does with unsaved edits. Over the real sections and a fake preload; stub sections
 // where a test needs one of its own. That the list searched is what is on screen: settings-search-index.test.tsx.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { useEffect, useMemo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { foundRanges, FOUND_WORDS } from '../../src/renderer/settings/found-words'
+import { wordsOf } from '../../src/renderer/settings/search'
 import { collectSections, settingsSections, type SettingsSection } from '../../src/renderer/settings/sections'
 import { SettingsDialogView } from '../../src/renderer/settings/SettingsDialog'
 import { SettingRow } from '../../src/renderer/settings/controls'
+import { PipelineEditor } from '../../src/renderer/settings/PipelineSection'
 import { openSettings, openSettingsSearch, useSettingsUnsaved, useSettingsSearch, useSettingsWindow, useUnsavedEdits } from '../../src/renderer/settings/settings-window'
 import { openShortcuts } from '../../src/renderer/shortcuts/shortcuts-window'
 import { useUpdateStore } from '../../src/renderer/update/store'
+import { BUILTIN_DUTIES } from '../../src/shared/assistant/duties'
 import { calls, callsOf, installSettingsBridge, UPDATE } from './settings-bridge'
 
 installSettingsBridge()
@@ -92,6 +97,9 @@ describe('what a search finds', () => {
     expect(left().map(([group]) => group)).toEqual(['App', 'Agents', 'Workflow', 'Workspace'])
     expect(rows().length).toBeGreaterThan(5)
     expect(shownRows()).toEqual(['5-hour window threshold', 'Weekly threshold'])
+    // Another one chosen from the list shows its found rows alone too.
+    fireEvent.click(rows().find((row) => row.textContent?.startsWith('Browser'))!)
+    expect([shownTitle(), shownRows().length]).toEqual(['Browser', 1])
   })
 
   it('a section found by its name shows whole; so does one not made of rows, found by anything in it', async () => {
@@ -135,6 +143,41 @@ describe('what a search finds', () => {
     expect(screen.queryByText('Notifications')).toBeNull()
     search('')
     expect(tabs()).toEqual(['General*', 'Duties', 'Usage and limits', 'Memory'])
+  })
+
+  it('Assistant → Duties: only the duties found stay', async () => {
+    await open()
+    const [duty, other] = BUILTIN_DUTIES
+    search(duty!.title)
+    await settle()
+    expect(shownRows()).toEqual([duty!.title])
+    expect([screen.getByTestId(`settings-assistant-duty-${duty!.id}`).hidden, screen.getByTestId(`settings-assistant-duty-${other!.id}`).hidden]).toEqual([false, true])
+  })
+
+  it('what is not found is not drawn: a rule that gives a row a display of its own has one that takes it from a hidden row', async () => {
+    const sheet = document.createElement('style')
+    sheet.textContent = ['settings.css', 'assistant-settings.css'].map((name) => readFileSync(join(import.meta.dirname, '../../src/renderer/settings', name), 'utf8')).join('\n')
+    document.head.append(sheet)
+    try {
+      // Read from the rules: jsdom's computed style puts the attribute above a rule of the page, a browser does not.
+      const displays = [...sheet.sheet!.cssRules].filter((rule): rule is CSSStyleRule => 'selectorText' in rule && (rule as CSSStyleRule).style.display !== '')
+      const hiddenRows = () => [...document.querySelectorAll<HTMLElement>('.w-settings__body [data-setting][hidden]')]
+      const drawn = () =>
+        hiddenRows().filter((row) => {
+          const own = displays.filter((rule) => row.matches(rule.selectorText))
+          return own.some((rule) => rule.style.display !== 'none') && !own.some((rule) => rule.selectorText.endsWith('[hidden]') && rule.style.display === 'none')
+        })
+      await open()
+      // Rows, then the checks and the duties of the Assistant.
+      for (const query of ['font size', 'jira checks', BUILTIN_DUTIES[0]!.title]) {
+        search(query)
+        await settle()
+        expect(hiddenRows().length, query).toBeGreaterThan(0)
+        expect(drawn().map((row) => row.className), query).toEqual([])
+      }
+    } finally {
+      sheet.remove()
+    }
   })
 
   it('knows no row this window does not have: the ones of Windows on macOS, the ones of Update without it', async () => {
@@ -241,6 +284,56 @@ describe('the words found', () => {
     await waitFor(() => expect(painted()).toEqual(['jq', 'JQ']))
   })
 
+  it('the first one below the edge of the section comes into sight, once for a query; one in sight stays where it is', async () => {
+    highlights()
+    const shownWords: string[] = []
+    // jsdom has no layout: the section is 100 px high, and every line of it stands at the top its text names.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const top = this.classList.contains('w-settings__body') ? 0 : Number(/\d+/.exec(this.textContent ?? '')?.[0] ?? 0)
+      return new DOMRect(0, top, 100, this.classList.contains('w-settings__body') ? 100 : 10)
+    })
+    const before = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shownWords.push(this.textContent ?? '')
+    }
+    try {
+      const Lines = () => ['near 20', 'far 400', 'far 500'].map((text) => <p key={text}>{text}</p>)
+      await open(collectSections({ './LinesSection.tsx': { default: Lines, order: 1, title: 'Lines', group: 'App', icon: 'sliders', searchWords: 'near far' } }))
+      search('near')
+      expect(shownWords).toEqual([])
+      search('far')
+      expect(shownWords).toEqual(['far 400'])
+      // Text that changes later is painted, and nothing moves under the person's eyes.
+      act(() => void (screen.getByText('near 20').textContent = 'far 700'))
+      await settle()
+      expect(shownWords).toEqual(['far 400'])
+    } finally {
+      vi.restoreAllMocks()
+      if (before === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+      else Object.defineProperty(Element.prototype, 'scrollIntoView', before)
+    }
+  })
+
+  it('whatever the form of a quote or an ellipsis, in the query and in the text', async () => {
+    const painted = highlights()
+    await open()
+    for (const query of ["assistant's usage", 'assistant’s usage']) {
+      search(query)
+      await settle()
+      expect([left(), shownRows()]).toEqual([[['Agents', 'Assistant 1']], ['Assistant’s usage']])
+      expect(painted()).toContain('Assistant’s')
+    }
+    for (const query of ['titled "worfy', 'titled “worfy']) {
+      search(query)
+      await settle()
+      expect([shownRows(), painted().includes('“worfy')]).toEqual([['System notifications'], true])
+    }
+    const place = document.createElement('p')
+    place.textContent = '…and when ...and when «Older» it’s'
+    expect(texts(foundRanges(place, wordsOf('...and "older" it\'s')))).toEqual(['…and', '...and', '«Older»', 'it’s'])
+    expect(texts(foundRanges(place, wordsOf('…AND “older” it’s')))).toEqual(['…and', '...and', '«Older»', 'it’s'])
+  })
+
   it('a query is text, not a pattern, and a word inside another one is one place', () => {
     const place = document.createElement('p')
     place.innerHTML = 'a.b axb <b>(1+1)</b> interfaces <i hidden>a.b</i>'
@@ -289,7 +382,8 @@ describe('the keyboard', () => {
 
   it('a letter typed on a section begins a search; Space and a letter with ⌘ or Alt do not', async () => {
     await open()
-    for (const [key, more] of [[' ', {}], ['s', { altKey: true }], ['s', { metaKey: true }], ['Tab', {}]] as const) press(key, more)
+    // Nor a key of an input method that composes a character.
+    for (const [key, more] of [[' ', {}], ['s', { altKey: true }], ['s', { metaKey: true }], ['s', { isComposing: true }], ['Tab', {}]] as const) press(key, more)
     expect([field().value, document.activeElement]).toEqual(['', rows()[0]])
     press('s')
     expect([field().value, document.activeElement]).toEqual(['s', field()])
@@ -426,5 +520,50 @@ describe('unsaved edits (worfy-polish ticket 448)', () => {
     expect([shownTitle(), useSettingsUnsaved.getState().edits]).toEqual(['Edited', null])
     search('thir')
     expect([shownTitle(), left()]).toEqual(['Third', [['App', 'Third 1']]])
+  })
+
+  describe('in the Pipeline editor', () => {
+    // The real section draws the editor over the active Project; here it has one of its own.
+    const Pipeline = () => <PipelineEditor root="/work/demo" linkedMachine={null} />
+    const sections = settingsSections.map((each) => (each.id === 'PipelineSection' ? { ...each, Component: Pipeline } : each))
+    const label = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'CI label' })
+    const type = (value: string) => fireEvent.change(label(), { target: { value } })
+    const row = (title: string) => rows().find((each) => each.querySelector('.w-row__label')?.textContent === title)!
+
+    async function editedPipeline() {
+      await open(sections)
+      fireEvent.click(row('Pipeline'))
+      await screen.findByTestId('settings-pipeline')
+      type('Tests')
+      search('digest')
+      expect([shownTitle(), label().value]).toEqual(['Pipeline', 'Tests'])
+    }
+
+    it('Discard edits after another search shows the section that was pressed, and Pipeline can be edited again', async () => {
+      await editedPipeline()
+      fireEvent.click(row('Pull requests'))
+      expect(question()).not.toBeNull()
+      search('stages')
+      fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
+      expect([shownTitle(), useSettingsWindow.getState().section, question()]).toEqual(['Pull requests', 'PullRequestsSection', null])
+      // Pressed by name, not found by the query: whole, and in the list without a count.
+      expect([left(), shownRows().length]).toEqual([[['Workflow', 'Pipeline 1', 'Pull requests -']], 2])
+      fireEvent.click(row('Pipeline'))
+      await screen.findByTestId('settings-pipeline')
+      const editor = screen.getByTestId('settings-pipeline')
+      for (const value of ['T', 'Te', 'Tes']) type(value)
+      expect([label().value, screen.getByTestId('settings-pipeline') === editor, left()]).toEqual(['Tes', true, [['Workflow', 'Pipeline 1']]])
+    })
+
+    it('saved after a press on its own row, it stays with what Save answers', async () => {
+      await editedPipeline()
+      fireEvent.click(row('Pipeline'))
+      expect(question()).toBeNull()
+      fireEvent.click(screen.getByTestId('pipeline-save'))
+      expect((await screen.findByTestId('pipeline-commit-warning')).textContent).toContain('no commit here')
+      expect([shownTitle(), useSettingsUnsaved.getState().edits, left()]).toEqual(['Pipeline', null, [['Workflow', 'Pipeline -', 'Pull requests 1']]])
+      search('digest ')
+      expect(shownTitle()).toBe('Pull requests')
+    })
   })
 })

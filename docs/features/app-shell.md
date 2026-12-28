@@ -1063,7 +1063,7 @@ they stay above the window.
 a letter typed on a section begins a search, and "Search settings" of the palette opens the window with the focus in it.
 
 - **What it finds.** Every word of the query has to be in the name of a setting, its description, the name of its section or
-  its hidden synonyms ("font size" finds Interface scale), whatever the case. A mistyped word finds nothing. The live
+  its hidden synonyms ("font size" finds Interface scale), whatever the case and the form of a quote or an ellipsis. A mistyped word finds nothing. The live
   data of a section, such as the names of Linked machines or the lines of a log, is not searched.
 - **On the left** only the sections with something found stay, under their groups, each with its number of found settings.
   The section on screen stays while it has something found; else the first found one is shown.

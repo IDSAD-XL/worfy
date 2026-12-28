@@ -131,7 +131,7 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
   const moveTo = (next: number): void => {
     const target = sections[next]
     if (target === undefined) return
-    selectFoundSection(target.id)
+    selectFoundSection(target)
     nav.current?.querySelectorAll<HTMLElement>('.w-row')[next]?.focus()
   }
 
@@ -191,7 +191,7 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
                   {group}
                 </p>
                 {inGroup.map((each) => (
-                  <ListRow key={each.id} icon={<SettingsIcon name={each.icon} />} label={each.title} trailing={countOf(counts.get(each.id))} selected={each === shown} onSelect={() => selectFoundSection(each.id)} />
+                  <ListRow key={each.id} icon={<SettingsIcon name={each.icon} />} label={each.title} trailing={countOf(counts.get(each.id))} selected={each === shown} onSelect={() => selectFoundSection(each)} />
                 ))}
               </div>
             ))}

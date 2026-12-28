@@ -2,15 +2,15 @@
 // Custom Highlight API, as find in a transcript does (session/transcript-find.ts). No section takes part: whatever it
 // draws — a row, a check of Health, a shortcut — is painted, and painted again when its text changes.
 import { useEffect } from 'react'
+import { wordsPattern } from './search'
 
 /** The name of the highlight in CSS (settings.css). */
 export const FOUND_WORDS = 'worfy-settings-found'
 
-/** The places of `words` in the text under `root`, whatever the case; a hidden row has none. */
+/** The places of `words` (search.ts, wordsOf) in the text under `root`; a hidden row has none. */
 export function foundRanges(root: Element, words: readonly string[]): Range[] {
   if (words.length === 0) return []
-  // The longest first: "interfaces" is one place, not "interface" and a rest.
-  const pattern = new RegExp([...words].sort((a, b) => b.length - a.length).map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|'), 'giu')
+  const pattern = wordsPattern(words)
   const ranges: Range[] = []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
     node instanceof Element ? (node.hasAttribute('hidden') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,

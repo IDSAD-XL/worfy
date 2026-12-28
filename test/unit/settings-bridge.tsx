@@ -6,6 +6,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { updateSnapshotSchema } from '../../src/shared/ipc/update'
 import { defaultAppSettings, type AppSettingsPatch } from '../../src/shared/settings/app-settings'
 import { DEFAULT_TERMINAL_AI_SETTINGS } from '../../src/shared/terminal-ai/settings'
+import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 
 const usage = { tokens: 0, calls: 0 }
 const period = { from: 0, total: usage, sources: [], wakes: { count: 0, total: usage, byWake: [] }, conversation: usage, summary: usage }
@@ -73,6 +74,11 @@ const ANSWERS: Record<string, (input: unknown) => unknown> = {
     ],
   }),
   'vendors.accounts': () => ({ accounts: [] }),
+  // The Pipeline of a Project; a save goes through with a warning of its commit.
+  'pipeline.read': () => ({ available: true, custom: false, pipeline: DEFAULT_PIPELINE, fingerprint: null }),
+  'pipeline.write': () => ({ status: 'saved', fingerprint: null, warning: 'no commit here' }),
+  'pipeline.get': () => ({ root: '/work/demo', pipeline: [], tickets: [], error: null }),
+  'pipeline.close': () => ({ closed: true }),
 }
 
 /** Every call of the sections, oldest first. */

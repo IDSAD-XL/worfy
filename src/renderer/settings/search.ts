@@ -6,7 +6,8 @@
 // holds the two together.
 //
 // A query is words. A row is found when each word is in its name, its description, its hidden synonyms or the name of
-// its section, whatever the case; a mistyped word finds nothing. A section whose name has every word shows whole.
+// its section, whatever the case and the form of a quote or an ellipsis; a mistyped word finds nothing. A section whose
+// name has every word shows whole.
 import { createContext, use } from 'react'
 
 /** One setting as the search knows it; its SettingRow draws the label and the description from here. */
@@ -32,12 +33,31 @@ export interface SearchedSection {
   whole: boolean
 }
 
-/** The words of a query, in lower case; none for an empty one. */
-export const wordsOf = (query: string): string[] => query.toLowerCase().split(/\s+/).filter((word) => word !== '')
+/** The forms of one mark: the keyboard types the first, the texts of worfy are set in the others. */
+const MARKS = [
+  ["'", '‘’'],
+  ['"', '“”«»'],
+  ['...', '…'],
+] as const
+
+/** `text` as it is compared: in lower case, each mark in the form the keyboard types. */
+const plain = (text: string): string => MARKS.reduce((read, [typed, set]) => read.replace(new RegExp(`[${set}]`, 'g'), typed), text.toLowerCase())
+
+/** The words of a query, as they are compared; none for an empty one. */
+export const wordsOf = (query: string): string[] => plain(query).split(/\s+/).filter((word) => word !== '')
+
+const escaped = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+
+/** What finds one of `words` (from wordsOf) in a text as it stands, each mark in any of its forms. */
+export function wordsPattern(words: readonly string[]): RegExp {
+  const patternOf = (word: string): string => MARKS.reduce((read, [typed, set]) => read.replaceAll(escaped(typed), `(?:${escaped(typed)}|[${set}])`), escaped(word))
+  // The longest first: "interfaces" is one place, not "interface" and a rest.
+  return new RegExp([...words].sort((a, b) => b.length - a.length).map(patternOf).join('|'), 'giu')
+}
 
 const hasAll = (text: string, words: readonly string[]): boolean => {
-  const lower = text.toLowerCase()
-  return words.every((word) => lower.includes(word))
+  const read = plain(text)
+  return words.every((word) => read.includes(word))
 }
 
 const nameOf = (section: SearchedSection): string => `${section.title} ${section.words}`
