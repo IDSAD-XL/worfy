@@ -147,7 +147,7 @@ describe('the card', () => {
 
 describe('the buttons', () => {
   it('Accept sends every check with its text as main gave it, once, and says where they went', async () => {
-    let answer = (_result: IpcResult<unknown>): void => undefined
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
     await view([card()], { 'acceptance.byUseAccept': () => new Promise((resolve) => (answer = resolve)) })
     fireEvent.click(accept())
     expect(accept().getAttribute('aria-disabled')).toBe('true')

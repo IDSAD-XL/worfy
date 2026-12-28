@@ -1,12 +1,12 @@
 // "Accept by use" in main (worfy-guided-acceptance ticket 08): the Acceptance service with the walk over the builds of the
-// Stable copy (src/main/acceptance/by-use.ts) on a real temporary git repository whose `origin` names worfy's repository
-// (a string only: nothing is fetched), the real stable-builds.json and acceptance-by-use.json, the real ActionLauncher
+// Stable copy (src/main/acceptance/by-use.ts) on a real temporary git repository without a remote
+// (only its refs/remotes/origin are set; the model names worfy's repository), the real stable-builds.json and acceptance-by-use.json, the real ActionLauncher
 // before a stand-in Session that keeps what it is sent, and the handlers of src/main/ipc/acceptance.ts. The workflow model
 // is made from the same table the Ticket files are written from. gh is a stand-in first on PATH that only logs: the walk
 // has no other way to it, and it is never started (the Stable copy line of an item asks gh by itself, through a source of
 // its own, which refuses here). The clock is given.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -206,7 +206,6 @@ beforeEach(() => {
   mkdirSync(root)
   mkdirSync(projectDir, { recursive: true })
   git(root, 'init', '-q', '-b', 'main')
-  git(root, 'remote', 'add', 'origin', 'https://github.com/IDSAD-XL/worfy.git')
   git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
   // The Project folder stands on a Ticket's branch, as it may in life: the walk reads commits, not the folder.
   git(root, 'checkout', '-q', '-b', 'work')
@@ -315,15 +314,15 @@ describe('the builds of the Stable copy', () => {
   it('a commit the checkout does not have ends the count: no card, and it is asked again an hour later', async () => {
     rows[0]!.state = 'done'
     commit('docs')
-    // The builds of a clone that has more: this checkout lacks the commit until it is fetched.
-    const clone = join(scratch, 'clone')
-    git(scratch, 'clone', '-q', '-b', 'work', root, clone)
-    git(clone, 'commit', '-q', '--allow-empty', '-m', 'later')
-    const later = git(clone, 'rev-parse', 'HEAD')
+    // A copy of the checkout has one commit more; the checkout lacks it until its objects come, as after a fetch.
+    const more = join(scratch, 'more')
+    cpSync(root, more, { recursive: true })
+    git(more, 'commit', '-q', '--allow-empty', '-m', 'later')
+    const later = git(more, 'rev-parse', 'HEAD')
     usedFrom(later, 16, 0)
     const service = makeService()
     expect(await cards(service)).toEqual([])
-    git(root, 'fetch', '-q', clone, 'work')
+    cpSync(join(more, '.git', 'objects'), join(root, '.git', 'objects'), { recursive: true, force: false })
     await publish(service)
     expect(await cards(service)).toEqual([])
     now += WALK_MS

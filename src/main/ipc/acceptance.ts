@@ -34,8 +34,10 @@ function appLocalOnly(): ReadonlySet<string> {
 }
 
 /** What a Linked machine gets: no card of "Accept by use", and no row of the Projects of `hidden`. */
-function forLinked({ byUse: _cards, ...state }: AcceptanceState, hidden: ReadonlySet<string>): AcceptanceState {
-  return without(state, hidden)
+function forLinked(state: AcceptanceState, hidden: ReadonlySet<string>): AcceptanceState {
+  const shown = { ...without(state, hidden) }
+  delete shown.byUse
+  return shown
 }
 
 /** The queue without the rows of the Projects of `hidden`, and without their names among those not read. */
