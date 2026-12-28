@@ -24,7 +24,9 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 ## Готово, когда
 
 - [ ] Каждый взятый пункт: test, красный без исправления. Пункт, который test-ом не подтвердился, назван в «Итоге» с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t 542 <11 changed test files>` exit 0 · mac - · 2fe42008ec411c8b9eaa0b8f3d88e58385f4be7e
 - [ ] Страницы docs/features говорят новое поведение.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 2fe42008ec411c8b9eaa0b8f3d88e58385f4be7e
 - [ ] CI PR-а зелёный.
 
 ## Итог
