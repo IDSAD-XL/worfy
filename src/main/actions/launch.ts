@@ -657,8 +657,12 @@ export class ActionLauncher {
     // second masking may come out otherwise, and the run would wait for a turn it does not know (worfy-polish 427).
     let given = text
     const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
-    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery)
-    this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
+    const target: BindingTarget = { kind: 'epic', epic }
+    // In the queue it may wait behind a `/clear`: the Binding is of the conversation the Wave runs in, not of the one before
+    // (worfy-polish ticket 539). Autopilot's goes to an Orchestrator with nothing in its queue (setUnattended).
+    const later = !autopilot && delivery === 'queued' && this.waves !== null
+    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery, later ? (sdkId) => this.bind(projectId, sdkId, target) : null)
+    if (!later) this.bindWhenKnown(projectId, session, target)
     return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
   }
 
@@ -734,12 +738,21 @@ export class ActionLauncher {
         console.warn(`[actions] no session id came for the launch Binding to ${JSON.stringify(target)}`)
         return
       }
-      this.deps.bindings.setLaunch(projectId, { sessionId: sdkId, agentId: null }, target)
+      this.bind(projectId, sdkId, target)
     })()
       .catch((error: unknown) => console.error('[actions] could not write the launch Binding', error))
       .finally(() => this.pending.delete(task))
     this.pending.add(task)
     return task
+  }
+
+  /** Writes the launch Binding of the conversation `sdkId`; a failure is logged, the agent goes on unbound. */
+  private bind(projectId: string, sdkId: string, target: BindingTarget): void {
+    try {
+      this.deps.bindings.setLaunch(projectId, { sessionId: sdkId, agentId: null }, target)
+    } catch (error) {
+      console.error('[actions] could not write the launch Binding', error)
+    }
   }
 
   /**

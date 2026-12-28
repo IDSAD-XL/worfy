@@ -32,6 +32,8 @@ interface SentWave {
   text: string
   /** The ids of the background tasks that lived when its turn began and have not ended since; null — it waits in the queue. */
   before: ReadonlySet<string> | null
+  /** Told the conversation the Wave's turn begins in, once; null: told, or nobody asks. */
+  began: ((sdkSessionId: string) => void) | null
 }
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
@@ -47,11 +49,15 @@ export class SentWaves {
 
   constructor(private readonly deps: WaveDeps) {}
 
-  /** The Wave of `epic` went to the Orchestrator: at once, or into its queue. */
-  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued'): void {
-    this.waves.set(JSON.stringify([projectId, epic]), { projectId, epic, text, before: delivery === 'sent' ? idsNow(this.deps.session(projectId)) : null })
+  /**
+   * The Wave of `epic` went to the Orchestrator: at once, or into its queue. `began` is told the conversation its turn
+   * begins in, by the `init` after its `prompt`: what waits in the queue may go after a `/clear` (worfy-polish ticket 539).
+   */
+  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', began: SentWave['began'] = null): void {
+    this.waves.set(JSON.stringify([projectId, epic]), { projectId, epic, text, before: delivery === 'sent' ? idsNow(this.deps.session(projectId)) : null, began })
     this.stop ??= this.deps.observe((sessionId, event) => {
       if (event.type === 'prompt') this.prompted(sessionId, event.text)
+      else if (event.type === 'init') this.begun(sessionId, event.sdkSessionId)
       else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
     })
   }
@@ -80,10 +86,25 @@ export class SentWaves {
     for (const [key, wave] of this.waves) {
       const session = this.deps.session(wave.projectId)
       if (session?.id !== sessionId) continue
+      // Back in the queue, as its process died before the turn: it waits again.
+      if (wave.text !== text && session.queued().items.some((item) => item.text === wave.text)) {
+        wave.before = null
+        continue
+      }
       // The same text typed by hand while tasks of the Wave live does not make them old.
       if (wave.before !== null && tasksSince(session, wave.before).length > 0) continue
       if (wave.text === text) wave.before = idsNow(session)
       else if (wave.before !== null) this.forget(key)
+    }
+  }
+
+  /** The Session `sessionId` began a turn in the conversation `sdkSessionId`: the Wave whose `prompt` it took runs there. */
+  private begun(sessionId: string, sdkSessionId: string): void {
+    for (const wave of this.waves.values()) {
+      if (wave.before === null || wave.began === null || this.deps.session(wave.projectId)?.id !== sessionId) continue
+      const { began } = wave
+      wave.began = null
+      began(sdkSessionId)
     }
   }
 
