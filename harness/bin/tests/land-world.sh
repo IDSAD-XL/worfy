@@ -33,7 +33,8 @@ STUBS="$T/stubs"; mkdir -p "$STUBS"
 # many show that branch as the base (someone changed it meanwhile); base-at-merge-<N> — that branch becomes the base when
 # `pr merge` runs. `pr merge` squash-merges refs/pull/<N>/head into the base branch of $GH_ORIGIN and
 # logs whether $LAND_TEST_LOCK was held. `pr create` gives numbers from 900 and points refs/pull/<n>/head at the
-# pushed branch; kill-before-create — it kills its parent (land) with SIGKILL first and creates nothing.
+# pushed branch; `pr list --head <branch>` names those of that branch and every pr-<N>.json whose headRefName it is, by
+# --state (open, or all of them); pr-list-fail — it fails; kill-before-create — it kills its parent (land) with SIGKILL first and creates nothing.
 cat >"$STUBS/gh.mjs" <<'EOF'
 import fs from "node:fs"
 import path from "node:path"
@@ -142,8 +143,12 @@ if (cmd === "pr view") {
     if (has("issues-fail")) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
     out(JSON.parse(read("issues", "[]")))
 } else if (cmd === "pr list") {
+    if (has("pr-list-fail")) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
     const br = a[a.indexOf("--head") + 1], made = JSON.parse(read("created.json", "{}"))
-    out(made[br] && prJson(made[br]).state === "OPEN" ? [{ number: made[br] }] : [])
+    const named = fs.readdirSync(D).map((x) => /^pr-(\d+)\.json$/.exec(x)?.[1]).filter((n) => n && prJson(n).headRefName === br).map(Number)
+    out([...new Set([...(made[br] ? [made[br]] : []), ...named])]
+        .map((n) => ({ number: n, state: prJson(n).state, headRefOid: headOf(n), baseRefName: prJson(n).baseRefName ?? "main", mergeCommit: prJson(n).mergeCommit || null }))
+        .filter((p) => a[a.indexOf("--state") + 1] === "all" || p.state === "OPEN"))
 } else if (cmd === "pr create") {
     if (has("kill-before-create")) { process.kill(process.ppid, "SIGKILL"); process.exit(1) }
     const br = a[a.indexOf("--head") + 1], made = JSON.parse(read("created.json", "{}"))

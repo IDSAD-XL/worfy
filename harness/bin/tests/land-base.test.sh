@@ -2,7 +2,8 @@
 # Tests of harness/bin/land on the base branch of a PR: only what reaches the main branch closes a ticket. A PR into another
 # branch (a stacked PR) waits and `land --check` does not call it ready; a base changed between two readings, right before
 # the merge or during it does not mark the ticket done; a PR GitHub shows as merged into another branch counts only once
-# its commit is on the main branch; a main branch named release/2.0 is compared whole; the documents PR of the docs queue
+# its change is on the main branch, through the squash merge of the PR of that branch too; `land --main-branch` names the
+# base a PR must have; a main branch named release/2.0 is compared whole; the documents PR of the docs queue
 # is held to the same. The world is land-world.sh's: a bare origin, a clone as the checkout, node stubs for gh, ticket and
 # bin/profile. No network, no real gh.
 # Run: bash harness/bin/tests/land-base.test.sh; exit code 0 — everything passed.
@@ -82,6 +83,98 @@ git -C "$W/origin.git" update-ref refs/heads/main refs/heads/e/00
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && grep -q '^#1 merged ' "$W/out" && grep -q '^done e 01 --pr 1' "$GHD/ticket.log" \
     && ok "merged into e/00, and e/00 is on main: merged, the ticket is done" || bad "merged through e/00: exit $rc: $(cat "$W/out")"
+
+# --- a stack merged from its top: PR 2 into the branch of PR 1, then PR 1 squashed into main ---------------------------------
+# stack <name> <N>…: PR N goes into the branch of PR N-1 (e/00 is the branch of PR 1), and PR 1 into main
+stack() {
+    local n; base_world "$@"; shift
+    for n in "$@"; do
+        git -C "$W/origin.git" update-ref "refs/heads/s/$n" "refs/pull/$n/head"
+        echo "{\"headRefName\":\"s/$n\",\"baseRefName\":\"$([ "$n" = 1 ] && echo main || echo "s/$((n - 1))")\"}" >"$GHD/pr-$n.json"
+    done
+}
+# up <N>: PR N is squashed into the branch below it, as GitHub does; the PR of that branch has the commit in its head
+up() {
+    gh pr merge "$1" --squash --match-head-commit "$(head_of "$1")" && git -C "$W/origin.git" update-ref "refs/pull/$(($1 - 1))/head" "refs/heads/s/$(($1 - 1))"
+}
+stack squashed 1 2 && up 2
+state 2
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && grep -q '^#2 waits: it is merged into s/1, not into main: its ticket stays open until #1 brings s/1 to main' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=unverified' && not_closed \
+    && ok "stack: PR 2 is in the branch of the open PR 1 -> it waits for PR 1, by name" || bad "stack open: exit $rc: $(cat "$W/out")"
+state 1 2
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && on_branch main f2.txt && [ -z "$(git -C "$W/origin.git" branch --contains "$(git -C "$W/origin.git" rev-parse s/1)" --list main)" ] \
+    && grep -q '^#2 merged ' "$W/out" && grep -q '^done e 02 --pr 2' "$GHD/ticket.log" && tail -n 1 "$W/out" | grep -qx 'LAND=green' \
+    && ok "stack: PR 1 squashed into main -> PR 2 counts, its ticket is done" || bad "stack squashed: exit $rc: $(cat "$W/out")"
+# three high: PR 3 is in PR 2, PR 2 in PR 1
+stack deep 1 2 3 && up 3 && up 2
+state 3
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && grep -q '^#3 waits: .* until #1 brings' "$W/out" && not_closed && ok "stack of three: PR 3 waits for the open PR 1" || bad "stack of three open: exit $rc: $(cat "$W/out")"
+state 1 2 3
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c '^#[123] merged ' "$W/out")" = 3 ] && ok "stack of three: PR 1 squashed into main -> all three count" || bad "stack of three: exit $rc: $(cat "$W/out")"
+# the branch of PR 1 rebased after PR 2 went into it: the commit of PR 2 has another id there
+stack rebased 1 2 && up 2
+git clone -q "$W/origin.git" "$W/rebase" 2>/dev/null
+git -C "$W/rebase" commit -q --allow-empty -m "main moves" && git -C "$W/rebase" push -q origin HEAD:main
+git -C "$W/rebase" checkout -q s/1 && git -C "$W/rebase" rebase -q origin/main && git -C "$W/rebase" push -q -f origin s/1 HEAD:refs/pull/1/head
+state 1 2
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && grep -q '^#2 merged ' "$W/out" && ok "stack: the branch of PR 1 rebased before its merge -> PR 2 counts by its change" || bad "stack rebased: exit $rc: $(cat "$W/out")"
+# PR 1 is merged first and PR 2 goes into the branch left over: nothing of PR 2 is on main
+stack late 1 2
+state 1
+"$LAND" "$S" --docs now >"$W/out" 2>&1
+gh pr merge 2 --squash --match-head-commit "$(head_of 2)"
+rm -f "$GHD/ticket.log"; state 2
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && ! on_branch main f2.txt && grep -q '^#2 waits: it is merged into s/1, not into main: neither its commit' "$W/out" && not_closed \
+    && ok "stack: PR 2 merged into the branch of PR 1 after PR 1 -> red, the ticket stays open" || bad "stack late: exit $rc: $(cat "$W/out")"
+: >"$GHD/pr-list-fail"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && grep -q '^#2 waits: the PRs of s/1: gh exit 1: HTTP 502' "$W/out" && ok "stack: gh does not list the PRs of the branch -> unverified, not red" || bad "stack list fails: exit $rc: $(cat "$W/out")"
+
+# --- merged elsewhere and on main meanwhile: the copy of main here is old, and the remote is not origin -----------------------
+base_world stale 1
+echo '{"baseRefName":"e/00"}' >"$GHD/pr-1.json"
+gh pr merge 1 --squash --match-head-commit "$(head_of 1)"
+git -C "$W/repo" remote rename origin up
+git -C "$W/repo" update-ref refs/remotes/origin/main refs/remotes/up/main
+git -C "$W/origin.git" update-ref refs/heads/main refs/heads/e/00
+state 1; edit 's.remote="up"'
+UP="$(git -C "$W/repo" remote get-url up)"
+git -C "$W/repo" remote set-url up "$W/no-such.git"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && grep -q '^#1 waits: it is merged into e/00, and whether its change is on main cannot be told: git fetch up main (exit ' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=unverified' \
+    && ok "merged elsewhere, main cannot be fetched -> unverified, not red" || bad "no fetch: exit $rc: $(cat "$W/out")"
+git -C "$W/repo" remote set-url up "$UP"
+"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+grep -q '^#1 merged ' "$W/out" && ok "merged elsewhere and on main of the remote up -> merged" || bad "remote up: exit $rc: $(cat "$W/out")"
+
+# --- land --main-branch: the base of a PR, by the profile --------------------------------------------------------------------
+base_world mainbranch 1
+main_branch() {
+    printf '{"worktree":{"base":%s}}\n' "$1" >"$GHD/profile.json"
+    got="$("$LAND" --main-branch -C "$(tn "$W/repo")" 2>"$W/err")"; rc=$?
+    [ "$got" = "$2" ] && [ "$rc" = "$([ -n "$2" ] && echo 0 || echo 2)" ] && { [ -n "$2" ] || grep -q 'the base branch cannot be told' "$W/err"; } \
+        && ok "--main-branch: worktree.base $1 -> ${2:-exit 2, the reason on stderr}" || bad "--main-branch $1: exit $rc [$got] $(cat "$W/err")"
+}
+git -C "$W/repo" config remote.up.url "$W/origin.git"; git -C "$W/repo" config remote.up/team.url "$W/origin.git"
+git -C "$W/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+main_branch '"origin/main"' main
+main_branch '"origin/release/2.0"' release/2.0
+main_branch '"main"' main
+main_branch '"up/team/main"' main
+main_branch '"origin/HEAD"' trunk
+main_branch null trunk
+main_branch '"origin/"' ""
+# asked for its name alone, it needs no CI check in the profile and calls no gh
+echo '{"workflow":{"ci":"batch","ci_check":null},"worktree":{"base":"origin/main"}}' >"$GHD/profile.json"; : >"$GHD/log"
+[ "$("$LAND" --main-branch -C "$(tn "$W/repo")" 2>&1)" = main ] && [ ! -s "$GHD/log" ] && ok "--main-branch: with workflow.ci batch and no ci_check, with no call of gh" || bad "--main-branch batch: $(cat "$GHD/log")"
+"$LAND" --main-branch 1 >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^usage: land --main-branch' "$W/out" && ok "--main-branch: another argument -> usage, exit 2" || bad "--main-branch usage: exit $rc: $(cat "$W/out")"
 
 # --- a main branch with a slash in its name: origin/release/2.0 ------------------------------------------------------------
 base_world release 1

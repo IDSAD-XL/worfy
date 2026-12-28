@@ -88,6 +88,14 @@ done
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && [ "$(merged_of 2)" = 0 ] && grep -q '^#2 waits: ci-ok failure' "$W/out" \
     && ok "130 other check runs on the head: the ci-ok after them is read" || bad "many checks: exit $rc: $(cat "$W/out")"
 
+# --- a check with a space and an & in its name is asked for whole ----------------------------------------------------
+new_world checkname 1
+state 1; edit 's.ci_check="build & test"'
+echo '{"workflow":{"ci":"pr","ci_check":"build & test"}}' >"$GHD/profile.json"
+echo '[{"id":1,"name":"build & test","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z"}]' >"$GHD/checks-$(head_of 1)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$(merged_of 1)" = 1 ] && grep -q '^#1 merged ' "$W/out" && ok "a CI check named 'build & test' is read" || bad "check name: exit $rc: $(cat "$W/out")"
+
 # --- a pending run waits, even with an older green ci-ok; ci-ok in progress waits ---------------------------
 new_world pending 1
 state 1
