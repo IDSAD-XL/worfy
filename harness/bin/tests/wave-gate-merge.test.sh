@@ -49,7 +49,7 @@ S="$W/state.json"; state "$S" null 1 2 3
 "$WG" check "$S" >/dev/null 2>&1
 echo other >"$W/seed/other.txt"; git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m other && git -C "$W/seed" push -q origin HEAD:main
 "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
-[ "$rc" -eq 4 ] && [ ! -s "$GH_LOG" ] && ok "merge: origin/main != base -> no merge, exit 4" || bad "merge base moved: exit $rc gh $(cat "$GH_LOG" 2>/dev/null)"
+[ "$rc" -eq 4 ] && ! grep -q "pr merge" "$GH_LOG" && ok "merge: origin/main != base -> no merge, exit 4" || bad "merge base moved: exit $rc gh $(cat "$GH_LOG" 2>/dev/null)"
 [[ "$(q "$S" s.merge.stopped.reason)" == "base moved"* ]] && ok "merge: the reason is base moved" || bad "merge base moved: reason $(q "$S" s.merge 2>&1)"
 new_world mtree 1:a.txt 2:b.txt 3:c.txt
 S="$W/state.json"; state "$S" null 1 2 3
@@ -61,20 +61,36 @@ grep -q "gate full on" "$W/mout" && ok "merge: the stop asks for gate full on th
 "$WG" merge "$S" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 4 ] && [ "$(grep -c 'pr merge' "$GH_LOG")" = 2 ] && ok "merge: a stopped merge does not go on" || bad "merge tree: second merge exit $rc"
 
-# --- merge: a PR whose base is another branch, or has no answer about it -------------------------
+# --- the base of a PR: another branch, or no answer about it ------------------------------------------
+export WAVE_GATE_BASE_POLL_S=0.1
+new_world cother 1:a.txt 2:b.txt 3:c.txt
+S="$W/state.json"; state "$S" null 1 2 3
+GH_BASE_2=part-1 "$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(q "$S" s.set)" = "[1,3]" ] && [ "$(q "$S" 's.excluded.map(e=>e.number+":"+e.reason).join(" ")')" = "2:base part-1" ] \
+    && ok "check: PR 2 goes into another branch -> out of the set before any gate run" || bad "check other base: exit $rc set $(q "$S" s.set) excluded $(q "$S" s.excluded): $(tail -3 "$W/out")"
 new_world mother 1:a.txt 2:b.txt 3:c.txt
 S="$W/state.json"; state "$S" null 1 2 3
 "$WG" check "$S" >/dev/null 2>&1
+GH_BASE_1=part-0 "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
+[ "$rc" -eq 3 ] && ! grep -q "pr merge" "$GH_LOG" && [ "$(q "$S" 's.merge')" = undefined ] && grep -q 'nothing is merged: #1 goes into part-0, not into main: ' "$W/mout" \
+    && ok "merge: the first PR goes into another branch by now -> exit 3, no stop in the state file" || bad "merge first other base: exit $rc $(q "$S" s.merge): $(tail -3 "$W/mout")"
 GH_BASE_2=part-1 "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
 [ "$rc" -eq 4 ] && [ "$(awk '$2=="merge"{print $3}' "$GH_LOG" | tr '\n' ' ')" = "1 " ] && [ "$(q "$S" s.merge.stopped.number)" = 2 ] \
     && [[ "$(q "$S" s.merge.stopped.reason)" == "#2 goes into part-1, not into main: "* ]] \
-    && ok "merge: PR 2 goes into another branch -> it and the ones after it are not merged" || bad "merge other base: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
-new_world mnobase 1:a.txt
-S="$W/state.json"; state "$S" null 1
-"$WG" check "$S" >/dev/null 2>&1
+    && ok "merge: PR 1 merged, PR 2 goes into another branch by now -> stopped, it and the ones after it are not merged" || bad "merge other base: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
+new_world mnobase 1:a.txt 2:b.txt
+S="$W/state.json"; state "$S" null 1 2
+: >"$GH_LOG"
+GH_BASE_1=- "$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(q "$S" s.set)" = "[1,2]" ] && [ "$(grep -c baseRefName "$GH_LOG")" = 3 ] && grep -q 'gave no base of #1 (exit 1): HTTP 502' "$W/out" \
+    && ok "check: gh gives no base -> three readings, the set is checked as it is" || bad "check no base: exit $rc set $(q "$S" s.set) gh $(cat "$GH_LOG"): $(tail -3 "$W/out")"
 GH_BASE_1=- "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
-[ "$rc" -eq 4 ] && ! grep -q "pr merge" "$GH_LOG" && [[ "$(q "$S" s.merge.stopped.reason)" == "gh pr view gave no base of #1 (exit 1): HTTP 502" ]] \
-    && ok "merge: no answer about the base -> no merge" || bad "merge no base: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
+[ "$rc" -eq 3 ] && ! grep -q "pr merge" "$GH_LOG" && [ "$(q "$S" 's.merge')" = undefined ] && grep -q 'nothing is merged: gh pr view gave no base of #1 (exit 1): HTTP 502' "$W/mout" \
+    && ok "merge: no answer about the base of the first PR -> exit 3, nothing merged, no stop" || bad "merge no base: exit $rc $(q "$S" s.merge): $(tail -3 "$W/mout")"
+echo 2 >"$GH_TMP/no-base-2"
+"$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(awk '$2=="merge"{print $3}' "$GH_LOG" | tr '\n' ' ')" = "1 2 " ] \
+    && ok "merge: run again it merges the set, over two readings with no answer" || bad "merge again: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
 
 # --- merge resumed after a break: the main branch must still be the commit of the last recorded merge ---
 new_world mresume 1:a.txt 2:b.txt 3:c.txt

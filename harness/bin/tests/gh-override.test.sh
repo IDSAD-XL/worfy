@@ -99,7 +99,7 @@ git -C "$T/repo" checkout -q -b pr7 && echo seven >"$T/repo/seven.txt" && git -C
 HEAD7="$(git -C "$T/repo" rev-parse pr7)"
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ repo: process.argv[2], branch: "main", e2e_lock: null, prepare: null, cross_machine_label: null,
     prs: [{ number: 7, head: process.argv[3], labels: [], platform: false }] }))' "$T/m.json" "$(node_path "$T/repo")" "$HEAD7"
-WAVE_GATE_GATE="$L/gate.mjs" "$WG" check "$T/m.json" >"$T/out" 2>&1; rc=$?
+WAVE_GATE_GATE="$L/gate.mjs" WAVE_GATE_GH="$L/log-base.mjs" "$WG" check "$T/m.json" >"$T/out" 2>&1; rc=$?
 : >"$OVR_LOG"
 WAVE_GATE_GATE="$L/gate.mjs" WAVE_GATE_GH="$L/log-base.mjs" "$WG" merge "$T/m.json" >"$T/mout" 2>&1; mrc=$?
 [ "$rc" -eq 0 ] && log_has "$OVR_LOG" "pr merge 7 --squash --match-head-commit $HEAD7" \
