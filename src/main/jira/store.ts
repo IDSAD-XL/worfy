@@ -56,6 +56,8 @@ const linkSchema = z.looseObject({
   version: z.literal(VERSION),
   ...jiraRowSchema.shape,
   startedAt: z.iso.datetime(),
+  /** The link was made again from its snapshot: `startedAt` is the time of a read, and when the work began is not known. */
+  startLost: z.literal(true).optional(),
   /** The person's decision «Not now», with the reason in their words. */
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).optional(),
   /** The ids of the stories chosen for Scoping, of an epic with too many (ticket 03). */
@@ -368,7 +370,7 @@ export class JiraStore {
 
   private madeOfSnapshot(id: string): JiraLink | undefined {
     const snapshot = this.snapshot(id)
-    return snapshot?.epic.id === id ? { version: VERSION, startedAt: snapshot.readAt, ...rowOf(snapshot.epic) } : undefined
+    return snapshot?.epic.id === id ? { version: VERSION, startedAt: snapshot.readAt, startLost: true, ...rowOf(snapshot.epic) } : undefined
   }
 
   /** The row of a link whose own file the system does not let worfy read; undefined when the snapshot cannot be read either. */

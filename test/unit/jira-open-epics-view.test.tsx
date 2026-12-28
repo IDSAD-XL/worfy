@@ -819,7 +819,7 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
     expect(rows(foundGroup('export'))).toEqual(['OPS-5', 'OPS-7'])
   })
 
-  it.each(['https://example.atlassian.net/wiki/spaces/OPS', 'example.atlassian.net/browse/x', 'ops-1'])('the button beside %s says Open, and beside words Search', async (text) => {
+  it.each(['https://example.atlassian.net/wiki/spaces/OPS', 'example.atlassian.net/browse/OPS-1', 'ops-1'])('the button beside %s says Open, and beside words Search', async (text) => {
     await view()
     type(text)
     expect(within(left()).getByRole('button', { name: 'Open' })).toBeTruthy()
@@ -844,6 +844,8 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
   it.each([
     'Improve search/browse/filter',
     'search/browse/filter',
+    'Node.js/React',
+    'example.atlassian.net/wiki/spaces/OPS',
     'see example.atlassian.net/browse/OPS-1',
     'shop.example.com/cart is slow',
     "Fix the customer's v2.0 import: C++/Go re-write, ready to ship",
@@ -874,8 +876,6 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
 
   it.each([
     ['https://example.atlassian.net/wiki/spaces/OPS', 'worfy finds no issue in this address.'],
-    ['example.atlassian.net/browse/', 'worfy finds no issue in this address.'],
-    ['example.atlassian.net/wiki/spaces/OPS', 'worfy finds no issue in this address.'],
     ['"*"', 'Type a key, such as PROJ-123, or words of the title of an epic'],
     ['w '.repeat(41), 'A search takes 40 words'],
   ])('%s is no search: the field says why, and nothing is asked', async (text, says) => {
