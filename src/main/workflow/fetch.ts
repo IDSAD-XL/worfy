@@ -13,6 +13,7 @@
 // tree, index, HEAD or local branch, and it writes no FETCH_HEAD (ADR-0107 on ADR-0005).
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
+import { validBranchName } from '../git/branch-name'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { gitEnv } from './main-ref'
 
@@ -139,15 +140,15 @@ export function setFetchGuard(next: FetchGuard | null): FetchGuard | null {
 export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_TIMEOUT_MS): FetchRunner {
   return async (root, branch, signal) => {
     const base = await env()
-    // A branch name is passed to git only when it reads as one: never an option, never a refspec.
-    if (!/^[\w.][\w./-]*$/u.test(branch) || branch.includes('..')) throw new Error(`not a branch name: ${JSON.stringify(branch)}`)
+    // A branch name is passed to git only when it reads as one, and by its full ref: never an option, never a refspec (`+x`).
+    if (!validBranchName(branch)) throw new Error(`not a branch name: ${JSON.stringify(branch)}`)
     const remote = await remoteOf(root, gitEnv(base), signal)
     guard?.(root, remote.url)
     const sshCommand = nonEmpty(base.GIT_SSH_COMMAND) === null ? remote.sshCommand : null
     await new Promise<void>((resolvePromise, reject) => {
       execFile(
         'git',
-        [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', branch],
+        [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
         { cwd: root, env: fetchEnv(base, sshCommand), timeout: timeoutMs, signal, encoding: 'utf8', windowsHide: true },
         (error, _stdout, stderr) => {
           if (!error) return resolvePromise()
