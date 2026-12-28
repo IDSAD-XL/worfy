@@ -284,6 +284,16 @@ describe('reading the memory of a Project’s repositories', () => {
     expect(read).toEqual({ root, dir: join(home, '.claude', 'projects', projectDirName(root), 'memory'), source: 'default', readOnly: null, exists: false, index: null, entries: [] })
   })
 
+  it('names a memory folder that is there and cannot be read, not one that is missing (worfy-polish ticket 548)', async () => {
+    const root = await repo(join(fixture, 'unreadable'))
+    const dir = join(home, '.claude', 'projects', projectDirName(root), 'memory')
+    // A file in its place cannot be read as a folder on any system, whoever runs the test.
+    await mkdir(dirname(dir), { recursive: true })
+    await writeFile(dir, 'no folder\n')
+    const [read] = await readClaudeMemory([root], { env: {}, home })
+    expect(read).toEqual({ root, dir, source: 'default', readOnly: null, exists: true, unreadable: 'ENOTDIR', index: null, entries: [] })
+  })
+
   it('writes nothing: the Claude home and the repository are the same after the read', async () => {
     const root = await repo(join(fixture, 'same'))
     await memoryOf(root, { 'MEMORY.md': '- [a](a.md)\n', 'a.md': entry({ name: 'a', type: 'user' }) })

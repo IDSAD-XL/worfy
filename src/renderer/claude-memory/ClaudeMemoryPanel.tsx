@@ -120,12 +120,12 @@ function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNo
   )
 }
 
-/** An unsaved edit whose file is no longer in the folder: the text stays to be copied. */
-function GoneDraft({ draft, projectId }: { draft: MemoryDraft; projectId: string }): ReactElement {
+/** An unsaved edit whose file is no longer in the folder, or not known since the folder cannot be read: the text stays to be copied. */
+function GoneDraft({ draft, projectId, unreadable }: { draft: MemoryDraft; projectId: string; unreadable: boolean }): ReactElement {
   return (
     <div className="w-cmem__edit" data-testid="claude-memory-gone" data-file={draft.file}>
       <p className="w-cmem__problem" role="alert">
-        {draft.file} is no longer in the folder. Your unsaved text:
+        {draft.file} {unreadable ? 'cannot be read now' : 'is no longer in the folder'}. Your unsaved text:
       </p>
       <textarea className="w-cmem__field" aria-label={`Unsaved text of ${draft.file}`} rows={8} readOnly value={draft.text} />
       <div className="w-cmem__actions">
@@ -176,10 +176,14 @@ function Repo({ repo, entries, projectId, readAgain, onSessionOpened, drafts }: 
         </pre>
       )}
       {lost.map((draft) => (
-        <GoneDraft key={draft.file} draft={draft} projectId={projectId} />
+        <GoneDraft key={draft.file} draft={draft} projectId={projectId} unreadable={repo.unreadable !== undefined} />
       ))}
       {!repo.exists ? (
         <p className="w-cmem__note">No Claude memory here yet: Claude Code creates the folder when a Session of this repository starts.</p>
+      ) : repo.unreadable !== undefined ? (
+        <p role="alert" className="w-cmem__problem">
+          The memory folder could not be read ({repo.unreadable}).
+        </p>
       ) : (
         <>
           <IndexLine repo={repo} />

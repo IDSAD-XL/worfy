@@ -36,9 +36,10 @@ import {
   browserProfilesList,
   browserProfilesUpdate,
 } from '../../shared/ipc/browser'
-import { browserPartitions } from '../../shared/browser/partition'
+import { browserPartition, browserPartitions } from '../../shared/browser/partition'
 import { BROWSER_KIND } from '../../shared/browser/tools'
 import { ControlError, liveBrowsers, NOT_SHOWN, screenKey } from '../browser/live'
+import { onPageLoaded } from '../browser/loaded-page'
 import { webAddress } from '../browser/origins'
 import { browserProfileStore } from '../browser/profiles'
 import { browserScreencasts } from '../browser/screencast'
@@ -46,7 +47,7 @@ import { clientOf, isWindowId, onNewDocument, type Client, type ClientId, type N
 import { toEveryWindow } from '../broadcast'
 import { layoutStore } from '../layout/store'
 import { projectStore } from '../projects/store'
-import { browserProfileDeleted } from '../mcp/browser-server'
+import { browserPageLoaded, browserProfileDeleted } from '../mcp/browser-server'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The windows and the Linked machines' clients whose closing main already listens for. */
@@ -82,6 +83,21 @@ function onBrowserPartition(projectId: string, nodeId: string, guest: WebContent
   return browserPartitions([projectId], () => profileIds).some((partition) => guest.session === session.fromPartition(partition))
 }
 
+/** Tells Health check what loads under the profile of `guest`, whoever works on the page (browserPageLoaded). */
+function watchSignIn(projectId: string, guest: WebContents): void {
+  // The profile whose storage the guest is on; a page never changes it.
+  const profileId = browserProfileStore().list(projectId).find(({ id }) => {
+    const partition = browserPartition(projectId, id)
+    return partition !== null && guest.session === session.fromPartition(partition)
+  })?.id
+  onPageLoaded(guest, (url, status) => {
+    // The Project may be gone by now, and the profile edited or deleted.
+    if (projectStore().find(projectId) === undefined) return
+    const profile = browserProfileStore().list(projectId).find((each) => each.id === profileId)
+    if (profile !== undefined) browserPageLoaded(projectId, profile, url, status)
+  })
+}
+
 function changed(projectId: string): void {
   toEveryWindow((client) => emit(client, browserProfilesChanged, { projectId }))
 }
@@ -114,7 +130,9 @@ export default [
     const host = guest?.hostWebContents as WebContents | null | undefined
     if (guest === undefined || guest.isDestroyed() || guest.getType() !== 'webview' || host !== event.sender) return { live: false }
     if (!onBrowserPartition(projectId, nodeId, guest)) return { live: false }
-    return { live: liveBrowsers().register(projectId, nodeId, guest, host.id) !== null }
+    if (liveBrowsers().register(projectId, nodeId, guest, host.id) === null) return { live: false }
+    watchSignIn(projectId, guest)
+    return { live: true }
   }),
   defineHandler(browserScreen, async ({ projectId, visible, zoom, screen }, { event }) => {
     const client = callerOf(event)

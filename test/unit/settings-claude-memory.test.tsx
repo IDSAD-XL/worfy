@@ -244,6 +244,14 @@ describe('Settings → Claude memory: the index against its limits', () => {
 })
 
 describe('Settings → Claude memory: the folder', () => {
+  it('a folder that cannot be read says so with the reason, and still shows in Finder (worfy-polish ticket 548)', async () => {
+    await mount([app({ unreadable: 'EACCES', index: null, entries: [] }), api()])
+    expect(within(repo('app')).getByRole('alert').textContent).toBe('The memory folder could not be read (EACCES).')
+    expect(repo('app').textContent).not.toMatch(/No Claude memory here yet|No entries|No index/)
+    expect(within(repo('app')).getByRole<HTMLButtonElement>('button', { name: /^Show in (Finder|Explorer)$/ }).disabled).toBe(false)
+    expect(within(repo('api')).queryByRole('alert')).toBeNull()
+  })
+
   it('shows where the folder is, and Show in Finder asks main for that repository of the Project', async () => {
     const { sent } = await mount()
     expect(within(repo('api')).getByTestId('claude-memory-folder').textContent).toBe('/home/.claude/projects/-repos-shop-api/memory')

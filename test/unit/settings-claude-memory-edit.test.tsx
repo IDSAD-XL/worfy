@@ -195,6 +195,18 @@ describe('Settings → Claude memory: editing an entry', () => {
     expect(screen.queryByTestId('claude-memory-gone')).toBeNull()
   })
 
+  it('an edit whose folder cannot be read any more keeps its text, and is not told as gone (worfy-polish ticket 548)', async () => {
+    const { main } = await edit('Mine.\n')
+    main.save = { ok: true, value: { outcome: 'changed' } }
+    fireEvent.click(button('Save'))
+    main.repos = [{ ...app(), unreadable: 'EACCES' }]
+    await reloadOffered()
+    reload()
+    const kept = await screen.findByTestId('claude-memory-gone')
+    expect(kept.textContent).toContain('reports.md cannot be read now')
+    expect((within(kept).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Mine.\n')
+  })
+
   it('a refusal of main is shown with its reason, and the text stays', async () => {
     const { main } = await edit('Mine.\n')
     main.save = { ok: false, error: 'claudeMemory.save: reports.md cannot be written' }

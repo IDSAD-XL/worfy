@@ -418,6 +418,30 @@ describe('Restart now', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
+  /** GitHub's comparison, held for the first restart that asks it, and answered at once for the ones after. */
+  function firstComparisonHeld() {
+    const held = deferred<Awaited<ReturnType<UpdateGitHub['compare']>>>()
+    let asked = 0
+    const client: Pick<UpdateGitHub, 'compare'> = { compare: (base, head) => ((asked += 1) === 1 ? held.promise : aheadClient.compare(base, head)) }
+    return { client, asked: () => asked, answer: () => held.resolve({ ok: true, value: { status: 'ahead', files: ['src/main/x.ts'], commits: [] } }) }
+  }
+
+  it.each(['worfy', 'press'] as const)('pressed after a cancel by %s, while the restart it cancelled has not ended: a restart of its own (worfy-polish ticket 548)', async (by) => {
+    readyBuild()
+    const github = firstComparisonHeld()
+    const { restarts: subject, quit } = restarts(new FakeIdle(true), { client: github.client })
+    // The wait at a Wave boundary: its restart is asked for at the quiet, and the wait ends while GitHub is asked.
+    const waited = subject.restart('idle', 'worfy')
+    await vi.waitFor(() => expect(github.asked()).toBe(1), { timeout: ms(10_000) })
+    await subject.restart('cancel', by)
+    const pressed = subject.restart('now')
+    github.answer()
+    expect(await pressed).toEqual({ outcome: 'quitting' })
+    expect(await waited).toEqual({ outcome: 'cancelled' })
+    expect(spawned).toHaveLength(1)
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
   it('worfy quitting while the restart is asked for stops it', async () => {
     readyBuild()
     const env = deferred<Record<string, string>>()

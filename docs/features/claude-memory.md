@@ -22,7 +22,8 @@ Project.
 **A group per repository.** A Project of several repositories has a group for each, in the order of its Profile, since
 each repository has its own memory folder. A group shows the repository's name, the path of its folder and "Show in
 Finder" ("Show in Explorer" on Windows), which selects the folder and never opens it. A folder Claude Code has not made
-yet says "No Claude memory here yet", and its button is off.
+yet says "No Claude memory here yet", and its button is off. A folder that is there but cannot be read says "The memory
+folder could not be read" with the code of the error, for example EACCES (no permission).
 
 **The index against its limits.** "Index: 120 of 200 lines · 9 500 of 25 000 characters". Claude Code loads no more than
 that; what is past either limit is dropped when a Session starts. From 80 % of either limit the section warns that the

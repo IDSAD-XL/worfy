@@ -296,6 +296,8 @@ export interface ClaudeMemoryRepo {
   readOnly: MemoryReadOnly
   /** Whether the folder exists; the runtime creates it only when a Session of the repository builds its prompt. */
   exists: boolean
+  /** The code of the error when the folder is there and cannot be read (EACCES): index and entries are then not known. */
+  unreadable?: string
   /** The index's size; null when MEMORY.md is missing, or a link out of the folder. */
   index: ClaudeMemoryIndex | null
   /** The entries, by file name: every `*.md` of the folder but MEMORY.md that can be read. */
@@ -389,8 +391,10 @@ async function readRepo(root: string, options: ReadMemoryOptions): Promise<Claud
     links = new Set(items.filter((item) => item.isSymbolicLink()).map((item) => item.name))
     names = items.filter((item) => item.isFile() || item.isSymbolicLink()).map((item) => item.name)
     realDir = await realpath(dir)
-  } catch {
-    return { root, dir, source, readOnly, exists: false, index: null, entries: [] }
+  } catch (error) {
+    const nothing = { root, dir, source, readOnly, index: null, entries: [] }
+    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
+    return code === 'ENOENT' ? { ...nothing, exists: false } : { ...nothing, exists: true, unreadable: code }
   }
   const index = names.includes(MEMORY_INDEX) ? await readCapped(realDir, MEMORY_INDEX) : null
   const targets = indexTargets(index?.text ?? '')

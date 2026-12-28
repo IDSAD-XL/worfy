@@ -51,7 +51,7 @@ vi.mock('../../src/main/browser/live', () => ({
 }))
 
 function guest({ id, type, host, destroyed = false, partition = ADMIN }: FakeContents): void {
-  fake.contents.set(id, { id, getType: () => type, hostWebContents: host, isDestroyed: () => destroyed, session: sessionOf(partition) })
+  fake.contents.set(id, { id, getType: () => type, hostWebContents: host, isDestroyed: () => destroyed, isLoadingMainFrame: () => true, on: () => undefined, session: sessionOf(partition) })
 }
 
 async function live(webContentsId: number, sender: object): Promise<unknown> {

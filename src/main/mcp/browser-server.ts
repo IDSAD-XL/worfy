@@ -166,6 +166,15 @@ export function appBrowserSignIns(projectId: string, name: () => string): Browse
   return row
 }
 
+/**
+ * A page under `profile` loaded without a Session's call, as when the person signs in in the Browser: the profile leaves
+ * the Project's row by the rule of a call (signInExpiry), and only for a page a Session may open. The page of a single
+ * sign-on service on the way to a sign-in tells nothing (worfy-polish ticket 548).
+ */
+export function browserPageLoaded(projectId: string, profile: BrowserProfile, url: string, status: number): void {
+  if (sessionMayGo(url, profile.origins) && signInExpiry(profile, url, status) === null) signInRows.get(projectId)?.forget(profile.id)
+}
+
 /** The user deleted a Browser profile: its expired sign-in leaves the Project's row (worfy-polish 339). */
 export function browserProfileDeleted(projectId: string, profileId: string): void {
   signInRows.get(projectId)?.forget(profileId)

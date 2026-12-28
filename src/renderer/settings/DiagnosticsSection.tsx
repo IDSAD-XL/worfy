@@ -19,7 +19,7 @@ export const title = 'Diagnostics'
 export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'activity'
 
-export const EMPTY_TEXT = 'No blocks over 200 ms and no frames of 100 ms or more'
+export const EMPTY_TEXT = 'No blocks over 200 ms and no frames of 100 ms or more in the last 14 days'
 
 export const searchRows = {
   blocks: {
@@ -131,13 +131,15 @@ export default function DiagnosticsSection(): ReactElement {
         <p role="alert" className="w-setting-row__description">
           The log could not be read: {read.problem}
         </p>
-      ) : read.days.length === 0 && read.rendererDays.length === 0 ? (
-        <p className="w-setting-row__description" data-testid="settings-diagnostics-empty">
-          {EMPTY_TEXT}
-        </p>
       ) : (
         <>
-          <DayRows days={read.days} rendererDays={read.rendererDays} />
+          {read.days.length === 0 && read.rendererDays.length === 0 ? (
+            <p className="w-setting-row__description" data-testid="settings-diagnostics-empty">
+              {EMPTY_TEXT}
+            </p>
+          ) : (
+            <DayRows days={read.days} rendererDays={read.rendererDays} />
+          )}
           {read.recent.length > 0 ? <p className="w-setting-row__description">The newest lines of both logs:</p> : null}
           {read.recent.map((line, index) => (
             <SettingRow key={`${line.at}-${index}`} label={when(line.at)} description={`${SOURCE[line.source]} · ${line.label}`} testId="settings-diagnostics-recent">
