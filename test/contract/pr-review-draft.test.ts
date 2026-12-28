@@ -41,6 +41,19 @@ const DAY = 24 * 60 * 60 * 1000
 const windows = vi.hoisted(() => [1, 2].map((id) => ({ id, got: [] as [string, unknown][], send(channel: string, payload: unknown) { this.got.push([channel, payload]) } })))
 vi.mock('../../src/main/broadcast', () => ({ toEveryWindow: (send: (client: unknown) => void) => windows.forEach(send) }))
 
+/** The file whose removal the system refuses; null: none. The others are removed for real. */
+const removal = vi.hoisted(() => ({ refused: null as string | null }))
+vi.mock('../../src/main/storage/remove', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/remove')>()
+  return {
+    ...real,
+    removeFile: (path: string, options?: Parameters<typeof real.removeFile>[1]) => {
+      if (path === removal.refused) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY', syscall: 'unlink' })
+      real.removeFile(path, options)
+    },
+  }
+})
+
 const temps: string[] = []
 afterEach(() => {
   for (const window of windows) window.got.length = 0
@@ -591,6 +604,21 @@ describe('a write goes through a temporary file and a rename', () => {
       }
       expect(bodies(s.onDisk())).toEqual(['First.'])
       expect(warned).toEqual([`[pr-review] ${s.file} was not written at quit: EACCES: permission denied; 1 change waiting for it is lost`])
+    })
+
+    it('a draft the quit wrote is not called lost when only its lock could not be removed', async () => {
+      const warned: string[] = []
+      const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+      for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', save(line, text)))
+      // A lock another program holds: the removal of the file is refused.
+      removal.refused = `${s.file}.lock`
+      try {
+        s.drafts.flushSync()
+      } finally {
+        removal.refused = null
+      }
+      expect(bodies(s.onDisk())).toEqual(['First.', 'Second.'])
+      expect(warned).toEqual([expect.stringContaining('was written at quit, but its lock could not be removed: EBUSY')])
     })
 
     it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one refused for a moment is waited out by the quit, and has every comment', async () => {

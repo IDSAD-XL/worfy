@@ -809,6 +809,7 @@ export class PrReviewDrafts {
     const patience = { ms: REFUSED_MS }
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
+      let written = false
       try {
         mkdirSync(dirname(file), { recursive: true })
         withLockSync(file, patience, () => {
@@ -826,8 +827,13 @@ export class PrReviewDrafts {
           const tmp = `${file}.${randomUUID()}.tmp`
           writeFileSync(tmp, serialize(draft))
           renameSync(tmp, file)
+          written = true
         })
       } catch (error) {
+        if (written) {
+          this.warn(`[pr-review] ${file} was written at quit, but its lock could not be removed: ${reasonOf(error)}`)
+          continue
+        }
         const lost = pending.changes.length
         this.warn(`[pr-review] ${file} was not written at quit: ${reasonOf(error)}; ${lost} ${lost === 1 ? 'change' : 'changes'} waiting for it ${lost === 1 ? 'is' : 'are'} lost`)
       }
