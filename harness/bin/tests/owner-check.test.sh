@@ -7,7 +7,8 @@
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
 # records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other, also where epic-status
 # answers more than 1 MB; a ticket that cannot be closed gets a note; the line that the owner accepted the epic waits for the
-# epic's other manual items; the tick waits for another writer of the ticket (lib/ticket-lock.cjs) and keeps its line; an item that is not manual, or whose text has another hash than the one given, is
+# epic's other manual items; the tick waits for another writer of the ticket (lib/ticket-lock.cjs) and keeps its line; the line and the tick go to the
+# item with the decided text when that writer moved it, and nowhere when no item has the text; an item that is not manual, or whose text has another hash than the one given, is
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
@@ -345,5 +346,38 @@ for _ in $(seq 1 80); do [ -e "$T/lock.out" ] && break; sleep 0.05; done
 wait "$holder"; wait "$second"
 grep -q "already recorded" "$T/lock.out" && grep -q "EXIT=0" "$T/lock.out" && grep -qx 'PR: #7' "$F" && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
     && ok "the tick waits for another writer of the ticket and keeps its line" || bad "the tick and another writer: [$(cat "$T/lock.out")]"$'\n'"$(cat "$F")"
+
+# --- the list of items changes under the decision: the item is found by its text, not by its number -------------------
+# meanwhile <epic> <the new text, in JS> [an Evidence line of the item, there already]: a Pass on item 2 waits for a holder of the ticket's lock, which makes that change.
+meanwhile() {
+    I="$FR/.scratch/$1/issues"; ticket02 "$I"; F="$I/02-demo.md"
+    [ -z "${3:-}" ] || { awk -v line="$3" '{ print; if ($0 == "  - needs: mac stable") print line }' "$F" >"$T/recorded" && cp "$T/recorded" "$F"; }
+    mkdir -p "$T/$1"
+    sed "s|^fs.writeFileSync(file, .*|fs.writeFileSync(file, $2)|" "$T/holder.cjs" >"$T/$1/holder.cjs"
+    "${FENV[@]}" node "$(native "$T")/$1/holder.cjs" "$(native "$PLUGIN_ROOT")/lib/ticket-lock.cjs" "$(native "$I")/02-demo.md" "$(native "$T")/$1" & holder=$!
+    for _ in $(seq 1 200); do [ -e "$T/$1/held" ] && break; sleep 0.05; done
+    { run bash "$FR" FENV "$1" 02 2 pass abcdef1; printf '%s\n' "$out" >"$T/$1/out"; } & second=$!
+    # Time for the block to read the ticket and come to the lock.
+    for _ in $(seq 1 60); do [ -e "$T/$1/out" ] && break; sleep 0.05; done
+    : >"$T/$1/go"
+    wait "$holder"; wait "$second"
+    out="$(cat "$T/$1/out")"
+}
+SHIFT='text.replace("- [ ] (manual) The panel shows", "- [ ] (manual) The panel opens\\n- [ ] (manual) The panel shows")'
+LINE="  - evidence: owner-check pass · $D: Works. · mac stable · abcdef1"
+under() { grep -n -- '' "$F" | sed -n "$1p" | cut -d: -f2-; }
+words '> Works.'
+meanwhile shift-line "$SHIFT"
+[[ "$out" == *"EXIT=0"* ]] && [ "$(under 8)" = '- [ ] (manual) The panel opens' ] && [ "$(under 9)" = '- [x] (manual) The panel shows the list' ] && [ "$(under 11)" = "$LINE" ] \
+    && ok "an item added above meanwhile: the line and the tick go to the item the owner decided on" || bad "an item added above meanwhile: [$out]"$'\n'"$(cat "$F")"
+meanwhile shift-tick "$SHIFT" "$LINE"
+[[ "$out" == *"already recorded"* && "$out" == *"[x] shift-tick 02 item 3"* && "$out" == *"EXIT=0"* ]] && [ "$(under 8)" = '- [ ] (manual) The panel opens' ] && [ "$(under 9)" = '- [x] (manual) The panel shows the list' ] \
+    && ok "the line is there already: the tick alone finds the item by its text too" || bad "the tick after an item added above: [$out]"$'\n'"$(cat "$F")"
+meanwhile other-line 'text.replace("The panel shows the list", "The panel shows the names")'
+[[ "$out" != *"EXIT=0"* && "$out" == *"no item with the text"* ]] && [ "$(lines_of "$F" owner-check)" = 0 ] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ] \
+    && ok "the item has another text meanwhile: refused, no line and no tick" || bad "another text meanwhile: [$out]"$'\n'"$(cat "$F")"
+meanwhile other-tick 'text.replace("The panel shows the list", "The panel shows the names")' "$LINE"
+[[ "$out" == *"refused: "*"is not ticked"* && "$out" == *"EXIT=1"* ]] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ] \
+    && ok "the same with the line there already: refused, no tick" || bad "another text meanwhile, the tick: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

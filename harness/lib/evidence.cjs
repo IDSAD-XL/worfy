@@ -238,6 +238,15 @@ function itemTextHash(text) {
 }
 
 /**
+ * The item of `items` with the text of `hash` (itemTextHash): the one numbered `index` when several have it, else the first
+ * of them; undefined without one. A writer finds an item so once it holds the ticket's lock: the number is of an earlier read.
+ */
+function itemByHash(items, hash, index) {
+    const same = items.filter((it) => itemTextHash(it.text) === hash)
+    return same.find((it) => it.index === index) ?? same[0]
+}
+
+/**
  * The state of an item: { state: "verified" } | { state: "not-verified", reason } | { state: "failed" }.
  *   failed       — the last Evidence line of the item says fail;
  *   verified     — not failed, no unreadable line, and a pass line of a proving kind (any but review; for a
@@ -284,6 +293,7 @@ module.exports = {
     formatEvidence,
     parseDoneSection,
     itemTextHash,
+    itemByHash,
     itemState,
     sectionHeadings,
 }

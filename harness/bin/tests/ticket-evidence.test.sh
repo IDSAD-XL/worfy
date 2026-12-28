@@ -279,6 +279,15 @@ tk "$T/ru" evidence demo 01 1 screenshot fail --ref '`../evidence/01-canvas.png`
 [ "$rc" -eq 0 ] && grep -qF -- "- evidence: screenshot fail · \`../evidence/01-canvas.png\` · mac dev · $SHA1 · scrub: 2026-11-04" "$RU/01-three-items.md" \
     && ok "screenshot fail with --scrub and its file: the line is written" || bad "screenshot fail: exit $rc $(cat "$T/err")"
 fresh
+# --hash: the line goes to the item with that text, whatever its number is now; without one nothing is written.
+hash_of() { node -e 'const { parseDoneSection, itemTextHash } = require(process.argv[1]); console.log(itemTextHash(parseDoneSection(require("fs").readFileSync(process.argv[2], "utf8"))[process.argv[3] - 1].text))' "$LIB/evidence.cjs" "$RU/01-three-items.md" "$1"; }
+second="$(sed -n "$(node -e 'console.log(require(process.argv[1]).parseDoneSection(require("fs").readFileSync(process.argv[2], "utf8"))[1].line)' "$LIB/evidence.cjs" "$RU/01-three-items.md")p" "$RU/01-three-items.md")"
+tk "$T/ru" evidence demo 01 1 test-run pass --ref 'x exit 0' --platform mac --sha "$SHA1" --hash "$(hash_of 2)"
+[ "$rc" -eq 0 ] && [ -n "$second" ] && [ "$(grep -A1 -F -- "$second" "$RU/01-three-items.md" | grep -cF 'x exit 0')" = 1 ] \
+    && ok "--hash of item 2 with the number 1: the line goes under item 2" || bad "--hash of another item: exit $rc $(cat "$T/err") $(cat "$RU/01-three-items.md")"
+fresh
+refuse "a --hash no item has" "no item with the text of --hash" 1 test-run pass --ref x --platform mac --sha "$SHA1" --hash 0123456789abcdef
+refuse "a --hash that is none" "--hash is 16 hex digits" 1 test-run pass --ref x --platform mac --sha "$SHA1" --hash xyz
 # -n runs the checks too: a refusal is a refusal, and neither the file nor a line for it comes out.
 refuse_dry() { # refuse_dry <what> <exit> <grep text> <args…>
     local what="$1" want="$2" text="$3"; shift 3

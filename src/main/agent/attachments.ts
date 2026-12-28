@@ -200,10 +200,9 @@ export async function recheck(attachment: Attachment, target: AttachTarget): Pro
   const info = real === null ? null : await stat(real).catch(() => null)
   if (real === null || info === null) throw notAttached(name, `${attachment.path} was not found`)
   if (!info.isFile()) throw notAttached(name, `${attachment.path} is not a file`)
-  // By its folder: a queue of before a restart names the paths alone, so its messages do not say which file is a copy.
+  // By its folder, never by the message: a queue of before a restart names the paths alone, so it does not say which file is a copy.
   const copies = await Promise.all([target.attachmentsDir, ...(target.maskedDir === undefined ? [] : [target.maskedDir])].map(realOrNull))
   const copied = copies.some((dir) => dir !== null && isUnder(real, dir))
-  if (attachment.copied && !copied) throw notAttached(name, `${attachment.path} is not a copy worfy made`)
   if (!copied && !(await insideProject(real, target))) throw notAttached(name, `${attachment.path} is outside the Project`)
   return { kind: 'file', name, path: attachment.path, size: info.size, copied }
 }

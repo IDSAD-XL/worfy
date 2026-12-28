@@ -4080,6 +4080,36 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
     expect(marksRead()).toEqual([])
   })
 
+  for (const claim of [true, false])
+    for (const epic of [EPIC, OTHER])
+      it(`the Ticket is done while worfy was off, and a cut-off run of ${epic} goes on${claim ? '' : ', whose journal has no status of it'}: the mark goes, by one line (worfy-polish ticket 585)`, async () => {
+        const left = markedRun(claim).slice(0, -1).map((line) => ({ ...line, epic: EPIC }))
+        const going = { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null, epic } as const
+        const { s, statusLines, marksRead } = world(epic === EPIC ? [[...left, going]] : [[...left, { kind: 'run-stopped', reason: 'no-ready-wave', epic: EPIC }], [{ kind: 'run-started', epic }, going]], { heldTickets: () => Promise.resolve([]), paused: () => true })
+        const before = statusLines().length
+        done(s, 1)
+        await s.autopilot.continueCutOff(PROJECT)
+        await s.autopilot.resumeCutOff(PROJECT)
+        await settle()
+        expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', epic })
+        s.workflowChanged()
+        await settle()
+        expect(marksShown(s)).toEqual([])
+        expect(statusLines().slice(before)).toEqual(['demo/01 done'])
+        expect(marksRead()).toEqual([])
+      })
+
+  for (const states of [['work', 'done'], ['done', 'work']] as const)
+    it(`two files have the number of the Ticket, ${states.join(' and ')}: the mark goes, by the line of the closed one (worfy-polish ticket 585)`, async () => {
+      const { s, statusLines, marksRead } = world([markedRun()])
+      s.tickets = [...states.map((state) => ({ ...t(1, state), statusAt: CLAIM })), ...s.tickets.filter((each) => each.num !== 1)]
+      await s.autopilot.start(PROJECT, OTHER)
+      await settle()
+      expect(marksShown(s)).toEqual([])
+      expect(statusLines()).toEqual(['demo/01 done'])
+      expect(marksRead()).toEqual([])
+    })
+
   it('the Ticket is done, untold, as a queue reaches its Epic: the mark goes, by one line', async () => {
     const { s, statusLines, marksRead } = world([markedRun()])
     await s.autopilot.start(PROJECT, OTHER, { epics: [OTHER, EPIC] })
