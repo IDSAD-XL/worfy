@@ -448,6 +448,26 @@ describe('a wait for the processes of the copy after worfy quit (worfy-polish ti
     expect(which(target)).toBe('current')
   })
 
+  it.runIf(PLATFORM !== 'win32')('worfy opened by hand while a child of the old one quits is refused at once, with what to do; a child that runs the same program is waited for (worfy-polish ticket 531)', () => {
+    const time = fakeTime()
+    const target = targetIn('apps', 'worfy-stable')
+    copyAt(target, 'current')
+    copyAt(previousPaths(PLATFORM, target).copy, 'previous')
+    const main = `${target}/Contents/MacOS/worfy`
+    const opened = (platform: string): string => `${sessionChildAt(target)(platform)}${time.state.clock >= 2_000 ? `4300 1 ${main}\n` : ''}`
+    const reason = 'worfy was opened before the restart had ended: press Roll back again. Nothing was changed.'
+    expect(() => install(['--rollback', target, '--wait-pid', '4242'], { now: time.now, sleep: time.sleep, alive: gone, listing: opened })).toThrow(reason)
+    expect(time.state.clock).toBe(2_000)
+    expect(which(target)).toBe('current')
+
+    // The program of the copy with a script, as node: a child worfy started while it quit, after the first list was read.
+    const later = fakeTime()
+    let lists = 0
+    const script = (): string => (lists++ > 0 && later.state.clock < 3_000 ? `4301 1 ${main} ${target}/Contents/Resources/app.asar/hook.js\n` : '')
+    install(['--rollback', target, '--wait-pid', '4242'], { now: later.now, sleep: later.sleep, alive: gone, listing: script })
+    expect(which(target)).toBe('previous')
+  })
+
   it('without --wait-pid a running copy is refused at once, as before', () => {
     const time = fakeTime()
     const target = targetIn('apps', 'worfy-stable')

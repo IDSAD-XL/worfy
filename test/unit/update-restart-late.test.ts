@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateState } from '../../src/shared/ipc/update'
 import { UpdateService } from '../../src/main/ipc/update'
 import type { IdleSignal } from '../../src/main/update/idle'
-import { helperScript, restartFile, Restarts, resultFile, type RestartsOptions } from '../../src/main/update/restart'
+import { HELPER_LIMIT_MS, helperScript, restartFile, Restarts, resultFile, type RestartsOptions } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import type { WaveBoundary } from '../../src/main/update/wave-boundary'
 import { removeTestTree } from '../remove'
@@ -89,6 +89,34 @@ describe('worfy opened while the helper is still at work', () => {
     expect(state().build.phase).toBe('ready')
     expect(restarts.finishing).toBe(false)
     expect(existsSync(resultFile(dir))).toBe(false)
+  })
+
+  it('its result ends the wait, though something of its process group goes on', async () => {
+    record({ helper: HELPER })
+    const onLateResult = vi.fn()
+    const restarts = startAs(A, { helperRuns: () => Promise.resolve(true), onLateResult })
+    expect(restarts.finishing).toBe(true)
+    result({ ok: false, commit: null, reason: REFUSAL })
+    await vi.waitFor(() => expect(onLateResult).toHaveBeenCalledTimes(1), { timeout: ms(10_000) })
+    expect(state().lastRestart).toMatchObject({ ok: false, reason: REFUSAL })
+    expect(restarts.finishing).toBe(false)
+  })
+
+  it('a helper that neither ends nor leaves a result is waited for 10 minutes, and then another restart may begin', async () => {
+    vi.useFakeTimers()
+    try {
+      record({ helper: HELPER })
+      const onLateResult = vi.fn()
+      const restarts = startAs(A, { helperRuns: () => Promise.resolve(true), onLateResult })
+      await vi.advanceTimersByTimeAsync(HELPER_LIMIT_MS - 5_000)
+      expect(restarts.finishing).toBe(true)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(restarts.finishing).toBe(false)
+      expect(onLateResult).toHaveBeenCalledTimes(1)
+      expect(state().lastRestart).toMatchObject({ ok: false, reason: `the restart left no result, and ${A.version} runs` })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a wait at a Wave boundary is not ended by the start, only by that result; the service does not look at it before', async () => {

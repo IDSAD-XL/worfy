@@ -137,8 +137,11 @@ export function metadataPath(platform, target) {
 /** A pid as a number, or null when the list does not give one. */
 const pidOf = (value) => (typeof value === 'number' && Number.isInteger(value) ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : null)
 
-/** A command of `ps` whose program runs a script: node, python or a shell, a login shell (`-zsh`) too. */
-const RUNS_A_SCRIPT = /^-?(?:\S*\/)?(?:node|bun|deno|python[\d.]*|env|(?:ba|z|da)?sh)(?= )/
+/**
+ * A command of `ps` whose program runs a script: node, python, perl, ruby or a shell, a login shell (`-zsh`) too. The
+ * folder of the program may have a space in its name; ` -` and ` /` end it, for there its arguments begin.
+ */
+const RUNS_A_SCRIPT = /^-?(?:\/(?:(?! [-/]).)*\/|\S*\/)?(?:node[\d.]*|bun|deno|[Pp]ython[\d.]*|perl[\d.]*|ruby[\d.]*|env|(?:ba|z|da|k|c|tc|fi)?sh)(?= )/
 
 /**
  * The processes of the copy that run, each as { pid, line, outside }: `line` is `<pid> <command>` (the
@@ -1069,6 +1072,10 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
       ? `the stable copy at ${logical} is running. Quit it (stop Autopilot first, or wait for the gap between waves), then run this again.`
       : `worfy was opened before the restart had ended: ${retry}. Nothing was changed.`
 
+  // The main program of the copy without arguments, not there while the worfy of --wait-pid ran. With arguments it may be
+  // a child of that worfy: the same program runs scripts as node. Windows lists no arguments, so there none is known.
+  const openedByHand = (each) => platform !== 'win32' && !own.has(each.pid) && [...spellings].some((spelling) => each.line === `${each.pid} ${spelling}/Contents/MacOS/${APP}`)
+
   // `wait`: worfy has quit (--wait-pid), and its children get WAIT_LIMIT_MS to quit too (worfy-polish ticket 53).
   // A process of the copy started outside worfy is not waited for: it is refused at once, by name (ticket 58).
   const refuseIfRunning = (wait = false) => {
@@ -1079,6 +1086,11 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
       if (outside.length > 0) {
         process.stderr.write(`${lines.join('\n')}\n`)
         fail(startedOutside(outside, retry))
+      }
+      // worfy opened by hand while its children quit is not waited for either: it does not quit by itself.
+      if (wait && found.some(openedByHand)) {
+        process.stderr.write(`${lines.join('\n')}\n`)
+        fail(opened())
       }
       return lines
     }

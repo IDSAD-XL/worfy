@@ -6,6 +6,7 @@
 // written down only when it did not start after it was written down. Off Windows each of these leads a process group
 // (spawned `detached`), and the group is asked for: the leader may be gone while what it started goes on, and a pid is
 // not given out again while a group has it.
+import { uptime as systemUptime } from 'node:os'
 import { z } from 'zod'
 import { runFile } from '../agent/env'
 import { readWindowsProcessStarts } from '../claude-home/registry'
@@ -53,8 +54,12 @@ const startOf: StartOf = async (pid, platform) => {
   })
 }
 
-/** Whether `started`, or off Windows anything of its group, still runs. Not known counts as running. */
-export async function stillRuns(started: StartedProcess, platform: NodeJS.Platform = process.platform, start: StartOf = startOf): Promise<boolean> {
+/**
+ * Whether `started`, or off Windows anything of its group, still runs. Not known counts as running. A group whose leader
+ * is gone has no start to compare, but one written down before the system started (`uptime`, in seconds) is over: the
+ * number belongs to others now.
+ */
+export async function stillRuns(started: StartedProcess, platform: NodeJS.Platform = process.platform, start: StartOf = startOf, uptime: () => number = systemUptime): Promise<boolean> {
   const windows = platform === 'win32'
   try {
     process.kill(windows ? started.pid : -started.pid, 0)
@@ -63,6 +68,7 @@ export async function stillRuns(started: StartedProcess, platform: NodeJS.Platfo
     return false
   }
   const at = await start(started.pid, platform)
-  if (at === 'gone') return !windows
-  return at === null || at <= Date.parse(started.at) + SLACK_MS
+  const until = Date.parse(started.at) + SLACK_MS
+  if (at === 'gone') return !windows && until >= Date.now() - uptime() * 1000
+  return at === null || at <= until
 }

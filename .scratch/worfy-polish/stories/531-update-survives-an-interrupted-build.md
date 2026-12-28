@@ -11,33 +11,31 @@ Kind: pr · Epic: worfy-polish · Ticket: 531 · PR: - · Language: ru
 
 ## 2. Сначала узнать, не идёт ли ещё прежний шаг
 
-Code: `src/main/update/build.ts:493-502` · key lines: 495, 499, 502
+Code: `src/main/update/build.ts:490-497` · key lines: 492, 495, 497
 
 ```ts
     const earlier = await this.earlierStep()
     if (this.stopped) return failed()
     if (earlier !== null) {
-      this.earlierAtWork = true
       const reason = `a build that worfy left behind is still at work (process ${earlier}): try again once it has ended`
       note(`${reason}. Nothing was changed in ${clone}.`)
       return failed({ reason })
     }
-    this.stepTo('fetch')
-    this.removeLocks(clone)
+    this.cloneIsFree = true
 ```
 
-- Что делает: ждёт до 10 секунд шаг, который оставил прежний worfy. Если он не кончился, сборка кончается с причиной и ничего не меняет. Замки убираются только после этого.
-- Почему здесь: ticket требует убирать замки перед git-шагами и только когда собственной сборки нет.
+- Что делает: ждёт до 10 секунд шаг, который оставил прежний worfy. Если он не кончился, сборка кончается с причиной и ничего не меняет. Это первое, что делает сборка: пока `cloneIsFree` не стал `true`, её конец не убирает ни `dist`, ни запись о шаге.
+- Почему здесь: ticket требует убирать замки перед git-шагами и только когда собственной сборки нет. Первым этот вопрос стоит после review: раньше сборка без pnpm забывала о живом шаге.
 - Без него: замок живого git был бы удалён, и два git писали бы в один index.
 - Требование: [Что делаем](../issues/531-update-survives-an-interrupted-build.md#что-делаем)
 - Риски и пробелы test-ов: шаг, который начал worfy без этого исправления, в состоянии не записан: его никто не ждёт.
 
 ## 3. Тот ли это процесс
 
-Code: `src/main/update/left-process.ts:57-68` · key lines: 60, 67
+Code: `src/main/update/left-process.ts:62-74` · key lines: 65, 72, 73
 
 ```ts
-export async function stillRuns(started: StartedProcess, platform: NodeJS.Platform = process.platform, start: StartOf = startOf): Promise<boolean> {
+export async function stillRuns(started: StartedProcess, platform: NodeJS.Platform = process.platform, start: StartOf = startOf, uptime: () => number = systemUptime): Promise<boolean> {
   const windows = platform === 'win32'
   try {
     process.kill(windows ? started.pid : -started.pid, 0)
@@ -46,12 +44,13 @@ export async function stillRuns(started: StartedProcess, platform: NodeJS.Platfo
     return false
   }
   const at = await start(started.pid, platform)
-  if (at === 'gone') return !windows
-  return at === null || at <= Date.parse(started.at) + SLACK_MS
+  const until = Date.parse(started.at) + SLACK_MS
+  if (at === 'gone') return !windows && until >= Date.now() - uptime() * 1000
+  return at === null || at <= until
 }
 ```
 
-- Что делает: спрашивает систему о процессе (вне Windows о всей его группе) и сравнивает время старта с записанным. Время неизвестно — процесс считается живым.
+- Что делает: спрашивает систему о процессе (вне Windows о всей его группе) и сравнивает время старта с записанным. Время неизвестно — процесс считается живым. Если лидера группы нет, запись старше старта системы считается законченной.
 - Почему здесь: ticket требует не удалять замок живого процесса; почему вопрос вынесен в отдельный файл, говорит его начало: им пользуются и сборка, и перезапуск.
 - Без него: чужая программа, получившая тот же pid, остановила бы все сборки.
 - Требование: [Что делаем](../issues/531-update-survives-an-interrupted-build.md#что-делаем)
@@ -59,7 +58,7 @@ export async function stillRuns(started: StartedProcess, platform: NodeJS.Platfo
 
 ## 4. Какие замки и где
 
-Code: `src/main/update/build.ts:568-582` · key lines: 571, 572, 576
+Code: `src/main/update/build.ts:578-592` · key lines: 581, 582, 586
 
 ```ts
   private removeLocks(clone: string): void {
@@ -87,7 +86,7 @@ Code: `src/main/update/build.ts:568-582` · key lines: 571, 572, 576
 
 ## 5. Недоделанный clone
 
-Code: `src/main/update/build.ts:162-171` · key lines: 164, 166, 169
+Code: `src/main/update/build.ts:165-174` · key lines: 167, 169, 172
 
 ```ts
 function wholeRepository(clone: string): boolean {
@@ -110,7 +109,7 @@ function wholeRepository(clone: string): boolean {
 
 ## 6. Последний взгляд перед заменой
 
-Code: `scripts/install-stable.mjs:1259-1262` · key lines: 1261
+Code: `scripts/install-stable.mjs:1271-1274` · key lines: 1273
 
 ```js
       if (platform === 'win32') cpSync(realpathSync(source), staging, { recursive: true })
@@ -127,13 +126,14 @@ Code: `scripts/install-stable.mjs:1259-1262` · key lines: 1261
 
 ## 7. Итог, который пришёл после старта
 
-Code: `src/main/update/restart.ts:423-438` · key lines: 426, 430, 437
+Code: `src/main/update/restart.ts:426-442` · key lines: 430, 434, 441
 
 ```ts
   private async settleLate(helper: StartedProcess): Promise<void> {
     const { helperRuns = stillRuns, onLateResult } = this.options
+    const deadline = Date.now() + HELPER_LIMIT_MS
     try {
-      while (await helperRuns(helper)) {
+      while (!existsSync(resultFile(this.options.dir)) && Date.now() < deadline && (await helperRuns(helper))) {
         await new Promise((resolve) => setTimeout(resolve, HELPER_LOOK_MS))
         if (this.quittingNow) return
       }
@@ -148,7 +148,7 @@ Code: `src/main/update/restart.ts:423-438` · key lines: 426, 430, 437
   }
 ```
 
-- Что делает: копия, открытая слишком рано, ждёт конца процесса замены, читает его итог и показывает в открытом окне. Пока она ждёт, новый перезапуск отклоняется. Итог «заменено» она оставляет новой копии.
+- Что делает: копия, открытая слишком рано, ждёт итога процесса замены или его конца, не дольше 10 минут, и показывает итог в открытом окне. Пока она ждёт, новый перезапуск отклоняется. Итог «заменено» она оставляет новой копии.
 - Почему здесь: ticket требует, чтобы человек видел, что делать; отказ появляется уже после старта этой копии.
 - Без него: worfy молчит, а отказ виден только при следующем старте.
 - Требование: [Что делаем](../issues/531-update-survives-an-interrupted-build.md#что-делаем)
@@ -215,20 +215,21 @@ Code: `src/main/update/harness-lag.ts:108-115` · key lines: 112, 114
 
 ## 11. Как проверено
 
-- 17 test-файлов: изменённые и те, что обязательны перед push, exit code 0, прошёл 531 test. До этого 62 файла, которые касаются Update-а: три красных test-а, все три исправлены.
-- Типы: exit code 0. Каждое новое правило сломано по одному, 24 mutant-а, все красные.
+- 47 test-файлов: все, что касаются Update-а, и те, что обязательны перед push, exit code 0. Изменённые test-ы ещё с `--repeats 9`: exit code 0.
+- Типы и eslint: exit code 0. Каждое новое правило сломано по одному: 24 mutant-а до review и 13 после, все красные. Один из них сначала выжил, test исправлен.
+- Каждое исправление после review красное на прежнем head: test-ы запущены со старыми файлами.
 - Не запускались: e2e, настоящий перезапуск, Dock, Windows.
 
 ## Проверить себя
 
 ### 1. Почему сборка сначала ждёт прежний шаг, а не убирает замки сразу?
 Ответ: замок может принадлежать живому git, который worfy оставил при падении. Убрать его значит пустить второй git в тот же index.
-Строки: `src/main/update/build.ts:493-502`
+Строки: `src/main/update/build.ts:490-497`
 
 ### 2. Почему копия, открытая слишком рано, не рассказывает об удавшейся замене?
 Ответ: замену расскажет новая копия, которую процесс поставил на место. Файл итога остаётся ей.
-Строки: `src/main/update/restart.ts:423-438`
+Строки: `src/main/update/restart.ts:426-442`
 
 ### 3. Что случится, если система не скажет, когда стартовал процесс с записанным pid?
 Ответ: он считается живым. Сборка подождёт и откажет с его номером: лучше отказ, чем удалённый замок живого git.
-Строки: `src/main/update/left-process.ts:57-68`
+Строки: `src/main/update/left-process.ts:62-74`

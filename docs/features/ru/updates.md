@@ -188,7 +188,9 @@ Update. Если worfy завершается, пока пользователь
 **Сборка.** worfy собирает в своём clone в папке данных (см. [Storage and diagnostics](storage-and-diagnostics.md)):
 `~/Library/Application Support/worfy/update/repo` на macOS, `%APPDATA%\worfy\update\repo` на Windows. Clone делается
 один раз `git clone`, потом в него делается fetch. Сборка — та же, что у `pnpm install:stable`: `pnpm install
---frozen-lockfile`, потом `pnpm package`. Между ними worfy проверяет, что Electron, который пакует `pnpm package`, лежит
+--frozen-lockfile`, потом `pnpm package`. Установка получает ещё `--config.confirmModulesPurge=false`: pnpm, которому нужно
+сделать `node_modules` заново (другой store, новое устройство), делает это, а не падает оттого, что спросить не в чем:
+terminal-а нет. Между ними worfy проверяет, что Electron, который пакует `pnpm package`, лежит
 в `node_modules/electron/dist`. Если его загрузка после прошлой установки не закончилась, `pnpm install` её заново не
 запускает, поэтому сборка запускает `node node_modules/electron/install.js` отдельным шагом и проверяет снова. Electron
 так и нет или нет вообще `node_modules/electron` — сборка падает до `pnpm package`. `pnpm install` пропускается, если
@@ -201,6 +203,18 @@ Project-ов не трогаются никогда. Вывод идёт в `bui
 раз. При включённом «Update automatically» более новый commit, найденный во время сборки, собирается после неё; при
 выключенном более новый commit ждёт «Update worfy». Выход из worfy во время сборки её останавливает, и commit считается
 не собранным, а не упавшим.
+
+**После оборванной сборки** (worfy вышел или упал посреди шага) следующая сборка чинит clone сама. Убитый git оставляет
+файлы-замки, с которыми любой следующий git отказывается работать. Перед своим первым git-шагом сборка убирает из `.git`
+clone-а `index.lock`, `config.lock`, `HEAD.lock`, `shallow.lock`, замок `refs/remotes/origin/main` и замок формата reftable;
+про каждый в `build.log` есть строка. Делает она это, только когда ни один шаг прежней сборки не работает: состояние
+называет процесс идущего шага, и шаг, который остался после worfy, сборка ждёт до 10 секунд. Если он работает и дальше, в
+clone ничего не меняется, и сборка падает с «a build that worfy left behind is still at work (process <pid>): try again
+once it has ended». Сборка, которая упала раньше этой проверки по другой причине, например из-за полного диска, оставляет
+запись о шаге следующей. Tag-и сборка не загружает, и git в clone не запускает своего наблюдателя за файлами
+(`core.fsmonitor`), что бы ни просил config пользователя. Clone, оборванный раньше, чем у него появились `HEAD` и remote,
+делается заново. Clone, чьи файлы повреждены иначе, например при потере питания, не чинится: нужно удалить папку `repo`, и
+следующая сборка сделает clone заново.
 
 **Пока идёт сборка.** Main записывает в своё состояние шаг сборки перед каждым процессом, который запускает, и каждое
 окно слышит каждое изменение; log для этого main никогда не читает. Шаги: «Fetching source» (`git clone` или `git
@@ -291,13 +305,28 @@ Update, нажатие получает отказ, который об этом
 который не вышел, причина начинается с того, что делать («quit it, then try again»), и называет его pid и программу.
 Процесс копии, который запустил не worfy, например встроенный Codex, запущенный в terminal-е, не ждут: в замене сразу
 отказано с «Codex is open in a terminal (pid N): close it, then press Restart now again». Свои процессы worfy узнаёт по
-их родителям. Перезапуску нужен системный `node`; без него на нажатие приходит отказ с «node was not found: a restart
+их родителям. На macOS программа, у которой путь копии только среди аргументов, например `tail -f`, не считается; node,
+python, perl, ruby и shell, которые запускают script из копии, считаются.
+
+Процессы проверяются ещё раз прямо перед заменой: worfy, который тем временем открыли руками, например из Dock, на ходу не
+заменяется. Когда отдельный процесс закончился, такой worfy показывает «worfy was not updated to <version>: worfy was opened
+before the restart had ended: press Restart now again. Nothing was changed.», а сборка остаётся готовой. До этого, но не
+дольше 10 минут, «Restart now» и «Roll back» отвечают отказом «the last restart has not ended yet: try again in a moment».
+На macOS отдельный процесс кончается сразу, если worfy открыли, пока процессы старой копии ещё завершаются; на Windows он
+ждёт свои две минуты, и причина тогда просит закрыть копию.
+
+Чем кончился перезапуск, решает работающая копия. Если это новая, Update считается установленным, хотя отдельный процесс не
+смог записать `worfy-stable.json` или свой результат. Если это старая и результата нет, worfy показывает «worfy was not
+updated to <version>: the restart left no result, and <old version> runs».
+
+Перезапуску нужен системный `node`; без него на нажатие приходит отказ с «node was not found: a restart
 into an Update needs it (Settings → Health)».
 
 **Harness после Update.** При первом старте новой копии worfy ставит её Harness, если установленный устарел или его нет,
 без второго диалога и только один раз. Claude Code берёт его со следующей Session. Сбой показывает «The Harness was not
 updated» с «Open Health», а строка Harness в version popover-е — своё состояние
-ошибки с Retry, и на chip-е красная точка. Подробности — на странице
+ошибки с Retry, и на chip-е красная точка. Когда Harness встал, через Retry или руками, при следующем старте toast не
+возвращается. Старая копия, открытая до замены, оставляет установку новой. Подробности — на странице
 [Harness](harness.md#installing-from-the-app).
 
 **Harness out of date.** Harness, который отстаёт от Harness этой копии, виден в трёх местах. Кнопка «Update Harness» в
@@ -417,7 +446,8 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |
 | Продолжение Orchestrator-ов после перезапуска на границе Wave | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, тексты в `src/shared/agent/continue-plan.ts` |
 | Harness при первом старте после перезапуска | `src/main/update/harness-after-update.ts` |
-| Harness out of date | `src/main/update/harness-lag.ts` |
+| Harness out of date; конец «The Harness was not updated» | `src/main/update/harness-lag.ts` |
+| Работает ли ещё шаг сборки или процесс перезапуска, оставшийся после worfy | `src/main/update/left-process.ts` |
 | What's new | `src/main/update/whats-new.ts` |
 | Номер сборки и версия в том виде, как её называет экран | `scripts/build-version.ts`, `src/main/build-number.ts`, `src/shared/version-number.ts` |
 | Замена, `--keep-previous`, `--rollback`, `--wait-pid`, `--relaunch`, `--result` | `scripts/install-stable.mjs` |
@@ -432,8 +462,8 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Update worfy» в Command palette | `src/renderer/palette/commands.ts` |
 | Акцент «Update Harness» | `src/renderer/harness/harness-lines.ts` |
 
-Файлы Update лежат в `<папка данных>/update`: `state.json`, clone `repo`, `build.log`, `restart.json` (что делает
-перезапуск и из какой копии; после перезапуска на границе Wave ещё и Project-ы, которым писали, `waveBoundary`), `result.json` (что записал помощник) и `restart.log` (что помощник напечатал). Переменные
+Файлы Update лежат в `<папка данных>/update`: `state.json` (во время шага сборки ещё и его процесс, `buildProcess`), clone `repo`, `build.log`, `restart.json` (что делает
+перезапуск, из какой копии и каким процессом, `helper`; после перезапуска на границе Wave ещё и Project-ы, которым писали, `waveBoundary`), `result.json` (что записал помощник) и `restart.log` (что помощник напечатал). Переменные
 окружения для test-ов: `WORFY_UPDATE=1` включает Update в неупакованной сборке, `WORFY_UPDATE_API` подменяет адрес GitHub
 API, `WORFY_UPDATE_REPO` — репозиторий clone-а, `WORFY_UPDATE_BUILD` — команду сборки, `WORFY_UPDATE_STABLE` — место
 Stable copy, `WORFY_UPDATE_QUIET_MINUTES` — 20 минут тишины `main` (целое число; `0` — собирать сразу, не больше суток).
@@ -441,7 +471,7 @@ Stable copy, `WORFY_UPDATE_QUIET_MINUTES` — 20 минут тишины `main` 
 Test-ы: stub GitHub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`,
 `test/unit/update-idle.test.ts`,
-`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`,
+`test/contract/update-restart.test.ts`, `test/unit/update-restart-late.test.ts`, `test/unit/update-left-process.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`,
 `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`, `test/unit/update-whats-new.test.ts`,
 `test/unit/install-stable-update.test.ts`; интерфейс — в `test/unit/update-chip.test.tsx`,
 `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`, `test/unit/whats-new-view.test.tsx`, и e2e

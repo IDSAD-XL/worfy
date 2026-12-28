@@ -63,13 +63,16 @@ export const BUILD_TOOLS = ['git', 'node', 'pnpm'] as const
 export const GIT_STEP_TIMEOUT_MS = 30 * 60 * 1000
 
 /**
- * The checkout settings of the clone: the bytes of `main`, whatever the machine's git asks for
+ * The settings of the clone. The first two are of the checkout: the bytes of `main`, whatever the machine's git asks for
  * (Git for Windows defaults to core.autocrlf=true). The repository's own .gitattributes still
- * applies; with core.eol=lf a `text=auto` file comes out as it is in the repository.
+ * applies; with core.eol=lf a `text=auto` file comes out as it is in the repository. The last keeps git from starting its
+ * file watcher (core.fsmonitor of the person's own config): it stays in the process group of the step that started it,
+ * and that step would seem to run for ever (worfy-polish ticket 531).
  */
-const CHECKOUT_CONFIG = [
+const CLONE_CONFIG = [
   ['core.autocrlf', 'false'],
   ['core.eol', 'lf'],
+  ['core.fsmonitor', 'false'],
 ] as const
 
 /**
@@ -294,8 +297,11 @@ export class UpdateBuilder implements UpdateBuilds {
   private progress: UpdateBuild | null = null
   /** Why the last build did not begin, when that left another one ready. */
   private notBegun: Error | null = null
-  /** A step of an earlier worfy's build is at work in the clone: this build changed nothing there. */
-  private earlierAtWork = false
+  /**
+   * No step of an earlier worfy's build is at work in the clone, so far as this build knows: none is written down, or
+   * earlierStep() saw it end. Until then nothing in the clone is changed, and what is written down stays for the next build.
+   */
+  private cloneIsFree = false
 
   constructor(private readonly options: UpdateBuilderOptions) {}
 
@@ -384,7 +390,7 @@ export class UpdateBuilder implements UpdateBuilds {
     const progress: UpdateBuild = { phase: 'building', sha, version, startedAt }
     this.progress = progress
     this.notBegun = null
-    this.earlierAtWork = false
+    this.cloneIsFree = readUpdateState(this.options.stateFile()).buildProcess === undefined
     let begun = false
     let end: UpdateBuild
     try {
@@ -413,10 +419,11 @@ export class UpdateBuilder implements UpdateBuilds {
     // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
     // SHA is built again by itself rather than counted as failed.
     if (this.stopped) return
-    // Its steps have ended; a build that was stopped leaves the last one's process for the next to look at.
-    if (!this.earlierAtWork) this.keepProcess(null)
+    // Its steps have ended; a build that was stopped leaves the last one's process for the next to look at, and so does one
+    // that ended before it knew whether the step of an earlier build had.
+    if (this.cloneIsFree) this.keepProcess(null)
     // The room its app took goes first: the state needs some.
-    if (end.phase === 'failed' && !this.earlierAtWork) {
+    if (end.phase === 'failed' && this.cloneIsFree) {
       await removeTreeAsync(join(this.options.dir, 'repo', 'dist')).catch((error: unknown) => console.error('[update] the dist of the failed build could not be removed', error))
       if (this.stopped) return
     }
@@ -478,6 +485,17 @@ export class UpdateBuilder implements UpdateBuilds {
     const log = this.logFile
     const note = (text: string): void => this.note(text)
     const failed = (extra: Partial<UpdateBuild> = {}): UpdateBuild => ({ phase: 'failed', sha: update.sha, version: update.version, log, ...extra })
+    const clone = join(dir, 'repo')
+    // Before anything that can fail the build: how it ends depends on the answer (run).
+    const earlier = await this.earlierStep()
+    if (this.stopped) return failed()
+    if (earlier !== null) {
+      const reason = `a build that worfy left behind is still at work (process ${earlier}): try again once it has ended`
+      note(`${reason}. Nothing was changed in ${clone}.`)
+      return failed({ reason })
+    }
+    this.cloneIsFree = true
+
     const captured = await this.options.env()
     if (captured.from === 'fallback' && captured.error !== null) note(`The environment of the login shell was not read; the build runs with a minimal one: ${captured.error}`)
     const env = withoutTokens(captured.env)
@@ -488,28 +506,20 @@ export class UpdateBuilder implements UpdateBuilds {
       return failed({ missing })
     }
 
-    const clone = join(dir, 'repo')
     const step = (tool: string, args: readonly string[], cwd = clone): Promise<boolean> => this.step(tool, args, cwd, env, log)
-    const earlier = await this.earlierStep()
-    if (this.stopped) return failed()
-    if (earlier !== null) {
-      this.earlierAtWork = true
-      const reason = `a build that worfy left behind is still at work (process ${earlier}): try again once it has ended`
-      note(`${reason}. Nothing was changed in ${clone}.`)
-      return failed({ reason })
-    }
     this.stepTo('fetch')
     this.removeLocks(clone)
     if (existsSync(join(clone, '.git')) && wholeRepository(clone)) {
-      // The remote and the checkout settings are the configured ones, whatever the clone had.
+      // The remote and the settings of the clone are the configured ones, whatever the clone had.
       if (!(await step('git', ['remote', 'set-url', 'origin', repo]))) return failed()
-      for (const [key, value] of CHECKOUT_CONFIG) if (!(await step('git', ['config', key, value]))) return failed()
-      if (!(await step('git', ['fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main']))) return failed()
+      for (const [key, value] of CLONE_CONFIG) if (!(await step('git', ['config', key, value]))) return failed()
+      // No tags: the build reads none, and the lock a killed git left on one would fail every fetch.
+      if (!(await step('git', ['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']))) return failed()
     } else {
       // A clone that did not finish leaves a folder without a whole .git, and git clone refuses a folder with files.
       if (existsSync(clone)) removeTree(clone)
       // `-c` of git clone is written into the new clone's config and applies to its first checkout too.
-      const config = CHECKOUT_CONFIG.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+      const config = CLONE_CONFIG.flatMap(([key, value]) => ['-c', `${key}=${value}`])
       if (!(await step('git', ['clone', ...config, '--', repo, clone], dir))) return failed()
     }
     if (this.stopped) return failed()

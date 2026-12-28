@@ -197,7 +197,9 @@ build removes `index.lock`, `config.lock`, `HEAD.lock`, `shallow.lock`, the lock
 reftable format from `.git` of the clone, with a line in `build.log` for each. It does so only when no step of an earlier
 build is at work: the state names the process of the step that runs, and a step that worfy left behind is waited for up to 10 seconds. When it
 goes on after that, nothing in the clone is changed and the build fails with "a build that worfy left behind is still at work (process
-<pid>): try again once it has ended". A clone cut off before it had its `HEAD` and its remote is made again. A clone whose
+<pid>): try again once it has ended". A build that fails for another reason before that look, such as a full disk, leaves the record of the
+step for the build after it. The build fetches no tags and starts no file watcher of git in the clone (`core.fsmonitor`), whatever the
+config of the user's git asks for. A clone cut off before it had its `HEAD` and its remote is made again. A clone whose
 files are damaged in another way, for example by a power loss, is not repaired: delete the folder `repo`, and the next build clones anew.
 
 **While it builds.** Main writes the step the build runs into its state before each process it starts, and every
@@ -280,11 +282,13 @@ still runs at its place after the wait, nothing is changed: the old copy starts 
 to <version>: <reason>". The processes are looked at once more right before the swap: worfy opened by hand meanwhile, from the Dock
 for example, is not replaced while it runs. It shows "worfy was not updated to <version>: worfy was opened before the restart had
 ended: press Restart now again. Nothing was changed." as soon as the separate process has ended, and the build stays ready. Until
-then "Restart now" and "Roll back" are refused with "the last restart has not ended yet: try again in a moment". For a process that did not quit the reason starts with what to do ("quit it, then try
+then, 10 minutes at most, "Restart now" and "Roll back" are refused with "the last restart has not ended yet: try again in a moment". On macOS
+the separate process ends at once when worfy is opened while the processes of the old copy still quit; on Windows it waits its two
+minutes, and the reason then says to quit the copy. For a process that did not quit the reason starts with what to do ("quit it, then try
 again") and names its pid and program. A process of the copy that worfy did not start, such as the bundled Codex
 run in a terminal, is not waited for: the swap is refused at once with "Codex is open in a terminal (pid N): close
 it, then press Restart now again". worfy tells its own processes by their parents. On macOS a program that only has a path of the copy among its arguments, such as
-`tail -f`, does not count; node, python or a shell that runs a script of the copy does.
+`tail -f`, does not count; node, python, perl, ruby or a shell that runs a script of the copy does.
 
 The copy that runs has the last word on how the restart ended. When it is the new one, the Update counts as installed, though the separate
 process could not write `worfy-stable.json` or its result. When it is the old one and there is no result, worfy shows "worfy was not

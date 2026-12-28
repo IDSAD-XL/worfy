@@ -311,6 +311,8 @@ export interface RestartsOptions {
 
 /** How often the start looks whether the helper of the last restart has ended. */
 const HELPER_LOOK_MS = 1000
+/** And for how long: the helper waits four minutes at most (WAIT_LIMIT_MS of scripts/install-stable.mjs, twice), then copies the app. */
+export const HELPER_LIMIT_MS = 10 * 60 * 1000
 
 /** What a restart that may go ahead does. */
 interface Plan {
@@ -417,13 +419,15 @@ export class Restarts {
   }
 
   /**
-   * Waits for the end of the helper, whose last act is the result, and tells that result. One that says done is left for
+   * Waits for the end of the helper and tells its result. The result is its last act, so the wait ends with it, whatever
+   * goes on in the process group of the helper; and it ends at HELPER_LIMIT_MS. A result that says done is left for
    * the copy the helper put in place: this one, started before the swap, runs on from where it was moved to.
    */
   private async settleLate(helper: StartedProcess): Promise<void> {
     const { helperRuns = stillRuns, onLateResult } = this.options
+    const deadline = Date.now() + HELPER_LIMIT_MS
     try {
-      while (await helperRuns(helper)) {
+      while (!existsSync(resultFile(this.options.dir)) && Date.now() < deadline && (await helperRuns(helper))) {
         await new Promise((resolve) => setTimeout(resolve, HELPER_LOOK_MS))
         if (this.quittingNow) return
       }

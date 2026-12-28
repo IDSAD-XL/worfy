@@ -46,6 +46,11 @@ describe('a process an earlier worfy started', () => {
     const leader = children.at(-1) as ChildProcess
     await vi.waitFor(() => expect(leader.exitCode).toBe(0), { timeout: ms(10_000) })
     expect(await stillRuns(left)).toBe(true)
+    // Written down before the system started: the number of the group belongs to others by now.
+    const gone = (): Promise<'gone'> => Promise.resolve('gone')
+    const hourAgo = { ...left, at: new Date(Date.now() - 3_600_000).toISOString() }
+    expect(await stillRuns(hourAgo, process.platform, gone, () => 7_200)).toBe(true)
+    expect(await stillRuns(hourAgo, process.platform, gone, () => 1_800)).toBe(false)
   })
 
   it('counts as running when the system does not say since when; on Windows one the system does not know is gone', async () => {
