@@ -34,7 +34,7 @@ const input: AssistantSessionOptionsInput = {
 }
 const gate = (events: AgentEvent[] = []) => new PermissionGate((event) => void events.push(event), () => undefined)
 const full = (chat: 'new' | 'resume' = 'new') =>
-  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'] }, functions, dataFolders: ['/data'], harnessHomes: ['/home/someone/.claude/worfy-harness'] })
+  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'], refuse: (tool, given) => (tool === 'mcp__claude_ai_Atlassian__getJiraIssue' ? `refused ${JSON.stringify(given)}` : null) }, functions, dataFolders: ['/data'], harnessHomes: ['/home/someone/.claude/worfy-harness'] })
 
 /** What a wake started Claude Code with before ticket 556, word for word. */
 const WAKE = {
@@ -54,6 +54,13 @@ const WAKE = {
   maxTurns: 40,
   plugins: [{ type: 'local', path: plugin, skipMcpDiscovery: true }],
 }
+
+it('a call worfy refuses the Chat is stopped by a hook, which holds under bypassPermissions too (worfy-polish 564)', async () => {
+  const hook = full().hooks?.PreToolUse?.[0]?.hooks[0]
+  const asked = (tool: string): unknown => hook?.({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { cloudId: 'c' }, tool_use_id: 't' } as never, 't', { signal: new AbortController().signal })
+  await expect(asked('mcp__claude_ai_Atlassian__getJiraIssue')).resolves.toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'refused {"cloudId":"c"}' } })
+  await expect(asked('Bash')).resolves.toEqual({})
+})
 
 describe('what stays as it was', () => {
   it('a wake: every option, and no other', () => {

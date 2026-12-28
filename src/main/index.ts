@@ -20,7 +20,7 @@ import { chatWorking, onChatWork } from './assistant/session/chat-work'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
 import { startCheckScheduler } from './assistant/schedule/app'
-import { appSourceCheck, sourceChecks } from './assistant/sources/app'
+import { appJiraCheck, appSourceCheck, sourceChecks } from './assistant/sources/app'
 import { registerSlackCheck } from './assistant/sources/slack'
 import { registerJiraCheck } from './assistant/sources/jira'
 import { toEveryWindow } from './broadcast'
@@ -340,7 +340,7 @@ function start(): void {
       // The Jira check (worfy-assistant ticket 13): changes in the user's issues through their claude.ai connector, once
       // an hour by default and only once the person turns it on. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', registerJiraCheck(sourceChecks(), (recipe) => appSourceCheck(recipe)))
+        app.on('will-quit', registerJiraCheck(sourceChecks(), appJiraCheck()))
       } catch (error) {
         console.error('[assistant] the Jira check was not registered', error)
       }

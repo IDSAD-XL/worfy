@@ -28,6 +28,16 @@ export interface ProjectFacts {
   privateSkills?: string
 }
 
+/** A Jira site the claude.ai connectors of the person give, with their switch for it in Settings → Assistant (worfy-polish 564). */
+export interface JiraSiteFacts {
+  site: string
+  cloudId: string
+  /** The connectors that give it, by their names. */
+  connectors: string[]
+  /** False: the person turned it off, so it is not asked. */
+  on: boolean
+}
+
 export interface ChatFacts {
   timeZone: string
   /** The language of worfy's Guide: the one the person reads. */
@@ -35,6 +45,8 @@ export interface ChatFacts {
   /** The folder of the person's own skills. */
   skills: string
   projects: ProjectFacts[]
+  /** The Jira sites the check of Jira found; absent: it found none yet. */
+  jiraSites?: JiraSiteFacts[]
 }
 
 /** How long a message of the person waits for the facts. */

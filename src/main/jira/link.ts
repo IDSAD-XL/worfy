@@ -13,15 +13,18 @@
 // that is only opened its pages, MAX_JIRA_PAGES at most. So the person waits for one call of the list at most. The
 // comments, a call per issue, and the pages read after them take minutes: there the list takes turns, a call each.
 //
+// A Project works with one site (worfy-polish ticket 564). Which one, the person says once when there are several: before
+// that nothing is read through an Integration worfy picked by itself.
+//
 // The first Start work of a Project turns the Integration to Read only for its Sessions, once per Integration
 // (readOnlyOnce): a person who sets All again keeps it.
 import { join } from 'node:path'
 import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
-import type { JiraScreen } from '../../shared/ipc/jira'
+import type { JiraScreen, JiraSitePlace } from '../../shared/ipc/jira'
 import type { JiraReading } from '../../shared/jira/context'
 import type { OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../shared/jira/open-epics'
-import type { JiraAccess, JiraState } from '../../shared/jira/state'
+import { samePlace, type JiraAccess, type JiraPlaceNow, type JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
@@ -55,6 +58,14 @@ export interface JiraLinksDeps {
 
 const refuse = (message: string): JiraFailed => new JiraFailed({ kind: 'refused', message })
 const hostOf = (url: string): string => new URL(url).host
+
+/** Several sites can be read, and the person has not said which one is the Project's. */
+class SiteWanted extends Error {
+  constructor() {
+    super('This Project reaches several Jira sites. Choose which one is its own.')
+    this.name = 'SiteWanted'
+  }
+}
 
 /** The failure as the view shows it, `readAt` being when the epic still on the screen was read; `kept` — from the disk. */
 function failedState(failure: JiraFailure, now: Date, readAt: string | null, kept = false): JiraState {
@@ -141,6 +152,8 @@ export class JiraLinks {
   private readonly listed = new Map<string, { name: string; reads: boolean }[]>()
   private readonly readings: JiraReadings
   private listening = false
+  /** The Integration of a Project whose sign-in reaches several sites, none of them the Project's: known once it was asked. */
+  private readonly several = new Map<string, string>()
 
   constructor(private readonly deps: JiraLinksDeps) {
     this.pace = new JiraPace(deps.now)
@@ -211,7 +224,7 @@ export class JiraLinks {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
       const { client, store, integration } = this.source(projectId, { run })
       const { site, read, began, opened } = await this.pace.ahead(integration.id, async () => {
-        const site = await this.siteOf(client, store, ref.host, by !== undefined)
+        const site = await this.siteOf(projectId, integration, client, store, ref.host, by !== undefined)
         this.checkSource(projectId, project, integration)
         store.knowSite(site)
         const read = await readEpic(client, site, by?.id ?? ref.key, this.deps.now)
@@ -287,7 +300,7 @@ export class JiraLinks {
       const opened = this.readings.keptOf(projectId, id)?.opened ?? undefined
       const snapshot = this.snapshotOf(projectId, id, store)
       if (snapshot === undefined) throw refuse('worfy does not have this epic any more. Open it by its key again.')
-      if (store.settings() === undefined && opened !== undefined) store.setSource(this.source(projectId).integration.id, opened.site)
+      if (store.settings() === undefined && opened !== undefined) this.setSource(projectId, store, this.source(projectId).integration.id, opened.site)
       store.setField(snapshot, field, on)
       this.deps.changed(projectId)
       return this.screen(projectId, epicFrom(store, snapshot))
@@ -319,7 +332,7 @@ export class JiraLinks {
       const before = this.openedKey(projectId, id) ?? parseJiraRef(url)?.key
       const { site, whole } = await cancellable(run, async () => {
         const { of, read, began } = await this.pace.ahead(integration.id, async () => {
-          const of = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
+          const of = await this.siteOf(projectId, integration, client, store, parseJiraRef(url)?.host ?? null)
           this.checkSource(projectId, project, integration)
           store.knowSite(of)
           const began = this.readings.keep(projectId, id, project, integration.id, of.id)
@@ -333,7 +346,7 @@ export class JiraLinks {
       if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.
         this.checkSite(store, site)
-        store.setSource(integration.id, site)
+        this.setSource(projectId, store, integration.id, site)
         readOnlyOnce(dataDir, this.deps.integrations())
         store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole, before)
         this.readings.forget(projectId, id)
@@ -364,6 +377,50 @@ export class JiraLinks {
     }
   }
 
+  /** The sites each Integration of the Project reaches, for the person to choose from. One that does not answer hides no other. */
+  async sites(projectId: string): Promise<JiraSitePlace[]> {
+    return Promise.all(
+      this.on(projectId).map(async (integration) => {
+        const about = { integrationId: integration.id, label: integration.label }
+        try {
+          const sites = await this.clientOf(projectId, integration).sites()
+          return { ...about, sites: sites.map(({ id, url }) => ({ id, name: hostOf(url) })), reason: sites.length === 0 ? 'This sign-in reaches no Jira site.' : null }
+        } catch (error) {
+          return { ...about, sites: [], reason: error instanceof JiraFailed ? jiraFailureText(error.failure, this.deps.now()) : 'Jira was not read. Try again.' }
+        }
+      }),
+    )
+  }
+
+  /**
+   * Makes `siteId`, read through that Integration, the site of the Project; a throw says why not. While an epic is In work only
+   * its own site is taken (checkSite). What was read of the site of before is dropped, and its reads end.
+   */
+  async chooseSite(projectId: string, integrationId: string, siteId: string): Promise<JiraScreen> {
+    const project = this.deps.project(projectId)
+    const integration = this.on(projectId).find((each) => each.id === integrationId)
+    try {
+      if (integration === undefined) throw new JiraFailed({ kind: 'off' })
+      const site = (await this.clientOf(projectId, integration).sites()).find((each) => each.id === siteId)
+      if (site === undefined) throw refuse('This sign-in does not reach that site any more.')
+      this.checkSource(projectId, project, integration)
+      const store = this.store(projectId)
+      this.checkSite(store, site)
+      const before = store.settings()
+      if (before?.integrationId !== integrationId || before.site.id !== siteId) this.readings.dropAll(projectId)
+      this.setSource(projectId, store, integrationId, site)
+    } catch (error) {
+      throw error instanceof JiraFailed ? new Error(jiraFailureText(error.failure, this.deps.now())) : error
+    }
+    this.deps.changed(projectId)
+    return this.screen(projectId, null)
+  }
+
+  private setSource(projectId: string, store: JiraStore, integrationId: string, site: JiraSite): void {
+    store.setSource(integrationId, site)
+    this.several.delete(projectId)
+  }
+
   /**
    * A list of the group Open epics, from the top or from `after` on; nothing of it is kept. Its calls let an epic asked for
    * by its key go first. The person may turn to another Integration, sign-in or site while it is read: what the old one said, a
@@ -371,11 +428,16 @@ export class JiraLinks {
    *
    * What counts is a change during the read. The site kept may differ from the one read for good: nothing is In work, and
    * the sign-in does not reach the site of before.
+   *
+   * The words of a search are for the Jira they were typed for: no other one is asked for them, and such a read is not begun anew.
    */
   async openEpics(projectId: string, list: OpenEpicsList, after: OpenEpicsNext | null): Promise<OpenEpics> {
     let from = after
+    const another = (now: JiraPlaceNow | null): boolean => list.kind === 'found' && list.place !== undefined && now !== null && !samePlace(list.place, now)
+    const refused: OpenEpics = { state: { kind: 'failed', message: 'This Project works with another Jira now, or with another sign-in. Search again.' }, first: false, rows: [], next: null }
     for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
       const before = this.whereNow(projectId)
+      if (another(before)) return refused
       const read = await this.readOpenEpics(projectId, list, from)
       const now = this.whereNow(projectId)
       const left = now !== null && (now.source !== before?.source || (now.siteId !== before.siteId && now.siteId !== read.siteId))
@@ -390,7 +452,7 @@ export class JiraLinks {
     const now = this.deps.now
     try {
       const { client, store, integration } = this.source(projectId, { aside: true })
-      const site = await this.siteOf(client, store, null)
+      const site = await this.siteOf(projectId, integration, client, store, null)
       const here = after !== null && after.integrationId === integration.id && after.siteId === site.id ? after : null
       const { rows, next, looked, failure } = await readOpenEpics(client, site, list, here)
       // Turned off, or removed with the Project, while Jira answered.
@@ -405,6 +467,7 @@ export class JiraLinks {
       }
       return { siteId: site.id, answer }
     } catch (error) {
+      if (error instanceof SiteWanted) return { answer: { state: { kind: 'choose-site' }, first: false, rows: [], next: null } }
       const stopped = (state: JiraState): { answer: OpenEpics } => ({ answer: { state, first: false, rows: [], next: after } })
       if (error instanceof JiraFailed) return stopped(error.failure.kind === 'off' ? { kind: 'no-integration' } : failedState(error.failure, now(), null))
       return stopped({ kind: 'failed', message: error instanceof Error && error.message !== '' ? error.message : String(error) })
@@ -412,10 +475,11 @@ export class JiraLinks {
   }
 
   /** The Integration with its sign-in, and the site, the view reads now; null when there is none. No site is kept until the first Start work, or the first field turned on or off. */
-  private whereNow(projectId: string): { source: string; siteId: string | undefined } | null {
+  private whereNow(projectId: string): JiraPlaceNow | null {
     try {
       const { integration, store } = this.source(projectId)
-      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, siteId: store.settings()?.site.id }
+      const siteId = store.settings()?.site.id
+      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, ...(siteId === undefined ? {} : { siteId }) }
     } catch {
       return null
     }
@@ -452,8 +516,9 @@ export class JiraLinks {
   }
 
   /**
-   * The Integration the view reads through: the one its links came by, else the first that is on. `run`: its Cancel ends the
-   * calls. `aside`: they go after an epic asked for by its key, and have a shorter time.
+   * The Integration the view reads through: the one the Project's site is read by, else the only one that is on. Of several
+   * none is picked while nothing is In work: the person says whose site it is. `run`: its Cancel ends the calls. `aside`: they
+   * go after an epic asked for by its key, and have a shorter time.
    */
   private source(projectId: string, { run, aside = false }: { run?: Run; aside?: boolean } = {}): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
     if (!this.listening) {
@@ -467,8 +532,20 @@ export class JiraLinks {
     const kept = store.settings()?.integrationId
     const integration = on.find((each) => each.id === kept) ?? on[0]
     if (integration === undefined) throw new JiraFailed({ kind: 'off' })
-    const place = this.place(projectId, dataDir, integration)
-    const client = new JiraClient(
+    if (this.severalOn(store, on)) throw new SiteWanted()
+    return { client: this.clientOf(projectId, integration, { run, aside }), store, integration, dataDir }
+  }
+
+  /** Several Integrations are on, and nothing says which one the Project reads through: no choice of before, no epic In work. */
+  private severalOn(store: JiraStore, on: readonly Integration[]): boolean {
+    if (on.length < 2 || on.some((each) => each.id === store.settings()?.integrationId)) return false
+    const { links, newer } = store.links()
+    return links.length + newer === 0
+  }
+
+  private clientOf(projectId: string, integration: Integration, { run, aside = false }: { run?: Run | undefined; aside?: boolean } = {}): JiraClient {
+    const place = this.place(projectId, this.dataDir(projectId), integration)
+    return new JiraClient(
       async (tool, args) => {
         run?.stop.signal.throwIfAborted()
         if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
@@ -479,7 +556,6 @@ export class JiraLinks {
         return this.orClosed(place, () => this.pace.turn(place, tool, read, 'person', form))
       },
     )
-    return { client, store, integration, dataDir }
   }
 
   private place(projectId: string, dataDir: string, integration: Integration): JiraPlace {
@@ -577,9 +653,10 @@ export class JiraLinks {
   /**
    * The site to read: the one of the address, else the Project's, else the only one. An address of any other is refused. A
    * site is known by its id: an address it had before it was renamed still names it, unless another site has that one now.
-   * `inWork`: `host` is of an epic In work, which is of the Project's site whoever has the address now.
+   * `inWork`: `host` is of an epic In work, which is of the Project's site whoever has the address now. Of several sites, with
+   * nothing In work and no address, the person says which one.
    */
-  private async siteOf(client: JiraClient, store: JiraStore, host: string | null, inWork = false): Promise<JiraSite> {
+  private async siteOf(projectId: string, integration: Integration, client: JiraClient, store: JiraStore, host: string | null, inWork = false): Promise<JiraSite> {
     const sites = await client.sites()
     const hosts = sites.map((each) => hostOf(each.url)).join(', ')
     if (sites.length === 0) throw refuse('This sign-in reaches no Jira site.')
@@ -590,6 +667,13 @@ export class JiraLinks {
       host === null
         ? (own ?? (sites.length === 1 ? sites[0] : undefined))
         : ((inWork ? own : undefined) ?? sites.find((each) => hostOf(each.url) === host) ?? (wasOwn ? own : undefined))
+    if (site === undefined && host === null) {
+      const { links, newer } = store.links()
+      if (links.length + newer === 0) {
+        this.several.set(projectId, integration.id)
+        throw new SiteWanted()
+      }
+    }
     if (site === undefined) throw refuse(host === null ? `This sign-in reaches several Jira sites: ${hosts}. Paste the address of the issue instead of its key.` : `This sign-in does not reach ${host}. It reaches ${hosts}.`)
     this.checkSite(store, site)
     return site
@@ -624,7 +708,7 @@ export class JiraLinks {
     // The Project may have left the list, or the Integration be off: that may be why.
     this.forgetGone()
     // A Cancel is no failure, and of an Integration that is off the screen itself says so.
-    if (error instanceof Cancelled || (error instanceof JiraFailed && error.failure.kind === 'off')) return this.screen(projectId, epic)
+    if (error instanceof Cancelled || error instanceof SiteWanted || (error instanceof JiraFailed && error.failure.kind === 'off')) return this.screen(projectId, epic)
     if (error instanceof JiraFailed) {
       const state = failedState(error.failure, this.deps.now(), epic?.readAt ?? null)
       if (state.kind !== 'failed' || kept === undefined || kept.issues === 0 || !this.readings.holds(kept)) return this.screen(projectId, epic, state)
@@ -633,11 +717,32 @@ export class JiraLinks {
     return this.screen(projectId, epic, { kind: 'failed', message: error instanceof Error && error.message !== '' ? error.message : String(error) })
   }
 
+  /** Whether Jira can be read, and of which site, as far as the disk and the reads before tell; no call to Jira. */
+  private siteNow(projectId: string): { kind: 'no-integration' | 'choose-site' | 'ready'; site?: JiraScreen['site'] } {
+    const on = this.on(projectId)
+    const [first] = on
+    if (first === undefined) return { kind: 'no-integration' }
+    try {
+      const store = this.store(projectId)
+      const settings = store.settings()
+      const kept = on.find((each) => each.id === settings?.integrationId)
+      const { links, newer } = store.links()
+      const asked = links.length + newer === 0 && (this.severalOn(store, on) || this.several.get(projectId) === (kept ?? first).id)
+      if (asked || settings === undefined || kept === undefined) return { kind: asked ? 'choose-site' : 'ready' }
+      return { kind: 'ready', site: { integrationId: kept.id, id: settings.site.id, name: hostOf(settings.site.url) } }
+    } catch {
+      // A file of a newer worfy: the call that needs it says so.
+      return { kind: 'ready' }
+    }
+  }
+
   /** The whole screen of the Project; throws once the Project left the list. */
   private screen(projectId: string, epic: JiraEpic | null, state?: JiraState): JiraScreen {
     const { links, newer } = this.store(projectId).links()
     const access = this.access(projectId)
-    const shown: JiraState = state ?? { kind: this.on(projectId).length === 0 ? 'no-integration' : 'ready' }
-    return { state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
+    const { kind, site } = this.siteNow(projectId)
+    const shown: JiraState = state ?? { kind }
+    const place = kind === 'ready' ? this.whereNow(projectId) : null
+    return { ...(site === undefined ? {} : { site }), ...(place === null ? {} : { place }), state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
   }
 }

@@ -739,8 +739,8 @@ is off checks nothing.
   issues where the user is the assignee, the reporter or a watcher, and comments that mention the user. One item per
   change: a new issue, a comment, a change of status, assignee, priority, due date or another field. The user's own
   changes are not reported. Urgent: the issue blocks others or has the highest priority, or the change asks the user for
-  something today. Open goes to the issue. Every Jira site the connector reaches is searched; the same issue key on two
-  sites is two issues. With two such connectors the check reads the first one Claude Code lists as connected.
+  something today. Open goes to the issue. Every Jira site of every such connector is checked, each apart from the
+  others ([Several Jira sites](#several-jira-sites)).
 
   The checks of Slack and Jira cost tokens, so each runs only while its switch and its duty ("Slack", "Jira") are both
   on.
@@ -760,6 +760,43 @@ is off checks nothing.
   the last 20, or was not in CI there yet, or when the branch has fewer commits. A push of documents that skipped the
   failed check does not show it. Without a start seen, the item worfy has stays as it is, also a dismissed one, until
   a check reads the branch green; when worfy has none, the new item names no PR.
+
+#### Several Jira sites
+
+A person with two jobs has two Jiras: two connectors in claude.ai, or one that reaches several sites. The Assistant
+checks them all, one after another.
+
+- **The list.** Under the row Jira in Settings → Assistant → General → Checks stands each site by its address, such as
+  `example.atlassian.net`, with a switch. The list comes with the first check, and every site is on. A connector that
+  waits for a sign-in, or whose sites could not be read, is named there with the reason.
+- **A new site** comes on by itself, is checked from the day before it was found, and the Assistant says so once in its
+  Chat; it says nothing when the person has one site only.
+- **Off**: worfy asks that site nothing, the Chat may not either, and no tokens go for it. Turned on again, it is checked from the last day at
+  most: what came during the pause is not told. When every site of a connector is off the connector is not asked at all,
+  so a site added to it later is not found until one of them is on.
+- **Each site has its own mark** of what was read. When one fails, the others are checked, the row under the switch has
+  the reason, and the next check of that site covers the time it missed. A site counts as read only when the search
+  for your issues succeeded and its sign-in still gives it: an empty answer without that is a failure. When another
+  connector gives the site too, that one is asked at once. A site that no connector gives any more stays in the list with
+  its switch and the reason. After 3 failures in a row that site alone waits longer. The check of Jira counts
+  as failed when no site could be read. Check now asks each site that is on.
+- **The time and the tokens.** A site is one call with its own limits; the sites share the 9 minutes of one check, the
+  one not read for longest first. What is not reached goes first the next time. The daily limit is one for all.
+- **The names.** The same issue key on two sites is two items. Once worfy knows more than one site, on or off, or while
+  the item's own site is off, the item says its site in the section, in the Chat and in Summary: "Jira ·
+  example.atlassian.net". With one site nothing is added. In the request for Summary, on a Linked machine and on the second
+  machine of a pair, Masking hides in that name what it hides in the item's text. Items from before worfy knew sites stay as
+  they are and are not told again.
+- **In the Chat** a question that names no site is about every site that is on, and the answer names the site of each
+  issue. Before it creates or changes an issue the Assistant asks which site is meant, unless the user's words say it. While a site is off, worfy refuses a call of a Jira connector
+  that names it, and one that does not name a site that is on; the Assistant is told which those are. The same holds for an
+  MCP server of your own with `jira` or `atlassian` in its name: when its tools take no site, all of them wait until every
+  site is on again. worfy does not look at a server with another name, even when it reaches a Jira. Slack, Confluence and
+  worfy's own Jira view are not held by these switches.
+
+The switches belong to the Machine: when one Assistant serves two Machines and moves to the other one, that Machine finds
+its own sites, all on. A Project works with one Jira site of its own
+([Which Jira site a Project works with](app-shell.md#which-jira-site-a-project-works-with)); these switches do not change it.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen
@@ -782,8 +819,8 @@ more are of one moment, it goes on after that moment: more of that moment may be
 
 **Failures.** A check of Slack or Jira fails when the connector is not there or waits for a sign-in to claude.ai, the
 call is refused or has no answer, the answer is out of form, every entry of it fails the form, a found message could not
-be written to the disk, or it takes too long. With several connectors for the source it fails while one of them is not
-connected, and names that one; one turned off in Claude Code does not count. The next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
+be written to the disk, or it takes too long. With several connectors for Slack it fails while one of them is not
+connected, and names that one; one turned off in Claude Code does not count. Jira goes by its sites, as above. The next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
 next check at 14:20", with "Check now", and under it "Last failure: " with the reason of the last failed run. The reason
 holds nothing Slack or Jira wrote and names no other connector. When the connector is not connected, it says where to
 connect it: claude.ai → Settings → Connectors; when Claude Code lists none for the source, it names the network too. An error on the way is told by its stage — listing the claude.ai
@@ -803,7 +840,7 @@ soon after the network is back; it does not wait for the Limits.
 ### How it works
 
 worfy has no token of its own for Slack or Jira. Each check is a one-shot Claude Code call (Haiku) that gets only the
-read tools of that one claude.ai connector: no other server, no Bash, no file and no network tool. Claude Code is told to
+read tools of that one claude.ai connector, for Jira a call per site that may name no other site: no other server, no Bash, no file and no network tool. Claude Code is told to
 allow only the connector's address and to turn the user's other claude.ai connectors off by name; the second holds also
 on a machine with an admin's managed settings, where Claude Code drops the first. Before the model is called, worfy checks
 that only this connector is connected, that every other server is off, and that only its read tools are in the context,
@@ -826,12 +863,14 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 | The settings of the checks and the work hours | `src/shared/assistant/schedule/settings.ts`, `src/shared/assistant/schedule/work-hours.ts` |
 | A check through a connector, the form of its answer | `src/main/vendors/claude/connector-check.ts`, `src/main/assistant/sources/connector-check.ts`, `src/shared/assistant/source-items.ts` |
 | The Slack and Jira recipes | `src/main/assistant/sources/slack.ts`, `src/main/assistant/sources/jira.ts` |
+| The Jira sites: the list, the switches, the marks, the order of a check | `src/main/assistant/sources/jira-sites.ts`, `src/main/assistant/sources/jira-check.ts` |
 | The CI of the main branch | `src/main/github/main-ci.ts`, `src/main/assistant/duties/main-ci-check.ts`, `src/main/assistant/duties/main-ci.ts` |
 | A check that runs only while its duty is on | `src/main/assistant/duties/while-enabled.ts` |
 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
 `test/unit/assistant-source-check.test.ts`, `test/unit/assistant-source-windows.test.ts`, `test/unit/connector-check-options.test.ts`,
 `test/unit/assistant-slack-recipe.test.ts`, `test/unit/assistant-jira-recipe.test.ts`,
+`test/unit/assistant-jira-sites.test.ts`, `test/unit/assistant-jira-site-names.test.ts`,
 `test/unit/assistant-main-ci-check.test.ts`, `test/contract/assistant-connector-isolation.test.ts`.
 
 ## Wakes, the daily limit and usage
@@ -1201,6 +1240,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/chat-steps/` | The steps of the answers in the chat, a file for each answer the conversation still holds, without secrets |
 | `assistant/change-cards.json` | The last 40 cards of changes of the chat: the call that waits or ran, what the card shows, what became of it and what Undo puts back; and the outcomes the chat was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
+| `assistant/jira-sites.json` | The Jira sites of the claude.ai connectors: the address of each, whether it is on, the last success and the failures in a row; and which connectors gave them |
 | `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
 | `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |
 | `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here, and the version of the pair's record they came under |

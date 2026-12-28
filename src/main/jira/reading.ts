@@ -120,6 +120,16 @@ export class JiraReadings {
     }
   }
 
+  /** Ends every read of the Project, and forgets what was read: another site may have an epic of the same number. */
+  dropAll(projectId: string): void {
+    for (const run of [...this.runs]) {
+      if (run.projectId !== projectId) continue
+      run.stop.abort(new Cancelled())
+      this.end(run)
+    }
+    this.forgetEach((ofProject) => ofProject === projectId)
+  }
+
   /** What was read of the epic; undefined when there is none. */
   keptOf(projectId: string, id: string): Kept | undefined {
     return this.kept.get(keyOf(projectId, id))

@@ -152,6 +152,9 @@ Session-ы Claude Code и Codex. Её строка в разделе и в Setti
   Read only, и вид об этом говорит. All, выбранное потом вручную, остаётся, а список имён не меняется никогда.
   Integration, которую убрали и добавили снова, переводится ещё раз, при следующем Start work. Project, у которого
   epic-и In work были раньше, получает то же при следующем старте worfy.
+- **Jira site** — строка под строками Integration-ов: один site, откуда читаются Jira epic-и Project-а, с **Change the
+  site** или с **Choose the site**, пока две Integration или вход на несколько site оставляют его открытым
+  ([С какой Jira работает Project](app-shell.md#с-какой-jira-работает-project)). Когда выбирать нечего, её нет.
 - **Enabled** включает и выключает Integration только в этом Project-е; выключенная строка говорит «Off in this
   Project». **Autopilot** («Available to Autopilot») у новой Integration выключен.
 - **On in**: «Projects that turn it on» (по умолчанию) или «All Projects». Integration, включённая во всех Project-ах,

@@ -1,0 +1,66 @@
+/* The choice of the Jira site of a Project (worfy-polish ticket 564, SiteChoice.tsx): in the Jira view and in Project
+   settings → Integrations. */
+.w-jira-site {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 560px;
+  box-sizing: border-box;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface-raised);
+}
+/* In Project settings it is as wide as the rows above it. */
+.w-int .w-jira-site {
+  max-width: none;
+}
+.w-jira-site--line {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 0 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.w-jira-site__title {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+.w-jira-site__text,
+.w-jira-site__bad {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-jira-site__bad {
+  color: var(--blocked-text);
+}
+.w-jira-site__name {
+  color: var(--text);
+  font-weight: 600;
+}
+.w-jira-site__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.w-jira-site__by {
+  display: block;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-muted);
+}
+.w-jira-site__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

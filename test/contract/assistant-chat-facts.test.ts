@@ -17,7 +17,7 @@ vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Pr
 vi.mock('../../src/main/projects/store', () => ({ projectStore: () => ({ list: () => at.projects, dataDir: (id: string) => `/data/${id}` }) }))
 vi.mock('../../src/main/projects/settings', async (original) => ({ ...(await original<object>()), readProjectVendorAccounts: (dir: string) => (dir === '/data/shop' ? { claude: 'account-2' } : {}) }))
 vi.mock('../../src/main/vendors/accounts-store', () => ({ vendorAccountStore: () => ({ list: () => [{ id: 'account-2', label: 'work', token: 'a secret of the account' }] }) }))
-vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), claudeHome: () => join(at.root, 'home') }))
+vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), claudeHome: () => join(at.root, 'home'), dataRoot: () => join(at.root, 'data') }))
 vi.mock('../../src/main/workflow/profile', async (original) => ({
   ...(await original<object>()),
   readResolvedProfile: ({ root }: { root: string }) =>
@@ -71,4 +71,20 @@ it('names the folder of the skills only a Project has', async () => {
   mkdirSync(join(skills, 'human-review'), { recursive: true })
   writeFileSync(join(skills, 'human-review', 'SKILL.md'), '---\nname: human-review\n---\n')
   expect((await gatherChatFacts('English')).projects.map((project) => project.privateSkills)).toEqual([skills, undefined])
+})
+
+it('names the Jira sites of the connectors with the switch of each, once worfy found any (worfy-polish 564)', async () => {
+  at.projects = []
+  // The app keeps the sites it read: this test begins with an app that read none.
+  vi.resetModules()
+  const { gatherChatFacts } = await import('../../src/main/assistant/session/facts-app')
+  const { appJiraSites } = await import('../../src/main/assistant/sources/jira-sites-app')
+  expect(await gatherChatFacts('English')).not.toHaveProperty('jiraSites')
+  const sites = appJiraSites()
+  sites.found('claude.ai Atlassian', [{ id: 'cloud-a', url: 'https://acme.atlassian.net' }, { id: 'cloud-b', url: 'https://birch.atlassian.net' }])
+  sites.setOn('cloud-b', false)
+  expect((await gatherChatFacts('English')).jiraSites).toEqual([
+    { site: 'acme.atlassian.net', cloudId: 'cloud-a', connectors: ['claude.ai Atlassian'], on: true },
+    { site: 'birch.atlassian.net', cloudId: 'cloud-b', connectors: ['claude.ai Atlassian'], on: false },
+  ])
 })

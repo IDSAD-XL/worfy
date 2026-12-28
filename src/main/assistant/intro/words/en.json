@@ -11,6 +11,8 @@
   "noSetup": "Tell me, and I will propose the change.",
   "setupTitle": "Set up Assistant",
   "setupWhy": "The first setup: your work hours and the checks of the sources connected in claude.ai.",
+  "jiraSites": "Your claude.ai connectors give more than one Jira site, and I check each: {list}. You can turn a site off in Settings → Assistant.",
+  "jiraSitesNew": "There is a new Jira site in your claude.ai connectors, and I check it too: {list}. You can turn it off in Settings → Assistant.",
   "and": "and",
   "machineMac": "Mac",
   "machinePC": "PC"

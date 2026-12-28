@@ -6,7 +6,7 @@ import { DUTY_ACTION_ALLOWED_MODES, type DutyAction, type DutyActionMode } from 
 import type { LimitsShareEstimate, TokenTotals, UsagePeriod, UsageSummary } from '../../../shared/assistant/budget'
 import { CHECK_KINDS, SOURCE_CHECK_KINDS } from '../../../shared/assistant/schedule/settings'
 import { dutyChangeProblems, settingsPatchOf, type SettingsChange, type SettingsRestore } from '../../../shared/assistant/settings-change'
-import type { AssistantSettingsView, TokenCount, UsagePeriodView } from '../../../shared/assistant/settings-view'
+import type { AssistantSettingsView, JiraSitesView, TokenCount, UsagePeriodView } from '../../../shared/assistant/settings-view'
 import { SOURCE_LABELS } from '../../../shared/assistant/window'
 import type { AppSettingsPatch } from '../../../shared/settings/app-settings'
 import type { DutyStatus } from '../../../shared/assistant/duties'
@@ -20,6 +20,8 @@ export interface SettingsPanelDeps {
   /** The Projects of this Machine, for the names of the rules of a Project. */
   projects(): readonly { id: string; name: string }[]
   checks: Pick<CheckScheduler, 'failures' | 'failureReason' | 'nextRun' | 'running' | 'waitsForLimits'>
+  /** The Jira sites with their switches; null when their file cannot be read. */
+  jira(): JiraSitesView | null
   usage(): UsageSummary
   /** The Assistant's estimated share of each Limits window in force. */
   shares(): readonly LimitsShareEstimate[]
@@ -81,6 +83,7 @@ export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSetting
   const projects = deps.projects()
   const names = new Map(projects.map((project) => [project.id, project.name]))
   const usage = deps.usage()
+  const jira = deps.jira()
   return {
     running: deps.running(),
     projects: projects.map((project) => ({ id: project.id, name: project.name })),
@@ -100,6 +103,7 @@ export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSetting
     pauseAfter: deps.duties.pauseAfter(),
     rules: deps.duties.rules().map((rule) => ({ id: rule.id, text: rule.text, duty: rule.duty, createdAt: rule.createdAt })),
     checks: CHECK_KINDS.map((kind) => ({ kind, failures: deps.checks.failures(kind), reason: deps.checks.failureReason(kind), nextAt: deps.checks.nextRun(kind), running: deps.checks.running(kind), waitsForLimits: deps.checks.waitsForLimits(kind) })),
+    ...(jira === null ? {} : { jira }),
     wakesToday: deps.wakesToday(),
     usage: {
       day: period(usage.day),

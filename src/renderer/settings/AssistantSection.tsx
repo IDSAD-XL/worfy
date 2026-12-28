@@ -19,7 +19,7 @@ import { BUILTIN_DUTIES, DUTY_ACTION_MODES, type DutyActionMode } from '../../sh
 import { CHECK_KINDS, checkSettingsOf, workHoursOf, type CheckKind, type CheckSettings } from '../../shared/assistant/schedule/settings'
 import { DEFAULT_WORK_HOURS, machineTimeZone, WEEKDAYS, type WorkHours } from '../../shared/assistant/schedule/work-hours'
 import { ACTION_LABELS, CHECK_LABELS, intervalText, MODE_LABELS, minuteText } from '../../shared/assistant/settings-change'
-import type { AssistantSettingsView, SettingsCheck, SettingsDuty, UsagePeriodView } from '../../shared/assistant/settings-view'
+import type { AssistantSettingsView, JiraSitesView, SettingsCheck, SettingsDuty, UsagePeriodView } from '../../shared/assistant/settings-view'
 import {
   assistantOn,
   assistantOnSince,
@@ -43,7 +43,7 @@ import './assistant-settings.css'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
 import { failureLine, limitsWaitLine, onSinceText, timeText } from './assistant-settings-format'
-import { checkNow, configureDuty, resumeDuty, setPauseAfter, useAssistantSettings } from './useAssistantSettings'
+import { checkNow, configureDuty, resumeDuty, setJiraSite, setPauseAfter, useAssistantSettings } from './useAssistantSettings'
 import { useSettingsShown, type SettingsRow, type SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
@@ -187,7 +187,33 @@ function WorkHoursRows({ hours, choose }: { hours: WorkHours; choose: (hours: Wo
   )
 }
 
-function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsCheck | undefined; choose: (patch: AppSettingsPatch) => void }): ReactElement {
+/** The Jira sites the claude.ai connectors give, each with a switch, and the connectors whose sites are not known yet. */
+function JiraSites({ sites, waiting }: JiraSitesView): ReactElement | null {
+  if (sites.length + waiting.length === 0) return null
+  return (
+    <ul className="w-asst-set__sites" aria-label="Jira sites" data-testid="settings-assistant-jira-sites">
+      {sites.map((site) => (
+        <li key={site.id} className="w-asst-set__site">
+          <span className="w-asst-set__site-text">
+            {site.name}
+            {site.reason === null ? null : <span className="w-asst-set__reason">Not checked: {site.reason}</span>}
+          </span>
+          <SettingSwitch label={`Check ${site.name}`} checked={site.on} onChange={(next) => void setJiraSite(site.id, next)} />
+        </li>
+      ))}
+      {waiting.map((connector) => (
+        <li key={connector.name} className="w-asst-set__site">
+          <span className="w-asst-set__site-text">
+            {connector.name}
+            <span className="w-asst-set__reason">Its sites are not known: {connector.reason}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function CheckRow({ kind, check, jira, choose }: { kind: CheckKind; check: SettingsCheck | undefined; jira?: JiraSitesView | undefined; choose: (patch: AppSettingsPatch) => void }): ReactElement {
   // One value per selector: a selector that builds an object would give a new one on every render.
   const settings = {
     enabled: useAppSettings((all) => checkSettingsOf(all, kind).enabled),
@@ -231,6 +257,7 @@ function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsChe
           </button>
         </div>
       ) : null}
+      {jira === undefined ? null : <JiraSites {...jira} />}
     </div>
   )
 }
@@ -268,7 +295,7 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
       {whole ? <p className="w-asst-set__note">Each source is off until you turn it on. Slack and Jira are read through your claude.ai connectors.</p> : null}
       <div data-testid="settings-assistant-checks">
         {CHECK_KINDS.map((kind) => (
-          <CheckRow key={kind} kind={kind} check={view?.checks.find((each) => each.kind === kind)} choose={choose} />
+          <CheckRow key={kind} kind={kind} check={view?.checks.find((each) => each.kind === kind)} jira={kind === 'jira' ? view?.jira : undefined} choose={choose} />
         ))}
       </div>
       {shows(GENERAL_ROWS.inWindow, GENERAL_ROWS.system) ? <div className="w-asst-set__group">Notifications</div> : null}

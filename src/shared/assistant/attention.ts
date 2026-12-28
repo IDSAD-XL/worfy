@@ -64,6 +64,15 @@ export const sourceMessageSchema = z.object({
   /** The Project's name as the check gave it; null when none. */
   project: z.string().nullable(),
   ticket: z.string().nullable(),
+  /**
+   * The name of its site, only on an item of the other Machine of a pair whose checks read more than one (worfy-polish 564).
+   * An item of this Machine has its site in `url` (siteOf, ./source-items.ts).
+   */
+  site: z
+    .string()
+    .regex(/^[A-Za-z0-9.-]{1,253}$/u)
+    .optional()
+    .catch(undefined),
 })
 export type SourceMessage = z.infer<typeof sourceMessageSchema>
 
@@ -77,6 +86,11 @@ export interface AttentionEvent {
   source: AttentionSource
   /** The event's id within its source; with `revision`, the key that drops a repeat. */
   id: string
+  /**
+   * The id an earlier build gave the same event (worfy-polish 564: a Jira message without its site). When an item of the
+   * same site has it, the event goes on under it, so what was told once is not told again.
+   */
+  formerId?: string
   revision: string
   /** The Project's id; null for the Machine itself (Limits, a Health check row of no Project). */
   projectId: string | null

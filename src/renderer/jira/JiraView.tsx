@@ -10,7 +10,8 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, typ
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { JiraScreen } from '../../shared/ipc/jira'
 import type { ProjectView } from '../../shared/ipc/projects'
-import { searchWords } from '../../shared/jira/open-epics'
+import { searchWords, siteOf } from '../../shared/jira/open-epics'
+import { samePlace } from '../../shared/jira/state'
 import { isJiraClosed, parseJiraRef, type JiraEpic, type JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { useNow } from '../limits/useLimits'
@@ -26,6 +27,7 @@ import { JiraStateLine } from './JiraState'
 import { OpenEpics, type Search, type Whose } from './OpenEpics'
 import { forgetOwnWords } from './own-words'
 import { ReadingLines } from './Reading'
+import { SiteChoice } from './SiteChoice'
 import { TriagePart } from './TriagePart'
 import { useReadings } from './useReadings'
 import './jira.css'
@@ -64,8 +66,9 @@ const EMPTY: Shown = { state: { kind: 'ready' }, inWork: [], newer: 0, epic: nul
 /** Why `what` did not happen; null when it did. A screen without the Integration still shows and unlinks what is on the disk. */
 function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
   if (!answer.ok) return readableReason(answer.error)
-  const { state } = answer.value
+  const { state, epic } = answer.value
   if (state.kind === 'failed') return state.message
+  if (state.kind === 'choose-site') return epic === null && (what === 'open' || what === 'start') ? 'choose the Jira site of this Project first.' : null
   return state.kind === 'no-integration' && (what === 'open' || what === 'start') ? 'the Integration Jira and Confluence is off in this Project.' : null
 }
 
@@ -82,12 +85,26 @@ const typedOf = (text: string): string => text.trim().replace(/^(?=[^/]*[.:])(?=
 const isAddress = (ref: string): boolean => /^https?:\/\//iu.test(ref)
 
 /** Why worfy cannot search for `text`, which names no issue; null when it can. */
-function searchProblem(text: string, off: boolean): string | null {
+function searchProblem(text: string, state: JiraScreen['state']['kind'] | undefined): string | null {
   if (isAddress(text)) return 'worfy finds no issue in this address. Paste the whole address of its page, or type a key, such as PROJ-123.'
-  if (off) return 'To search Jira, this Project needs the Integration Jira and Confluence.'
+  if (state === 'choose-site') return 'To search Jira, choose the Jira site of this Project first.'
+  if (state === 'no-integration') return 'To search Jira, this Project needs the Integration Jira and Confluence.'
   const search = searchWords(text)
   return 'problem' in search ? search.problem : null
 }
+
+/**
+ * `epic`, unless it is of another site than the Project's, which is another one now than on the screen `before`: main has
+ * forgotten what it read there. One the person opened by its address after that stays.
+ */
+const ofSite = (epic: JiraEpic | null, before: JiraScreen, { site, inWork }: JiraScreen): JiraEpic | null =>
+  epic === null || site === undefined || site.id === before.site?.id || inWork.some(({ id }) => id === epic.id) || new URL(siteOf(epic)).host === site.name ? epic : null
+
+/** Which Jira a screen is of: the place, or that there is none to ask, or that nothing says which. */
+type At = NonNullable<JiraScreen['place']> | 'none' | 'unknown'
+const atOf = ({ state, site, place }: JiraScreen): At =>
+  state.kind === 'choose-site' || state.kind === 'no-integration' ? 'none' : (place ?? (site === undefined ? 'unknown' : { source: site.integrationId, siteId: site.id }))
+const sameAt = (before: At, now: At): boolean => (typeof before === 'string' || typeof now === 'string' ? before === now : samePlace(before, now))
 
 function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView; shown: boolean; whose: Whose; onWhose: (whose: Whose) => void }) {
   const projectId = project.id
@@ -100,6 +117,21 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
   /** How many times the person closed the settings the view opened: the Integration or its sign-in may be another. */
   const [round, setRound] = useState(0)
+  /**
+   * The Jira of the Project, null before the first answer, and how many times it became another one: the lists of the one
+   * before and the words typed for it go. In doubt they go too: words typed again cost less than words told to another company.
+   */
+  const [place, setPlace] = useState<{ at: At | null; moves: number }>({ at: null, moves: 0 })
+  const at = screen === undefined ? null : atOf(screen)
+  if (at !== null && JSON.stringify(at) !== JSON.stringify(place.at)) {
+    const moved = place.at !== null && !sameAt(place.at, at)
+    setPlace({ at, moves: moved ? place.moves + 1 : place.moves })
+    if (moved) {
+      setSearch(null)
+      setText('')
+      setTypo(null)
+    }
+  }
   // The number of the last call: an answer to an earlier one comes too late for the screen.
   const last = useRef(0)
   const gone = useRef(false)
@@ -175,9 +207,10 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
     setScreen((before = EMPTY) => {
       const { state, again, missed } = before
       // Main tells a change before it answers the Open that made it: by now another epic may be on the screen.
-      const epic = fresh !== null && fresh.id === before.epic?.id ? fresh : before.epic
+      const shownEpic = fresh !== null && fresh.id === before.epic?.id ? fresh : before.epic
+      const epic = answer.ok ? ofSite(shownEpic, before, answer.value) : shownEpic
       const over = state.kind === 'failed' && UNTIL_ANSWERED.has(state.cause) && answer.ok && answer.value.state.kind === 'ready'
-      const stays = state.kind === 'failed' && again !== undefined && !anew && !over
+      const stays = state.kind === 'failed' && again !== undefined && !anew && !over && !(answer.ok && answer.value.state.kind === 'choose-site')
       if (!answer.ok) return stays ? { ...before, epic } : { ...before, epic, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
       return stays ? { ...answer.value, epic, state: { ...state, access: answer.value.state.access }, again, missed } : { ...answer.value, epic }
     })
@@ -209,9 +242,9 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
     const ref = typedOf(text)
     const named = parseJiraRef(ref)
     if (named !== null) return void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
-    const problem = searchProblem(ref, screen?.state.kind === 'no-integration')
+    const problem = searchProblem(ref, screen?.state.kind)
     setTypo(problem)
-    if (problem === null) setSearch({ words: ref })
+    if (problem === null) setSearch({ words: ref, place: screen?.place })
   }
   /** Back to the list of before the search. What the person typed since stays. */
   const clear = (): void => {
@@ -233,6 +266,13 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   const reads = epic !== null && readings.some(({ id }) => id === epic.id)
   /** The field names an issue: the button opens it, and searches for anything else. */
   const names = isAddress(typedOf(text)) || parseJiraRef(typedOf(text)) !== null
+  const onChosen = (next: JiraScreen): void => {
+    last.current += 1
+    setDoing(null)
+    // The button that was pressed goes with the question.
+    hadFocus.current = true
+    setScreen((before = EMPTY) => ({ ...next, epic: ofSite(before.epic, before, next) }))
+  }
   const toSettings = (): void =>
     openIntegrations(project, () => {
       void refresh(true)
@@ -282,8 +322,9 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
           ))}
         </ul>
         {newer > 0 ? <p className="w-jira-muted">{newer === 1 ? '1 more epic was' : `${newer} more epics were`} written by a newer worfy. Update worfy on this machine to see {newer === 1 ? 'it' : 'them'}.</p> : null}
-        {screen.state.kind === 'no-integration' ? null : (
+        {screen.state.kind === 'no-integration' || screen.state.kind === 'choose-site' ? null : (
           <OpenEpics
+            key={place.moves}
             projectId={projectId}
             shown={shown}
             round={round}
@@ -297,8 +338,9 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
             onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
             onSettings={toSettings}
             onEnded={(state) => {
-              // That read may have ended the pause, and a failure with a cause may have started one. The others are about the list alone.
-              if (paused.current || state.kind === 'no-integration' || (state.kind === 'failed' && state.cause !== undefined)) void refresh()
+              // That read may have ended the pause, and a failure with a cause may have started one. Of a search, it may be of a
+              // Project that works with another Jira now. The others are about the list alone.
+              if (paused.current || state.kind === 'no-integration' || state.kind === 'choose-site' || (state.kind === 'failed' && (state.cause !== undefined || search !== null))) void refresh()
             }}
           />
         )}
@@ -306,6 +348,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
 
       <section className="w-jira__epic" aria-label="Jira epic" aria-busy={doing !== null}>
         <JiraStateLine state={screen.state} onRetry={again} onSettings={toSettings} />
+        {screen.state.kind === 'choose-site' ? <SiteChoice projectId={projectId} onChosen={onChosen} /> : null}
         {missed === undefined || epic === null || missed === epic.key ? null : (
           <p className="w-jira-muted">
             {missed} was not opened. Below is still {epic.key}.

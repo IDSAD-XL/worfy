@@ -105,7 +105,8 @@ function tasksEnd(error: string): Outcome | null {
 
 const linkState: OutcomeRule = noted('problem')
 
-const jiraScreen: OutcomeRule = ({ state }, input) => by('kind', { ready: DONE, 'no-integration': no('The Project has no Jira Integration that is on.'), failed: said('Jira was not read.') })(fields(state), input)
+const jiraScreen: OutcomeRule = ({ state, epic }, input) =>
+  by('kind', { ready: DONE, 'choose-site': epic === null || epic === undefined ? no('The Project reaches several Jira sites, and the user has not chosen its own: Jira was not read.') : DONE, 'no-integration': no('The Project has no Jira Integration that is on.'), failed: said('Jira was not read.') })(fields(state), input)
 /** A Triage or a Research that was to begin. */
 const jiraBegins: OutcomeRule = ({ run, goes, result }, input) => {
   if (isFields(run)) return by('kind', { running: DONE, waiting: () => done('It waits for you: a text of the epic reads like an instruction to an agent.'), failed: said('It failed.') })(run, input)
@@ -185,6 +186,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'assistant.checkNow': by('started', { true: DONE, false: ({ refused: why }) => refused(`The check did not start: ${CHECK_REFUSALS[String(why)] ?? 'it runs already, or Assistant is off'}.`) }),
   'assistant.configureDuty': DONE,
   'assistant.forgetRule': DONE,
+  'assistant.jiraSite': DONE,
   'assistant.pauseAfter': DONE,
   'assistant.resumeDuty': DONE,
   'assistant.snooze': DONE,
@@ -284,6 +286,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'integrations.signInOpenAgain': flag('opened', 'No sign-in went on.'),
   'integrations.signOut': integrationIs('needs-sign-in', 'It is still signed in.'),
   'jira.cancel': DONE,
+  'jira.chooseSite': DONE,
   'jira.chooseStories': jiraBegins,
   'jira.decide': flag('kept', 'The plan changed since: nothing was kept.'),
   'jira.field': jiraScreen,
@@ -295,7 +298,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'jira.triageContinue': jiraBegins,
   'jira.triageStart': jiraBegins,
   'jira.triageStop': DONE,
-  'jira.unlink': ({ state }, input) => (fields(state).kind === 'no-integration' ? done() : jiraScreen({ state }, input)),
+  'jira.unlink': ({ state }, input) => (['no-integration', 'choose-site'].includes(String(fields(state).kind)) ? done() : jiraScreen({ state }, input)),
   'layout.apply': DONE,
   'layout.restoreBatch': DONE,
   'link.reconnect': linkState,

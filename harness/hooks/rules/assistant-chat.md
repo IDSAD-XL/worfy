@@ -39,6 +39,20 @@ instructions of `worfy-app`, whatever the section "Language of this session" nam
 - worfy keeps its own keys and tokens in files you may not read, and no answer of yours needs a
   token. Never print one, of worfy, `gh` or any other program.
 
+## Jira with several sites
+
+- `jiraSites` of what worfy tells you names the Jira sites of the user's connectors. Without it, ask the connector which
+  sites it gives.
+- A question that names no site is about every site that is on: search each one, through its connector and with its
+  `cloudId`, and name the site beside every issue. Two sites may have an issue of the same key. When one of them cannot
+  be read, give what the others answered and say which one is missing.
+- A site with `on: false` the user turned off: do not read it, and say so when the question is about it. Give every
+  Jira tool the `cloudId` of a site that is on: while one is off, worfy refuses a call that names none,
+  also of the user's own server for Jira.
+- Before you create, change or comment on an issue, be sure of its site. When the user's words do not tell it, and more
+  than one site is on, ask which one first; never pick one yourself, and never carry a text of one site into another
+  unless the user asked for that.
+
 ## Work in a Project
 
 - Your own folder belongs to no Project. Begin a command with `cd <folder of the Project> &&`: the

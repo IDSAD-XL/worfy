@@ -322,6 +322,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     nodeThere: (projectId, nodeId) => nodeThere({ link: () => state(there === 'mac' ? MAC : PC), call: (channel, input) => link.call(there, channel, input) }, projectId.slice(projectId.indexOf('/') + 1), nodeId),
     projectOfSchedule: (schedule) => schedules.get(schedule) ?? null,
     summaryText: () => ({ shown: text.shown, writing: false, problem: null }),
+    siteOf: (item) => (item.source === 'jira' ? new URL(item.message!.url).host : null),
   })
   const unread: string[] = []
   const forward = new HomeForward({
@@ -826,6 +827,7 @@ describe('who may, and what is refused', () => {
       ['assistant.resumeDuty', { dutyId: 'source:slack' }],
       ['assistant.pauseAfter', { count: 3 }],
       ['assistant.checkNow', { kind: 'morning' }],
+      ['assistant.jiraSite', { siteId: 'cloud-a', on: false }],
       ['assistant.offer', { answer: 'accepted' }],
     ] as const)
       expect(await pc.window.ask(channel, input), channel).toMatchObject({ ok: false, error: expect.stringContaining(channel === 'assistant.checkNow' ? '' : 'Change this on Mac') as unknown })
@@ -932,6 +934,17 @@ describe('Masking on the way', () => {
     await until(() => expect(pc.window.view().hidden).toMatchObject([{ item: { id }, rule: { text: expect.stringMatching(/ \[redacted\]$/u) as unknown } }]))
     expect(mac.window.view().hidden[0]!.rule.text).toContain(TOKEN)
     expect(leaks([pc.window.view(), answer, await link.call('mac', 'assistantHome.open'), link.heard.pc])).toEqual([])
+  })
+
+  it('the name of the Jira site of an item: a word the Project hides stays hidden in it (worfy-polish 564)', async () => {
+    const { link, mac, pc, until } = await pair()
+    mac.masking.settings = { level: 'secrets', ownWords: ['Nightingale'] }
+    const ofSite = (site: string, key: string) =>
+      mac.core.ingest(question(key, SHOP, { source: 'jira', subject: { kind: 'message', id: `jira:c:${key}`, label: 'teammate A' }, kind: 'message', text: `${key} moved`, message: { source: 'jira', id: key, author: 'teammate A', at: '10:00', url: `https://${site}/browse/${key}`, concernsUser: true, urgent: false, project: null, ticket: key } }))!
+    const ids = [ofSite('nightingale.atlassian.net', 'ST-1'), ofSite('birch.atlassian.net', 'ST-2')].map((item) => idOn(MAC, digestOf(item.id)))
+    mac.section.changed()
+    await until(() => expect(ids.map((id) => itemIn(pc.window.view(), id)?.sourceLabel)).toEqual([expect.stringMatching(/^Jira · ‹[A-Z_]+_\d+›\.atlassian\.net$/u), 'Jira · birch.atlassian.net']))
+    expect(JSON.stringify([await link.call('mac', 'assistantHome.open'), link.heard.pc])).not.toMatch(/nightingale/iu)
   })
 
   it('nothing of the Demo project leaves: neither a line of the journal, nor a proposal, nor a card of a Schedule of it, or of one that is gone', async () => {

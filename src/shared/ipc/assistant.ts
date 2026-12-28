@@ -186,6 +186,9 @@ export const assistantPauseAfter = invokeChannel('assistant.pauseAfter', z.objec
  */
 export const assistantCheckNow = invokeChannel('assistant.checkNow', z.object({ kind: checkKindSchema }), z.object({ started: z.boolean(), refused: checkNowRefusalSchema.nullable() }), 'local')
 
+/** Turns the check of one Jira site of the person's connectors on or off (worfy-polish ticket 564). Refused for a site worfy does not know. */
+export const assistantJiraSite = invokeChannel('assistant.jiraSite', z.object({ siteId: z.string().min(1).max(100), on: z.boolean() }), z.object({}), 'local')
+
 /**
  * The person's answer to the one offer to turn the Assistant on (worfy-assistant ticket 16; src/shared/assistant/intro.ts):
  * `accepted` turns it on, as its switch in Settings → Assistant does, and it introduces itself; `declined` ends the offer
@@ -227,6 +230,7 @@ declare module './channels' {
     'assistant.resumeDuty': typeof assistantResumeDuty
     'assistant.pauseAfter': typeof assistantPauseAfter
     'assistant.checkNow': typeof assistantCheckNow
+    'assistant.jiraSite': typeof assistantJiraSite
     'assistant.summary': typeof assistantSummary
   }
 }

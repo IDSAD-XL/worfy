@@ -9,6 +9,7 @@ import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { checkScheduler } from '../schedule/app'
 import { appAssistant } from '../session/app'
+import { appJiraSites } from '../sources/jira-sites-app'
 import { appAssistantWindow, assistantShares } from '../window/app'
 import { assistantSettingsView, checkDutyProjects } from './panel'
 
@@ -18,6 +19,8 @@ export interface AssistantSettingsPanel {
   configureDuty(id: string, choice: DutyChoice): void
   resumeDuty(id: string): void
   setPauseAfter(count: number): void
+  /** Turns the check of one Jira site on or off (worfy-polish ticket 564). */
+  setJiraSite(siteId: string, on: boolean): void
   /** Starts the check now; `refused` says why it did not start (CheckScheduler.whyNotNow). */
   checkNow(kind: CheckKind): { started: boolean; refused: CheckNowRefusal | null }
 }
@@ -37,6 +40,14 @@ export function appAssistantSettings(): AssistantSettingsPanel {
         duties,
         projects: () => projectStore().list(),
         checks: checkScheduler(),
+        jira: () => {
+          try {
+            return appJiraSites().view()
+          } catch (error) {
+            console.warn('[assistant] the Jira sites could not be read', error)
+            return null
+          }
+        },
         usage: () => ledger.summary(),
         shares: assistantShares,
         wakesToday: () => ledger.automaticWakesToday(),
@@ -49,6 +60,7 @@ export function appAssistantSettings(): AssistantSettingsPanel {
     },
     resumeDuty: (id) => told(duties.resume(id)),
     setPauseAfter: (count) => told(duties.setPauseAfter(count)),
+    setJiraSite: (siteId, on) => told(appJiraSites().setOn(siteId, on)),
     checkNow: (kind) => {
       const scheduler = checkScheduler()
       const refused = scheduler.whyNotNow(kind)

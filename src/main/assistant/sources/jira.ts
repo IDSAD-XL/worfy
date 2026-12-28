@@ -1,11 +1,13 @@
 // The recipe of the Jira check (worfy-assistant ticket 13; spec, the section on checking sources through claude.ai
 // connectors, "the recipe of a source"): what one call over the user's claude.ai Atlassian connector looks for — the
 // changes in the user's issues since the last check — and which of the connector's tools it may use: the Jira read
-// tools only. The check itself is ticket 11's (sourceCheckRun, ./connector-check.ts); its interval is the scheduler's
+// tools only. One call reads one Jira site (worfy-polish 564): it is told that site, a guard refuses every other, and
+// ./jira-check.ts calls each site in turn over ticket 11's check (readSource, ./connector-check.ts). The interval is the scheduler's
 // setting of the `jira` kind, once an hour unless the person chose otherwise (ticket 04, ASSISTANT_CHECK_DEFAULTS).
 //
 // Nothing a source wrote goes into the message built here: it holds only times and this text, and the call reads the
 // issues through its read tools, told that whatever they say is data to report.
+import { z } from 'zod'
 import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
 import type { CheckRun } from '../schedule/scheduler'
 import type { ConnectorRecipe } from './connector-check'
@@ -55,17 +57,127 @@ export function isJiraConnector(name: string): boolean {
   return /^claude\.ai .*\b(?:atlassian|jira)\b/iu.test(name)
 }
 
-/** What the call looks for, on every Jira site the user's sign-in reaches: the changes in the user's issues since `since`, from `since` less the overlap. */
-export function jiraTask({ since, now }: { since: number; now: number }): string {
+/** The read tool that names the sites of a sign-in. */
+export const JIRA_SITES_TOOL = 'getAccessibleAtlassianResources'
+
+/** The read tool that searches a site. */
+export const JIRA_SEARCH_TOOL = 'searchJiraIssuesUsingJql'
+
+/**
+ * Whether a call is the search for the issues of the user, as jiraTask asks for it: a check where it did not succeed read
+ * nothing. The other search, for comments that mention the user, may fail.
+ */
+export const isMainSearch = (tool: string, { jql }: Record<string, unknown>): boolean => tool === JIRA_SEARCH_TOOL && typeof jql === 'string' && /\bassignee\s*=\s*currentUser\(\)/iu.test(jql)
+
+/** A Jira site a connector gives: its cloud id, which every tool takes, and its address. */
+export interface JiraSiteInfo {
+  id: string
+  /** `https://example.atlassian.net`, without a slash at its end. */
+  url: string
+}
+
+/** The name of a site, as worfy shows it: the host of its address. */
+export const siteName = (site: Pick<JiraSiteInfo, 'url'>): string => new URL(site.url).host
+
+// The id goes into the message of a call: a word, never a text.
+const cloudId = z.string().regex(/^[A-Za-z0-9-]{1,100}$/u)
+const scoped = z.object({ url: z.url({ protocol: /^https$/u }) })
+const resourceSchema = z.union([
+  scoped.extend({ cloudId, products: z.array(z.object({ id: z.string() })).optional() }).transform(({ cloudId: id, url, products }) => ({ id, url, jira: products?.some((each) => each.id === 'jira') ?? true })),
+  // The form of Atlassian's public API.
+  scoped.extend({ id: cloudId, scopes: z.array(z.string()).optional() }).transform(({ id, url, scopes }) => ({ id, url, jira: scopes === undefined || scopes.length === 0 || scopes.some((each) => /jira/iu.test(each)) })),
+])
+const resourcesSchema = z.union([z.object({ data: z.object({ resources: z.array(resourceSchema) }) }).transform(({ data }) => data.resources), z.object({ resources: z.array(resourceSchema) }).transform(({ resources }) => resources), z.array(resourceSchema)])
+
+/** The Jira sites in a result of JIRA_SITES_TOOL, each once; null when it is not in a form worfy knows. */
+export function jiraSitesIn(text: string): JiraSiteInfo[] | null {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const read = resourcesSchema.safeParse(json)
+  if (!read.success) return null
+  return [...new Map(read.data.filter((each) => each.jira).map(({ id, url }) => [id, { id, url: new URL(url).origin }])).values()]
+}
+
+/** Why a call for `site` may not use `tool` with `input`: another site, or an issue named by an address, which has a site of its own. */
+export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<string, unknown>) => string | null {
+  const own = new Set([site.id, site.url, `${site.url}/`, siteName(site)])
+  return (tool, input) => {
+    if (tool === JIRA_SITES_TOOL || tool === 'atlassianUserInfo') return null
+    if (typeof input.cloudId !== 'string' || !own.has(input.cloudId)) return `This check reads one Jira site: use the cloudId ${site.id}.`
+    const issue = input.issueIdOrKey
+    if (issue !== undefined && (typeof issue !== 'string' || !/^(?:[A-Za-z][A-Za-z0-9_]*-)?\d+$/u.test(issue))) return 'Name the issue by its key alone.'
+    return null
+  }
+}
+
+/** The tools of a Jira connector that take no site: who the user is, the sites there are, the tools there are. */
+const SITELESS_TOOLS: ReadonlySet<string> = new Set(['atlassianUserInfo', JIRA_SITES_TOOL, 'discover'])
+
+/**
+ * Whether `tool`, as the model calls it, asks a Jira site: a tool that takes one, of a claude.ai connector or a server of the
+ * person's own with Jira or Atlassian in its name; what another server reaches nobody knows. The same servers give
+ * Confluence, which the switches of the Jira sites say nothing of.
+ */
+export function asksJiraSite(tool: string): boolean {
+  const [, server, name] = /^mcp__(.+)__(.+)$/u.exec(tool) ?? []
+  return server !== undefined && name !== undefined && /atlassian|jira/iu.test(server) && !SITELESS_TOOLS.has(name) && !/confluence/iu.test(name)
+}
+
+/** Every string in the input of a call, one in a JSON string too; `site`: it stands in a field for the site. */
+function stringsIn(value: unknown, site = false): { text: string; site: boolean }[] {
+  if (typeof value === 'string') {
+    if (/^\s*[[{]/u.test(value)) {
+      try {
+        return [{ text: value, site: false }, ...stringsIn(JSON.parse(value))]
+      } catch {
+        // A text that begins with a bracket.
+      }
+    }
+    return [{ text: value, site }]
+  }
+  if (typeof value !== 'object' || value === null) return []
+  return Object.entries(value).flatMap(([name, each]) => stringsIn(each, Array.isArray(value) ? site : /^cloud[_-]?ids?$/iu.test(name)))
+}
+
+/** The site of `sites` that `text` names: by its id or its host anywhere in it, in a field for the site by the first word of its host too. */
+function siteIn({ text, site }: { text: string; site: boolean }, sites: readonly JiraSiteInfo[]): JiraSiteInfo | undefined {
+  const said = text.toLowerCase().replace(/%([0-9a-f]{2})/gu, (_whole, code: string) => String.fromCharCode(Number.parseInt(code, 16)))
+  const holds = (word: string, after: string): boolean => new RegExp(`(?<![a-z0-9.-])${word.toLowerCase().replace(/[^a-z0-9-]/gu, '\\$&')}(?!${after})`, 'u').test(said)
+  return sites.find((each) => holds(each.id, '[a-z0-9-]') || holds(siteName(each), '[a-z0-9-]|\\.[a-z0-9]') || (site && said.trim() === siteName(each).split('.')[0]))
+}
+
+/**
+ * Why a call with `input` may not go to Jira while the sites `off` are off: it names one of them (`named`), or it does not
+ * say that it is for one of those that are `on` (null). Null when it may go.
+ */
+export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraSiteInfo[]; off: readonly JiraSiteInfo[] }): { named: string | null } | null {
+  if (off.length === 0) return null
+  const all = stringsIn(input)
+  for (const each of all) {
+    const site = siteIn(each, off)
+    if (site !== undefined) return { named: siteName(site) }
+  }
+  const fields = all.filter((each) => each.site)
+  const isOn = (each: { text: string; site: boolean }): boolean => siteIn(each, on) !== undefined
+  return (fields.length > 0 ? fields.every(isOn) : all.some(isOn)) ? null : { named: null }
+}
+
+/** What the call looks for on `site`: the changes in the user's issues since `since`, from `since` less the overlap. */
+export function jiraTask(site: JiraSiteInfo, { since, now }: { since: number; now: number }): string {
   const from = since - JIRA_SEARCH_OVERLAP_MS
   // Minutes before the search runs, not a date: a JQL date is read in the time zone of the user's Jira profile.
   const minutes = Math.max(1, Math.ceil((now - from + JIRA_SEARCH_MARGIN_MS) / 60_000))
   return [
     `Report what changed in the user's Jira issues since ${new Date(from).toISOString()} (it is ${new Date(now).toISOString()} now).`,
+    `Read one Jira site only, ${site.url}, whose cloud id is ${site.id}: give that cloudId to every tool that takes one. Any other site is not a part of this check.`,
     'The user’s issues are those the user is assigned to, reported or watches, and those whose comments mention the user.',
     `Use at most ${JIRA_TURN_BUDGET} turns, the answer included; make the calls that do not wait for each other together, in one turn.`,
-    'Turn 1: call atlassianUserInfo and getAccessibleAtlassianResources together, in one turn, for the user’s account id and the cloud id and address of each Jira site.',
-    'Turn 2: make both searches together, in one turn, on each of those sites, with searchJiraIssuesUsingJql, each with',
+    'Turn 1: call atlassianUserInfo and getAccessibleAtlassianResources together, in one turn, for the user’s account id and the sites of the sign-in.',
+    'Turn 2: make both searches together, in one turn, on that site, with searchJiraIssuesUsingJql, each with',
     `fields ${JIRA_SEARCH_FIELDS.join(', ')}, expand "changelog" and maxResults 50: \`(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= -${minutes}m ORDER BY updated ASC\``,
     `and \`comment ~ "accountid:<the user’s account id>" AND updated >= -${minutes}m ORDER BY updated ASC\`; if Jira refuses that second search, go on without it.`,
     'Turn 3, only when a search has more pages: their next pages, together.',
@@ -77,7 +189,7 @@ export function jiraTask({ since, now }: { since: number; now: number }): string
     'id — the issue key and the change: "<KEY>#comment-<comment id>", "<KEY>#change-<history id>" or "<KEY>#created";',
     'author — who made the change;',
     'time — when it was made, ISO 8601 with a colon in its offset: Jira writes +0200, the answer writes +02:00;',
-    'link — the issue’s https address on its own site, <site>/browse/<KEY>, for a comment with ?focusedCommentId=<comment id>;',
+    `link — the issue’s https address, ${site.url}/browse/<KEY>, for a comment with ?focusedCommentId=<comment id>;`,
     'text — what changed, in at most two sentences;',
     'ticket — the issue key;',
     'urgent — the issue blocks others or has the highest priority, or the change asks the user for something due today.',
@@ -85,19 +197,18 @@ export function jiraTask({ since, now }: { since: number; now: number }): string
   ].join('\n')
 }
 
-/** The recipe of the Jira check. */
-export const JIRA_RECIPE: ConnectorRecipe = Object.freeze({
+/** The recipe of the check of one Jira site. */
+export const jiraRecipe = (site: JiraSiteInfo): ConnectorRecipe => ({
   kind: 'jira',
   isConnector: isJiraConnector,
   readTools: JIRA_READ_TOOLS,
   overlapMs: JIRA_SEARCH_OVERLAP_MS,
-  task: jiraTask,
+  task: (when) => jiraTask(site, when),
+  site: { id: site.id, host: siteName(site) },
+  guard: siteGuard(site),
 })
 
-/**
- * Registers the Jira check on `scheduler` as the run `check` makes of the Jira recipe (in the app, appSourceCheck of
- * ./app.ts); answers a function that removes it.
- */
-export function registerJiraCheck(scheduler: { register(kind: SourceCheckKind, run: CheckRun): () => void }, check: (recipe: ConnectorRecipe) => CheckRun): () => void {
-  return scheduler.register('jira', check(JIRA_RECIPE))
+/** Registers the Jira check on `scheduler` as `run` (jiraCheckRun, ./jira-check.ts); answers a function that removes it. */
+export function registerJiraCheck(scheduler: { register(kind: SourceCheckKind, run: CheckRun): () => void }, run: CheckRun): () => void {
+  return scheduler.register('jira', run)
 }

@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
 import { openEpicsListSchema, openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
 import { planChangeSchema, seenSchema } from '../jira/plan-state'
-import { jiraStateSchema } from '../jira/state'
+import { jiraPlaceSchema, jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
 import { eventChannel, invokeChannel } from './channels'
@@ -25,11 +25,23 @@ const screen = z.object({
   /** Links a newer worfy wrote: this one shows and changes none of them. */
   newer: z.number().int().nonnegative(),
   epic: jiraEpicSchema.nullable(),
+  /** The Jira site of the Project, by its host, and the Integration it is read through; absent while none is chosen, or that Integration is off. */
+  site: z.object({ integrationId: z.string(), id: z.string(), name: z.string() }).optional(),
+  /** Which Jira answers now, also before its site is known; absent while there is none, or the person has to choose. */
+  place: jiraPlaceSchema.optional(),
 })
 export type JiraScreen = z.output<typeof screen>
 
 /** The list alone; Jira is not called. */
 export const jiraList = invokeChannel('jira.list', z.object({ projectId }), screen, 'local')
+
+/** The Jira sites each Integration of the Project reaches now, asked of its service (worfy-polish ticket 564); `reason`: why one could not say. */
+const place = z.object({ integrationId: z.string(), label: z.string(), sites: z.array(z.object({ id: z.string(), name: z.string() })), reason: z.string().nullable() })
+export type JiraSitePlace = z.output<typeof place>
+export const jiraSites = invokeChannel('jira.sites', z.object({ projectId }), z.object({ places: z.array(place) }), 'local')
+
+/** The person's choice of the site of the Project. A failure says why it was not taken: while an epic is In work, only its own site is. */
+export const jiraChooseSite = invokeChannel('jira.chooseSite', z.object({ projectId, integrationId: z.string().min(1), siteId: z.string().min(1) }), screen, 'local')
 
 /** Reads the issue the person named, by its key or address; a Jira link's snapshot is written anew. */
 export const jiraOpen = invokeChannel('jira.open', z.object({ projectId, ref: z.string().max(2048) }), screen, 'local')
@@ -112,6 +124,8 @@ declare module './channels' {
     'jira.list': typeof jiraList
     'jira.open': typeof jiraOpen
     'jira.show': typeof jiraShow
+    'jira.sites': typeof jiraSites
+    'jira.chooseSite': typeof jiraChooseSite
     'jira.startWork': typeof jiraStartWork
     'jira.unlink': typeof jiraUnlink
     'jira.openEpics': typeof jiraOpenEpics

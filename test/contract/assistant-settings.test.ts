@@ -172,6 +172,7 @@ describe('the channels of Settings → Assistant and of Apply', () => {
       configureDuty: (id: string, choice: unknown) => void got.push(['configure', id, choice]),
       resumeDuty: (id: string) => void got.push(['resume', id]),
       setPauseAfter: (count: number) => void got.push(['pauseAfter', count]),
+      setJiraSite: (siteId: string, on: boolean) => void got.push(['jiraSite', siteId, on]),
       checkNow: (kind: string) => (got.push(['checkNow', kind]), kind === 'slack' ? { started: true, refused: null } : { started: false, refused: 'check-off' }),
     }
     const call = await caller({
@@ -189,6 +190,7 @@ describe('the channels of Settings → Assistant and of Apply', () => {
     expect(await call('assistant.resumeDuty', { dutyId: 'source:slack' })).toEqual({ ok: true, value: {} })
     expect(await call('assistant.pauseAfter', { count: 3 })).toEqual({ ok: true, value: {} })
     expect((await call('assistant.pauseAfter', { count: 0 })).ok).toBe(false)
+    expect(await call('assistant.jiraSite', { siteId: 'cloud-a', on: false })).toEqual({ ok: true, value: {} })
     expect(await call('assistant.checkNow', { kind: 'slack' })).toEqual({ ok: true, value: { started: true, refused: null } })
     expect(await call('assistant.checkNow', { kind: 'jira' })).toEqual({ ok: true, value: { started: false, refused: 'check-off' } })
     expect(got).toEqual([
@@ -199,6 +201,7 @@ describe('the channels of Settings → Assistant and of Apply', () => {
       ['configure', 'waits-for-user', { projects: 'all' }],
       ['resume', 'source:slack'],
       ['pauseAfter', 3],
+      ['jiraSite', 'cloud-a', false],
       ['checkNow', 'slack'],
       ['checkNow', 'jira'],
     ])

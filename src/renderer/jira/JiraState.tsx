@@ -27,6 +27,8 @@ function Trouble({ state, onRetry, onSettings }: JiraStateLineProps) {
   const now = useNow()
   switch (state.kind) {
     case 'ready':
+    case 'choose-site':
+      // The view asks for the site itself (SiteChoice.tsx).
       return null
     case 'no-integration':
       return (

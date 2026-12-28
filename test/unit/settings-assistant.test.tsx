@@ -154,6 +154,32 @@ describe('Settings → Assistant: General', () => {
     expect(screen.queryByTestId('settings-assistant-failure-reason-jira')).toBeNull()
   })
 
+  // worfy-polish ticket 564.
+  it('under Jira is each site of the connectors with its switch, and a connector whose sites are not known says why', async () => {
+    const { sent } = await mount(
+      appSettings(),
+      panel({
+        jira: {
+          sites: [
+            { id: 'cloud-a', name: 'acme.atlassian.net', on: true, reason: null },
+            { id: 'cloud-b', name: 'birch.atlassian.net', on: true, reason: 'the call was refused' },
+          ],
+          waiting: [{ name: 'claude.ai Jira', reason: 'its connector is needs-auth' }],
+        },
+      }),
+    )
+    const list = within(screen.getByTestId('settings-assistant-check-jira')).getByRole('list', { name: 'Jira sites' })
+    expect(within(list).getAllByRole('listitem').map((each) => each.textContent)).toEqual(['acme.atlassian.net', 'birch.atlassian.netNot checked: the call was refused', 'claude.ai JiraIts sites are not known: its connector is needs-auth'])
+    fireEvent.click(within(list).getByRole('switch', { name: 'Check acme.atlassian.net' }))
+    await waitFor(() => expect(sent('assistant.jiraSite')).toEqual([{ siteId: 'cloud-a', on: false }]))
+    expect(within(screen.getByTestId('settings-assistant-check-slack')).queryByRole('list')).toBeNull()
+  })
+
+  it('no list while worfy knows no site', async () => {
+    await mount(appSettings(), panel({ jira: { sites: [], waiting: [] } }))
+    expect(screen.queryByTestId('settings-assistant-jira-sites')).toBeNull()
+  })
+
   it('Check now of a check that is turned off cannot be pressed: it would read a source the person turned off', async () => {
     const { sent } = await mount()
     const button = within(screen.getByTestId('settings-assistant-failures-slack')).getByRole('button', { name: 'Check now' })

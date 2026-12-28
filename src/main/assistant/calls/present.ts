@@ -547,6 +547,30 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       undo: () => ({ channel: 'habits.add', input: { projectId, text, scope, enabled, source: 'typed' }, still: null }),
     }
   },
+  // An id of a site says nothing to a person, and here it decides whose Jira is read.
+  'jira.chooseSite': async ({ projectId, integrationId, siteId }, deps) => {
+    const place = (await read(deps, 'jira.sites', { projectId }))?.places.find((each) => each.integrationId === integrationId)
+    const site = place?.sites.find((each) => each.id === siteId)
+    if (place === undefined || site === undefined) throw new CallRefused('No Integration of the Project reaches that Jira site now: jira.sites names those it does.')
+    const now = (await read(deps, 'jira.list', { projectId }))?.site
+    return {
+      title: `The Jira site of ${await projectName(deps, projectId)}`,
+      rows: [row('Site', site.name, now?.name ?? null), row('Integration', place.label)],
+      same: now?.id === siteId && now.integrationId === integrationId,
+      link: { kind: 'project', projectId },
+    }
+  },
+  'assistant.jiraSite': async ({ siteId, on }, deps) => {
+    const site = (await read(deps, 'assistant.settings', undefined))?.jira?.sites.find((each) => each.id === siteId)
+    if (site === undefined) throw new CallRefused('worfy knows no such Jira site of the connectors.')
+    return {
+      title: on ? `Check the Jira site ${site.name}` : `Do not check the Jira site ${site.name}`,
+      rows: [row('Checked', valueWords(on), valueWords(site.on))],
+      same: site.on === on,
+      note: RETURNS,
+      undo: () => ({ channel: 'assistant.jiraSite', input: { siteId, on: site.on }, still: null }),
+    }
+  },
   'projects.pause': async ({ id, paused }, deps) => {
     const project = (await read(deps, 'projects.list', undefined))?.projects.find((each) => each.id === id)
     const name = await projectName(deps, id)
