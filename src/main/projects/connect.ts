@@ -165,11 +165,15 @@ export interface ConnectDeps {
 
 export type FolderInspection = { ok: true; folder: ConnectFolder } | { ok: false; reason: string }
 
-/** The root of the git repository `dir` is the root of, or null when `dir` is no repository root. */
+/** The repository a checkout is of: a linked worktree shares the main repository's .git folder, whose parent is the repository root. */
+const repositoryOf = (toplevel: string, commonDir: string): string => realpathOrSelf(basename(commonDir) === '.git' ? dirname(commonDir) : toplevel)
+
+/** The repository of the checkout `dir` is the root of (`dir` itself, or for a linked worktree the main repository), or null when `dir` is no such root. */
 async function repositoryRoot(dir: string, git: GitRunner): Promise<string | null> {
   try {
     const top = await git(['-C', dir, 'rev-parse', '--show-toplevel'])
-    return top !== '' && realpathOrSelf(top) === realpathOrSelf(dir) ? realpathOrSelf(dir) : null
+    if (top === '' || realpathOrSelf(top) !== realpathOrSelf(dir)) return null
+    return repositoryOf(top, await git(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']))
   } catch {
     return null
   }
@@ -193,8 +197,7 @@ export async function inspectFolder(folder: string, git: GitRunner): Promise<Fol
 
   if (toplevel !== null) {
     if (toplevel === '') return { ok: false, reason: `${folder} is inside a git repository but not in its working tree.` }
-    // A linked worktree shares the main repository's .git folder: its parent is the repository root.
-    const root = realpathOrSelf(basename(commonDir) === '.git' ? dirname(commonDir) : toplevel)
+    const root = repositoryOf(toplevel, commonDir)
     // A notice names every folder in the spelling of the root it connects (git prints `C:/…` on Windows).
     let notice: string | null = null
     const picked = realpathOrSelf(folder)
@@ -215,13 +218,16 @@ export async function inspectFolder(folder: string, git: GitRunner): Promise<Fol
     return { ok: false, reason: `${folder} cannot be read: ${error instanceof Error ? error.message : String(error)}` }
   }
   const roots = await Promise.all(names.map(async (name) => ({ name, path: await repositoryRoot(join(root, name), git) })))
-  const repos = roots.filter((repo): repo is { name: string; path: string } => repo.path !== null)
+  const found = roots.filter((repo): repo is { name: string; path: string } => repo.path !== null)
+  // A worktree is not a repository of its own: bin/profile takes it for the main one, so an entry for it would match nothing.
+  const repos = found.filter((repo) => repo.path === realpathOrSelf(join(root, repo.name)))
   if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null } }
+  const only = repos[0] ?? found[0]
   return {
     ok: false,
     reason:
-      repos.length === 1
-        ? `${folder} is not a git repository and holds only one: choose the repository ${repos[0]?.path ?? ''} itself.`
+      only !== undefined
+        ? `${folder} is not a git repository and holds only ${repos.length === 1 ? 'one' : 'worktrees'}: choose the repository ${only.path} itself.`
         : `${folder} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
   }
 }

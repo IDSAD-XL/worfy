@@ -355,6 +355,29 @@ describe('the kind of the folder (step 1)', () => {
     })
   })
 
+  it('a worktree beside its repository is not a second one: refused as holding only one, and left out beside two (worfy-polish ticket 546)', async () => {
+    const above = join(scratch, 'work')
+    const shop = makeRepo(join(above, 'shop'))
+    git(shop, 'worktree', 'add', '-q', '-b', 'hotfix', join(above, 'shop-hotfix'))
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is not a git repository and holds only one: choose the repository ${shop} itself.` })
+
+    const lib = makeRepo(join(above, 'lib'))
+    const two = await inspectFolder(above, runGit)
+    expect(two.ok && two.folder.repos).toEqual([
+      { name: 'lib', path: lib },
+      { name: 'shop', path: shop },
+    ])
+  })
+
+  it('a folder with nothing but worktrees names the repository they are of', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    const above = join(scratch, 'trees')
+    mkdirSync(above)
+    git(shop, 'worktree', 'add', '-q', '-b', 'one', join(above, 'one'))
+    git(shop, 'worktree', 'add', '-q', '-b', 'two', join(above, 'two'))
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is not a git repository and holds only worktrees: choose the repository ${shop} itself.` })
+  })
+
   it('a folder without repositories, or with only one, is refused with the reason', async () => {
     const plain = join(scratch, 'plain')
     mkdirSync(join(plain, 'docs'), { recursive: true })

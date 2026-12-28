@@ -189,7 +189,7 @@ of each Vendor the step is not shown, and nothing else changes.
    | The Harness knows it | It joins the list at once and becomes active. No dialog |
    | A git repository | The dialog opens |
    | A subfolder or a linked worktree of a repository | Its repository root is taken, and a notice says so |
-   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted |
+   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted, and neither is a linked worktree: it is part of its repository |
    | Outside git, with one repository | Refused: choose that repository itself |
    | Outside git, without repositories | Refused, with the reason |
    | The Harness could not answer whether it knows the folder | Refused, with the reason. The folder is not treated as new |
