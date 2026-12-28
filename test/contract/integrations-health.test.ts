@@ -8,6 +8,8 @@
 import childProcess from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -205,6 +207,19 @@ describe('what the row says to do', () => {
     expect(row.title).toBe(`Tracker: Could not reach ${host}: ECONNREFUSED`)
     expect(row.said).toBe(row.title)
     expect(row.hint).toBe('Check the network and the address, then press Test in Project settings → Integrations. The sign-in is kept.')
+  })
+
+  it('a service that does not let the token in (HTTP 403): its text, and another token', async () => {
+    const server = createServer((_request, response) => void response.writeHead(403).end('no access to this workspace'))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const row = await failed(http('Tracker', `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`), 'good-token-1234')
+      expect(row.title).toContain('no access to this workspace')
+      expect(row.hint).toBe('The service does not let this token in: put in another one with "New token…" in Project settings → Integrations.')
+    } finally {
+      server.closeAllConnections()
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 
   it('an OAuth Integration without a network is not sent to sign in again', async () => {
