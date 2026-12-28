@@ -1,0 +1,155 @@
+// The insights server (worfy-insights ticket 04): takes the Reports and the Diagnoses of worfy. It is an open
+// address, so everything that comes in is a stranger's until the token and the schema say otherwise.
+//
+// Nothing is read out through it: a sender gets the answer to its own Report and no more. It never logs a
+// request, a token, an address or a text of the database, and it answers a refusal with the name of a
+// field, never with a value.
+import { answerSchema, diagnosisSchema, registerAnswerSchema, REPORT_BYTES_MAX, reportSchema, type Answer, type RegisterAnswer } from '../../src/shared/insights/schema'
+import { addDiagnosis, addInstall, addReport, answerFacts, clean, countRegistration, countRequest, dayBefore, installByTokenHash, type Database } from './store'
+
+export interface Env {
+  DB: Database
+}
+
+/** The one body that is not in the shared schema; its fields are those of a Report. */
+const registerSchema = reportSchema.pick({ v: true }).extend({ platform: reportSchema.shape.app.shape.platform })
+
+/** The days a Report may be about, before and after today by UTC. The rows are deleted by this day, so a day far ahead would never go. */
+const DAYS_BACK = 30
+const DAYS_AHEAD = 1
+
+/** A refusal: its status, and for a 400 the field. */
+class Refusal extends Error {
+  constructor(
+    readonly status: 400 | 401 | 413 | 429,
+    readonly field?: string,
+  ) {
+    super(`refused with ${status}`)
+  }
+}
+
+/** The body, read up to the limit: Content-Length may be missing or wrong. */
+async function readBody(request: Request): Promise<Uint8Array> {
+  if (Number(request.headers.get('content-length')) > REPORT_BYTES_MAX) throw new Refusal(413)
+  const body = new Uint8Array(REPORT_BYTES_MAX)
+  let size = 0
+  if (!request.body) return body.subarray(0, 0)
+  const reader = (request.body as ReadableStream<Uint8Array>).getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return body.subarray(0, size)
+    if (size + value.length > REPORT_BYTES_MAX) {
+      await reader.cancel()
+      throw new Refusal(413)
+    }
+    body.set(value, size)
+    size += value.length
+  }
+}
+
+interface Issue {
+  path: PropertyKey[]
+}
+
+/** The body by a schema. A 400 names the place of the first issue. For a field that is not in the schema this is the object it stands in: its name is the sender's text. */
+function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: Issue[] } } }, body: Uint8Array): T {
+  let value: unknown
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
+  } catch {
+    throw new Refusal(400, 'body')
+  }
+  const parsed = schema.safeParse(value)
+  if (parsed.success) return parsed.data
+  throw new Refusal(400, parsed.error.issues[0]?.path.join('.') || 'body')
+}
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+const sha256 = async (text: string): Promise<string> => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
+
+/** Of the Workers runtime, not of the Web Crypto standard: the types of Node do not know it. */
+type WorkersSubtle = typeof crypto.subtle & { timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean }
+
+/** The id of the installation the token belongs to. */
+async function installOf(request: Request, db: Database): Promise<string> {
+  // The form first: a header that cannot be a token costs no read of the database.
+  const token = /^Bearer ([0-9a-f]{64})$/i.exec(request.headers.get('authorization') ?? '')?.[1]
+  if (!token) throw new Refusal(401)
+  const tokenHash = await sha256(token.toLowerCase())
+  const install = await installByTokenHash(db, tokenHash)
+  const encoder = new TextEncoder()
+  if (!install || !(crypto.subtle as WorkersSubtle).timingSafeEqual(encoder.encode(install.tokenHash), encoder.encode(tokenHash))) throw new Refusal(401)
+  return install.id
+}
+
+async function register(request: Request, db: Database, today: string): Promise<Response> {
+  const { platform } = parse(registerSchema, await readBody(request))
+  // After the schema, not before it as below: the limit is of new installations, and a broken request makes none.
+  if (!(await countRegistration(db, today))) throw new Refusal(429)
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
+  const id = crypto.randomUUID()
+  await addInstall(db, { id, tokenHash: await sha256(token), platform, day: today })
+  return Response.json(registerAnswerSchema.parse({ id, token } satisfies RegisterAnswer))
+}
+
+/** The body of a request with a token. The order is the ticket's: size, token, limit, schema, installation. */
+async function readSigned<T extends { install: string }>(schema: Parameters<typeof parse<T>>[0], request: Request, db: Database, today: string): Promise<T> {
+  const body = await readBody(request)
+  const install = await installOf(request, db)
+  if (!(await countRequest(db, install, today, body.length))) throw new Refusal(429)
+  const data = parse(schema, body)
+  if (data.install !== install) throw new Refusal(400, 'install')
+  return data
+}
+
+async function report(request: Request, db: Database, today: string): Promise<Response> {
+  const data = await readSigned(reportSchema, request, db, today)
+  if (data.day < dayBefore(today, DAYS_BACK) || data.day > dayBefore(today, -DAYS_AHEAD)) throw new Refusal(400, 'day')
+  await addReport(db, data, today)
+  const { first, stop } = await answerFacts(db, data)
+  const answer: Answer = {
+    groups: data.errors.map(({ fingerprint }) => ({ fingerprint, state: first.has(fingerprint) ? 'new' : 'known' })),
+    // Nobody looks for causes yet: tickets 06 and 09 turn it on, by the installation (installs.diagnosis).
+    diagnosis: 'off',
+    ...(stop && { stop }),
+  }
+  return Response.json(answerSchema.parse(answer))
+}
+
+async function diagnosis(request: Request, db: Database, today: string): Promise<Response> {
+  await addDiagnosis(db, await readSigned(diagnosisSchema, request, db, today), today)
+  return new Response(null, { status: 204 })
+}
+
+const ROUTES = new Map<string, (request: Request, db: Database, today: string) => Response | Promise<Response>>([
+  ['GET /v1/health', () => new Response('ok')],
+  ['POST /v1/register', register],
+  ['POST /v1/report', report],
+  ['POST /v1/diagnosis', diagnosis],
+])
+
+const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10)
+
+/** What of an error may be logged: its class and the code of SQLite. The message of D1 may quote a value. */
+const nameOf = (error: unknown): string => (error instanceof Error ? [error.name, /SQLITE_[A-Z_]+|D1_[A-Z_]+/.exec(error.message)?.[0]].filter(Boolean).join(' ') : 'not an Error')
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const name = `${request.method} ${new URL(request.url).pathname}`
+    const route = ROUTES.get(name)
+    if (!route) return new Response(null, { status: 404 })
+    try {
+      return await route(request, env.DB, dayOf(Date.now()))
+    } catch (error) {
+      if (error instanceof Refusal) return error.field ? Response.json({ field: error.field }, { status: error.status }) : new Response(null, { status: error.status })
+      console.error(`[insights] ${name} failed: ${nameOf(error)}`)
+      return new Response(null, { status: 500 })
+    }
+  },
+
+  async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
+    // Thrown on, so that Cloudflare shows the run as failed; the error of D1 itself would go to the log with its text.
+    const failure = await clean(env.DB, dayOf(controller.scheduledTime)).then(() => undefined, nameOf)
+    if (failure !== undefined) throw new Error(`the cleaning failed: ${failure}`)
+  },
+}

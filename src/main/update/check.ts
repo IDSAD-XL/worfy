@@ -12,8 +12,8 @@ export type { UpdateGitHub } from './github'
 /** How many files GitHub lists in a comparison at most: a list this long may be cut. */
 export const COMPARE_FILES_MAX = 300
 
-/** The paths that change neither the app nor the Harness (spec R2). */
-const NOT_THE_APP = [/^docs\//u, /^\.scratch\//u, /^test\//u, /^\.github\//u, /^[^/]+\.md$/u]
+/** The paths that change neither the app nor the Harness (spec R2); insights-server/ runs at Cloudflare. */
+const NOT_THE_APP = [/^docs\//u, /^\.scratch\//u, /^test\//u, /^\.github\//u, /^insights-server\//u, /^[^/]+\.md$/u]
 
 /**
  * Whether the changed paths change the app or the Harness: one path outside docs/, .scratch/,

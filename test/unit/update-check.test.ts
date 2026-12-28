@@ -66,6 +66,13 @@ describe('the Update check', () => {
     expect(changesApp(['package.json'])).toBe(true)
   })
 
+  it('finds no Update in a commit of the insights server alone', async () => {
+    const server = ['insights-server/src/index.ts', 'insights-server/package.json', 'insights-server/migrations/0001_start.sql']
+    expect((await check({ files: server })).available).toBeNull()
+    expect((await check({ files: [...server, 'src/shared/insights/schema.ts'] })).available).not.toBeNull()
+    expect(changesApp(['src/insights-server/index.ts'])).toBe(true)
+  })
+
   it('finds no Update when the head of main is the running commit, after one read', async () => {
     const client = fakeClient({ head: RUNNING })
     const outcome = await checkForUpdate({ client, running: RUNNING, rolledBackFrom: null, manual: false, now: () => AT })

@@ -88,8 +88,8 @@ export default defineConfig(
     // .claude/worktrees/ holds other tickets' checkouts: never lint them from here.
     // ZzVitestProbe* is a probe file an older discovery test left in src/ (ADR-0036).
     // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
-    // of the runs wrote, as they left it.
-    ignores: ['node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
+    // of the runs wrote, as they left it. .cloudflare/ is what `cf` generates in insights-server/.
+    ignores: ['**/.cloudflare/**', 'node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
   },
   js.configs.recommended,
   tseslint.configs.recommended,
@@ -110,6 +110,23 @@ export default defineConfig(
     files: ['harness/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.commonjs } },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    // The insights server runs in the Workers runtime at Cloudflare, outside the app (worfy-insights ticket 04):
+    // no Node module, and of the app only src/shared, the schema of the Reports.
+    files: ['insights-server/src/**/*.ts'],
+    languageOptions: { globals: globals.serviceworker },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['node:*', 'electron'], message: 'The insights server runs in the Workers runtime: no Node module and no Electron.' },
+            { regex: '^(\\.\\./)+src/(?!shared/)', message: 'The insights server takes only src/shared of the app.' },
+          ],
+        },
+      ],
+    },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}', 'test/**/*.tsx'],
