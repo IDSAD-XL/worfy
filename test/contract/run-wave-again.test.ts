@@ -2,6 +2,8 @@
 // Session of the fake agent, whose turns, queue and background tasks say what the Orchestrator does. The second click is
 // refused with the reason while the text waits in the queue or its turn or background tasks go on; a Wave that ended or
 // was taken out of the queue holds nothing, and neither does a background task that lived before the Wave.
+// At the end, the launch Binding of a Wave that waited in the queue: it names the conversation the Wave runs in, also
+// when a `/clear` went before it (worfy-polish ticket 539).
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -46,10 +48,13 @@ beforeEach(() => {
   script('turns', turn())
 })
 
-/** One turn: it waits for its message, says `tasks` are the live background tasks when given, and ends at the release `turn`. */
-function turn(tasks?: Record<string, string>): object[] {
-  const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: [], mcp_servers: [], model: 'm', permissionMode: 'default', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289' }
-  const result = { type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 }, session_id: '{{session}}' }
+/**
+ * One turn: it waits for its message, says `tasks` are the live background tasks when given, and ends at the release
+ * `turn`. `conversation` — the id it reports, when it is not the one the Session began with.
+ */
+function turn(tasks?: Record<string, string>, conversation = '{{session}}'): object[] {
+  const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: conversation, tools: [], mcp_servers: [], model: 'm', permissionMode: 'default', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289' }
+  const result = { type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 }, session_id: conversation }
   return [{ fake: 'wait_message' }, init, ...(tasks === undefined ? [] : [live(tasks)]), { fake: 'wait_release', name: 'turn' }, result]
 }
 
@@ -78,6 +83,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
   const sessions = new SessionRegistry(fakeQueryFactory({ scriptsDir: dirname(played), script: basename(played, '.jsonl'), releases }), undefined, undefined, {}, null, masking)
   registry = sessions
   const prompts: string[] = []
+  const bound: [string, string][] = []
   sessions.observe((_id, event) => {
     if (event.type === 'prompt') prompts.push(event.text)
   })
@@ -96,7 +102,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
     sessions: { create: () => { throw new Error('no Session Node here') } },
     orchestrators: { open: () => Promise.resolve(view()) },
     registry: { get: (id) => sessions.get(id) },
-    bindings: { setLaunch: () => undefined },
+    bindings: { setLaunch: (_projectId, agent, target) => void bound.push([agent.sessionId, target.kind === 'epic' ? target.epic : target.kind]) },
     waves: { session: () => session, observe: (listener) => sessions.observe(listener) },
     pollMs: 1,
     waitMs: 1000,
@@ -115,6 +121,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
       old.close()
     },
     prompts,
+    bound,
     queue: () => session.queued().items.map((item) => item.text),
     endTurn: () => releases.release('turn'),
     endTask: () => releases.release('tasks'),
@@ -347,5 +354,44 @@ describe('Run wave again while its Wave is under way', () => {
     expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
     expect(await w.run()).toMatchObject({ delivery: 'queued' })
     expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
+  })
+})
+
+describe('The launch Binding of a Wave that waited in the queue', () => {
+  it('names the conversation after a /clear that went before it, never the one it was queued in', async () => {
+    const w = await world(script('clear-first', [...turn(), ...turn(undefined, 'cleared-1'), ...turn(undefined, 'cleared-1')]))
+    w.session().send('Look at the flaky test')
+    await vi.waitFor(() => expect(w.session().sdkId).not.toBeNull(), { timeout: ms(5000) })
+    w.session().send('/clear')
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    w.endTurn()
+    await w.prompted('/clear')
+    // The conversation is another one, and the Wave still waits: nothing is bound yet.
+    await vi.waitFor(() => expect(w.session().sdkId).toBe('cleared-1'), { timeout: ms(5000) })
+    expect([w.queue(), w.bound]).toEqual([[ALPHA], []])
+    w.endTurn()
+    await w.prompted(ALPHA)
+    await vi.waitFor(() => expect(w.bound).toEqual([['cleared-1', 'alpha']]), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    expect(w.bound).toEqual([['cleared-1', 'alpha']])
+  })
+
+  it('of two Waves, each is bound at its own turn; one taken out of the queue is never bound', async () => {
+    const w = await world()
+    w.session().send('Look at the flaky test')
+    await vi.waitFor(() => expect(w.session().sdkId).not.toBeNull(), { timeout: ms(5000) })
+    await w.run()
+    await w.run('beta')
+    w.session().removeQueued(w.session().queued().items[0]!.id)
+    w.endTurn()
+    await w.prompted(BETA)
+    await vi.waitFor(() => expect(w.bound).toEqual([[w.session().sdkId, 'beta']]), { timeout: ms(5000) })
+  })
+
+  it('a Wave sent at once is bound to the conversation it goes to', async () => {
+    const w = await world()
+    await w.run()
+    await vi.waitFor(() => expect(w.bound).toEqual([[w.session().sdkId, 'alpha']]), { timeout: ms(5000) })
   })
 })
