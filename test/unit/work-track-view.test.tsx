@@ -492,6 +492,8 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
   }
   const NEW_TURN: WorkFact = { id: 'turn-new', kind: 'turn', start: at(5, 13, 30), end: null, outcome: null, session: 's-new', source: 'transcript', title: 'Session turn' }
   const NEW_SESSION: SessionInfo = { id: 's-new', name: 'Fresh helper', vendor: 'claude', hidden: false, archived: false }
+  /** Hours of that Week: 168, and 169 where the clocks went back on Sunday 1 November (worfy-polish ticket 534). */
+  const WEEK_HOURS = (new Date(2026, 10, 6).getTime() - new Date(2026, 9, 30).getTime()) / 3_600_000
   const nowLeft = (): number => parseFloat(screen.getByTestId('work-track-now').style.left)
   const widthOf = (id: string): number => parseFloat(document.querySelector<HTMLElement>(`[data-span-id="${id}"]`)!.style.width)
 
@@ -510,8 +512,8 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
     expect(document.querySelector('[data-lane-id^="subagent:s-orch"]')).not.toBeNull()
     expect(document.querySelector('.w-wt-rows')).toBe(rows)
     expect(rows.scrollTop).toBe(120)
-    // An hour later, on a Week of 168 hours: 1/168 of the track further, and still inside it.
-    expect(nowLeft()).toBeCloseTo(before + 100 / 168, 5)
+    // An hour later: one hour of the Week further, and still inside it.
+    expect(nowLeft()).toBeCloseTo(before + 100 / WEEK_HOURS, 5)
     expect(nowLeft()).toBeLessThan(100)
     // Main followed the period: the view asked it once, and nothing again.
     expect(main.reads).toHaveLength(1)
@@ -582,7 +584,7 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
     act(() => {
       vi.advanceTimersByTime(LIVE_TICK_MS)
     })
-    const grown = live ? 100 / 168 : 0
+    const grown = live ? 100 / WEEK_HOURS : 0
     expect(widthOf('turn-open')).toBeCloseTo(width + grown, 5)
     expect(nowLeft()).toBeCloseTo(now + grown, 5)
   })
