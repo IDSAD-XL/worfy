@@ -788,6 +788,46 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     expect(drafts.readMayBeSent(key)).toEqual(['first'])
   })
 
+  it('two equal messages both come back, from a close whose answer was lost too; one the person typed is none of them', async () => {
+    const { drafts, key, shown } = await load()
+    const twice = [{ text: 'continue', chips: [] }, { text: 'continue', chips: [] }]
+    for (let press = 0; press < 2; press += 1) drafts.returnQueue(key, twice, true)
+    expect(shown(key).text).toBe('continue\n\ncontinue')
+    // One more was queued before the next close: that one comes.
+    drafts.returnQueue(key, [...twice, twice[0]!])
+    expect(shown(key).text).toBe('continue\n\ncontinue\n\ncontinue')
+    const other = drafts.draftKey('node', 'p1', 'n2')
+    drafts.keepDraft(other, 'continue')
+    drafts.returnQueue(other, twice)
+    expect(shown(other).text).toBe('continue\n\ncontinue\n\ncontinue')
+  })
+
+  it('a text the storage has no room for waits beside the field, so none of it is cut', async () => {
+    const { drafts, key } = await load()
+    const long = `${'b'.repeat(60_000)}END`
+    drafts.keepDraft(key, 'typed')
+    drafts.returnQueue(key, [{ text: 'a'.repeat(60_000), chips: [] }, { text: long, chips: [] }])
+    expect(stored()[key]).toBe(`${'a'.repeat(60_000)}\n\ntyped`)
+    expect(stored()[`${key}#apart-1`]).toBe(long)
+  })
+
+  it('«Put back» waits until the field has room for the files of the message, and says so', async () => {
+    const { drafts, key, file, shown } = await load()
+    const many = (from: string) => Array.from({ length: 15 }, (_, index) => file(`${from}${String(index)}`))
+    drafts.returnQueue(key, [{ text: 'first', chips: many('a') }, { text: 'second', chips: many('b') }])
+    const { ApartMessages } = await import('../../src/renderer/session/ApartMessage')
+    render(<ApartMessages draft={key} />)
+    const button = screen.getByTestId('apart-message-back')
+    expect([button.getAttribute('aria-disabled'), button.title]).toEqual(['true', 'No room for it in the field: send or remove what is there first'])
+    act(() => fireEvent.click(button))
+    expect(shown(key).files).toHaveLength(15)
+    act(() => drafts.clearDraft(key))
+    act(() => fireEvent.click(screen.getByTestId('apart-message-back')))
+    expect(shown(key).text).toBe('second')
+    expect(shown(key).files).toHaveLength(15)
+    expect(screen.queryByTestId('apart-message')).toBeNull()
+  })
+
   it('of such a close: a message whose words stand inside another text is not taken for one that is back already', async () => {
     const { drafts, key, shown } = await load()
     drafts.keepDraft(key, 'look at it')

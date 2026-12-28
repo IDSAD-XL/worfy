@@ -539,8 +539,7 @@ export class ActionLauncher {
   async runWave(projectId: string, epic: string): Promise<RunWaveResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(AUTOPILOT_RUNNING_HINT)
     const key = JSON.stringify([projectId, epic])
-    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
-    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
+    this.refuseUnderWay(projectId, epic, this.sendingWaves.has(key) ? 'sending' : undefined)
     // Taken before the first await: of two clicks that arrive together one sends.
     this.sendingWaves.add(key)
     try {
@@ -549,6 +548,10 @@ export class ActionLauncher {
     } finally {
       this.sendingWaves.delete(key)
     }
+  }
+
+  private refuseUnderWay(projectId: string, epic: string, now: Parameters<typeof waveUnderWayHint>[1] | null = this.waves?.underWay(projectId, epic) ?? null): void {
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now, (text) => errorForLinked({ projectId }, text)))
   }
 
   /**
@@ -673,6 +676,8 @@ export class ActionLauncher {
     if (!state.enabled) throw new Error(state.reason)
     const view = await this.deps.orchestrators.open(projectId)
     if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
+    // Asked again: a Session that started now took the queue of the one before, and the same Wave may wait there (worfy-polish 568).
+    if (!autopilot) this.refuseUnderWay(projectId, epic)
     const session = this.deps.registry.get(view.sessionId)
     const wave = continuation === undefined ? state.text : waveWithContinuation(state.text, continuation)
     const text = brief ? waveBriefText(epic, wave) : wave

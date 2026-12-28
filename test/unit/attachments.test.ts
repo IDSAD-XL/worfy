@@ -249,6 +249,17 @@ describe('recheck: what the renderer hands back with a message', () => {
     expect(await recheck(inside, target)).toStrictEqual({ ...inside, size: 3 })
   })
 
+  // A queue of before a restart keeps the paths of its files alone, and says «copied: false» of each (queueEntries, continuity.ts).
+  it('takes a copy worfy made for one, also when the message does not say so (worfy-polish ticket 568)', async () => {
+    const maskedDir = join(scratch, 'data', 'masked')
+    for (const dir of [target.attachmentsDir, maskedDir]) {
+      const path = join(dir, 'u1', 'notes.txt')
+      await mkdir(join(dir, 'u1'), { recursive: true })
+      await writeFile(path, 'notes')
+      expect(await recheck({ kind: 'file', name: 'notes.txt', path, size: 0, copied: false }, { ...target, maskedDir })).toStrictEqual({ kind: 'file', name: 'notes.txt', path, size: 5, copied: true })
+    }
+  })
+
   it.each([
     ['a file outside the Project said to be inside it', false],
     ['a file outside the attachments folder said to be a copy', true],

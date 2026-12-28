@@ -342,6 +342,11 @@ const isCommand = (text: string): boolean => text.trimStart().startsWith('/')
 /** Whether a message may join what is typed in a field: a command goes alone. */
 export const mayJoin = (message: string, typed: string): boolean => typed.trim() === '' || (!isCommand(message) && !isCommand(typed))
 
+/** Whether the draft of `key` has room for a message: for its files, and for its text in the storage, which would cut the end off. */
+export const hasRoom = (key: string, text: string, chips: readonly Chip[]): boolean =>
+  (chips.length === 0 || readAttachments(key).length + chips.length <= MAX_ATTACHMENTS) &&
+  (text === '' || readDraft(key) === '' || readDraft(key).length + EMPTY_LINE.length + text.length <= DRAFT_LIMIT)
+
 /** Where a message that was not sent, or not known to be, goes back to. */
 export interface Back {
   /** The draft it goes to: the field's, or a new one beside it. */
@@ -373,7 +378,7 @@ export interface Unsent {
 }
 
 /** Puts a message back where whereBack says. True: the draft there says that it may have been sent. */
-export function giveBack(to: Back, { text, chips, turn, lost, earlier }: Unsent): boolean {
+export function giveBack(to: Pick<Back, 'key' | 'text'>, { text, chips, turn, lost, earlier }: Unsent): boolean {
   if (to.text) returnText(to.key, text, turn)
   returnChips(to.key, chips)
   return (lost || earlier !== undefined) && markMayBeSent(to.key, to.text ? text : '', chips, lost ? undefined : earlier)
@@ -388,18 +393,35 @@ export interface ReturnedToField {
 /** A text with what parts it from the others in a field: found so, it is a message of its own and no part of a word. */
 const alone = (text: string): string => EMPTY_LINE + text + EMPTY_LINE
 
+/** The drafts of the field of `key` and beside it where `text` is back from a close whose answer was lost: one that says it may have been sent, named once for each time it has the text. */
+function backAlready(key: string, text: string): string[] {
+  const words = tokensOf(text, [])
+  return [key, ...apartKeys(key)].flatMap((each) => {
+    const marked = readMayBeSent(each)
+    if (marked === undefined || !words.every((word) => marked.includes(word))) return []
+    const [all, one, found] = [alone(readDraft(each)), alone(text), [] as string[]]
+    // The empty line after one is the empty line before the next.
+    for (let at = all.indexOf(one); at !== -1; at = all.indexOf(one, at + one.length - EMPTY_LINE.length)) found.push(each)
+    return found
+  })
+}
+
 /**
  * Puts the messages of a closed Session's queue back into the field of `key`, in their order, before what is typed there.
- * One that may not join waits beside the field (mayJoin), and so does one whose files the message has no room for. `lost`:
- * the link lost the answer to the close, so the queue may still have them; one that is in the field already is left alone.
+ * One that may not join waits beside the field (mayJoin), and so does one the field has no room for (hasRoom). `lost`: the
+ * link lost the answer to the close, so the queue may still have them. The next close brings them again: a text that is
+ * back already comes no second time, only the files main gives with it.
  */
 export function returnQueue(key: string, messages: readonly ReturnedToField[], lost = false): void {
-  for (const { text, chips } of messages) {
-    if (lost && [key, ...apartKeys(key)].some((each) => alone(readDraft(each)).includes(alone(lineFeeds(text))))) continue
+  const queued = messages.map(({ text, chips }) => ({ text: lineFeeds(text), chips }))
+  const back = new Map(queued.filter(({ text }) => text !== '').map(({ text }) => [text, backAlready(key, text)]))
+  for (const { text: whole, chips } of queued) {
+    const there = back.get(whole)?.shift()
+    const text = there === undefined ? whole : ''
+    if (text === '' && chips.length === 0) continue
     turns += 1
-    const back = whereBack(key, text, false)
-    const apart = back.apart || (chips.length > 0 && readAttachments(back.key).length + chips.length > MAX_ATTACHMENTS)
-    giveBack(apart && !back.apart ? { ...back, key: nextApart(key), apart } : back, { text, chips, turn: turns, lost, earlier: undefined })
+    const to = there ?? whereBack(key, text, false).key
+    giveBack({ key: hasRoom(to, text, chips) ? to : nextApart(key), text: text !== '' }, { text, chips, turn: turns, lost, earlier: undefined })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()

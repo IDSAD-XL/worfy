@@ -255,6 +255,10 @@ describe('OrchestratorNode', () => {
     expect(started()).toEqual([{ projectId: 'alpha-0000000a', endTasks: 2 }])
     await act(async () => answer({ view: null }))
     expect(question()).toBeNull()
+    // Main has answered: the button asks again.
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    fireEvent.click(screen.getByTestId('end-tasks-confirm'))
+    expect(started()).toHaveLength(2)
   })
 
   it("the question says that the person's messages go to the new Session, held; worfy's own are not counted (worfy-polish ticket 568)", async () => {

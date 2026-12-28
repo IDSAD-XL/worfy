@@ -68,23 +68,26 @@ Code: `src/main/agent/node-sessions.ts:723-729` · key lines: 726, 728
 
 ## 4. Сообщения возвращаются в поле Node-а, и ни одно не пропадает
 
-Code: `src/renderer/session/drafts.ts:396-405` · key lines: 398, 401, 405
+Code: `src/renderer/session/drafts.ts:415-427` · key lines: 419, 424, 427
 
 ```ts
 export function returnQueue(key: string, messages: readonly ReturnedToField[], lost = false): void {
-  for (const { text, chips } of messages) {
-    if (lost && [key, ...apartKeys(key)].some((each) => alone(readDraft(each)).includes(alone(lineFeeds(text))))) continue
+  const queued = messages.map(({ text, chips }) => ({ text: lineFeeds(text), chips }))
+  const back = new Map(queued.filter(({ text }) => text !== '').map(({ text }) => [text, backAlready(key, text)]))
+  for (const { text: whole, chips } of queued) {
+    const there = back.get(whole)?.shift()
+    const text = there === undefined ? whole : ''
+    if (text === '' && chips.length === 0) continue
     turns += 1
-    const back = whereBack(key, text, false)
-    const apart = back.apart || (chips.length > 0 && readAttachments(back.key).length + chips.length > MAX_ATTACHMENTS)
-    giveBack(apart && !back.apart ? { ...back, key: nextApart(key), apart } : back, { text, chips, turn: turns, lost, earlier: undefined })
+    const to = there ?? whereBack(key, text, false).key
+    giveBack({ key: hasRoom(to, text, chips) ? to : nextApart(key), text: text !== '' }, { text, chips, turn: turns, lost, earlier: undefined })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()
 ```
 
-- Что делает: ставит сообщения перед набранным текстом в их порядке. Команда и сообщение, файлам которого в поле нет места, ждут
-  рядом. При потерянном ответе (`lost`) сообщение, которое в поле уже стоит, второй раз не ставится.
+- Что делает: ставит сообщения перед набранным текстом в их порядке. Команда и сообщение, тексту или файлам которого в поле нет
+  места, ждут рядом. Текст, который уже вернул прошлый Close с потерянным ответом, второй раз не ставится, а его файлы ставятся.
 - Почему здесь: черновик поля живёт в этом файле, и отклонённые сообщения возвращаются через ту же `giveBack`.
 - Без него: команда склеилась бы с соседним текстом, а второе нажатие Close при плохом link-е удвоило бы текст.
 - Требование: [Что делаем, п. 1](../issues/568-новая-orchestrator-session-бережёт-очередь.md#что-делаем)
@@ -142,7 +145,7 @@ worfy (Autopilot, Schedules, Remove project, Quit), вопросов не зад
 
 Каждую часть исправления убирали по одной: соответствующий test становился красным, с ней — exit 0. `types.sh` и eslint по
 изменённым файлам — exit 0. Изменённые test-ы прошли по отдельности с `--repeats 9`. Вопрос на Node 240×140 и 240×120, поле с
-возвращёнными сообщениями и строка «did not start» сняты в обеих темах из HTML этих же компонентов. Настоящее окно и e2e не
+возвращёнными сообщениями (300×120 и 240×140) и строка «did not start» сняты в обеих темах из HTML этих же компонентов. Настоящее окно и e2e не
 запускались.
 
 ## Проверить себя
@@ -152,8 +155,9 @@ worfy (Autopilot, Schedules, Remove project, Quit), вопросов не зад
      откладывается до закрытия прежней Session.
    - Строки: `src/main/agent/orchestrator.ts:451-467`
 2. Link потерял ответ на Close, и человек нажал Close ещё раз. Почему сообщение не встанет в поле дважды?
-   - Ответ: при `lost` текст, который уже стоит в поле или рядом с ним отдельным сообщением, пропускается.
-   - Строки: `src/renderer/session/drafts.ts:396-405`
+   - Ответ: `backAlready` находит его в поле или рядом с пометкой «May have been sent» и считает, сколько раз он там стоит; столько
+     же раз он пропускается.
+   - Строки: `src/renderer/session/drafts.ts:415-427`
 3. worfy перезапустился, пока Wave ждала в очереди. Откуда известно, какому Epic-у она принадлежит?
    - Ответ: Epic несёт само сообщение, и по нему Wave регистрируется в начале её turn-а.
    - Строки: `src/main/actions/sent-waves.ts:128-131`

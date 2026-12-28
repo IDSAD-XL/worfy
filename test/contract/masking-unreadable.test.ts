@@ -1017,6 +1017,15 @@ describe('an event for a Linked machine', () => {
     expect(JSON.stringify([asked, answers])).not.toMatch(/kestrel/iu)
   })
 
+  it('the messages Close would give back are refused: the field would get worfy\'s words in the place of the person\'s', async () => {
+    const { returnedForLinked } = await import('../../src/main/agent/client-events')
+    const h = await running()
+    const messages = [{ text: OWN.words, attachments: [] }]
+    expect(returnedForLinked(h.registry, h.session, messages)).toHaveLength(1)
+    damage()
+    expect(() => returnedForLinked(h.registry, h.session, messages)).toThrow('The queued messages cannot be shown on this Machine')
+  })
+
   describe('the wait for a file the system refuses', () => {
     const [A, B] = ['/projects/a', '/projects/b']
     const busy = (): never => {

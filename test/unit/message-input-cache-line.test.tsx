@@ -145,6 +145,17 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
     expect(calls.filter((each) => each.channel === 'orchestrator.newConversation')).toHaveLength(1)
   })
 
+  it('once main refused, the button may be pressed again', async () => {
+    facts = fiveMinutes(20 * MINUTE)
+    refusal = 'not now'
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { orchestrator: true })
+    for (let press = 0; press < 2; press += 1) {
+      act(() => void fireEvent.click(screen.getByTestId('cache-line-new-session')))
+      await settle()
+    }
+    expect(calls.filter((each) => each.channel === 'orchestrator.newConversation')).toHaveLength(2)
+  })
+
   // worfy-polish ticket 539: the offer ended the agents of a Wave in work at one click.
   it('offers no new Orchestrator Session while background tasks live, and says so; once they have ended it does again', async () => {
     facts = fiveMinutes(20 * MINUTE)

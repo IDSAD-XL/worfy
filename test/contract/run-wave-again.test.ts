@@ -513,6 +513,18 @@ describe('A Wave that comes back with the queue of before a restart (worfy-polis
     expect(w.bound.filter(([, epic]) => epic === 'alpha')).toHaveLength(1)
   })
 
+  it('a click that starts the Orchestrator, whose new Session gets the queue with the same Wave, is refused: it goes once', async () => {
+    const w = await world()
+    // As after «New Orchestrator Session» that did not start: the queue waits aside until the next open().
+    const { open } = w.deps.orchestrators
+    w.deps.orchestrators.open = async (projectId) => {
+      await givenBack(w)
+      return open(projectId)
+    }
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    expect(w.queue()).toEqual([ALPHA])
+  })
+
   it('the click puts the mark on the message that waits, so the next run of worfy knows it', async () => {
     const w = await world()
     await w.run()

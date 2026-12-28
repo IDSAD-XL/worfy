@@ -30,13 +30,13 @@ import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
-import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, returnQueue, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, returnQueue, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
-import { useSessionLog } from '../../session/store'
+import { useSessionControls, useSessionLog } from '../../session/store'
 import { EndTasksQuestion } from '../../session/EndTasksQuestion'
 import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { VendorBadge } from '../../session/VendorBadge'
@@ -116,6 +116,8 @@ const styles = {
   },
   title: { flex: 1, minWidth: 0, fontSize: 'var(--text-13)', fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', padding: 'var(--space-2) var(--space-3)' },
+  // With a message that waits beside the field: what the low Node has no room for is cut, and not seen under the message.
+  bodyCut: { padding: 'var(--space-1) var(--space-3) 0', overflow: 'hidden' },
   line: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   // From a zero basis: the source takes the room left on its line and gives it all up before the label beside it.
   source: { flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -185,7 +187,7 @@ const styles = {
     userSelect: 'text',
     cursor: 'text',
   },
-  quiet: { flex: 1, minHeight: 0, fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
+  quiet: { flex: 1, minHeight: 0, overflow: 'hidden', fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
   // The status line of a running turn (worfy-agent-activity ticket 03): one line of its own, the Node's width at most.
   status: { flex: 'none', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   // The same line while the open request is not known here: its text only, cut as the line's is (SubagentStatusLine).
@@ -195,7 +197,10 @@ const styles = {
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
   chips: { flex: 'none', maxHeight: 64, overflow: 'auto', paddingBottom: 'var(--space-1)' },
-  form: { flex: 'none', display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
+  // With a message that waits beside the field, the files give way to it on a low Node, down to one row of them that begins at the row above.
+  chipsCut: { flex: '0 1 auto', minHeight: 32, marginTop: -8 },
+  // The text gives way too, down to one line.
+  form: { flex: '0 1 auto', minHeight: 24, display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
   input: {
     flex: 1,
     minWidth: 0,
@@ -204,7 +209,6 @@ const styles = {
     maxHeight: 60,
     fieldSizing: 'content',
     resize: 'none',
-    lineHeight: '16px',
     padding: '3px 6px',
     border: '1px solid var(--border)',
     borderRadius: 'var(--radius-button)',
@@ -212,7 +216,10 @@ const styles = {
     color: 'var(--text)',
     font: 'inherit',
     fontSize: 'var(--text-12)',
+    lineHeight: '16px',
   },
+  // The placeholder takes one line, as in a one-line field: fieldSizing counts it for the height.
+  emptyInput: { whiteSpace: 'nowrap', overflow: 'hidden' },
 } satisfies Record<string, CSSProperties>
 
 /** The Node's accessible name names its kind (kind-icons.tsx), unless its title already does ("New session", "Session 1a2b3c4d"). */
@@ -753,10 +760,13 @@ function LiveSessionNode({
   if (asksToEnd && tasks === 0) setAsksToEnd(false)
   // A close is on its way: it goes once.
   const [closing, setClosing] = useState(false)
+  // Asked of main here: with no background task nothing else on the Node does, and a window loaded again knows no queue.
+  const { queue } = useSessionControls(running ? view.sessionId : null)
+  const waits = useApart(draftId).length > 0
   // The messages that wait in the queue come back into this field (worfy-polish ticket 568).
   const close = (endTasks?: number) => {
     // For an answer that does not bring them: an older worfy on the Linked machine, or a link that lost it.
-    const waiting = personsQueued(log.queue).map(({ text }) => ({ text, chips: [] }))
+    const waiting = personsQueued(queue).map(({ text }) => ({ text, chips: [] }))
     setProblem(null)
     setClosing(true)
     void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
@@ -852,7 +862,7 @@ function LiveSessionNode({
         />
       ) : (
       <>
-      <div style={styles.body}>
+      <div style={waits ? { ...styles.body, ...styles.bodyCut } : styles.body}>
         <div style={styles.line}>
           {/* On the line under the header, not in it: the header's chip and buttons leave the title no room for it. */}
           {product ? (
@@ -906,7 +916,7 @@ function LiveSessionNode({
         ) : null}
       </div>
       {chips.length > 0 ? (
-        <div className="nodrag nowheel" style={styles.chips}>
+        <div className="nodrag nowheel" style={waits ? { ...styles.chips, ...styles.chipsCut } : styles.chips}>
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
@@ -915,7 +925,8 @@ function LiveSessionNode({
         {/* Several lines when a message of the Session view's field came back from the queue: one line would lose their ends. */}
         <textarea
           rows={1}
-          style={styles.input}
+          className="nowheel"
+          style={draft === '' ? { ...styles.input, ...styles.emptyInput } : styles.input}
           data-testid="session-node-input"
           aria-label="Message to the Session"
           placeholder={readOnly ?? (running ? 'Message the Session' : saved === undefined ? 'Start the Session' : 'Resume with a message')}

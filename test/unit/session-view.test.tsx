@@ -1380,6 +1380,16 @@ describe('comments on the messages of a Session', () => {
     expect(screen.getByTestId('quote-tray').textContent).toContain('1 comment · 1 on code')
   })
 
+  it('«New Orchestrator Session»: comments sent with a message that waits in its queue go to the new Session with the queue (worfy-polish ticket 568)', async () => {
+    const { store } = await mountNode('node-a')
+    const [old, now] = [store.quoteKey('alpha', 'node-a', 'live-a'), store.quoteKey('alpha', 'node-a', 'live-2')]
+    act(() => store.markPending(old, { id: 'waits', message: 'then the docs', at: 1, comments: [{ id: 'q1', anchor: 'a', start: 0, end: 4, quote: 'Keep', text: 'Keep it.', images: [], messageAt: null, at: 1 }] }))
+    answers['agent.controls'] = () => ({ settings: DEFAULTS, queue: { items: [{ id: 'q1', text: 'then the docs' }], paused: true } })
+    act(() => handlers.get('orchestrator.changed')?.(view({ nodeId: 'node-a', sessionId: 'live-2', version: 2 })))
+    await vi.waitFor(() => expect(store.readQuotes(now).pending.map((each) => each.id)).toEqual(['waits']), { timeout: ms(10_000) })
+    expect(store.readQuotes(old).pending).toEqual([])
+  })
+
   it('a read-only screen, which has no tray to show them in, takes no comments on code', async () => {
     vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<typeof import('../../src/renderer/projects/useProjects')>()), useReadOnly: () => 'Mini gives this Machine read-only access' }))
     try {

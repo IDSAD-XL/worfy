@@ -310,7 +310,8 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
   the new Session does not start, the next one gets them, also after a restart of worfy. Comments on messages that wait with
   them go along.
 - **Close** gives them back to the Node's field, in their order, before what is typed there, each with its files. A command, and a
-  message whose files the field has no room for, wait beside it. A value Masking hides stays a placeholder there, also one
+  message whose text or files the field has no room for (100,000 characters, 20 files), wait beside it: "Put back" takes one
+  into the field once there is room. A value Masking hides stays a placeholder there, also one
   that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent".
 - **Autopilot** hands the Orchestrator's queue to the new process when it gives the Orchestrator back.
 - **A restart of worfy** brings a queue back with its Session (see "After a restart" above): its texts and files, but not the
@@ -364,8 +365,8 @@ in the queue: send or remove them before closing the Session". worfy's own close
 do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
 of Codex that work after the turn, so there Close asks nothing.
 
-**A Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that fails too leaves the
-line there with its own reason.
+**An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
+fails too leaves the line there with its own reason.
 
 Closing a live Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node, or in
 its Session view, resumes it first, and so does a file dropped on the Node. The process of a closed Session may live on for some

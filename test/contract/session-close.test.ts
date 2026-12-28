@@ -8,14 +8,15 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
-import { imageRef, storeImages } from '../../src/main/agent/attachments'
+import { imageRef, recheck, storeImages } from '../../src/main/agent/attachments'
+import { queueEntries } from '../../src/main/agent/continuity'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { sessionsHandlers, type ReturnedQueue } from '../../src/main/ipc/sessions'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -349,6 +350,24 @@ describe('a person\'s messages in the queue (worfy-polish ticket 568)', () => {
     expect(session.state).toBe('closed')
     // Nothing of it goes to the agent any more.
     expect(h.messages()).toEqual([['look at the red test']])
+  })
+
+  it('a queue of before a restart: the files Close gives back can be sent again, one outside the Project too', async () => {
+    const attachmentsDir = join(scratch, 'data', PROJECT, 'attachments')
+    const maskedDir = join(scratch, 'data', 'attachments', 'masked')
+    const files = [attachmentsDir, maskedDir].map((dir) => join(dir, 'u1', 'notes.txt'))
+    for (const file of files) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'notes')
+    }
+    const h = app([message, init, result])
+    const { session } = await PLACES['Close of a Session Node'](h)
+    await until(session, 'idle')
+    session.adoptQueue(queueEntries({ items: [{ text: 'read the notes', files, images: [] }], held: true }))
+    const answer = (await h.close({ nodeId: 'node-1', takeQueue: true })) as { messages: { attachments: { attachment: Attachment }[] }[] }
+    const given = answer.messages.flatMap((each) => each.attachments.map(({ attachment }) => attachment))
+    const target = { projectRoot: repo, cwd: repo, attachmentsDir, maskedDir }
+    expect(await Promise.all(given.map((each) => recheck(each, target)))).toEqual(files.map((path) => ({ kind: 'file', name: 'notes.txt', path, size: 5, copied: true })))
   })
 
   it('Close whose caller does not take them, and agent.close, are refused with their number, and the queue stays', async () => {

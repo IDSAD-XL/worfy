@@ -10,6 +10,7 @@ import { FILE_COPY_LIMIT_BYTES, fileTooLarge, imageTooLarge, tooManyAttachments,
 import type { QueuedMessage } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { ms } from '../time-scale'
 import { installHeaderLayout, menuItems } from './session-header-layout'
 
 // Imported once while the file is collected, as its static imports are: the first import
@@ -1165,6 +1166,46 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     expect(screen.getByTestId('session-node-error').textContent).toContain('May have been sent')
   })
 
+  it.each([
+    ['an older worfy on the Linked machine', { ok: true, value: undefined }, null],
+    ['the link lost the answer', { ok: false, error: 'sessions.close: Mini did not answer in time' }, 'May have been sent'],
+  ])('no background task, and the queue filled before this window opened: the Node asks main for it (%s)', async (_case, answer, said) => {
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve(answer)
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe('then the docs')
+    if (said !== null) expect(screen.getByTestId('session-node-error').textContent).toContain(said)
+  })
+
+  it('the link lost the answer, and the next Close brings the messages: their files come, the text stands once', async () => {
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'sessions.close: Mini is unreachable' })
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [{ attachment: file }] }, { text: 'and the tests', attachments: [] }] } })
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value.split('\n\n').sort()).toEqual(['and the tests', 'then the docs'])
+    expect(chips()).toHaveLength(1)
+  })
+
+  // jsdom lays nothing out: the sizes were looked at in pictures of 300x120 and 240x140, and this keeps what they rest on.
+  it('on a low Node the field and the files give way to the message beside them; the wheel turns the field, the placeholder takes one line', async () => {
+    const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [{ attachment: file }] }, { text: '/compact', attachments: [] }] } })
+    await mountRunning()
+    expect([input().className, input().style.whiteSpace]).toEqual(['nowheel', 'nowrap'])
+    await click(screen.getByTestId('session-node-close'))
+    expect(screen.getByTestId('apart-message-text').textContent).toBe('/compact')
+    expect(input().style.whiteSpace).toBe('')
+    const row = chips()[0]!.closest<HTMLElement>('.nowheel')!
+    expect([input().form!.style, row.style].map((each) => [each.flexShrink, each.minHeight])).toEqual([['1', '24px'], ['1', '32px']])
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/renderer/session/session.css', 'utf8')
+    expect(/^\.w-aparts\[data-compact\] \{[^}]*min-height: (\d+)px/mu.exec(css)?.[1]).toBe('24')
+  })
+
   it('refused by main, nothing comes into the field: the queue still has them', async () => {
     queued = [{ id: 'q1', text: 'then the docs' }]
     closeAnswer = () => Promise.resolve({ ok: false, error: 'The Session is in a turn: Interrupt it before closing' })
@@ -1221,10 +1262,15 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
   it('Enter sends from the field, Shift+Enter and a composition do not', async () => {
     await mountRunning()
     fireEvent.change(input(), { target: { value: 'go on' } })
-    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true })
-    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true })
+    // Taken by the field itself (a new line, the word composed), so no send follows.
+    const taken = async (init: KeyboardEventInit): Promise<boolean> => {
+      let kept = false
+      await act(async () => void (kept = fireEvent.keyDown(input(), { key: 'Enter', ...init })))
+      return kept
+    }
+    expect([await taken({ shiftKey: true }), await taken({ isComposing: true })]).toEqual([true, true])
     expect(sentTexts()).toEqual([])
-    await act(async () => void fireEvent.keyDown(input(), { key: 'Enter' }))
-    await vi.waitFor(() => expect(sentTexts()).toEqual(['go on']))
+    expect(await taken({})).toBe(false)
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['go on']), { timeout: ms(10_000) })
   })
 })
