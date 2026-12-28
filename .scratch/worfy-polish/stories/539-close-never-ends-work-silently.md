@@ -28,7 +28,7 @@ export function closeRefusal(session: Pick<Session, 'turnWorks' | 'backgroundTas
 
 ## 3. Ход работает рядом с чужим вопросом
 
-Code: `src/main/agent/session.ts:1881-1883` · key lines: 1882
+Code: `src/main/agent/session.ts:1884-1886` · key lines: 1885
 
 ```ts
   get turnWorks(): boolean {
@@ -123,7 +123,7 @@ Code: `src/main/agent/session-states.ts:270-278` · key lines: 272, 274, 275, 27
 
 ## 8. Сообщение закрытой Session сначала открывает её
 
-Code: `src/renderer/session/SessionView.tsx:366-371` · key lines: 368, 369
+Code: `src/renderer/session/SessionView.tsx:340-345` · key lines: 342, 343
 
 ```tsx
   const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {

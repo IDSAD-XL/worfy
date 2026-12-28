@@ -211,7 +211,7 @@ Code: `src/main/assistant/home/partner-items.ts:135-147` · key lines: 139, 142,
 
 ## 10. Модель просит действие
 
-Code: `src/main/mcp/app-server.ts:846-861` · key lines: 848, 849, 853, 860
+Code: `src/main/mcp/app-server.ts:847-862` · key lines: 849, 850, 854, 861
 
 ```ts
       const there = partnerOf(shown.item.projectId)
