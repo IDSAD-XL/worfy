@@ -64,9 +64,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { freePlace, freeShift, isParticipant, obstaclesFor, stopResize } from '../../shared/layout/free-place'
-import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
-import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
-import { shownOnCanvas } from '../../shared/layout/derived'
+import { sessionOfNode, shownOnCanvas } from '../../shared/layout/derived'
 import { EMPTY_LAYOUT, isArchived, layoutOpSchema, layoutSchema, replacesUnseen, type Layout, type LayoutNode, type LayoutOp, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { appNow } from '../clock'
 import { projectStore } from '../projects/store'
@@ -312,13 +310,6 @@ function applyOp(layout: Layout, op: LayoutOp, now: number): Layout {
 
 /** The kind of a Browser Node (BROWSER_KIND of src/main/mcp/browser-server.ts and src/renderer/canvas/nodes/browser-frame.ts). */
 const BROWSER_KIND = 'browser'
-
-/** The Session a Session Node or the Orchestrator's Node shows; null for any other Node. */
-export function sessionOfNode(node: LayoutNode): string | null {
-  if (node.kind !== SESSION_NODE_KIND && node.kind !== ORCHESTRATOR_KIND) return null
-  const id = node.data.sessionId
-  return typeof id === 'string' && id !== '' ? id : null
-}
 
 /** The Nodes an operation takes off the Canvas, by id. */
 function takenOff(op: LayoutOp | LayoutOpInput): string[] {

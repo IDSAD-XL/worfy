@@ -54,6 +54,10 @@ function node(id: string, kind: string, over: Partial<LayoutNode> = {}): LayoutN
   return { id, kind, x: 0, y: 0, w: 100, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: {}, ...over }
 }
 
+let lastRevision = 1
+/** The stores of the Layouts and of the Machines outlive a test and drop an older revision: each state is newer than any before it, in a repeat too. */
+const newRevision = (): number => (lastRevision += 1)
+
 const project = { id: 'p1', name: 'one', path: '/repo/one', branch: 'main' }
 
 function context(over: Partial<CommandContext> = {}): CommandContext {
@@ -684,7 +688,7 @@ describe('palette commands', () => {
       const { resetHistories } = await import('../../src/renderer/canvas/history')
       resetHistories()
       let nodes: LayoutNode[] = [node('session:a', 'session', { data: { sessionId: 'a' } }), node('session:b', 'session', { data: { sessionId: 'b' } })]
-      let revision = 1
+      let revision = newRevision()
       const state = () => ({ projectId: 'p1', layout: { nodes, viewport: { x: 0, y: 0, zoom: 1 } }, revision })
       acceptLayoutState(state())
       const applied: { op: LayoutOpInput; screen?: string }[] = []
@@ -705,7 +709,7 @@ describe('palette commands', () => {
           } else if (op.op === 'restore') {
             nodes = nodes.map((each) => (op.ids.includes(each.id) ? { ...each, archived: null } : each))
           }
-          revision += 1
+          revision = newRevision()
           return Promise.resolve({ ok: true, value: state() })
         },
         on: () => 1,
@@ -943,7 +947,7 @@ describe('Machine commands', () => {
     expect(found[0]?.id).toBe(`machine-reconnect:${MINI}`)
     const running = found[0]!.run()
     expect(calls.map(({ channel, input }) => [channel, input])).toEqual([['link.reconnect', { id: MINI }]])
-    calls[0]!.answer({ ok: true, value: linkState(2, machines) })
+    calls[0]!.answer({ ok: true, value: linkState(newRevision(), machines) })
     expect(await running).toBeUndefined()
   })
 
@@ -957,7 +961,7 @@ describe('Machine commands', () => {
 
   it('"Remove machine…" opens the confirmation for that Machine; Cancel calls nothing, Remove calls link.revoke', async () => {
     const { calls } = preload()
-    acceptLinkState(linkState(10, machines))
+    acceptLinkState(linkState(newRevision(), machines))
     render(<MachineDialogs />)
     const remove = buildCommands(context({ linked: machines })).find((command) => command.id === `machine-remove:${ATTIC}`)!
     act(() => void remove.run())
@@ -969,12 +973,12 @@ describe('Machine commands', () => {
     act(() => void remove.run())
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Remove Attic?' })).getByRole('button', { name: 'Remove' }))
     expect(calls.map(({ channel, input }) => [channel, input])).toEqual([['link.revoke', { id: ATTIC }]])
-    await act(async () => calls[0]!.answer({ ok: true, value: linkState(11, [machines[0]!]) }))
+    await act(async () => calls[0]!.answer({ ok: true, value: linkState(newRevision(), [machines[0]!]) }))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('without the Linked machines in the context, the ones the renderer has now', () => {
-    acceptLinkState(linkState(20, [linkedMachine(MINI, 'Mini', 'sleeping')]))
+    acceptLinkState(linkState(newRevision(), [linkedMachine(MINI, 'Mini', 'sleeping')]))
     expect(ids(context()).filter((id) => id.startsWith('machine-'))).toEqual([`machine-reconnect:${MINI}`, `machine-remove:${MINI}`])
   })
 })

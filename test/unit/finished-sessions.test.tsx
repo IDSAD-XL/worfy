@@ -306,6 +306,17 @@ describe('the group «Finished» of the sidebar', () => {
     await waitFor(() => expect(navigation.useNavigation.getState().view).toBe('canvas'))
   })
 
+  it('while another Project is being opened, a click chooses this one again', async () => {
+    finished(1)
+    const { navigation } = await draw()
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    act(() => navigation.setView('session'))
+    startPick(B, new Promise(() => undefined))
+    answers['projects.select'] = () => PROJECTS
+    await press(rows()[0]!)
+    await waitFor(() => expect(asked.filter((each) => each.channel === 'projects.select').map((each) => each.input)).toEqual([{ id: A }]))
+  })
+
   it('Archive on a row takes that Node alone, as one step ⌘Z brings back, and the focus goes to the next row', async () => {
     finished(3)
     await draw()
@@ -527,6 +538,19 @@ describe('«New session» opens the Session at once', () => {
     const { navigation, projects } = await draw()
     await start()
     act(() => projects.acceptProjectsState({ ...PROJECTS, activeId: B, revision: 2 }))
+    await act(async () => {
+      answer({ nodeId: 'n-new' })
+    })
+    expect(navigation.useNavigation.getState()).toMatchObject({ view: 'canvas', opened: {} })
+  })
+
+  it('nor one whose pick of another Project main has not answered yet', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    answers['sessions.new'] = () => new Promise((done) => (answer = done))
+    const { navigation } = await draw()
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    await start()
+    startPick(B, new Promise(() => undefined))
     await act(async () => {
       answer({ nodeId: 'n-new' })
     })

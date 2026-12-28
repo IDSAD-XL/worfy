@@ -20,7 +20,7 @@ import { SessionRegistry } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { DEMO_PROFILE, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, profileMissing, type DemoDeps, type DemoGit } from '../../src/main/getting-started/demo'
 import { demoTemplate } from '../../src/main/getting-started/demo-template'
-import { DemoRemover, FOLDER_TRIES, recreateConfirmation, removeConfirmation, removeDemo, removeUnfinished, type RemoveDeps } from '../../src/main/getting-started/remove'
+import { DemoRemover, FOLDER_TRIES, pagesConfirmation, recreateConfirmation, removeConfirmation, removeDemo, removeUnfinished, type RemoveDeps } from '../../src/main/getting-started/remove'
 import { GettingStartedState } from '../../src/main/getting-started/state'
 import { LayoutStore } from '../../src/main/layout/store'
 import { connectScriptRunner, type ConnectScript } from '../../src/main/projects/connect'
@@ -184,6 +184,8 @@ function waitingPty(cwd: string, log: string[]): PtyProcess {
 interface Options {
   /** The answer of the dialog. */
   confirm?: boolean
+  /** The answer when the pages of a demo that has to go have unsaved changes. */
+  mayClose?: boolean
   /** Wraps the real bin/project-connect. */
   connect?: (real: ConnectScript) => ConnectScript
   /** Wraps the deletion of a folder; the real one by default. */
@@ -236,13 +238,14 @@ async function app(options: Options = {}) {
     return orchestrators.open(projectId, { firstSettings })
   }
   const queue = new DemoQueue()
-  const creator = new DemoCreator((confirm) => ({
+  const creator = new DemoCreator((confirm, mayClose) => ({
     home,
     tmpdir: temp,
     git: (options.creation?.git ?? same)(demoGit(scriptEnvironment())),
     connect: (options.creation?.connect ?? same)(realConnect()),
     projects,
     leaving: () => Promise.resolve([]),
+    mayClose,
     openOrchestrator: (options.creation?.open ?? same)(open),
     state,
     removeUnfinished: (left, untouched) => removeUnfinished(removeDeps(confirm), left, untouched),
@@ -250,6 +253,8 @@ async function app(options: Options = {}) {
     profileName,
   }), queue)
   const confirms: string[] = []
+  /** The Projects whose pages were asked before they left the list. */
+  const pages: string[] = []
   /** The git worktrees each question named. */
   const worktrees: (readonly string[])[] = []
   const realRemove = (path: string): void => {
@@ -304,7 +309,7 @@ async function app(options: Options = {}) {
         './getting-started.ts': () =>
           Promise.resolve(
             gettingStartedHandlers(
-              () => creator.create(confirm),
+              () => creator.create(confirm, (projectId) => (pages.push(projectId), Promise.resolve(options.mayClose ?? true))),
               undefined,
               undefined,
               () => remover.remove(confirm),
@@ -351,6 +356,7 @@ async function app(options: Options = {}) {
   return {
     log,
     confirms,
+    pages,
     worktrees,
     state,
     projects,
@@ -951,6 +957,29 @@ describe('a creation cut short (worfy closed in the middle)', () => {
     expect(h.confirms).toEqual([])
   })
 
+  it('asks the pages of its Project first, and removes nothing when the person stays with them (worfy-polish ticket 574)', async () => {
+    await cutCreation(afterProfile)
+    const h = await app({ mayClose: false })
+    const listed = h.projectsFile().projects.map(({ id }) => id)
+    expect(listed).toHaveLength(1)
+
+    expect(await h.create()).toEqual({ ok: false, reason: expect.stringMatching(/Nothing was removed/u) as string })
+
+    expect([h.pages, h.confirms]).toEqual([listed, []])
+    expect(h.projectsFile().projects.map(({ id }) => id)).toEqual(listed)
+    expect(existsSync(demoFolder())).toBe(true)
+  })
+
+  it('the question of the pages names each Browser as the window does', () => {
+    const page = { nodeId: 'b1', profile: 'admin', address: 'https://shop.example.com/form', unsaved: true }
+    expect(pagesConfirmation([page])).toEqual({
+      message: 'Remove with unsaved changes?',
+      detail: 'worfy removes the demo project from the list, which closes its pages. What was typed in this Browser may be lost:\nadmin, https://shop.example.com/form',
+      buttons: ['Remove and lose the changes', 'Stay'],
+    })
+    expect(pagesConfirmation([page, { nodeId: 'b2', profile: null, address: null, unsaved: false }]).detail).toMatch(/these Browsers may be lost:\n.*\nBrowser \(the page did not answer, so worfy does not know\)$/u)
+  })
+
   it('asks with the folder and what goes', () => {
     expect(recreateConfirmation('/Users/someone/worfy-demo', [])).toEqual({
       message: 'Create the demo project again?',
@@ -1043,10 +1072,10 @@ describe('a creation and a removal at once', () => {
     const remover = new DemoRemover(() => ({ state: { demo: () => null } }) as unknown as RemoveDeps, queue)
     const confirm = () => Promise.resolve(false)
 
-    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
+    await expect(creator.create(confirm, confirm)).rejects.toThrow('no home folder')
     expect(await remover.remove(confirm)).toEqual({ removed: false, reason: 'There is no demo project to remove.' })
-    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
-    await expect(creator.create(confirm)).rejects.toThrow('no home folder')
+    await expect(creator.create(confirm, confirm)).rejects.toThrow('no home folder')
+    await expect(creator.create(confirm, confirm)).rejects.toThrow('no home folder')
     expect(createDeps).toHaveBeenCalledTimes(3)
   })
 

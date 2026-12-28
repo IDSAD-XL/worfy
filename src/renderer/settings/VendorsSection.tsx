@@ -25,6 +25,7 @@ import { Checkbox } from '../theme/kit/Checkbox'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
+import { useUnsavedEdits } from './settings-window'
 import { openAccountSignInTerminal } from './sign-in-terminal'
 
 export const order = 58
@@ -129,6 +130,8 @@ function AccountItem({ account, onChanged }: { account: VendorAccount; onChanged
   const generation = useRef(0)
   const label = accountLabel(account)
   const first = account.id === firstVendorAccountId(account.vendor)
+  // A label typed and not saved: the Settings window asks before it is lost.
+  useUnsavedEdits(mode.kind === 'renaming' && mode.label !== label ? mode : null)
 
   // The row starts as «checking»; a later ask sets it so itself (checkAgain).
   const ask = useCallback(() => {

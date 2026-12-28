@@ -184,6 +184,11 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
   const answered = useViewsAnswered(projectId)
   const row = useRow(projectId)
   const lastOpened = useNavigation((store) => store.opened[projectId])
+  const list = useRef<HTMLDivElement>(null)
+  /** ⌃Tab, a ✕ or a Node that went took the person from the message field: the field of the Session shown next takes the focus. */
+  const fieldNext = useRef(false)
+  /** The focus is in the message field. React tells no blur of a field a render takes off the page, so this is still so in the effects of that render. */
+  const writing = useRef(false)
 
   const input = useMemo<TabInput>(() => ({ projectId, nodes: nodes ?? NO_NODES, orchestrators, sessionNodes, live, history }), [projectId, nodes, orchestrators, sessionNodes, live, history])
   const sessions = useMemo(() => pickerSessions(input), [input])
@@ -206,6 +211,8 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
     const last = lastOpened === undefined ? undefined : tabShowing(before, lastOpened, nodes)
     if (last !== undefined && !rest.includes(last)) {
       const next = neighbour(before, tabKey(last), rest)
+      // Its field left the page with it, or stands under the Orchestrator's name until the neighbour is drawn.
+      fieldNext.current ||= writing.current
       showInstead(projectId, next === null ? null : (tabItem(next, input).opens ?? openedOf(next, projectId)))
     }
     changeTabs(projectId, () => rest)
@@ -234,13 +241,10 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
     if (read !== undefined && (item.opens?.external?.sessionId !== read.sessionId || item.opens.external.agentId !== read.agentId)) show(item)
   }
 
-  const list = useRef<HTMLDivElement>(null)
   /** The person moved along the row by the wheel or the keys: it stays where they left it until another Session is shown. */
   const scrolledAway = useRef(false)
   /** The tab the focus goes to once the row is drawn again: the one after a tab closed by Delete, or the one ⌃Tab came to. */
   const focusNext = useRef<string | null>(null)
-  /** ⌃Tab or a ✕ took the person from the message field: the field of the Session shown next takes the focus. */
-  const fieldNext = useRef(false)
   const fieldElement = (): HTMLElement | null => list.current?.closest('.w-session-view')?.querySelector<HTMLElement>(FIELD) ?? null
   const leaveField = () => {
     const field = fieldElement()
@@ -299,13 +303,14 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
   useLayoutEffect(() => {
     if (focusNext.current !== null) tabElement(focusNext.current)?.querySelector<HTMLElement>('[role="tab"]')?.focus()
     focusNext.current = null
-    if (!fieldNext.current) return
+    // Another Session shows in a moment (the effect of the Layout above): its field is meant, not the one drawn now.
+    if (!fieldNext.current || useNavigation.getState().opened[projectId] !== lastOpened) return
     // A Session shown read-only has no field: the next one with a field takes the focus, unless the person took it elsewhere.
     const elsewhere = document.activeElement !== null && document.activeElement !== document.body
     const field = fieldElement()
     if (!elsewhere) field?.focus()
     fieldNext.current = !elsewhere && field === null
-  }, [selected, items.length])
+  }, [selected, items.length, projectId, lastOpened])
 
   // ── the row wider than the view ──
   const [edges, setEdges] = useState({ left: false, right: false })
@@ -358,6 +363,9 @@ export function SessionTabs({ projectId, shown, children }: SessionTabsProps) {
         const item = items.find((each) => each.key === key)
         if (item !== undefined) show(item)
       }}
+      onFocus={(event) => { writing.current = event.target.matches(FIELD) }}
+      // A window that loses the focus leaves its field the active element: the person writes on when they come back.
+      onBlur={(event) => { if (event.target !== document.activeElement) writing.current = false }}
     >
       {orchestratorNode !== undefined ? <FollowOrchestrator nodeId={orchestratorNode.id} /> : null}
       <div className="w-session-tabs" data-testid="session-tabs" data-toast-keep-out="">

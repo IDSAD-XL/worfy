@@ -42,9 +42,9 @@ import type { SessionRegistry } from '../agent/session'
 import { SessionSettingsStore } from '../agent/session-settings'
 import { toEveryWindow } from '../broadcast'
 import { liveBrowsers } from '../browser/live'
-import { DemoCostSwitch, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps } from '../getting-started/demo'
+import { DemoCostSwitch, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps, type MayClose } from '../getting-started/demo'
 import { GettingStartedProgress } from '../getting-started/progress'
-import { DemoRemover, recreateConfirmation, removeConfirmation, removeUnfinished, type RemoveDeps } from '../getting-started/remove'
+import { DemoRemover, pagesConfirmation, recreateConfirmation, removeConfirmation, removeUnfinished, type RemoveDeps } from '../getting-started/remove'
 import { gettingStartedState, type GettingStartedState } from '../getting-started/state'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import { layoutStore, type LayoutStore } from '../layout/store'
@@ -63,14 +63,19 @@ import { workflowHub } from './workflow'
  * their own. The creation and the removal get the confirmation of the window that asked.
  */
 export function gettingStartedHandlers(
-  createDemo: (confirm: ConfirmFolder) => Promise<CreateDemoResult> = (confirm) => appCreator().create(confirm),
+  createDemo: (confirm: ConfirmFolder, mayClose: MayClose) => Promise<CreateDemoResult> = (confirm, mayClose) => appCreator().create(confirm, mayClose),
   state: () => Pick<GettingStartedState, 'read' | 'setSection' | 'noticeSeen' | 'hintSeen'> = gettingStartedState,
   setCost: (cost: DemoCost) => Promise<GettingStartedSnapshot> = (cost) => appCostSwitch().set(cost),
   removeDemo: (confirm: ConfirmFolder) => Promise<RemoveDemoResult> = (confirm) => appRemover().remove(confirm),
 ): HandlerModule {
   return [
-    defineHandler(gettingStartedCreateDemo, (_input, { event }) => createDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(...asked)))),
-    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), removeConfirmation(...asked)))),
+    defineHandler(gettingStartedCreateDemo, (_input, { event }) =>
+      createDemo(
+        (...asked) => confirmed(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(...asked)),
+        (projectId) => mayClosePages(BrowserWindow.fromWebContents(event.sender), projectId),
+      ),
+    ),
+    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((...asked) => confirmed(BrowserWindow.fromWebContents(event.sender), removeConfirmation(...asked)))),
     defineHandler(gettingStartedStateChannel, () => state().read()),
     defineHandler(gettingStartedSetSection, ({ section }) => state().setSection(section)),
     defineHandler(gettingStartedNoticeSeen, () => state().noticeSeen()),
@@ -168,13 +173,14 @@ let creator: DemoCreator | null = null
 
 /** The app's creator, made on the first call: importing this module does no I/O. */
 function appCreator(): DemoCreator {
-  creator ??= new DemoCreator((confirm) => ({
+  creator ??= new DemoCreator((confirm, mayClose) => ({
     home: homedir(),
     tmpdir: tmpdir(),
     git: async (args, cwd) => demoGit(await gitEnv())(args, cwd),
     connect: appConnect(),
     projects: projectStore(),
     leaving: (projectId) => liveBrowsers().leaving(projectId),
+    mayClose,
     openOrchestrator: (projectId, firstSettings) => sharedOrchestrators().open(projectId, { firstSettings }),
     state: gettingStartedState(),
     removeUnfinished: (left, untouched) => removeUnfinished(appRemoveDeps(confirm), left, untouched),
@@ -185,8 +191,8 @@ function appCreator(): DemoCreator {
   return creator
 }
 
-/** The native dialog before a folder of the demo is deleted, on the window that asked; only "Confirm" (button 0) deletes. */
-async function confirmFolder(owner: BrowserWindow | null, text: { message: string; detail: string }): Promise<boolean> {
+/** The native dialog before something of the demo is lost, on the window that asked; only the first button ("Confirm") goes on. */
+async function confirmed(owner: BrowserWindow | null, text: { message: string; detail: string; buttons?: string[] }): Promise<boolean> {
   const options = {
     type: 'warning' as const,
     buttons: ['Confirm', 'Cancel'],
@@ -199,6 +205,12 @@ async function confirmFolder(owner: BrowserWindow | null, text: { message: strin
   }
   const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options)
   return response === 0
+}
+
+/** Whether the Project of a demo may leave the list: asks its pages, and the person when one may lose something. */
+async function mayClosePages(owner: BrowserWindow | null, projectId: string): Promise<boolean> {
+  const browsers = await liveBrowsers().leaving(projectId)
+  return browsers.length === 0 || confirmed(owner, pagesConfirmation(browsers))
 }
 
 /** The Sessions of `registry` with their folders; a close ends the Session and waits for its processes. */

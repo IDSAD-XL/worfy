@@ -36,7 +36,8 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { TRASH_KEEP_MS, TRASH_LABEL_PATTERN, trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
-import { isArchived, layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
+import { otherNodeReason, sessionOfNode } from '../../shared/layout/derived'
+import { layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
 import { IMAGE_FILE_PATTERN } from '../../shared/ipc/canvas-images'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { titleOf } from '../cards/store'
@@ -45,7 +46,7 @@ import { lastSetAside, readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeTree } from '../storage/remove'
 import { imageFileOf, imagesDirOf, SWEEP_GRACE_MS } from './images'
-import { LAYOUT_FILE, sessionOfNode } from './store'
+import { LAYOUT_FILE } from './store'
 
 /** The folder of a Project's trash, inside its data folder. */
 export const TRASH_DIR = 'trash'
@@ -385,12 +386,9 @@ export class TrashStore {
       }
       throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
-    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that
-    // was there beside this one already is no reason: the restore brings back what the person had.
-    const session = sessionOfNode(node)
-    const { beside } = entry
-    const other = session === null || beside === undefined ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
-    if (other !== undefined) throw new Error(`This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`)
+    // An entry of an older worfy does not know what was beside its Node, and comes back as before.
+    const other = entry.beside === undefined ? undefined : otherNodeReason(node, this.deps.layout.get(projectId).layout.nodes, entry.beside)
+    if (other !== undefined) throw new Error(other)
 
     const back: { from: string; to: string }[] = []
     /** Adds a move back; none when a restore cut short by a crash has made it: gone from the entry, and in its place. Throws for a file that is in neither. */

@@ -424,6 +424,55 @@ describe('history: the undo of a Restore (review of PR #654)', () => {
   })
 })
 
+describe('history: ⌘Z of Remove brings back the Node, not a second one of its Session (worfy-polish ticket 574)', () => {
+  const session = (id: string, over: Partial<LayoutNode> = {}) =>
+    store.apply(PROJECT, { op: 'create', node: { id, kind: 'session', x: 0, y: 0, w: 300, h: 120, data: { sessionId: 'a' }, ...over } })
+  const ids = () => layout().nodes.map((node) => node.id)
+
+  it.each<[string, () => void, string]>([
+    ['on the Canvas', () => undefined, 'on the Canvas already'],
+    ['hidden', () => agent({ op: 'hide', id: 'again', hidden: true }), 'that is hidden: show that one'],
+    ['in the Archive', () => agent({ op: 'archive', batch: 'batch-1', nodes: [{ id: 'again', rule: 'idle' }] }), 'in the Archive: restore that one'],
+  ])('its Session has got another Node since, %s: none comes back, and the toast says where that one is', async (_, goes, where) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => void vi.restoreAllMocks())
+    session('first')
+    await user({ op: 'remove', id: 'first' })
+    session('again')
+    goes()
+    expect(await history().undo()).toBe(false)
+    expect(ids()).toEqual(['again'])
+    expect(refusedText()).toBe(`Undo did not finish: This Session has another Node ${where}`)
+  })
+
+  it('main’s own Layout decides, not the copy of the window', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => void vi.restoreAllMocks())
+    session('first')
+    const before = layout()
+    const late: LayoutChannel = { ...channel, layout: () => before, mainNow: () => Promise.resolve({ layout: layout(), takenOver: new Set<string>() }) }
+    await applyRecorded(PROJECT, { op: 'remove', id: 'first' }, late)
+    session('again')
+    expect(await history().undo()).toBe(false)
+    expect(ids()).toEqual(['again'])
+  })
+
+  it('a Node that was there beside it is no reason, nor one of another Session or kind; again after a redo', async () => {
+    session('first')
+    session('beside', { x: 600, hidden: true })
+    await user({ op: 'remove', id: 'first' })
+    session('other', { x: 1200, data: { sessionId: 'b' } })
+    note('n', { x: 1800, data: { text: '', sessionId: 'a' } })
+    expect(await history().undo()).toBe(true)
+    expect(ids().sort()).toEqual(['beside', 'first', 'n', 'other'])
+    session('later', { x: 2400 })
+    expect(await history().redo()).toBe(true)
+    // «later» was beside it this time.
+    expect(await history().undo()).toBe(true)
+    expect(ids()).toContain('first')
+  })
+})
+
 describe('history: a Session’s Browsers come back with it (owner decision 2026-10-22, ADR-0078 Amendments)', () => {
   const session = (id: string, sessionId: string, x: number) => agent({ op: 'create', node: { id, kind: 'session', x, y: 0, w: 300, h: 120, data: { sessionId } } })
   const browser = (id: string, openedBy: string | undefined, x: number, y: number) =>
