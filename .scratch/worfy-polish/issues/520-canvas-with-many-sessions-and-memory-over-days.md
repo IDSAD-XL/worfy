@@ -27,10 +27,13 @@ Source: поиск ошибок 2026-12-28, область «slow», head `17d05
 
 - [ ] Test на пункт 1: число посчитанных расстояний при 30 Session и 90 Card-ах меньше прежнего не меньше чем в 20 раз; места те же, что у прежнего способа, на случайных раскладках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-tree-places.test.tsx --repeats 9` exit 0 · mac - · 067d62379de2a21a36d49890fd28b2b747fe38f2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-tree-places.test.tsx --repeats 9` exit 0 · mac - · 42b5b97317376d4a703f3e68fdf24acac831d4db
 - [ ] Test на пункты 2 и 3, красный без исправления; открытая снова Session показывает всё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx test/unit/session-view.test.tsx test/contract/subagents-tree-patch.test.ts -t "Sessions that ended|closed Session opened again|nobody asked" --repeats 9` exit 0 · mac - · 067d62379de2a21a36d49890fd28b2b747fe38f2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx test/unit/session-view.test.tsx test/contract/subagents-tree-patch.test.ts -t "Sessions that ended|closed Session opened again|nobody asked" --repeats 9` exit 0 · mac - · 42b5b97317376d4a703f3e68fdf24acac831d4db
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/binding-signals-push.test.tsx test/unit/subagent-nodes.test.tsx test/unit/subagent-tree-places.test.tsx` exit 0 · mac - · 067d62379de2a21a36d49890fd28b2b747fe38f2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/binding-signals-push.test.tsx test/unit/subagent-nodes.test.tsx test/unit/subagent-tree-places.test.tsx` exit 0 · mac - · 42b5b97317376d4a703f3e68fdf24acac831d4db
 - [ ] CI PR-а зелёный, части бюджета кадров в e2e не стали медленнее.
 
 ## Где в коде
