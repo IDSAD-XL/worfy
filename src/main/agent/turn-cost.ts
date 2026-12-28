@@ -72,8 +72,9 @@ export function noteOneTurnResult(message: unknown): void {
 export function turnCostObserver(): (sessionId: string, event: AgentEvent) => void {
   return (sessionId, event) => {
     // A Claude Session's id is its conversation's (the SDK session id) from its first init on: `renamed` brings it
-    // there before the first result, and again whenever the conversation goes on under a new id.
+    // there before the first result, and again whenever the conversation goes on under a new id. `after`: a `/clear` was the
+    // first message after a resume, and the process restored the total of that conversation, not of the temporary id.
     if (event.type === 'result' && event.costUsd > 0) tell((to) => to.conversationTotal(sessionId, event.costUsd))
-    else if (event.type === 'renamed') tell((to) => to.renamed(event.from, sessionId))
+    else if (event.type === 'renamed') tell((to) => to.renamed(event.after ?? event.from, sessionId))
   }
 }

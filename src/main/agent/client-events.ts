@@ -72,7 +72,7 @@ const LIVE_SHAPES: Partial<Record<AgentEvent['type'], HistoryShape>> = {
   refused_dialog: live(['dialog']),
   auto_approval: live(['mode', 'outcome', 'rule', 'answer'], { productWrite: record([]) }),
   init: live(['sdkSessionId'], { plugins: record([]), pluginErrors: record([]) }),
-  renamed: live(['from']),
+  renamed: live(['from', 'after']),
   limits: live([], { windows: record(['vendor', 'provider', 'id', 'state']), status: record(['state', 'windowId']) }),
   limit_reached: live(['windowId', 'reason']),
 }

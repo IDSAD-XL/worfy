@@ -32,6 +32,8 @@ export const liveQueuedMessageSchema = z.object({
   files: z.array(z.string()),
   /** The names of the attached images; their bytes are not kept. */
   images: z.array(z.string()),
+  /** The Epic whose Wave of "Run wave" it is (worfy-polish ticket 568); absent for any other message and from an older build. */
+  wave: z.string().min(1).optional(),
 })
 export type LiveQueuedMessage = z.output<typeof liveQueuedMessageSchema>
 

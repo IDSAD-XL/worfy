@@ -69,7 +69,7 @@ import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/
 import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
 import { copyAside, readAgain, readJsonFile } from '../storage/json-file'
-import { interruptIn, type QueueEntry } from './queue'
+import { interruptIn, waveMark, type QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
 import type { YesEnd } from './session/types'
 import { WaitingCalls } from './waiting-calls'
@@ -197,9 +197,9 @@ const reasonOf = (error: unknown): string => (error as NodeJS.ErrnoException | n
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
 /** A message as the record keeps it, from its text as the queue shows it (messageText). */
-function recorded(text: string): LiveQueuedMessage {
-  const lines = attachmentLines(text)
-  return { text: lines.typed, files: lines.files, images: lines.images }
+function recorded(message: Pick<QueueEntry, 'text' | 'wave'>): LiveQueuedMessage {
+  const lines = attachmentLines(message.text)
+  return { text: lines.typed, files: lines.files, images: lines.images, ...waveMark(message) }
 }
 
 /** `record` with its queue alone, held: its turn is not continued. Null without a queue. */
@@ -554,7 +554,7 @@ export class LiveSessions {
         ...sessionAccountFields(account),
         vendorSessionId: sessionId,
         state: 'idle',
-        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true, ...interruptIn([{ items: persons, interrupted }]) },
+        queue: { items: persons.map((item) => recorded({ ...item, text: messageText(item.text, item.attachments) })), held: true, ...interruptIn([{ items: persons, interrupted }]) },
         runId: null,
         lastEventAt: this.now(),
         continuedAt: [],
@@ -773,7 +773,7 @@ export class LiveSessions {
         vendorSessionId: session?.sdkId ?? null,
         state: unconfirmed.length > 0 ? 'starting' : track.state,
         queue: {
-          items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined).map((item) => item.text)].map(recorded),
+          items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined)].map(recorded),
           held: track.queue.paused || unconfirmed.length > 0,
           ...(track.queue.interrupted === undefined ? {} : { interrupted: track.queue.interrupted }),
         },

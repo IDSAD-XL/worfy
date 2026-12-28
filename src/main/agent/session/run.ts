@@ -34,6 +34,11 @@ export interface SendOptions extends MessageMasking {
   beside?: boolean
   /** Beside `own`: the version of the Update it is the word of, which Masking may change in the text (worfy-polish ticket 462). */
   update?: string
+  /**
+   * The Epic of a Wave a person sent with "Run wave": the mark stays with the message in the queue, in the next Session and
+   * over a restart, so the conversation its turn begins in gets the Binding (src/main/actions/sent-waves.ts, worfy-polish 568).
+   */
+  wave?: string
   /** Hears the text as the queue and the `prompt` event have it, masked: what a sender finds its message by (worfy-polish ticket 359). */
   onText?: (text: string) => void
 }

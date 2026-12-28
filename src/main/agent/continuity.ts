@@ -83,7 +83,7 @@ import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../
 import { subagentFile } from '../../shared/transcript/subagents'
 import { endedInWorkflow, subagentTranscripts } from '../claude-home/subagents'
 import { CONTINUED_WINDOW_MS, heldQueue, TOUCH_MS } from './live-sessions'
-import type { QueueEntry, TakenQueue } from './queue'
+import { waveMark, type QueueEntry, type TakenQueue } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
 import type { SendOptions } from './session/run'
 
@@ -249,6 +249,7 @@ export function queueEntries(queue: LiveSession['queue']): TakenQueue & { items:
       id: randomUUID(),
       text: item.text,
       attachments: item.files.map((path) => ({ kind: 'file' as const, name: baseName(path), path, size: 0, copied: false })),
+      ...waveMark(item),
     })),
     paused: queue.held,
     ...(queue.interrupted === undefined ? {} : { interrupted: queue.interrupted }),
