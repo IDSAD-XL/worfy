@@ -379,6 +379,8 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
     const sessionId = await settled('the Orchestrator')
     hide(sessionId)
     const { autopilotHandlers, sharedAutopilot } = await import('../../src/main/ipc/autopilot')
+    // Run alone, the Session's turn may still be loading a module of the same circle: its evaluation has to end first.
+    await vi.dynamicImportSettled()
     const password = 'hunter2-Zq81'
     const state = {
       ...sharedAutopilot().state(PROJECT),
