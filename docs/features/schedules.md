@@ -517,7 +517,9 @@ line could not be read or written) stays due, and worfy tries it again a minute 
 
 When the clock of the Machine was ahead and is set back, the dates after the correction run at their time again: worfy
 notices it within the hour. A date that had its run by the wrong clock gets no second one; one that was only Skipped or
-Missed by that clock runs when its time comes.
+Missed by that clock runs when its time comes. When the clock was behind for a while and is set right, no date runs that lies
+before the Schedule was made or resumed, or that it dealt with already. While the clock is behind, worfy cannot tell that it
+is wrong: a date that comes by it runs, unless the history has a run of it.
 
 A date that comes while worfy is quitting, by a quit or an Update, starts no run and stays due: the next start catches it
 up. Run now is refused in these seconds: "worfy is quitting: the run did not start". A run past its 2 hours is still
@@ -654,10 +656,18 @@ again, so a change of the system clock is caught within the hour. Time is main's
 Each date is marked dealt with before its run starts, so no date ever gets two runs. On `suspend` the timer stands until
 `resume`.
 
-**A clock set back.** The mark "dealt with" is a time, and a clock that was ahead leaves it in the future. The scheduler
-takes it back to its last look before the correction, so a date between the two is not lost; after a start or a `resume`
-nothing tells when the clock was corrected, and it takes the mark back to now. The history then says which dates had their
-run. It holds 50 lines, so a Schedule with more runs than that by the wrong clock may repeat the oldest of them.
+**A clock set anew.** The mark "dealt with" is a time, and a clock that was ahead leaves it in the future. The scheduler
+compares the clock of the Machine with one that nobody sets, at each look (at least once an hour while a Schedule is not
+paused) and at each change of a Schedule. The difference, when it is more than a minute, is how far the clock was moved:
+
+- Set back: a mark in the future goes back to the last look, so a date between the two is not lost. The history says which
+  dates had their run. It holds 50 lines, so a Schedule with more runs than that by the wrong clock may repeat the oldest
+  of them.
+- Set ahead: the Schedule kept the mark it had before, and gets it back when the new time is past it. A mark made by a click
+  while the clock was behind moves along with the clock.
+- At a start nothing tells how far the clock was moved. A mark in the future goes back to now, and a kept one that has
+  passed holds again. So when the clock was ahead, was set right and worfy was then closed past that mark, the dates up to
+  it get neither a catch-up nor a "Missed" line.
 
 **A refusal of the Limits in a run** is judged at the end of a turn, by the check Autopilot uses ([What counts as a
 refusal](autopilot-faults.md#how-it-works)). Claude Code reports a used-up window as `rejected` also when extra usage pays

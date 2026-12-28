@@ -226,6 +226,13 @@ describe('mergeLimits', () => {
       expect(mergeLimits(refused, limitUpdatesFromUsage(week(null, reset - 24 * 3600), LATER)).windows.seven_day).toMatchObject({ status: 'rejected', resetsAt: reset })
     })
 
+    it('stays refused by a word for the status that this build does not know', () => {
+      const told = limitUpdatesFromSdk({ type: 'rate_limit_event', rate_limit_info: { status: 'queued', rateLimitType: 'five_hour' } }, AT + 1000)
+      const refused = { windows: { five_hour: { utilization: 1, resetsAt: AT / 1000 + 3600, status: 'rejected', receivedAt: AT, source: 'sdk' } } }
+      expect(told).toHaveLength(1)
+      expect(mergeLimits(refused, told).windows.five_hour?.status).toBe('rejected')
+    })
+
     it('stays refused by an answer older than the refusal', () => {
       expect(mergeLimits(refused, limitUpdatesFromUsage(week(20), AT - 1))).toBe(refused)
     })

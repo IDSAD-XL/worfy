@@ -176,6 +176,19 @@ describe('LimitsWait: a wait that is over before its time', () => {
     expect(fired).not.toHaveBeenCalled()
   })
 
+  it('the time of a restored refusal is not that of the next one', async () => {
+    const state: LimitsState = { windows: { five_hour: free({ receivedAt: NOW + MINUTE }) } }
+    const { wait, fired } = restored(state)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fired).toHaveBeenCalledTimes(1)
+    wait.resume()
+    const plan = wait.plan({ window: 'five_hour', resetsAt: RESET / 1000 })
+    if (!('at' in plan)) throw new Error(`no wait: ${plan.kind}`)
+    wait.wait(plan.at, fired)
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
+  })
+
   it('a refusal stamped by a clock that was ahead: once the clock is right, a free window ends the wait', async () => {
     const { state, fired } = waiting({ five_hour: window() })
     vi.setSystemTime(NOW - 60 * MINUTE)
