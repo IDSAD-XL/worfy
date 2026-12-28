@@ -26,6 +26,7 @@ Ticket, который открыли снова, не стоит в Run history
 
 - [ ] Пункты 1–7: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-spans.test.ts test/unit/wave-plan.test.ts test/unit/results.test.ts test/unit/agent-turn-model.test.ts test/unit/sequence-view.test.tsx test/unit/sequence-live.test.tsx test/contract/agent-turn-read.test.ts test/contract/session-states.test.ts test/contract/flight-recorder-service.test.ts` exit 0 · mac - · cdf7e40710b469583881dfe468c72d006aa16402
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts test/unit/sequence-view.test.tsx test/contract/agent-turn-live.test.ts test/contract/evidence-rules-agree.test.ts test/unit/first-heading.test.ts test/unit/wave-plan.test.ts --repeats 9 exit 0 (rework after the first review) · mac - · e7010aecb5a7c918f3dc0e4db9bede0f89396c19
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-topic.test.ts` exit 0; the live Codex turn is in the result section · mac - · cdf7e40710b469583881dfe468c72d006aa16402
 - [ ] CI PR-а зелёный, части бюджета кадров не стали медленнее.
@@ -59,3 +60,13 @@ Ticket, который открыли снова, не стоит в Run history
 
 - Если worfy упал посреди вызова и Session больше не запускали, в старом ходе вызов остаётся идущим: журнал не говорит, что процесса нет, а разговор мог продолжиться в терминале.
 - Не запускались: приложение, e2e, бюджет кадров, Windows, Linked machine, настоящие Claude и Codex.
+
+### После первого review
+
+1. **Идущая команда Subagent-а.** Subagent, которого агент продолжил сообщением, показывал идущую команду оборванной. Теперь вместе с Subagent-ом кончается только вызов, начатый не позже его конца. Цена: если worfy упал, а Subagent начал вызов уже
+   после последней записи самого агента, этот вызов читается идущим, как и до Ticket-а.
+2. **Вызов после падения worfy** кончается на последней записи своего хода до нового процесса, а не на его старте. Часы простоя больше не идут в Tools.
+3. **Отметки `quiet`.** Session, которую worfy закрыл, а человек продолжил в терминале, снова показывает тишину агента: простой кончается с началом следующего хода. Тишина до падения worfy тоже видна.
+4. **Строка, которая начинается с кода в трёх обратных кавычках**, больше не открывает блок кода. Правило общее, поэтому оно изменено в `harness/lib/code-fence.cjs` и во всех его копиях в `src`: `evidence.ts`, `verdict.mjs`, `epic-overview.ts`,
+   `epic-materials.ts`, `reader.ts`, `topic.ts`. Иначе `epic-status` и окно читали бы один Ticket по-разному. Проверку ответа reviewer-а в eval (`rejected-first`) не трогали: она строже и такую строку по-прежнему считает блоком.
+5. **`live`** проверен test-ом на настоящих handlers окна: `test/contract/agent-turn-live.test.ts`.
