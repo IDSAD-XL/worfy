@@ -47,7 +47,7 @@ function findUrlRests(text: string): Found[] {
 
 ## 4. Сколько цифр — телефон
 
-Code: `src/shared/masking/detectors.ts:928-929` · key lines: 929
+Code: `src/shared/masking/detectors.ts:945-946` · key lines: 946
 
 ```ts
 const isInternational = (digits: string): boolean =>
@@ -62,7 +62,7 @@ const isInternational = (digits: string): boolean =>
 
 ## 5. Телефон ничего не берёт у карты и адреса за ним
 
-Code: `src/shared/masking/detectors.ts:963-975` · key lines: 964
+Code: `src/shared/masking/detectors.ts:980-992` · key lines: 981
 
 ```ts
 function otherValues(text: string, bareEnd: BareEnd): (start: number, end: number) => Found[] {
@@ -84,7 +84,7 @@ function otherValues(text: string, bareEnd: BareEnd): (start: number, end: numbe
 - Почему здесь: группы карты выглядят как продолжение телефона, поэтому граница известна только тому, кто уже нашёл карту.
 - Без него: из `+34 612 345 678 4111 1111 1111 1111` телефон забирал бы начало карты, и её остаток остался бы видимым.
 - Требование: [Что делаем, п. 2](../issues/532-masking-url-password-and-phone-forms.md#что-делаем)
-- Риски и пробелы test-ов: номер, который начинается сразу за `+` и сходится как карта, остаётся телефоном, если карта не длиннее его.
+- Риски и пробелы test-ов: номер, который начинается сразу за `+` и сходится как карта, остаётся телефоном, если карта не длиннее его; карта внутри ряда других чисел ищется только сразу за телефоном.
 
 ## 6. Свои слова: одна запись на все формы Unicode
 
@@ -137,10 +137,10 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
 
 ## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей — exit 0, 4825 test-ов.
+- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей — exit 0, 4981 test.
 - `bash harness/bin/tests/evidence-check.test.sh` — exit 0.
-- 58 mutant-ов новых правил: 55 красных сразу, три после новых test-ов.
-- 57,6 MB `git log -p` и 9000 файлов node_modules против main: на «Secrets» одна новая находка, настоящий номер карты; ничего не пропало.
+- 82 mutant-а новых правил: 74 красных сразу, 6 после новых test-ов, два показали лишние условия, они убраны.
+- 63 MB `git log -p` и 9000 файлов node_modules против main: одна новая находка, телефон `+44 20 7946 0958`; ничего не пропало.
 - Время на 1 MB кода: 119 ms до, 125 ms после.
 
 ## Проверить себя
@@ -151,4 +151,4 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
    - Строки: `src/shared/masking/detectors.ts:648-652`
 2. Что уйдёт модели, если настройки Masking нельзя прочитать?
    - Ответ: ничего. `mask` бросает ошибку до запроса, и вопрос заканчивается отказом с причиной.
-   - Строки: `src/main/stories/ask.ts:373-375`
+   - Строки: `src/main/stories/ask.ts:374-376`
