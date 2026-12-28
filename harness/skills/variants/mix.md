@@ -18,7 +18,8 @@ The **base** is the variant most Parts come from, by the same rule. The three we
 nothing, so nothing is merged line by line: the base stays whole, and Parts move into it.
 
 1. `create_card` with the title `D · <Header A, List C>`, `w` 480, `h` 640, next to C.
-2. Copy `index.html` and `data.js` of the base into its folder.
+2. Copy `index.html` and `data.js` of the base into its folder. Give the page the title of the Card,
+   `<title>D · <Header A, List C></title>`, in place of the base's.
 3. One Part at a time: find it in its variant by `data-variant-part`, and put its markup, its styles
    and the script it needs in the place of the base's Part. Rename a class or a function that both
    pages have.

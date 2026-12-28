@@ -524,7 +524,7 @@ in `/worfy:epic-wave` and `worfy:implementer`.
 | Part | What it holds |
 |---|---|
 | Agents | The four roles, see [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Fifteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Sixteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | The commands Claude Code runs on its events and the rule texts, see [Hooks](skills-agents-and-hooks.md#hooks) |
 | Scripts | The 32 programs below |
 | Profile contract | The description of a Profile and the schema of its draft |

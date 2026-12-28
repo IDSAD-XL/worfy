@@ -2,6 +2,8 @@
 // in the transcript (session/QuestionCard.tsx through rows/QuestionRequest.tsx), the "Waits for
 // answer" badge on a Session Node (canvas/badges/WaitsForAnswer.tsx) and the toast of a question
 // whose Session is not on screen (session/question-toast.ts). Against a fake bridge.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -145,6 +147,15 @@ describe('the question card', () => {
     expect(options(card).map((each) => each.getAttribute('role'))).toEqual(['radio', 'radio'])
     expect((within(card).getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByTestId('permission-card')).toBeNull()
+  })
+
+  it('keeps the line breaks of the question: a list in it stays a list (worfy-variants ticket 01)', async () => {
+    await renderLive()
+    const lines = 'Three directions:\nA · Board: columns by state\nB · Table: many short rows\nC · Timeline: one ticket at a time'
+    emit('s1', request([{ ...DATABASE, question: lines }]))
+    expect(screen.getByTestId('question-text').textContent).toBe(lines)
+    const css = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'session', 'question-card.css'), 'utf8')
+    expect(/\.w-question__text \{([^}]*)\}/.exec(css)?.[1]).toMatch(/^\s*white-space: pre-line;$/m)
   })
 
   it('one option answers a single-choice question: Submit sends it for this request of this Session', async () => {

@@ -21,8 +21,12 @@ Offer them for a new screen, or a new layout of an old one, when the person has 
 laid out. `/worfy:variants` and "show me variants" always count.
 
 Build one screen, without the question of step 3, for a change of text, colour or spacing, for a
-bug, for "like screen X", for a layout the person has described, and in a session without a person:
-nobody is there to pick.
+bug, for "like screen X", and for a layout the person has described.
+
+Only a person can pick. A session told that it runs without a person, and a subagent, do not ask:
+they build what the task says. A missing question tool alone does not mean that nobody is there.
+
+A Product Session makes no Cards: there the request goes the way its own rules give for a prototype.
 
 ## 2. Write three directions
 
@@ -64,8 +68,8 @@ Until `Make 3 variants` you only read: no file, no Card, no subagent.
 
 Two things may be missing, and the message says so in one sentence:
 
-- **No AskUserQuestion**: write the three lines and the two answers as your message, and end the
-  turn.
+- **No AskUserQuestion**, in a session with a person: write the three lines and the two answers as
+  your message, and end the turn.
 - **No `create_card`** (the plugin runs outside worfy): say that there is no Canvas here to put
   three screens side by side. The lines and the answers stay the same. On `Make 3 variants` call the
   Skill tool with `worfy:prototype` and hand it the three directions; the steps below need the
@@ -76,9 +80,10 @@ Two things may be missing, and the message says so in one sentence:
 Read [page.md](page.md) first: the rules of a page and the brief of a subagent.
 
 1. **Cards.** Call `create_card` three times, one after another, A first: focus mode shows them in
-   this order. Each has `w` 480 and `h` 640 and a title `A · <name>`. Put B at the `x` of A plus 520
-   and the same `y`, C 520 further. A place that is taken comes back changed: go on from the numbers
-   in the answer.
+   this order. Each has `w` 480 and `h` 640 and a title `A · <name>`; its page carries the same
+   `<title>`, which is what the header of the Card shows. Put B at the `x` of A plus 520 and the same
+   `y`, C 520 further. A place that is taken comes back changed: go on from the numbers in the
+   answer.
 2. **`record.json`**, in the folder of Card A, before any page:
 
    ```json

@@ -530,7 +530,7 @@ Plugin `worfy` приходит из marketplace `worfy-harness`, а его skil
 | Часть | Что в ней |
 |---|---|
 | Агенты | Четыре роли, см. [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Пятнадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Шестнадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | Команды, которые Claude Code запускает на свои события, и тексты правил, см. [Hooks](skills-agents-and-hooks.md#hooks) |
 | Скрипты | 32 программы ниже |
 | Контракт Profile | Описание Profile и схема его черновика |
