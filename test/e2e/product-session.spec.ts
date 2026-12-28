@@ -918,11 +918,11 @@ test('a message sent while the advisor works shows last in the chat as queued, a
   }
 })
 
-// worfy-polish ticket 140 (audit finding 70): a message still queued is dimmed with its grey «queued»; once the
-// Session closes with it still in the queue it is «not sent» — an error the user must see, so neither the message
-// nor its red label is dimmed. The fake script product-not-sent.jsonl holds the first turn until the test lets it
-// go, then Claude Code exits quietly. The screenshots of both, light and dark, go to the test's output folder.
-test('a queued message is dimmed; one left in the queue of a closed Session is «not sent», red and not dimmed', async () => {
+// worfy-polish ticket 140 (audit finding 70): a message still queued is dimmed with its grey «queued». The Close of its
+// Node gives it back to the Node's field (ticket 568), and it leaves the chat. The fake script product-not-sent.jsonl
+// holds the first turn until the test lets it go, then Claude Code exits quietly. The screenshots, light and dark, go to
+// the test's output folder. The look of «not sent», for a Session worfy closes by itself: test/unit/contrast.test.ts.
+test('a queued message is dimmed; Close gives one left in the queue back, and it leaves the chat', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'product-not-sent' } })
   try {
     const { app, window } = launched
@@ -957,21 +957,17 @@ test('a queued message is dimmed; one left in the queue of a closed Session is �
       await queued.screenshot({ path: test.info().outputPath(`140-queued-${scheme}.png`) })
     }
 
-    // Claude Code exits with the message still queued: the queue is held. The Session is then closed, as the
-    // Close of its Node does (sessions.close): the message is not sent.
+    // Claude Code exits with the message still queued: the queue is held. A close that does not take the queue is refused,
+    // and the message stays; the Close of its Node takes it (sessions.close with takeQueue).
     await app.evaluate(() => (globalThis as unknown as { worfyFakeRelease: (name: string) => void }).worfyFakeRelease('turn'))
     await expect(label).toHaveText('queued · held')
     const nodeId = await view.getAttribute('data-node-id')
-    await window.evaluate((id) => (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy.invoke('sessions.close', { nodeId: id }), nodeId)
-    await expect(label).toHaveText('not sent')
-    await expect(queued).toHaveAttribute('data-status', 'not-sent')
-    expect(await drawnOpacity()).toBe(1)
-    for (const scheme of ['light', 'dark'] as const) {
-      await window.emulateMedia({ colorScheme: scheme })
-      // --danger of the theme (autopilot/autopilot-modal.css): #d70015 light, #ff6b5e dark.
-      await expect(label).toHaveCSS('color', scheme === 'light' ? 'rgb(215, 0, 21)' : 'rgb(255, 107, 94)')
-      await queued.screenshot({ path: test.info().outputPath(`140-not-sent-${scheme}.png`) })
-    }
+    const close = (input: Record<string, unknown>) =>
+      window.evaluate((given) => (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy.invoke('sessions.close', given), { nodeId, ...input })
+    expect(await close({})).toMatchObject({ ok: false })
+    await expect(label).toHaveText('queued · held')
+    expect(await close({ takeQueue: true })).toMatchObject({ ok: true, value: { messages: [{ text: 'And for solo founders?' }] } })
+    await expect(queued).toHaveCount(0)
   } finally {
     await launched.close()
   }

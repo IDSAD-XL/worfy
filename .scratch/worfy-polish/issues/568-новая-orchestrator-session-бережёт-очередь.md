@@ -67,6 +67,8 @@ Source: review worfy-polish/539 (PR #3581), находки уровня low вн
   удваивает текст, а два одинаковых сообщения возвращаются оба: считаются только тексты с пометкой «May have been sent». Run wave
   спрашивает «уже ждёт?» ещё раз после старта Orchestrator-а. На Node 300×120 и 240×140 видны файл, сообщение рядом и строка поля;
   строке с папкой Session там места может не остаться. Замечания low взяты все.
+- **E2e.** CI головы `a2af0be4b` нашёл `test/e2e/product-session.spec.ts:925`: он закрывал Session без `takeQueue` и ждал «not sent».
+  Test ждёт теперь новое поведение; вид «not sent» держат `test/unit/contrast.test.ts` и `test/unit/product-transcript.test.tsx`.
 - **Известные границы.** Выбор «Send as is» у сообщения, которое вернул Close, не возвращается: значение остаётся placeholder-ом. «Process gate queue», который ждёт в
   очереди, после перезапуска не узнаётся. Смена аккаунта Project-а («Stop Sessions and change», `src/main/projects/accounts.ts`) закрывает Orchestrator-а и о его очереди
   не говорит: это вне ticket-а.
