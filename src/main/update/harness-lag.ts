@@ -13,6 +13,9 @@
 // `done` (src/main/index.ts), so a Harness the user brought up to date stops being "out of date" at
 // once. An install leaves the Harness of this copy, which needs no request: GitHub is asked about once
 // an hour.
+//
+// The same check ends "The Harness was not updated" (`harnessAfterUpdate`) once the Harness is there, whoever put it
+// there: the start after an Update writes it only when it installs one itself (worfy-polish ticket 531).
 import type { HarnessState, HarnessStatus } from '../../shared/ipc/harness'
 import { compareHarnessVersions } from '../harness/install'
 import { CHECK_EVERY_MS } from './check'
@@ -54,7 +57,7 @@ export interface HarnessLagOptions {
   status: () => Promise<HarnessStatus>
   client: Pick<UpdateGitHub, 'compare'>
   stateFile: () => string
-  /** Hears a change of `harnessBehind`. */
+  /** Hears a change of `harnessBehind` or of `harnessAfterUpdate`. */
   onChange?: () => void
 }
 
@@ -105,9 +108,10 @@ export class HarnessLagChecks {
     const { state } = await this.options.status()
     const behind = await harnessLag(state, this.options.client)
     const file = this.options.stateFile()
-    const known = readUpdateState(file).harnessBehind
-    if (known?.from === behind?.from && known?.to === behind?.to) return
-    changeUpdateState((state) => ({ ...state, harnessBehind: behind }), file)
+    const { harnessBehind: known, harnessAfterUpdate } = readUpdateState(file)
+    const mended = state.kind === 'installed' && harnessAfterUpdate !== null
+    if (known?.from === behind?.from && known?.to === behind?.to && !mended) return
+    changeUpdateState((now) => ({ ...now, harnessBehind: behind, ...(mended ? { harnessAfterUpdate: null } : {}) }), file)
     this.options.onChange?.()
   }
 }

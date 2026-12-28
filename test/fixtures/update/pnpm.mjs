@@ -10,7 +10,7 @@ import { report } from './report.mjs'
 
 const args = process.argv.slice(2)
 report('install')
-if (args.join(' ') === 'install --frozen-lockfile') {
+if (args.join(' ') === 'install --frozen-lockfile --config.confirmModulesPurge=false') {
   mkdirSync('node_modules', { recursive: true })
   appendFileSync('node_modules/.installs', 'install\n')
   if (process.env.FAKE_PNPM_ELECTRON !== 'none' && !existsSync('node_modules/electron')) putElectron()
