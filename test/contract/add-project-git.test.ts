@@ -2,7 +2,7 @@
 // outside git. A repository of another user, a worktree whose repository is gone, a computer without git — each is a
 // refusal with git's words, in the dialog (inspectFolder) and in the list (ProjectStore.add). And git is looked for
 // where First run looks for it, so git installed while worfy runs works without a restart. The git here is the real one.
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,17 +25,17 @@ const repository = (name: string): string => {
   return dir
 }
 
-/** The real git, told as git's own tests tell it that the folders `of` belong to somebody else. */
+/**
+ * The real git, but for the folders `of`, which belong to somebody else: for them it says what git 2.50 says. The variable
+ * git's own tests use for it (GIT_TEST_ASSUME_DIFFERENT_OWNER) does nothing in the git of CI's Linux.
+ */
 const foreignOwner =
   (of: (folder: string) => boolean): GitRunner =>
-  (args) =>
-    new Promise((resolve, reject) => {
-      const env = { ...process.env, LC_ALL: 'C', ...(of(String(args[1])) ? { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } : {}) }
-      execFile('git', args, { env, encoding: 'utf8' }, (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr.trim() || error.message))
-        else resolve(stdout.trim())
-      })
-    })
+  (args) => {
+    const folder = String(args[1])
+    if (!of(folder)) return runGit(args)
+    return Promise.reject(new Error(`fatal: detected dubious ownership in repository at '${folder}'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory ${folder}`))
+  }
 
 /** An environment whose PATH holds no git. */
 const noGit = { ...process.env, PATH: '', Path: '' }
@@ -67,7 +67,16 @@ describe('a git repository git does not read', () => {
     const lost = join(scratch, 'lost')
     mkdirSync(lost)
     writeFileSync(join(lost, '.git'), `gitdir: ${join(scratch, 'gone', '.git', 'worktrees', 'lost')}\n`)
-    for (const reason of await reasons(lost, runGit)) expect(reason).toMatch(/^git could not read .*lost: not a git repository: .*gone/u)
+    for (const reason of await reasons(lost, runGit)) {
+      // Its words are its own: an older git names the repository that is gone, a newer one the `.git` file that names it.
+      expect(reason).toMatch(/^git could not read .*lost: .*(?:gone|lost.\.git)/u)
+      expect(reason).not.toContain('is not a git repository')
+    }
+  })
+
+  it.each(['fatal: not a git repository: /srv/gone/.git/worktrees/lost', 'fatal: gitfile does not point to a valid repository: /srv/lost/.git'])('nor is it a plain folder by the words of either git: %s', async (words) => {
+    const shop = repository('shop')
+    for (const reason of await reasons(shop, () => Promise.reject(new Error(words)))) expect(reason).toBe(`git could not read ${shop}: ${words.replace('fatal: ', '')}`)
   })
 
   it('a git that does not answer in time is no answer about the folder', async () => {

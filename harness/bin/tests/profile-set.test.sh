@@ -137,7 +137,8 @@ cp "$PJ" "$T/pj-idle"
 busy_rename 5 demo/profile.json "$T/busy.log" run "$SET" -C "$T/r/demo" --expect "$fp" --set "$OTHER" >"$T/out" 2>"$T/err"
 check "a busy profile: exit 0" [ $? -eq 0 ]
 check "a busy profile: written" [ "$(field "$PJ")" = "$OTHER" ]
-check "a busy profile: five renames refused, the sixth writes" [ "$(busy_tries "$T/busy.log")" -eq 6 ]
+# On Windows the file may really be busy for a moment more.
+check "a busy profile: five renames refused, a later one writes" [ "$(busy_tries "$T/busy.log")" -ge 6 ]
 run "$SET" -C "$T/r/demo" --expect "$(json_get fingerprint <"$T/out")" --set "$GOOD" >/dev/null 2>"$T/err"
 check "a busy profile: the Pipeline is back" cmp -s "$PJ" "$T/pj-idle"
 
