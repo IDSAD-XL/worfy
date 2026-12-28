@@ -308,6 +308,22 @@ EOF
     check "the profile changed during a move: the repository is clean" clean "$R"
     cp "$T/pj-mine" "$PJ"
     unchanged "the profile changed during a move"
+    # The move takes longer than the wait for a lock: a busy Harness home is waited for all the same, not refused at once.
+    rm -f "$T/slow/ready" "$T/slow/go"
+    mkdir "$HH/.project-connect.lock"
+    PATH="$T/slow:$PATH" PROFILE_SET_LOCK_WAIT_MS=2000 run "$SET" -C "$R" --expect "$FP" --move silent >"$T/out" 2>"$T/err" &
+    MOVE=$!
+    i=0
+    while [ ! -e "$T/slow/ready" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 2.2
+    from="$(node -p 'Date.now()')"
+    : >"$T/slow/go"
+    wait "$MOVE"
+    check "held home lock after a long move: exit 1" [ $? -eq 1 ]
+    check "held home lock after a long move: the lock is waited for" [ $(($(node -p 'Date.now()') - from)) -ge 2000 ]
+    check "held home lock after a long move: rolled back" grep -q "another project-connect is writing the Harness home .*rolled back" "$T/err"
+    rmdir "$HH/.project-connect.lock"
+    unchanged "held home lock after a long move"
 fi
 
 # --- Full -> Silent ------------------------------------------------------------------------------------------------

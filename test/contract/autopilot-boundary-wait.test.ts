@@ -350,6 +350,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.registry.haltAll(100)
     await h.autopilot.recordQuit('quit')
     expect(h.journal(1).at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01'] })
+    // No Wave is in work: the quit reads no statuses and does not wait for them (worfy-polish ticket 511).
+    expect(h.journal(1).at(-1)).not.toHaveProperty('read')
     await h.restartApp().continueCutOff(PROJECT)
     await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued Run')
     h.clock.advanceTo(OPENS_AT)
@@ -1585,9 +1587,10 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
 
   // A Wave that goes on with a Ticket claims it anew (skill ship-ticket). Where no read of the run saw that claim, the Ticket is the
   // run's all the same: one of its own that nobody takes any more is lost without a word.
-  const UNSEEN: readonly [what: string, how: 'grace' | 'unanswered' | 'shutdown' | 'crash' | 'force' | 'blind'][] = [
+  const UNSEEN: readonly [what: string, how: 'grace' | 'unanswered' | 'garbled' | 'shutdown' | 'crash' | 'force' | 'blind'][] = [
     ['in the grace of a quit, when the run reads nothing', 'grace'],
     ['before a quit that cannot read the workflow', 'unanswered'],
+    ['before a quit that finds no Status it knows in the Ticket, half written say', 'garbled'],
     ['before a shutdown of the system, which reads nothing', 'shutdown'],
     ['before worfy crashes', 'crash'],
     ['before a Force stop', 'force'],
@@ -1628,7 +1631,16 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
       h.autopilot.suspendAll()
       h.setStatus(1, ANEW)
       const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
-      const unanswered = how === 'unanswered' ? vi.spyOn(deps, 'workflow').mockRejectedValue(new Error('git does not answer')) : null
+      const read = deps.workflow
+      const unanswered =
+        how === 'unanswered'
+          ? vi.spyOn(deps, 'workflow').mockRejectedValue(new Error('git does not answer'))
+          : how === 'garbled'
+            ? vi.spyOn(deps, 'workflow').mockImplementation(async (root) => {
+                const model = await read(root)
+                return { ...model, tickets: model.tickets.map((ticket) => (ticket.num === 1 ? { ...ticket, state: 'none' as const, statusAt: null } : ticket)) }
+              })
+            : null
       if (how !== 'shutdown') await h.registry.haltAll(100)
       await h.autopilot.recordQuit(how === 'shutdown' ? 'shutdown' : 'quit')
       if (how === 'shutdown') await h.registry.haltAll(100)
