@@ -1,6 +1,6 @@
 # Autopilot faults and recovery
 
-> Перевод [английской версии](../autopilot-faults.md), commit `725e1ff1`.
+> Перевод [английской версии](../autopilot-faults.md), commit `41e0de09`.
 
 Как run [Autopilot](autopilot.md) ждёт Limits и повторяет turn после ошибки API, как он останавливается, что бывает
 после остановки, и Fault scenario-и, которые проверяют восстановление. Если термины незнакомы, начните с

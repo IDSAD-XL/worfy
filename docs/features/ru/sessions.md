@@ -1,6 +1,6 @@
 # Sessions
 
-> Перевод [английской версии](../sessions.md), commit `same-pr`.
+> Перевод [английской версии](../sessions.md), commit `99930c06`.
 
 Два Feature. **Session** — один разговор с агентом одного Vendor-а, Claude Code или Codex. **Subagent** — агент, которого
 запустила Session. Transcript, Claude home, Memory и Limits описаны на странице [Transcripts and usage](transcripts-and-usage.md).

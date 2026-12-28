@@ -1,6 +1,6 @@
 # Skills, agents and hooks
 
-> Перевод [английской версии](../skills-agents-and-hooks.md), commit `ddb31032`.
+> Перевод [английской версии](../skills-agents-and-hooks.md), commit `99930c06`.
 
 Три Feature plugin-а [Harness](harness.md). **Skills** это процедуры, которым следуют агенты, **Agents** это четыре роли, которые они
 запускают, а **Hooks** это то, что само работает вокруг Session. Термины объяснены в [Concepts](concepts.md).

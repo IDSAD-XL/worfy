@@ -1,6 +1,6 @@
 # Product Session
 
-> Перевод [английской версии](../product-session.md), commit `same-pr`.
+> Перевод [английской версии](../product-session.md), commit `41e0de09`.
 
 Product Session — Session, которая не пишет код, а советует Product owner-у: предлагает, спорит с планом, пишет черновики
 Epic-ов и записывает разговор на Mind map. Решает человек. На странице три раздела: Product Session описывает саму Session и

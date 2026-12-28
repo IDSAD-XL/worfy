@@ -1,6 +1,6 @@
 # Auto-approval
 
-> Перевод [английской версии](../auto-approval.md), commit `58af1a92`.
+> Перевод [английской версии](../auto-approval.md), commit `99930c06`.
 
 Как worfy отвечает на запрос разрешения от агента run-а [Autopilot](autopilot.md): режимы Off, Shadow и On, approval
 policy, запрос, который ждёт владельца в park, и где смотреть решения; а также режим All, который отвечает «да» на каждый

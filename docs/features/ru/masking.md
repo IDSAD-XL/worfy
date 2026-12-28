@@ -1,6 +1,6 @@
 # Masking
 
-> Перевод [английской версии](../masking.md), commit `71e35064`.
+> Перевод [английской версии](../masking.md), commit `99930c06`.
 
 Masking заменяет конфиденциальные значения в тексте, который worfy отдаёт агенту, placeholder-ами вида `‹API_KEY_1›` или
 `‹EMAIL_2›`: тип и номер. Модель, Claude Code или Codex, видит placeholder; настоящее значение остаётся на этой Machine,

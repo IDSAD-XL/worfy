@@ -1,6 +1,6 @@
 # Workflow
 
-> Перевод [английской версии](../workflow.md), commit `725e1ff1`.
+> Перевод [английской версии](../workflow.md), commit `99930c06`.
 
 Три близких Feature. **Ticket и Epic на Canvas** показывают работу Project-а так, как её записывают файлы Ticket-ов.
 **Pipeline** говорит, на каком Stage стоит каждый Ticket. **Binding** связывает каждого агента с Ticket-ом или Epic-ом, над

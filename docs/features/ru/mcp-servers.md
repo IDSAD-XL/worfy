@@ -1,6 +1,6 @@
 # MCP servers of a Session
 
-> Перевод [английской версии](../mcp-servers.md), commit `ddb31032`.
+> Перевод [английской версии](../mcp-servers.md), commit `41e0de09`.
 
 Один Feature. **MCP servers of a Session** — серверы, чьи tool-ы получает агент работающей Session: собственные серверы
 пользователя (из его конфигурации, из `.mcp.json` Project-а или connector-ы claude.ai) и серверы worfy (`worfy-canvas`,

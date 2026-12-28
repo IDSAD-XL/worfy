@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `41e0de09`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна

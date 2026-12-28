@@ -1,6 +1,6 @@
 # Browser
 
-> Перевод [английской версии](../browser.md), commit `ddb31032`.
+> Перевод [английской версии](../browser.md), commit `41e0de09`.
 
 Два Feature. **Browser** — Node со страницей Chromium, в которой работают и пользователь, и Session-ы. **Browser profile** —
 сохранённый вход под одной ролью, под которым открывается Browser. Термины объяснены в [Concepts](concepts.md).

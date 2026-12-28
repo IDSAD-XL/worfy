@@ -1,6 +1,6 @@
 # Updates
 
-> Перевод [английской версии](../updates.md), commit `225fe628`.
+> Перевод [английской версии](../updates.md), commit `99930c06`.
 
 Одна Feature. **Update** заменяет Stable copy новой сборкой `main` вместе с её Harness. **Available update** — commit
 `main`, который новее запущенной Stable copy, с зелёным CI и меняет приложение или Harness. Термины объяснены в

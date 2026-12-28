@@ -1,6 +1,6 @@
 # Harness
 
-> Перевод [английской версии](../harness.md), commit `92edfe29`.
+> Перевод [английской версии](../harness.md), commit `99930c06`.
 
 Три Feature. **Installing from the app** ставит Harness на Machine. **Harness without the app** ставит тот же plugin
 командами самого Claude Code, из публичного репозитория. **Plugin** это то, что ставится: скрипты, Profile для

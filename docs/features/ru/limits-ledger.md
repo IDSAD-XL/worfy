@@ -1,6 +1,6 @@
 # Limits ledger
 
-> Перевод [английской версии](../limits-ledger.md), commit `8a3ba848`.
+> Перевод [английской версии](../limits-ledger.md), commit `41e0de09`.
 
 Limits ledger (учёт Limits) отвечает, куда ушли Limits недели. Он берёт каждый ответ модели на этой Machine с его
 token-ами, сводит их по Session, роли, Ticket-у, раунду, модели и Vendor-у, находит ответы, потерявшие prompt cache, и

@@ -1,6 +1,6 @@
 # Run planning
 
-> Перевод [английской версии](../run-planning.md), commit `same-pr`.
+> Перевод [английской версии](../run-planning.md), commit `0a235377`.
 
 Как Autopilot перед каждой Wave Run-а решает, начать следующую Wave сейчас или ждать, и что он говорит человеку о
 Limits недели до старта Run-а. Сам Run описан на странице [Autopilot](autopilot.md). Если термины незнакомы, начните с

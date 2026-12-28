@@ -1,6 +1,6 @@
 # Orchestrator modes
 
-> Перевод [английской версии](../orchestrator-modes.md), commit `same-pr`.
+> Перевод [английской версии](../orchestrator-modes.md), commit `99930c06`.
 
 Один Feature. **Orchestrator modes** — три настройки Project-а, которые меняют то, как работает его Orchestrator: Eco
 mode, Auto-approval и Auto-continue. Они собраны в одной кнопке под полем ввода Orchestrator-а, «Modes». Эта страница

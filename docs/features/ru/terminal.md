@@ -1,6 +1,6 @@
 # Terminal
 
-> Перевод [английской версии](../terminal.md), commit `8a3ba848`.
+> Перевод [английской версии](../terminal.md), commit `41e0de09`.
 
 Два Feature. **Terminal** — Node с интерактивным shell-ом пользователя. **Terminal AI** — помощь модели Claude в строке
 ввода этого shell-а. Термины объяснены в [Concepts](concepts.md).

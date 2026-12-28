@@ -1,6 +1,6 @@
 # Integrations
 
-> Перевод [английской версии](../integrations.md), commit `8db9af76`.
+> Перевод [английской версии](../integrations.md), commit `41e0de09`.
 
 Один Feature. **Integration** — один аккаунт одного сервиса (Jira and Confluence, Linear, Notion, Sentry, GitHub, Figma
 или свой сервер MCP) с меткой, например «Jira — client A». worfy добавляет его, входит в него и хранит вход на этой

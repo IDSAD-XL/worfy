@@ -1,6 +1,6 @@
 # Acceptance
 
-> Перевод [английской версии](../acceptance.md), commit `same-pr`.
+> Перевод [английской версии](../acceptance.md), commit `41e0de09`.
 
 **Acceptance** — список проверок, которые ждут владельца во всех Project-ах Machine: ручные пункты Ticket-ов, которые ещё
 никто не доказал, и Ticket-ы, которые ждут решения владельца. worfy держит эту очередь в main process, по группам, с Evidence
