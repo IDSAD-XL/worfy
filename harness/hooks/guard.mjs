@@ -77,7 +77,9 @@ const SILENT_CHECK = process.env.CLAUDE_SILENT_CHECK_BIN || path.join(BIN, "sile
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
 const require = createRequire(import.meta.url)
 // The protected areas of section 5: the same list as the hard-deny areas of worfy's approval policy.
-const { protectedAreas, withRealPaths, openPlaces, projectFolders, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
+const { protectedAreas, withRealPaths, openPlaces, inWorkflowFolder, projectFolders, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
+// The main branch a profile names (section 6): one reading with bin/land.
+const { baseBranch } = require("../lib/tickets-place.cjs")
 
 let raw = ""
 process.stdin.setEncoding("utf8")
@@ -499,7 +501,8 @@ function textOnly(words) {
 function isCheck(words) {
     let w = [...words]
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
-    return w.length > 0 && !textOnly(w) && VERIFY.test(w.join(" "))
+    // the word and the patterns of a `case` run nothing; a substitution among them is judged on its own (substitutedCheck)
+    return w.length > 0 && w[0] !== "case" && !textOnly(w) && VERIFY.test(w.join(" "))
 }
 // The script of a shell's -c (`word`: its index in words; `pipefail`: the shell's own -o pipefail) or of eval, or null.
 function givenScript(words) {
@@ -893,13 +896,15 @@ const SILENT_TRY_MS = (() => {
 const silentCheck = () => {
     const refuse = (reason) => deny(reason, "workflow-traces")
     const base = cwdOf()
-    const checks = [] // {dir, what, command, texts: [], diff: []}
+    const checks = [] // {at, what, command, texts: [], diff: []}; at — the folder the command runs in (startAt)
     // whether the command fills the index itself: a `git add` in its text, or one read below behind a wrapper or in a script
     const index = { adds: /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flattenHeredocs(cmd).flat) }
     // The paths the commands before the current one name (their words and redirection targets, resolved against the
     // directory each ran in), and the raw text before it: a file a gh api call sends that an earlier command names may
     // be one that command writes.
     const named = new Set()
+    // The commands before the current one, for a text file one of them may write (mayWriteText).
+    const seen = []
     // Every variable the command sets, in order; setOnly makes `vars` the only ones expandPath knows.
     const sets = []
     const setVar = (word) => {
@@ -910,48 +915,68 @@ const silentCheck = () => {
         for (const k of Object.keys(shellVars)) delete shellVars[k]
         Object.assign(shellVars, vars)
     }
-    // The commands of `src`, which runs in `dir`; a shell's script (scriptOf) is read a level down (four at most), as in
+    // The commands of `src`, which runs in the folder `start` (startAt); a shell's script (scriptOf) is read a level down (four at most), as in
     // section 6. `earlier` — the text of the command before `src`; `outer` — the heredoc bodies of the scripts around it.
     // Heredoc bodies are the text of `-F -`, `--body-file -` and `-m "$(cat <<'EOF' … EOF)"`.
-    const read = (src, dir, earlier, depth, outer) => {
+    const read = (src, start, earlier, depth, outer) => {
         const { flat, bodies: own } = flattenHeredocs(src)
         const bodies = [...outer, ...own]
+        // a `cd` inside `( … )` ends with it: the folder of each level of nesting
+        const depths = depthsOf(maskQuotes(flat))
+        const levels = [start]
+        let last = 0
         for (const words of lex(flat)) {
-            const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named) }
+            const level = depths[words.at]
+            let low = level
+            for (; last <= words.at; last++) low = Math.min(low, depths[last])
+            levels.length = Math.min(levels.length, low + 1)
+            while (levels.length < level + 1) levels.push(levels[levels.length - 1])
+            const at = levels[level]
+            const dir = at.dir
+            const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named), mayWrite: (file) => mayWriteText(seen, file) }
+            const piped = /(^|[^|])\|&?\s*$/.test(flat.slice(0, words.at))
             for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
             // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
             if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setVar)
             else if (words[0] === "export") words.slice(1).forEach(setVar)
             const w = pastWrappers(words)
-            if (!w.length) continue
-            const prog = programName(w[0])
-            if (prog === "cd") {
-                const to = w[1] === undefined || w[1] === "~" ? process.env.HOME || dir : w[1].replace(/^~(?=\/)/, process.env.HOME || "~")
-                if (w[1] !== "-") dir = path.resolve(dir, to)
-                continue
-            }
-            if (prog === "git") gitCommand(w.slice(1), dir, checks, bodies, index)
-            else if (prog === "gh") ghCommand(w.slice(1), dir, checks, bodies, before)
+            const prog = programName(w[0] ?? "")
+            if (CHANGES_FOLDER.test(prog)) levels[level] = changeFolder(at, prog, w.slice(1))
+            else if (prog === "git") gitCommand(w.slice(1), at, checks, bodies, index, before)
+            else if (prog === "gh") ghCommand(w.slice(1), at, checks, bodies, before)
             else if (depth < 4 && AREA_SHELLS.test(prog)) {
                 const script = scriptOf(w)
                 // Inside a script, a shell with no script of its own runs what the heredocs feed it: commands, not data.
                 const fed = script === null && depth > 0 && !givesFile(w)
                 const vars = { ...shellVars }
                 for (const text of fed ? own : [script ?? ""]) {
-                    read(text, dir, before.text + "\n", depth + 1, fed ? outer : bodies)
+                    read(text, at, before.text + "\n", depth + 1, fed ? outer : bodies)
                     // another process: a variable it sets ends with it
                     setOnly(vars)
                 }
             }
+            seen.push(textWriter(words, w, dir, piped, flat.slice(words.at, words.end)))
         }
     }
-    read(cmd, base, "", 0, [])
+    read(cmd, startAt(base), "", 0, [])
     // section 6 expands the paths of the whole command, its scripts included, by the variables left here
     setOnly({})
     sets.forEach(setShellVar)
     // two tries, and never past the hook's own deadline (section 6 asks land after this section)
     const deadline = Math.min(Date.now() + 2 * SILENT_TRY_MS, HOOK_UNTIL)
-    for (const c of checks) {
+    // The folders a command is checked from. The one it runs in, or its nearest parent there is; when that folder cannot be
+    // told (a variable or a pattern the guard cannot read) or is not there yet (`git worktree add ../x && cd ../x`), the
+    // Session's own folder too, with every repository of its project when it is the folder above them: a Silent project then
+    // counts as the one written into, not as nothing to check.
+    let own = null
+    const foldersOf = (at) => {
+        let dir = at.dir
+        while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
+        if (at.sure && dir === at.dir) return [dir]
+        if (own === null) own = workspaceCheckouts(base)
+        return [...new Set([dir, ...(own.length ? own : [base])])].filter((each) => fs.existsSync(each))
+    }
+    for (const c of checks) for (const dir of foldersOf(c.at)) {
         const notRun = `\`${c.command}\` was not run: `
         if (!fs.existsSync(SILENT_CHECK))
             refuse(
@@ -965,8 +990,6 @@ const silentCheck = () => {
         // shortcut: a new repository the command itself creates inside a project repository (`git init x && cd x
         // && git commit`) is checked from the parent, with the parent's index; redo when such nested repositories
         // become a real case (the check would then need to run after `git init`, which a PreToolUse hook cannot).
-        let dir = c.dir
-        while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
         // A file the command sends but the guard could not read goes to the check as it is: a project that checks
         // nothing answers 0 before it reads any file, and one that checks fails with "cannot read" below.
         const unread = c.unread || []
@@ -1078,6 +1101,87 @@ const capLines = (text, max) => {
     return lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more lines`].join("\n") : text
 }
 
+// The folder a command runs in, as the `cd`, `pushd` and `popd` before it leave it: {dir, sure, prev, stack}. sure false —
+// the shell is in a folder the guard cannot tell (`cd "$X"`, `cd "$(…)"`, a pattern), and dir is the last one it knew.
+const CHANGES_FOLDER = /^(cd|chdir|pushd|popd)$/
+function startAt(dir) {
+    return { dir, sure: true, prev: null, stack: [] }
+}
+// `at` moved into the folder a word names, read as its shell reads it (expandPath, `$PWD`).
+function intoFolder(at, word) {
+    const p = expandPath(word.replace(/^(?:\$PWD\b|\$\{PWD\}|~\+(?=\/|$))/, () => at.dir.replace(/\\/g, "/")))
+    if (p === "") return at
+    const dir = path.resolve(at.dir, p)
+    if (/[$`*?[{]|^~/.test(p) && !fs.existsSync(dir)) return { ...at, sure: false }
+    return { ...at, dir, sure: at.sure || path.isAbsolute(p) }
+}
+function changeFolder(at, prog, args) {
+    const back = { dir: at.dir, sure: at.sure }
+    if (prog === "popd") return at.stack.length ? { ...at, ...at.stack[at.stack.length - 1], stack: at.stack.slice(0, -1), prev: back } : at
+    // the stack turned (`pushd +1`), or the folder before when the command made none
+    if (args.some((a) => /^[+-]\d+$/.test(a))) return { ...at, sure: false, prev: back }
+    const stack = prog === "pushd" ? [...at.stack, back] : at.stack
+    if (args.includes("-")) return at.prev ? { ...at, ...at.prev, prev: back, stack } : { ...at, sure: false, prev: back, stack }
+    // cmd's `cd /d <folder>` changes the drive too
+    const to = operands(/^\/d$/i.test(args[0] ?? "") && args[1] !== undefined ? args.slice(1) : args)[0]
+    if (to === undefined && prog === "pushd") return at.stack.length ? { ...at, ...at.stack[at.stack.length - 1], stack: [...at.stack.slice(0, -1), back], prev: back } : at
+    return { ...intoFolder(at, to ?? "~"), prev: back, stack }
+}
+
+// A text file a commit or a PR sends is read before any part of the command runs. Whether an earlier command may write it:
+//   textWriter(words, w, dir, piped, text)
+//                              what one command does with files: the paths it names, the words that may hold a script, and
+//                              writes — "none" (it only reads), "heredoc" or "append" (cat or tee write a heredoc, whose body
+//                              the checks take on their own) or "maybe"
+//   mayWriteText(seen, file)   the last that counts for {written, abs}, or null: no command before names it
+const ONLY_READS = /^(cat|ls|wc|head|tail|grep|rg|file|stat|less|more|test|\[|\[\[|echo|printf|cd|pushd|mkdir|rm|diff|cmp|jq|case|export|gh)$/
+const GIT_ONLY_READS = /^(add|commit|diff|status|log|show|push|fetch|branch|tag|rev-parse)$/
+function textWriter(words, w, dir, piped, text) {
+    const paths = new Set([...words, ...words.redirects].flatMap((x) => namedPaths(x, dir)))
+    const written = new Set(words.writes.flatMap((x) => namedPaths(x, dir)))
+    const prog = programName(w[0] ?? "")
+    const scripts = words.filter((x) => /[\s("'`]/.test(x))
+    const stdinIsHeredoc = !piped && !words.substs.length && words.redirects.every((x) => words.writes.includes(x))
+    if (prog === "tee") for (const f of operands(w.slice(1))) for (const p of namedPaths(f, dir)) written.add(p)
+    if (stdinIsHeredoc && ((prog === "cat" && w.length === 1) || prog === "tee"))
+        return { paths, scripts, written, writes: />>/.test(text) || w.includes("-a") || w.includes("--append") ? "append" : "heredoc" }
+    const git = prog === "git" && GIT_ONLY_READS.test(operands(w.slice(1), ["-C", "-c", "--git-dir", "--work-tree", "--namespace"])[0] ?? "") && !w.some((a) => /^(-o|--output)/.test(a))
+    const reads = !words.substs.length && (!w.length || git || ONLY_READS.test(prog))
+    return { paths, scripts, written, writes: reads ? "none" : "maybe" }
+}
+function mayWriteText(seen, { written, abs }) {
+    let how = null
+    for (const s of seen) {
+        if (s.written.has(abs)) how = s.writes === "none" ? "maybe" : s.writes === "append" && how === "maybe" ? how : s.writes
+        else if (s.writes !== "none" && (s.paths.has(abs) || s.scripts.some((x) => x.includes(written)))) how = "maybe"
+    }
+    return how
+}
+// The files a commit or a PR text comes from: text(f) gives what is known of one; unread and stale go to its check, as for
+// gh api: a file that is not there or that the guard cannot name, and one an earlier command may write anew.
+function sentFiles(at, before) {
+    const unread = []
+    const stale = []
+    const text = (f) => {
+        if (f === "-" || f === "") return []
+        // no word after the option: a process substitution (`--body-file <(…)`), which the lexer splits off
+        if (f === undefined) {
+            unread.push({ written: "<( … )", abs: path.join(at.dir, "<( … )"), unresolved: true })
+            return []
+        }
+        const file = { written: f, abs: path.resolve(at.dir, expandPath(f)) }
+        const how = before.mayWrite(file)
+        if (how === "heredoc") return []
+        const texts = fileText(f, at.dir, how === "append" ? undefined : unread)
+        if (how === "maybe") {
+            if (texts.length) stale.push(file)
+            else unread[unread.length - 1].earlier = true
+        }
+        return texts
+    }
+    return { unread, stale, text }
+}
+
 // The command with each heredoc body taken out: `flat` keeps the rest of the line after `<<EOF` as a command,
 // `bodies` holds the bodies, data and not calls.
 function flattenHeredocs(src) {
@@ -1120,7 +1224,8 @@ function pastKeywords(words) {
 // where it starts, and `end`, the offset of the operator or the end of `src` that closes it. `substs` holds the text of
 // each substitution the shell runs in it: `$( … )` and backquotes outside single quotes and unescaped. `aside`, when
 // given, gets the [from, to] offsets of what is no shell code, in order: comments, quoted strings, escaped characters and
-// substitutions.
+// substitutions. A pattern of `case … in a) …;; b|c) …;; esac` runs nothing: it comes out as a command `case` with the
+// pattern for its words, never as the program of that name.
 function lex(src, aside = []) {
     const cmds = []
     let words = []
@@ -1131,8 +1236,14 @@ function lex(src, aside = []) {
     let cur = null
     let dropNext = false
     let dropOp = ""
+    // The `case` commands open here, the inner one last: true — a pattern comes next, false — the commands of one.
+    const cases = []
+    let quoted = false
+    let bareCase = false
     const pushWord = () => {
         if (cur !== null) {
+            if (cur === "case" && !quoted) bareCase = true
+            quoted = false
             if (dropNext) {
                 dropNext = false
                 redirects.push(cur)
@@ -1145,6 +1256,16 @@ function lex(src, aside = []) {
         pushWord()
         dropNext = false
         words = pastKeywords(words)
+        const last = cases.length - 1
+        if (words.length === 1 && words[0] === "esac") cases.pop()
+        else if (cases[last] === true) {
+            if (words.length) words.unshift("case")
+            // the first `)` ends the patterns
+            if (src[i] === ")") cases[last] = false
+        } else if (bareCase && words[0] === "case" && words[2] === "in" && words[3] !== "esac") cases.push(src[i] !== ")")
+        // `;;`, `;&` and zsh's `;|` end the commands of a pattern
+        else if (cases[last] === false && src[i] === ";" && /[;&|]/.test(src[i + 1] ?? "")) cases[last] = true
+        bareCase = false
         if (words.length || redirects.length) cmds.push(Object.assign(words, { redirects, writes, substs, at: at ?? src.length, end: i }))
         words = []
         redirects = []
@@ -1256,16 +1377,17 @@ function lex(src, aside = []) {
             i++
             continue
         }
+        if ("\\'\"".includes(c)) quoted = true
         if ("\\'\"$`#".includes(c)) aside.push([from, Math.min(i, src.length)])
     }
     endCmd()
     return cmds
 }
 
-function gitCommand(w, dir, checks, bodies, index) {
+function gitCommand(w, at, checks, bodies, index, before) {
     let i = 0
     for (; i < w.length; i++) {
-        if (w[i] === "-C" && w[i + 1] !== undefined) dir = path.resolve(dir, w[++i])
+        if (w[i] === "-C" && w[i + 1] !== undefined) at = intoFolder(at, w[++i])
         else if (w[i] === "-c" || w[i] === "--git-dir" || w[i] === "--work-tree" || w[i] === "--namespace") i++
         else if (!w[i].startsWith("-")) break
     }
@@ -1274,14 +1396,15 @@ function gitCommand(w, dir, checks, bodies, index) {
     if (sub === "add") index.adds = true
     if (sub === "commit") {
         const texts = []
+        const files = sentFiles(at, before)
         let all = false
         for (let k = 0; k < args.length; k++) {
             const a = args[k]
             const val = () => args[++k]
             if (a === "-m" || a === "--message") texts.push(val() ?? "")
             else if (a.startsWith("--message=")) texts.push(a.slice(10))
-            else if (a === "-F" || a === "--file") texts.push(...fileText(val(), dir))
-            else if (a.startsWith("--file=")) texts.push(...fileText(a.slice(7), dir))
+            else if (a === "-F" || a === "--file") texts.push(...files.text(val()))
+            else if (a.startsWith("--file=")) texts.push(...files.text(a.slice(7)))
             else if (a === "--all") all = true
             else if (/^-[A-Za-z]/.test(a)) {
                 // A cluster of short flags: -am "msg", -amsg, -aF file.
@@ -1291,7 +1414,7 @@ function gitCommand(w, dir, checks, bodies, index) {
                     else if (f === "m" || f === "F" || f === "c" || f === "C" || f === "t") {
                         const v = p + 1 < a.length ? a.slice(p + 1) : val()
                         if (f === "m") texts.push(v ?? "")
-                        else if (f === "F") texts.push(...fileText(v, dir))
+                        else if (f === "F") texts.push(...files.text(v))
                         break
                     }
                 }
@@ -1300,23 +1423,27 @@ function gitCommand(w, dir, checks, bodies, index) {
         // `git add … && git commit` in one command: the index is not filled yet, so look at the whole tree,
         // the untracked files included.
         const { adds } = index
-        checks.push({ dir, what: "This commit", command: "git commit", texts: [...texts, ...bodies], diff: ["--cached", ...(all || adds ? ["--diff", "HEAD"] : []), ...(adds ? ["--untracked"] : [])] })
+        const { unread, stale } = files
+        checks.push({ at, what: "This commit", command: "git commit", texts: [...texts, ...bodies], unread, stale, diff: ["--cached", ...(all || adds ? ["--diff", "HEAD"] : []), ...(adds ? ["--untracked"] : [])] })
         return
     }
-    const branchOf = (flags) => {
-        for (let k = 0; k < args.length; k++) {
+    // The name after one of the short options `letters` (`-b x`, `-bx`, `-qb x`) or of the long ones.
+    const branchOf = (letters, long) => {
+        for (let k = 0; k < args.length && args[k] !== "--"; k++) {
             const a = args[k]
-            for (const f of flags) {
+            for (const f of long) {
                 if (a === f) return args[k + 1]
-                if (f.startsWith("--") && a.startsWith(f + "=")) return a.slice(f.length + 1)
+                if (a.startsWith(f + "=")) return a.slice(f.length + 1)
             }
+            const c = /^-[A-Za-z0-9]/.test(a) ? [...a].findIndex((letter, n) => n > 0 && letters.includes(letter)) : -1
+            if (c !== -1) return a.slice(c + 1) || args[k + 1]
         }
         return undefined
     }
     let name
-    if (sub === "checkout") name = branchOf(["-b", "-B", "--orphan"])
-    else if (sub === "switch") name = branchOf(["-c", "-C", "--create", "--force-create", "--orphan"])
-    else if (sub === "worktree" && args[0] === "add") name = branchOf(["-b", "-B"])
+    if (sub === "checkout") name = branchOf("bB", ["--orphan"])
+    else if (sub === "switch") name = branchOf("cC", ["--create", "--force-create", "--orphan"])
+    else if (sub === "worktree" && args[0] === "add") name = branchOf("bB", [])
     else if (sub === "branch") {
         const LIST = /^(-d|-D|--delete|-l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--contains|--no-contains|--merged|--no-merged|--show-current|--points-at|--format.*|--sort.*|-u|--set-upstream-to.*|--unset-upstream|--edit-description)$/
         if (!args.some((a) => LIST.test(a))) {
@@ -1326,22 +1453,63 @@ function gitCommand(w, dir, checks, bodies, index) {
             name = rename ? plain[plain.length - 1] : plain[0]
         }
     }
-    if (name) checks.push({ dir, what: `The branch name "${name}"`, command: sub === "worktree" ? "git worktree add" : `git ${sub}`, texts: [name], diff: [] })
+    if (name) checks.push({ at, what: `The branch name "${name}"`, command: sub === "worktree" ? "git worktree add" : `git ${sub}`, texts: [name], diff: [] })
 }
 
-function ghCommand(w, dir, checks, bodies, before) {
-    if (w[0] === "api") return ghApi(w.slice(1), dir, checks, bodies, before)
-    if (w[0] !== "pr" || !["create", "edit", "comment", "review", "merge"].includes(w[1])) return
-    const texts = []
-    const args = w.slice(2)
-    for (let k = 0; k < args.length; k++) {
-        const a = args[k]
-        const m = a.match(/^(--title|--body|--subject|--body-file)=(.*)$/s)
-        if (m) texts.push(...(m[1] === "--body-file" ? fileText(m[2], dir) : [m[2]]))
-        else if (["-t", "--title", "-b", "--body", "--subject"].includes(a)) texts.push(args[++k] ?? "")
-        else if (a === "-F" || a === "--body-file") texts.push(...fileText(args[++k], dir))
+// The short options of `gh pr <subcommand>` that take a value, and those of them that carry a text or name a text file
+// (F); every other short option is a switch, which may stand before one of these in a cluster (`-dt x`, `-tx`).
+const GH_PR_OPTIONS = {
+    create: { valued: "aBbFHlmprtTR", text: "tb" },
+    edit: { valued: "BbFmtR", text: "tb" },
+    comment: { valued: "bFR", text: "b" },
+    review: { valued: "bFR", text: "b" },
+    merge: { valued: "AbFtR", text: "tb" },
+    close: { valued: "cR", text: "c" },
+    reopen: { valued: "cR", text: "c" },
+}
+GH_PR_OPTIONS.new = GH_PR_OPTIONS.create
+const GH_PR_LONG = { "--title": "t", "--body": "b", "--subject": "t", "--body-file": "F", "--comment": "c", "--repo": "R" }
+function ghCommand(w, at, checks, bodies, before) {
+    if (w[0] === "api") return ghApi(w.slice(1), at, checks, bodies, before)
+    // `-R <repository>` may stand before `pr` and before its subcommand
+    let repo
+    const sub = []
+    let k = 0
+    for (; k < w.length && sub.length < 2; k++) {
+        if (w[k] === "-R" || w[k] === "--repo") repo = w[++k]
+        else if (/^(-R|--repo=)./.test(w[k])) repo = w[k].replace(/^(-R=?|--repo=)/, "")
+        else if (!w[k].startsWith("-")) sub.push(w[k])
     }
-    if (texts.length) checks.push({ dir, what: `This PR text (gh pr ${w[1]})`, command: `gh pr ${w[1]}`, texts: [...texts, ...bodies], diff: [] })
+    const options = sub[0] === "pr" && Object.hasOwn(GH_PR_OPTIONS, sub[1] ?? "") ? GH_PR_OPTIONS[sub[1]] : null
+    if (!options) return
+    const texts = []
+    const files = sentFiles(at, before)
+    const take = (letter, value) => {
+        if (letter === "R") repo = value
+        else if (letter === "F") texts.push(...files.text(value))
+        else if (options.text.includes(letter)) texts.push(value ?? "")
+    }
+    const args = w.slice(k)
+    for (let n = 0; n < args.length; n++) {
+        const a = args[n]
+        const [, long, value] = a.match(/^(--[a-z-]+)(?:=([\s\S]*))?$/) ?? []
+        if (long) {
+            // `--comment` of gh pr review is a switch
+            const letter = GH_PR_LONG[long]
+            if (letter && options.valued.includes(letter)) take(letter, value ?? args[++n])
+        } else if (/^-[^-]/.test(a)) {
+            const c = [...a].findIndex((letter, i) => i > 0 && options.valued.includes(letter))
+            if (c !== -1) take(a[c], a.slice(c + 1).replace(/^=/, "") || args[++n])
+        } else if (/\/pull\/\d+/.test(a)) repo ??= a
+    }
+    if (!texts.length && !files.unread.length) return
+    // The text lands in the repository named, so that repository's project decides, as for gh api; one no registered
+    // checkout has leaves it to the folder the command runs in.
+    const named = repo === undefined ? null : repoOf(expandPath(repo))
+    const targets = named === null ? [] : endpointCheckouts(`repos/${named}/`, at.dir)
+    const command = `gh pr ${sub[1]}`
+    for (const target of targets.length ? targets.map(startAt) : [at])
+        checks.push({ at: target, what: `This PR text (${command})`, command, texts: [...texts, ...bodies], unread: files.unread, stale: files.stale, diff: [] })
 }
 
 // gh api writes that publish text into a PR or an issue. <o>/<r> and the numbers are any word, a shell variable
@@ -1411,7 +1579,8 @@ function ghApiRequest(args) {
     return { endpoint, p, method, input, fields, graphql, search }
 }
 
-function ghApi(args, dir, checks, bodies, before) {
+function ghApi(args, at, checks, bodies, before) {
+    const dir = at.dir
     const req = ghApiRequest(args)
     if (!req) return
     const { endpoint, p, method, input, fields, graphql } = req
@@ -1461,9 +1630,9 @@ function ghApi(args, dir, checks, bodies, before) {
     // can tell the target repository of a node id without a network call.
     let targets = graphql ? [] : endpointCheckouts(p, dir)
     if (!targets.length) targets = workspaceCheckouts(dir)
-    for (const at of targets.length ? targets : [dir])
+    for (const target of targets.length ? targets.map(startAt) : [at])
         checks.push({
-            dir: at,
+            at: target,
             what: graphql ? "This GraphQL mutation (gh api graphql)" : `This text of gh api ${endpoint}`,
             command: `gh api ${endpoint}`,
             texts: all,
@@ -1707,11 +1876,15 @@ function shellTargets(src) {
     const out = []
     const { flat } = flattenHeredocs(src)
     let dir = cwdOf()
-    // folder — the command may write or remove a whole folder there, so a folder above an area counts too
-    const add = (word, folder = false) => {
-        const p = expandPath(word.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
-        if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) return
-        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder })
+    // folder — the command may write or remove a whole folder there, so a folder above an area counts too; gone — it
+    // removes the path or moves it away
+    const add = (word, folder = false, gone = false) => {
+        // each word the shell makes of `x/{a,b}`, and the word as it is: the quotes round it are gone by now
+        for (const each of new Set([word, ...bracesOf(word)])) {
+            const p = expandPath(each.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
+            if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) continue
+            out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, gone })
+        }
     }
     // what a word names now, at the time of the call: a folder or a file (false when it does not exist or cannot be told)
     const statOf = (word) => {
@@ -1788,8 +1961,8 @@ function shellTargets(src) {
                 // by the source's own name alone, so a copy into the home folder (`cp -r x/* ~/`) is no write of its areas
                 add(lands, recursive && !isFile(s))
             }
-            if (prog === "mv") sources.forEach((s) => add(s, true))
-        } else if (prog === "rm" || prog === "rmdir" || prog === "unlink") operands(args).forEach((f) => add(f, true))
+            if (prog === "mv") sources.forEach((s) => add(s, true, true))
+        } else if (prog === "rm" || prog === "rmdir" || prog === "unlink") operands(args).forEach((f) => add(f, true, true))
         else if (prog === "touch") operands(args, ["-t", "-d", "-r", "--date", "--reference"]).forEach((f) => add(f))
         // a new folder: a folder made in a protected area
         else if (prog === "mkdir") operands(args, ["-m", "--mode"]).forEach((f) => add(f))
@@ -1812,6 +1985,45 @@ function shellTargets(src) {
     // section 3 reads the variables of the command again, in its own order
     for (const k of Object.keys(shellVars)) delete shellVars[k]
     return out
+}
+
+// The words a shell makes of one with braces, `x/{a,b}` → x/a, x/b; a group with no comma stays as it is. At most 256.
+function bracesOf(word) {
+    const out = []
+    const todo = [word]
+    while (todo.length && out.length + todo.length < 256) {
+        const next = todo.pop()
+        const m = /\{([^{}]*,[^{}]*)\}/.exec(next)
+        if (!m) out.push(next)
+        else for (const part of m[1].split(",")) todo.push(next.slice(0, m.index) + part + next.slice(m.index + m[0].length))
+    }
+    return [...out, ...todo]
+}
+// What a path with a pattern (`*`, `?`, `[…]`) in it may name now: each folder and file it matches, the names after them as
+// written. null — too many to look at, or a `**`. More than the shell takes: any letter case, dot files, any one character
+// for `[…]`.
+function matchesOf(file) {
+    const top = path.parse(file).root
+    let found = [top]
+    for (const part of file.slice(top.length).split(/[\\/]+/)) {
+        if (!/[*?[]/.test(part)) {
+            found = found.map((f) => path.join(f, part))
+            continue
+        }
+        if (part.includes("**")) return null
+        const re = new RegExp(`^${part.replace(/\[[^\]]*\]/g, "?").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "is")
+        const next = []
+        for (const f of found) {
+            try {
+                for (const name of fs.readdirSync(f)) if (re.test(name)) next.push(path.join(f, name))
+            } catch {
+                // no such folder: nothing matches in it
+            }
+            if (next.length > 5000) return null
+        }
+        found = next
+    }
+    return found
 }
 
 // The file a download is saved to: curl -o <file> (--output), wget -O <file> (--output-document); "-" is the output.
@@ -1918,10 +2130,18 @@ function projectProfile(dir, left) {
 // A path with its nearest existing folder resolved through symbolic links (a file spelled through a link to the
 // worktree is the worktree's file), and that folder: {real, dir}. The native realpath, as for the root of the work tree:
 // on Windows it also gives the long name of a short one (RUNNER~1), so both sides of the comparison are spelled alike.
-function realTarget(abs) {
+// A link whose target is not there yet counts by that target: a write through it makes the file there.
+function realTarget(abs, hops = 0) {
     let at = abs
     const rest = []
     while (!fs.existsSync(at) && path.dirname(at) !== at) {
+        let to = null
+        try {
+            to = fs.readlinkSync(at)
+        } catch {
+            // no link, or nothing at all
+        }
+        if (to !== null && hops < 40) return realTarget(path.join(path.resolve(realTarget(path.dirname(at), hops + 1).real, to), ...rest), hops + 1)
         rest.unshift(path.basename(at))
         at = path.dirname(at)
     }
@@ -1950,7 +2170,7 @@ function kernelPath(dir, p) {
         }
         at = path.join(at, name)
         try {
-            if (fs.lstatSync(at).isSymbolicLink()) at = fs.realpathSync.native(at)
+            if (fs.lstatSync(at).isSymbolicLink()) at = realTarget(at).real
         } catch {}
     }
     return at
@@ -1990,7 +2210,8 @@ try {
 //   - a write or a removal in a protected area (lib/protected-areas.cjs: the secrets and settings of the home folder,
 //     %APPDATA%, worfy's data folder, the Harness home), as the path is named and through the links of its nearest
 //     existing folder; a removal of a folder above one too. Not a read: agents read the rules of the Harness there. Open
-//     stay the memory and the plans of Claude Code, the Cards folders and the Session's own TMPDIR (openPlaces), and, of
+//     stay the memory and the plans of Claude Code, the Cards folders and the Session's own TMPDIR (openPlaces), the default
+//     Workflow folder of a Silent project (inWorkflowFolder), and, of
 //     ~/Library alone, the Project the Session works in with its worktrees when it lies in a cloud folder
 //     (projectFolders);
 //   - a direct write into .git/hooks/ or .git/config of any repository (a git command goes as before);
@@ -2153,11 +2374,18 @@ function protectedSection() {
     const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
     const targets = bash ? shellTargets(cmd) : callTargets()
     for (const t of targets) {
+        // The default Workflow folder of a Silent project is open, but for its own removal; each name of the path counts, so
+        // a link or a ".." out of it is judged by where it leads.
+        const inWorkflow = (p) => inWorkflowFolder(p, areas, { platform, whole: t.gone === true })
         // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
         const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
-        for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
+        // a pattern in it may go through a link: each name it matches; past a ".." or with too many, the folder stays closed
+        const pattern = bash && /[*?[]/.test(t.abs) && inWorkflow(t.abs)
+        const matches = pattern && !HAS_PARENT.test(t.from[1]) ? matchesOf(t.abs) : null
+        const closed = pattern && matches === null
+        for (const p of [t.abs, realTarget(t.abs).real, ...kernel, ...(matches ?? []).map((m) => realTarget(m).real)]) {
             const at = { platform, folder: t.folder === true }
-            let area = areaOf(p, areas, open, at)
+            let area = !closed && inWorkflow(p) ? null : areaOf(p, areas, open, at)
             if (area?.id === "library") area = areaOf(p, areas, open, { ...at, project: project() })
             if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
             if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
@@ -2293,6 +2521,7 @@ function substitutionsOf(word) {
 function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
     const flat = flattenHeredocs(src)
     const all = depth === 0 ? flat.bodies : bodies
+    let at = startAt(dir)
     for (const words of lex(flat.flat)) {
         const before = new Set(named)
         for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
@@ -2307,11 +2536,9 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
         const w = runOf(words)
         if (!w.length) continue
         const prog = baseName(w[0]).toLowerCase()
-        if (prog === "cd") {
-            // cmd's `cd /d <folder>` changes the drive too
-            const given = /^\/d$/i.test(w[1] ?? "") && w[2] !== undefined ? w[2] : w[1]
-            const to = given === undefined || given === "~" ? process.env.HOME || dir : expandPath(given)
-            if (given !== "-") dir = path.resolve(dir, to)
+        if (CHANGES_FOLDER.test(prog)) {
+            at = changeFolder(at, prog, w.slice(1))
+            dir = at.dir
             continue
         }
         if (depth < 4 && AREA_SHELLS.test(prog)) {
@@ -2344,24 +2571,20 @@ function mergeProject(dir, repo) {
 function repoOf(value) {
     const m = String(value ?? "")
         .replace(/^https?:\/\/[^/]+\//, "")
-        .replace(/^github\.com\//, "")
+        // `<host>/<owner>/<repo>`, the other form -R takes
+        .replace(/^(?:github\.com\/|[\w.-]+\/(?=[\w.-]+\/[\w.-]+$))/, "")
         .match(/^([\w.-]+)\/([\w.-]+)/)
     return m ? `${m[1]}/${m[2].replace(/\.git$/, "")}` : null
 }
 const unreadProfile = (found, what, rule) =>
     deny(`${what}, and the profile of ${found.dir} could not be read (${found.unread}): the guard cannot tell the merge condition, so it refuses. ${LAND_STEP}.`, rule)
 
-// The main branch of a project: worktree.base without its remote (origin/main → main), else the branch origin/HEAD
-// points to; neither — main and master.
+// The main branch of a project by every name worktree.base may stand for (baseBranch of lib/tickets-place.cjs: `origin/main`
+// → main, `feature/main` whole when no remote is called feature), else the branch origin/HEAD points to; neither — main
+// and master.
 function mainBranches(profile, dir) {
-    let base = profile?.worktree?.base
-    if (typeof base !== "string" || !base.trim()) {
-        const h = spawnSync(GIT, ["-C", dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { encoding: "utf8", timeout: mergeReadLeft(), windowsHide: true })
-        base = h.status === 0 ? h.stdout.trim() : ""
-    }
-    base = base.trim()
-    if (!base) return ["main", "master"]
-    return [base.includes("/") ? base.slice(base.indexOf("/") + 1) : base]
+    const { names } = baseBranch(profile, (args) => gitOut(dir, args))
+    return names.length ? names : ["main", "master"]
 }
 const gitOut = (dir, args) => {
     const r = spawnSync(GIT, ["-C", dir, ...args], { encoding: "utf8", timeout: mergeReadLeft(), windowsHide: true })
@@ -2454,6 +2677,15 @@ function ghMerge(c, moved, asks) {
         deny(
             `${said} and ${moved} are in the same command: land and the guard read the PR as it is before the command runs, not as it merges. ` +
                 "Do them in separate commands: push or retarget, wait for CI on the PR as it is then, and leave the merge to land.",
+            "merge-outside-land"
+        )
+    // land judges the PR of that number in a registered checkout: for a repository none has, it would judge the PR of the
+    // same number of this project
+    const other = repoOf(repo) || (url ? repoOf(target) : null)
+    if (other && !endpointCheckouts(`repos/${other}/`, c.dir).length)
+        deny(
+            `${said} merges in ${other}, which no registered checkout has as a remote: the guard cannot ask land about a PR there, and for a merge it fails closed. ` +
+                `Name the PR and the repository in your report. ${LAND_STEP}.`,
             "merge-outside-land"
         )
     // a PR into another branch (the night branch of a night run) is not land's: only the rules above hold for it
