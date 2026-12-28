@@ -1,6 +1,6 @@
 # Workflow
 
-> Перевод [английской версии](../workflow.md), commit `ddb31032`.
+> Перевод [английской версии](../workflow.md), commit `725e1ff1`.
 
 Три близких Feature. **Ticket и Epic на Canvas** показывают работу Project-а так, как её записывают файлы Ticket-ов.
 **Pipeline** говорит, на каком Stage стоит каждый Ticket. **Binding** связывает каждого агента с Ticket-ом или Epic-ом, над
@@ -178,8 +178,15 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   затем каждые 5 минут.
 - **Список читается из главной ветки, а не из папки Project-а**
   ([ADR-0107](../../adr/0107-workflow-read-from-main-branch.md)). В Full mode с Ticket-ами в git Epic-и, Ticket-ы, spec-и,
-  текст Ticket-а, `HANDOFF.md` и ADR берутся из одного commit-а: `origin/HEAD` (иначе `origin/<main>`), когда Ticket-ы
-  заканчиваются PR, и локальная `<main>` для `local-green`. `<main>` — ветка из `worktree.base` Profile, иначе `main`. В
+  текст Ticket-а, `HANDOFF.md` и ADR берутся из одного commit-а: `origin/<main>`, когда Ticket-ы заканчиваются PR, и
+  локальная `<main>` для `local-green`. `<main>` — ветка из `worktree.base` Profile. В Profile без неё это ветка, на
+  которую указывает `origin/HEAD`, иначе `main`, иначе `master`; из локальных веток первой идёт `main`.
+  `worktree.base: origin/HEAD` ветки не называет. Если названной ветки `origin` здесь нет, вместо неё читается
+  `origin/HEAD`, а сама она запрашивается через fetch вместе с ним: когда она пришла, читается она. Remote отбрасывается
+  от `worktree.base` по списку remote-ов самого репозитория, поэтому ветка `feature/main` — не `main`. По тому же
+  правилу берут главную ветку notice о несохранённых изменениях, несохранённые правки Epic-а, локальные merge в Run
+  history и Work track; Work track и путь Ticket-а читают и ветку другого remote-а, а локальную берут только для
+  `local-green` или когда ветки remote-а нет. В
   `local-green` папка на `<main>` или на ветке Ticket-а читается как есть, потому что Harness пишет статус туда до commit-а.
   Папка, которая отстаёт, стоит на detached HEAD или другой ветке либо содержит неотслеживаемые файлы, список не меняет.
   Пока окно показывает Project, worfy запускает `git fetch --prune origin <main>`, когда окно открывает его, каждые 2

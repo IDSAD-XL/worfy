@@ -393,8 +393,8 @@ Tests: `test/contract/jira-open-epics.test.ts`, `test/unit/jira-open-epics-view.
 The part **What the agents will get** stands above the stories of an epic, before Start work and after it:
 
 - how many issues have a description;
-- how many comments go. Of each issue the last 20 go, and the view says of a longer one "Read 20 of 64 comments, 44 older not
-  read". All of them are kept on this Machine;
+- how many comments go. Of each issue the last 20 go, and the view says of a longer one "the last 20 of 64 comments" before
+  Start work and "Read 20 of 64 comments, 44 older not read" after it. All of them are kept on this Machine;
 - the pages of Confluence the texts link to, by their titles;
 - the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
   links to. The choice holds for every epic of the same Jira project on the same site. A field with a number, such as story points, stands
@@ -465,6 +465,7 @@ The result has:
   and each claim that such a thing is agreed.
 - **Already in the code**: stories whose result the code has, fully or partly, and where.
 - **In the words of the team**: a few quotes.
+- **Left out**: the texts that read like an instruction to an AI agent and that you continued without.
 
 **A text that reads like an instruction to an AI agent** is not followed. The view shows it word for word with its story and
 waits: **Continue without it**, or **Stop**. The model that reads the code does not get it. A long text is folded to ten
