@@ -151,6 +151,12 @@ async function cut(pair: Pair): Promise<void> {
   await closed
   await gone(pair)
 }
+/** As cut(), with no wait that polls: vi.waitFor moves fake timers on with each look. */
+async function cutByEvents({ a, b, bId }: Pair): Promise<void> {
+  const closed = [a, b].map(({ service }) => new Promise<void>((resolve) => service.once('disconnected', () => resolve())))
+  a.service.connectionTo(bId)?.terminate()
+  await Promise.all(closed)
+}
 /** The connection the calls use has told its close: a socket that is closing is not open any more, and its calls have no answer yet. */
 const closing = ({ a, bId }: Pair): Promise<void> => new Promise((resolve) => void (a.service.connectionTo(bId)?.once('close', () => resolve()) ?? resolve()))
 const gone = (pair: Pair): Promise<void> => until(() => !pair.b.service.isConnected(pair.aId) && !pair.a.service.isConnected(pair.bId))
@@ -300,14 +306,15 @@ describe('the client that went on', () => {
     const withinMs = ms(1_500)
     const pair = await pairOf({ continueWithinMs: withinMs })
     const client = await connected(pair)
-    await cut(pair)
-    const first = performance.now()
+    // The time a drop may take goes by hand on both sides: a machine that stands still for a second does not use it up.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await cutByEvents(pair)
     await pair.a.service.connect(pair.bId)
     expect(await watch(pair)).toBe(client)
-    await pause(withinMs / 2)
-    await cut(pair)
+    vi.advanceTimersByTime(withinMs / 2)
+    await cutByEvents(pair)
     // Past the time of the first drop, within that of the second.
-    await pause(first + withinMs + 50 - performance.now())
+    vi.advanceTimersByTime(withinMs / 2 + 50)
     await pair.a.service.connect(pair.bId)
     expect(await watch(pair)).toBe(client)
   })

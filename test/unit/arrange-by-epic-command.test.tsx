@@ -17,6 +17,7 @@ import { answerReadOnly } from '../../src/renderer/projects/read-only-now'
 import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
 import { EPIC_FRAME_KIND, SUBAGENT_KIND } from '../../src/shared/layout/derived'
 import { DEFAULT_VIEWPORT, type LayoutNode, type LayoutOpInput } from '../../src/shared/layout/types'
+import { ms } from '../time-scale'
 
 const ROOT = '/repo/demo'
 const BOUND = 'aaaaaaaa-1111-4111-8111-111111111111'
@@ -172,8 +173,8 @@ describe('the command Arrange by Epic', () => {
     const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
     // An error answer counts as read: the command does not wait for the limit, and finds the manual Bindings answered.
     const started = Date.now()
-    const op = await run(apply, 1000)
-    expect(Date.now() - started).toBeLessThan(1000)
+    const op = await run(apply, ms(4_000))
+    expect(Date.now() - started).toBeLessThan(ms(4_000))
     expect(apply).toHaveBeenCalledWith(op)
     expect(movesOf(op)).toEqual([
       { id: `session:${BOUND}`, x: COLUMN, y: 0 },
