@@ -105,7 +105,7 @@ Code: `src/main/agent/live-sessions.ts:639-654` · key lines: 643, 645, 647, 650
 
 ## 5. Сначала запись, потом файлы
 
-Code: `src/main/layout/trash.ts:329-334` · key lines: 330, 332
+Code: `src/main/layout/trash.ts:335-340` · key lines: 336, 338
 
 ```ts
       // Before the files: an entry without it is in no list, so a crash after the first move would hide them.
@@ -124,7 +124,7 @@ Code: `src/main/layout/trash.ts:329-334` · key lines: 330, 332
 
 ## 6. Старт заканчивает оборванное
 
-Code: `src/main/layout/trash.ts:483-500` · key lines: 487, 489, 493, 498
+Code: `src/main/layout/trash.ts:509-526` · key lines: 513, 515, 519, 524
 
 ```ts
   private finishCut(projectId: string, dir: string, entry: StoredEntry, onCanvas: () => readonly LayoutNode[] | null): boolean {
@@ -155,7 +155,7 @@ Code: `src/main/layout/trash.ts:483-500` · key lines: 487, 489, 493, 498
 
 ## 7. Невидимое не стирается
 
-Code: `src/main/layout/trash.ts:462-470` · key lines: 463, 464, 467, 469
+Code: `src/main/layout/trash.ts:488-496` · key lines: 489, 490, 493, 495
 
 ```ts
         if (labelTime(label) >= oldest) continue
@@ -319,7 +319,7 @@ Code: `src/main/agent/live-sessions.ts:510-515` · key lines: 511, 514
 
 ### 2. По чему видно при старте, что удаление Card оборвано, а не закончено?
 Ответ: Node уходит с Canvas последним шагом. Если он там и показывает ту же Card, удаление не закончено, и файлы возвращаются.
-Строки: `src/main/layout/trash.ts:483-500`
+Строки: `src/main/layout/trash.ts:509-526`
 
 ### 3. Почему обычные попытки записи уступают «да» на запрос разрешения?
 Ответ: «да» после неудачной записи ещё и удаляет файл. Обычная попытка в тот же миг заняла бы его очередь, и удаление отложилось бы, а с ним и «да».

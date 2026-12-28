@@ -76,7 +76,7 @@ Code: `src/renderer/shell/Sidebar.tsx:266-268` · key lines: 266
 
 ## 6. Фокус не теряется
 
-Code: `src/renderer/shell/AppShell.tsx:89-95` · key lines: 92
+Code: `src/renderer/shell/AppShell.tsx:90-96` · key lines: 93
 
 ```tsx
     // Only a focus that went away with its element is moved: one that is still on screen stays.

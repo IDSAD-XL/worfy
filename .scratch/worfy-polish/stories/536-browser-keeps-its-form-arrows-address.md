@@ -144,7 +144,7 @@ Code: `src/renderer/canvas/nodes/BrowserNode.tsx:96-99` · key lines: 98
 
 ## 7. Одна Session — один Node
 
-Code: `src/main/layout/trash.ts:368-373` · key lines: 372, 373
+Code: `src/main/layout/trash.ts:388-393` · key lines: 392, 393
 
 ```ts
     // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that

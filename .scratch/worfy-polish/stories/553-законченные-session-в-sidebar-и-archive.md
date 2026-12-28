@@ -11,7 +11,7 @@ Session уводила на Canvas, и чат открывался только 
 
 ## 2. Почему законченные Session-ы не уходили сами
 
-Code: `src/renderer/canvas/history.ts:629-631` · key lines: 631
+Code: `src/renderer/canvas/history.ts:668-670` · key lines: 670
 
 ```ts
     // The undo of a layout command (Tidy up, Arrange by Epic) is no more the user's work with each Node than the command
@@ -132,4 +132,4 @@ Code: `src/renderer/claude-home/useClaudeHome.ts:293-295` · key lines: 294, 295
    - Строки: `src/main/layout/archive.ts:649-653`
 2. Почему ⌘Z одной команды раскладки задерживал архив сразу всех Session-ов?
    - Ответ: отмена двигала каждый Node без пометки `arrange`, и main ставил каждому свежее касание.
-   - Строки: `src/renderer/canvas/history.ts:629-631`
+   - Строки: `src/renderer/canvas/history.ts:668-670`
