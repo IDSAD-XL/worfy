@@ -499,6 +499,39 @@ describe('results.changed: the events of the sources', () => {
     expect(lastOf(window)!.results[0]!.id).toBe('saved-story:owner/name#41')
   })
 
+  // worfy-polish ticket 586: the title is the agent's text, as the story is, and a Linked machine gets that one masked.
+  it('the title of a story made by the button goes to a Linked machine as its story does there, in the answer and in an event; here it is the real one', async () => {
+    const EMAIL = 'anna@example.com'
+    const OTHER = 'boris@example.com'
+    const { readProjectSettings, writeProjectSettings } = await import('../../src/main/projects/settings')
+    const { linkedStory } = await import('../../src/main/stories/linked')
+    const settings = { level: 'secretsContacts', mode: 'mask' } as const
+    write(join(scratch, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'demo', path: root }], activeId: PROJECT }))
+    writeProjectSettings(dataDir, { ...readProjectSettings(dataDir, 'plugin'), masking: settings }, 'plugin')
+    // The Epic's name says where a story belongs: it stays, as in the header of the story there.
+    saveStory(dataDir, 'owner/name#41', { story: prStory(`The list of ${EMAIL}`), colleague: false, hidden: [{ type: 'EMAIL', value: EMAIL }] })
+    const linked = makeWindow('link:machine-b/1')
+    const own = makeWindow(1)
+    const there = await list(linked)
+    expect(byId(there, 'saved-story:owner/name#41')).toMatchObject({ title: 'The list of ‹EMAIL_1›', origin: { epic: 'e', ticket: 3, pr: 41 }, open: { kind: 'saved-story', key: 'owner/name#41' } })
+    expect(JSON.stringify(there)).not.toContain(EMAIL)
+    expect(byId(await list(own), 'saved-story:owner/name#41')?.title).toBe(`The list of ${EMAIL}`)
+
+    // Another story kept: the event has the placeholder the story's view there has.
+    const next = prStory(`From ${EMAIL} to ${OTHER}`)
+    saveStory(dataDir, 'owner/name#41', { story: next, colleague: false })
+    await vi.waitFor(() => expect(byId(lastOf(own), 'saved-story:owner/name#41')?.title).toBe(`From ${EMAIL} to ${OTHER}`), { timeout: ms(10_000), interval: 20 })
+    await vi.waitFor(() => expect(byId(lastOf(linked), 'saved-story:owner/name#41')?.title).toBe('From ‹EMAIL_1› to ‹EMAIL_2›'), { timeout: ms(10_000), interval: 20 })
+    expect(linkedStory(root, () => settings, dataDir, 'owner/name#41').story(next).header.title).toBe('From ‹EMAIL_1› to ‹EMAIL_2›')
+    expect(JSON.stringify(linked.sent)).not.toMatch(/anna|boris/u)
+
+    // Settings that cannot be read hide the whole title: it is masked by what they say now.
+    write(join(dataDir, 'settings.json'), '{ "masking": ')
+    const unread = byId(await list(makeWindow('link:machine-b/2')), 'saved-story:owner/name#41')?.title
+    expect(unread).toBeTruthy()
+    expect(unread).not.toMatch(/anna|boris|From/u)
+  })
+
   // worfy-polish 452: the kept stories are read once while the list is followed; a read nobody follows any more kept them.
   it('left while the first read runs, then a story made by the button: it is in the list the next open answers', async () => {
     let layoutRead: () => void = () => undefined

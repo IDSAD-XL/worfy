@@ -90,6 +90,26 @@ export function readHiddenValues(projectDataDir: string, key: string): HiddenVal
   return entriesOf(readFile(projectDataDir).hidden, key, hiddenValueSchema)
 }
 
+/** A story made by the button with all that is kept under its key and the person reads. */
+export interface KeptStory {
+  story: Story
+  answers: StoryAnswer[]
+  checks: StorySelfCheck[]
+  hidden: HiddenValue[]
+}
+
+/** The stories kept under `keys`, each this build can read, from one read of the file. */
+export function readKeptStories(projectDataDir: string, keys: readonly string[]): Map<string, KeptStory> {
+  const file = readFile(projectDataDir)
+  return new Map(
+    keys.flatMap((key) => {
+      const parsed = savedStorySchema.safeParse(file.stories[key])
+      if (!parsed.success) return []
+      return [[key, { story: parsed.data.story, answers: entriesOf(file.answers, key, storyAnswerSchema), checks: entriesOf(file.checks, key, storySelfCheckSchema), hidden: entriesOf(file.hidden, key, hiddenValueSchema) }]]
+    }),
+  )
+}
+
 /** `file` with `more` among the hidden values under `key`: each once, and only those that stand in what the file keeps there. */
 function withHidden(file: StoriesFile, key: string, more: readonly HiddenValue[]): StoriesFile {
   const known = entriesOf(file.hidden, key, hiddenValueSchema)
