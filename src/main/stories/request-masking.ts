@@ -67,7 +67,10 @@ export async function maskRequest<T extends object>(
   const into = <V>(table: PlaceholderTable, value: V): Promise<V> => masker.masked({ table: () => table, saveTable: () => undefined }, id, value, [], check, placeOf)
 
   const found: PlaceholderTable[] = []
-  const look = (value: object): Promise<object> => {
+  const look = async (value: object): Promise<object> => {
+    // Other work goes on between two texts.
+    await turn()
+    check()
     const table = new PlaceholderTable()
     found.push(table)
     return into(table, value)

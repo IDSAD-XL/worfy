@@ -44,7 +44,8 @@ const load = (path) => server.ssrLoadModule(`/src/main/stories/${path}`)
 const { StoryBuilder } = await load('one-shot.ts')
 const { maskStory } = await load('build-masking.ts')
 const { cutMaterial } = await load('by-button.ts')
-const { chosenFiles, diffFiles, filesAt } = await load('masked-code.ts')
+const { chosenFiles, diffFiles, FILES_MAX_CHARS, filesAt } = await load('masked-code.ts')
+const { REQUEST_MAX_CHARS } = await load('request-masking.ts')
 const { notRecorded } = await server.ssrLoadModule('/src/shared/stories/schema.ts')
 
 /** One request to Claude Code without a transcript, settings or MCP servers of the person; the tools and the folder are the builder's. */
@@ -99,7 +100,8 @@ try {
 
     const changed = diffFiles(input.diff)
     const texts = await filesAt(root, head, changed.map(({ path }) => path))
-    const { files, left } = chosenFiles(changed.map(({ path }) => path), texts)
+    const taken = input.diff.length + input.prText.length + (input.ticket?.text.length ?? 0)
+    const { files, left } = chosenFiles(changed.map(({ path }) => path), texts, { room: Math.min(FILES_MAX_CHARS, REQUEST_MAX_CHARS - taken) })
     const given = new Set(files.map(({ path }) => path))
     const sizes = []
     for (const isMasked of [false, true]) sizes.push((await build(input, root, isMasked, () => ({ text: '', structured: {} }))).requests[0]?.length ?? 0)

@@ -295,9 +295,12 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
 - **With [Masking](masking.md) on**, as it is until the Project turns it off, all of that goes to the model with placeholders in place
   of the hidden values, the names of files, the title and the Ticket included. The model then reads no file itself: the
   request holds the changed files after Masking, whole, as they are at the PR's head, up to 200,000 characters (the code
-  first, then tests, then docs, the smaller ones first in each), and names those left out. A head that is not in the clone gives no file, and the model has the diff alone. For an
-  Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
-  - A quote that is not in its file gives way to the lines of the file by their numbers.
+  first, then tests, then docs, the smaller ones first in each) and about 400,000 with the rest of the request, and names those
+  left out. A value that only a changed file names is hidden in the diff too, also when that file is left out, and so is each
+  line of a private key the diff shows a part of. A head that is not in the clone gives no file, and the model has the diff
+  alone. For an Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
+  - A quote is looked for in the file, whatever its spaces and line numbers. One that had a placeholder, or lost it, and is not
+    there gives way to the lines of the file by their numbers. Any other stays as the model wrote it, marked as not found.
   - A step whose text has a placeholder that stands for nothing is asked for once more, alone ("Asking again about step 2" in
     the bar); this request costs as any other. When that does not help, the step keeps its code, and its texts say "not
     recorded". A question of "Check yourself" with such a placeholder is left out.
@@ -342,8 +345,8 @@ question**, open a field after them: "Question about line N" or "Question about 
 - The agent gets the story, the PR's diff, its text and verdicts, the Ticket's file, the selected lines and the
   question, at most 2,000 characters. What cannot be read is left out, and the question goes on without it.
   All of it goes through the [Masking](masking.md) of the Project first; when its settings cannot be read, nothing is sent.
-  With Masking on the agent reads no file itself: the file of the lines and the files of the diff go in the request, masked, as in
-  a build. A placeholder that stands for nothing shows as `…` in the answer.
+  With Masking on the agent reads no file itself: the file of the lines, before all others, and the files of the diff go in the
+  request, masked, as in a build. A placeholder that stands for nothing shows as `…` in the answer.
 - Answers are kept in `stories.json` with the story and show again when it is opened. One asked about an earlier text
   of the story is marked "Asked about an earlier text of the story". A stopped or failed question keeps nothing. On a
   Codex Project a question does not start either.
@@ -409,7 +412,7 @@ when <Machine> is back."
 | `stories.json` | `src/main/stories/store.ts` |
 | The invisible agent | `src/main/stories/one-shot.ts`, on `src/main/vendors/one-shot.ts` and the Claude driver's `src/main/vendors/claude/one-shot.ts`; the Codex refusal reason in `src/main/vendors/codex/capabilities.ts` |
 | The story by the button | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
-| The Masking of a build: the request, its files, the way back of the answer | `src/main/stories/build-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
+| The Masking of a build: the request, its files, the way back of the answer | `src/main/stories/build-masking.ts`, `src/main/stories/request-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
 | A story on a Linked machine | `src/main/stories/linked.ts` |
 | A question about lines | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | The channels | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |

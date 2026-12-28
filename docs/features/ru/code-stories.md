@@ -294,9 +294,12 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
 - **С включённым [Masking](masking.md)**, а он включён, пока Project его не выключит, всё это уходит модели с placeholder-ами
   вместо скрытых значений, в том числе имена файлов, заголовок и Ticket. Модель тогда сама файлов не читает: в запросе
   лежат изменённые файлы после Masking, целиком, какими они стоят в head PR, всего до 200 000 символов (сначала код, потом
-  test-ы, потом документы, в каждой группе меньшие — первыми), а не вошедшие названы. Если commit-а head нет в clone, файлов нет, и у модели только diff. В story Epic-а код цитируют story его
-  PR. Готовая story возвращается с настоящими словами. Плохой placeholder её не ломает:
-  - Цитату, которой нет в её файле, worfy заменяет строками файла по их номерам.
+  test-ы, потом документы, в каждой группе меньшие — первыми) и около 400 000 вместе с остальным запросом, а не вошедшие
+  названы. Значение, которое называет только изменённый файл, скрыто и в diff-е, даже когда сам файл не вошёл; скрыта и каждая
+  строка приватного ключа, от которого diff показывает часть. Если commit-а head нет в clone, файлов нет, и у модели только
+  diff. В story Epic-а код цитируют story его PR. Готовая story возвращается с настоящими словами. Плохой placeholder её не ломает:
+  - Цитату worfy ищет в файле, не глядя на пробелы и номера строк. Если в ней был placeholder или он потерян и её в файле
+    нет, worfy берёт строки файла по их номерам. Любая другая остаётся, как её написала модель, с пометкой, что не найдена.
   - Шаг, в тексте которого остался placeholder без значения, worfy спрашивает ещё раз, один раз и только его («Asking again
     about step 2» в полоске); стоит такой запрос как любой другой. Не помогло — код шага остаётся, а его тексты говорят «не
     записано». Вопрос «Check yourself» с таким placeholder-ом пропускается.
@@ -341,7 +344,7 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
 - Агент получает story, diff PR, его текст и вердикты, файл Ticket-а, выделенные строки и вопрос — не длиннее 2 000
   символов. То, что не прочиталось, не передаётся, и вопрос идёт без него. Всё это сначала проходит через
   [Masking](masking.md) Project-а; когда его настройки не читаются, ничего не отправляется. С включённым Masking агент сам
-  файлов не читает: файл этих строк и файлы diff-а лежат в запросе после Masking, как при сборке. Placeholder без значения в
+  файлов не читает: файл этих строк, раньше всех остальных, и файлы diff-а лежат в запросе после Masking, как при сборке. Placeholder без значения в
   ответе показан как `…`.
 - Ответы хранятся в `stories.json` вместе со story и появляются снова, когда её открывают. Ответ на более ранний текст
   story помечен «Asked about an earlier text of the story». Остановленный или упавший вопрос ничего не хранит. На
@@ -406,7 +409,7 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 | `stories.json` | `src/main/stories/store.ts` |
 | Невидимый агент | `src/main/stories/one-shot.ts`, поверх `src/main/vendors/one-shot.ts` и `src/main/vendors/claude/one-shot.ts` driver-а Claude; причина отказа Codex — в `src/main/vendors/codex/capabilities.ts` |
 | Story по кнопке | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
-| Masking сборки: запрос, его файлы, обратный путь ответа | `src/main/stories/build-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
+| Masking сборки: запрос, его файлы, обратный путь ответа | `src/main/stories/build-masking.ts`, `src/main/stories/request-masking.ts`, `src/main/stories/masked-code.ts`, `src/main/stories/masked-answer.ts`, `src/main/stories/hidden.ts` |
 | Story на Linked machine | `src/main/stories/linked.ts` |
 | Вопрос к строкам | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | Каналы | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
