@@ -201,6 +201,12 @@ describe('a scheduled run under the account of the Project', () => {
       expect(line.repositories?.map(({ repository: place, worktree }) => [place, existsSync(join(worktree!, 'b.txt'))])).toEqual([['shop', true], ['api', true]])
     })
 
+    it('a filter of the checkout gets the account of the Project here too', async () => {
+      const answer = askingCheckout(places()[0]!)
+      await start(places()).run
+      expect(readFileSync(answer, 'utf8')).toContain(`password=${TOKEN}`)
+    })
+
     it('one that the account may not see is named, and nothing of the run is left', async () => {
       server.tokens.set(TOKEN, ['acme/shop'])
       const { run, starts } = start(places())
@@ -213,11 +219,17 @@ describe('a scheduled run under the account of the Project', () => {
     })
   })
 
-  it('a filter of the checkout that asks git for the password, as Git LFS does, gets the account of the Project', async () => {
+  /** The checkout of the next worktree of `folder` asks git for the password, as Git LFS does, and leaves the answer in the file returned. */
+  const askingCheckout = (folder: string): string => {
     const answer = join(scratch, 'filter-answer')
-    git(project, 'config', 'filter.asks.smudge', `f() { cat; printf 'protocol=https\\nhost=${HOST}\\n\\n' | git credential fill > "${slashes(answer)}"; }; f`)
+    git(folder, 'config', 'filter.asks.smudge', `f() { cat; printf 'protocol=https\\nhost=${HOST}\\n\\n' | git credential fill > "${slashes(answer)}"; }; f`)
     commit(source, '.gitattributes', 'a.txt filter=asks\n')
     server.publish('acme/shop', source)
+    return answer
+  }
+
+  it('a filter of the checkout that asks git for the password gets the account of the Project', async () => {
+    const answer = askingCheckout(project)
     await make()
     expect(readFileSync(answer, 'utf8')).toContain(`password=${TOKEN}`)
   })

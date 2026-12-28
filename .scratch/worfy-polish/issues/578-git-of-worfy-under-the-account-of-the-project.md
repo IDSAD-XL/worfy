@@ -1,0 +1,88 @@
+# 578: git worfy ходит на GitHub под аккаунтом Project-а
+
+Type: task
+Status: open
+Blocked by: None — can start immediately
+Source: владелец, 2026-12-28, снимок экрана Schedules: первый запуск Schedule в Project-е с другим GitHub-аккаунтом кончился ошибкой
+
+**Что не так.** У Project-а в Profile стоит `github.account`, и это не тот аккаунт, который `gh` считает активным на компьютере. Schedule готовит worktree-ы: `git fetch` и `git ls-remote` идут в окружении login shell (`shellGit` в `src/main/schedules/app.ts`), и credential helper `gh` отдаёт token активного аккаунта. GitHub отвечает «Repository not found», запуск кончается за две секунды, Session не начинается. Проверено только на чтение: с активным аккаунтом все repository Project-а отвечают exit 128, с аккаунтом из Profile exit 0.
+
+То же место есть у фонового чтения главной ветки (`src/main/workflow/fetch.ts`) и у проверки релизов библиотеки (`src/main/workflow/release.ts`): там ошибка молчит, и человек видит старые данные.
+
+**Что сделать.**
+
+1. git, который worfy сама запускает по сети в repository Project-а, идёт под аккаунтом из Profile (`github.account`): token берётся так же, как для `gh` (`accountAuth` в `src/main/github/prs.ts`), и живёт только в окружении одного дочернего процесса. Его нет в аргументах, в log, в тексте ошибки и в config git. Для GitHub Enterprise Server работает тоже.
+2. Одно место для всех таких вызовов: Schedules (один repository и несколько), фоновый fetch, релизы. Найди остальные вызовы git по сети (`fetch`, `ls-remote`, `clone`, `push`) и назови каждый: исправлен или почему не нужен (обновление самой worfy ходит в свой repository).
+3. Без `github.account` всё как сейчас. Remote по ssh и не на GitHub: как сейчас, token туда не уходит, в том числе при `url.<…>.insteadOf` и redirect.
+4. Session запуска по расписанию: проверь, под каким аккаунтом в ней работают `gh` и `git`. Если под активным, а не под аккаунтом Project-а, то ревью чужого PR упадёт следующим шагом. Для чата Assistant-а это решено в 556 (shims `gh` и `git`); обычные Session этого Ticket-а меняй только если решение то же и безопасно, иначе опиши в «Итог».
+5. Текст ошибки. Когда GitHub отвечает «Repository not found» или 403, человек видит, под каким аккаунтом worfy спрашивала и что сделать: например `GitHub did not show <repo> to <login>: check the account of the Project`. Когда аккаунт Profile не вошёл в `gh`, так и сказано, с командой входа.
+6. Запуск, который кончился до начала Session, не пишет под собой «Session not found»: Session не было. Строки об этом нет, или сказано «No Session was started».
+7. Запуск нужен только в тех repository, что названы Profile-ом. Когда один из них недоступен, сообщение называет его; остальное поведение «всё или ничего» не меняется.
+
+## Готово, когда
+
+- [ ] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
+- [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
+- [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
+- [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
+- [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
+- [ ] CI green.
+
+## Где в коде
+
+- `src/main/schedules/app.ts`, `run.ts` (`gitRun`, `startOf`), `repositories.ts`
+- `src/main/workflow/fetch.ts`, `release.ts`
+- `src/main/github/prs.ts` (`accountAuth`), `accounts.ts`, `auth-diagnosis.ts`, `ssh-host.ts`
+- `src/renderer/schedules/` — история запусков
+- `docs/features/schedules.md`, `docs/features/ru/schedules.md`
+
+## Итог
+
+**Что изменилось для человека.** Schedule в Project-е с другим аккаунтом GitHub готовит worktree-ы и начинает Session, какой бы аккаунт ни был активным в `gh`.
+Фоновый fetch главной ветки и поиск tag-а релиза идут под тем же аккаунтом. Если GitHub отказал, причина называет repository, аккаунт и шаг, например
+`GitHub did not show acme/shop to alice: check the account of the Project (Edit profile, GitHub account)`, а за ней идут слова git. Под запуском, который кончился до
+Session, теперь написано «No Session was started».
+
+**Как сделано.** Одно место: `src/main/github/account-git.ts`, экземпляр приложения в `src/main/ipc/git-access.ts`. Token даёт тот же `accountAuth`, что и для `gh`.
+
+- Token стоит в переменной `WORFY_GIT_TOKEN` одной команды git и её дочерних процессов. Рядом, через `GIT_CONFIG_COUNT`, стоит credential helper, который печатает эту переменную по имени.
+  В аргументы и в config token не попадает; если бы git назвал его в тексте ошибки, он заменяется на `[token]`.
+- Helper привязан к `https://<host>`. После redirect на другой host, для submodule и второго remote на другом host git спрашивает собственные helper-ы человека. Адрес берётся после
+  `url.<…>.insteadOf` (`git remote get-url`).
+- Для этой команды выключены: `GIT_TRACE*` и `GIT_CURL_VERBOSE`, hooks repository, fsmonitor, фоновое обслуживание git, helper-ы человека для этого host (иначе keychain сохранил бы token).
+- Token получает только https на обычном порту, без пароля в адресе, на github.com или на host-е, где у `gh` есть логин этого аккаунта (GitHub Enterprise Server). Без
+  `github.account`, по ssh, http и на другом сервере окружение то же, что было, и `gh` не спрашивается.
+- У `gh` нет логина аккаунта или Profile не читается: git идёт как раньше, потому что публичному repository этого хватает. Причина и команда входа появляются, только когда сервер отказал.
+- После отказа сервера запуск кончается сразу: без второго вопроса серверу и без ложного «offline».
+- Checkout worktree тоже идёт под аккаунтом: в partial clone и с Git LFS он берёт файлы с сервера.
+
+**Все вызовы git по сети:**
+
+| Где | Команда | Решение |
+|---|---|---|
+| `src/main/schedules/run.ts` | `ls-remote`, `fetch` (два места), `worktree add` (один repository и несколько) | Исправлено |
+| `src/main/workflow/fetch.ts` | `fetch` главной ветки | Исправлено |
+| `src/main/workflow/release.ts` | `ls-remote --tags` | Исправлено. `npm view` рядом не git |
+| `src/main/update/build.ts` | `fetch`, `clone` | Не нужно: Update ходит в repository самой worfy, намеренно без token-ов |
+| `harness/bin/qmd-sync-main`, `harness/bin/qmd-refresh`, `harness/lib/qmd-copy.cjs` | `ls-remote`, `fetch`, `clone` | Уже под аккаунтом Profile (`gitAuth`), только github.com |
+| `harness/bin/land`, `wave-gate`, `preflight` | `fetch`, у `land` ещё `push` | Приложение их не запускает: они идут из Session, где есть `GH_TOKEN` аккаунта |
+| `scripts/ci-scope.mjs` | `fetch` | Только CI |
+
+Других `fetch`, `ls-remote`, `clone`, `push`, `pull` в `src/main` поиск не нашёл; `remote get-url` локальный.
+
+**Session запуска по расписанию (пункт 4).** Проверено по коду и одним локальным запуском `profile` на выдуманном Project-е: аккаунт находится и в worktree одного repository, и в
+папке запуска над несколькими. Claude Code получает `GH_TOKEN` аккаунта перед каждой командой Bash (hook `gh-token-env`), Codex получает его при старте; `gh auth git-credential` отдаёт его
+git. Поэтому обычные Session не менялись. Остаются два случая, оба были и раньше:
+
+- на GitHub Enterprise Server hook спрашивает `gh` без `--hostname`, и Session идёт под активным аккаунтом;
+- если git человека пользуется другим helper-ом (например keychain), git в Session идёт под его логином.
+
+**Предел.** Запись того же host в `~/.netrc` или `http.extraHeader` в настройках git человека идут раньше аккаунта Project-а. Записано в коде и в документации.
+
+**Что найдено до работы.** ADR-0020 и ADR-0042 (аккаунт через `GH_TOKEN` из `gh auth token -u`), `docs/lessons/ci-merge.md` (git на `origin` идёт под аккаунтом Project-а), 556 (shims для чата
+Assistant-а). ADR-0107 описывает fetch с окружением login shell; сам ADR не менялся.
+
+**Red без исправления.** 12 намеренных поломок (`account-git.ts`, `run.ts`, `fetch.ts`, `ScheduleHistory.tsx`) по одной: каждая даёт красный test. Checkout нескольких repository сначала
+оставался зелёным, для него добавлен test.
+
+**Не проверено здесь:** настоящий GitHub, настоящие Git LFS и partial clone, Windows и git 2.56 (это делает CI).
