@@ -47,6 +47,7 @@ import {
   terminalOpen,
   terminalOutput,
   terminalResize,
+  terminalRunning,
   terminalShells,
   terminalSnippetAttach,
   terminalSnippetChanged,
@@ -165,6 +166,7 @@ export function terminalHandlers(deps: TerminalDeps, open: TerminalNodeOpener = 
     defineHandler(terminalTakeSize, ({ projectId, nodeId, cols, rows }, { event }) => {
       deps.registry().takeSize(terminalKey(projectId, nodeId), cols, rows, clientOf(event))
     }),
+    defineHandler(terminalRunning, ({ projectId, nodeId }) => deps.registry().whatRuns(terminalKey(projectId, nodeId))),
     defineHandler(terminalClose, async ({ projectId, nodeId }) => {
       await deps.registry().close(terminalKey(projectId, nodeId))
     }),

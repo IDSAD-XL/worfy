@@ -152,7 +152,8 @@ not saved yet». То, что сделали агент, main или друго�
 toast «Undo did not finish: …» или «Redo did not finish: …» и причиной, а следующее ⌘Z берёт шаг перед ним. Причина называет Node
 заголовком, который он показывает, или типом, если заголовка нет; для удаления она называет и то и другое («Note “Buy milk” is on the
 Canvas again; delete it, then restore this one from the Trash»). У текста Note свой undo внутри Note; текста, который заменил агент, в
-нём нет, но агент может его вернуть ([Cards](cards.md)).
+нём нет, но агент может его вернуть ([Cards](cards.md)). Шаг, который убрал бы с Canvas Terminal с идущей командой, сначала
+спрашивает, и удаление тоже ([Terminal](terminal.md#behaviour)).
 
 **Trash.** Удалить можно Card, Note, Terminal, Session Node и изображение. Заблокированные Node-ы, такие как Orchestrator и
 HANDOFF, нельзя, как и Session Node с работающей Session. Удалённые Node-ы 3 дня лежат в Trash, он открывается кнопкой внизу по

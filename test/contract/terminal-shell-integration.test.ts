@@ -686,3 +686,59 @@ describe('the output of a zsh Terminal with the integration, measured (worfy-lin
     if (enforce) expect(p99).toBeLessThanOrEqual(100)
   })
 })
+
+describe('what runs in the shell, for the question before a Terminal closes (worfy-polish ticket 562)', () => {
+  beforeEach(needsZsh)
+
+  const answers = (registry: TerminalRegistry, expected: object) => vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toEqual(expected), WAIT)
+  const IDLE = { state: 'idle', command: null }
+  /** Presses `key` until main answers `expected`: zsh drops a key that comes before its program holds the terminal. */
+  const press = (t: { type: (data: string) => void }, key: string, registry: TerminalRegistry, expected: object) =>
+    vi.waitFor(async () => {
+      t.type(key)
+      expect(await registry.whatRuns(KEY)).toEqual(expected)
+    }, WAIT)
+
+  it('nothing at the prompt; a command by its line, one that began with a space without it; nothing once it ended', async () => {
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    expect(await registry.whatRuns(KEY)).toEqual(IDLE)
+    t.type('sleep 300 | cat\r')
+    await answers(registry, { state: 'running', command: 'sleep 300 | cat' })
+    await press(t, '\x03', registry, IDLE)
+    t.type(' sleep 301\r')
+    await answers(registry, { state: 'running', command: null })
+    await press(t, '\x03', registry, IDLE)
+  })
+
+  it('a job in the background and a stopped one count until they end; one the shell disowned does not', async () => {
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    await t.run('sleep 302 &')
+    await answers(registry, { state: 'background', command: 'sleep 302' })
+    // It ends while the shell waits at its prompt: the shell says nothing new, and main sees that it is gone.
+    process.kill(Number(/\[1\] (\d+)/.exec(shown(t.text()))?.[1]))
+    await answers(registry, IDLE)
+    t.type('sleep 303\r')
+    await answers(registry, { state: 'running', command: 'sleep 303' })
+    await press(t, '\x1a', registry, { state: 'background', command: 'sleep 303' })
+    await t.run('kill -9 %sleep; wait')
+    await answers(registry, IDLE)
+    await t.run('sleep 304 &!')
+    const pid = await t.run('print -r -- left=$!').then(() => Number(/left=(\d+)/.exec(t.state()?.lastOutput ?? '')?.[1]))
+    try {
+      expect(await registry.whatRuns(KEY)).toEqual(IDLE)
+    } finally {
+      process.kill(pid)
+    }
+  })
+
+  it('a .zshrc that hands the terminal to another program before any prompt: that program', async () => {
+    await userFiles({ '.zshrc': 'exec sleep 305' })
+    const { open, registry } = await start()
+    await open()
+    await answers(registry, { state: 'running', command: 'sleep 305' })
+  })
+})

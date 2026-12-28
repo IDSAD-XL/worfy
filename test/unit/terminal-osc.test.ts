@@ -64,6 +64,23 @@ describe('ShellTracker: the sequences of its own shell', () => {
     expect(tracker.state.cwd).toBe('/st')
   })
 
+  it('the command that runs, and the jobs of the shell; a list that is not of pids changes nothing', () => {
+    const tracker = new ShellTracker(NONCE)
+    expect([tracker.running, tracker.jobs]).toEqual([null, []])
+    tracker.feed(`${E('make')}${C}`)
+    expect(tracker.running).toEqual({ command: 'make' })
+    tracker.feed(`${D(0)}${osc('P;Jobs=12,345')}`)
+    expect([tracker.running, tracker.jobs, tracker.state.cwd]).toEqual([null, [12, 345], null])
+    for (const wrong of ['P;Jobs=1;2', 'P;Jobs=-1', 'P;Jobs=1,', 'P;Jobs=all']) tracker.feed(osc(wrong))
+    tracker.feed('\x1b]633;P;Jobs=1\x07')
+    expect(tracker.jobs).toEqual([12, 345])
+    tracker.feed(osc('P;Jobs='))
+    expect(tracker.jobs).toEqual([])
+    // A line that began with a space.
+    tracker.feed(C)
+    expect(tracker.running).toEqual({ command: null })
+  })
+
   it('without the nonce, with another nonce, and OSC 133: nothing changes', () => {
     const tracker = new ShellTracker(NONCE)
     tracker.feed(`${P('/work')}${A}$ ${B}`)

@@ -85,7 +85,7 @@ Visual Studio Build Tools are not needed: on Windows `pnpm install` does not reb
 
 ### Closing a Terminal on Windows
 
-Closing a Terminal Node on Windows ends every process that is below the shell in the process tree at that moment, not only the shell, and worfy does not ask before it closes a Terminal: what was not saved in a program started from it is lost. The details, the limits of each step and what closing does on macOS: [Terminal](docs/features/terminal.md#closing-a-terminal).
+Closing a Terminal Node on Windows ends every process that is below the shell in the process tree at that moment, not only the shell: what was not saved in a program started from it is lost. worfy asks first only while a command runs in the Terminal. The details, the limits of each step and what closing does on macOS: [Terminal](docs/features/terminal.md#closing-a-terminal).
 
 ## Stable copy
 

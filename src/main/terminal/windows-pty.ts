@@ -4,8 +4,10 @@
 // ticket 42) to keep that file under the gate's 1000-line bound; pty.ts exports
 // these names as before.
 import { execFile } from 'node:child_process'
+import { win32 } from 'node:path'
 import { spawn as spawnNodePty } from 'node-pty'
 import { getVar, powershellScriptCommand } from '../agent/env'
+import type { RunningCommand } from '../../shared/ipc/terminal'
 import type { PtyProcess, SpawnPty } from './pty-types'
 
 /** How long the helper that ends the processes under a shell of Windows may run. */
@@ -253,6 +255,67 @@ export function endDescendants(shell: StartedShell): Promise<DescendantsVerdict>
 /** The latest creation time of a shell, in .NET ticks: `startedBy` and SHELL_START_SLACK_MS. */
 function createdByTicks(shell: StartedShell): bigint {
   return (BigInt(Math.trunc(shell.startedBy)) + BigInt(SHELL_START_SLACK_MS) + DOTNET_EPOCH_MS) * 10000n
+}
+
+/** The lines of commandScript that find the first program under PowerShell: a child of the shell, but for the host of its console. */
+const UNDER_POWERSHELL = [
+  "$first = Under $shell | Where-Object { $_.Name -ne 'conhost.exe' } | Select-Object -First 1",
+  "if ($null -eq $first) { 'idle'; exit 0 }",
+  '$line = [string]$first.CommandLine',
+  "if ($line.Trim() -eq '') { $line = [string]$first.Name }",
+]
+
+/**
+ * The same for Git Bash. The shell worfy starts is a launcher with the bash itself under it, always. A program of Git's own
+ * (ssh, vim, sleep) has for its parent a process that is gone by then, so Windows does not show it under that bash; the
+ * `ps` of the same Git does, by numbers of its own beside those of Windows (WINPID).
+ */
+const underGitBash = (kill: string): string[] => [
+  "$bash = Under $shell | Where-Object { $_.Name -eq 'bash.exe' } | Select-Object -First 1",
+  "if ($null -eq $bash) { 'idle'; exit 0 }",
+  `$rows = @(& ${quoted(win32.join(win32.dirname(kill), 'ps.exe'))} | ForEach-Object { if ($_ -match '^\\D?\\s*(\\d+)\\s+(\\d+)\\s+\\d+\\s+(\\d+)\\s') { New-Object PSObject -Property @{ Id = $Matches[1]; Parent = $Matches[2]; Windows = $Matches[3]; Line = $_ } } })`,
+  '$own = $rows | Where-Object { $_.Windows -eq [string]$bash.ProcessId } | Select-Object -First 1',
+  "if ($null -eq $own) { throw 'ps does not name the bash' }",
+  "$first = $rows | Where-Object { $_.Parent -eq $own.Id -and $_.Line -notlike '*<defunct>*' } | Select-Object -First 1",
+  "if ($null -eq $first) { 'idle'; exit 0 }",
+  "$line = [regex]::Match($first.Line, '/.*$').Value",
+]
+
+/**
+ * The PowerShell script that says whether a program runs under a shell of Windows (worfy-polish ticket 562): `gone`, `idle`,
+ * or `running <its command line>`, the line in base64 of UTF-8, since PowerShell writes its output in the code page of the
+ * console. The shell and its children are told by their creation times, as in descendantsScript. A command PowerShell runs
+ * by itself (Start-Sleep) is no process and is not seen. Pinned in test/unit/terminal-running.test.ts.
+ */
+export function commandScript(shell: StartedShell): string {
+  const pid = Math.trunc(shell.pid)
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "$all = @(Get-CimInstance -Query 'SELECT ProcessId, ParentProcessId, CreationDate, Name, CommandLine FROM Win32_Process')",
+    `$shell = $all | Where-Object { $_.ProcessId -eq ${pid} } | Select-Object -First 1`,
+    `if ($null -eq $shell -or $null -eq $shell.CreationDate -or $shell.CreationDate.ToUniversalTime().Ticks -gt ${createdByTicks(shell)}) { 'gone'; exit 0 }`,
+    'function Under($parent) { $all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $null -ne $_.CreationDate -and $_.CreationDate.ToUniversalTime() -ge $parent.CreationDate.ToUniversalTime() } }',
+    ...(shell.hangup === undefined ? UNDER_POWERSHELL : underGitBash(shell.hangup)),
+    "'running ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line))",
+  ].join('\n')
+}
+
+/**
+ * What runs under a shell of Windows (commandScript), with Windows PowerShell of %SystemRoot%; rejects when the helper fails
+ * or runs longer than DESCENDANTS_TIMEOUT_MS. Tests name another PowerShell and time.
+ */
+export function commandUnderWindows(shell: StartedShell, helper: { file?: string; timeout?: number } = {}): Promise<RunningCommand> {
+  const file = helper.file ?? powershellScriptCommand(getVar(process.env, 'SystemRoot'), '').file
+  return new Promise((resolve, reject) => {
+    execFile(file, ['-NoProfile', '-NonInteractive', '-Command', commandScript(shell)], { encoding: 'utf8', timeout: helper.timeout ?? DESCENDANTS_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
+      if (error !== null) return reject(error)
+      const answer = String(stdout).trim().split(/\r?\n/).at(-1) ?? ''
+      if (answer === 'gone' || answer === 'idle') return resolve({ state: 'idle', command: null })
+      const line = /^running ([A-Za-z0-9+/=]*)$/.exec(answer)?.[1]
+      if (line === undefined) return reject(new Error(`the helper answered ${JSON.stringify(answer)}`))
+      resolve({ state: 'running', command: Buffer.from(line, 'base64').toString('utf8').trim() || null })
+    })
+  })
 }
 
 /**

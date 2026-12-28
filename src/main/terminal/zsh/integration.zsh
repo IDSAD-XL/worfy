@@ -7,6 +7,7 @@
 #   C           the command starts
 #   D;<code>    the command finished, with its exit code
 #   P;Cwd=<dir> the current folder, escaped as E
+#   P;Jobs=<pids> the pids of the shell's jobs, running or stopped, by commas; empty once the last has gone
 #
 # Unlike VS Code, every sequence ends with the nonce of this shell (;<nonce>): a program run in the
 # Terminal does not know it, so it cannot forge one. A command that starts with a space gets C and D
@@ -18,6 +19,7 @@ builtin autoload -Uz add-zsh-hook
 # __worfy_ variable once this file and rc.d/ are read.
 __worfy_executed=0
 __worfy_private=0   # 1 from a command that starts with a space to the next prompt
+__worfy_jobs=''     # what the last P;Jobs said
 __worfy_prompt_start=$'%{\e]633;A;'"$__worfy_nonce"$'\a%}'
 __worfy_prompt_end=$'%{\e]633;B;'"$__worfy_nonce"$'\a%}'
 
@@ -72,6 +74,24 @@ __worfy_zshaddhistory() {
   builtin return 0
 }
 
+# Says which jobs the shell has in the background, for the question before a Terminal closes (worfy-polish
+# ticket 562): only when that changed. A job the shell disowned (&!, disown) is not among them.
+__worfy_tell_jobs() {
+  builtin emulate -L zsh
+  builtin zmodload -i zsh/parameter 2>/dev/null || builtin return 0
+  builtin local state part
+  builtin local -a pids
+  # A state is `running:+:<pid>=<state>:<pid>=<state>…`, one pid for each process of a pipeline.
+  for state in "${(@v)jobstates}"; do
+    for part in "${(@s.:.)state}"; do
+      [[ $part == <->=* ]] && pids+=("${part%%=*}")
+    done
+  done
+  [[ ${(j:,:)pids} == "$__worfy_jobs" ]] && builtin return 0
+  __worfy_jobs=${(j:,:)pids}
+  __worfy_osc "P;Jobs=$__worfy_jobs"
+}
+
 __worfy_precmd() {
   builtin local code=$?
   builtin emulate -L zsh
@@ -83,6 +103,7 @@ __worfy_precmd() {
   fi
   __worfy_escape "$PWD"
   __worfy_osc "P;Cwd=$__worfy_escaped"
+  __worfy_tell_jobs
   __worfy_wrap_prompt
   __worfy_precmd_last
 }

@@ -163,6 +163,20 @@ export const terminalResize = invokeChannel('terminal.resize', z.object({ ...ter
 /** A click in the caller's view: the caller owns the size from now on, and the pty takes this size. */
 export const terminalTakeSize = invokeChannel('terminal.takeSize', z.object({ ...terminalRef, cols: cells, rows: cells }), z.void(), 'project', 'write')
 
+/** The length a command is cut to in the answer of terminal.running. */
+export const COMMAND_SHOWN_MAX = 2000
+
+/**
+ * What a close of the Terminal would end (worfy-polish ticket 562). `running`: a command holds the shell; `background`: the
+ * shell waits for input and has a job left, running or stopped; `unknown`: worfy could not tell. `command` is its line or
+ * the program with its arguments; null when that is not known, or the line began with a space.
+ */
+export const runningCommandSchema = z.object({ state: z.enum(['idle', 'running', 'background', 'unknown']), command: z.string().nullable() })
+export type RunningCommand = z.output<typeof runningCommandSchema>
+
+/** Whether a command runs in the terminal, asked before it is closed. Marked `write`: a screen that may only view sees no command. */
+export const terminalRunning = invokeChannel('terminal.running', z.object(terminalRef), runningCommandSchema, 'project', 'write')
+
 /** Ends the shell; closing a terminal that is not running is not an error. */
 export const terminalClose = invokeChannel('terminal.close', z.object(terminalRef), z.void(), 'project', 'write')
 
@@ -256,6 +270,7 @@ declare module './channels' {
     'terminal.resize': typeof terminalResize
     'terminal.takeSize': typeof terminalTakeSize
     'terminal.close': typeof terminalClose
+    'terminal.running': typeof terminalRunning
     'terminal.output': typeof terminalOutput
     'terminal.exit': typeof terminalExit
     'terminal.started': typeof terminalStarted

@@ -38,7 +38,7 @@
       "pauses": "may pause it",
       "runBlock": "Run",
       "step1": "New terminal in the Canvas menu creates the Node. Its shell starts in the Project folder: your login shell on macOS, PowerShell or Git Bash on Windows.",
-      "step2": "The shell keeps running when the Node scrolls out of sight or the window reloads, and the next view redraws its last output. Closing the Node ends the shell: on macOS with SIGHUP to its process group, and SIGKILL a second later if it is still there. On Windows the processes under the shell end too, at once and without a question, so what they had not saved is lost.",
+      "step2": "The shell keeps running when the Node scrolls out of sight or the window reloads, and the next view redraws its last output. Closing the Node ends the shell: on macOS with SIGHUP to its process group, and SIGKILL a second later if it is still there. On Windows the processes under the shell end too, at once, so what they had not saved is lost. While a command runs in the shell, worfy asks before it closes the Node.",
       "step3": "Other windows, and a Linked machine with write access, show the same shell and may type in it. The screen that typed or clicked last sets its size.",
       "step4": "In a zsh Terminal, Terminal AI shows grey text after the cursor, from your history or from Claude. → takes it; Enter stays with you.",
       "step5": "After a failed command, Fix in the Node's header asks Claude for a corrected command and puts it into the line. Near the Limits, the automatic grey text pauses until the window resets; Fix stops only when the Limits refuse.",

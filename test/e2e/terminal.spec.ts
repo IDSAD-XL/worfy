@@ -151,6 +151,19 @@ async function newTerminal(window: Page): Promise<Locator> {
   return node
 }
 
+/** Closes a Terminal by its button. A machine too busy to say within 1 s that nothing runs in the
+ *  shell gets the question; the answer here is always to close. */
+async function closeNode(window: Page, node: Locator): Promise<void> {
+  await node.getByRole('button', { name: 'Close terminal' }).click()
+  const confirm = window.getByTestId('close-terminal-question').getByRole('button', { name: 'Close terminal' })
+  await expect
+    .poll(async () => {
+      if (await confirm.isVisible()) await confirm.click({ timeout: ms(1_000) }).catch(() => undefined)
+      return node.count()
+    }, { timeout: ms(10_000) })
+    .toBe(0)
+}
+
 async function pidOf(node: Locator): Promise<number> {
   const pid = Number(await node.getAttribute('data-pid'))
   expect(pid).toBeGreaterThan(0)
@@ -289,8 +302,7 @@ test('New terminal starts the shell in the Project root; resize, Session view an
     await run(window, reloaded, printJoined('mark', 'er-two'), /^marker-two$/m)
 
     // Closing the Node removes it from the Layout and ends the shell.
-    await reloaded.getByRole('button', { name: 'Close terminal' }).click()
-    await expect(reloaded).toHaveCount(0)
+    await closeNode(window, reloaded)
     expect(await terminalNodes(window)).toEqual([])
     await expect.poll(() => alive(pid), { timeout: ms(10_000) }).toBe(false)
   } finally {
@@ -686,8 +698,7 @@ test('on Windows, Git Bash chosen in the settings starts in the Project root; cl
     // that one too, not only the pid worfy holds.
     const inner = childrenOf(pid)
     expect(inner).toHaveLength(1)
-    await node.getByRole('button', { name: 'Close terminal' }).click()
-    await expect(node).toHaveCount(0)
+    await closeNode(window, node)
     await expect.poll(() => [pid, ...inner].filter(alive), { timeout: ms(10_000) }).toEqual([])
     expect(shellsOf(mainPid)).toEqual([])
   } finally {
@@ -709,7 +720,7 @@ test(`the Terminal works in the packaged ${WINDOWS ? 'worfy.exe' : 'worfy.app'} 
       await run(window, node, PRINT_TERM_PROGRAM, /^tp=worfy$/m)
       await window.screenshot({ path: test.info().outputPath('packaged-terminal.png') })
       const pid = await pidOf(node)
-      await node.getByRole('button', { name: 'Close terminal' }).click()
+      await closeNode(window, node)
       await expect.poll(() => alive(pid), { timeout: ms(10_000) }).toBe(false)
     } finally {
       await launched.close()

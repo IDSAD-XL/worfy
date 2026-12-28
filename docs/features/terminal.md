@@ -14,6 +14,27 @@ pixels. The shell starts in the root folder of the Project, on macOS with the en
 user cannot choose another folder for the start, and each Node has exactly one shell. The close button in the header, or
 any other way the Node leaves the Canvas, ends the shell. A locked Node has no close button.
 
+**The question before a close.** The close button closes a Terminal at an empty prompt at once. While a command runs in
+it, a window opens first: "Close this Terminal?", with the command and the buttons "Keep it" and "Close terminal". The
+focus is on "Keep it", and Esc keeps the Terminal too. The same window comes before the other gestures of the user that
+end the shell: Delete or the Delete button on a selection with a Terminal, the ⌘Z that would take a new
+Terminal off the Canvas, and the ⇧⌘Z that would close or delete one again. For a selection "Keep them" keeps all of it.
+After "Keep it" the step stays in the history: the next ⌘Z asks again, and the presses of ⌘Z made before the answer are
+dropped.
+
+- A command in the background counts: a job started with `&` or stopped with Ctrl+Z. In zsh a job let go with `&!` or
+  `disown` does not.
+- In zsh the window shows the line as it was typed. In other shells it shows the command of the process. A zsh line that
+  starts with a space is not shown: the window says only that a command is running.
+- When worfy cannot tell, or main does not answer within 1 second, the window says "A command may be running."
+- While the window is open, worfy looks again every 2 seconds. When the command has ended, the window says so, and both
+  buttons still work. When the Terminal is closed on another screen, the window goes away.
+- What a shell other than zsh does by itself, without a process, is not seen: `read` in bash, a cmdlet in PowerShell.
+
+worfy does not ask when the Project is removed, when the last window that opened the shell goes away and when worfy quits.
+The Assistant cannot end a shell in which a command runs or may run: its call to remove, delete or close such a Terminal
+is refused with the reason.
+
 **Which shell.** On macOS it is `$SHELL -l`, or `/bin/zsh -l` when the variable is not set. The header shows the name
 of the shell file, for example `zsh`.
 
@@ -123,6 +144,11 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   off, so global aliases of the user stay out of it, except in its few command substitutions, which zsh parses as they run. The
   history stays in the user's file, and a zsh started inside the Terminal runs without worfy. Other shells run without any
   integration.
+- **Whether a command runs.** Only main can tell. For a zsh with the integration, OSC 633 says which command runs, and at
+  each prompt where the jobs changed the script adds the pids of its background and stopped jobs (`P;Jobs`); main checks
+  that one of them is still alive. For another shell, and for a zsh that has not shown its first prompt, main reads one `ps` list:
+  a process group other than the shell's in the foreground of the terminal is a running command, and a process under the shell on the same
+  terminal is one in the background. The window waits 1 second for the answer.
 
 #### Windows
 
@@ -133,6 +159,10 @@ Because PowerShell draws its line at absolute positions after a resize, a new vi
 resizes in their places. Windows has no process groups and no SIGHUP, so a close runs a helper that ends what is under
 the shell, then closes the pseudo-console. If the shell has not reported its exit within 5 seconds, the Terminal is closed
 without it. Why PowerShell is the default: [ADR-0054](../adr/0054-full-windows-port.md).
+
+To tell whether a command runs, a helper lists the processes. For PowerShell a living child of the shell other than
+`conhost.exe` is a command. For Git Bash the helper runs `ps.exe` of the same Git, because the parent Windows names for a
+program of Git is often gone. A helper that takes longer than 1 second leads to the question "A command may be running."
 
 Windows has no login shell to ask for the environment, so worfy builds it the way a new sign-in does: the persistent variables
 of the machine and the user from the registry, on top of a short list of variables that Windows sets for the session
@@ -147,7 +177,7 @@ Closing a Terminal Node on Windows ends every process that is below the shell in
 only the shell. worfy first ends each process below the shell (`Stop-Process -Force`), then closes the pseudo-console,
 which ends the shell and what is on its console. That includes programs with a window of their own started from the
 Terminal, an editor for example: they are ended at once and get no request to close, so what was not saved in them is
-lost. worfy does not ask before it closes a Terminal. The tree is walked from the shell down through parents that are
+lost. The question before a close is asked only while a command runs ([Behaviour](#behaviour)). The tree is walked from the shell down through parents that are
 still running: a program whose parent has already exited, one started through a launcher or `cmd /c start` for example,
 is not found and stays, unless it is on the console of the shell.
 
@@ -177,6 +207,8 @@ has not exited by then.
 | Answers to a program's requests | `src/main/terminal/cursor-answers.ts`, `src/shared/terminal/cursor-answer.ts` |
 | The console's own request on Windows | `src/main/terminal/console-request.ts` |
 | Reading OSC 633 and the alternate screen | `src/main/terminal/osc.ts` |
+| Whether a command runs, from the list of processes | `src/main/terminal/running-command.ts` |
+| The question before a close | `src/renderer/canvas/close-question.ts`, `src/renderer/canvas/overlays/CloseQuestion.tsx` |
 | worfy's `ZDOTDIR` folder | `src/main/terminal/shell-integration.ts` |
 | The zsh scripts | `src/main/terminal/zsh` |
 | The Node: xterm.js, status, header | `src/renderer/canvas/nodes/TerminalNode.tsx` |
@@ -217,6 +249,8 @@ shell and without the integration. That registry is in `src/main/github/accounts
 - `test/e2e/terminal.spec.ts`: the whole Feature in the app, including several windows, zoom, restart and the packaged app.
 - `test/contract/terminal.test.ts`: the channels on a real pty, the size rule and the wiring to Layout, Projects and quit.
 - `test/contract/terminal-shell-integration.test.ts`: startup files, history, the nonce, no integration elsewhere.
+- `test/unit/close-question.test.tsx`, `test/unit/terminal-running.test.ts`, `test/contract/terminal-running.test.ts`: the
+  question before a close, and whether a command runs, in real shells.
 - `test/contract/terminal-cursor.test.ts`, `test/unit/terminal-replies.test.tsx`: answers to programs, colour queries, floods.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: the parser and the replay.
 - `test/unit/terminal-modes.test.ts`: the modes after output no longer kept, compared with a terminal that got all of it.
