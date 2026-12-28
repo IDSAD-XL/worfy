@@ -25,17 +25,21 @@ Source: слова владельца 2026-12-28: «в селекторе ест
 
 - [ ] Группа показывает законченные Session-ы с Node на Canvas, живые в ней не повторяются; test.
   - evidence: test-run pass · `pnpm test test/unit/finished-sessions.test.tsx` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
+  - evidence: test-run pass · pnpm test test/unit/finished-sessions.test.tsx test/unit/claude-home-titles.test.tsx exit 0 · mac - · dcb584587
 - [ ] Archive на строке убирает один Node, ⌘Z возвращает; «Archive all» убирает всех, кого можно, Undo возвращает; test.
   - evidence: test-run pass · `pnpm test test/unit/finished-sessions.test.tsx test/unit/history.test.ts test/contract/layout-archive.test.ts` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
+  - evidence: test-run pass · pnpm test test/unit/finished-sessions.test.tsx test/unit/history.test.ts test/contract/main-archive-wiring.test.ts exit 0 · mac - · dcb584587399deb0bbb4f36f5d84489be6921937
 - [ ] Строка, которую правило не берёт, называет причину; test на каждую.
   - evidence: test-run pass · `pnpm test test/unit/finished-sessions.test.tsx` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
 - [ ] Пункт 5: test на найденную причину или перечень проверенного в «Итоге».
   - evidence: test-run pass · `pnpm test test/contract/layout-archive.test.ts` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
 - [ ] «New session» из каждого места открывает чат с фокусом в поле ввода; отказ вид не меняет; test.
   - evidence: test-run pass · `pnpm test test/unit/finished-sessions.test.tsx test/unit/palette-commands.test.tsx` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
+  - evidence: test-run pass · pnpm test test/unit/finished-sessions.test.tsx exit 0 · mac - · dcb584587399deb0bbb4f36f5d84489be6921937
 - [ ] Снимки в обеих темах: sidebar 240 и 264 px, одна, шесть и двадцать законченных, длинное имя, interface scale 150 %.
 - [ ] `docs/features/sessions.md`, `canvas.md` и русские страницы описывают группу.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1e32f8fd299a8005a1bf0cbb10ca77b747a770d3
+  - evidence: test-run pass · node scripts/check-feature-docs.mjs exit 0 · mac - · dcb584587399deb0bbb4f36f5d84489be6921937
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
