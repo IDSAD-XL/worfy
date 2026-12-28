@@ -1859,17 +1859,21 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
   })
 
   it('Checked, include fails after a stop, and another run goes and stops: the Ticket included then does not bring back what the run before said (worfy-polish 517)', async () => {
-    const h = run({ scripts: [HELD, SCRIPT, HELD, SCRIPT, SCRIPT], marks: 'claimed' })
+    const h = run({ scripts: [HELD, afterWave1(heldTwice(true)), SCRIPT, SCRIPT], marks: 'claimed' })
     await markedInTheWait(h)
+    await taskDuringTheWait(h)
     h.clock.advanceTo(OPENS_AT)
-    await h.untilRun(1, () => waves(h).length === 2, 'Wave 2')
-    await h.autopilot.forceStop(PROJECT)
     await h.stopped(1)
-    expect(h.state().message).toContain('Wave 2 started without the window check')
+    const said = h.state().message
+    expect(said).toContain('Ticket 01 again')
     const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
     vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer'))
     await h.autopilot.includeChecked(PROJECT, EPIC, 2)
     expect(h.state().message).toContain('Could not include Ticket 02: ')
+    // The task ends in the person's next turn, and the next run takes Ticket 01.
+    expect(h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).send('And now?')).toBe('sent')
+    h.releases.release(LATER_TURN)
+    await until(() => h.state().backgroundTasks === 0, 'the end of the task')
     await h.start()
     await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
     await h.autopilot.forceStop(PROJECT)

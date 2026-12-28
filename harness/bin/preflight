@@ -489,9 +489,9 @@ function checkOrigin() {
     const named = /(^|\/)HEAD$/.test(PROFILE_BASE) ? "" : PROFILE_BASE.replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "")
     const order = []
     if (named) {
+        order.push(named)
         const full = PROFILE_BASE.replace(/^refs\/remotes\//, "")
         const remote = remotes.split("\n").filter((r) => r && full.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
-        if (!remote || full === PROFILE_BASE) order.push(named)
         if (remote) order.push(full.slice(remote.length + 1))
     } else {
         const heads = (git(["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/*/HEAD"]) ?? "").split("\n").filter(Boolean)
