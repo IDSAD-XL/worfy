@@ -10,13 +10,15 @@
 //    repository (ADR-0005).
 //
 // A refusal is told by the Session's Limits status (`rate_limit` events, observeSessionLimits) when
-// it came during the turn that ended, and otherwise by the error text of the turn's `result`.
+// it came during the turn that ended, and otherwise by the error text of the turn's `result` (refusalOf,
+// src/main/agent/limits-refusal.ts, which a scheduled run asks too).
 // Claude Code reports the status only when it changes, so a `rejected` left from an earlier turn
 // (a window that does not block, such as one with a model fallback or overage) does not turn a later
 // error of another kind into a refusal. A passing 429 of the API is none either (worfy-polish ticket 419): it gets
 // the same wait with no window read, a try every RECHECK_MS, and `rateLimited` says so to whoever names the wait.
 // The timer goes by the wall clock, not by a single setTimeout: a Mac that slept anyway would otherwise continue late by
-// the time it slept.
+// the time it slept. At each look at the clock the wait also asks whether it is over before its time (LimitsWait.sooner,
+// worfy-polish ticket 528): the Limits were reset early, or the clock was set back.
 //
 // A run on a Vendor other than Claude (Codex, worfy-multi-vendor ticket 38): a refusal without a
 // window that resets (`limit_reached` with `reason: 'quota'`) is a hit with `quota`, and the run
@@ -31,8 +33,12 @@
 // wake after it (the wall-clock timer).
 import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import { isLimitsRefusalText, isPassingRateLimit, MAX_WAIT_MS, RATE_LIMITED, resumeAt, saysNotTheLimits, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
+import { MAX_WAIT_MS, RECHECK_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { SessionLimitsStatus } from '../agent/limits'
+import { limitsCheck } from '../agent/limits-gate'
+import { refusalOf, type TurnEnd } from '../agent/limits-refusal'
+
+export type { TurnEnd } from '../agent/limits-refusal'
 
 /** What the Orchestrator gets when the Limits have reset; continueText() adds the times of the pause. */
 export const CONTINUE_TEXT =
@@ -51,13 +57,13 @@ export function continueText(from: number, until: number, rateLimited = false): 
 /** The wall-clock timer checks the time at least this often. */
 export const WALL_TICK_MS = 60_000
 
-/** Calls `fire` once, as soon as the wall clock `now` reaches `at`; answers the cancel. */
-export function wallTimer(now: () => number = Date.now): (at: number, fire: () => void) => () => void {
-  return (at, fire) => {
+/** Calls `fire` once, as soon as the wall clock `now` reaches `at`, or `sooner` says so at a look; answers the cancel. */
+export function wallTimer(now: () => number = Date.now): (at: number, fire: () => void, sooner?: () => boolean) => () => void {
+  return (at, fire, sooner) => {
     let handle: ReturnType<typeof setTimeout> | null = null
     const check = (): void => {
       const left = at - now()
-      if (left <= 0) {
+      if (left <= 0 || sooner?.() === true) {
         handle = null
         fire()
         return
@@ -98,16 +104,8 @@ export interface LimitsWaitDeps {
   send(sessionId: string, text: string, run?: string): void
   /** The clock, in milliseconds; tests pass a fixed one. */
   now?(): number
-  /** Calls `fire` once at the wall time `at`; answers the cancel (default wallTimer). */
-  schedule?(at: number, fire: () => void): () => void
-}
-
-/** The end of a turn, as far as the wait needs it. */
-export interface TurnEnd {
-  isError: boolean
-  interrupted: boolean
-  /** The turn's error text, or null. */
-  message: string | null
+  /** Calls `fire` once at the wall time `at`, or before it once `sooner` says so; answers the cancel (default wallTimer). */
+  schedule?(at: number, fire: () => void, sooner?: () => boolean): () => void
 }
 
 /** The Limits wait of one run. */
@@ -124,10 +122,12 @@ export class LimitsWait {
   private windowValue: string | null = null
   private farValue = false
   private rateLimitedValue = false
+  /** Whether the last plan is a try again after RECHECK_MS, with no reset time known. */
+  private recheck = false
   /** What refused since `since`: the Limits, a passing 429 of the API, or both; the continuation and the reason of a stop name it. */
   private refusedBy = { limits: false, api: false }
   private readonly now: () => number
-  private readonly schedule: (at: number, fire: () => void) => () => void
+  private readonly schedule: (at: number, fire: () => void, sooner?: () => boolean) => () => void
 
   /** `projectId`: the Project of the run or the Orchestrator, whose account's Limits the wait reads (worfy-accounts ticket 07). */
   constructor(
@@ -185,22 +185,9 @@ export class LimitsWait {
     this.fresh = false
   }
 
-  /**
-   * The refusal a turn's end means, or null. A turn that ended with an error (not interrupted) is
-   * refused when the Session was told `rejected` during the turn, or when its error text is a refusal
-   * of the Limits; in the second case a `rejected` known from before still gives the window and time.
-   * A refusal by a quota (status `quota`) says so in the hit. A passing 429 of the API is RATE_LIMITED,
-   * whatever `rejected` was known before; its text is believed over one of this turn only when it says
-   * outright that it is not the Limits.
-   */
+  /** The refusal a turn's end means, or null (refusalOf). */
   hitOf(end: TurnEnd): LimitsHit | null {
-    if (!end.isError || end.interrupted) return null
-    if (saysNotTheLimits(end.message)) return RATE_LIMITED
-    const status = this.status
-    const rejected = status?.status === 'rejected' ? { window: status.window, resetsAt: status.resetsAt, ...(status.quota === true ? { quota: true as const } : {}) } : null
-    if (rejected !== null && this.fresh) return rejected
-    if (isLimitsRefusalText(end.message)) return rejected ?? { window: null, resetsAt: null }
-    return isPassingRateLimit(end.message) ? RATE_LIMITED : null
+    return refusalOf(end, this.status, this.fresh)
   }
 
   /**
@@ -217,6 +204,7 @@ export class LimitsWait {
     const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(mixed ? { mixed } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
+    this.recheck = plan.kind === 'recheck'
     return plan
   }
 
@@ -229,6 +217,7 @@ export class LimitsWait {
     this.windowValue = window
     this.farValue = far
     this.rateLimitedValue = rateLimited
+    this.recheck = false
     if (since === null) return
     this.since = since
     this.refusedBy = { limits: !rateLimited, api: rateLimited }
@@ -241,18 +230,47 @@ export class LimitsWait {
 
   /**
    * Waits until `at`, then calls `fire` once; answers the wait's id (isCurrent). With `at` more than
-   * MAX_WAIT_MS away, calls `awake` once MAX_WAIT_MS before it (keepAwake turns true then).
+   * MAX_WAIT_MS away, calls `awake` once MAX_WAIT_MS before it (keepAwake turns true then). A wait that is
+   * over before `at` (sooner) calls `fire` then, and its `until` is that moment.
    */
   wait(at: number, fire: () => void, awake?: () => void): number {
     this.cancel()
     this.id += 1
     this.untilValue = at
-    const cancels = [this.schedule(at, fire)]
+    const over = this.sooner(at)
+    const early = (): boolean => {
+      if (!over()) return false
+      this.untilValue = this.now()
+      return true
+    }
+    const cancels = [this.schedule(at, fire, early)]
     if (awake !== undefined && !this.keepAwake) cancels.push(this.schedule(at - MAX_WAIT_MS, awake))
     this.cancelTimer = () => {
       for (const cancel of cancels) cancel()
     }
     return this.id
+  }
+
+  /**
+   * What tells, at each look at the clock, that the wait until `at` is over before its time (worfy-polish ticket 528):
+   * - the window it waits for was refused when it began, and is not any more by newer data, while its reset is still ahead,
+   *   and no other window refuses: the Limits were reset early, or the plan was raised (mergeLimits lifts a refusal). A
+   *   window the store never knew as refused ends no wait early: nothing there says that the refusal is over;
+   * - a try again that is more than RECHECK_MS away: the clock was set back meanwhile.
+   */
+  private sooner(at: number): () => boolean {
+    const { windowValue: window, recheck } = this
+    if (recheck) return () => at - this.now() > RECHECK_MS
+    const refused = window === null || this.rateLimitedValue ? undefined : this.deps.state(this.projectId).windows[window]
+    if (window === null || refused?.status !== 'rejected' || refused.resetsAt === null) return () => false
+    const resetsAt = refused.resetsAt * 1000
+    return () => {
+      const now = this.now()
+      if (now >= resetsAt) return false
+      const state = this.deps.state(this.projectId)
+      const known = state.windows[window]
+      return known !== undefined && known.status !== 'rejected' && known.receivedAt > refused.receivedAt && limitsCheck(state, 'on-demand', now).ok
+    }
   }
 
   /**
