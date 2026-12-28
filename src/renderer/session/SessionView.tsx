@@ -17,6 +17,7 @@ import { ProjectPanel } from '../project-panel/ProjectPanel'
 import type { WorkSection } from '../project-panel/work-sections'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
+import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { showToast } from '../toast/toasts'
@@ -403,6 +404,16 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // its Vendor and the Vendor's id of it.
   const masking = claudeSessionId === null || !isVendorId(conversationVendor) ? null : { vendor: conversationVendor, id: claudeSessionId }
 
+  // A round of questions in the chat is a poll (../polls/Poll.tsx), in a Session of Claude Code; `whole`: the events begin
+  // where the Session does, so a skill not called in them was not called.
+  const polls = usePolls({
+    events,
+    whole: !pastControl && log.first === 0 && (transcriptId === undefined || (past.loaded && past.first === 0)),
+    session: conversationVendor === UNNAMED_VENDOR ? `${projectId}/${claudeSessionId ?? nodeId}` : null,
+    sessionId,
+    refusal: readOnly ?? (sessionId === null || state === 'closed' ? 'Resume this Session to answer' : null),
+  })
+
   // The transcript and the input field: the body of a plain Session, the chat of a Product Session.
   const chat = (
     <MoveToBackgroundContext.Provider value={background}>
@@ -439,6 +450,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       {/* Another Session gets a fresh log: no row stays opened from the one shown before (rows are keyed by position). */}
       <SentQuotesContext.Provider value={quotes.sentQuotes}>
       <SnippetRuns projectId={projectId} sessionId={claudeSessionId}>
+      <PollsContext.Provider value={polls}>
       <div className="w-session__transcript-slot" hidden={sequence}>
       <Transcript
         key={claudeSessionId ?? `node:${nodeId}`}
@@ -462,6 +474,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         epicLinks={orchestratorNode || orchestrator !== undefined}
       />
       </div>
+      </PollsContext.Provider>
       </SnippetRuns>
       </SentQuotesContext.Provider>
       {quotes.overlay}

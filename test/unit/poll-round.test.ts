@@ -1,11 +1,11 @@
 // The reader of a round of questions (src/shared/polls/round.ts, ADR-0131): what is a round and what stays text, which
-// options become buttons, and the limits. The samples are in test/fixtures/polls/samples.ts, all data invented.
+// options become buttons, and the limits. The samples are in test/poll-samples.ts, all data invented.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MAX_LABEL, MAX_OPTIONS, MAX_QUESTIONS, parseRound, standsIn, type PollQuestion, type Round } from '../../src/shared/polls/round'
 import { roundWords } from '../../src/shared/polls/text'
-import { good, near, SKILL_ROUND, TEMPLATE } from '../fixtures/polls/samples'
+import { good, near, SKILL_ROUND, TEMPLATE } from '../poll-samples'
 
 function round(text: string): Round {
   const read = parseRound(text)
