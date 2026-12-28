@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import {
+  INTEGRATION_AUTOPILOT_HINT,
   integrationAccounts,
   integrationOnIn,
   type Integration,
@@ -628,7 +629,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                     <Checkbox
                       checked={entry.autopilot}
                       disabled={locked}
-                      title="Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window."
+                      title={INTEGRATION_AUTOPILOT_HINT}
                       aria-label={`Available to Autopilot: ${integration.label}`}
                       onCheckedChange={(autopilot) => void setAutopilot(id, autopilot)}
                     >

@@ -1,11 +1,10 @@
-// Esc in the chat's message field (session/MessageInput.tsx, worfy-ui-kit ticket 02): one press, one
-// action. A popup of the field that already took the press (it called preventDefault) closes, and the
-// agent's turn goes on; a bare Esc during a turn interrupts it, as before.
+// Esc in the chat's message field (session/MessageInput.tsx): it closes what is open over the field and does nothing
+// else (worfy-polish ticket 560, the owner's word of 2026-12-28). It never interrupts the agent's turn; only the
+// Interrupt button does, by the mouse or the keyboard. What the press closes is tested where each layer is: the slash
+// menu in message-input-slash.test.tsx, the popovers and the ADR panel in composer-popovers.test.tsx.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
-
-const undo: (() => void)[] = []
 
 beforeEach(() => {
   vi.resetModules()
@@ -20,7 +19,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  for (const each of undo.splice(0)) each()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -28,7 +26,7 @@ async function mount(busy: boolean) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const interrupt = vi.fn()
   render(<MessageInput sessionId="s" busy={busy} history={[]} recipient="Orchestrator" onSend={() => Promise.resolve(null)} onInterrupt={interrupt} />)
-  const field = screen.getByRole('textbox', { name: 'Message Orchestrator' })
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Orchestrator' })
   /** Presses Esc in the field; true when nothing took it (its default was not prevented). */
   const escape = async (): Promise<boolean> => {
     let free = true
@@ -37,35 +35,45 @@ async function mount(busy: boolean) {
     })
     return free
   }
-  return { interrupt, escape }
-}
-
-/** A popup of the field that closes on Esc and marks the press as taken before the field sees it. */
-function popupTakesEscape(): void {
-  const take = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') event.preventDefault()
-  }
-  document.addEventListener('keydown', take, true)
-  undo.push(() => document.removeEventListener('keydown', take, true))
+  return { interrupt, escape, field }
 }
 
 describe('Esc in the message field', () => {
-  it('a press a popup of the field already took does not interrupt the turn', async () => {
-    const { interrupt, escape } = await mount(true)
-    popupTakesEscape()
-    expect(await escape()).toBe(false)
+  it.each([
+    ['once', 1],
+    ['ten times in a row', 10],
+  ])('pressed %s while the agent is busy, it interrupts nothing; the text and the focus stay, and the press goes on', async (_case, times) => {
+    const { interrupt, escape, field } = await mount(true)
+    await act(async () => {
+      field.focus()
+      fireEvent.change(field, { target: { value: 'half a message' } })
+    })
+    for (let press = 0; press < times; press++) expect(await escape()).toBe(true)
     expect(interrupt).not.toHaveBeenCalled()
+    expect(field.value).toBe('half a message')
+    expect(document.activeElement).toBe(field)
   })
 
-  it('a bare Esc while the agent is busy interrupts the turn, as before', async () => {
-    const { interrupt, escape } = await mount(true)
-    expect(await escape()).toBe(false)
-    expect(interrupt).toHaveBeenCalledTimes(1)
-  })
-
-  it('Esc with the agent idle interrupts nothing and stays free', async () => {
+  it('with the agent idle it does nothing either', async () => {
     const { interrupt, escape } = await mount(false)
     expect(await escape()).toBe(true)
     expect(interrupt).not.toHaveBeenCalled()
+  })
+})
+
+describe('the Interrupt button of the message field', () => {
+  it('interrupts by a click, is a button the Tab key reaches, and names no key', async () => {
+    const { interrupt } = await mount(true)
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Interrupt' })
+    // Enter and Space press a native button by themselves (jsdom does not; test/e2e/layers-popover.spec.ts does).
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.disabled).toBe(false)
+    expect(button.tabIndex).toBe(0)
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(button)
+    expect(interrupt).toHaveBeenCalledTimes(1)
+    expect(button.querySelector('kbd')).toBeNull()
+    expect(`${button.title}${button.getAttribute('aria-keyshortcuts') ?? ''}`).not.toMatch(/esc/iu)
   })
 })

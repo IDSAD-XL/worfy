@@ -152,8 +152,8 @@ export interface ConnectDeps {
   /** harness/profiles/draft.schema.json of the Harness this build carries, as the file has it; the Session gets `sessionSchema` of it. */
   draftSchema: () => Record<string, unknown>
   /**
-   * Puts the folder into the list and makes it active; with `keepActive` (a Linked machine connects
-   * it, worfy-link ticket 11) the active Project of this Machine stays as it is.
+   * Puts the folder into the list and makes it active; with `keepActive` the active Project of
+   * this Machine stays as it is: the caller opens the new one itself (openUnlessUnsaved, open.ts), or is a Linked machine.
    */
   add: (root: string, options: { keepActive: boolean }) => Promise<AddOutcome>
   /** Where a reason goes besides the answer; console.warn by default. */
@@ -605,8 +605,8 @@ export class ProjectConnector {
   }
 
   /**
-   * Step 6: the write through bin/project-connect, then the folder into the list. `keepActive`: the
-   * caller is a Linked machine, and the active Project of this Machine stays as it is.
+   * Step 6: the write through bin/project-connect, then the folder into the list. `keepActive`:
+   * the active Project of this Machine stays as it is.
    */
   async write(root: string, draft: ProfileDraft, options: { keepActive?: boolean } = {}): Promise<WriteOutcome> {
     const inspected = await inspectFolder(root, this.deps.git)

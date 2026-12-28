@@ -21,6 +21,9 @@
 // a hard-deny area in either wins. Among the areas that hold a path the deepest wins, so the Run's
 // folder inside worfy's data folder is a root, and a hard area and a root of the same path are hard.
 //
+// One place inside the Harness home is not hard: `projects/<name>/workflow/`, the default Workflow folder of a Silent
+// mode Project (workflowHomeOf). It is no root either: a write there is outside, as in any other Workflow folder.
+//
 // A glob target (`<folder>/*.log`, the last component only, as shell.ts writes it) is judged by every
 // entry of the folder the pattern can match — dot files and any case too, whatever the shell's options:
 // an entry that is a link, is hard or lies outside makes the target so. A glob directly in a root is the
@@ -457,6 +460,25 @@ function walk(path: string, roots: Roots): Walked {
 
 type Match = { kind: 'root'; root: Root; exact: boolean } | { kind: 'hard'; area: HardArea } | null
 
+/**
+ * The Harness home whose `projects/<name>/workflow/` holds `path`, or null: the default Workflow folder of a Silent mode
+ * Project, where agents write its Tickets and specs. The Profile and the rules beside it are not in it. A delete of the
+ * folder itself is not either. The guard of the Harness opens the same place (inWorkflowFolder, protected-areas.cjs).
+ */
+function workflowHomeOf(path: string, roots: Roots, use: TargetUse): string | null {
+  const win = roots.platform === 'win32'
+  const caseless = win || roots.platform === 'darwin'
+  for (const [n, area] of roots.hard.entries()) {
+    if (area.category !== 'harness-home') continue
+    for (const home of [area.path, roots.realHard[n] ?? null]) {
+      if (home === null || !within(path, joinPath(home, 'projects', win), caseless, roots.platform)) continue
+      const [name, folder, ...rest] = componentsOf(path, win).slice(componentsOf(home, win).length + 1)
+      if (name !== undefined && folder !== undefined && keyOf(folder, caseless, roots.platform) === 'workflow' && (use !== 'delete' || rest.length > 0)) return home
+    }
+  }
+  return null
+}
+
 /** The area that holds `path` (a key form is made here): the deepest; a hard one on a tie. */
 function matchOf(path: string, roots: Roots, use: TargetUse): Match {
   const win = roots.platform === 'win32'
@@ -476,10 +498,12 @@ function matchOf(path: string, roots: Roots, use: TargetUse): Match {
       if (area !== null) consider(area, win, { kind: 'root', root, exact: same(path, area, win, roots.platform) })
     }
   })
+  const workflowHome = workflowHomeOf(path, roots, use)
   roots.hard.forEach((area, n) => {
     if (use === 'read' && !area.reads) return
     for (const each of [area.path, roots.realHard[n] ?? null]) {
-      if (each !== null) consider(each, caseless, { kind: 'hard', area })
+      // In a Workflow folder the Harness home is not hard, nor an area that holds it (~/.claude); one inside the folder is.
+      if (each !== null && !(workflowHome !== null && use !== 'read' && within(workflowHome, each, caseless, roots.platform))) consider(each, caseless, { kind: 'hard', area })
     }
   })
   return found.best

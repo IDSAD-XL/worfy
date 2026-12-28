@@ -33,6 +33,7 @@ export const order = 72
 export const title = 'Integrations'
 export const group: SettingsGroup = 'Workspace'
 export const icon: SettingsIconName = 'plug'
+export const searchWords = 'accounts services connectors MCP sign in sign out remove clean up Jira Slack'
 
 const STATUS_TEXT = { 'signed-in': 'Signed in', 'needs-sign-in': 'Sign-in needed', error: 'Error', checking: 'Checking' } as const
 

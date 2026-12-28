@@ -212,7 +212,6 @@ test('a png and a pdf dropped on the Orchestrator transcript: chips, then a thum
     await window.screenshot({ path: test.info().outputPath('full-size.png') })
     await window.keyboard.press('Escape')
     await expect(overlay).toHaveCount(0)
-    // Escape went to the picture, not to the Session: no turn was interrupted.
     await expect(view.getByTestId('session-state')).toHaveText('idle')
     sessionId = await orchestratorSessionId(window)
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/)

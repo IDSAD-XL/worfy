@@ -278,6 +278,28 @@ describe('Sessions under «All Projects»', () => {
 })
 
 describe('ADR under «All Projects»', () => {
+  it('reads them again when a collapsed sidebar opens on the section, and not while it is collapsed (worfy-polish ticket 554)', async () => {
+    await mountSection('AdrSection')
+    const { showSidebarSection } = await import('../../src/renderer/shell/sidebar-scope')
+    const { acceptAppSettings } = await import('../../src/renderer/settings/useAppSettings')
+    const { defaultAppSettings } = await import('../../src/shared/settings/app-settings')
+    const sidebar = (revision: number, normal: boolean) => act(async () => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision }))
+    const reads = () => asked.filter((call) => call.channel === 'docs.adrs').length
+    act(() => showSidebarSection('AdrSection'))
+    await screen.findByText('Beta second')
+    expect(reads()).toBe(2)
+    await sidebar(1, false)
+    expect(reads()).toBe(2)
+    ADRS[BETA.id]!.push(adr('0003', 'Beta third'))
+    try {
+      await sidebar(2, true)
+      expect(await screen.findByText('Beta third')).toBeTruthy()
+      expect(reads()).toBe(4)
+    } finally {
+      ADRS[BETA.id]!.pop()
+    }
+  })
+
   it("reads the other Projects' ADRs once each when the section comes into the panel, and lists them after the open Project's", async () => {
     await mountSection('AdrSection')
     await screen.findByText('Alpha first')

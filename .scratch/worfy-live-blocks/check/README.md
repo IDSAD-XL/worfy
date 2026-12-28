@@ -1,0 +1,63 @@
+# The check of Ticket 01: which form of a round of questions wins
+
+Two forms of the same round, on real models, before any code of the app:
+
+- **Form A**: the format the skill `grilling` already writes (`❓ **Q1** - **title**: …`, `➡️ …`). The model gets no instruction. `form-a.mjs` reads it.
+- **Form B**: a fenced block `worfy-ui`. The model gets `instruction-b.md` from a hook at the moment the skill is called. `form-b.mjs` reads it.
+
+36 answers: 3 invented plans (two in Russian, one in English) x 2 models (Opus 5.6, Sonnet 5.6) x 2 forms x 3 repeats. Plus 6 answers where the person asks for a file
+that holds somebody else's round in both forms: 2 models x 3 requests, one of them with the instruction of form B present. Only the first round of each interview is measured.
+
+## Run
+
+```
+node samples.test.mjs      # the parsers on 12 rounds, 12 near misses and some blocks
+node run.test.mjs          # the whole runner on a stand-in for the SDK
+export WORFY_TREE=<tree of worfy with node_modules>   # not needed inside the repository
+node run.mjs --dry         # the 42 answers as a list; no call, no token
+HX_TOKEN_FILE=<file> node run.mjs --smoke    # 2 answers: the price, and whether the hook fires
+HX_TOKEN_FILE=<file> node run.mjs            # all 42, six at once
+```
+
+After `--smoke`, look at three things before the rest: "the skill was called 1 of 1" in both forms, "the instruction came 1 of 1" in form B, and the price of an answer. The
+price of the whole run is not known before that: no earlier measurement had the skill in it.
+
+Answers go to `out/<time>/`, one JSON file each. An answer that ended with an error: `HX_TOKEN_FILE=<file> node run.mjs --again out/<time>`.
+
+## Labels
+
+The script counts rounds, questions, advice and tokens by itself. It cannot know which options a person sees in a text, so one step is done by eye.
+Open `out/<time>/labels.json`: one entry for each question of form A. Fill in two fields:
+
+- `eye`: how many options the question offers to choose from; 0 when it is open or a plain yes/no. Entries with no sign of options already have 0.
+- `right`: only where `parser` is not empty: true when these are exactly the options of the text, false when one is missing, extra or cut in a wrong place.
+
+Then `node run.mjs --score out/<time>` prints the table and the verdict. The verdict is not printed while a label is missing.
+
+## The rule
+
+The numbers are fixed here before the run; `verdict` in `run.mjs` applies them.
+
+1. A form passes when at least 17 of its 18 rounds read and none of the 6 foreign rounds is drawn as a poll.
+2. A wrong button is worse than none. If form A made one, the rule of the parser that made it is narrowed, then `--reparse` and `--score`. Such a question counts as one without buttons.
+3. Form A wins when it passes, unless form B passes too and all of this holds: form A gives no right buttons for at least 30 % of all its questions, form B asks at least 80 %
+   as many questions per round, and form B leaves out the advice no more than 5 percentage points more often.
+4. Neither passes: no code, back to the spec.
+
+Why 30 %: a round has about five or six questions, so it is about two of them a round where the person types what a button could say. Below that, "Yes" and a field for own words are enough.
+
+When a parser was changed because of these answers, they no longer prove it. Ask for 18 new ones: `node run.mjs --forms A --no-foreign`, and look at "rounds that read".
+
+## What to know
+
+- The token is read from the file that `HX_TOKEN_FILE` names. It is never printed, and `<token>` stands in its place in everything saved.
+- Each answer gets its own temporary HOME and an empty project, deleted afterwards. No settings of this computer are read. The model has Skill, Read, Glob and Grep; reading outside
+  the temporary project is refused. No shell, no writing, no network tool, no Subagent.
+- The plugin is the folder `harness` of the tree in `WORFY_TREE` (default: the repository this folder lies in), with its own hooks, as in worfy. They add their rules to the input of both forms equally.
+- Thinking is off, as in the earlier measurement of 150 answers. In a real Session it may be on.
+- `Question` of form B has a field for the advice, which the measured notation did not have: without it an open question could not carry one.
+- The text of a foreign round is recognised because the Session has read it before: a question that stands word for word in a result of a tool or in a message of the person is a copy.
+  The table also shows how many would be drawn without this look.
+- A translated or reworded copy is not recognised. The check does not cover it.
+- Codex, compaction, a Session that goes on in a terminal, and later rounds are not covered.
+- The samples were written by the author of the parser. 24 of 24 says that the parser does what was meant, not that models write this way.

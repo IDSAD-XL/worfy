@@ -93,6 +93,11 @@ the fast-forward. With `pr-green-ci`:
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN> --pr <repo>#<N> --pr <repo>#<N>   # several Repo: lines: one --pr per repository, once all are merged
 ```
 
+With `parallel: worktrees` the ticket's worktree and those of its reviewers go right after the merge, not
+when the epic ends: the block of skill `/worfy:epic-wave`, section 4, "Cleanup after the merge" in
+`step-4-order-deploy-and-documents.md`, which keeps a tree that still holds unsaved work.
+A session that entered the tree with `EnterWorktree` leaves it first: `ExitWorktree` with `action: "keep"`.
+
 With `deploy` in the Pipeline (section 0) `ticket done` waits for the deploy: skill
 `/worfy:epic-wave`, section 4, "Deploy before close" in `step-4-order-deploy-and-documents.md` — who deploys, and the block that says whether
 the merge commit is deployed. `DEPLOYED=none` — the ticket stays `claimed` with its PR merged, and

@@ -215,7 +215,7 @@ action counts only while its check does not pass, so a cause fixed outside worfy
 ### Behaviour
 
 Getting started is a floating panel in the top right corner of the window, under the toolbar. While the window shows the Session
-view, the panel stands lower: under the Session's header and the place of its find bar, so Hide tools, Interrupt and the ⌘F find
+view, the panel stands lower: under the Session's header and the place of its find bar, so "Detailed", Interrupt and the ⌘F find
 bar stay uncovered. It is about 320 px wide and as
 tall as its content, up to 70 % of the window; only a smaller window makes its content scroll inside. It holds six steps that take
 one Ticket of the Demo project from the Orchestrator through review to merge. It blocks nothing and is never a modal window.
@@ -307,7 +307,7 @@ project" and "Remove the demo project". "Show steps" brings the list back until 
 from. The Command palette's "Getting started" shows the panel again at any time, expanded and with the focus on its heading, with or
 without a Project.
 "Connect your own project" under the steps is not part of the demo: "Connect…" opens the same "Add project" as "+" of Projects,
-and so does "Connect your own project" of Done. Both work while the sidebar is hidden, and leave it hidden.
+and so does "Connect your own project" of Done. Both work while the sidebar is collapsed, and leave it collapsed.
 While Codex is in this build, the footer has the link "Use Codex too" between "worfy Guide" and "Skip", under the steps and under
 Done alike. It is optional and not a step: nothing marks it, and the count `n/6` leaves it out. It opens Settings → Vendors, where
 the sign-in is ([Vendors](vendors.md)). Leaving it alone changes nothing; the sign-in to Claude Code stays a check of step 1. It
@@ -383,7 +383,9 @@ no prices.
    one commit.
 4. Connecting the project to the Harness, with its own Profile `worfy-demo`.
 5. Adding the project to the list.
-6. Opening the Orchestrator. The Project then becomes active. No message is sent.
+6. Opening the Orchestrator. The Project then becomes active. No message is sent. While a page of the Project on screen may
+   hold unsaved changes, that one stays until "Leave with unsaved changes?" is answered ([Browser](browser.md)); after
+   "Stay" the demo waits in the list.
 
 **When it cannot be created.** The step shows "Could not create the demo project:" and the reason. The main reasons:
 

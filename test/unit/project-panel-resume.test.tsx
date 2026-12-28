@@ -46,6 +46,7 @@ const { useAskDrafts } = await import('../../src/renderer/project-panel/ask-draf
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
+const { useAskedSchedule } = await import('../../src/renderer/schedules/open')
 const { useStartModal } = await import('../../src/renderer/autopilot/start-modal')
 const { toasts } = await import('../../src/renderer/toast/toasts')
 
@@ -466,6 +467,8 @@ describe('Schedules', () => {
     expect(body().getByText('gh: API rate limit exceeded')).toBeTruthy()
     await click(body().getByRole('button', { name: 'Resume' }))
     expect(useNavigation.getState().view).toBe('schedules')
+    // On its own card (worfy-polish ticket 543; test/unit/schedules-view.test.tsx).
+    expect(useAskedSchedule.getState()).toEqual({ id: 'sch-1', waits: true })
   })
 
   it('a Schedule that needs Accept is a line Review that leads to the Schedules view', async () => {
@@ -473,6 +476,7 @@ describe('Schedules', () => {
     expect(lines().map((each) => each.getAttribute('data-kind'))).toEqual(['schedule-accept'])
     await click(within(lines()[0]!).getByRole('button', { name: /^Review: Weekly digest\. Changed since the last Accept/ }))
     expect(useNavigation.getState().view).toBe('schedules')
+    expect(useAskedSchedule.getState()).toEqual({ id: 'sch-2', waits: true })
   })
 })
 

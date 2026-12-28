@@ -45,6 +45,7 @@ import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../.
 import { NO_SIGN_IN, SIGN_IN_REPLACED, type SignInVia, type SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore, type IntegrationSecrets } from '../store'
+import { keysOf } from '../private-parts'
 import { couldNotReach, MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
 export type { SignInVia, SignInWay }
@@ -951,9 +952,9 @@ export class IntegrationOAuth {
    */
   private async run(integration: Integration & { transport: { kind: 'http'; url: string } }, attempt: Attempt, signal: AbortSignal, onKept: () => void): Promise<IntegrationSignIn> {
     const id = integration.id
-    /** What no message may carry, though a service may quote the request in its answer: the state, the verifier, the code. */
-    const secrets: string[] = []
-    const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(formEncoded)], integration.transport.url)
+    /** What no message may carry, though a service may quote the request in its answer: a key in the address, the state, the verifier, the code. */
+    const secrets: string[] = keysOf(integration.transport)
+    const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(formEncoded)])
     const stopped = new Promise<never>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason as Error))
     })

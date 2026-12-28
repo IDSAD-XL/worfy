@@ -6,6 +6,7 @@
 # with its ready /worfy:epic-wave command (or, with no ticket ready, what to wait for) and the journal; without a state file it says land has not run; a brief saved in the run folder names the
 # state file for the next session; an unknown epic is exit 1; the output stays under 12 000 bytes; and the run
 # writes nothing and asks gh only to read.
+# With --save it writes the brief into a run folder of its epic, and into no other place, and prints the two report lines.
 # gh is always the stub: no network, no real gh, no credential.
 # Run: bash harness/bin/tests/wave-brief.test.sh; exit code 0 — everything passed.
 set -u
@@ -221,7 +222,11 @@ brief many; rc=$?
     && ok "next wave, 110 ready tickets: the whole command, not cut" || bad "next wave, 110 ready: exit $rc: $(section 'Next wave' | head -c 600)"
 
 # --- 3. a brief saved in the run folder names the state file for the next session --------------------------
-(cd "$R" && "$WB" e --land "$(tn "$S")") >"$NEW/wave-brief.txt"
+brief e --land "$(tn "$S")" --save "$(tn "$NEW")"; rc=$?
+[ "$rc" = 0 ] && [ "$(sed -n 1p "$T/out")" = "Wave brief: $(np "$NEW/wave-brief.txt")" ] && sed -n 2p "$T/out" | grep -q '^Next wave: /worfy:epic-wave tickets 0' \
+    && [ "$(wc -l <"$T/out" | tr -d ' ')" = 2 ] && grep -qF "Land state: $(np "$S")" "$NEW/wave-brief.txt" && grep -qF "saved brief: $(np "$NEW/wave-brief.txt")" "$NEW/wave-brief.txt" \
+    && [ -z "$(find "$NEW" -name '*.tmp')" ] \
+    && ok "--save: the brief is in the run folder, the output is the two lines of the report" || bad "--save: exit $rc: $(cat "$T/out" "$T/err")"
 brief e; rc=$?
 [ "$rc" = 0 ] && in_section Land 'LAND=unverified' && in_section Journal "saved brief: $(np "$NEW/wave-brief.txt")" \
     && ok "saved brief: a bare run reads the state file it names" || bad "saved brief: exit $rc: $(section Land) / $(section Journal)"
@@ -231,9 +236,51 @@ brief e
 in_section Land 'LAND=unverified' && in_section Journal "run folder: $(np "$RUNS/e-wave-20261029T080000Z")" && in_section Journal 'decision log: none in it' \
     && ok "saved brief: found in an older run folder when the newest has none" || bad "saved brief, newer folder: $(section Land) / $(section Journal)"
 
-# the next wave merged nothing and saves without --land: the shell creates its wave-brief.txt empty before
-# wave-brief runs, and that empty file must not hide the state file the brief before it named
+# --save writes into a run folder of this epic only. Each refusal is exit 2 (folders beside it, a folder below one, a
+# link), and nothing is written: no file, no folder, no call of gh.
 W3="$RUNS/e-wave-20261029T080000Z"
+mkdir -p "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z"
+# the-e: an epic whose name ends as this one's; the last one has more after the time
+bad_folders=("$RUNS/marks" "$RUNS" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z" "$RUNS/e-wave-20261029T080000Z-old" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z" "$RUNS/nosuch/e-wave-20261029T080000Z")
+# Windows makes no symbolic link without a right the runner lacks
+ln -s "$T/e-wave-20261029T080000Z" "$RUNS/e-wave-20261028T000000Z" 2>/dev/null
+[ -L "$RUNS/e-wave-20261028T000000Z" ] && bad_folders+=("$RUNS/e-wave-20261028T000000Z")
+: >"$GHD/log"; find "$HARNESS_HOME" "$T/e-wave-20261029T080000Z" | sort >"$T/tree-before"
+wrong=""
+for f in "${bad_folders[@]}"; do
+    brief e --save "$(tn "$f")"; rc=$?
+    [ "$rc" = 2 ] && grep -qF 'nothing written' "$T/err" && [ ! -s "$T/out" ] || wrong="$wrong [$f: exit $rc: $(cat "$T/err")]"
+done
+find "$HARNESS_HOME" "$T/e-wave-20261029T080000Z" | sort >"$T/tree-after"
+[ -z "$wrong" ] && cmp -s "$T/tree-before" "$T/tree-after" && [ ! -s "$GHD/log" ] \
+    && ok "--save: ${#bad_folders[@]} folders that are no run folder of the epic -> exit 2, nothing written" || bad "--save refusals:$wrong $(diff "$T/tree-before" "$T/tree-after")"
+rm -f "$RUNS/e-wave-20261028T000000Z"
+rmdir "$W3/e-wave-20261029T080000Z" "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z"
+brief e --save; rc=$?
+[ "$rc" = 2 ] && grep -qF 'usage: wave-brief' "$T/err" && ok "--save without a folder -> exit 2 with the usage" || bad "--save without a folder: exit $rc"
+# a wave whose decision log was not written has no run folder yet: --save makes it
+brief d --save "$(tn "$RUNS/d-wave-20261029T080000Z")"; rc=$?
+[ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$RUNS/d-wave-20261029T080000Z/wave-brief.txt" && sed -n 2p "$T/out" | grep -qx 'Next wave: no command: every ticket of the epic is done' \
+    && ok "--save: a run folder that is not there yet is made" || bad "--save, new folder: exit $rc: $(cat "$T/out" "$T/err")"
+# and the brief of the next wave names its own folder, not the one of the wave before
+brief d --save "$(tn "$RUNS/d-wave-20261030T080000Z")"; rc=$?
+[ "$rc" = 0 ] && grep -qxF -- "run folder: $(np "$RUNS/d-wave-20261030T080000Z")" "$RUNS/d-wave-20261030T080000Z/wave-brief.txt" && ! grep -qF 'd-wave-20261029T080000Z' "$RUNS/d-wave-20261030T080000Z/wave-brief.txt" \
+    && ok "--save without a decision log: the brief names the folder of its own wave" || bad "--save, own folder: exit $rc: $(grep -F 'run folder' "$RUNS/d-wave-20261030T080000Z/wave-brief.txt")"
+# saved again, the file is replaced whole; a link of its name is replaced too, and the file it points at keeps its text
+D1="$RUNS/d-wave-20261029T080000Z"
+printf 'old\n' >"$D1/wave-brief.txt"
+brief d --save "$(tn "$D1")"; rc=$?
+[ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" && ! grep -qx 'old' "$D1/wave-brief.txt" \
+    && ok "--save: a second save replaces the brief" || bad "--save, again: exit $rc: $(cat "$T/out" "$T/err")"
+printf 'mine\n' >"$T/outside.txt"; rm -f "$D1/wave-brief.txt"
+if ln -s "$T/outside.txt" "$D1/wave-brief.txt" 2>/dev/null && [ -L "$D1/wave-brief.txt" ]; then
+    brief d --save "$(tn "$D1")"; rc=$?
+    [ "$rc" = 0 ] && [ ! -L "$D1/wave-brief.txt" ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" && [ "$(cat "$T/outside.txt")" = mine ] \
+        && ok "--save: a link of the file's name is replaced, not followed" || bad "--save, a link of the file: exit $rc: $(cat "$T/out" "$T/err") outside: $(cat "$T/outside.txt")"
+fi
+
+# the next wave merged nothing and saves without --land by a redirection, as before --save: the shell creates its
+# wave-brief.txt empty before wave-brief runs, and that empty file must not hide the state file the brief before it named
 (cd "$R" && "$WB" e) >"$W3/wave-brief.txt"; rc=$?
 [ "$rc" = 0 ] && grep -qF "Land state: $(np "$S")" "$W3/wave-brief.txt" && grep -qF 'LAND=unverified' "$W3/wave-brief.txt" \
     && ok "saved brief: a save without --land carries the state file of the brief before it" || bad "saved brief, empty file: exit $rc: $(cat "$W3/wave-brief.txt")"

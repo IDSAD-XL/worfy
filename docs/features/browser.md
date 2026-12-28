@@ -20,8 +20,11 @@ resized by its handles, down to 360 by 200.
 address, also on the one the bar already shows. An address without `://` gets `https://`. A `scheme://`
 other than `http` or `https`, text with spaces, or an address that still makes no valid URL is refused and the bar is
 marked invalid. Esc leaves the bar as it was and does nothing else. A new Browser has no address and shows an empty
-page. The address a page reaches, by a link or by the bar, is kept
-in the Node, so the bar shows it and a restart opens it again. This is not a step of ⌘Z. Back and Forward are inactive
+page. The address a page reaches, by a link, a redirect or the bar, is kept
+in the Node, so the bar shows it and a restart opens it again. An address that gives no page, such as a download, leaves
+the page and the bar on the address before; one whose server refuses stays in the bar, over the error page. Text typed and
+not sent yet stays while the page moves on by itself, and while another app is in front; it goes with Esc or a click
+elsewhere. This is not a step of ⌘Z. Back and Forward are inactive
 at the ends of the page's history. All three are inactive while this window has no ready page of the Browser, which
 includes a frame that shows frames from another window.
 
@@ -105,6 +108,16 @@ do, and the others are marked.
 and main scrolls it back, but only the page that went to sleep: on another address, typed while it slept or one the
 site sends it on to, the page stays where it opens. A wake is a reload, so a form without a `beforeunload` handler loses what was typed. An
 Asleep Browser with a picture stays Asleep when a screen shows it again.
+
+**Leaving the Project.** Another Project on the screen closes the pages of the one before. So do the removal of the
+Project and the window's move to another Machine. Main asks the open pages first. When one has a `beforeunload` handler,
+"Leave with unsaved changes?" names each such Browser by its profile and address. "Stay" keeps the Project and the
+pages, and so does Esc; a click beside the question does nothing. "Leave and lose the changes" goes on. A page that gives
+no answer within half a second is named too, with the words that it did not answer. A page whose process crashed is not.
+Without a Live Browser in the Project nothing is asked and the change is as fast as before. Every way to another Project
+asks: the sidebar, the Command palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of
+Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". Closing the
+window, quitting worfy and View ▸ Reload do not ask.
 
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its
 Browsers sleep, main forgets them. The next first screen of the Project wakes its Browsers up to the limit, those it
@@ -324,6 +337,7 @@ and its modifiers go to the page as they are.
 | The sidebar and the viewport | `src/renderer/canvas/nodes/BrowserSidebar.tsx`, `src/renderer/canvas/nodes/browser-viewport.ts` |
 | The layer of pages; no mouse for them during a gesture | `src/renderer/canvas/overlays/BrowserLayer.tsx`, `src/renderer/canvas/overlays/browser-pages.ts`, `src/renderer/canvas/nodes/frames-step-aside.ts` |
 | The window's side of control, frames and lives | `src/renderer/browser/control.ts`, `src/renderer/browser/frames.ts`, `src/renderer/browser/lives.ts` |
+| The question before the pages of a Project close | `src/renderer/projects/leave-question.ts`, `src/renderer/projects/LeaveQuestion.tsx`, `leaving` of `src/main/browser/live.ts` |
 | Settings → Browser; Family | `src/renderer/settings/BrowserSection.tsx`, `src/shared/settings/app-settings.ts`, `src/renderer/canvas/family.ts` |
 | How an implementer uses a Browser | `harness/skills/ship-ticket/implementer-browser-checks.md` |
 
@@ -340,6 +354,8 @@ sends `browser.input` and `browser.navigate`.
 - `test/e2e/browser.spec.ts`: the frame, address, history, restart, Open bar.
 - `test/e2e/browser-layer.spec.ts`, `test/e2e/browser-focus.spec.ts`, `test/e2e/browser-viewport.spec.ts`: the page.
 - `test/e2e/browser-sleep.spec.ts`, `test/unit/browser-sleep.test.ts`: the rules and the limit.
+- `test/unit/leave-question.test.tsx`: each way out of the Project with unsaved changes, without them, and with a page that
+  gives no answer.
 - `test/e2e/browser-mcp.spec.ts`, `test/contract/browser-tools.test.ts`: the tools, origins, passwords, takeover,
   sign-in.
 - `test/contract/browser-lifecycle.test.ts`, `test/e2e/browser-family.spec.ts`: leaving with a Session, ⌘Z, Family.

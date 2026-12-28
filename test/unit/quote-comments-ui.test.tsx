@@ -782,6 +782,61 @@ describe('sending a round', () => {
     expect(screen.queryByTestId('quote-tray')).toBeNull()
   })
 
+  describe('in the window of a Linked machine, whose transcript has the times of its own clock (worfy-polish ticket 523)', () => {
+    const BEHIND = 5 * 60_000
+    beforeEach(() => globalThis.history.replaceState(null, '', '/?machine=pc'))
+    afterEach(() => globalThis.history.replaceState(null, '', '/'))
+
+    it('its clock is five minutes behind: the round is sent once its prompt is in the transcript read after a restart', async () => {
+      const { text } = await sendRound()
+      cleanup()
+      flushQuotes()
+      forgetQuotesInMemory()
+      render(<Harness prompts={[{ text: 'another message', at: Date.now() }]} />)
+      expect(readQuotes(storeKey).pending).toHaveLength(1)
+      cleanup()
+      render(<Harness prompts={[{ text, at: Date.now() - BEHIND }]} />)
+      expect(readQuotes(storeKey).pending).toEqual([])
+      expect(readQuotes(storeKey).rounds.map((each) => each.message)).toEqual([text])
+    })
+
+    it('an earlier message with the same text is not its prompt, its clock ahead or not; the next one is', async () => {
+      const first = await sendRound()
+      const earlier = { text: first.text, at: Date.now() + BEHIND }
+      first.rerender(<Harness prompts={[earlier]} />)
+      expect(readQuotes(storeKey).pending).toEqual([])
+      act(() => forgetQuotesInMemory())
+      localStorage.clear()
+      cleanup()
+      // The same comments once more, the earlier message in the transcript.
+      render(<Harness prompts={[earlier]} />)
+      await commentOn('m2#0', 'slow', 'Why slow?')
+      await commentOn('m1#0', 'the lint step', 'Keep it.')
+      const composed = await seen.current!.compose({ text: 'Thanks.', attachments: [] })
+      if ('error' in composed) throw new Error(composed.error)
+      act(() => seen.current!.sent(composed.round, composed.message.text))
+      expect(composed.message.text).toBe(first.text)
+      expect(readQuotes(storeKey).pending).toHaveLength(1)
+      cleanup()
+      flushQuotes()
+      forgetQuotesInMemory()
+      const { rerender } = render(<Harness prompts={[earlier]} />)
+      expect(readQuotes(storeKey).pending).toHaveLength(1)
+      rerender(<Harness prompts={[earlier, { text: first.text, at: Date.now() - BEHIND }]} />)
+      expect(readQuotes(storeKey).pending).toEqual([])
+    })
+
+    it('the prompt that comes before the answer of Send is its prompt', async () => {
+      const { rerender } = render(<Harness />)
+      await commentOn('m2#0', 'slow', 'Why slow?')
+      const composed = await seen.current!.compose({ text: '', attachments: [] })
+      if ('error' in composed) throw new Error(composed.error)
+      rerender(<Harness prompts={[{ text: composed.message.text, at: Date.now() }]} />)
+      act(() => seen.current!.sent(composed.round, composed.message.text))
+      expect(readQuotes(storeKey).pending).toEqual([])
+    })
+  })
+
   it('a Codex round with images is sent after a restart: its prompt keeps the attachment lines', async () => {
     const { text } = await sendRound()
     cleanup()

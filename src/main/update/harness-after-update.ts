@@ -6,11 +6,12 @@
 //
 // `update/restart.json` (src/main/update/restart.ts) says that the last run ended in such a restart
 // and which copy it went to. The start reads it after settleLastRestart and takes it: the record is
-// marked `harnessTaken` before anything is installed, so an install that fails, or a worfy that ends
+// marked `harnessTaken` by the copy it names before anything is installed, so an install that fails, or a worfy that ends
 // during it, is never tried again without a press. The record itself stays: previousCopy names the
 // copy kept as previous by it (`<semver>+<short SHA>`, spec "Texts"), and the next restart replaces
 // it. When the copy that runs is not the one the file names (the swap or the roll back did not
-// happen) nothing is installed.
+// happen, or worfy was opened by hand before it did) nothing is installed, and the record is left for the
+// copy it names.
 //
 // Nothing here imports electron: src/main/index.ts gives it the app's installer, and its tests a
 // sandboxed one.
@@ -58,12 +59,12 @@ export function isRestartCopy(record: RestartRecord, bundled: string | undefined
 }
 
 /**
- * Takes restart.json, once: reads it and marks it `harnessTaken`, in one synchronous run. Undefined
- * when there is none, when it was taken already, when it does not read (readJsonFile sets such a file
+ * Takes restart.json, once: reads it and, when it names this copy, marks it `harnessTaken`, in one synchronous run.
+ * Undefined when there is none, when it was taken already, when it does not read (readJsonFile sets such a file
  * aside), or when the mark could not be written: an install kept on every start without a press would
  * be worse than one missed.
  */
-function takeRecord(dir: string): RestartRecord | undefined {
+function takeRecord(dir: string, bundled: string | undefined): RestartRecord | 'other-copy' | undefined {
   const file = restartFile(dir)
   if (!existsSync(file)) return undefined
   let record: RestartRecord | undefined
@@ -74,6 +75,7 @@ function takeRecord(dir: string): RestartRecord | undefined {
     return undefined
   }
   if (record === undefined || record.harnessTaken === true) return undefined
+  if (!isRestartCopy(record, bundled)) return 'other-copy'
   try {
     writeJsonFile(file, restartRecordSchema, { ...record, harnessTaken: true })
   } catch (error) {
@@ -90,9 +92,9 @@ function takeRecord(dir: string): RestartRecord | undefined {
  * in the Update state for the toast. Never rejects.
  */
 export async function installHarnessAfterUpdate({ dir, stateFile, bundled, installer, onChange }: AfterUpdateOptions): Promise<AfterUpdateOutcome> {
-  const record = takeRecord(dir)
+  const record = takeRecord(dir, bundled)
   if (record === undefined) return 'none'
-  if (!isRestartCopy(record, bundled)) return 'other-copy'
+  if (record === 'other-copy') return record
 
   let outcome: AfterUpdateOutcome
   try {

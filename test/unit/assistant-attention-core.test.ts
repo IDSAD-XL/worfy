@@ -338,6 +338,8 @@ describe('keeping the items', () => {
     time.add(HOUR)
     expect(() => core.tick()).not.toThrow()
     expect(core.items(PROJECT).map((item) => item.kind)).toEqual(['waiting'])
+    // Each minute again, and one line in the log.
+    core.tick()
     expect(logs).toEqual([expect.stringContaining('p-broken')])
   })
 })
@@ -462,5 +464,132 @@ describe('a batch of changes', () => {
     core.ingest(waits(2, 'r1'))
     // The new file when the scope is first kept, then one write per change.
     expect(Object.fromEntries(writes)).toEqual({ [PROJECT]: 3 })
+  })
+})
+
+describe('a write the disk refused (worfy-polish 533)', () => {
+  /** A core whose disk refuses every write while `full`. */
+  const over = () => {
+    const root = dataRoot()
+    const files = attentionFileStore(attentionPaths(root.projectDir, root.root))
+    const disk = { full: false }
+    const store = {
+      read: files.read,
+      write: (scope: string | null, file: Parameters<typeof files.write>[1]) => {
+        if (disk.full) throw new Error('ENOSPC: no space left on device')
+        files.write(scope, file)
+      },
+    }
+    const time = clock('2026-11-13T09:00:00Z')
+    const make = (): AttentionCore => new AttentionCore({ now: time.now, store, settings: () => ({ timeZone: 'Europe/Berlin' }), projects: () => [PROJECT], log: () => undefined })
+    return { disk, time, make, core: make() }
+  }
+
+  it('is tried again at the next tick: the item is there after a restart, and the listeners hear of it', () => {
+    const { disk, make, core } = over()
+    core.items(null)
+    core.items(PROJECT)
+    disk.full = true
+    expect(() => core.ingest(waits(1, 'r1'))).toThrow('ENOSPC')
+    core.tick()
+    expect(make().items(PROJECT)).toEqual([])
+    const heard: (string | null)[] = []
+    core.subscribe((scope) => heard.push(scope))
+    disk.full = false
+    core.tick()
+    expect(make().items(PROJECT)).toHaveLength(1)
+    // Written once: the next tick has nothing to write.
+    core.tick()
+    expect(heard).toEqual([PROJECT])
+  })
+
+  it('does not hide the item from the takers: they arm their rules, and a repeat would never reach them', () => {
+    const { disk, time, core } = over()
+    const taken: string[] = []
+    core.onItem((item) => taken.push(item.kind))
+    core.expect({ source: 'session', id: 's-1:waiting', revision: 'turn-1', projectId: PROJECT, subject: { kind: 'session', id: 's-1', label: 's-1' }, kind: 'waiting', text: 'waits', quietMs: 15 * MIN })
+    disk.full = true
+    expect(() => core.ingest(waits(1, 'r1'))).toThrow('ENOSPC')
+    time.add(HOUR)
+    core.tick()
+    expect(taken).toEqual(['waits', 'waiting'])
+  })
+})
+
+describe('a condition whose start its source cannot see (worfy-polish 533)', () => {
+  const subject = { kind: 'check', id: 'ci:acme/app@main', label: 'CI' } as const
+  const setup = () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const core = coreOver(dataRoot(), time.now)
+    const see = (revision: string, ongoing: boolean): void => {
+      core.expect({ source: 'ci', id: subject.id, revision, projectId: PROJECT, subject, kind: 'main-red', text: revision, quietMs: 30 * MIN, ongoing })
+      time.add(HOUR)
+      core.tick()
+    }
+    return { core, see, states: () => core.items(PROJECT).map((item) => [item.revision, item.state]) }
+  }
+
+  it.each(['new', 'seen', 'snoozed', 'dismissed'] as const)('leaves a %s item of it as it is', (state) => {
+    const { core, see, states } = setup()
+    see('c1', false)
+    core.mark(PROJECT, core.items(PROJECT)[0]!.id, state)
+    see('c5', true)
+    see('c6', true)
+    expect(states()).toEqual([['c1', state]])
+  })
+
+  it('that it is over is on the disk: a restart after the end does not forget it', () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const root = dataRoot()
+    const first = coreOver(root, time.now)
+    const see = (core: AttentionCore, revision: string, ongoing: boolean): void => {
+      core.expect({ source: 'ci', id: subject.id, revision, projectId: PROJECT, subject, kind: 'main-red', text: revision, quietMs: 30 * MIN, ongoing })
+      time.add(HOUR)
+      core.tick()
+    }
+    see(first, 'c1', false)
+    first.mark(PROJECT, first.items(PROJECT)[0]!.id, 'dismissed')
+    first.resolve(PROJECT, subject)
+    const later = coreOver(root, time.now)
+    see(later, 'c30', true)
+    expect(later.items(PROJECT).map((item) => item.revision)).toEqual(['c1', 'c30'])
+  })
+
+  it('raises anew once the condition was over, also when the item was dismissed', () => {
+    const { core, see, states } = setup()
+    see('c1', false)
+    core.mark(PROJECT, core.items(PROJECT)[0]!.id, 'dismissed')
+    core.resolve(PROJECT, subject)
+    see('c30', true)
+    see('c31', true)
+    expect(states()).toEqual([
+      ['c1', 'dismissed'],
+      ['c30', 'new'],
+    ])
+  })
+
+  it('a condition seen to start anew ends the dismissed one before it, also when it never came due', () => {
+    const { core, see, states } = setup()
+    see('c1', false)
+    core.mark(PROJECT, core.items(PROJECT)[0]!.id, 'dismissed')
+    core.expect({ source: 'ci', id: subject.id, revision: 'c10', projectId: PROJECT, subject, kind: 'main-red', text: 'c10', quietMs: 30 * MIN })
+    core.disarm(PROJECT, subject.id)
+    see('c30', true)
+    expect(states()).toEqual([
+      ['c1', 'dismissed'],
+      ['c30', 'new'],
+    ])
+  })
+
+  it('leaves a pending condition its own time', () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const core = coreOver(dataRoot(), time.now)
+    const see = (revision: string, ongoing: boolean): void => core.expect({ source: 'ci', id: subject.id, revision, projectId: PROJECT, subject, kind: 'main-red', text: revision, quietMs: 30 * MIN, ongoing })
+    see('c1', false)
+    time.add(20 * MIN)
+    see('c5', true)
+    time.add(10 * MIN)
+    core.tick()
+    expect(core.items(PROJECT).map((item) => item.revision)).toEqual(['c1'])
   })
 })

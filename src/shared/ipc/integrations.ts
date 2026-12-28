@@ -2,7 +2,8 @@
 // them a Project uses. Handled in src/main/ipc/integrations.ts.
 //
 // The marks follow where the secret goes (spec, "decided without the owner", 3): reading the list and the status is
-// `project` `read` — a Linked machine with read-only access sees them, and they carry no secret; turning an
+// `project` `read` — a Linked machine with read-only access sees them, and they carry no secret (a key in the address, the
+// arguments or the variables is hidden there too: src/main/integrations/private-parts.ts, worfy-polish ticket 523); turning an
 // Integration on or off in a Project, its tools filter, «Available to Autopilot» and its label are `project`
 // `write` — full access only, and so are Sign in with OAuth (ticket 05), whose browser or window opens on the Machine of
 // the Project and whose answer carries no token, its «Open again» and its Cancel (worfy-polish ticket 364); Add integration, a secret and Remove are `local` — never open to a Linked machine,

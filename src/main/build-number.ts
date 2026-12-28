@@ -12,3 +12,8 @@ export function appBuildNumber(): number | undefined {
   const number = typeof __WORFY_BUILD_NUMBER__ === 'number' ? __WORFY_BUILD_NUMBER__ : undefined
   return number !== undefined && Number.isSafeInteger(number) && number > 0 ? number : undefined
 }
+
+/** The build as the diagnostics files name it (app.log, process-gone.jsonl): its number, `-` for a build without one. */
+export function buildLabel(): string {
+  return String(appBuildNumber() ?? '-')
+}

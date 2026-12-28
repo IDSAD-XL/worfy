@@ -220,13 +220,14 @@ function SideEffects({ projectId, ask, actions }: { projectId: string; ask: Ask;
 }
 
 function SchedulePaused({ ask, actions }: { ask: Ask; actions: NeedsYouActions }) {
+  const { target } = ask
   return (
     <>
       <p className="w-needs-you__reason">
         <span className="w-needs-you__label w-mono">Last error:</span> {ask.text}
       </p>
       <div className="w-needs-you__actions">
-        <Action label="Resume" title="Open the Schedules view, where this Schedule is resumed" testId="needs-you-schedule-resume" primary write={false} run={actions.openSchedules} />
+        <Action label="Resume" title="Open the Schedules view, where this Schedule is resumed" testId="needs-you-schedule-resume" primary write={false} run={() => actions.openSchedules(target.kind === 'view' ? target.scheduleId : undefined)} />
       </div>
     </>
   )

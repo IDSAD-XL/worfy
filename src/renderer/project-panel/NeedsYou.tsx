@@ -72,7 +72,7 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
     return () => actions.openSession(sessionId)
   }
   if (target.kind === 'ticket') return () => actions.openTicket(target)
-  if (target.kind === 'view') return target.view === 'pull-requests' ? actions.openPullRequests : target.view === 'acceptance' ? actions.openAcceptance : actions.openSchedules
+  if (target.kind === 'view') return target.view === 'pull-requests' ? actions.openPullRequests : target.view === 'acceptance' ? actions.openAcceptance : () => actions.openSchedules(target.scheduleId)
   return null
 }
 

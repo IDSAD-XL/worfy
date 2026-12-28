@@ -225,6 +225,8 @@ interface ClockTimer {
   fire: () => void
   /** The delay it was set with (setTimeout), null for one set for a time (schedule). */
   ms: number | null
+  /** Whether the wait is over before `at`, asked at each move of the clock. */
+  sooner?: () => boolean
 }
 
 /**
@@ -239,8 +241,8 @@ export class FaultClock implements TasksClock {
   clearTimeout = (handle: unknown): void => {
     this.timers.delete(handle as number)
   }
-  schedule = (at: number, fire: () => void): (() => void) => {
-    const id = this.add(at, fire, null)
+  schedule = (at: number, fire: () => void, sooner?: () => boolean): (() => void) => {
+    const id = this.add(at, fire, null, sooner)
     return () => {
       this.timers.delete(id)
     }
@@ -255,15 +257,15 @@ export class FaultClock implements TasksClock {
   }
   advanceTo(at: number): void {
     this.now = Math.max(this.now, at)
-    const due = [...this.timers.values()].filter((timer) => timer.at <= this.now).sort((a, b) => a.at - b.at)
+    const due = [...this.timers.values()].filter((timer) => timer.at <= this.now || timer.sooner?.() === true).sort((a, b) => a.at - b.at)
     for (const timer of due) {
       if (!this.timers.delete(timer.id)) continue
       timer.fire()
     }
   }
-  private add(at: number, fire: () => void, delay: number | null): number {
+  private add(at: number, fire: () => void, delay: number | null, sooner?: () => boolean): number {
     const id = this.next++
-    this.timers.set(id, { id, at, fire, ms: delay })
+    this.timers.set(id, { id, at, fire, ms: delay, ...(sooner === undefined ? {} : { sooner }) })
     return id
   }
 }

@@ -7,6 +7,7 @@
 // from gh — a stand-in of the PR tracker's gh that answers when the test lets it — and reaches a question
 // (stories.ask, ticket 12) under its own id, leaving a build under another id running.
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryInput } from '../../src/shared/ipc/stories'
 import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema'
 import type { Ticket } from '../../src/shared/workflow/types'
+import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
 import type { GithubAccount } from '../../src/main/workflow/profile'
 import { ms } from '../time-scale'
@@ -475,6 +477,24 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(await handle('stories.stop', { storyId: 'build-1' })).toEqual({ stopped: true })
     expect(await answering(making, ofBuild)).toEqual({ key: 'shop/demo-cart#212', reused: false, outcome: { status: 'stopped' } })
     expect(mocks.requests).toEqual([])
+  })
+
+  // worfy-polish ticket 532: the question goes through the Masking of its own Project.
+  it('stories.ask masks the question by the settings of the Project, and asks nothing when they cannot be read', async () => {
+    mocks.structured = { answer: 'It is ‹EMAIL_1›.', source: 'story', lines: [] }
+    const data = join(mocks.base, 'worfy-data', 'projects', 'p1')
+    mkdirSync(data, { recursive: true })
+    writeProjectSettings(data, { ...readProjectSettings(data, 'plugin'), masking: { level: 'secretsContacts', mode: 'mask' } }, 'plugin')
+    const ask = { questionId: `question-${randomUUID()}`, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Who is anna@example.com?' }
+    expect(await answering(handle('stories.ask', ask) as Promise<unknown>, () => true)).toMatchObject({ status: 'answer', answer: { answer: 'It is anna@example.com.' } })
+    expect(mocks.requests).toHaveLength(1)
+    expect(mocks.requests[0]!.prompt).toContain('Who is ‹EMAIL_1›?')
+    expect(mocks.requests[0]!.prompt).not.toContain('anna@example.com')
+    writeFileSync(join(data, 'settings.json'), '{ "masking": ')
+    const refused = (await answering(handle('stories.ask', { ...ask, questionId: `question-${randomUUID()}` }) as Promise<unknown>, () => true)) as { status: string; reason?: string }
+    expect(refused.status).toBe('failed')
+    expect(refused.reason).toContain('settings.json was damaged')
+    expect(mocks.requests).toHaveLength(1)
   })
 
   // worfy-polish 201: the link lost the answer of a window on a Linked machine, and the window follows the question.

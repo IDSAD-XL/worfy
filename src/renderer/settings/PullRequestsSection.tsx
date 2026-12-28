@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { prInboxDigestOf, prInboxNotifyOf, type AppSettingsPatch } from '../../shared/settings/app-settings'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 71
@@ -18,6 +19,19 @@ export const icon: SettingsIconName = 'pr'
 
 export const NOTIFY_LABEL = 'Notify about new review requests and replies'
 export const DIGEST_LABEL = 'Morning digest'
+
+export const searchRows = {
+  notify: {
+    label: NOTIFY_LABEL,
+    description: 'A system notification when a review is asked of you or someone replies in a thread of your PR, while worfy is not in front. It names the PR, never the comment.',
+    words: 'GitHub inbox notifications',
+  },
+  digest: {
+    label: DIGEST_LABEL,
+    description: 'The first time you come to worfy in a day: reviews that wait for you, PRs with new comments and PRs ready to merge.',
+    words: 'GitHub inbox notifications summary',
+  },
+} satisfies SettingsRows
 
 export default function PullRequestsSection() {
   const notify = useAppSettings(prInboxNotifyOf)
@@ -29,11 +43,9 @@ export default function PullRequestsSection() {
   return (
     <>
       <SettingRow
-        label={NOTIFY_LABEL}
+        row={searchRows.notify}
         description={
-          problem === undefined ? (
-            'A system notification when a review is asked of you or someone replies in a thread of your PR, while worfy is not in front. It names the PR, never the comment.'
-          ) : (
+          problem === undefined ? undefined : (
             <span role="alert" data-testid="settings-pr-inbox-problem">
               Not saved: {problem}
             </span>
@@ -43,7 +55,7 @@ export default function PullRequestsSection() {
       >
         <SettingSwitch label={NOTIFY_LABEL} checked={notify} onChange={(next) => choose({ prInboxNotify: next })} testId="settings-pr-inbox-notify" />
       </SettingRow>
-      <SettingRow label={DIGEST_LABEL} description="The first time you come to worfy in a day: reviews that wait for you, PRs with new comments and PRs ready to merge." testId="settings-pr-inbox-digest-row">
+      <SettingRow row={searchRows.digest} testId="settings-pr-inbox-digest-row">
         <SettingSwitch label={DIGEST_LABEL} checked={digest} onChange={(next) => choose({ prInboxDigest: next })} testId="settings-pr-inbox-digest" />
       </SettingRow>
     </>

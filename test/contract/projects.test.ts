@@ -436,6 +436,64 @@ describe('projects.add with the Vendor accounts "Add project" chose (worfy-accou
   })
 })
 
+describe('projects.add while a page of the active Project may hold unsaved changes (worfy-polish ticket 536)', () => {
+  const WORK = 'a1b2c3d4e5f60718'
+  const unsaved = { nodeId: 'b1', profile: 'admin', address: null, unsaved: true }
+
+  /** What the pages of the active Project answer, in the module graph projects.ts loaded in start(). */
+  async function pages(leaving: (typeof unsaved)[]) {
+    const { liveBrowsers } = await import('../../src/main/browser/live')
+    return vi.spyOn(liveBrowsers(), 'leaving').mockResolvedValue(leaving)
+  }
+
+  it('the new Project joins the list and the one on screen stays: the window opens the new one, and asks first', async () => {
+    const { project: first } = await addOk(makeRepo('auberge'))
+    const asked = await pages([unsaved])
+    const result = await addOk(makeRepo('bistro'))
+    expect(asked).toHaveBeenCalledWith(first.id)
+    expect(result.state.projects.map(({ name }) => name).sort()).toEqual(['auberge', 'bistro'])
+    expect(result.state.activeId).toBe(first.id)
+    expect((await value<{ activeId: string }>('projects.list')).activeId).toBe(first.id)
+  })
+
+  it('the pages are asked once the new Project is in the list, not before a connection that takes a while; the page of a Project picked meanwhile too', async () => {
+    const { project: first } = await addOk(makeRepo('auberge'))
+    const { project: second } = await addOk(makeRepo('bistro'))
+    const { liveBrowsers } = await import('../../src/main/browser/live')
+    const listed: string[][] = []
+    const asked = vi.spyOn(liveBrowsers(), 'leaving').mockImplementation(async (projectId) => {
+      const { projects } = await value<{ projects: { name: string }[] }>('projects.list')
+      listed.push(projects.map(({ name }) => name).sort())
+      if (projectId === first.id) return [unsaved]
+      // Nothing to lose here; another window opens the first Project while its pages answer.
+      await value('projects.select', { id: first.id })
+      return []
+    })
+    const result = await addOk(makeRepo('cantina'))
+    expect(asked.mock.calls.map(([projectId]) => projectId)).toEqual([second.id, first.id])
+    expect(listed[0]).toEqual(['auberge', 'bistro', 'cantina'])
+    expect(result.state.activeId).toBe(first.id)
+  })
+
+  it('so with a chosen Vendor account, which is written all the same', async () => {
+    mkdirSync(dataDir, { recursive: true })
+    const accounts = [
+      { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+      { id: WORK, vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', signIn: null, addedAt: '2026-12-08T10:00:00.000Z' },
+    ]
+    writeFileSync(join(dataDir, 'vendor-accounts.json'), JSON.stringify({ version: 1, accounts }))
+    const { project: first } = await addOk(makeRepo('auberge'))
+    const asked = await pages([unsaved])
+    const { project } = await value<Extract<Added, { status: 'added' }>>('projects.add', { path: makeRepo('bistro'), vendorAccounts: { claude: WORK } })
+    expect((await value<{ activeId: string }>('projects.list')).activeId).toBe(first.id)
+    expect((JSON.parse(readFileSync(join(dataDir, project.id, 'settings.json'), 'utf8')) as Record<string, unknown>).vendorAccounts).toEqual({ claude: WORK })
+    // Nothing to lose any more: active as before.
+    asked.mockResolvedValue([])
+    const third = await addOk(makeRepo('cantina'))
+    expect(third.state.activeId).toBe(third.project.id)
+  })
+})
+
 describe('projects.select and projects.remove', () => {
   it('switches the active Project and tells every window', async () => {
     const first = (await addOk(makeRepo('auberge'))).project
@@ -1249,7 +1307,7 @@ describe('a Project local to this Machine (localOnly)', () => {
       get: (sessionId: string) => {
         const session = sessions.get(sessionId)
         if (session === undefined) throw new Error(`No live Session ${sessionId}`)
-        return { ...session, state: 'idle', close: () => undefined }
+        return { ...session, state: 'idle', turnWorks: false, backgroundTasks: () => [], close: () => undefined }
       },
       list: () => [...sessions].map(([sessionId, { cwd }]) => ({ sessionId, sdkSessionId: null, cwd, state: 'idle' })),
       noteInput,
