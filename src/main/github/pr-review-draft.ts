@@ -58,6 +58,7 @@ import {
   type ReviewDraft,
   type ReviewEvent,
 } from '../../shared/ipc/pr-review'
+import { readAgain } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 
 /** At most one write of a draft file in this many milliseconds. */
@@ -811,12 +812,15 @@ export class PrReviewDrafts {
       try {
         mkdirSync(dirname(file), { recursive: true })
         withLockSync(file, patience, () => {
-          let text: string | null = null
-          try {
-            text = readFileSync(file, 'utf8')
-          } catch {
-            // No file yet.
-          }
+          // Only a file that is not there is no draft: taking a refused one for that would leave these changes alone in it.
+          const text = readAgain(() => {
+            try {
+              return readFileSync(file, 'utf8')
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+              throw error
+            }
+          })
           const draft = applied(text, pending.changes, file, pending.repo, pending.pr, this.warn)
           if (draft === null) return
           const tmp = `${file}.${randomUUID()}.tmp`
@@ -824,7 +828,8 @@ export class PrReviewDrafts {
           renameSync(tmp, file)
         })
       } catch (error) {
-        this.warn(`[pr-review] ${file} was not written at quit: ${reasonOf(error)}`)
+        const lost = pending.changes.length
+        this.warn(`[pr-review] ${file} was not written at quit: ${reasonOf(error)}; ${lost} ${lost === 1 ? 'change' : 'changes'} waiting for it ${lost === 1 ? 'is' : 'are'} lost`)
       }
     }
   }
