@@ -33,10 +33,13 @@ Mac открыли утром без сети: когда сеть вернул�
 
 - [ ] Test на каждый пункт 1–4, красный без исправления; для пункта 1 — каждый исход, выход посреди пробуждения, предел повторов и то, что рассказанное не рассказывается дважды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <82 test files of the touched modules>` exit 0 · mac - · f5aee5e9a540eef204314aef68ec5ab7058f7872
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <87 test files of the touched modules and the guards>` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
 - [ ] Каждое подозрение подтверждено test-ом и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session.test.ts test/unit/assistant-chat.test.ts` exit 0 · mac - · f5aee5e9a540eef204314aef68ec5ab7058f7872
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-session.test.ts test/unit/assistant-chat.test.ts --repeats 9` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
 - [ ] `docs/features/assistant.md` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b43328d7c4e64aba58fb847bd71fc56f08bf3b23
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a5361b5e6ab8031f2d19ca63a47cd62d7e33472f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
