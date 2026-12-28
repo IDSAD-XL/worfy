@@ -875,18 +875,19 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
   })
 
   describe('the fresh read of the app (prInboxPull)', () => {
-    const snapshotWith = (rows: PrInboxRow[], viewer: string | null = ME): PrInboxSnapshot => ({
+    const snapshotWith = (rows: PrInboxRow[], viewer: string | null = ME, over: Partial<PrInboxSnapshot> = {}): PrInboxSnapshot => ({
       projectId: 'p',
       enabled: true,
       viewer,
       groups: [{ group: 'needs-fix', rows }],
-      readAt: null,
+      readAt: '2026-12-20T09:00:00.000Z',
       nextSearchAt: null,
       error: null,
       notice: null,
+      ...over,
     })
 
-    function inboxOf(before: PrInboxRow[], after: PrInboxRow[]) {
+    function inboxOf(before: PrInboxRow[], after: PrInboxRow[], { failures = {}, over = {} }: { failures?: Record<string, string>; over?: Partial<PrInboxSnapshot> } = {}) {
       const calls: string[] = []
       let rows = before
       const inbox = {
@@ -896,10 +897,11 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
         refresh: async (repo: string, pr: number) => {
           calls.push(`refresh ${repo}#${pr}`)
           rows = after
+          return new Map(Object.entries(failures))
         },
         snapshot: (projectId: string) => {
           calls.push(`snapshot ${projectId}`)
-          return snapshotWith(rows)
+          return snapshotWith(rows, ME, over)
         },
       }
       return { calls, pull: prInboxPull(inbox) }
@@ -911,6 +913,24 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
       expect(calls).toEqual(['ensureRead p', `refresh ${REPO}#118`, 'snapshot p'])
       expect(row?.headRefOid).toBe(NEW_HEAD)
       expect(viewer).toBe(ME)
+    })
+
+    // worfy-polish ticket 522: the row of an older read said that CI was still failing, or no longer.
+    it('refuses with the reason when GitHub did not answer, though a row of an older read is there', async () => {
+      const failing = rowOf({ ci: 'failing' })
+      const { pull } = inboxOf([failing], [failing], { failures: { p: 'HTTP 502: Bad Gateway' } })
+      await expect(pull('p', REPO, 118)).rejects.toThrow(`${REPO}#118 could not be read: HTTP 502: Bad Gateway`)
+      // The read of another Project of the same repository failed: its sign-in is not this Project's.
+      const { pull: other } = inboxOf([failing], [failing], { failures: { q: 'HTTP 502: Bad Gateway' } })
+      expect((await other('p', REPO, 118)).row).toEqual(failing)
+    })
+
+    it('refuses with the reason when the first read of the Project failed: the PR is not closed', async () => {
+      const { pull } = inboxOf([], [], { over: { readAt: null, error: 'connect ETIMEDOUT' } })
+      await expect(pull('p', REPO, 118)).rejects.toThrow(`${REPO}#118 could not be read: connect ETIMEDOUT`)
+      // An error of a later search, the wait for the rate limit too: what was read before stands.
+      const { pull: later } = inboxOf([rowOf()], [rowOf()], { over: { error: 'Waiting for the rate limit' } })
+      expect((await later('p', REPO, 118)).row).toEqual(rowOf())
     })
 
     it('finds the row by repository, in any case, and number: a PR of another repository with the same number is not it', async () => {

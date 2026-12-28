@@ -176,7 +176,7 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
   // The PRs the PR inbox was asked to read again: after a Submit GitHub has, the approvals chip of the row.
   const refreshed: string[] = []
-  const inbox = { refresh: async (repo: string, number: number) => void refreshed.push(`${repo}#${number}`) }
+  const inbox = { refresh: async (repo: string, number: number) => (refreshed.push(`${repo}#${number}`), new Map<string, string>()) }
   await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, submitter: () => submitter, inbox: () => inbox }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
   const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
   return {
@@ -796,7 +796,7 @@ describe('Submit review', () => {
 
   it('prReview.readPull reads the PR of the inbox now; one the inbox lacks is not read, and does not join it (worfy-polish 431)', async () => {
     const read: string[] = []
-    const inbox = { refresh: async (repo: string, number: number) => void read.push(`${repo}#${number}`) }
+    const inbox = { refresh: async (repo: string, number: number) => (read.push(`${repo}#${number}`), new Map<string, string>()) }
     const ask = async (access: Partial<Parameters<typeof prReviewHandlers>[0]>) => {
       const handler = prReviewHandlers({ drafts: () => ({}) as never, root: () => '/nowhere', ...access }).find((each) => each.channel.name === 'prReview.readPull')!
       expect(handler.channel.access).toBe('local')

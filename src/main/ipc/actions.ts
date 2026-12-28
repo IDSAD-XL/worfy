@@ -48,13 +48,17 @@ let claude: ClaudeHomeRegistry | undefined
 
 /**
  * The fresh read of one PR over a PR inbox: the Project read once when it never was, the PR's details read again
- * (PrInbox.refresh), then its row in the Project's snapshot, by repository (in any case) and number.
+ * (PrInbox.refresh), then its row in the Project's snapshot, by repository (in any case) and number. Throws when GitHub
+ * did not answer: the row is an older read then, and what it says of the head, CI and the conflict may be over.
  */
 export function prInboxPull(inbox: Pick<PrInbox, 'ensureRead' | 'refresh' | 'snapshot'>): PrFollowDeps['pull'] {
   return async (projectId, repo, pr) => {
     await inbox.ensureRead(projectId)
-    await inbox.refresh(repo, pr)
+    const failures = await inbox.refresh(repo, pr)
     const snapshot = inbox.snapshot(projectId)
+    // A Project whose first read failed has no rows at all, and refresh passes it over.
+    const failure = failures.get(projectId) ?? (snapshot.readAt === null ? snapshot.error : null)
+    if (failure !== null) throw new Error(`${repo}#${pr} could not be read: ${failure}`)
     const row = snapshot.groups.flatMap((group) => group.rows).find((each) => each.repo.toLowerCase() === repo.toLowerCase() && each.number === pr)
     return { row, viewer: snapshot.viewer }
   }

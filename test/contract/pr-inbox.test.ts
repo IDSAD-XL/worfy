@@ -403,6 +403,68 @@ describe('the search of a Project', () => {
     expect(detailsAsked(gh)).toHaveLength(2)
   })
 
+  // worfy-polish ticket 522: GitHub answers UNKNOWN each time the base branch moves, while it computes the state anew.
+  describe('a conflict while GitHub works out the merge state anew', () => {
+    const conflict = quietPull(API, 1, { reviewDecision: 'APPROVED', mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' })
+    const computing = (over: Partial<StubPull> = {}, pull: Record<string, unknown> = {}): StubPull => ({ ...quietPull(API, 1, { reviewDecision: 'APPROVED', mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN', ...pull }), ...over })
+    const found = (inbox: PrInbox) => inbox.snapshot('p1').groups.flatMap((group) => group.rows.map((row) => ({ group: group.group, state: row.mergeStateStatus, head: row.headRefOid })))
+
+    it('stands on the same head, and each search reads the PR again until GitHub has answered', async () => {
+      const gh = world([conflict])
+      const inbox = reader(gh, [project('p1', [API])])
+      await inbox.tick()
+      const before = found(inbox)
+      expect(before).toEqual([{ group: 'needs-fix', state: 'DIRTY', head: 'sha-1' }])
+
+      gh.set([computing()])
+      expect(await inbox.refresh(API, 1)).toEqual(new Map())
+      expect(found(inbox)).toEqual(before)
+      for (let search = 0; search < 2; search++) {
+        clock += INBOX_SEARCH_INTERVAL_MS
+        await inbox.tick()
+        expect(found(inbox)).toEqual(before)
+      }
+      expect(detailsAsked(gh)).toHaveLength(4)
+
+      gh.set([quietPull(API, 1, { reviewDecision: 'APPROVED' })])
+      clock += INBOX_SEARCH_INTERVAL_MS
+      await inbox.tick()
+      expect(found(inbox)).toEqual([{ group: 'ready', state: 'CLEAN', head: 'sha-1' }])
+    })
+
+    it('says nothing of a new head, nor of a state other than a conflict', async () => {
+      const gh = world([conflict])
+      const inbox = reader(gh, [project('p1', [API])])
+      await inbox.tick()
+      gh.set([computing({ headRefOid: 'sha-new' })])
+      await inbox.refresh(API, 1)
+      expect(found(inbox)).toMatchObject([{ state: 'UNKNOWN', head: 'sha-new' }])
+
+      gh.set([quietPull(API, 1, { reviewDecision: 'APPROVED' })])
+      await inbox.refresh(API, 1)
+      gh.set([computing()])
+      await inbox.refresh(API, 1)
+      expect(found(inbox)).toMatchObject([{ state: 'UNKNOWN', head: 'sha-1' }])
+    })
+  })
+
+  it('refresh answers why GitHub did not say, for each Project the PR is read for (worfy-polish 522)', async () => {
+    const gh = world([stubPull(API, 1)])
+    let refused: string | null = null
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (refused !== null && args[0] === 'api') throw new Error(refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API]), project('p2', [API]), project('p3', [WEB])], { run })
+    await inbox.tick()
+    refused = 'HTTP 502: Bad Gateway (https://api.github.com/graphql)'
+    expect(await inbox.refresh(API, 1)).toEqual(new Map([['p1', refused], ['p2', refused]]))
+    // The row read before stands in the list.
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`])
+    refused = null
+    expect(await inbox.refresh(API, 1)).toEqual(new Map())
+  })
+
   it('re-reads at most one page of unsettled PRs per search', async () => {
     const gh = world(Array.from({ length: 12 }, (_, index) => quietPull(API, index + 1, rollup('PENDING'))))
     const inbox = reader(gh, [project('p1', [API])])
@@ -473,7 +535,7 @@ describe('the search of a Project', () => {
     expect(inbox.snapshot('p1').error).toBeNull()
 
     // Asked alone, it is not an error either, and it stays out.
-    await expect(inbox.refresh(API, 2)).resolves.toBeUndefined()
+    await expect(inbox.refresh(API, 2)).resolves.toEqual(new Map())
     expect(detailsAsked(gh).at(-1)).toEqual([`${API}#2`])
     expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`, `${API}#3`])
     expect(inbox.snapshot('p1').error).toBeNull()
@@ -506,7 +568,7 @@ describe('the search of a Project', () => {
   it('refresh on a Project never read makes no call', async () => {
     const gh = world([stubPull(API, 1)])
     const inbox = reader(gh, [project('p1', [API])])
-    await expect(inbox.refresh(API, 1)).resolves.toBeUndefined()
+    await expect(inbox.refresh(API, 1)).resolves.toEqual(new Map())
     expect(gh.calls()).toEqual([])
   })
 
@@ -913,7 +975,8 @@ describe('failures and the pace', () => {
     await inbox.tick()
     clock = START + 21 * MINUTE
     await inbox.tick()
-    await inbox.refresh(API, 1)
+    // The wait is no failure of the read: the row stands as last read.
+    expect(await inbox.refresh(API, 1)).toEqual(new Map())
     expect(graphqlCalls(gh)).toHaveLength(calls)
 
     clock = START + 22 * MINUTE

@@ -85,6 +85,17 @@ describe('prFollowBlock', () => {
     expect(prFollowBlock('fixChecks', REF, row({ headRefOid: null }), ME)).toBe('CI is no longer failing on its head')
   })
 
+  // worfy-polish ticket 522: GitHub answers UNKNOWN for a while after each push and each move of the base branch.
+  it('says that GitHub is not done, not that the conflict is over, while the merge state is not computed', () => {
+    const words = 'GitHub is still working out whether the pull request has a merge conflict on 3f2a9c1: try again in a minute'
+    for (const mergeStateStatus of ['UNKNOWN', null]) {
+      expect(prFollowBlock('resolveConflicts', REF, row({ mergeStateStatus }), ME)).toBe(words)
+      expect(prFollowBlock('fixChecks', REF, row({ mergeStateStatus }), ME)).toBe('CI is no longer failing on 3f2a9c1')
+      expect(prFollowBlock('fixChecks', REF, row({ mergeStateStatus, ci: 'failing' }), ME)).toBeNull()
+    }
+    expect(prFollowBlock('resolveConflicts', REF, row({ mergeStateStatus: 'BEHIND' }), ME)).toBe('The pull request no longer has a merge conflict on 3f2a9c1')
+  })
+
   it('puts the refusals of the PR before its reasons', () => {
     expect(prFollowBlock('fixChecks', REF, row({ ci: 'failing', isCrossRepository: true }), ME)).toBe('owner/web#118 comes from a fork: a Session cannot push to it')
     expect(prFollowBlock('fixChecks', REF, row({ ci: 'failing', author: PEER }), ME)).toBe('owner/web#118 is not your pull request')

@@ -52,6 +52,7 @@
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
+import { mergeStateUnknown } from '../../shared/actions/pr-follow'
 import type { CiState } from '../../shared/ipc/checks'
 import { approvalsOf, type ProtectionRule, type PullRequestRule } from '../../shared/github/approvals'
 import { PR_INBOX_GROUPS, type PrApprovals, type PrInboxRow, type PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
@@ -462,7 +463,17 @@ export type CachedRead = Pick<CachedPull, 'readAt' | 'again'> & { pull: Pick<Inb
  * Whether a cached PR may have changed though its `updatedAt` stays: CI runs, mergeability is not computed yet (GitHub
  * computes none of a PR that is not open), or the rest of it did not read.
  */
-const unsettled = ({ pull, again }: CachedRead): boolean => again || pull.ci === 'running' || (pull.state === 'OPEN' && (pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'))
+const unsettled = ({ pull, again }: CachedRead): boolean => again || pull.ci === 'running' || (pull.state === 'OPEN' && mergeStateUnknown(pull))
+
+/**
+ * `read` with the conflict of `before`, the same PR as last read, while GitHub works out the merge state anew (worfy-polish
+ * ticket 522): it answers UNKNOWN each time the base branch moves, and that ends no conflict of a head that is the same.
+ */
+function keptConflict(read: Omit<CachedPull, 'readAt'>, before: InboxPull | undefined): Omit<CachedPull, 'readAt'> {
+  const { pull } = read
+  if (pull.state !== 'OPEN' || !mergeStateUnknown(pull) || before?.mergeStateStatus !== 'DIRTY' || pull.headRefOid === null || before.headRefOid !== pull.headRefOid) return read
+  return { pull: { ...pull, mergeable: before.mergeable, mergeStateStatus: before.mergeStateStatus }, again: true }
+}
 
 /** Whether a cached PR is read again though its `updatedAt` stays: it is unsettled, or was read INBOX_REREAD_MS ago. The PR search has the same rule. */
 export const rereadDue = (cached: CachedRead, now: number): boolean => unsettled(cached) || now - cached.readAt >= INBOX_REREAD_MS
@@ -511,7 +522,7 @@ interface CachedPull {
   pull: InboxPull
   /** When its details were read last. */
   readAt: number
-  /** The rest of its threads or comments did not read, short of the limit: the next search reads the PR again. */
+  /** The rest of its threads or comments did not read, short of the limit, or its conflict is the one read before (keptConflict): the next search reads the PR again. */
   again: boolean
 }
 
@@ -574,7 +585,7 @@ export class PrInbox {
     this.trigger =
       notifications === undefined
         ? null
-        : new NotificationsTrigger({ run: options.run, accounts: () => this.notificationAccounts(), refresh: (repo, number) => this.refresh(repo, number), focused: notifications.focused, now: this.now, onOff: (account) => this.changedAccount(account) })
+        : new NotificationsTrigger({ run: options.run, accounts: () => this.notificationAccounts(), refresh: async (repo, number) => void (await this.refresh(repo, number)), focused: notifications.focused, now: this.now, onOff: (account) => this.changedAccount(account) })
   }
 
   /** Reads every Project whose search is due, one after another, so a second Project of an account finds the first one's details. */
@@ -661,9 +672,12 @@ export class PrInbox {
   /**
    * Reads the details of one PR now, outside the search queue, for every account whose Projects read `repo`; a PR the
    * last search did not find joins those Projects until the next search. Nothing for a repository no Project reads,
-   * a Project that is off or never read, or an account waiting for its rate limit.
+   * a Project that is off or never read, or an account waiting for its rate limit. Answers why the read failed, by the id
+   * of each Project whose row is then an older read. The wait for the rate limit is no failure: it begins while a tenth of
+   * the limit is left (RATE_LIMIT_FLOOR).
    */
-  async refresh(repo: string, number: number): Promise<void> {
+  async refresh(repo: string, number: number): Promise<ReadonlyMap<string, string>> {
+    const failures = new Map<string, string>()
     const key = keyOf(repo, number)
     const [owner = '', name = ''] = repo.split('/')
     const byAccount = new Map<string, { project: PrInboxProject; state: ProjectState }[]>()
@@ -683,7 +697,10 @@ export class PrInbox {
         const env = await this.envOf(first!.project.root, first!.state.account)
         await this.readPage([{ owner, name, number }], first!.project.root, env, cache, new Map([[key, repo]]))
       } catch (error) {
-        for (const { project, state } of readers) this.failed(project, state, error)
+        for (const { project, state } of readers) {
+          this.failed(project, state, error)
+          failures.set(project.id, this.errorOf(project, state) ?? messageOf(error))
+        }
       }
       const pull = cache.pulls.get(key)?.pull
       for (const { project, state } of readers) {
@@ -692,6 +709,7 @@ export class PrInbox {
         this.options.onChange?.(project.id)
       }
     }
+    return failures
   }
 
   /** The Project's inbox as last read. */
@@ -1018,8 +1036,10 @@ export class PrInbox {
       const key = keyOf(`${ref.owner}/${ref.name}`, ref.number)
       const raw = (json.data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest
       const parsed = pullSchema.safeParse(raw)
-      if (parsed.success) cache.pulls.set(key, { ...(await this.readRest(toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data, !light), parsed.data, ref, root, env, cache)), readAt: this.now() })
-      else cache.pulls.delete(key)
+      if (parsed.success) {
+        const read = await this.readRest(toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data, !light), parsed.data, ref, root, env, cache)
+        cache.pulls.set(key, { ...keptConflict(read, cache.pulls.get(key)?.pull), readAt: this.now() })
+      } else cache.pulls.delete(key)
     }
   }
 

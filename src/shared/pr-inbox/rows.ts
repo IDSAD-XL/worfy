@@ -41,9 +41,10 @@ export function sameRepo(named: string, repo: string): boolean {
  * The Ticket a PR belongs to: the one whose `PR:` line names it, else the one whose branch is the PR's, by its
  * `Branch:` line or `<epic>/<NN>`. A `PR:` line with a repository (`PR: lib#41`) names that repository's PR; a bare
  * `PR: #N` names PR N of the Ticket's `Repo:` repositories, or of any repository when it has none (a Project of one
- * repository).
+ * repository). The branch of a PR from a fork is the fork's own, whatever its name: only a `PR:` line ties such a PR to a
+ * Ticket.
  */
-export function ticketOfRow<T extends Ticket>(row: Pick<PrInboxRow, 'repo' | 'number' | 'headRefName'>, tickets: readonly T[]): T | undefined {
+export function ticketOfRow<T extends Ticket>(row: Pick<PrInboxRow, 'repo' | 'number' | 'headRefName' | 'isCrossRepository'>, tickets: readonly T[]): T | undefined {
   const byPr = tickets.find((ticket) => {
     const facts = repoFactsOf(ticket)
     return facts.prs.some((pr) => {
@@ -52,6 +53,6 @@ export function ticketOfRow<T extends Ticket>(row: Pick<PrInboxRow, 'repo' | 'nu
       return scope.length === 0 || scope.some((named) => sameRepo(named, row.repo))
     })
   })
-  if (byPr !== undefined) return byPr
+  if (byPr !== undefined || row.isCrossRepository === true) return byPr
   return tickets.find((ticket) => (ticket.branch ?? `${ticket.epic}/${nn(ticket.num)}`) === row.headRefName)
 }
