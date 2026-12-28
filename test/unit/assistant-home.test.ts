@@ -660,6 +660,34 @@ describe('the agreement of one Machine', () => {
   const here: HomeRecord = { partner: 'pc', home: 'mac', on: true, version: 5 }
   const there: HomeRecord = { ...here, home: 'pc' }
 
+  it('knows that the other Machine holds the record in force only by its word, and tells of it', async () => {
+    const { agreement, link, disk } = machine(here, true)
+    link()
+    const heard: boolean[] = []
+    agreement.onChange(() => void heard.push(agreement.agreed()))
+    const says = (record: Partial<HomeRecord>): Promise<void> => agreement.receive('pc', { ...here, partner: 'mac', ...record })
+    expect(agreement.agreed()).toBe(false)
+    await says({})
+    expect([agreement.agreed(), heard]).toEqual([true, [true]])
+    // A turn of the switch: a new record, which the other Machine has yet to take.
+    disk.on = false
+    agreement.settingsChanged()
+    expect([agreement.agreed(), heard]).toEqual([false, [true, false]])
+    await says({ on: false, version: 6 })
+    // One of before that was on its way for longer says nothing new.
+    await says({})
+    expect(agreement.agreed()).toBe(true)
+    // Its record of a pair with a third Machine is none of this one's; without a pair there is nothing to agree on.
+    disk.on = true
+    agreement.settingsChanged()
+    await says({ partner: 'laptop', version: 7 })
+    expect(agreement.agreed()).toBe(false)
+    await says({ version: 7 })
+    expect(agreement.agreed()).toBe(true)
+    agreement.unlinked('pc')
+    expect(agreement.agreed()).toBe(false)
+  })
+
   it('a move away: the record, then the stop, and only then the other Machine hears', () => {
     const { agreement, link, log } = machine(here, true)
     link()

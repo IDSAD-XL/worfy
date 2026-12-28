@@ -16,9 +16,10 @@ import { z } from 'zod'
 import type { AttentionItem, AttentionState } from '../../../shared/assistant/attention'
 import type { ProjectRule } from '../../../shared/assistant/duties'
 import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, partnerItemsSchema, type MARK_STATES, type PartnerItemsAnswer } from '../../../shared/ipc/assistant-home'
-import { shownReason, type IpcResult } from '../../../shared/ipc/channels'
+import { shownReason, type InvokeInput, type IpcResult } from '../../../shared/ipc/channels'
 import { LINK_LOST_ANSWER } from '../../../shared/ipc/linked'
 import type { RemoteCalls } from '../../link/remote-calls'
+import { JOURNAL_KEEP_MS } from '../actions/journal'
 import { ITEM_GONE, MarkLost } from '../window/view'
 import { dutyWith, idOn, isForeign } from './ids'
 
@@ -31,7 +32,7 @@ export const CHANGED_MEANWHILE = 'This item changed meanwhile: look at it again'
 export const partnerFileSchema = z.object({
   partner: z.string(),
   snapshot: partnerItemsSchema,
-  /** The lines `escalated` of the snapshot's journal dealt with; absent in a file written before worfy-assistant-home ticket 04. */
+  /** The lines `escalated` dealt with, for as long as the other Machine keeps such a line; absent in a file written before worfy-assistant-home ticket 04. */
   escalated: z.array(z.string()).optional(),
 })
 export type PartnerFile = z.output<typeof partnerFileSchema>
@@ -52,7 +53,7 @@ export interface PartnerItemsDeps {
   log?(message: string): void
 }
 
-/** The lines `escalated` of a snapshot, by a key of each: the clock of the other Machine may go back, so a time alone will not do. */
+/** The lines `escalated` of a snapshot, by a key of each, its time first: the clock of the other Machine may go back, so a time alone will not do. */
 const escalationsOf = (snapshot: PartnerItemsAnswer): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated').map((line) => [`${line.at}|${line.item}`, line.item]))
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -125,7 +126,9 @@ export class PartnerItems {
     const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
     if (due.size === 0) return
     for (const item of due) escalate(idOn(file.partner, item))
-    this.file = { ...file, escalated: [...lines.keys()] }
+    // A line that is not in this snapshot may be in a later one: those of a Project local to that Machine for a while.
+    const oldest = file.snapshot.readAt - JOURNAL_KEEP_MS
+    this.file = { ...file, escalated: [...new Set([...done, ...lines.keys()])].filter((key) => lines.has(key) || Number.parseInt(key, 10) >= oldest) }
     this.write(this.file)
   }
 
@@ -168,14 +171,23 @@ export class PartnerItems {
    * Changes the state of an item there. Rejects, with the reason: with MarkLost when the change may have been made all the
    * same — then a new read says which, and until it has come the items are `away`.
    */
-  async mark(itemId: string, from: AttentionState, to: (typeof MARK_STATES)[number]): Promise<void> {
+  mark(itemId: string, from: AttentionState, to: (typeof MARK_STATES)[number]): Promise<void> {
+    return this.change(itemId, { from, to })
+  }
+
+  /** The Assistant closes an open item there, which it read is done, with why (AttentionCore.close). Rejects as mark() does. */
+  close(itemId: string, from: AttentionState, why: string): Promise<void> {
+    return this.change(itemId, { from, to: 'closed', why })
+  }
+
+  private async change(itemId: string, mark: Omit<InvokeInput<'assistantHome.mark'>, 'itemId'>): Promise<void> {
     const partner = this.deps.partner()
     if (partner == null || !itemId.startsWith(idOn(partner, ''))) throw new Error(ITEM_GONE)
     const { name, online } = this.deps.link(partner)
     if (!online) throw new Error(`${name} is offline`)
     let result: IpcResult<unknown>
     try {
-      result = await this.deps.call(partner, assistantHomeMark.name, { itemId: itemId.slice(partner.length + 1), from, to })
+      result = await this.deps.call(partner, assistantHomeMark.name, { itemId: itemId.slice(partner.length + 1), ...mark })
     } catch (error) {
       throw this.lost(messageOf(error))
     }
@@ -189,7 +201,7 @@ export class PartnerItems {
     if (!answer.success) throw this.lost(`${name} answered outside the contract`)
     this.countsFrom = this.begun + 1
     this.confirmed(partner, itemId, answer.data.state)
-    if (answer.data.state !== to) throw new Error(CHANGED_MEANWHILE)
+    if (answer.data.state !== mark.to) throw new Error(CHANGED_MEANWHILE)
   }
 
   /** The section stops: nothing more is read until look(). */

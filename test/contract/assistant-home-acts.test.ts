@@ -321,7 +321,8 @@ function startMac(wire: Wire, files = { partner: null as PartnerFile | null, wak
   const items = (): AttentionItem[] => [null, ...projects()].flatMap((scope) => core.items(scope))
   const access = (): PartnerAccess => (!wire.online ? 'offline' : wire.level === 'all' ? 'full' : wire.level === 'read' ? 'read-only' : 'off')
   const calls = { record: () => state.record, link: () => ({ name: 'PC', access: access(), epoch: wire.epoch }), call: (_machine: string, channel: string, input: unknown) => wire.call(channel, input) }
-  const serve = new PartnerServe({ ...calls, settings: () => ({ duties: duties.shared(), assistantSchedule: state.schedule }), later, log: () => undefined })
+  // When the two hold one record is asked over real link services: test/contract/assistant-home-wire.test.ts.
+  const serve = new PartnerServe({ ...calls, agreed: () => true, settings: () => ({ duties: duties.shared(), assistantSchedule: state.schedule }), later, log: () => undefined })
   const woke: AssistantWake[] = []
   const planner = new WakePlanner({ now, items, visible: (each) => duties.visible(each), away: (id) => partner.away(id), workHours: () => WORK, limits: () => ({ windows: {} }), ledger: { automaticWakesToday: () => 0, noteWake: () => undefined }, store: files.wake })
   const loop = runWakeLoop({ planner, now, onWake: (wake) => void woke.push(wake), changes: [(listener) => core.subscribe(listener)], log: () => undefined })
@@ -602,13 +603,74 @@ describe('the closed list of that Machine goes on by itself', () => {
     const world = await pair()
     expect(world.pc.list()).toBeNull()
     await connected(world)
+    expect(pcFile('assistant', 'served.json')).toEqual({ home: MAC, version: 1 })
     await world.wire.come({ partner: MAC, home: MAC, on: false, version: 2 })
     expect(world.pc.list()).toBeNull()
-    await world.wire.come({ partner: MAC, home: MAC, on: true, version: 3 })
-    expect(world.pc.list()).not.toBeNull()
-    expect(pcFile('assistant', 'served.json')).toEqual({ home: MAC })
     world.wire.emit('unlinked', { id: MAC })
     expect([world.pc.list(), pcFile('assistant', 'served.json')]).toEqual([null, null])
+  })
+
+  it('turned off and on again at the home, it waits for the duties sent since, also over a restart: the person may have lowered a mode meanwhile', async () => {
+    const world = await pair()
+    mode(world, 'self')
+    await connected(world)
+    await world.wire.come({ partner: MAC, home: MAC, on: false, version: 2 })
+    world.wire.drop()
+    mode(world, 'ask')
+    await world.wire.come({ partner: MAC, home: MAC, on: true, version: 3 })
+    expect(world.pc.list()).toBeNull()
+    world.pc.quit()
+    const again = await startPc(world.wire)
+    orchestratorStands(world, again)
+    await passes()
+    expect([again.list(), sentTo(ORCH)]).toEqual([null, []])
+    world.mac.state.record = { partner: PC, home: MAC, on: true, version: 3 }
+    world.wire.connect()
+    await until(() => expect(again.list()).not.toBeNull())
+    await passes()
+    expect([sentTo(ORCH), pcFile('assistant', 'served.json')]).toEqual([[], { home: MAC, version: 3 }])
+  })
+})
+
+describe('an item the Assistant read is done', () => {
+  const stopped = (revision: string) => ({ source: 'autopilot', id: 'run-1:stopped', revision, projectId: DOCS, subject: { kind: 'run', id: 'run-1', label: 'Autopilot · docs' }, kind: 'run-stopped', text: 'The Run stopped' }) as const
+  const items = (world: World): AttentionItem[] => world.pc.core.items(DOCS).filter((item) => item.source === 'autopilot')
+
+  it('closes on its Machine with the why, refuses no proposal of its duty, and opens again on a new event', async () => {
+    const world = await pair()
+    await connected(world)
+    const own = world.pc.core.ingest(stopped('1'))!
+    const id = idOn(PC, digestOf(own.id))
+    const here = (): AttentionItem | undefined => world.mac.items().find((item) => item.id === id)
+    await until(() => expect(here()).toBeDefined())
+    // Shown to the person: a dismissed one would count as declined now.
+    const counters = () => world.mac.duties.look(world.mac.items()).duties.find((duty) => duty.id === here()!.duty)!.counters
+    expect(counters()).toMatchObject({ shown: 1, declined: 0 })
+    await world.mac.partner.close(id, here()!.state, 'The Run was started again')
+    expect(items(world)).toMatchObject([{ state: 'closed', closedBy: 'assistant', closedWhy: 'The Run was started again' }])
+    await until(() => expect(here()).toMatchObject({ state: 'closed', closedWhy: 'The Run was started again' }))
+    expect(counters()).toMatchObject({ shown: 1, declined: 0 })
+    world.pc.core.ingest(stopped('2'))
+    await until(() => expect(here()?.state).toBe('new'))
+    expect(items(world)).toHaveLength(1)
+  })
+
+  it('is closed by its Machine alone when that one can check it itself, with a why and Full access alone', async () => {
+    const world = await pair()
+    mode(world, 'ask')
+    await connected(world)
+    const session = orchestratorStands(world)
+    const run = world.pc.core.ingest(stopped('1'))!
+    const mark = async (item: AttentionItem, over: Record<string, unknown> = { to: 'closed', why: 'Done' }): Promise<unknown> => {
+      const answer = await world.wire.call('assistantHome.mark', { itemId: digestOf(item.id), from: item.state, ...over })
+      return answer.ok ? answer.value : answer.error
+    }
+    expect(await mark(session)).toMatch(/closes an item of session itself/u)
+    expect(await mark(run, { to: 'closed' })).toMatch(/why goes with closed/u)
+    expect(await mark(run, { to: 'dismissed', why: 'Done' })).toMatch(/why goes with closed/u)
+    world.wire.setLevel('read')
+    expect(await mark(run)).toBe(readOnlyRefusal('PC'))
+    expect([session, run].map((item) => world.pc.core.items(DOCS).find((each) => each.id === item.id)?.state)).toEqual([session.state, run.state])
   })
 })
 

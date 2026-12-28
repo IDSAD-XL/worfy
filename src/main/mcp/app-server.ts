@@ -116,8 +116,8 @@ export interface AppPartner {
   projects: readonly { id: string; name: string }[]
   /** Has its closed list do an action on an item of it; rejects with the reason when it did not say what came of it. */
   act(action: ClosedAction, itemId: string): Promise<ActionResult>
-  /** Dismisses an item of it; rejects with the reason when it did not. */
-  dismiss(item: AttentionItem): Promise<void>
+  /** Closes an open item of it by the Assistant, with why, as `closeItem` does here; rejects with the reason when it did not. */
+  close(item: AttentionItem, why: string): Promise<void>
 }
 
 /** One line of a Session's tail. */
@@ -823,15 +823,15 @@ function handlers(deps: WorfyAppDeps): Handlers {
         throw new ToolError(`Item ${id} is of ${item.source}: worfy re-checks such items itself and closes them when their cause goes. Only items of ${ASSISTANT_RECHECKED_SOURCES.join(', ')} are closed with item_close. Nothing was closed.`)
       }
       if (!OPEN_STATES.includes(item.state)) throw new ToolError(`Item ${id} is not open (${item.state}). Nothing was closed.`)
+      // Hidden first, then cut: a hidden secret may make the line longer than the item keeps.
+      const line = redactSecrets(why.trim()).slice(0, ITEM_CLOSE_WHY_MAX)
       const there = partnerOf(item.projectId)
       if (there !== null) {
         fullAccess(there, 'Nothing was closed.')
-        // The other Machine knows the marks of the user's list alone: dismissed there, with no why.
-        await there.dismiss(item)
+        await there.close(item, line)
         return { closed: id, machine: there.name }
       }
-      // Hidden first, then cut: a hidden secret may make the line longer than the item keeps.
-      deps.closeItem(item, redactSecrets(why.trim()).slice(0, ITEM_CLOSE_WHY_MAX))
+      deps.closeItem(item, line)
       return { closed: id }
     },
 
@@ -1103,11 +1103,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
         access: there.access,
         projects: appPartnerItems().projects(),
         act: appActThere,
-        dismiss: async (item) => {
-          const core = appJoinedCore()
-          if (core === null) throw new Error('The attention core is not running. Nothing was closed.')
-          await core.mark(item.projectId, item.id, 'dismissed')
-        },
+        close: (item, why) => appPartnerItems().close(item.id, item.state, why),
       }
     },
     closeItem: (item, why) => {

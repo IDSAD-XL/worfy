@@ -151,7 +151,7 @@ const json = <T = Record<string, unknown>>(result: McpToolResult): T => {
 }
 
 /** A pair of this Machine with another one than «PC», at Full access. */
-const LAPTOP_PAIR: AppPartner = { name: 'Laptop', access: 'full', projects: [{ id: 'laptop/site-1a2b3c4d', name: 'site' }], act: () => Promise.reject(new Error('not asked')), dismiss: () => Promise.reject(new Error('not asked')) }
+const LAPTOP_PAIR: AppPartner = { name: 'Laptop', access: 'full', projects: [{ id: 'laptop/site-1a2b3c4d', name: 'site' }], act: () => Promise.reject(new Error('not asked')), close: () => Promise.reject(new Error('not asked')) }
 
 /** This Machine's Assistant: worfy-app over its own Project, which has no item, and over what «PC» answers. */
 function thisAssistant(level: AccessLevel, partner: AppPartner | null = null) {
@@ -287,7 +287,7 @@ function sharedAssistant(access: PartnerAccess) {
   const line = { at: NOW, action: 'wake-orchestrator', by: 'assistant' as const, item: 'orchestrator', duty: 'work-stalled', projectId: DOCS, itemKind: 'waiting', itemText: null, mode: 'self' as const, sessionId: 's' }
   const there = {
     act: vi.fn<AppPartner['act']>(() => Promise.resolve<ActionResult>({ ok: true, line: { ...line, outcome: 'done', text: 'the text of its main' } })),
-    dismiss: vi.fn<AppPartner['dismiss']>(() => Promise.resolve()),
+    close: vi.fn<AppPartner['close']>(() => Promise.resolve()),
   }
   const refuse = (): never => {
     throw new Error('a function of this Machine was asked about the other one')
@@ -361,7 +361,7 @@ describe('worfy-app and the other Machine of a pair with one Assistant', () => {
     json(await call('proposal_update', { id: 'prop-1', prepare: { projectId: FAR, text: 'Deploy the site' } }))
     expect(proposals.list()).toMatchObject([{ prepare: { text: 'Deploy the site' } }])
     expect(json(await call('item_close', { id: id('pc/run'), why: 'The Run was started again' }))).toEqual({ closed: id('pc/run'), machine: 'PC' })
-    expect(there.dismiss.mock.calls.map(([item]) => item.id)).toEqual(['pc/run'])
+    expect(there.close.mock.calls.map(([item, why]) => [item.id, why])).toEqual([['pc/run', 'The Run was started again']])
     expect(here.closeItem).not.toHaveBeenCalled()
   })
 
@@ -379,7 +379,7 @@ describe('worfy-app and the other Machine of a pair with one Assistant', () => {
     expect(await refusal('proposal_create', { title: 'Deploy', why: 'It stands', prepare })).toMatch(reason)
     expect(await refusal('proposal_update', { id: 'prop-1', prepare })).toMatch(reason)
     expect(await refusal('item_close', { id: id('pc/run'), why: 'Done' })).toMatch(reason)
-    expect([there.act, there.dismiss, here.closedList.act, here.closeItem].filter((each) => each.mock.calls.length > 0)).toEqual([])
+    expect([there.act, there.close, here.closedList.act, here.closeItem].filter((each) => each.mock.calls.length > 0)).toEqual([])
     expect(proposals.list()).toMatchObject([{ id: 'prop-1', prepare: null }])
   })
 

@@ -15,7 +15,7 @@ import { Duties } from '../../src/main/assistant/duties/duties'
 import type { AssistantMemory } from '../../src/main/assistant/duties/memory'
 import { followEscalations, PartnerItems, type PartnerFile } from '../../src/main/assistant/home/partner-items'
 import type { HomeRecord } from '../../src/main/assistant/home/record'
-import { accessOfMachine, actThere, PairServing, PartnerServe, SERVE_RETRY_MS, type PartnerAccess } from '../../src/main/assistant/home/serve'
+import { accessOfMachine, actThere, dutiesFor, PairServing, PartnerServe, SERVE_RETRY_MS, type PartnerAccess, type Served } from '../../src/main/assistant/home/serve'
 import { composeAssistant } from '../../src/main/assistant/session/runner'
 import { removeTestTree } from '../remove'
 
@@ -28,13 +28,14 @@ const settled = (): Promise<void> => new Promise((done) => setImmediate(done))
 
 describe('the duties on their way to the other Machine', () => {
   const world = () => {
-    const state = { record: { partner: PC, home: MAC, on: true, version: 1 } as HomeRecord | null, access: 'full' as PartnerAccess, epoch: 1, duties: NONE as DutyMemory | Error }
+    const state = { record: { partner: PC, home: MAC, on: true, version: 1 } as HomeRecord | null, agreed: true, access: 'full' as PartnerAccess, epoch: 1, duties: NONE as DutyMemory | Error }
     const answers: ((answer: IpcResult<unknown>) => void)[] = []
     const inputs: { version: number; duties: DutyMemory }[] = []
     const due: { run: () => void; ms: number; cancelled: boolean }[] = []
     const said: string[] = []
     const serve = new PartnerServe({
       record: () => state.record,
+      agreed: () => state.agreed,
       link: () => ({ name: 'PC', access: state.access, epoch: state.epoch }),
       call: (_machine, _channel, input) => {
         inputs.push(input as never)
@@ -73,13 +74,77 @@ describe('the duties on their way to the other Machine', () => {
     expect(inputs).toHaveLength(2)
   })
 
-  it('a new version of the record sends them again: the other Machine takes them under its own version alone', async () => {
+  it('a new version of the record sends them again, once the other Machine holds it: it takes them under its own version alone', async () => {
     const { state, serve, inputs, answer } = world()
     serve.look()
     await answer()
-    state.record = { ...state.record!, version: 2 }
+    Object.assign(state, { record: { ...state.record!, version: 2 }, agreed: false })
+    serve.look()
+    expect(inputs).toHaveLength(1)
+    state.agreed = true
     serve.look()
     expect(inputs.map((input) => input.version)).toEqual([1, 2])
+  })
+
+  it('what changed during a call that was refused goes at once, not after the wait for its retry', async () => {
+    const { state, serve, inputs, answer, due } = world()
+    serve.look()
+    state.record = { ...state.record!, version: 2 }
+    serve.look()
+    await answer({ ok: false, error: 'assistantHome.serve failed: another version' })
+    expect(inputs.map((input) => input.version)).toEqual([1, 2])
+    // The same input again is refused for the same reason: it waits.
+    await answer({ ok: false, error: 'assistantHome.serve failed: not now' })
+    expect([inputs.length, due.length]).toEqual([2, 1])
+  })
+
+  it('the next pair with the same Machine over the same connection gets them anew, also when the first one ended under a call', async () => {
+    const { state, serve, inputs, answer } = world()
+    const { record } = state
+    const again = (): void => {
+      for (const next of [null, record]) {
+        state.record = next
+        serve.look()
+      }
+    }
+    serve.look()
+    await answer()
+    again()
+    expect(inputs).toHaveLength(2)
+    again()
+    await answer()
+    expect(inputs).toHaveLength(3)
+    again()
+    await answer({ ok: false, error: 'assistantHome.serve failed: no pair' })
+    expect(inputs).toHaveLength(4)
+    await answer()
+    serve.look()
+    expect(inputs).toHaveLength(4)
+  })
+
+  it('a worfy that does not know the channel is asked again over another connection alone; one that does not know an input, with another input', async () => {
+    const { state, serve, inputs, answer, due, said } = world()
+    serve.look()
+    await answer({ ok: false, error: 'assistantHome.serve: not open to Linked machines' })
+    state.duties = { ...NONE, pauseAfter: 3 }
+    serve.look()
+    expect([inputs.length, due, said.length]).toEqual([1, [], 1])
+    state.epoch = 2
+    serve.look()
+    await answer({ ok: false, error: 'assistantHome.serve: invalid input\nduties: a mode it does not know' })
+    serve.look()
+    expect([inputs.length, due]).toEqual([2, []])
+    state.duties = { ...NONE, pauseAfter: 4 }
+    serve.look()
+    expect(inputs).toHaveLength(3)
+  })
+
+  it('no item of the home is named in them: neither among the counted ones, nor as the one a rule came from', () => {
+    const rule = { duty: 'work-stalled', projectId: `${PC}/docs`, source: 'session', kind: 'waiting', at: 1 }
+    const counted = { duty: 'work-stalled', shownAt: 1 }
+    const memory = { ...NONE, rules: [{ ...rule, from: 'a private text' }, { ...rule, from: `${PC}/d1` }], items: { 'a private text': counted, [`${PC}/d1`]: counted } } as unknown as DutyMemory
+    expect(dutiesFor(PC, memory)).toMatchObject({ rules: [{ ...rule, from: '' }, { ...rule, from: `${PC}/d1` }], items: { [`${PC}/d1`]: counted } })
+    expect(JSON.stringify(dutiesFor(PC, memory))).not.toContain('a private text')
   })
 
   it.each<[string, HomeRecord | null, PartnerAccess]>([
@@ -118,7 +183,8 @@ describe('the duties on their way to the other Machine', () => {
 })
 
 describe('the closed list for the pair', () => {
-  const world = (served: string | null = null) => {
+  const BY_MAC: Served = { home: MAC, version: 1 }
+  const world = (served: Served | null = null) => {
     const state = { record: { partner: MAC, home: MAC, on: true, version: 1 } as HomeRecord | null, serves: true, works: false, unread: false, served }
     const running = { starts: 0, stops: 0 }
     const serving = new PairServing({
@@ -139,26 +205,36 @@ describe('the closed list for the pair', () => {
     const first = world()
     first.serving.look()
     expect(first.on()).toBe(false)
-    first.serving.taken(MAC)
-    first.serving.taken(MAC)
+    first.serving.taken(BY_MAC)
+    first.serving.taken(BY_MAC)
     first.serving.look()
-    expect([first.running.starts, first.state.served]).toEqual([1, MAC])
-    const again = world(MAC)
+    expect([first.running.starts, first.state.served]).toEqual([1, BY_MAC])
+    const again = world(BY_MAC)
     again.serving.look()
     expect(again.on()).toBe(true)
     // The settings of another home than the one of the record are not those in force.
-    const other = world('laptop')
+    const other = world({ ...BY_MAC, home: 'laptop' })
     other.serving.look()
     expect(other.on()).toBe(false)
   })
 
+  it('after a new record waits for the settings that come under it: the person may have changed them meanwhile', () => {
+    const { state, serving, on } = world(BY_MAC)
+    serving.look()
+    state.record = { ...state.record!, version: 3 }
+    serving.look()
+    expect(on()).toBe(false)
+    serving.taken({ home: MAC, version: 3 })
+    expect([on(), state.served]).toEqual([true, { home: MAC, version: 3 }])
+  })
+
   it('stops while the Machine does not serve the pair, or the Assistant works here, and keeps what it has of the home', () => {
-    const { state, serving, on } = world(MAC)
+    const { state, serving, on } = world(BY_MAC)
     serving.look()
     for (const change of [{ serves: false }, { works: true }]) {
       Object.assign(state, change)
       serving.look()
-      expect([on(), state.served], JSON.stringify(change)).toEqual([false, MAC])
+      expect([on(), state.served], JSON.stringify(change)).toEqual([false, BY_MAC])
       Object.assign(state, { serves: true, works: false })
       serving.look()
       expect(on()).toBe(true)
@@ -168,10 +244,10 @@ describe('the closed list for the pair', () => {
   })
 
   it('a record that cannot be read ends nothing for good: the settings of the home stay; the end of the pair does', () => {
-    const { state, serving, on } = world(MAC)
+    const { state, serving, on } = world(BY_MAC)
     Object.assign(state, { unread: true, record: null })
     serving.look()
-    expect([on(), state.served]).toEqual([false, MAC])
+    expect([on(), state.served]).toEqual([false, BY_MAC])
     state.unread = false
     serving.look()
     expect([on(), state.served]).toEqual([false, null])
@@ -180,7 +256,7 @@ describe('the closed list for the pair', () => {
   it('does not run by settings that were not written down', () => {
     const { serving, state, on } = world()
     Object.defineProperty(state, 'served', { get: () => null, set: () => { throw new Error('the disk refuses') } })
-    expect(() => serving.taken(MAC)).toThrow('the disk refuses')
+    expect(() => serving.taken(BY_MAC)).toThrow('the disk refuses')
     expect(on()).toBe(false)
   })
 })
@@ -292,6 +368,25 @@ describe('what the closed list of the other Machine did not help with', () => {
     followEscalations(items, (id) => void took.push(id))()
     followEscalations(items, (id) => void took.push(id))()
     expect([took, kept.file?.escalated]).toEqual([[`${PC}/d2`], ['5|d1', '6|d2']])
+  })
+
+  it('a line dealt with that a snapshot leaves out is not handed over again when it is back, for as long as that Machine keeps it', () => {
+    const DAY = 24 * 60 * 60_000
+    const [old, hidden] = [line('d1', DAY), line('d2', 2 * DAY)]
+    const at = (readAt: number, journal: ActionJournalLine[], escalated?: string[]): PartnerFile => ({ ...file(journal, escalated), snapshot: { ...file(journal).snapshot, readAt } })
+    const took: string[] = []
+    /** The next snapshot, by the keys kept so far. */
+    const next = (readAt: number, journal: ActionJournalLine[], escalated: string[]): string[] => {
+      const { kept, items } = world(at(readAt, journal, escalated))
+      followEscalations(items, (id) => void took.push(id))()
+      return kept.file!.escalated!
+    }
+    // The Project of d1 and d2 is local to its Machine for a while; another one has a new line.
+    let keys = next(3 * DAY, [line('d3', 3 * DAY)], [`${old.at}|d1`, `${hidden.at}|d2`])
+    keys = next(4 * DAY, [old, hidden, line('d3', 3 * DAY)], keys)
+    expect(took).toEqual([`${PC}/d3`])
+    // 14 days and a half after the first line: that Machine has dropped it.
+    expect(next(15.5 * DAY, [line('d4', 15 * DAY)], keys)).toEqual([`${hidden.at}|d2`, `${3 * DAY}|d3`, `${15 * DAY}|d4`])
   })
 
   it('a file from before worfy kept them hands over none', () => {

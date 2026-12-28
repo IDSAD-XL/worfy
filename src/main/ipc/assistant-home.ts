@@ -5,7 +5,7 @@
 // Session an item is about, else by the detectors of its Project, a line cut for the list being masked whole and cut
 // again; and through redactSecrets, which knows the shapes of secrets of a Project with Masking off too.
 import type { ActionJournalLine } from '../../shared/assistant/actions'
-import { ITEM_CLOSE_WHY_MAX, ITEM_LINE_MAX, type AttentionItem, type AttentionState, type SourceMessage } from '../../shared/assistant/attention'
+import { ASSISTANT_RECHECKED_SOURCES, ITEM_CLOSE_WHY_MAX, ITEM_LINE_MAX, type AttentionItem, type AttentionState, type SourceMessage } from '../../shared/assistant/attention'
 import type { ProjectRule } from '../../shared/assistant/duties'
 import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, type PartnerItemsAnswer } from '../../shared/ipc/assistant-home'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
@@ -31,7 +31,7 @@ export interface AssistantHomeDeps {
   /** The record of the pair (src/main/assistant/home/). */
   record(): HomeRecord | null
   /** The attention core; null while it does not run. */
-  core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; subscribe(listener: () => void): () => void } | null
+  core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; close(scope: string | null, id: string, by: { by: 'assistant'; why: string }): AttentionItem | null; subscribe(listener: () => void): () => void } | null
   projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
   /** Told after each change of the list of Projects, and after each line of the journal. */
   followProjects(listener: () => void): () => void
@@ -201,13 +201,16 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       follow(client)
       return linkedAnswer(deps.sessions(), answer)
     }),
-    defineHandler(assistantHomeMark, ({ itemId, from, to }, { event }) => {
+    defineHandler(assistantHomeMark, ({ itemId, from, to, why }, { event }) => {
       pairCaller(event, deps.record())
       const core = running()
       const find = (): AttentionItem | undefined => shared().flatMap((project) => core.items(project.id)).find((item) => digestOf(item.id) === itemId)
       const item = find()
       if (item === undefined) throw new Error(ITEM_GONE)
-      if (item.state === from) core.mark(item.projectId, item.id, to)
+      if (why !== undefined) {
+        if (!ASSISTANT_RECHECKED_SOURCES.includes(item.source)) throw new Error(`worfy closes an item of ${item.source} itself, when its cause goes`)
+        if (item.state === from) core.close(item.projectId, item.id, { by: 'assistant', why })
+      } else if (item.state === from) core.mark(item.projectId, item.id, to)
       return { state: find()?.state ?? to }
     }),
   ]

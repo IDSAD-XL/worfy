@@ -80,6 +80,8 @@ export class HomeAgreement {
   private arrivingNow = false
   /** The record or `assistant.on` changed, and the listeners have not heard of it. */
   private unheard = false
+  /** The newest record the other Machine said it holds, as this one keeps it: it sends each record it takes back. */
+  private heard: HomeRecord | null = null
   /** The Machines that have yet to be told of this one's record. */
   private readonly untold = new Set<string>()
   /** Cancels the retry that is due; null while none is. */
@@ -109,12 +111,21 @@ export class HomeAgreement {
     return own !== null && own.on && !isHomeHere(own) && (this.link?.hasFullAccess(own.partner) ?? false)
   }
 
+  /**
+   * Whether the other Machine said it holds the record in force here. What goes there under the version of the record
+   * waits for this: a call sent before is refused, for listeners hear of a new record before the other Machine does.
+   */
+  agreed(): boolean {
+    const [own, heard] = [this.record(), this.heard]
+    return own !== null && heard !== null && heard.partner === own.partner && heard.version === own.version && heard.home === own.home && heard.on === own.on
+  }
+
   /** Whether `assistant.on` changes right now because of a record that came, not by the person. */
   arriving(): boolean {
     return this.arrivingNow
   }
 
-  /** Calls `listener` after each change of the record, and of the access the other Machine has here. */
+  /** Calls `listener` after each change of the record, and of the access the other Machine has here, and when that one says it holds the record in force. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
@@ -172,6 +183,8 @@ export class HomeAgreement {
       this.attempt('the pair of the Assistant did not end', () => this.takeNull(from))
       return
     }
+    if (came.partner === this.link.self && (this.heard?.partner !== from || came.version >= this.heard.version)) this.heard = { ...came, partner: from }
+    if (this.agreed()) this.changed()
     const before = this.waiting.get(from)
     // A lower version that comes after a higher one was only on its way for longer.
     if (before === undefined || before === null || came.version >= before.version) this.waiting.set(from, came)
@@ -325,6 +338,7 @@ export class HomeAgreement {
 
   private end(): void {
     this.keep(null)
+    this.heard = null
     this.waiting.clear()
     this.dropRetry()
     this.settle()

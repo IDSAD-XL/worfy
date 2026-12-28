@@ -46,6 +46,7 @@ async function machines() {
                 core().mark(scope, id, state)
                 marked.after()
               },
+              close: (scope, id, by) => core().close(scope, id, by),
               subscribe: (listener) => core().subscribe(listener),
             }),
             projects: () => [{ id: DOCS, name: 'docs', path: join(linked.get('pc')!.dataDir, 'docs') }],

@@ -14,6 +14,7 @@ import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { ServeInput } from '../../src/shared/ipc/assistant-home-acts'
 import type { IpcResult } from '../../src/shared/ipc/channels'
+import type { HomeRecord } from '../../src/main/assistant/home/record'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 import type { McpToolResult } from '../../src/main/vendors/mcp'
 import { removeTestTree } from '../remove'
@@ -101,10 +102,13 @@ beforeEach(() => {
     settings: { levelOf: () => 'all' },
     linkedMachines: () => [{ id: PC, name: 'PC' }],
     isLinked: () => true,
-    accepts: () => false,
-    registerMessage: () => undefined,
+    accepts: () => pc.machine.online,
+    registerMessage: (message: { name: string }, take: typeof hears) => void (message.name === 'assistant-home' && (hears = take)),
+    // The PC takes the record and says so.
+    sendMessage: (_id: string, _message: unknown, { record }: { record: HomeRecord }) => void hears({ record: { ...record, partner: MAC } }, { machineId: PC }),
   })
 })
+let hears: (payload: { record: HomeRecord }, from: { machineId: string }) => unknown = () => undefined
 afterEach(() => {
   quit()
   vi.useRealTimers()
@@ -130,6 +134,7 @@ const passes = async (ms = 5_000): Promise<void> => {
 const now = (machine: Partial<typeof pc.machine>): void => {
   Object.assign(pc.machine, machine)
   ;(pc.calls as EventEmitter).emit('changed')
+  if (pc.machine.online) (pc.link as EventEmitter).emit('hello', { id: PC })
 }
 const served = (): ServeInput[] => pc.asked.flatMap((each) => (each.channel === 'assistantHome.serve' ? [each.input as ServeInput] : []))
 
@@ -255,6 +260,6 @@ it("worfy-app has the closed list of the other Machine act, and its item closed 
   const asked = pc.asked.filter((each) => ['assistantHome.act', 'assistantHome.mark'].includes(each.channel))
   expect(asked).toEqual([
     { machine: PC, channel: 'assistantHome.act', input: { version: 1, action: 'wake-orchestrator', itemId: 'd1' } },
-    { machine: PC, channel: 'assistantHome.mark', input: { itemId: 'd2', from: 'new', to: 'dismissed' } },
+    { machine: PC, channel: 'assistantHome.mark', input: { itemId: 'd2', from: 'new', to: 'closed', why: 'The Run was started again' } },
   ])
 })

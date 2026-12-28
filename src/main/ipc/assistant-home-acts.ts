@@ -34,8 +34,8 @@ export interface AssistantHomeActsDeps {
   projects(): readonly { id: string; localOnly?: true }[]
   duties: Pick<Duties, 'replace'>
   setSchedule(schedule: AssistantScheduleChoice): void
-  /** The duties and the schedule of Machine `home` are in force here. */
-  taken(home: string): void
+  /** The duties and the schedule of a home are in force here, sent under this version of the record. */
+  taken(served: { home: string; version: number }): void
   /** The closed list of this Machine; null while it does not run. */
   closedList(): Pick<ClosedList, 'act'> | null
 }
@@ -86,7 +86,7 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
       if (self === undefined) throw new Error(NOT_READY)
       deps.duties.replace(turn({ from: home, to: self.id, items: items() }).memory(duties))
       deps.setSchedule(assistantSchedule)
-      deps.taken(home)
+      deps.taken({ home, version })
       return { version }
     }),
     defineHandler(assistantHomeAct, ({ version, action, itemId }, { event }) => {
@@ -107,6 +107,6 @@ export default assistantHomeActsHandlers({
   projects: () => projectStore().list(),
   duties: { replace: (memory) => appDuties().replace(memory) },
   setSchedule: (assistantSchedule) => void appSettingsStore().set({ assistantSchedule }),
-  taken: (home) => appPairServing().taken(home),
+  taken: (served) => appPairServing().taken(served),
   closedList: appClosedList,
 }) satisfies HandlerModule

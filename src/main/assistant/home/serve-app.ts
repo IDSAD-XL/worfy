@@ -23,11 +23,11 @@ export function servedPath(root: string): string {
   return join(root, 'assistant', 'served.json')
 }
 
-/** The home in `file`; an unreadable one is set aside by readJsonFile and reads as none. */
+/** What `file` holds; an unreadable one is set aside by readJsonFile and reads as none. */
 export function servedFile(file: string): PairServingDeps['store'] {
   return {
-    read: () => readAgain(() => readJsonFile(file, servedFileSchema))?.home ?? null,
-    write: (home) => (home === null ? removeFile(file) : writeJsonFile(file, servedFileSchema, { home })),
+    read: () => readAgain(() => readJsonFile(file, servedFileSchema)) ?? null,
+    write: (served) => (served === null ? removeFile(file) : writeJsonFile(file, servedFileSchema, served)),
   }
 }
 
@@ -73,7 +73,7 @@ export function startPairServing(events: PowerEvents): () => void {
   const serving = appPairServing()
   const settings = appSettingsStore()
   const duties = appDuties()
-  const serve = new PartnerServe({ ...partnerCalls, settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }) })
+  const serve = new PartnerServe({ ...partnerCalls, agreed: () => appAssistantHome().agreed(), settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }) })
   const lookThere = (): void => serve.look()
   const look = (): void => {
     serving.look()
