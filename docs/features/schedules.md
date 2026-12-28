@@ -18,7 +18,7 @@ worfy command, no Card, no Autopilot run. New to the terms: start with [Concepts
 | The **Schedules** View button | The Schedules view: every Schedule of the Machine. By default the button stands in the footer, after Runs, and moves like the other View buttons ([App shell](app-shell.md#view-buttons)). Its tooltip is "Schedules — sessions that start by time on this machine", "… on the Linked machine" in a window on one |
 | Its badge | The Schedules of every Project that wait for an Accept or are paused after failed runs |
 | Command palette | The row "Schedules" in the group View; it is found by "scheduled sessions", "scheduled runs", "cron" and "timer" too |
-| The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
+| The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view on that Schedule: its card scrolls into sight, takes the focus and has an outline until the focus leaves it ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
 | The Assistant's chat | A card of a new Schedule, and a card «before → after» of a change ([Assistant](assistant.md)) |
 | Settings → Schedules | The thresholds of the Limits for every Schedule that has none of its own ([App shell](app-shell.md#settings)) |
 
@@ -216,6 +216,7 @@ over the first 500 dates.
 | Where a run of a Project would work, or why none can: the look of a run at its start | `schedulePlace` in `src/main/schedules/repositories.ts` |
 | Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| Opening the view on one Schedule | `src/renderer/schedules/open.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | The question over unsaved edits, the same as in "Edit profile" | `src/renderer/projects/useDiscardQuestion.ts`, `src/renderer/projects/DiscardQuestion.tsx` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |

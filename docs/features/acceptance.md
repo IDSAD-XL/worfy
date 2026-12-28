@@ -25,7 +25,8 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
   to check ([App shell](app-shell.md#sidebar)). A click on a row opens the view on that Project's first row of that
   group.
 - **Needs you** of the Project panel ([Project panel](project-panel.md#needs-you)) holds Ready to check of its Project as
-  one Ask, "N checks are ready", counted as the View button counts; a click opens this view. The badge of the View
+  one Ask, "N checks are ready", counted as the View button counts; a click opens this view on the first of
+  them, so Pass and Fail stand under a check of the Project where the click was. The badge of the View
   button is the sum of these Asks over every Project.
 - The Command palette has **Acceptance** in its View group. A Manual check row of the palette (found only by typing)
   opens the view on its item when the item is in the queue, else goes to its Ticket.
@@ -51,6 +52,11 @@ field, a menu or a dialog, and stop at its ends; with a modifier key held they d
 the owner chooses, the first row of the open groups is selected, which is the first of Ready to check when it has one.
 When the selected row leaves the queue, the row that now stands in its place is selected. While the queue is read the
 view says "Reading the Tickets…"; with no row in any group it says "No check waits for you".
+
+**When the Tickets of a Project could not be read** (`epic-status` failed or took too long), its checks of the last good
+read stay, with their decisions, until the next good read. A Project whose Tickets were never read well since worfy
+started is named above the groups with the reason — "The Tickets of <Project> could not be read: …" — in place of "No
+check waits for you"; the Acceptance section of the sidebar names it in place of "Nothing to check".
 
 **The selected item**, on the right:
 
@@ -166,7 +172,7 @@ platform.
 
 - `src/renderer/acceptance/AcceptanceView.tsx`: the view, its two panes and the decision row.
 - `src/renderer/acceptance/useAcceptance.ts`: the queue in the window, the selection, `sendDecision`.
-- `src/renderer/acceptance/open.ts`: opening the view on a row, Open Ticket and Open Orchestrator.
+- `src/renderer/acceptance/open.ts`: opening the view on a row or on the first check of a Project, Open Ticket and Open Orchestrator.
 - `src/renderer/acceptance/acceptance.css`; the View button is in `src/renderer/shell/views.tsx`, drawn in its zone by
   `src/renderer/shell/ViewZone.tsx`, and the view is mounted in `src/renderer/shell/AppShell.tsx`.
 - The ways in: `src/renderer/shell/sidebar/AcceptanceSection.tsx` (the section and its rail badge),
@@ -252,7 +258,7 @@ The Sent marks are worfy's own state, in the data folder of the Project
 the item's text, the verdict, the time, and the number of `owner-check` lines with that verdict the item had then; a
 line comes when the item has more. The owner's words and the item's text are not kept there. Main keeps a mark only
 after the decision's text has gone to the Orchestrator, so an item never reads "Sent" for a decision that did not go.
-A Ticket the model no longer has keeps its marks, and a model that could not be read settles none.
+A Ticket the model no longer has keeps its marks, and a read of the Tickets that failed settles none.
 
 #### On a Linked machine
 

@@ -1024,11 +1024,11 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
   it('a Product Session that works on the report of its Subagent asks for no answer until that turn ends, though nobody wrote to it (worfy-polish ticket 543)', async () => {
     const h = standIns()
     h.views = [{ projectId: ALPHA, nodeId: 'node-p', vendor: 'claude', kind: 'product', sessionId: 'p1', sdkSessionId: 'p1', state: 'busy', error: null, cwd: projects[0]!.path, model: null, version: 1 }]
-    const session = { sessionId: 'p1', sdkSessionId: 'p1', cwd: projects[0]!.path, state: 'busy' }
+    const session: (typeof h.sessions)[number] = { sessionId: 'p1', sdkSessionId: 'p1', cwd: projects[0]!.path, state: 'busy' }
     h.sessions.push(session)
     const { window } = await start(h)
     const answer = () => (window.sent.at(-1)?.asks ?? []).filter((ask) => ask.kind === 'product-session').map((ask) => ask.text)
-    const turns = (state: string): void => {
+    const turns = (state: typeof session.state): void => {
       session.state = state
       h.session('p1', { type: 'state', state, error: null })
     }
