@@ -232,6 +232,27 @@ describe('readCheckouts: the worktrees of the Project with their branches', () =
       { path: join(scratch, 'wt2'), branch: null },
     ])
   })
+  // worfy-polish ticket 522: git lists it `detached`, and the agent of the Wave lost its own worktree as a root.
+  it('one in the middle of a rebase has the branch the rebase holds, and the agent of its Ticket works in it', async () => {
+    const wt = join(scratch, 'wt1')
+    git(repo, 'worktree', 'add', '-q', '-b', 'demo/01', wt)
+    writeFileSync(join(wt, 'shared.txt'), 'of the Ticket\n')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-qm', 'work')
+    writeFileSync(join(repo, 'shared.txt'), 'of main\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', 'main moves on')
+    expect(() => git(wt, 'rebase', 'main')).toThrow()
+    expect(await readCheckouts(repo, gitEnv())).toEqual([
+      { path: repo, branch: 'main' },
+      { path: wt, branch: 'demo/01' },
+    ])
+    const approval = await openRunApproval({ root: repo, epic: 'demo', dataDir: join(scratch, 'data'), harnessHome: join(scratch, 'harness'), shellEnv: { HOME: homedir(), USERPROFILE: homedir() }, gitEnv: gitEnv(), sessions: { list: () => [] } })
+    approval.setWave(['01'])
+    expect(await approval.judge({ tool: 'Bash', input: { command: `rm -rf '${join(wt, 'build')}'` } }, { cwd: wt, scratchpad: null, sessionId: 's', started: approval.environment })).toMatchObject({ outcome: 'allow', rule: 'files-inside-roots' })
+    await approval.close()
+  })
+
   it('null when the list cannot be read', async () => {
     const plain = join(scratch, 'plain')
     mkdirSync(plain)

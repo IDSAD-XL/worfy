@@ -531,20 +531,104 @@ describe('workflow reader', () => {
     expect((await ticketWorktrees(repo, undefined, true)).map((each) => each.branch)).toEqual(['demo/02'])
   })
 
-  // worfy-polish ticket 389: Changes finds the worktree of a rebase in the same list; the Board and the watch do not.
-  it('lists neither a detached worktree, in the middle of a rebase too, nor the checkout unless it is asked for', async () => {
-    const repo = makeRepo(dir)
+  /** `demo/02` claimed in a worktree with a commit that conflicts with one main got after it; answers the worktree and the head of `demo/02`. */
+  function conflicting(repo: string): { tree: string; tip: string } {
+    writeFileSync(join(repo, 'shared.txt'), 'first\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-qm', 'a shared file')
     const tree = claimInWorktree(repo, 'demo/02', '02', '02-second.md')
-    expect((await ticketWorktrees(repo)).map((each) => each.branch)).toEqual(['demo/02'])
-    git(tree, 'checkout', '-q', '-b', 'demo/03')
-    git(tree, 'reset', '-q', '--hard', 'HEAD~1')
-    writeFileSync(join(tree, '.scratch', 'demo', 'issues', '02-second.md'), '# 02 — other text\n')
-    git(tree, 'commit', '-qam', 'the other side')
-    expect(() => git(tree, 'rebase', 'demo/02')).toThrow()
+    writeFileSync(join(tree, 'shared.txt'), 'of the Ticket\n')
+    git(tree, 'commit', '-qam', 'work')
+    writeFileSync(join(repo, 'shared.txt'), 'of main\n')
+    git(repo, 'commit', '-qam', 'main moves on')
+    return { tree, tip: git(tree, 'rev-parse', 'HEAD').trim() }
+  }
+
+  // worfy-polish ticket 522: git lists the worktree of a rebase `detached`, and its Ticket went back to open.
+  it.each([
+    ['git rebase --merge', (tree: string) => git(tree, 'rebase', '--merge', 'main'), true],
+    ['git rebase --apply', (tree: string) => git(tree, 'rebase', '--apply', 'main'), true],
+    // `git am` keeps the branch checked out, and has a `rebase-apply` of its own that names no branch.
+    [
+      'git am --3way',
+      (tree: string) => {
+        const patches = join(dir, 'patches')
+        git(tree, 'format-patch', '-q', '-1', '-o', patches)
+        git(tree, 'checkout', '-q', '-B', 'demo/02', 'HEAD~1')
+        git(tree, 'merge', '-q', '--no-edit', 'main')
+        git(tree, 'am', '--3way', join(patches, readdirSync(patches)[0]!))
+      },
+      false,
+    ],
+  ])('a Ticket claimed in its worktree stays in work while %s waits there on a conflict', async (_name, stop, rebasing) => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    const { tree, tip } = conflicting(repo)
+    const read = async () => ticketOf((await readWorkflow({ root: repo, claudeHome: home, env: ownEnv })).model, 2)
+    const before = await read()
+    expect(before).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+
+    expect(() => stop(tree)).toThrow()
+
+    expect(existsSync(git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'rebase-merge').trim()) || existsSync(git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'rebase-apply').trim())).toBe(true)
+    expect(await read()).toEqual(before)
+    const [listed, ...others] = await ticketWorktrees(repo)
+    expect(others).toEqual([])
+    // The commit the branch points to, not the HEAD the rebase has reached: the branch is read again once the rebase ends.
+    if (rebasing) expect(listed).toMatchObject({ branch: 'demo/02', head: tip, rebasing: true })
+    else expect(listed).toEqual({ path: listed!.path, branch: 'demo/02', head: git(tree, 'rev-parse', 'HEAD').trim() })
+    expect(git(repo, 'rev-parse', 'demo/02').trim()).toBe(listed!.head)
+  })
+
+  it('reads the branch again when the rebase has ended, though its new head is the HEAD of the last step', async () => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    const { tree } = conflicting(repo)
+    expect(() => git(tree, 'rebase', 'main')).toThrow()
+    const refs: string[] = []
+    const run = flakyBranches(home, () => false, refs)
+    const checkout = await readCheckout(repo, run)
+    let cache = await readBranches(repo, checkout, await ticketWorktrees(repo), new Map(), run)
+    cache = await readBranches(repo, checkout, await ticketWorktrees(repo), cache, run)
+    expect(refs).toEqual(['demo/02'])
+
+    writeFileSync(join(tree, 'shared.txt'), 'of both\n')
+    writeFileSync(join(tree, '.scratch', 'demo', 'issues', '02-second.md'), ticketText(2, 'claimed 2026-10-06', '01', ['src/b.ts']))
+    git(tree, 'add', '-A')
+    git(tree, '-c', 'core.editor=true', 'commit', '-q', '-m', 'work')
+    // The rebase has not ended: the branch still points to the commits from before it.
+    cache = await readBranches(repo, checkout, await ticketWorktrees(repo), cache, run)
+    expect(refs).toEqual(['demo/02'])
+    git(tree, '-c', 'core.editor=true', 'rebase', '--continue')
+
+    const [listed] = await ticketWorktrees(repo)
+    expect(listed).not.toHaveProperty('rebasing')
+    cache = await readBranches(repo, checkout, [listed!], cache, run)
+    expect(refs).toEqual(['demo/02', 'demo/02'])
+    expect(ticketOf(applyBranches(checkout, cache), 2)).toMatchObject({ state: 'work', statusRaw: 'claimed 2026-10-06', fromBranch: 'demo/02' })
+  })
+
+  it('lists neither a detached worktree nor the checkout unless it is asked for, and both by the branch a rebase holds', async () => {
+    const repo = makeRepo(dir)
+    const { tree } = conflicting(repo)
+    git(tree, 'checkout', '-q', '--detach')
     expect(await ticketWorktrees(repo)).toEqual([])
-    git(repo, 'checkout', '-q', '-b', 'demo/01')
+    // A rebase of the detached HEAD holds no branch.
+    expect(() => git(tree, 'rebase', 'main')).toThrow()
     expect(await ticketWorktrees(repo)).toEqual([])
-    expect((await ticketWorktrees(repo, undefined, true)).map((each) => each.branch)).toEqual(['demo/01'])
+    git(tree, 'rebase', '--abort')
+
+    // The checkout itself (`parallel: single`) in the middle of a rebase.
+    git(repo, 'checkout', '-q', 'demo/02')
+    expect(() => git(repo, 'rebase', 'main')).toThrow()
+    expect(await ticketWorktrees(repo)).toEqual([])
+    expect(await ticketWorktrees(repo, undefined, true)).toMatchObject([{ branch: 'demo/02', rebasing: true }])
+
+    // Left behind: another branch was checked out in the folder, and the files of the rebase are still there.
+    git(repo, 'reset', '-q', '--hard')
+    git(repo, 'checkout', '-q', 'main')
+    expect(existsSync(join(repo, '.git', 'rebase-merge', 'head-name'))).toBe(true)
+    expect(await ticketWorktrees(repo, undefined, true)).toEqual([])
   })
 
   /** A runner whose `--ref` reads fail while `failing()` says so; every `--ref` it is asked goes into `refs`. */

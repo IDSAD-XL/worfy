@@ -1029,6 +1029,27 @@ describe('listWorktrees', () => {
     ])
   })
 
+  // worfy-polish ticket 522: the gate and PR badges of a Ticket went from its row with the branch.
+  it('gives a worktree in the middle of a rebase the branch the rebase holds, a detached one none', async () => {
+    const dir = await tempDir()
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env, stdio: 'pipe' })
+    const root = join(dir, 'repo')
+    await mkdir(root)
+    git(root, 'init', '-q')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'init')
+    const tree = join(root, '.claude', 'worktrees', '07')
+    git(root, 'worktree', 'add', '-q', '-b', 'demo/07', tree)
+    git(root, 'worktree', 'add', '-q', '--detach', join(root, '.claude', 'worktrees', '08'))
+    for (const [folder, text] of [[tree, 'of the Ticket\n'], [root, 'of main\n']] as const) {
+      await writeFile(join(folder, 'a.txt'), text)
+      git(folder, 'add', 'a.txt')
+      git(folder, 'commit', '-q', '-m', 'work')
+    }
+    expect(() => git(tree, 'rebase', 'main')).toThrow()
+    expect((await listWorktrees(root)).map(({ branch }) => branch)).toEqual(['main', 'demo/07', null])
+  })
+
   it('is just the root outside git', async () => {
     const dir = await tempDir()
     expect(await listWorktrees(dir)).toEqual([{ path: dir, branch: null }])

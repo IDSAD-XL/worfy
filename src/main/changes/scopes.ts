@@ -143,7 +143,7 @@ async function rangeOf(context: ChangesContext, scope: ChangesScope): Promise<Ra
       if (!worktree) throw new Error(`The branch ${subject.branch} is checked out nowhere: it has nothing uncommitted`)
       return { kind: 'diff', revs: ['HEAD'], untracked: true, base: null, workTree: true }
     case 'commit': {
-      if (!SHA.test(scope.sha) || (await context.git(subject.cwd, ['cat-file', '-e', `${scope.sha}^{commit}`])).code !== 0) throw new Error(`No commit ${scope.sha} in ${subject.repo}`)
+      if (!SHA.test(scope.sha) || !(await gitProbe(subject.cwd, context.git).exists(scope.sha))) throw new Error(`No commit ${scope.sha} in ${subject.repo}`)
       return { kind: 'show', sha: scope.sha, base: null, workTree: false }
     }
   }

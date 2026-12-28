@@ -190,12 +190,15 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   the focus (at most once in 30 s); a Project only Autopilot or the notices follow is not fetched, and a fetch from a
   terminal is seen too. A fetch asks nothing: no password prompt, no credential window, ssh in batch mode
   (`-o BatchMode=yes` goes only to a command that runs ssh itself, after any leading `NAME=value` words and `env`; plink, TortoiseGitPlink and other programs are left as
-  they are). A failed fetch keeps the list as it was. When git cannot read the main branch for `HANDOFF.md` and the ADRs,
+  they are). `<main>` may have any name git takes, with letters outside ASCII, `+` or `#`; a name that starts with `-` is
+  refused. A failed fetch keeps the list as it was. When git cannot read the main branch for `HANDOFF.md` and the ADRs,
   they keep their last read; at the start, with none yet, the HANDOFF Node and the ADR section say they could not be
   read, with git's error, not that there are none. Either way they are read again after 2 s,
   then after twice as long each time up to once a minute, and at once when the branch moves. The canvas tools of a
   Session (`link_card`) and the Browser tools check their Epic and Ticket targets against this same read. The status of a
-  Ticket's worktree branch still goes over main's, and so does the folder's own branch when it names a Ticket. Silent
+  Ticket's worktree branch still goes over main's, and so does the folder's own branch when it names a Ticket. In the middle
+  of a rebase git has no branch checked out there; the branch the rebase will give back counts, so a Ticket whose agent
+  resolves a conflict stays in work and goes into no other Wave. Silent
   mode and a Tickets root outside git read the folder, as before. When the main branch does not resolve (no `origin`),
   the folder is read and the Epics section shows "As of <commit>" with the reason; the same line, with the time of the
   last update, shows when fetch has failed for 10 minutes.

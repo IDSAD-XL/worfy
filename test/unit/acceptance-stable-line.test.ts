@@ -234,6 +234,21 @@ describe('the Stable copy line', () => {
     expect(ghCalls).toHaveLength(1)
   })
 
+  it('finds the PR by a branch git takes, in any alphabet, and never hands gh an option (worfy-polish ticket 522)', async () => {
+    for (const branch of ['\u0440\u0435\u043b\u0438\u0437/1.0', 'fix+next', 'fix#12']) {
+      const { answer, ghCalls } = setup({ prs: [{ number: 7, head: branch, merge: MERGE }], ancestors: [`${MERGE} ${STABLE}`] })
+      const t = ticket(1, { branch })
+      expect((await answer(worfy([t]), t)).state, branch).toBe('in')
+      expect(ghCalls).toEqual([`pr list --head ${branch} --state merged --json number,state,mergeCommit --limit 1`])
+    }
+    for (const branch of ['--web', 'a..b', 'a b']) {
+      const { answer, ghCalls } = setup({ prs: [{ number: 7, head: branch, merge: MERGE }] })
+      const t = ticket(1, { branch })
+      expect((await answer(worfy([t]), t)).state, branch).toBe('not-checked')
+      expect(ghCalls).toEqual([])
+    }
+  })
+
   it('asks again RETRY_MS after GitHub refused, and keeps the old line meanwhile', async () => {
     let now = Date.parse('2026-11-24T10:00:00Z')
     const { line, answer, ghCalls } = setup({ prs: [{ number: 42, head: 'demo/01', merge: MERGE }], refuse: true, now: () => now })

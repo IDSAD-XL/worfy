@@ -602,11 +602,13 @@ holds worfy up. Removing the Project from the list does not end its pause.
   `/worfy:pr-fix comments {repo}#{pr} {sha}` with the plugin, empty with the old Harness. `{sha}` is the head commit of
   the pull request, exactly 40 hex characters; anything else refuses the action. On a click worfy reads the pull request
   again and takes its head from that read. If the account waits for its GitHub rate limit, or the read fails (the network,
-  an error of GitHub), the row and its head are the last ones read; the skill checks the head itself. The click is refused, with the reason, when the template
+  an error of GitHub), the row and its head are the last ones read; the skill checks the head itself. When there is no row to
+  go by, the click is refused with what GitHub or the network said (`owner/web#118 could not be read: …`). The click is refused too, with the reason, when the template
   is empty, Autopilot runs in the Project, the Project's Orchestrator is busy with a Binding to the Epic of the pull
   request's Ticket (its Wave fixes its own pull requests), the PR inbox has not read the user's GitHub login yet, the
   pull request is not the user's, comes from a fork, or is closed or no longer in the PR inbox, its reason is gone
-  (`CI is no longer failing on 3f2a9c1`), or the screen is read-only. The text goes to the
+  (`CI is no longer failing on 3f2a9c1`), GitHub has not worked out yet whether a new head has a merge conflict (`GitHub is
+  still working out whether the pull request has a merge conflict on 3f2a9c1: try again in a minute`), or the screen is read-only. The text goes to the
   Session Node bound, manual or launch, to the Ticket of the pull request (by its `PR:` line or its branch), on Claude
   Code, not archived, whose transcript's last record is younger than 24 hours: worfy continues that Session when it
   runs no process, sends the text or queues it while a turn runs, and adds the line

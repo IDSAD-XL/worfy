@@ -46,7 +46,8 @@ comes from the Project's Profile, in this order:
 
 The Harness `preflight` goes by another order: a `worktree.base` that names no branch blocks it. When no branch of these
 exists, the local `main` or `master` is tried in any Project. When there is none, the
-repository's answer says there is no base and lists no files.
+repository's answer says there is no base and lists no files. A git that did not start or did not finish in time while the
+base was looked for is not taken for a missing branch or a missing common commit: the answer carries the words of git.
 
 #### Scopes
 
@@ -121,7 +122,8 @@ patterns. The variables that would point git at another repository or index (`GI
 like) are dropped. Names come with `-z` and `core.quotePath=false`, so a path with spaces or letters outside ASCII
 reads the same on Windows. No external diff and no text conversion runs. One program of the user's git
 configuration can still run: a work-tree file whose modification time changed goes through the clean filter its
-`.gitattributes` names (git-lfs, for one), as in any `git diff`. A new file's blob id is that of its bytes as they
+`.gitattributes` names (git-lfs, for one), as in any `git diff`. git runs in the environment of the login shell, so the
+filter is found when worfy was opened from Finder too. A new file's blob id is that of its bytes as they
 are, with no filter; that of a new link is counted from its target. The settings of the user's git that would make it print something else than worfy reads are set
 back to git's defaults for the run: `log.showSignature`, `log.showRoot`, `i18n.logOutputEncoding`, `diff.noprefix`,
 `diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`, `diff.submodule` and `diff.ignoreSubmodules`. The number of context lines and the diff
@@ -135,8 +137,9 @@ The base comes from the facts of the Profile main already keeps for the workflow
 - `src/main/changes/git.ts` — the reading runner: the list of commands, the settings of every run, the limit of the
   output.
 - `src/main/changes/subjects.ts` — the Ticket's worktree or branch in each repository, through the worktree and
-  branch readers of `src/main/workflow/reader.ts`; the branch of a rebase, from `rebase-merge/head-name` or
-  `rebase-apply/head-name` in the git directory of the worktree; the error of a repository git could not read.
+  branch readers of `src/main/workflow/reader.ts`; the error of a repository git could not read.
+- `src/main/git/rebase.ts` — the branch of a rebase, from `rebase-merge/head-name` or `rebase-apply/head-name` in the git
+  directory of the worktree; the workflow, the gate badges and Auto-approval read it here too.
 - `src/main/changes/base.ts` — the base and the merge-base.
 - `src/main/changes/scopes.ts` — the scopes: the list of files, one file's patch with the folding, the commits, the
   branches to compare against.

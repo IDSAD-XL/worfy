@@ -46,11 +46,12 @@ export type GitRunner = (args: readonly string[]) => Promise<string>
 
 /**
  * git without the caller's GIT_* variables (a GIT_DIR from a hook would point every call at
- * another repository) and without optional locks, so not even an index refresh is written.
+ * another repository) and without optional locks, so not even an index refresh is written. `from`: the environment, main's
+ * own by default; a command that may start a filter of the repository (`status`, `diff`) needs the login shell's.
  */
-export const runGit: GitRunner = (args) => {
+export const runGit = (args: readonly string[], from: Readonly<Record<string, string | undefined>> = process.env): Promise<string> => {
   const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(from)) {
     if (value !== undefined && !key.startsWith('GIT_')) env[key] = value
   }
   env.GIT_OPTIONAL_LOCKS = '0'

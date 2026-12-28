@@ -8,6 +8,8 @@
 //   (waitingThreads) → Address comments.
 // - Refusals of every action: a PR that is closed or no longer in the PR inbox (main's snapshot holds open PRs only),
 //   a PR that is not the user's, a PR from a fork (the skill cannot push to someone else's fork).
+// - A `mergeStateStatus` GitHub has not computed (UNKNOWN, null) says nothing: the PR inbox keeps the DIRTY it read before
+//   on the same head (src/main/github/inbox.ts, readPage), and with none the refusal says that GitHub is not done.
 import { PR_FOLLOW_ACTIONS, type PrFollowAction } from '../projects/action-templates'
 import type { PrInboxRow } from '../ipc/pr-inbox'
 import { sameLogin, waitingThreads } from '../pr-inbox/rows'
@@ -48,8 +50,11 @@ export function prFollowRefusal(ref: PrFollowRef, row: PrFollowRow | undefined, 
 /** The head as a refusal names it: its first seven characters, as git shortens a commit. */
 const headOf = (row: PrFollowRow): string => (row.headRefOid === null ? 'its head' : row.headRefOid.slice(0, 7))
 
-const GONE: Readonly<Record<PrFollowAction, (head: string) => string>> = {
-  resolveConflicts: (head) => `The pull request no longer has a merge conflict on ${head}`,
+/** GitHub has not worked out whether the PR merges: after a push, or once its base moved. */
+export const mergeStateUnknown = (row: Pick<PrFollowRow, 'mergeStateStatus'>): boolean => row.mergeStateStatus === null || row.mergeStateStatus === 'UNKNOWN'
+
+const GONE: Readonly<Record<PrFollowAction, (head: string, row: PrFollowRow) => string>> = {
+  resolveConflicts: (head, row) => (mergeStateUnknown(row) ? `GitHub is still working out whether the pull request has a merge conflict on ${head}: try again in a minute` : `The pull request no longer has a merge conflict on ${head}`),
   fixChecks: (head) => `CI is no longer failing on ${head}`,
   addressComments: (head) => `Nothing waits for your answer on ${head} any more`,
 }
@@ -58,5 +63,5 @@ const GONE: Readonly<Record<PrFollowAction, (head: string) => string>> = {
 export function prFollowBlock(action: PrFollowAction, ref: PrFollowRef, row: PrFollowRow | undefined, viewer: string | null): string | null {
   const refusal = prFollowRefusal(ref, row, viewer)
   if (refusal !== null || row === undefined) return refusal
-  return REASONS[action](row, viewer) ? null : GONE[action](headOf(row))
+  return REASONS[action](row, viewer) ? null : GONE[action](headOf(row), row)
 }

@@ -857,6 +857,15 @@ describe('the Ticket chip and the repository of a PR: line', () => {
     expect(ticketOfRow(pull(API, 41, 'demo/08'), tickets)?.num).toBe(5)
   })
 
+  // worfy-polish ticket 522: a fork may name its branch as a Ticket's of this repository.
+  it('the branch of a fork names no Ticket here; a PR: line does', async () => {
+    const { ticketOfRow } = await load()
+    const tickets = [modelTicket('demo', 8, 'Web'), modelTicket('demo', 5, 'Api', { prs: [{ repo: null, number: 41 }] })]
+    expect(ticketOfRow({ ...pull(WEB, 7, 'demo/08'), isCrossRepository: true }, tickets)).toBeUndefined()
+    expect(ticketOfRow({ ...pull(WEB, 41, 'demo/08'), isCrossRepository: true }, tickets)?.num).toBe(5)
+    expect(ticketOfRow({ ...pull(WEB, 7, 'demo/08'), isCrossRepository: false }, tickets)?.num).toBe(8)
+  })
+
   it('sameRepo: a full name whole and in any case, a bare name by the name part', async () => {
     const { sameRepo } = await load()
     expect(sameRepo('Example-Org/Web', WEB)).toBe(true)

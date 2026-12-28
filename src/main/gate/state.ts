@@ -45,6 +45,7 @@ import { z } from 'zod'
 import { gateOutcomeSchema, type GateOutcome, type GateState } from '../../shared/ipc/checks'
 import { isWindowsAbsolutePath } from '../../shared/paths'
 import { projectDirName } from '../claude-home/registry'
+import { rebasedBranch } from '../git/rebase'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import { readNewLines, type TailCursor } from '../claude-home/tail'
 import { treeFingerprint } from './fingerprint'
@@ -216,7 +217,7 @@ export async function readVerdictFile(file: string, worktree: string, head?: str
  * Whether `bin/verify` calls this green verdict green and current now: `run` is the one of the start marker, and `tree`
  * is the fingerprint of the worktree, whose HEAD is `head`. git runs only for a verdict nothing cheaper has refused.
  */
-async function greenIsCurrent(verdict: GateVerdictFile, startedFile: string, worktree: string, head: string | null | undefined): Promise<boolean> {
+async function greenIsCurrent(verdict: GateVerdictFile, startedFile: string, worktree: string, head: string | null | undefined, env: GateReaderOptions['env']): Promise<boolean> {
   if (!head || (verdict.head !== null && verdict.head !== head) || !verdict.run || !verdict.tree) return false
   let started: unknown
   try {
@@ -224,7 +225,7 @@ async function greenIsCurrent(verdict: GateVerdictFile, startedFile: string, wor
   } catch {
     return false
   }
-  return isRecord(started) && started.run === verdict.run && (await treeFingerprint(worktree, head)) === verdict.tree
+  return isRecord(started) && started.run === verdict.run && (await treeFingerprint(worktree, head, await env?.())) === verdict.tree
 }
 
 // ── gate lines in transcripts ────────────────────────────────────────────────
@@ -492,7 +493,7 @@ export interface Worktree {
 /** Variables that would point git at another repository than the one `-C` names. */
 const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
 
-/** Every worktree of the repository at `root`, the checkout first; just the root outside git. */
+/** Every worktree of the repository at `root`, the checkout first; just the root outside git. One in the middle of a rebase has the branch the rebase holds. */
 export async function listWorktrees(root: string): Promise<Worktree[]> {
   try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_LOCATION_VARS.includes(name)))
@@ -505,7 +506,7 @@ export async function listWorktrees(root: string): Promise<Worktree[]> {
       if (!path) continue
       const ref = lines.find((line) => line.startsWith('branch '))?.slice('branch '.length)
       const head = lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length)
-      result.push({ path, branch: ref ? ref.replace(/^refs\/heads\//, '') : null, head: head || null })
+      result.push({ path, branch: ref ? ref.replace(/^refs\/heads\//, '') : ((await rebasedBranch(path))?.branch ?? null), head: head || null })
     }
     return result.length ? result : [{ path: root, branch: null }]
   } catch {
@@ -568,6 +569,8 @@ export interface GateReaderOptions {
    * plugin, <home>/gate with the old Harness or none.
    */
   harnessHome?: string
+  /** The environment of the git that counts a worktree's fingerprint: the login shell's in the app (treeFingerprint); process.env by default. */
+  env?: () => Promise<NodeJS.ProcessEnv>
   /** Where a verdict file that is not taken is reported, one line each; console.warn by default. */
   warn?: (message: string) => void
 }
@@ -597,7 +600,7 @@ export class GateReader {
     if (read !== null && 'verdict' in read) {
       this.reported.delete(file)
       const { outcome, at } = read.verdict
-      const shown = outcome !== 'green' || (await greenIsCurrent(read.verdict, join(gateDir, 'state', startedFileName(tag)), worktree, head))
+      const shown = outcome !== 'green' || (await greenIsCurrent(read.verdict, join(gateDir, 'state', startedFileName(tag)), worktree, head, this.options.env))
       return { outcome: shown ? outcome : 'none', source: 'file', at }
     }
     if (read === null) this.reported.delete(file)
