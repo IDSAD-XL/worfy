@@ -267,8 +267,9 @@ describe("a run that waits for the busy Orchestrator, over the app's Orchestrato
   it("busy, Start now and the machine of the Orchestrator go to the app's Orchestrators, and their answers back", async () => {
     expect(deps().orchestrators.busy?.('demo-00000007')).toEqual({ turn: true, queued: 0, tasks: [] })
     expect(stand.orchestrators.busy).toHaveBeenCalledWith('demo-00000007')
-    await expect(deps().orchestrators.takeNow?.('demo-00000007', undefined, 100)).resolves.toEqual({ view: { projectId: 'demo-00000007', sessionId: 'orchestrator-session' }, killed: [] })
-    expect(stand.orchestrators.takeNow).toHaveBeenCalledWith('demo-00000007', undefined, 100)
+    const goOn = () => true
+    await expect(deps().orchestrators.takeNow?.('demo-00000007', undefined, 100, goOn)).resolves.toEqual({ view: { projectId: 'demo-00000007', sessionId: 'orchestrator-session' }, killed: [] })
+    expect(stand.orchestrators.takeNow).toHaveBeenCalledWith('demo-00000007', undefined, 100, goOn)
     expect(deps().orchestrators.runsOn?.('demo-00000007')).toBe('claude')
   })
 })

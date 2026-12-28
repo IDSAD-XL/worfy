@@ -61,7 +61,7 @@ import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { mainRedFileName, readMainRed } from '../../src/main/gate/state'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { heldTickets } from '../../src/main/autopilot/held-tickets'
-import { openRun, readAlive, readRecentRuns, reopenRun } from '../../src/main/autopilot/journal'
+import { openRun, readAlive, readPastRuns, readRecentRuns, reopenRun } from '../../src/main/autopilot/journal'
 import { Autopilot, type AutopilotDeps, type TasksClock } from '../../src/main/autopilot/run'
 import { ghRunner, PrTracker } from '../../src/main/github/prs'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -704,7 +704,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     waves: launcher,
     journal: (start) => openRun(start, { env }),
     // The checkpoint of the Project's last Run (worfy-continuity ticket 02): resumable from its journals.
-    pastRuns: (projectId) => readRecentRuns(projectId, { env }),
+    pastRuns: (projectId) => readPastRuns(projectId, { env }),
     reopenJournal: (run) => reopenRun(run, { env }),
     aliveAt: (run) => readAlive(run, { env }),
     ...(options.aliveEveryMs === undefined ? {} : { aliveEveryMs: options.aliveEveryMs }),
