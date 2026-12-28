@@ -561,7 +561,7 @@ model is asked for it.
 - **Stories** stand in three columns, and the stories of the open question are marked. A story has its class, S, M, L or XL, and
   no number of lines; when an answer changed the class, "M → L". One the model said nothing about is XL and says so. A press on the title
   shows its place in the code, a note, and **Leave out of the plan** or **Take into the plan**; a press on "question 2" opens that question.
-  When Jira has no story in the epic, one sentence stands in place of the columns, until an answer adds a story.
+  When Jira has no story in the epic, one sentence stands in place of the columns, until an answer adds a story; it speaks of such an answer only when there is one.
 - **Risks**, **Contradictions**, **Similar work** (past changes of this Project with their lines), **Not read** and
   **Assumptions** are tabs, each with how many there are.
 - **At the foot** stands what can start by class, "3 stories: 1 S, 2 M", and **Questions for the team**.
@@ -596,11 +596,11 @@ something, when the text now says it in other words. When the text had several s
 the changed one stand the earlier answers to all of them, each with the words it was given to, but for those that still count.
 
 A story that left the epic opens no question: the answer goes on counting for the stories that stay. When the model itself names other stories, the question is open
-again. A question the model gives back word for word, with the same stories and options, is the one of before even when the model does not say so, and stands on the
-screen once. When Masking hides more than before, the answers are compared after the same Masking, so they stay too.
+again. What the answer does to a story that left is kept, and holds once more when the story comes back, though the model hears of it only while the story is there. A question the model gives back word for word, with the same stories and options, is the one of before even when the model does not say so, and stands on the
+screen once; so do two new ones that ask the same, and of two old ones the one answered last stays. When Masking hides more than before, the answers are compared after the same Masking, so they stay too.
 
 What a chosen answer does stays with it, whatever the model says this time: the stories it took out stay out, those it added stay, and a
-story it lets wait goes on waiting, as long as they are in the epic. A question with such an answer stays on the screen even when the model does not
+story it lets wait goes on waiting, while they are in the epic. A question with such an answer stays on the screen even when the model does not
 ask it again. The answer is the proposed one now, so it does not move the size any more. A class it changed is now the class of the
 story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
 

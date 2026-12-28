@@ -402,6 +402,37 @@ describe('Research again', () => {
     expect((await decide(answers({ q2: option('From the export') }), seenOf(now))).kept).toBe(true)
   })
 
+  it('a story an answer takes out leaves the epic and comes back: it is out again, and the model hears of it only while it is there', async () => {
+    const [keep, other] = question().options
+    const takes = question({ options: [keep!, { ...other!, actions: [action({ do: 'leave_out', story: 'ST-3' }), action({ do: 'add_story', title: 'A page', size: 'S', after: ['ST-3'] })] }] })
+    const first = await researched([takes])
+    await decide(answers({ q1: option(other!.text) }), seenOf(first))
+    const all = jira.issues
+    const told = () => askedAgain()[0]!.options[1]!.actions
+    model.research = () => researchAnswer({ questions: [{ ...question({ options: [keep!, { ...other!, actions: [] }] }), id: 'q1' }] as never })
+    jira.issues = all.filter(({ key }) => key !== 'ST-3')
+    expect(screen(await again()).places).not.toHaveProperty('ST-3')
+    expect(told()).toEqual([{ do: 'add_story', title: 'A page', size: 'S', after: [] }])
+    jira.issues = all
+    const back = await again()
+    expect(told()).toEqual([{ do: 'leave_out', story: 'ST-3' }, { do: 'add_story', title: 'A page', size: 'S', after: ['ST-3'] }])
+    expect(screen(back).places).toMatchObject({ 'ST-2': 'start', 'ST-3': 'out' })
+  })
+
+  it('two questions of before that ask the same: the one with the answer goes on, and the model gets it alone', async () => {
+    const first = await researched([question(), format])
+    // As an earlier worfy kept them.
+    const file = JSON.parse(textOf('scoping.json')) as { research: { questions: { id: string }[] } }
+    file.research.questions.push({ ...file.research.questions[0]!, id: 'q3' })
+    writeFileSync(kept('scoping.json'), JSON.stringify(file))
+    await decide(answers({ q3: option('From the last download') }), seenOf(first))
+    model.research = () => researchAnswer({ questions: [{ ...question(), id: null }, { ...format, id: 'q2' }] as never })
+    const now = await again()
+    expect(askedAgain().map(({ id }) => id).toSorted()).toEqual(['q2', 'q3'])
+    expect(now.research.questions.map(({ id }) => id)).toEqual(['q3', 'q2'])
+    expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option('From the last download'))
+  })
+
   describe('after Masking became stricter', () => {
     const masking = (mode: 'detect' | 'mask'): void => void writeProjectSettings(dataDir, { ...defaultProjectSettings('plugin'), masking: { level: 'secrets', categories: {}, mode } }, 'plugin')
     const [keep, other] = question().options
@@ -454,20 +485,23 @@ describe('Research again', () => {
       expect(now.research.questions.map((each) => [each.id, hidden(each.text), each.taken, answerTo(now.decisions, each)])).toEqual([['q1', 'May # go into the log?', 'Never.', own('Never.')]])
     })
 
-    it('an answer given in the very moment of Masking counts too', async () => {
+    it('answers given one after the other while Masking goes over the result count too, all of them', async () => {
       const first = await researched([secret, format])
       masking('mask')
       model.research = () => researchAnswer({ questions: [] })
       const masked = JiraMasker.prototype.masked
-      let given: Promise<unknown> | undefined
+      const given = [answers({ q1: option(`All with ${SECRET}`) }), answers({ q2: own(`Ask ${SECRET}.`) })]
+      const keptOnes: boolean[] = []
       vi.spyOn(JiraMasker.prototype, 'masked').mockImplementation(async function (this: JiraMasker, ...args) {
         const answer = await masked.apply(this, args)
         // Masking of the result is done, and nothing is written yet.
-        if ('made' in (args[2] as object) && given === undefined) await (given = decide(answers({ q1: option(`All with ${SECRET}`) }), seenOf(first)))
+        const next = 'made' in (args[2] as object) ? given.shift() : undefined
+        if (next !== undefined) keptOnes.push((await decide(next, { ...seenOf(first), revision: keptOnes.length })).kept)
         return answer as never
       })
       const now = await again()
-      expect(await given).toMatchObject({ kept: true })
+      expect(keptOnes).toEqual([true, true])
+      expect(now.decisions.answers.map(({ question: id }) => id)).toEqual(['q1', 'q2'])
       expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option(now.research.questions[0]!.options[1]!.text))
       expect(textOf('answers.json')).not.toContain(SECRET)
     })

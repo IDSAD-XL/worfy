@@ -226,6 +226,19 @@ describe('the screen', () => {
     await press(radio(/^They are moved/u))
     expect(column('Can start')).toEqual(['Move the old filesNew storyS'])
     expect(board().textContent).not.toContain('Jira has no story')
+    cleanup()
+    // No answer can add one.
+    main = new FakeMain(research({ stories: [], questions: QUESTIONS.filter(({ id }) => id === 'q6') }))
+    await view({ ...EPIC, stories: [] })
+    expect(board().textContent).toBe('StoriesJira has no story in this epic.')
+  })
+
+  it('stories that are all left out stand in their column: Jira has them', async () => {
+    main.found = research({ stories: STORIES.filter(({ key }) => key === 'ST-7'), questions: [] })
+    await view()
+    expect(column('Left out')).toEqual(['Header rowST-7Sclosed in Jira'])
+    expect(part().textContent).toContain('Every story is left out of the plan.')
+    expect(part().textContent).not.toContain('Jira has no story')
   })
 
   it('an answer adds a story: «New story», with what it changes in the size', async () => {
@@ -522,6 +535,34 @@ describe('the answers', () => {
     expect(field().value).toBe('As ‹SECRET_1›.')
     expect(decide().textContent).not.toContain('Not saved yet')
     expect(decide().textContent).toContain('Saved. The stories do not wait for it any more.')
+  })
+
+  it('own words to two questions at once, the second refused: only those come back as they were typed', async () => {
+    await view()
+    const field = (): HTMLTextAreaElement => within(decide()).getByRole<HTMLTextAreaElement>('textbox')
+    const write = async (id: number, text: string): Promise<void> => {
+      await ask(id)
+      await press(radio(/^Other answer/u))
+      fireEvent.change(field(), { target: { value: text } })
+      await press(button('Save'))
+    }
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await write(2, 'As the token of the shop.')
+    await write(3, 'A tab.')
+    expect(main.asked).toHaveLength(1)
+    // Main kept the first after Masking, and cannot write the second.
+    main.decisions = { ...main.decisions, answers: main.decisions.answers.map((each) => ({ ...each, answer: { kind: 'other', text: 'As ‹SECRET_1›.' } })) }
+    refuse = 'the disk is full'
+    release()
+    await settle()
+    await act(async () => tell())
+    expect(within(part()).getByRole('alert').textContent).toContain('Not kept: Question 2: «A tab.»')
+    await ask(2)
+    expect(field().value).toBe('As ‹SECRET_1›.')
+    await ask(3)
+    await press(radio(/^Other answer/u))
+    expect(field().value).toBe('A tab.')
   })
 
   it('what the screen says itself of a refusal is told in no toast', async () => {

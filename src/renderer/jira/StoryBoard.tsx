@@ -38,6 +38,7 @@ export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeav
   /** The story that was moved by its own button: it is drawn anew in another column, and the focus goes along. So it does when it goes back, for main did not keep it. */
   const moved = useRef<string | null>(null)
   const titleId = useId()
+  const mayAdd = plan.questions.some(({ question }) => question.options.some(({ actions }) => actions.some((action) => action.do === 'add_story')))
   useEffect(() => {
     if (moved.current === null) return
     const [id, cards] = [moved.current, root.current?.querySelectorAll<HTMLElement>('[data-story]') ?? []]
@@ -49,7 +50,7 @@ export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeav
         Stories
       </h4>
       {plan.stories.length === 0 ? (
-        <p className="w-jira-empty">Jira has no story in this epic. One that an answer adds comes here.</p>
+        <p className="w-jira-empty">Jira has no story in this epic.{mayAdd ? ' One that an answer adds comes here.' : null}</p>
       ) : (
         <>
           <p className="w-jira-muted">{CLASSES_TEXT}</p>

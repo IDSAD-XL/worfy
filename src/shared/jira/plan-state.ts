@@ -11,7 +11,7 @@
 // The size is the range of the whole epic, never a sum of the stories. An answer moves it by the difference of the classes,
 // and only an answer worfy did not propose: with the proposed ones the range was given.
 import { z } from 'zod'
-import { heldBy, inOrder, linesShown, roundedLines, sameTexts, STORY_CLASSES, type Research, type ScopingAction, type ScopingQuestion, type StoryClass } from './scoping'
+import { heldBy, inOrder, linesShown, roundedLines, sameQuestion, sameTexts, STORY_CLASSES, type Research, type ScopingAction, type ScopingQuestion, type StoryClass } from './scoping'
 import { jiraKeySchema } from './types'
 
 /** The longest answer a person may write. */
@@ -84,6 +84,15 @@ export function earlierAnswers(decisions: Decisions, question: ScopingQuestion, 
   )
 }
 
+/** `questions` with each asked once: of those that ask the same, the one the person answered last, or the first when none has an answer. */
+export function askedOnce(questions: readonly ScopingQuestion[], { answers }: Decisions): ScopingQuestion[] {
+  const answeredAt = (question: ScopingQuestion): number => answers.findIndex((each) => countsFor(each, question))
+  return questions.filter((question) => {
+    const alike = questions.filter((other) => sameQuestion(other, question))
+    return question === alike.reduce((best, other) => (answeredAt(other) > answeredAt(best) ? other : best))
+  })
+}
+
 type Option = ScopingQuestion['options'][number]
 const newStoriesOf = (question: ScopingQuestion, option: Option): { id: string; action: Extract<ScopingAction, { do: 'add_story' }> }[] =>
   option.actions.flatMap((action) => (action.do === 'add_story' ? [action] : [])).map((action, at) => ({ id: `new ${question.id} ${at} ${action.title}`, action }))
@@ -122,28 +131,28 @@ export function decided(decisions: Decisions, research: Pick<Research, 'question
  * texts are after the same Masking: they are compared.
  *
  * While an answer counts, its option takes stories out, adds them and lets them wait as before, whatever the model says of
- * it now, as long as the stories are there. An option the model was told of is the proposed one, so it moves no range, and
+ * it now. What it does to a story that left the epic is kept, and does nothing until the story comes back. An option the model was told of is the proposed one, so it moves no range, and
  * the class it gave a story is the story's own by now. Of one chosen meanwhile neither is so. A question with such an
  * answer stays also when the model did not ask it again.
  *
  * The answers come back too: when a story left the epic, one that counted until now goes on counting for those that stay. An
  * answer that did not, and a question whose stories the model itself changed, are as they were.
  */
-export function withAnswers(research: Research, last: readonly ScopingQuestion[], toldThen: Decisions, held: Decisions): { research: Research; decisions: Decisions } {
+export function withAnswers(research: Research, before: readonly ScopingQuestion[], toldThen: Decisions, held: Decisions): { research: Research; decisions: Decisions } {
+  const last = askedOnce(before, held)
   const keys = new Set(research.stories.map(({ key }) => key))
   const still = (about: readonly string[]): string[] => about.filter((key) => keys.has(key))
   // One of the Reader's own is about one story, and goes with it.
   const cut = (by: Decisions): Decisions => ({ ...by, answers: by.answers.map((each) => (last.some((question) => question.flagged !== true && countsFor(each, question)) ? { ...each, about: still(each.about) } : each)) })
   const [told, decisions] = [cut(toldThen), cut(held)]
-  const there = (actions: readonly ScopingAction[]): ScopingAction[] =>
-    actions.flatMap((action): ScopingAction[] => (action.do === 'add_story' ? [{ ...action, after: action.after.filter((key) => keys.has(key)) }] : keys.has(action.story) ? [action] : []))
   const chosen = (by: Decisions, question: ScopingQuestion): string | null => {
     const answer = answerTo(by, question)
     return answer?.kind === 'option' ? answer.text : null
   }
-  const isSize = ({ do: what }: ScopingAction): boolean => what === 'set_size'
+  /** A class that is the story's own by now. */
+  const isCounted = (action: ScopingAction): boolean => action.do === 'set_size' && keys.has(action.story)
   /** What the option does as the person knew it. */
-  const carried = (option: Option, counted: boolean): ScopingAction[] => there(option.actions).filter((action) => !counted || !isSize(action))
+  const carried = (option: Option, counted: boolean): ScopingAction[] => option.actions.filter((action) => !counted || !isCounted(action))
   const answered = (question: ScopingQuestion): ScopingQuestion => {
     const before = last.find(({ id }) => id === question.id)
     if (before === undefined) return question
@@ -151,7 +160,7 @@ export function withAnswers(research: Research, last: readonly ScopingQuestion[]
     const options = question.options.map(({ proposed, ...option }): Option => {
       const known = before.options.find(({ text }) => text === option.text)
       const proposes = was === null ? proposed === true : option.text === was
-      const actions = known === undefined || (option.text !== was && option.text !== is) ? option.actions : option.text === was ? [...carried(known, true), ...option.actions.filter(isSize)] : carried(known, false)
+      const actions = known === undefined || (option.text !== was && option.text !== is) ? option.actions : option.text === was ? [...carried(known, true), ...option.actions.filter(isCounted)] : carried(known, false)
       return { ...option, ...(proposes ? { proposed: true as const } : {}), actions }
     })
     return { ...question, options }
@@ -264,8 +273,9 @@ export function planOf(research: Pick<Research, 'questions' | 'stories' | 'epic'
     const now = largest(by('set_size', key).map(({ action }) => action.size)) ?? size
     return { id: key, key, title, size: now, was: now === size ? null : size, after, empty, where, note, left: leftOf(key, key), blocks: blocksOf(key, empty) }
   })
+  const inEpic = new Set(own.map(({ key }) => key))
   const added = chosen.flatMap(({ question, option }) =>
-    newStoriesOf(question, option).map(({ id, action: { title, size, after } }) => ({ id, key: null, title, size, was: null, after, empty: false, where: '', note: '', left: leftOf(id, null), blocks: [] as Block[] })),
+    newStoriesOf(question, option).map(({ id, action: { title, size, after } }) => ({ id, key: null, title, size, was: null, after: after.filter((first) => inEpic.has(first)), empty: false, where: '', note: '', left: leftOf(id, null), blocks: [] as Block[] })),
   )
   const all = [...own, ...added]
   const stories = new Map(all.map((story) => [story.id, story]))
@@ -362,7 +372,7 @@ function sizeOf({ epic, stories, questions, similar }: Pick<Research, 'epic' | '
   const base = linesShown(epic.lines)
   const shift = shiftOf(stories, chosen.map(({ option }) => option), closed)
   // The range was given with the proposed answers. Of one that does something and was not chosen nobody knows its part in it.
-  const passedOver = chosen.some(({ question, option }) => option.proposed !== true && question.options.some((other) => other.proposed === true && other.actions.some((action) => action.do === 'add_story' || ((action.do === 'leave_out' || action.do === 'set_size') && !closed.has(action.story)))))
+  const passedOver = chosen.some(({ question, option }) => option.proposed !== true && question.options.some((other) => other.proposed === true && other.actions.some((action) => action.do === 'add_story' || ((action.do === 'leave_out' || action.do === 'set_size') && stories.some(({ key }) => key === action.story) && !closed.has(action.story)))))
   const rough = shift.low !== 0 || shift.high !== 0 || passedOver
   const low = roundedLines(rough ? Math.max(0, base.low + shift.low) : base.low)
   const high = roundedLines(rough ? Math.max(low + NARROWEST, base.high + shift.high) : base.high)

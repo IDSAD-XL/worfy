@@ -118,6 +118,10 @@ const storySchema = z.object({
 /** The same words, or keys, in any order. */
 export const sameTexts = (some: readonly string[], others: readonly string[]): boolean => some.length === others.length && some.toSorted().join('\n') === others.toSorted().join('\n')
 
+/** Whether two questions ask the same: the words, the stories and the options, whatever their ids. */
+export const sameQuestion = (one: Omit<ScopingQuestion, 'id'>, other: Omit<ScopingQuestion, 'id'>): boolean =>
+  one.text === other.text && sameTexts(one.about, other.about) && sameTexts(one.options.map((option) => option.text), other.options.map((option) => option.text))
+
 /** The stories that wait for the answer to `question`: none when it leaves nothing to choose. */
 export const heldBy = ({ about, options }: Pick<ScopingQuestion, 'about' | 'options'>): readonly string[] => (options.length === 0 ? [] : about)
 /** Those that hold a story stand first: few are in view at once, and the others keep nobody from beginning. */
@@ -274,7 +278,9 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
     const at = flaggedBefore.findIndex(fits)
     return at === -1 ? undefined : flaggedBefore.splice(at, 1)[0]?.id
   }
-  const reader = asked.map(({ story, text: words, why }) => ({ text: said(words), why: said(why), about: story === null ? [] : [story] }))
+  const reader = asked
+    .map(({ story, text: words, why }) => ({ text: said(words), why: said(why), about: story === null ? [] : [story] }))
+    .filter(({ text, about }, at, all) => all.findIndex((each) => each.text === text && each.about.join() === about.join()) === at)
   const unchanged = reader.map(({ text, about }) => idBefore((each) => each.text === text && each.about.join() === about.join()))
   const flagged = reader.map(({ text, why, about }, at): ScopingQuestion => {
     const same = unchanged[at]
@@ -302,13 +308,11 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
   })
   // One with the words, the stories and the options of a question of before is that one, whatever id the model gave it, or none.
   const inEpic = new Set([...stories.values()].map((story) => story.key))
-  const wordsOf = ({ options }: Pick<ScopingQuestion, 'options'>): string[] => options.map((option) => option.text)
-  const repeated = asks.map((ask) => before?.questions.find((each) => each.flagged !== true && each.text === ask.text && sameTexts(each.about.filter((story) => inEpic.has(story)), ask.about) && sameTexts(wordsOf(each), wordsOf(ask)))?.id)
+  const repeated = asks.map((ask) => before?.questions.find((each) => each.flagged !== true && sameQuestion({ ...each, about: each.about.filter((story) => inEpic.has(story)) }, ask))?.id)
   const questions = asks.flatMap(({ named, ...ask }, at): ScopingQuestion[] => {
-    const same = repeated[at]
     // The model gave it twice.
-    if (same !== undefined && repeated.indexOf(same) !== at) return []
-    const id = idOf(same ?? (repeated.includes(named) ? undefined : named))
+    if (asks.findIndex((each) => sameQuestion(each, ask)) !== at) return []
+    const id = idOf(repeated[at] ?? (repeated.includes(named) ? undefined : named))
     return [{ id, ...ask, ...own(id) }]
   })
 

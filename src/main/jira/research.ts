@@ -18,7 +18,7 @@
 // An answer is known by the texts of its question, so both go through the same Masking: with other settings than those the
 // person answered under, the text of an option may be another one now. `answers.json` is written here only then, and when a
 // story an answer is about left the epic; in one step with the result.
-import { answerTo, partsOfStoryId, withAnswers, type Decisions } from '../../shared/jira/plan-state'
+import { answerTo, askedOnce, partsOfStoryId, withAnswers, type Decisions } from '../../shared/jira/plan-state'
 import { ACTIONS, lastQuestion, LINES_OF_CLASS, researchAgainSchema, researchAnswerSchema, researchOf, STORY_CLASSES, TOPICS, type PastChange, type ScopingAction, type ScopingQuestion } from '../../shared/jira/scoping'
 import { isEmpty } from './context'
 import { pastChanges } from './history'
@@ -132,15 +132,18 @@ export const researchWork = (now: () => Date, again = false): Work => ({ name: '
 
 /**
  * The questions of the last Research as the next one gets them. One of the Reader's own goes only with an answer in the
- * person's words, and none does that repeats a text which reads like an instruction to an agent.
+ * person's words, and none does that repeats a text which reads like an instruction to an agent. What an option does to a
+ * story that is not among `stories` now is kept (withAnswers), and the model does not hear of it.
  */
-function askedBefore(questions: readonly ScopingQuestion[], decisions: Decisions, orders: readonly string[]): AskedBefore[] {
+function askedBefore(questions: readonly ScopingQuestion[], decisions: Decisions, orders: readonly string[], stories: ReadonlySet<string>): AskedBefore[] {
+  const now = (actions: readonly ScopingAction[]): ScopingAction[] =>
+    actions.flatMap((action): ScopingAction[] => (action.do === 'add_story' ? [{ ...action, after: action.after.filter((key) => stories.has(key)) }] : stories.has(action.story) ? [action] : []))
   return questions.flatMap((question): AskedBefore[] => {
     const { id, title, text, about, options, flagged } = question
     const answer = answerTo(decisions, question)
     if (flagged === true && (answer?.kind !== 'other' || echoes(text, orders))) return []
     const given: AskedBefore['answer'] = answer === null ? null : answer.kind === 'team' ? { how: 'the team was asked' } : { how: answer.kind === 'option' ? 'chosen' : 'own words', text: answer.text }
-    return [{ id, title, text, about, options: options.map(({ text: words, actions }) => ({ text: words, actions })), answer: given }]
+    return [{ id, title, text, about, options: options.map(({ text: words, actions }) => ({ text: words, actions: now(actions) })), answer: given }]
   })
 }
 
@@ -164,9 +167,11 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
   const input: ResearchInput = { goal: goal === '' ? 'Not known.' : goal, stories: goes.stories.map(({ key, status }) => ({ key, state: stateOf(status.category), empty: nothing.has(key) })), facts }
   const last = before.research
   const decisions = store.decisions(id)
-  const asked = last === undefined ? undefined : askedBefore(last.questions, decisions, suspicious.map(({ quote }) => quote))
+  // Two that ask the same are one from here on.
+  const questionsBefore = askedOnce(last?.questions ?? [], decisions)
+  const asked = last === undefined ? undefined : askedBefore(questionsBefore, decisions, suspicious.map(({ quote }) => quote), new Set(goes.stories.map(({ key }) => key)))
   // The titles of changes are texts too, and so are the person's answers. With the keys as this request has them.
-  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [], known: (last?.questions ?? []).map(({ text, options }) => ({ text, options: options.map((option) => option.text) })) }, ['kind', 'state', 'commit', 'date', 'id', 'how', 'do', 'size'], check)
+  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [], known: questionsBefore.map(({ text, options }) => ({ text, options: options.map((option) => option.text) })) }, ['kind', 'state', 'commit', 'date', 'id', 'how', 'do', 'size'], check)
   const answer = await scope.ask(
     researchPrompt(project.path, sent.input, sent.past, asked === undefined ? undefined : sent.asked),
     { outputSchema: asked === undefined ? RESEARCH_SCHEMA : RESEARCH_AGAIN_SCHEMA },
@@ -185,7 +190,7 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
       : {
           before: {
             // As the model has them, and with the keys of the epic.
-            questions: last.questions.map((question, at) => ({
+            questions: questionsBefore.map((question, at) => ({
               ...question,
               text: sent.known[at]?.text ?? question.text,
               options: question.options.map((option, place) => ({ ...option, text: sent.known[at]?.options[place] ?? option.text })),
