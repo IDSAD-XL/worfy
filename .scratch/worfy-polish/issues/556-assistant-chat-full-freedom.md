@@ -33,12 +33,19 @@ Source: слова владельца 2026-12-28: «ассистенту нуж�
 ## Готово, когда
 
 - [ ] Options чата дают все tools, настройки и skills пользователя; options пробуждения побитово прежние; test на оба.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] Во втором положении переключателя options чата прежние; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/unit/assistant-chat-freedom.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] `gh` в папке Project-а получает аккаунт этого Project-а; test с подставным `gh`; token не попадает ни в сообщение, ни в log.
+  - evidence: test-run pass · `bash harness/hooks/tests/gh-account-shims.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] Факты о Machine и Project-ах приходят в начале беседы и при изменении; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-freedom.test.ts test/contract/assistant-chat-facts.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] Действие, о котором Claude Code спрашивает, без ответа человека не делается; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-answer.test.ts test/unit/assistant-chat-options.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] Правила чата и пробуждения выбираются по виду Session; test в `harness/hooks/tests/`.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] `docs/features/assistant.md` (раздел «What the Assistant never does» тоже), русские страницы и Guide говорят новое.
+  - evidence: commit pass · docs(assistant): what the chat may do, and the decision in ADR-0114 (worfy-polish 556) · - - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -48,3 +55,19 @@ Source: слова владельца 2026-12-28: «ассистенту нуж�
 - `harness/hooks/rules/assistant.md` и hook, который его выбирает
 - `src/main/vendors/claude/options.ts` — options обычной Session, `src/main/github/accounts.ts` — аккаунты
 - `docs/adr/0114-assistant-app-session.md`
+
+## Итог
+
+Чат Assistant-а — полная Session Claude Code: файлы, Bash, сеть, GitHub, skills, MCP-серверы пользователя. Пробуждения не изменились.
+
+1. **Options.** У чата свой файл `assistant-chat-options.ts`; options пробуждения и второго положения переключателя собирает прежняя функция. Чату закрыты вопросы с вариантами, планы, Workflow и работа после ответа (фон, таймеры): его Claude Code кончается вместе с ответом. До 200 ходов, 15 минут на сообщение — как было.
+2. **Вопрос Claude Code** (пункт 2) — готовые gate и карточка обычной Session: Node за ними не тянется. Только Allow и Deny на этот один вызов, «всегда» не предлагается. Без ответа 5 минут — отказ.
+3. **Вопрос уже, чем в Ticket-е.** `rm -rf` одной названной папки Claude Code в `bypassPermissions` выполняет молча; спрашивает, только когда цель нельзя узнать заранее (`cd … && rm -rf *`). Остальное держит правило чата «сначала показать».
+4. **GitHub.** У чата нет одного Project-а, поэтому один `GH_TOKEN` на Session не подходит. Перед `gh` и `git` стоят короткие программы Harness-а (`harness/shims/`), которые берут аккаунт по папке команды. Нет логина этого аккаунта — команда не выполняется: это строже обычной Session. `gh -R owner/repo` из папки самого чата идёт под аккаунтом, в который вошёл `gh`; правила велят сначала перейти в папку Project-а. В PowerShell на Windows этого нет, только в Bash.
+5. **Факты** читаются перед каждым сообщением, не дольше 5 секунд, и уходят в чат, только если изменились или было сжатие.
+6. **Token GitHub** вырезается из ответа до показа и записи.
+7. **Masking** чат не покрывает: это Session ни одного Project-а.
+8. **Старая беседа** идёт дальше; строка «This chat can do more now» появляется в ней один раз.
+9. **Offer и знакомство** говорят «On its own it never» вместо «It never»: в чате Assistant теперь и пишет код, и публикует по просьбе.
+
+Настоящий Claude Code с входом пользователя, его MCP-серверами и connectors не запускался: это проверка Orchestrator-а.
