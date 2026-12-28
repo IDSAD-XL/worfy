@@ -186,6 +186,12 @@ rm -f @P/workflow/*a*b*c*d*e/x
 ln -s ../profile.json @P/workflow/link
 ln -s @P @P/workflow/link
 CASES
+if [ -z "$WINDOWS" ]; then
+    E=(-u HARNESS_HOME)
+    rule "a cd into the Workflow folder that may fail in ~/.claude -> deny by claude-home" claude-home "$(bash_ 'cd ~/.claude && cd worfy-harness/projects/shop/workflow; echo x > settings.json')"
+    expect "a cd by the full path of that folder -> allow" allow "$(bash_ 'cd ~/.claude/worfy-harness/projects/shop/workflow && echo x > settings.json')"
+    E=()
+fi
 for f in profile.json rules.md workflow/../profile.json workflow/tickets/../../rules.md; do
     rule "Write of projects/shop/$f -> deny by harness-home" harness-home "$(write "$T/hh/projects/shop/$f")"
 done

@@ -2523,9 +2523,11 @@ function protectedSection() {
         // open from the folder the command should be in, and closed from another it is in when a `cd` fails or does not run
         if (opened)
             for (const from of t.cds?.places ?? [])
-                for (const p of new Set([path.resolve(from, t.from[1]), realTarget(path.resolve(from, t.from[1])).real]))
-                    if (!inWorkflow(p) && areaOf(p, areas, open, { platform, folder: t.folder === true })?.id === "harness-home")
-                        return refuseArea(`${what(p, t.link)}, in the Harness home, when a \`cd\` of it fails (name the file by its full path)`, "harness-home")
+                for (const p of new Set([path.resolve(from, t.from[1]), realTarget(path.resolve(from, t.from[1])).real])) {
+                    const area = inWorkflow(p) ? null : areaOf(p, areas, open, { platform, folder: t.folder === true })
+                    if (area && area.id !== "library")
+                        return refuseArea(`${what(p, t.link)}, in ${shown(area.path)}, a protected area (${area.id}), when a \`cd\` of it fails (name the file by its full path)`, area.id)
+                }
     }
     if (!bash) return
     const flat = flattenHeredocs(cmd).flat
