@@ -464,10 +464,12 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   `browser.screen` (what the window shows) and `browser.frames.watch`. A window says each again every 20 seconds by
   itself, so one may be on its way in any drop.
 - **Service messages are not IPC channels.** `hello`, `revoked`, `sleeping`, `awake`, `projects-access`, `note`,
-  `ticket-note`, `autopilot-runs-ask` and `autopilot-runs` are the link's own, each parsed with a schema on arrival.
+  `ticket-note`, `autopilot-runs-ask`, `autopilot-runs` and `assistant-home` are the link's own, each parsed with a schema on arrival.
   Each `hello` lists what that build accepts, and a message added later, such as `ticket-note`, goes only to a Machine
   that named it, so an older build keeps working
-  ([ADR-0079](../adr/0079-link-machines-announce-accepted-messages.md)). `hello` also carries the build version and,
+  ([ADR-0079](../adr/0079-link-machines-announce-accepted-messages.md)). `assistant-home` says on which of two Machines
+  their one Assistant works; no two Machines share one yet, so each says that it has none with the other
+  ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
   calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
   receiver drops the field.

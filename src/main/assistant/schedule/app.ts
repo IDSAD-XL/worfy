@@ -12,6 +12,7 @@ import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
+import { appAssistantHome } from '../home/app'
 import { CheckScheduler, checkMarksSchema, followPower, type CheckMarksStore, type PowerEvents } from './scheduler'
 
 export const CHECK_MARKS_FILE = 'assistant-check-marks.json'
@@ -39,8 +40,9 @@ let shared: CheckScheduler | undefined
 /** The scheduler of the running app; creating it reads no disk. */
 export function checkScheduler(): CheckScheduler {
   shared ??= new CheckScheduler({ now: appNow, settings: () => appSettingsStore().get(), marks: fileCheckMarks(join(dataRoot(), CHECK_MARKS_FILE)),
-    // Turned off in Settings, the Assistant checks no source (ticket 15); the change reschedules below.
-    active: () => assistantOn(appSettingsStore().get()),
+    // Turned off in Settings, the Assistant checks no source (ticket 15); the change reschedules below. While it works on
+    // the other Machine of the pair, the CI of this one's Projects is read here (worfy-assistant-home ticket 01).
+    active: (kind) => assistantOn(appSettingsStore().get()) || (kind === 'main-ci' && appAssistantHome().servesPair()),
     limits: (call) => {
       const verdict = limitsCheck(appLimits().snapshot(), call, appNow())
       return verdict.ok ? null : verdict.until
@@ -49,11 +51,12 @@ export function checkScheduler(): CheckScheduler {
   return shared
 }
 
-/** Starts the scheduler, follows `power`, the settings and the Limits; answers a function that stops all of it. */
+/** Starts the scheduler, follows `power`, the settings, where the Assistant works and the Limits; answers a function that stops all of it. */
 export function startCheckScheduler(power: PowerEvents): () => void {
   const scheduler = checkScheduler()
   const reschedule = (): void => scheduler.reschedule()
   appSettingsStore().on('changed', reschedule)
+  const stopHome = appAssistantHome().onChange(reschedule)
   const stopLimits = appLimits().subscribe(reschedule)
   const stopPower = followPower(scheduler, power)
   scheduler.start()
@@ -61,6 +64,7 @@ export function startCheckScheduler(power: PowerEvents): () => void {
     scheduler.stop()
     stopPower()
     stopLimits()
+    stopHome()
     appSettingsStore().off('changed', reschedule)
   }
 }

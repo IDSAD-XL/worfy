@@ -31,7 +31,9 @@
 // The person's Check now is refused only while the Limits refuse.
 //
 // The Assistant turned off (worfy-assistant ticket 15; the option `active`): no kind goes while it is off, so
-// turning it off in Settings stops every check of a source, whatever each check's own switch says.
+// turning it off in Settings stops every check of a source, whatever each check's own switch says. `active` is asked of
+// each kind: with one Assistant for two Machines, the CI of the main branches is read on both (worfy-assistant-home
+// ticket 01), the outside sources only where it works.
 //
 // The Mac's sleep: suspend() clears the timer and refuses every start until resume(), which plans again —
 // so no check goes while the Mac sleeps, and the missed one goes on waking. worfy closed: the starts and
@@ -168,10 +170,10 @@ export interface CheckSchedulerOptions {
   settings: () => AssistantScheduleSettings
   marks: CheckMarksStore
   /**
-   * Whether the Assistant runs (worfy-assistant ticket 15): while it is off, no kind goes, by its time or by runNow.
+   * Whether the Assistant runs a check of `kind` here (worfy-assistant ticket 15): while it is off, none goes, by its time or by runNow.
    * Read at each plan; a change comes through reschedule(). Absent: always on.
    */
-  active?: () => boolean
+  active?: (kind: CheckKind) => boolean
   /**
    * Until when the Limits hold a paid call of this kind, in ms; null: it may go (limitsCheck of src/main/agent/limits-gate.ts).
    * Read at each plan; a change comes through reschedule(). Absent: nothing holds one.
@@ -276,7 +278,7 @@ export class CheckScheduler {
     if (entry === undefined) return 'not-registered'
     if (!this.started) return 'stopped'
     if (this.asleep) return 'asleep'
-    if (!this.active()) return 'assistant-off'
+    if (!this.active(kind)) return 'assistant-off'
     if (!checkSettingsOf(this.options.settings(), kind).enabled) return 'check-off'
     if (this.underWay.has(kind)) return 'running'
     if (this.heldUntil(kind, 'on-demand') !== null) return 'limits'
@@ -306,8 +308,8 @@ export class CheckScheduler {
     return mark?.failures === undefined ? null : (mark.reason ?? null)
   }
 
-  private active(): boolean {
-    return this.options.active?.() ?? true
+  private active(kind: CheckKind): boolean {
+    return this.options.active?.(kind) ?? true
   }
 
   /** When `kind` goes next by the settings in force; null when it is off or not registered. */
@@ -363,7 +365,7 @@ export class CheckScheduler {
   private dueOf(kind: CheckKind, entry: Entry, now: number): number | null {
     const settings = this.options.settings()
     const check = checkSettingsOf(settings, kind)
-    if (!check.enabled || !this.active()) return null
+    if (!check.enabled || !this.active(kind)) return null
     const interval = check.intervalMinutes * MINUTE_MS
     const due = this.dueByInterval(kind, entry)
     const moment = Math.max(due ?? now, now, this.heldUntil(kind, 'automatic') ?? now)

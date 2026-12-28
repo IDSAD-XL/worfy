@@ -12,7 +12,9 @@
 //   plain word (`sunshine`) is not: it is hidden beside its name, and a comment that repeats it bare goes to the model as
 //   it is (worfy-polish ticket 512). The texts are read twice: the first time fills the table.
 // - A text under a name that says it is a secret, as in the team's field «Test account password», is hidden whole when it
-//   may be a value (mayBeValue). Prose in such a field is read as any text: the detectors alone say what is hidden in it.
+//   may be a value (mayBeValue). A name in another language or of two words, as in the list of
+//   src/shared/masking/names.ts, counts as the English one: only in a text does its value have to look like a secret.
+//   Prose in such a field is read as any text: the detectors alone say what is hidden in it.
 // - The work of the second reading grows with the values times the length of the text, and main does nothing else
 //   meanwhile. So other work gets its turn between two texts, and what one text or the whole epic may ask for has a bound
 //   (MAX_VALUES, tooMuch): past it nothing goes, and the refusal names the text and a way out. No text is cut for it: a value cut in two would be found in neither half.
@@ -21,6 +23,7 @@ import type { TextGoes } from '../../shared/jira/triage'
 import { jiraKeySchema } from '../../shared/jira/types'
 import { enabledCategories } from '../../shared/masking/categories'
 import type { MaskingSettings } from '../../shared/masking/engine'
+import { secretNameOf } from '../../shared/masking/names'
 import { PLACEHOLDER } from '../../shared/masking/placeholders'
 import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import { HistoryMasker, settingsForLinked } from '../agent/session/masking'
@@ -153,7 +156,7 @@ export class JiraMasker {
     mapTexts(value, kept, (text, path, name) => {
       // A placeholder that stands in the text of Jira is nobody's value: no value of the table may get its number.
       table.noteForeign(text)
-      texts.push({ text, path, ...(name !== undefined && mayBeValue(text) ? { name } : {}) })
+      texts.push({ text, path, ...(name !== undefined && mayBeValue(text) ? { name: secretNameOf(name) ?? name } : {}) })
       return text
     })
     let since = performance.now()

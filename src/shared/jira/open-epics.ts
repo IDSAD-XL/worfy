@@ -40,9 +40,13 @@ export function withPart(before: readonly OpenEpic[], part: Pick<OpenEpics, 'fir
 /** The rows the group shows: without the epics In work, which have a row of their own. */
 export const openRows = (rows: readonly OpenEpic[], inWork: readonly JiraRow[]): OpenEpic[] => rows.filter((row) => !inWork.some(({ id }) => id === row.id))
 
+/** The site of an epic, by its page. */
+export const siteOf = ({ url }: Pick<OpenEpic, 'url'>): string => new URL(url).origin
+
 /** `rows` after the person opened `issue`: an epic closed since the list was read leaves it, any other has its new words. */
 export function withOpened(rows: readonly OpenEpic[], issue: OpenEpic): readonly OpenEpic[] {
-  const listed = rows.find((row) => row.id === issue.id)
+  // Another site may have an epic of the same number.
+  const listed = rows.find((row) => row.id === issue.id && siteOf(row) === siteOf(issue))
   // What is on the screen may come from the disk, and be older than the list.
   if (listed === undefined || listed.updated > issue.updated) return rows
   const { key, title, status, updated, url } = issue

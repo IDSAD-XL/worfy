@@ -90,6 +90,61 @@ describe('the switch of the Assistant', () => {
     expect(calls.some((call) => call.startsWith('started'))).toBe(false)
   })
 
+  describe('an Assistant that moves here from the other Machine (worfy-assistant-home ticket 01)', () => {
+    /** The switch where the Assistant is off, with starts that take or not as `takes` says, one after another. */
+    function moving(takes: boolean[]) {
+      let on = false
+      let arriving = false
+      let listener = (): void => undefined
+      const calls: string[] = []
+      followAssistantSwitch({
+        on: () => on,
+        arriving: () => arriving,
+        onChange: (next) => {
+          listener = next
+          return () => undefined
+        },
+        start: () => (calls.push('start'), takes.shift() === false ? null : () => void calls.push('stop')),
+        changed: () => undefined,
+        turnedOn: () => void calls.push('turned on'),
+        started: (atStartup) => void calls.push(`started ${atStartup ? 'with worfy' : 'later'}`),
+        arrived: () => void calls.push('arrived'),
+        log: () => undefined,
+      })
+      return {
+        calls,
+        turn: (next: boolean, by: 'person' | 'move' | 'another setting') => {
+          on = next
+          arriving = by === 'move'
+          listener()
+          arriving = false
+        },
+      }
+    }
+
+    it('it arrived, and that is all: the person did not turn it on', () => {
+      const { calls, turn } = moving([])
+      turn(true, 'move')
+      expect(calls).toEqual(['start', 'arrived'])
+    })
+
+    it('a first start that did not take is tried again for the same reason, not as a click of the person', () => {
+      const { calls, turn } = moving([false, false])
+      turn(true, 'move')
+      turn(true, 'another setting')
+      turn(true, 'another setting')
+      expect(calls).toEqual(['start', 'start', 'start', 'arrived'])
+    })
+
+    it('after it moved away again, a click of the person is one', () => {
+      const { calls, turn } = moving([])
+      turn(true, 'move')
+      turn(false, 'move')
+      turn(true, 'person')
+      expect(calls).toEqual(['start', 'arrived', 'stop', 'turned on', 'start', 'started later'])
+    })
+  })
+
   it('on since worfy started: nothing is owed by a turn of the switch', () => {
     const { calls } = harness(true, { introduce: true })
     expect(calls).not.toContain('turned on')

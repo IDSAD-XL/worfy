@@ -248,7 +248,8 @@ export class PlaceholderTable {
   /**
    * Adds what the table of `snapshot` keeps: its placeholders stand for the same values here, and a new value takes a
    * number above both tables'. What this table has stays: a placeholder of both keeps its value here, and a value of
-   * both the placeholder it has here. A rest is one here only while both tables mean the same by what it followed.
+   * both the placeholder it has here; one that a person hid is kept in any case. A rest is one here only while both tables
+   * mean the same by what it followed.
    */
   takeOver(snapshot: PlaceholderTableSnapshot): void {
     const restOf = (placeholder: string): string[] | undefined => {
@@ -282,10 +283,14 @@ export class PlaceholderTable {
       if (this.known(parsed.type, value) === undefined) this.byValue.set(valueKey(parsed.type, value), placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))
     }
-    // The number of a value a person hid may be taken here by another value: the note goes to what the value has here.
+    // The number of a value a person hid may be taken here by another value: the note goes to what the value has here, a new
+    // number when it has none, or it would be looked for in no text of this Session (worfy-polish ticket 513).
     for (const placeholder of byHand) {
       const value = snapshot.values[placeholder]
-      if (value !== undefined && this.values.get(placeholder) !== value) for (const [own, each] of this.values) if (each === value) this.noteByHand(own)
+      const type = parsePlaceholder(placeholder)?.type
+      if (value === undefined || type === undefined || this.values.get(placeholder) === value) continue
+      const own = [...this.values].filter(([, each]) => each === value).map(([each]) => each)
+      for (const each of own.length > 0 ? own : [this.placeholderFor(type, value)]) this.noteByHand(each)
     }
   }
 }

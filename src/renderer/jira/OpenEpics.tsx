@@ -2,7 +2,8 @@
 // own first. It is read when the view opens and by «Refresh», and goes on by «Show more», never by a timer. Main reads it
 // (src/main/jira/open-epics.ts); the list lives here, in memory, and what fails here stops nothing else in the view.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { openRows, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsNext } from '../../shared/jira/open-epics'
+import { openRows, siteOf, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsNext } from '../../shared/jira/open-epics'
+import type { JiraState } from '../../shared/jira/state'
 import type { JiraEpic, JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
@@ -30,11 +31,11 @@ export interface OpenEpicsProps {
   row: (issue: JiraRow, open: () => void) => ReactNode
   onOpen: (epic: OpenEpic) => void
   onSettings: () => void
-  /** Jira answered: a trouble the view still shows may be over. */
-  onAnswered: () => void
+  /** A read ended with `state`: what the rest of the view says of Jira may be over, or have just begun. */
+  onEnded: (state: JiraState) => void
 }
 
-export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen, onSettings, onAnswered }: OpenEpicsProps) {
+export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen, onSettings, onEnded }: OpenEpicsProps) {
   const [list, setList] = useState<List>()
   const [reading, setReading] = useState<'list' | 'more' | null>(null)
   // The number of the last read: an answer to an earlier one, or to a view that is gone, changes nothing.
@@ -51,14 +52,21 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
     if (opened !== null) setList((before) => before && { ...before, rows: withOpened(before.rows, opened) })
   }
 
-  // The first Start work chooses the site, and Jira answered it: a list that failed before, for several sites or anything
-  // else, is read once more.
+  // The first Start work chooses the site, and Jira answered it. The list is read once more when it failed before, for
+  // several sites or anything else, and when it is not known to be of that site: rows of another one go at once. A row In
+  // work has no address: the epic on the right may be that one, or a row of the list.
   const started = inWork.length > 0
   const [wasStarted, setWasStarted] = useState(started)
   const [chosen, setChosen] = useState(0)
   if (wasStarted !== started) {
     setWasStarted(started)
-    if (started && list?.state.kind === 'failed' && list.next === null) setChosen((before) => before + 1)
+    if (started && list !== undefined) {
+      const { state, next, rows } = list
+      const begun = [...(opened === null ? [] : [opened]), ...rows].find(({ id, key }) => inWork.some((each) => each.id === id && each.key === key))
+      const elsewhere = begun !== undefined && rows.some((row) => siteOf(row) !== siteOf(begun))
+      if (elsewhere) setList(undefined)
+      if (elsewhere || begun === undefined || (state.kind === 'failed' ? next === null : rows.length === 0)) setChosen((before) => before + 1)
+    }
   }
 
   const read = async (from: OpenEpicsNext | null): Promise<void> => {
@@ -79,7 +87,7 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
         continue
       }
       setReading(null)
-      if (part.state.kind === 'ready') onAnswered()
+      onEnded(part.state)
       return
     }
   }
