@@ -16,8 +16,11 @@ Source: красный push run на main 52322530243 (8bf188616), job `macos-te
 ## Готово, когда
 
 - [ ] Причина записана в «Итог» с порядком событий.
+  - evidence: commit pass · worfy-polish/577: a line chosen in an open widget cancels the Fix whatever the order of the messages · - - · 878e7e3c0cdde08fcf1bf57e46d807b439c74492
 - [ ] Строка, выбранная в виджете после нажатия Fix, отменяет Fix при любом порядке сообщений; есть тест, красный без исправления (или показано, что неверен был тест).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-fix.test.ts` exit 0; two of the new tests are red without the fix · mac - · 878e7e3c0cdde08fcf1bf57e46d807b439c74492
 - [ ] `test/contract/terminal-ai-fix.test.ts` проходит с `--repeats 9`, и отдельно под нагрузкой.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-fix.test.ts --repeats 9` exit 0; the file under load exit 0 · mac - · 878e7e3c0cdde08fcf1bf57e46d807b439c74492
 - [ ] CI green.
 
 ## Где в коде
