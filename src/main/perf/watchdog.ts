@@ -26,16 +26,15 @@
 //
 // The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label>`. When a line would
 // take the file past 1 MiB, it becomes main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as
-// the link journal (src/main/link/log-file.ts). A file that cannot be written stops the log, said once on the console.
+// every log of src/main/storage/rotating-file.ts. A file that cannot be written stops the log, said once on the console.
 // The renderer's long frames (worfy-polish ticket 226) go to renderer-frames.log through the same BlockLog, line format
 // and rotation, and Settings → Diagnostics reads both.
 import { AsyncLocalStorage, createHook } from 'node:async_hooks'
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import type { BlockDay } from '../../shared/ipc/diagnostics'
-import { removeFile } from '../storage/remove'
+import { RotatingFile } from '../storage/rotating-file'
 
 /** A block of the main thread longer than this is written to the log (the spec's limit, Q4). */
 export const BLOCK_THRESHOLD_MS = 200
@@ -135,67 +134,15 @@ export function blockLogFiles(dir: string, files = 3, name = BLOCK_LOG_FILE): st
 /** The log of blocks; written only when there is a block. */
 export class BlockLog {
   readonly path: string
-  private readonly maxBytes: number
-  private readonly files: number
-  private readonly rename: (from: string, to: string) => void
-  private size: number | undefined
-  private broken = false
-  private rotationFailed = false
+  private readonly log: RotatingFile
 
-  constructor(private readonly options: BlockLogOptions) {
-    this.path = join(options.dir, options.file ?? BLOCK_LOG_FILE)
-    this.maxBytes = options.maxBytes ?? 1024 * 1024
-    this.files = options.files ?? 3
-    this.rename = options.rename ?? renameSync
+  constructor({ file = BLOCK_LOG_FILE, ...options }: BlockLogOptions) {
+    this.log = new RotatingFile({ ...options, file, what: 'the diagnostics log' })
+    this.path = this.log.path
   }
 
   write(block: Block): void {
-    if (this.broken) return
-    const line = `${blockLine(block)}\n`
-    const bytes = Buffer.byteLength(line)
-    try {
-      if (this.size === undefined) {
-        mkdirSync(this.options.dir, { recursive: true })
-        this.size = Math.max(0, sizeOf(this.path))
-      }
-      if (this.size > 0 && this.size + bytes > this.maxBytes) this.tryRotate()
-      appendFileSync(this.path, line, { mode: 0o600 })
-      this.size += bytes
-    } catch (error) {
-      this.broken = true
-      console.warn(`[worfy] the diagnostics log ${this.path} cannot be written, it stops: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  /** Rotates; when a rename fails (on Windows another program may hold the file), says so once and goes on in the same file. */
-  private tryRotate(): void {
-    try {
-      this.rotate()
-      this.rotationFailed = false
-    } catch (error) {
-      if (this.rotationFailed) return
-      this.rotationFailed = true
-      console.warn(`[worfy] the diagnostics log ${this.path} could not rotate, it goes on in the same file: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  private rotate(): void {
-    const [, ...older] = blockLogFiles(this.options.dir, this.files, this.options.file)
-    removeFile(older[older.length - 1]!)
-    for (let index = older.length - 2; index >= 0; index -= 1) {
-      if (sizeOf(older[index]!) >= 0) this.rename(older[index]!, older[index + 1]!)
-    }
-    this.rename(this.path, older[0]!)
-    this.size = 0
-  }
-}
-
-/** The size of a file; -1 when it is not there. */
-function sizeOf(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return -1
+    this.log.append(`${blockLine(block)}\n`)
   }
 }
 

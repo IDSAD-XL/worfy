@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-insights · Ticket: 01 · PR: - · Language: ru
 
 ## 2. Как запись попадает в файл
 
-Code: `src/main/diagnostics/app-log.ts:233-251` · key lines: 234, 237, 241
+Code: `src/main/diagnostics/app-log.ts:257-275` · key lines: 258, 261, 265
 
 ```ts
   private write(level: AppLogLevel, label: string, text: () => string): void {
@@ -43,28 +43,28 @@ Code: `src/main/diagnostics/app-log.ts:233-251` · key lines: 234, 237, 241
 
 ## 3. Чего в файле не будет
 
-Code: `src/main/diagnostics/app-log.ts:141-152` · key lines: 142, 146, 149
+Code: `src/main/diagnostics/app-log.ts:165-176` · key lines: 166, 168, 171, 172, 173
 
 ```ts
 function cleaned(text: string, label: string): string {
   let clean = stripVTControlCharacters(text.slice(0, READ_CHARS))
     .replace(/\r\n?/g, '\n')
+    .replace(COMMAND_TEXT, (_match, head: string, command: string) => head + commandName(command))
     .replace(/[^\P{Cc}\t\n]/gu, '')
     // `Unexpected token 'W', "Write the "... is not valid JSON`: V8 quotes the text it could not read.
     .replace(/(?:\.\.\.)?"[\s\S]{0,80}?"(?:\.\.\.)? is not valid JSON/g, 'the text is not valid JSON')
-    // The message of a failed command that its caller printed without the error (errorText has the error itself).
-    .replace(/(\bCommand failed: )([^\n]+)/g, (_match, head: string, command: string) => head + commandName(command))
+    .replace(URLS, (_match, scheme: string, rest: string) => scheme + address(rest))
   clean = redactSecrets(clean)
   if (label === 'link') clean = redactLinkSecrets(clean)
   return clean.split('\n', APP_LOG_TEXT_LINES).join('\n').slice(0, APP_LOG_TEXT_CHARS).trimEnd()
 }
 ```
 
-- Что делает: убирает управляющие символы, цитату из ошибки `JSON.parse`, аргументы упавшей команды и секреты, и только потом режет до 30 строк и 8 000 знаков.
+- Что делает: убирает управляющие символы, цитату из ошибки `JSON.parse`, аргументы упавшей команды, query и пароль из URL и секреты, и только потом режет до 30 строк и 8 000 знаков.
 - Почему здесь: одно место, через которое идут все четыре уровня. Почему очистка раньше обреза: разрезанный ключ уже не похож на ключ.
 - Без него: в файле, который человек пошлёт разработчику, мог бы лежать token или кусок prompt-а.
 - Требование: [1. app.log](../issues/01-log-и-ошибки-окна.md#1-applog)
-- Риски и пробелы test-ов: секрет неизвестного вида пройдёт. Командная строка из нескольких строк, вставленная в текст без самой ошибки, скрыта только в первой.
+- Риски и пробелы test-ов: секрет неизвестного вида вне URL пройдёт. У команды, пришедшей текстом без самой ошибки, пропадает и её ответ.
 
 ## 4. Две копии console одновременно
 
@@ -125,7 +125,7 @@ export function reportUncaught(source: UncaughtEvents, report: (origin: string, 
 
 ## 6. Ошибки окна
 
-Code: `src/main/diagnostics/app-log.ts:199-212` · key lines: 202, 207
+Code: `src/main/diagnostics/app-log.ts:223-236` · key lines: 226, 231
 
 ```ts
   windowError({ kind, message, stack, component }: WindowError, from: number): void {
@@ -167,15 +167,44 @@ Code: `src/main/update/build.ts:446-449` · key lines: 448
 - Требование: [4. Строки сборки Update](../issues/01-log-и-ошибки-окна.md#4-строки-сборки-update)
 - Риски и пробелы test-ов: шаг, который бросил исключение, пишет прежняя строка `[update] the build of <sha> failed`, без хвоста вывода.
 
-## 8. Что сознательно не меняли
+## 8. Ротация, когда файл занят
+
+Code: `src/main/storage/rotating-file.ts:79-95` · key lines: 82, 83, 88
+
+```ts
+  private rotate(): void {
+    const aside = `${this.path}.next`
+    // A file set aside whose rotation did not end: worfy stopped in the middle, or it could not be put back.
+    if (sizeOf(aside) !== undefined) this.keep(aside)
+    this.rename(this.path, aside)
+    try {
+      this.keep(aside)
+    } catch (error) {
+      try {
+        this.rename(aside, this.path)
+      } catch {
+        // It stays aside, for the next rotation.
+      }
+      throw error
+    }
+    this.size = 0
+  }
+```
+
+- Что делает: сначала откладывает текущий файл, и только потом двигает старые; если старый не двигается, возвращает текущий на место.
+- Почему здесь: через `RotatingFile` пишут log Link, `app.log` и, после review, `BlockLog`.
+- Без него: на Windows, пока другая программа держит текущий файл, каждая новая запись сверх предела удаляла бы по одному старому файлу.
+- Требование: [1. app.log](../issues/01-log-и-ошибки-окна.md#1-applog)
+- Риски и пробелы test-ов: занятый файл показан подменой `rename`, не на Windows.
+
+## 9. Что сознательно не меняли
 
 - `uncaught-stderr.ts` и его test: до открытия log-а исключение по-прежнему видно в stderr, окно ошибки Electron осталось.
-- `BlockLog` держит свою копию ротации: Ticket просит его не трогать.
 - Строки без метки не получили меток: они только считаются.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- 40 файлов test-ов затронутых модулей — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0; 40 mutant-ов, из них 39 красные, лишняя проверка убрана.
+- 40 файлов test-ов затронутых модулей — exit 0; `pnpm lint` и `pnpm typecheck` — exit 0; 40 mutant-ов, из них 39 красные, лишняя проверка убрана; после review ещё 16, все красные.
 - Не запускались: полный `pnpm test`, e2e, Windows и настоящее приложение.
 
 ## Проверить себя
@@ -185,7 +214,7 @@ Code: `src/main/update/build.ts:446-449` · key lines: 448
    - Строки: `src/main/diagnostics/uncaught-log.ts:27-38`
 2. Почему секреты убираются до обреза записи, а не после?
    - Ответ: обрез мог бы разрезать ключ, и его начало уже не узнал бы ни один образец.
-   - Строки: `src/main/diagnostics/app-log.ts:141-152`
+   - Строки: `src/main/diagnostics/app-log.ts:165-176`
 3. Что будет, если запись в файл не удалась и worfy печатает об этом в console?
    - Ответ: в log это не вернётся: пока запись пишется, новая не начинается. Подписчики запись всё равно получат.
-   - Строки: `src/main/diagnostics/app-log.ts:233-251`
+   - Строки: `src/main/diagnostics/app-log.ts:257-275`

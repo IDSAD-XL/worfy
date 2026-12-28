@@ -318,12 +318,16 @@ quit stopped is none.
 A record is at most 30 lines and 8,000 characters. Before it is written, secrets of known shapes become `[redacted]`: keys
 and tokens, a credential after `Bearer`, the value of a variable or option whose name says it is a secret. In a `[link]`
 line a pairing code and a device token are hidden too. An object is written only as `(object)`, since it may hold an
-environment or a prompt, and an error only as its stack and causes. Of a command that failed only the program and its
-subcommand stay, and the piece of a text that a JSON error quotes is left out. Paths and names of Projects are not hidden.
+environment or a prompt, and an error only as its stack and causes. The piece of a text that a JSON error quotes is left out.
+Of a command that failed only the program and its subcommand stay. What the command said stays when worfy has the error
+itself; when it has only the text of the message, as with an unhandled rejection or an error of a window, that goes too, up
+to the stack. A URL loses its user, password, query and fragment: `https://example.com/a?…`. Paths and names of Projects are
+not hidden.
 
 The file is created with the first record, for this user only (rights 0600, not on Windows). When it would grow past 1 MiB
 it becomes `app.log.1`, the older files move up to `.3`, and the oldest goes. When the file cannot be written, worfy says so
-once on the console and runs without it. A native crash of main, `console.log` lines and what a second start prints before
+once on the console and runs without it. While another program holds one of the files (Windows), the lines go on into
+`app.log`, and at most the oldest file is lost. A native crash of main, `console.log` lines and what a second start prints before
 it quits are not in it.
 
 #### A failed start

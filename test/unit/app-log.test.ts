@@ -3,7 +3,7 @@
 // into it: a secret, an environment, the text of a prompt.
 import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -158,9 +158,19 @@ describe('the form of a record', () => {
     const before = process.cpuUsage()
     console.error(`[update] ${'a'.repeat(3_000_000)}`)
     const { user, system } = process.cpuUsage(before)
-    // About 70 ms of CPU on a Mac; 64,000 letters took over a second, and it grows with the square.
+    // About 25 ms of CPU on a Mac; 64,000 letters took over a second, and it grows with the square.
     expect((user + system) / 1000).toBeLessThan(ms(1_000))
     expect(parseAppLog(read())[0]!.text).toHaveLength(APP_LOG_TEXT_CHARS)
+  })
+
+  it.each([
+    ['a number', 7],
+    ['nothing', undefined],
+    ['an object', { SOME_SETTING: 'value-of-the-environment' }],
+  ])('an error whose message is no text but %s is written too', (_name, message) => {
+    open()
+    console.error('[quit] failed', Object.assign(new Error('x'), { message, stack: undefined }))
+    expect(read()).toContain(`error [quit] failed Error: ${String(message)}\n`)
   })
 
   it('a listener that throws stops neither the record nor the next listener, and what a listener prints is not written', () => {
@@ -219,6 +229,56 @@ describe('the file', () => {
     expect(read()).not.toContain('could not rotate')
     expect(parseAppLog(read())).toHaveLength(10)
   })
+
+  describe('with old files beside it', () => {
+    const old = [1, 2, 3].map((index) => `${APP_LOG_FILE}.${index}`)
+    const held = new Set<string>()
+    /** On Windows a file another program holds cannot be renamed, and the others can. */
+    const rename = (from: string, to: string): void => {
+      if (held.has(from)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      renameSync(from, to)
+    }
+    const write = (count: number): void => {
+      for (let n = 0; n < count; n += 1) console.warn(`[quit] line ${n} ${'x '.repeat(80)}`)
+    }
+
+    beforeEach(() => {
+      held.clear()
+      mkdirSync(dir)
+      for (const name of old) writeFileSync(join(dir, name), `what ${name} held\n`)
+      writeFileSync(join(dir, APP_LOG_FILE), 'the full file\n')
+      open({ maxBytes: 20, rename })
+    })
+
+    it('keeps them all while another program holds the current one, and rotates when it lets go', () => {
+      held.add(join(dir, APP_LOG_FILE))
+      write(5)
+      for (const name of old) expect(read(name)).toBe(`what ${name} held\n`)
+      expect(parseAppLog(read())).toHaveLength(5)
+      held.clear()
+      write(1)
+      expect(readdirSync(dir).sort()).toEqual([APP_LOG_FILE, ...old])
+      expect(read(old[0])).toContain('the full file\n')
+      expect(read(old[2])).toBe(`what ${old[1]} held\n`)
+    })
+
+    it('loses only the oldest while another program holds an old one, and no line of the current one', () => {
+      held.add(join(dir, old[0]!))
+      write(5)
+      expect(readdirSync(dir).sort()).toEqual([APP_LOG_FILE, old[0], old[2]])
+      expect(read(old[0])).toBe(`what ${old[0]} held\n`)
+      expect(read(old[2])).toBe(`what ${old[1]} held\n`)
+      expect(read()).toContain('the full file\n')
+      expect(parseAppLog(read())).toHaveLength(5)
+    })
+
+    it('takes up a file a stopped rotation left aside', () => {
+      writeFileSync(join(dir, `${APP_LOG_FILE}.next`), 'set aside\n')
+      write(1)
+      expect(readdirSync(dir).sort()).toEqual([APP_LOG_FILE, ...old])
+      expect(old.map((name) => read(name))).toEqual(['the full file\n', 'set aside\n', `what ${old[0]} held\n`])
+    })
+  })
 })
 
 describe('what never gets into the file', () => {
@@ -272,6 +332,21 @@ describe('what never gets into the file', () => {
     expect(read()).toContain('spawn ENOENT')
   })
 
+  it('the text of a prompt: in every line of a command whose message came without its error', () => {
+    const message = 'Command failed: git commit -m Write the letter\nto the client\n    at home about the delay\nfatal: not saved'
+    const stack = `Error: ${message}\n    at run (index.js:3:4)\n    at next (index.js:5:6)`
+    const { log, source } = open()
+    console.error(`[actions] commit failed: ${message}`)
+    console.error('[actions] commit failed', Object.assign(new Error(`not committed: ${message}`), { stack: `Error: not committed: ${message}\n    at run (index.js:3:4)` }))
+    source.emit('warning', Object.assign(new Error(stack), { name: 'UnhandledPromiseRejectionWarning' }))
+    log.windowError({ kind: 'rejection', message: `Error invoking remote method 'x': Error: ${message}`, stack }, 1)
+    const text = read()
+    for (const piece of ['Write', 'letter', 'client', 'home', 'delay']) expect(text).not.toContain(piece)
+    expect(text.match(/Command failed: git commit …\n/g)!.length).toBeGreaterThanOrEqual(4)
+    expect(text.match(/ {4}at run \(index\.js:3:4\)\n/g)).toHaveLength(3)
+    expect(text).toContain('at next (index.js:5:6)\n')
+  })
+
   it('the text of a prompt: in the arguments of a command that failed, and in what JSON.parse quotes', () => {
     const prompt = 'Write the letter\nto the client about the delay'
     open()
@@ -297,6 +372,38 @@ describe('what never gets into the file', () => {
     expect(read()).toContain('Command failed: git no-such-command-here …')
     expect(read()).toContain("is not a git command")
     for (const piece of ['Write', 'letter', 'client', 'delay']) expect(read()).not.toContain(piece)
+  })
+})
+
+describe('a URL', () => {
+  const parts = ['X-Amz-Signature', 'sig=', 'code=', 'made-up', 'access_token', 'someone', 'letmein']
+
+  it.each([
+    ['a signed link', 'https://files.example.com/a/b.zip?X-Amz-Signature=made-up&x=1', 'https://files.example.com/a/b.zip?…'],
+    ['a shared link', 'https://files.example.com/a?sv=1&sig=made-up', 'https://files.example.com/a?…'],
+    ['a sign-in link', 'http://localhost:3000?code=made-up', 'http://localhost:3000?…'],
+    ['a fragment', 'https://example.com/back#access_token=made-up', 'https://example.com/back?…'],
+    ['a user and a password', 'https://someone:letmein@example.com/a@b', 'https://example.com/a@b'],
+    ['a user alone, which may be a token', 'https://made-up@example.com/a', 'https://example.com/a'],
+    ['a password with the signs of a query', 'postgres://someone:let#mein?made-up@db.example.com/x', 'postgres://db.example.com/x'],
+    ['one without any of it', 'https://example.com:8080/a/b', 'https://example.com:8080/a/b'],
+  ])('%s: only the address stays, in a line, in an error, in what main did not catch and in an error of a window', (_name, url, address) => {
+    const { log, source } = open()
+    console.warn(`[worfy] a Browser page could not open ${url}`, new Error(`ERR_ABORTED (-3) loading '${url}'`))
+    source.emit('uncaughtExceptionMonitor', new Error(`GET ${url}, twice (${url}).`), 'uncaughtException')
+    log.windowError({ kind: 'error', message: `no answer of ${url}`, stack: '' }, 1)
+    const text = read()
+    expect(text).toContain(`could not open ${address} Error: ERR_ABORTED (-3) loading '${address}'\n`)
+    expect(text).toContain(`GET ${address}, twice (${address}).\n`)
+    expect(text).toContain(`no answer of ${address}\n`)
+    for (const part of parts) expect(text).not.toContain(part)
+  })
+
+  it('of a stack keeps its line and column', () => {
+    const { log } = open()
+    log.windowError({ kind: 'error', message: 'x', stack: 'x\n    at App (http://localhost:5173/src/App.tsx?t=1766:10:5)\n    at http://localhost:5173/a.js:3:4' }, 1)
+    expect(read()).toContain('at App (http://localhost:5173/src/App.tsx?…:10:5)\n')
+    expect(read()).toContain('at http://localhost:5173/a.js:3:4\n')
   })
 })
 
