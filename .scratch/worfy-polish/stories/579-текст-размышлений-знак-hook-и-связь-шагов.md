@@ -68,40 +68,47 @@ Code: `src/renderer/session/fold.ts:145-155` · key lines: 148, 153, 154
 - Почему здесь: только fold видит порядок событий. Ticket требует рамку лишь в однозначном случае.
 - Без него: рамку пришлось бы ставить по соседству значков, то есть угадывать.
 - Требование: [Что сделать](../issues/579-текст-размышлений-знак-hook-и-связь-шагов.md)
-- Риски и пробелы test-ов: пока работает Subagent, live-hook ничей: его вызовов в этих событиях нет. После чтения из файла рамка появится. Hook с `async: true`, который закончился уже во время следующего вызова того же tool-а, попадёт к этому вызову: в событии нет ничего, что их различает.
+- Риски и пробелы test-ов: пока работает Subagent, live-hook ничей: его вызовов в этих событиях нет. Служебная задача (`ambient`) за Subagent не считается. После чтения из файла рамка появится. Hook с `async: true`, который закончился уже во время следующего вызова того же tool-а, попадёт к этому вызову: в событии нет ничего, что их различает.
 
-## 5. Рамка не делает строку длиннее
+## 5. Кто стоит в рамке и сколько места она берёт
 
-Code: `src/renderer/work-strip/steps.ts:171-179` · key lines: 174, 178
+Code: `src/renderer/work-strip/steps.ts:172-186` · key lines: 175, 185, 186
 
 ```ts
-    const apart = mixed.flatMap((unit): StepFrame[] => (!hooked(unit) ? plain(groupSteps(unit.calls)) : [{ id: unit.calls[0]!.id, framed: true, groups: [...groupSteps(unit.before), ...groupSteps(unit.calls), ...groupSteps(unit.after)] }]))
+    const apart = mixed.flatMap(frameOf)
+    const owners = mixed.filter(hooked)
     const came = steps.slice(mixed[0]!.from, to + 1)
-    const asTheyCame = groupSteps(came)
-    if (iconsWidth(apart) <= iconsWidth(plain(asTheyCame))) frames.push(...apart)
-    else if (mixed.some((unit) => NO_CALL.has(unit.calls[0]!.kind))) frames.push(...plain(asTheyCame))
-    else {
-      const calls = groupSteps(came.filter((step) => step.kind !== 'hook'))
-      const hooks = [false, true].flatMap((failed) => groupSteps(came.filter((step) => step.kind === 'hook' && (step.state === 'error') === failed)))
-      frames.push({ id: calls[0]!.id, framed: true, groups: [...calls, ...hooks] })
+    if (iconsWidth(apart) <= iconsWidth(plain(groupSteps(came, new Set(owners.flatMap(({ calls }) => calls)))))) {
+      frames.push(...apart)
+      continue
+    }
+    const first = mixed.indexOf(owners[0]!)
+    const hooks = new Set(owners.flatMap(({ before, after }) => [...before, ...after]))
+    const inOrder = came.filter((step) => hooks.has(step))
+    const calls = owners.flatMap((unit) => unit.calls)
+    frames.push(
+      ...mixed.slice(0, first).flatMap(frameOf),
+      { id: calls[0]!.id, framed: true, groups: [...groupSteps(calls), ...[false, true].flatMap((failed) => groupSteps(inOrder.filter((step) => (step.state === 'error') === failed)))] },
+      ...mixed.slice(first).filter((unit) => !hooked(unit)).flatMap(frameOf),
 ```
 
-- Что делает: сравнивает ширину значков в рамках с шириной тех же шагов без рамок. Если с рамками вышло бы длиннее, вызовы встают в одну рамку, а все их hook-и — в один значок с числом.
-- Почему здесь: ticket требует, чтобы строка не росла больше чем на границы рамки.
-- Без него: два разных вызова, сделанных сразу, с hook-ами до и после занимали бы 116 px вместо 80.
+- Что делает: вызов без своего hook-а ставит рядом с рамкой. Если hook-и до и после вызовов вместе шире, чем те же значки без рамок, вызовы с hook-ами встают в одну рамку, а hook-и — в один значок с числом. Упавший hook и там отдельный значок.
+- Почему здесь: рамка говорит, чей это hook, и вызов без hook-а в ней вводил бы в заблуждение. Ширину здесь же знает `+N`.
+- Без него: Bash, Bash и Read, сделанные сразу, стояли бы в одной рамке, хотя у Read hook-ов не было.
 - Требование: [Что сделать](../issues/579-текст-размышлений-знак-hook-и-связь-шагов.md)
-- Риски и пробелы test-ов: test перебирает все строки из пяти шагов, где у каждого hook-а есть вызов. Hook без вызова сразу после рамки занимает свой значок, хотя раньше сливался с соседним hook-ом: здесь строка длиннее.
+- Риски и пробелы test-ов: вызов с hook-ом не делит значок с таким же вызовом без hook-а, поэтому на каждом таком месте строка длиннее на значок, обычно это 4–22 px. Hook без вызова сразу после рамки тоже занимает свой значок. Test перебирает все строки из пяти шагов, где у каждого hook-а есть вызов.
 
 ## 6. Что сознательно не меняли
 
 - Hook-и Session Codex рамки не получают: имя такого hook-а не называет tool.
 - Пробуждения Assistant-а и одиночные запросы краткого содержания не просят.
 - Открытый список всех шагов идёт в порядке событий, как раньше.
+- Строка по-прежнему одна Tab-остановка. Если значок с фокусом исчез, потому что строка собралась заново, фокус переходит на значок с тем же шагом, на `+N` или на стрелку строки.
 
 ## 7. Как проверено
 
 - Test-ы затронутых модулей, всех stylesheet-ов и файлов, которые называют изменённое, types, eslint, `check-feature-docs`.
-- Одиннадцать mutant-ов, все красные.
+- Mutant-ы правил fold, рамок, ширины и фокуса, все красные.
 - Снимки в обеих темах в headless Chrome с настоящими стилями, 320 и 700 px.
 - Не запускались e2e, окно приложения, настоящий Claude Code, gate fast и Windows.
 
@@ -116,5 +123,5 @@ Code: `src/renderer/work-strip/steps.ts:171-179` · key lines: 174, 178
 Строки: `src/renderer/session/fold.ts:145-155`
 
 ### 3. Когда hook-и стоят не по сторонам вызова, а одним значком после него?
-Ответ: когда значки по сторонам заняли бы больше места, чем те же шаги без рамок: у вызова много hook-ов или несколько разных вызовов сделаны сразу.
-Строки: `src/renderer/work-strip/steps.ts:171-179`
+Ответ: когда значки по сторонам заняли бы больше места, чем те же значки без рамок: у вызова много hook-ов или несколько разных вызовов сделаны сразу.
+Строки: `src/renderer/work-strip/steps.ts:172-186`
