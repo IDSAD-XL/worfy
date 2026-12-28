@@ -125,7 +125,7 @@ export class JiraTriages {
               ...scoping.triage,
               quotes: scoping.quotes,
               leftOut: scoping.suspicious,
-              ...(scoping.research === undefined ? {} : { research: scoping.research, decisions: store.decisions(id), taken: store.taken(id) }),
+              ...(scoping.research === undefined ? {} : { research: scoping.research, decisions: store.decisions(id), ...(store.decisionsLost(id) ? { answersLost: true as const } : {}), taken: store.taken(id) }),
             },
       notNow: link?.notNow ?? null,
       ...(link?.chosen === undefined ? {} : { chosen: link.chosen }),

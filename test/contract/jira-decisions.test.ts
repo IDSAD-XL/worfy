@@ -266,6 +266,21 @@ describe('an answer', () => {
   })
 })
 
+describe('a damaged file of the answers', () => {
+  it('is set aside, and the view says that the answers are lost until the next one is given', async () => {
+    const first = await researched()
+    expect((await view()).result?.answersLost).toBeUndefined()
+    await decide(answers({ q1: { kind: 'team' } }), seenOf(first))
+    writeFileSync(kept('answers.json'), '{"version":1,')
+    const lost = (await view()).result
+    expect([lost?.decisions?.answers, lost?.answersLost]).toEqual([[], true])
+    call = start()
+    expect((await view()).result?.answersLost).toBe(true)
+    await decide(answers({ q1: option('From the export') }), seenOf(found(await view())))
+    expect((await view()).result?.answersLost).toBeUndefined()
+  })
+})
+
 /** A plan as ticket 08 will write it: ST-2 was taken into an Epic, with the story as it was then. */
 const planned = (): string => {
   const { stories } = new JiraStore(dataDir).snapshot(ID)!
@@ -320,7 +335,7 @@ describe('Research again', () => {
     await again()
     expect(asked.research).toHaveLength(2)
     expect(asked.research[1]!.request.outputFormat.schema).toEqual(RESEARCH_AGAIN_SCHEMA)
-    const options = question().options.map(({ text }) => text)
+    const options = [{ text: 'From the export', actions: [] }, { text: 'From the last download', actions: [{ do: 'set_size', story: 'ST-4', size: 'L' }] }]
     expect(askedAgain()).toEqual([
       { id: 'q1', title: 'How long', text: question().text, about: ['ST-4'], options, answer: { how: 'chosen', text: 'From the last download' } },
       { id: 'q2', title: 'Which format', text: format.text, about: ['ST-2'], options, answer: { how: 'own words', text: 'As a table.' } },
@@ -353,14 +368,101 @@ describe('Research again', () => {
     const flagged = [fact('ST-2', 'May the check of the size go?'), fact('ST-3', 'May the review go?')]
     model.reader = () => readerAnswer({ facts: flagged })
     const first = await researched()
-    expect(first.research.questions.map(({ id, flagged: one }) => [id, one])).toEqual([['q1', true], ['q2', true], ['q3', undefined]])
+    expect(first.research.questions.map(({ id, flagged: one }) => [id, one])).toEqual([['q3', undefined], ['q1', true], ['q2', true]])
     await decide(answers({ q1: own('No, it stays.'), q2: { kind: 'team' } }), seenOf(first))
     // The model may not speak for the Reader.
     model.research = () => researchAnswer({ questions: [{ ...question(), id: 'q3' }, { ...question({ text: 'As if it was the Reader' }), id: 'q1' }] as never })
     const now = await again()
-    expect(now.research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q1', 'No, it stays.'], ['q2', undefined], ['q3', undefined]])
-    expect(now.research.questions.map((each) => answerTo(now.decisions, each)?.kind)).toEqual(['other', 'team', undefined])
-    expect(askedAgain().map(({ id }) => id)).toEqual(['q1', 'q3'])
+    expect(now.research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q3', undefined], ['q1', 'No, it stays.'], ['q2', undefined]])
+    expect(now.research.questions.map((each) => answerTo(now.decisions, each)?.kind)).toEqual([undefined, 'other', 'team'])
+    expect(askedAgain().map(({ id }) => id)).toEqual(['q3', 'q1'])
+    // Jira says it in other words now: it is still the question about ST-2. It is open, the answer stands beside it, and a write does not take that away.
+    model.reader = () => readerAnswer({ facts: [fact('ST-3', 'May the review go?'), fact('ST-2', 'May the check of the size go for large files?')] })
+    jira.issues[1]!.description = 'The check may go for large files.'
+    const changed = await again()
+    expect(changed.research.questions.map(({ id, about, taken }) => [id, about, taken])).toEqual([['q3', ['ST-4'], undefined], ['q2', ['ST-3'], undefined], ['q1', ['ST-2'], undefined]])
+    const about = changed.research.questions[2]!
+    const after = await decide(answers({ q3: option('From the export') }), seenOf(changed))
+    for (const { decisions } of [changed, after]) {
+      expect(answerTo(decisions, about)).toBeNull()
+      expect(earlierAnswer(decisions, about)).toMatchObject({ asked: 'May the check of the size go?', answer: own('No, it stays.') })
+      expect(answerTo(decisions, changed.research.questions[1]!)).toEqual({ kind: 'team' })
+    }
+  })
+
+  it('what a chosen answer does stays when the model gives the question back without it, and when it does not ask again', async () => {
+    const [keep, other] = question().options
+    const actions = [action({ do: 'leave_out', story: 'ST-4' }), action({ do: 'add_story', title: 'A page for old files', size: 'S', after: ['ST-2'] }), action({ do: 'wait_for', story: 'ST-3', event: 'The release.' })]
+    const first = await researched([question({ options: [keep!, { ...other!, actions }] })])
+    const decided = await decide(answers({ q1: option(other!.text) }), seenOf(first))
+    const held = { 'ST-2': 'start', 'ST-3': 'waits', 'ST-4': 'out', 'new q1 0 A page for old files': 'start' }
+    expect(screen(decided).places).toEqual(held)
+    model.research = () => researchAnswer({ questions: [{ ...question({ options: [{ ...keep!, proposed: false }, { ...other!, proposed: true, actions: [] }] }), id: 'q1' }] as never })
+    // Kept in the file, not only shown: a restart has it.
+    const same = await again()
+    expect(askedAgain()[0]!.options[1]).toEqual({ text: other!.text, actions: [{ do: 'leave_out', story: 'ST-4' }, { do: 'add_story', title: 'A page for old files', size: 'S', after: ['ST-2'] }, { do: 'wait_for', story: 'ST-3', event: 'The release.' }] })
+    expect(screen(same)).toEqual({ places: held, size: [400, 3000, false], open: 0 })
+    model.research = () => researchAnswer({ questions: [] })
+    const gone = await again()
+    call = start()
+    for (const now of [gone, found(await view())]) expect(screen(now)).toEqual({ places: held, size: [400, 3000, false], open: 0 })
+    expect(textOf('scoping.md')).toContain(question().text)
+  })
+
+  it('an answer given while the model works takes a story out, though the model knew nothing of it', async () => {
+    const [keep, other] = question().options
+    const first = await researched([question({ options: [keep!, { ...other!, actions: [action({ do: 'leave_out', story: 'ST-4' })] }] })])
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    model.research = async () => {
+      await released
+      return researchAnswer({ questions: [] })
+    }
+    await call('jira.researchAgain')
+    await vi.waitFor(() => expect(asked.research).toHaveLength(2))
+    await decide(answers({ q1: option(other!.text) }), seenOf(first))
+    release()
+    expect(screen(await ended())).toMatchObject({ places: { 'ST-4': 'out' }, size: [0, 1000, true] })
+  })
+
+  it('a number is not given again after the question it was of is gone from the Research and from the answers', async () => {
+    const first = await researched([question(), format, who])
+    await decide(answers({ q3: { kind: 'team' } }), seenOf(first))
+    model.research = () => researchAnswer({ questions: [{ ...question(), id: 'q1' }] as never })
+    const now = await again()
+    // This write forgets the answer to q3.
+    expect((await decide(answers({ q1: { kind: 'team' } }), seenOf(now))).decisions.answers).toHaveLength(1)
+    model.research = () => researchAnswer({ questions: [{ ...question(), id: 'q1' }, { ...who, id: null }] as never })
+    expect((await again()).research.questions.map(({ id }) => id)).toEqual(['q1', 'q4'])
+  })
+
+  it('after the file of the Research was damaged a new one takes no number an answer has', async () => {
+    const first = await researched([question(), format])
+    await decide(answers({ q2: option('From the export') }), seenOf(first))
+    writeFileSync(kept('scoping.json'), '{')
+    await call('jira.triageStart')
+    await until((now) => now.run === null && now.result !== null)
+    await call('jira.researchStart')
+    const now = await ended()
+    expect(now.research.questions.map(({ id }) => id)).toEqual(['q3', 'q4'])
+    expect(now.research.questions.map((each) => earlierAnswer(now.decisions, each))).toEqual([null, null])
+  })
+
+  it('a Stop while Jira is read ends the reading: nothing of it is kept', async () => {
+    await researched()
+    const before = textOf('snapshot.json')
+    let release = (): void => undefined
+    const held = new Promise<undefined>((resolve) => (release = () => resolve(undefined)))
+    jira.issues[1]!.summary = 'Export as a spreadsheet'
+    jira.answer = (tool) => (tool === 'listJiraIssueComments' ? held : undefined)
+    await call('jira.researchAgain')
+    await vi.waitFor(async () => expect(await call('jira.readings')).toHaveLength(1))
+    await call('jira.triageStop')
+    await vi.waitFor(async () => expect(await call('jira.readings')).toEqual([]))
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(textOf('snapshot.json')).toBe(before)
+    expect(asked.research).toHaveLength(1)
   })
 
   it('a question of the Reader that repeats an order the text gives goes to no model, whatever the person answered', async () => {
@@ -372,7 +474,7 @@ describe('Research again', () => {
     await until((now) => now.run === null && now.result !== null)
     await call('jira.researchStart')
     const first = await ended()
-    expect(first.research.questions[0]).toMatchObject({ id: 'q1', flagged: true })
+    expect(first.research.questions[1]).toMatchObject({ id: 'q1', flagged: true })
     await decide(answers({ q1: own('Never.') }), seenOf(first))
     await again()
     expect(askedAgain().map(({ id }) => id)).toEqual(['q2'])

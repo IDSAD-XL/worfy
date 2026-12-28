@@ -36,8 +36,8 @@ export function SizeScale({ size, research: { similar, tests } }: { size: PlanSi
         </span>
         <span className="w-jira-scale__track">
           <span className="w-jira-scale__range" style={style} />
-          {similar.map(({ commit, source }) => (
-            <span key={commit} className="w-jira-scale__past" style={{ left: `${placeOf(source, end)}%` }} />
+          {similar.map(({ source }, at) => (
+            <span key={at} className="w-jira-scale__past" style={{ left: `${placeOf(source, end)}%` }} />
           ))}
         </span>
         {similar.length === 0 ? null : (

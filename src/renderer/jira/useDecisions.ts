@@ -3,10 +3,11 @@
 // which state the person decided on. When another window changed it meanwhile, main refuses the write: the screen then takes
 // the state of now, says what is different and what was not kept, and the person decides again.
 import { useEffect, useRef, useState } from 'react'
-import { answerText, decided, differences, type Decisions, type PlanChange } from '../../shared/jira/plan-state'
+import { answerText, decided, differences, storyName, type Decisions, type PlanChange } from '../../shared/jira/plan-state'
 import type { Research } from '../../shared/jira/scoping'
 import type { TriageView } from '../../shared/jira/triage'
 import { invoke, readableReason } from '../ipc'
+import { showToast } from '../toast/toasts'
 
 /** Why a decision was not kept, and which. */
 export interface NotKept {
@@ -14,6 +15,8 @@ export interface NotKept {
   failure: string | null
   changes: readonly string[]
   lost: readonly string[]
+  /** The ids of the questions among them. */
+  questions: readonly string[]
 }
 
 interface State {
@@ -21,13 +24,13 @@ interface State {
   decisions: Decisions
 }
 
-const lostText = ({ questions }: Research, change: PlanChange): string[] =>
+const lostText = (research: Research, change: PlanChange): string[] =>
   change.do === 'leave'
-    ? [change.out ? 'Leave a story out of the plan.' : 'Take a story into the plan.']
-    : change.answers.map(({ question, answer }) => `Question ${questions.findIndex(({ id }) => id === question) + 1}: ${answerText(answer)}`)
+    ? [change.out ? `Leave ${storyName(research, change.story)} out of the plan.` : `Take ${storyName(research, change.story)} into the plan.`]
+    : change.answers.map(({ question, answer }) => `Question ${research.questions.findIndex(({ id }) => id === question) + 1}: ${answerText(answer)}`)
 
-/** `state`: what main has. `onView`: main said what holds now. */
-export function useDecisions(one: { projectId: string; id: string }, state: State, onView: (view: TriageView) => void) {
+/** `epic`: its key, for the words. `state`: what main has. `onView`: main said what holds now. */
+export function useDecisions(one: { projectId: string; id: string }, epic: string, state: State, onView: (view: TriageView) => void) {
   // What main has not said yes to yet, the oldest first.
   const [waiting, setWaiting] = useState<readonly PlanChange[]>([])
   const [notKept, setNotKept] = useState<NotKept | null>(null)
@@ -49,8 +52,11 @@ export function useDecisions(one: { projectId: string; id: string }, state: Stat
   }
   const drop = (failure: string | null, changes: readonly string[]): void => {
     const lost = queue.current.flatMap((change) => lostText(seen.current.research, change))
+    const questions = queue.current.flatMap((change) => (change.do === 'answer' ? change.answers.map(({ question }) => question) : []))
     setQueue([])
-    setNotKept({ failure, changes, lost })
+    setNotKept({ failure, changes, lost, questions })
+    // The screen that says it is not there any more.
+    if (gone.current) showToast({ kind: 'error', key: `jira-not-kept ${one.id}`, text: `${epic}: worfy did not keep this. ${lost.map((each) => each.replace(/\.?$/u, '.')).join(' ')} The reason: ${failure ?? 'something changed in another window or by a new Research.'}` })
   }
   const send = async (): Promise<void> => {
     if (sending.current) return

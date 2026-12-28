@@ -13,7 +13,7 @@ import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { showToast } from '../toast/toasts'
-import { focusQuestion } from './focus-question'
+import { focusDecide, focusQuestion } from './focus-question'
 import { Questions } from './Questions'
 import { SizeScale } from './SizeScale'
 import { StoryBoard } from './StoryBoard'
@@ -30,14 +30,14 @@ export interface ScopingPartProps {
   onView: (view: TriageView) => void
 }
 
-export function ScopingPart({ projectId, epic, result: { research, decisions = NO_DECISIONS, taken = [] }, run, onView }: ScopingPartProps) {
+export function ScopingPart({ projectId, epic, result: { research, decisions = NO_DECISIONS, answersLost, taken = [] }, run, onView }: ScopingPartProps) {
   const titleId = useId()
   return (
     <section className="w-jira-triage" aria-labelledby={titleId}>
       <h3 id={titleId} tabIndex={-1} className="w-jira__label">
         Research
       </h3>
-      {research === undefined ? run : <Scoping projectId={projectId} epic={epic} research={research} decisions={decisions} taken={taken} run={run} onView={onView} />}
+      {research === undefined ? run : <Scoping projectId={projectId} epic={epic} research={research} decisions={decisions} answersLost={answersLost} taken={taken} run={run} onView={onView} />}
     </section>
   )
 }
@@ -45,27 +45,28 @@ export function ScopingPart({ projectId, epic, result: { research, decisions = N
 interface ScopingProps extends Omit<ScopingPartProps, 'result'> {
   research: Research
   decisions: Decisions
+  answersLost: true | undefined
   taken: NonNullable<NonNullable<TriageView['result']>['taken']>
 }
 
-function Scoping({ projectId, epic, research, decisions: kept, taken, run, onView }: ScopingProps) {
-  const { decisions, decide, notKept, forget } = useDecisions({ projectId, id: epic.id }, { research, decisions: kept }, onView)
+function Scoping({ projectId, epic, research, decisions: kept, answersLost, taken, run, onView }: ScopingProps) {
+  const { decisions, decide, notKept, forget } = useDecisions({ projectId, id: epic.id }, epic.key, { research, decisions: kept }, onView)
   const plan = planOf(research, decisions, {
     closed: new Set(epic.stories.filter(({ status }) => isJiraClosed(status.category)).map(({ key }) => key)),
     taken: new Map(taken.map(({ story, epic: name }) => [story, name])),
   })
   const titles = new Map(epic.stories.map(({ key, title }) => [key, title]))
   const firstOpen = plan.questions.find(({ answer }) => answer === null)?.question.id ?? null
-  const [chosen, setChosen] = useState(firstOpen)
-  // Another Research may have done away with it.
-  const open = chosen !== null && plan.questions.every(({ question }) => question.id !== chosen) ? firstOpen : chosen
+  const [open, setOpen] = useState(firstOpen)
+  // Another Research may have done away with it. Set, not reckoned: the one that stands in for it stays open once it is answered.
+  if (open !== null && plan.questions.every(({ question }) => question.id !== open)) setOpen(firstOpen)
   const [story, setStory] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const questionsRoot = useRef<HTMLElement>(null)
   const asked = plan.questions.find(({ question }) => question.id === open)?.question
   const forTeam = teamCount(plan)
   const showQuestion = (id: string): void => {
-    setChosen(id)
+    setOpen(id)
     // Behind «All questions» it is drawn once it is open.
     setTimeout(() => focusQuestion(questionsRoot.current, id))
   }
@@ -97,11 +98,19 @@ function Scoping({ projectId, epic, research, decisions: kept, taken, run, onVie
             <Lines name="Not kept" all={notKept.lost} />
             <Lines name="Changed meanwhile" all={notKept.changes} />
           </div>
-          <Button onClick={forget}>OK</Button>
+          <Button
+            onClick={() => {
+              forget()
+              focusDecide(questionsRoot.current)
+            }}
+          >
+            OK
+          </Button>
         </div>
       )}
+      {answersLost === true ? <p className="w-jira-error">worfy could not read the answers you gave here before, so every question is open again. The damaged file stays in the data folder of worfy until Unlink.</p> : null}
       <div className="w-jira-plan__main">
-        <Questions root={questionsRoot} plan={plan} decisions={decisions} open={open} onOpen={setChosen} onDecide={decide} />
+        <Questions root={questionsRoot} plan={plan} decisions={decisions} open={open} onOpen={setOpen} onDecide={decide} notKept={notKept} />
         <div className="w-jira-plan__right">
           <StoryBoard plan={plan} titles={titles} lit={new Set(asked === undefined ? [] : heldBy(asked))} open={story} onOpen={setStory} onQuestion={showQuestion} onLeave={(id, out) => decide({ do: 'leave', story: id, out })} />
           <Records research={research} />

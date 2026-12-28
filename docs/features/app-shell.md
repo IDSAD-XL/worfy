@@ -554,9 +554,9 @@ model is asked for it.
   or with documents alone, "not estimated". There is never one number, a date or a chance of success.
 - **Decide** holds the questions, with "2 of 7" answered. One is open, with its reason, its place, two or three answers and
   what follows from each. One of them is marked "proposed". Every question also has **Ask the team** and **Other answer** with a text
-  of one's own. Five questions are in view, **All questions** shows the others. **Take all proposed** answers the questions that have
-  no answer yet and leaves the others. The wishes of the text to loosen rights, checks or tests come first, and worfy proposes nothing for
-  them.
+  of one's own. The questions that hold a story stand first. Five questions are in view, **All questions** shows the others. **Take all proposed**
+  answers the questions that have no answer yet and leaves the others. For the wishes of the text to loosen rights, checks or tests worfy
+  proposes nothing: they hold no story, and stand after those that do.
 - **Stories** stand in three columns, and the stories of the open question are marked. A story has its class, S, M, L or XL, and
   no number of lines; when an answer changed the class, "M → L". One the model said nothing about is XL and says so. A press on the title
   shows its place in the code, a note, and **Leave out of the plan** or **Take into the plan**; a press on "question 2" opens that question.
@@ -578,7 +578,9 @@ count as missing.
 
 **What moves the size.** An answer that changes a class, adds a story or takes one out, by the lines of the classes; the range
 then says "rough". The proposed answer does not move it, since the range was given with it. Neither does **Leave out of the plan**,
-an answer that makes a story wait, or **Other answer**: the screen says that **Research again** counts that one.
+an answer that makes a story wait, or **Other answer**: the screen says that **Research again** counts that one. When the person takes
+another answer than a proposed one that changes a class, adds a story or takes one out, the range says "rough" too: the proposed one is counted in it, and
+nobody knows with how much.
 
 **Questions for the team** puts into one text the questions with **Ask the team**, why each is asked, what worfy would take
 without an answer, and a request to describe the stories that are empty in Jira. **Copy** copies it as it stands in the window, also what
@@ -587,10 +589,20 @@ answer comes, it is chosen on the screen.
 
 **Research again** reads the epic from Jira once more and gives the model the last questions with the answers. Until it ends,
 all of the screen stays and works, and a Stop or a failure changes neither the result nor the answers. An answer stays when its question has the same stories
-and the same words of its options. Else the question is open again, and the earlier answer is shown beside it.
+and the same words of its options. Else the question is open again, and the earlier answer is shown beside it. So it is with a wish of the text to loosen
+something, when the text now says it in other words.
+
+What a chosen answer does stays with it, whatever the model says this time: the stories it took out stay out, those it added stay, and a
+story it lets wait goes on waiting, as long as they are in the epic. A question with such an answer stays on the screen even when the model does not
+ask it again. The answer is the proposed one now, so it does not move the size any more. A class it changed is now the class of the
+story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
-not kept: the screen shows what holds now, what changed, and what was not kept.
+not kept: the screen shows what holds now, what changed, and what was not kept. Own words stay in their field as they were typed. When an
+answer could not be kept and the person is at another epic by then, a toast says so.
+
+**A damaged file.** When worfy cannot read the file with the answers, it sets it aside, every question is open again, and the screen says so until the
+next answer.
 
 **The keyboard.** The arrows go over the answers and choose, and the focus stays in the question; **Next question** goes on. A press of the
 mouse on an answer opens the next question without one. The scale moves without an animation when the system asks for less motion.
@@ -619,15 +631,16 @@ is refused when either is another one. An answer is kept with the stories and th
 person's own words passes Masking before it is kept, and again before it is sent.
 
 A Research made again gets the questions with their ids, and gives back the id of one that means the same. The code takes an id
-only when it was given, and once; a new question gets an id that no question had. The table of placeholders is that of the epic, so a secret keeps its
-placeholder. The files of accepted plans, `plans/<Epic>.json`, are read here and never written.
+only when it was given, and once; a new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
+by its story. The model gets what each option does too, but `withAnswers` carries it over at the end, by the answers of that moment. The table of placeholders is that
+of the epic, so a secret keeps its placeholder; two texts of one epic are masked one after the other. The files of accepted plans, `plans/<Epic>.json`, are read here and never written.
 
 ### Implementation
 
 | What | Where |
 |---|---|
 | The part of the view | `src/renderer/jira/ScopingPart.tsx`, drawn by `src/renderer/jira/TriagePart.tsx`; its parts are `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx` and `TeamQuestions.tsx` beside it |
-| The rules: where a story stands, the size (`SHIFT_LINES`), the texts | `src/shared/jira/plan-state.ts` |
+| The rules: where a story stands, the size (`SHIFT_LINES`), what an answer keeps after another Research (`withAnswers`), the texts | `src/shared/jira/plan-state.ts` |
 | An answer on its way to the disk, and one that was refused | `src/renderer/jira/useDecisions.ts`, `decide` of `src/main/jira/triage.ts` |
 | The request and what is kept of it | `src/main/jira/research.ts`, over the run of `src/main/jira/run.ts` |
 | The past changes from git | `src/main/jira/history.ts` |

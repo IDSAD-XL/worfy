@@ -8,6 +8,7 @@ import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { focusQuestion } from './focus-question'
+import type { NotKept } from './useDecisions'
 
 /** So many questions are in view before «All questions». */
 const FIRST = 5
@@ -19,16 +20,24 @@ export interface QuestionsProps {
   open: string | null
   onOpen: (id: string | null) => void
   onDecide: (change: PlanChange) => void
+  notKept: NotKept | null
   /** Where the heads of the questions are found by `data-question`. */
   root: RefObject<HTMLElement | null>
 }
 
-export function Questions({ plan, decisions, open, onOpen, onDecide, root }: QuestionsProps) {
+export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, root }: QuestionsProps) {
   const { questions } = plan
   const titleId = useId()
+  const heading = useRef<HTMLHeadingElement>(null)
   const [all, setAll] = useState(false)
   // The answers in the person's own words that are being written, by question: one that was not kept is not lost.
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({})
+  // What was sent and not kept stands in its field as it was typed.
+  const [refused, setRefused] = useState(notKept)
+  if (refused !== notKept) {
+    setRefused(notKept)
+    if (notKept !== null) setDrafts((before) => Object.fromEntries(Object.entries(before).map(([id, draft]) => [id, notKept.questions.includes(id) ? { ...draft, sent: false } : draft])))
+  }
   /** The question the focus goes to with the next picture. */
   const next = useRef<string | null>(null)
   useEffect(() => {
@@ -49,10 +58,18 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, root }: Que
     next.current = to
     onOpen(to)
   }
+  /** The button goes away with it, so the focus goes on: to what is still to answer, or to the heading. */
+  const takeAll = (change: PlanChange): void => {
+    onDecide(change)
+    const left = questions.find(({ question, answer }) => answer === null && question.options.every((option) => option.proposed !== true))?.question.id
+    if (left === undefined) return heading.current?.focus()
+    next.current = left
+    onOpen(left)
+  }
   return (
     <section ref={root} className="w-jira-decide" aria-labelledby={titleId}>
       <div className="w-jira-decide__head">
-        <h4 id={titleId} className="w-jira__label" tabIndex={-1}>
+        <h4 ref={heading} id={titleId} className="w-jira__label" tabIndex={-1}>
           Decide
         </h4>
         {questions.length === 0 ? null : (
@@ -61,7 +78,7 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, root }: Que
           </span>
         )}
         {proposed === null ? null : (
-          <Button variant="link" className="w-jira-decide__all" onClick={() => onDecide(proposed)}>
+          <Button variant="link" className="w-jira-decide__all" onClick={() => takeAll(proposed)}>
             Take all proposed
           </Button>
         )}
@@ -215,7 +232,7 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
           <textarea ref={field} id={fieldId} className="w-jira-area" rows={3} maxLength={MAX_OWN_ANSWER} value={words} onChange={(event) => onDraft({ text: event.target.value, sent: false })} />
           <div className="w-jira-triage__line">
             <p className="w-jira-muted w-jira-triage__text" role="status">
-              {ownText(own, words, taken)}
+              {ownText(answer, words, taken)}
             </p>
             <Button
               aria-disabled={words.trim() === '' || words.trim() === own}
@@ -234,9 +251,9 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
   )
 }
 
-/** What becomes of the person's own words: `own` as they are kept, `words` as they stand in the field, `taken` as Research got them. */
-function ownText(own: string | null, words: string, taken: string | undefined): string {
-  if (own === null) return 'The question waits until you save.'
-  if (words.trim() !== own) return 'Not saved yet.'
-  return own === taken ? 'Saved. Research counted it in the stories and in the size.' : 'Saved. The stories do not wait for it any more. The size has not changed: «Research again» counts your answer.'
+/** What becomes of the person's own words: `words` as they stand in the field, `taken` as Research got them. Until they are saved `answer` holds. */
+function ownText(answer: PlanAnswer | null, words: string, taken: string | undefined): string {
+  if (answer === null) return 'The question waits until you save.'
+  if (answer.kind !== 'other' || words.trim() !== answer.text) return `Not saved yet. Until then your answer is: ${answerText(answer)}`
+  return answer.text === taken ? 'Saved. Research counted it in the stories and in the size.' : 'Saved. The stories do not wait for it any more. The size has not changed: «Research again» counts your answer.'
 }

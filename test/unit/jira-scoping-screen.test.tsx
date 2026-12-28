@@ -7,6 +7,8 @@ import { TriagePart } from '../../src/renderer/jira/TriagePart'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PlanChange } from '../../src/shared/jira/plan-state'
 import type { JiraEpic } from '../../src/shared/jira/types'
+import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
+import { inOrder } from '../../src/shared/jira/scoping'
 import { EPIC, FakeMain, ONE, QUESTIONS, research, result, STORIES } from '../fixtures/jira/scoping'
 
 let main: FakeMain
@@ -15,6 +17,8 @@ let tell: () => void
 /** Holds the answers of `jira.decide` while it is a promise. */
 let hold: Promise<void> | null
 let refuse: string | null
+/** Holds the next answer of `jira.triage`, which says what main had when it was asked. */
+let load: Promise<void> | null
 let copied: string[]
 /** The heads of the questions that were scrolled into view: jsdom has no such call. */
 let scrolled: (string | undefined)[]
@@ -24,6 +28,7 @@ beforeEach(() => {
   calls = []
   hold = null
   refuse = null
+  load = null
   copied = []
   scrolled = []
   Element.prototype.scrollIntoView = function (this: HTMLElement) {
@@ -41,6 +46,13 @@ beforeEach(() => {
         return answer as never
       }
       await Promise.resolve()
+      if (channel === 'jira.triage' && load !== null) {
+        const answer = main.view()
+        const until = load
+        load = null
+        await until
+        return { ok: true, value: answer } as never
+      }
       if (channel === 'jira.triageOff') return { ok: true, value: { reason: null } } as never
       return { ok: true, value: channel === 'shell.openExternal' ? { url: '' } : main.view() } as never
     },
@@ -54,6 +66,7 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
+  resetToasts()
   Reflect.deleteProperty(navigator, 'clipboard')
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
@@ -76,7 +89,13 @@ const press = async (element: HTMLElement, detail = 1): Promise<void> => {
 }
 const button = (name: string | RegExp, within_ = part()): HTMLElement => within(within_).getByRole('button', { name })
 const radio = (name: RegExp): HTMLElement => within(decide()).getByRole('radio', { name })
-const head = (at: number): HTMLElement => decide().querySelectorAll<HTMLElement>('[data-question]')[at - 1]!
+/** The head of question `q<id>`. */
+const head = (id: number): HTMLElement => decide().querySelector<HTMLElement>(`[data-question="q${id}"]`)!
+/** Opens question `q<id>`, also one behind «All questions»; one that is open stays so. */
+const ask = async (id: number, detail?: number): Promise<void> => {
+  if (decide().querySelector(`[data-question="q${id}"]`) === null) await press(button(/^All questions/u))
+  if (head(id).getAttribute('aria-expanded') !== 'true') await press(head(id), detail)
+}
 const openQuestion = (): string | null | undefined => decide().querySelector('[data-question][aria-expanded="true"]')?.textContent
 const verdict = (): string | null | undefined => part().querySelector('.w-jira-plan__verdict')?.textContent
 const foot = (): string | null | undefined => part().querySelector('.w-jira-plan__foot p')?.textContent
@@ -100,21 +119,21 @@ describe('the screen', () => {
     expect(size()).toBe('Size: 400 to 1,800 changed lines, the whole epic')
     expect(column('Can start')).toEqual([])
     expect(column('Waits')).toEqual([
-      'Export a report as a tableST-2Mquestion 3question 6question 7',
-      'Export a report as a pageST-3Squestion 3',
-      'Remove old filesST-4Mquestion 2',
-      'Send a file by mailST-5Mquestion 4',
+      'Export a report as a tableST-2Mquestion 2question 4question 5',
+      'Export a report as a pageST-3Squestion 2',
+      'Remove old filesST-4Mquestion 1',
+      'Send a file by mailST-5Mquestion 3',
       'A page about exportsST-6Sempty in Jira',
     ])
     expect(column('Left out')).toEqual(['Header rowST-7Sclosed in Jira'])
     expect(foot()).toBe('No story can start yet')
     let release = (): void => undefined
     hold = new Promise((resolve) => (release = resolve))
-    await press(head(4))
+    await ask(4)
     await press(radio(/^The one of the shop/u))
     expect(column('Can start')).toEqual(['Send a file by mailST-5M'])
     expect(verdict()).toBe('4 answers away from a plan')
-    await press(head(2))
+    await ask(2)
     await press(radio(/^From the last download/u))
     expect(size()).toBe('Size: 600 to 2,500 changed lines, the whole epic, rough')
     expect(card('Remove old files').textContent).toContain('M → L')
@@ -141,20 +160,21 @@ describe('the screen', () => {
     expect(part().textContent).not.toMatch(/%|\b20\d\d\b|likely|chance|confiden/iu)
   })
 
-  it('«question 3» opens that question and takes the focus there; the open question marks its stories', async () => {
+  it('«question 2» opens that question and takes the focus there; the open question marks its stories', async () => {
+    main.found = research({ questions: inOrder(QUESTIONS.map((each) => (each.id === 'q5' ? { ...each, about: ['ST-5'] } : each)).toSorted((one, other) => one.id.localeCompare(other.id))) })
     await view()
     const lit = () => [...part().querySelectorAll('.w-jira-story--lit')].map((each) => (each as HTMLElement).dataset.story)
-    expect(openQuestion()).toBe('1Skip the check of the size?holds nothing')
-    expect(lit()).toEqual([])
-    await press(within(card('Export a report as a page')).getByRole('button', { name: 'question 3' }))
-    expect(openQuestion()).toBe('3Which separator has the table?ST-2, ST-3')
+    expect(openQuestion()).toBe('1Does a file stay seven days from the export or from the last download?ST-4')
+    expect(lit()).toEqual(['ST-4'])
+    await press(within(card('Export a report as a page')).getByRole('button', { name: 'question 2' }))
+    expect(openQuestion()).toBe('2Which separator has the table?ST-2, ST-3')
     expect(document.activeElement).toBe(head(3))
     expect(lit()).toEqual(['ST-2', 'ST-3'])
-    // The seventh stands behind «All questions»: it is drawn once it is asked for.
+    // The sixth stands behind «All questions»: it is drawn once it is asked for.
     expect(decide().querySelectorAll('[data-question]')).toHaveLength(5)
-    await press(within(card('Export a report as a table')).getByRole('button', { name: 'question 7' }))
-    expect(openQuestion()).toBe('7How large may a report be?ST-2')
-    expect(document.activeElement).toBe(head(6))
+    await press(within(card('Export a report as a table')).getByRole('button', { name: 'question 6' }))
+    expect(openQuestion()).toBe('6How large may a report be?ST-2')
+    expect(document.activeElement).toBe(head(7))
     expect(scrolled).toEqual(['q3', 'q7'])
     await press(button('All questions (7)'))
     expect(decide().querySelectorAll('[data-question]')).toHaveLength(7)
@@ -171,7 +191,7 @@ describe('the screen', () => {
     expect(document.activeElement).toBe(within(card(name)).getByRole('button', { name }))
     // The size is the same, and a story after it says that it is left out.
     expect(size()).toBe('Size: 400 to 1,800 changed lines, the whole epic')
-    await press(head(2))
+    await ask(2)
     await press(radio(/^From the export/u))
     await press(within(card('Remove old files')).getByRole('button', { name: 'Remove old files' }))
     expect(card('Remove old files').textContent).toContain('ST-2 goes first and is left out of the plan.')
@@ -192,11 +212,14 @@ describe('the screen', () => {
     await press(within(card(one!.title)).getByRole('button', { name: one!.title }))
     expect(card(one!.title).textContent).toContain('These stories go after each other in a circle, so none of them can start.')
     expect(verdict()).toBe('No story can start yet')
+    // There is no question to answer.
+    expect(part().textContent).toContain('No story waits for your answer. Each story under Waits says what it waits for.')
+    expect(part().textContent).not.toContain('Answer a question, and its stories come here.')
   })
 
   it('an answer adds a story: «New story», with what it changes in the size', async () => {
     await view()
-    await press(head(5))
+    await ask(5)
     await press(radio(/^They are moved/u))
     expect(column('Can start')).toEqual(['Move the old filesNew storyS'])
     expect(size()).toBe('Size: 400 to 1,900 changed lines, the whole epic, rough')
@@ -220,7 +243,12 @@ describe('the screen', () => {
     const scale = within(part()).getByRole('img', { name: /^Size/u })
     const about = scale.getAttribute('aria-description')
     for (const said of ['not a sum of its stories', 'doubled already: every miss of the trials was too low', 'Tests come on top: 0.4 to 1.6 times the lines', '7, 9 and 18 stories were added later', 'such a shift is rough']) expect(about).toContain(said)
-    expect(scale.querySelectorAll('.w-jira-scale__past')).toHaveLength(2)
+    // By the root of the lines: the end of the scale is past every answer, 3,600 here.
+    const place = (lines: number): number => Math.sqrt(lines / 3600) * 100
+    const styles = [...scale.querySelectorAll<HTMLElement>('.w-jira-scale__past')].map(({ style }) => parseFloat(style.left))
+    expect(styles).toEqual([expect.closeTo(place(1240), 3), expect.closeTo(place(260), 3)])
+    const { left, width } = scale.querySelector<HTMLElement>('.w-jira-scale__range')!.style
+    expect([parseFloat(left), parseFloat(left) + parseFloat(width)]).toEqual([expect.closeTo(place(400), 3), expect.closeTo(place(1800), 3)])
     expect(part().textContent).toContain('4 to 9 Tickets, based on: The two past exports.')
   })
 
@@ -248,23 +276,87 @@ describe('the screen', () => {
 describe('the answers', () => {
   it('«Take all proposed» answers what has no answer and leaves the rest', async () => {
     await view()
-    await press(head(2))
+    await ask(2)
     await press(radio(/^Never/u))
-    await press(head(4))
+    await ask(4)
     await press(radio(/^Ask the team/u))
     await press(button('Take all proposed'))
-    expect(answered().at(-1)).toEqual(['q3', 'q5', 'q6', 'q7'].map((id) => ({ question: id, answer: { kind: 'option', text: QUESTIONS.find((each) => each.id === id)!.options[0]!.text } })))
+    expect(answered().at(-1)).toEqual(['q3', 'q6', 'q7', 'q5'].map((id) => ({ question: id, answer: { kind: 'option', text: QUESTIONS.find((each) => each.id === id)!.options[0]!.text } })))
     expect(Object.fromEntries(main.decisions.answers.map(({ question, answer }) => [question, answer]))).toMatchObject({ q2: { kind: 'option', text: 'Never' }, q4: { kind: 'team' } })
     // Of the two that are left one is the Reader's, which has nothing proposed.
     expect(decide().textContent).toContain('6 of 7')
     expect(within(decide()).queryByRole('button', { name: 'Take all proposed' })).toBeNull()
-    expect(column('Left out')).toEqual(['Remove old filesST-4Mby the answer to question 2', 'Header rowST-7Sclosed in Jira'])
+    expect(column('Left out')).toEqual(['Remove old filesST-4Mby the answer to question 1', 'Header rowST-7Sclosed in Jira'])
     expect(verdict()).toBe('2 stories can start, 1 question waits for the team, 1 empty story waits for the team')
+    // The button is gone: the focus goes on to the one question that is left.
+    expect(document.activeElement).toBe(head(1))
+    expect(openQuestion()).toContain('Skip the check of the size?')
+    expect(decide().textContent).toContain('The text of the epic asks for this or says that it is agreed, so worfy proposes nothing: a person decides.')
+  })
+
+  it('«Take all proposed» that leaves no question takes the focus to «Decide»; the others say nothing of what the text asks for', async () => {
+    main.found = research({ questions: QUESTIONS.filter(({ flagged }) => flagged !== true) })
+    await view()
+    expect(decide().textContent).not.toContain('worfy proposes nothing')
+    await press(button('Take all proposed'))
+    expect(decide().textContent).toContain('6 of 6')
+    expect(document.activeElement).toBe(within(decide()).getByRole('heading', { name: 'Decide' }))
+  })
+
+  it('arrows that follow each other fast: of those that wait only the last one is written, and nothing of another question is lost', async () => {
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await ask(4)
+    await press(radio(/^The one of the shop/u))
+    await ask(2)
+    for (const [from, key] of [[/^From the export/u, 'ArrowDown'], [/^From the last download/u, 'ArrowDown'], [/^Never/u, 'ArrowDown']] as const) await act(async () => void fireEvent.keyDown(radio(from), { key }))
+    expect(radio(/^Ask the team/u).getAttribute('aria-checked')).toBe('true')
+    release()
+    hold = null
+    await settle()
+    expect(answered()).toEqual([[expect.objectContaining({ question: 'q4' })], [{ question: 'q2', answer: { kind: 'team' } }]])
+    expect(within(part()).queryByRole('alert')).toBeNull()
+  })
+
+  it('an answer of main that was asked for before the write and comes after it takes nothing back', async () => {
+    await view()
+    const old = main.view()
+    let release = (): void => undefined
+    const late = new Promise<void>((resolve) => (release = resolve))
+    const now = main.view.bind(main)
+    main.view = () => old
+    load = late
+    await act(async () => tell())
+    main.view = now
+    await ask(2)
+    await press(radio(/^Never/u))
+    expect(column('Left out')).toHaveLength(2)
+    release()
+    await settle()
+    expect(column('Left out')).toHaveLength(2)
+    expect(head(2).textContent).toContain('How long: «Never»')
+  })
+
+  it('a question that Research took away: the next one opens and stays open while the arrows go over it; the focus stays in Research', async () => {
+    await view()
+    await ask(3)
+    act(() => radio(/^A comma/u).focus())
+    main.found = research({ madeAt: '2026-12-27T11:00:00.000Z', questions: QUESTIONS.filter(({ id }) => id !== 'q3') })
+    await act(async () => tell())
+    expect(openQuestion()).toContain('Does a file stay seven days')
+    expect(document.activeElement).toBe(within(part()).getByRole('heading', { name: 'Research' }))
+    const first = radio(/^From the export/u)
+    act(() => first.focus())
+    await act(async () => void fireEvent.keyDown(first, { key: 'ArrowDown' }))
+    await settle()
+    expect(openQuestion()).toContain('Does a file stay seven days')
+    expect(document.activeElement).toBe(radio(/^From the last download/u))
   })
 
   it('with the arrows: each choice counts, the focus stays in «Decide» and the question stays open', async () => {
     await view()
-    await press(head(2), 0)
+    await ask(2, 0)
     const [first, second] = [radio(/^From the export/u), radio(/^From the last download/u)]
     act(() => first.focus())
     await act(async () => void fireEvent.keyDown(first, { key: 'ArrowDown' }))
@@ -287,16 +379,16 @@ describe('the answers', () => {
 
   it('with the mouse: the next question without an answer opens, and the focus goes to it', async () => {
     await view()
-    await press(head(2))
+    await ask(2)
     await press(radio(/^From the export/u))
     expect(openQuestion()).toContain('Which separator has the table?')
     expect(document.activeElement).toBe(head(3))
-    expect(head(2).textContent).toBe('2How long: «From the export»ST-4')
+    expect(head(2).textContent).toBe('1How long: «From the export»ST-4')
   })
 
   it('«Other answer» is kept once it is saved: the stories go on, and it says that the size has not changed', async () => {
     await view()
-    await press(head(2))
+    await ask(2)
     const before = size()
     await press(radio(/^Other answer/u))
     const field = (): HTMLTextAreaElement => within(decide()).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' })
@@ -309,7 +401,7 @@ describe('the answers', () => {
     await press(button('Save'))
     expect(answered()).toEqual([[{ question: 'q2', answer: { kind: 'other', text: 'Thirty days, as the bills.' } }]])
     expect(decide().textContent).toContain('Saved. The stories do not wait for it any more. The size has not changed: «Research again» counts your answer.')
-    expect(column('Waits').join()).not.toContain('question 2')
+    expect(column('Waits').join()).not.toContain('question 1')
     expect(size()).toBe(before)
     // What main kept went through Masking: it stands in the field in place of what was typed.
     main.decisions = { ...main.decisions, answers: main.decisions.answers.map((each) => ({ ...each, answer: { kind: 'other', text: 'Ask ‹NAME_1›.' } })) }
@@ -325,26 +417,28 @@ describe('the answers', () => {
     main.change({ do: 'answer', answers: [{ question: 'q2', answer: { kind: 'option', text: 'Never' } }] })
     main.found = research({ madeAt: '2026-12-27T11:00:00.000Z', questions: QUESTIONS.map((each) => (each.id === 'q2' ? { ...each, text: 'Who removes a file?', about: ['ST-4', 'ST-5'] } : each)) })
     await view()
-    await press(head(2))
+    await ask(2)
     expect(decide().textContent).toContain('You answered «Never» before. Research changed this question, so it is open again.Before it was: Does a file stay')
     expect(within(decide()).getAllByRole('radio').map((each) => each.getAttribute('aria-checked'))).not.toContain('true')
-    expect(column('Waits')).toContain('Remove old filesST-4Mquestion 2')
+    expect(column('Waits')).toContain('Remove old filesST-4Mquestion 1')
   })
 
   it('refused because another window was faster: says what is different and what was not kept, and the person decides again', async () => {
     await view()
     main.change({ do: 'answer', answers: [{ question: 'q2', answer: { kind: 'option', text: 'Never' } }] })
-    await press(head(2))
+    await ask(2)
     await press(radio(/^From the export/u))
     const told = within(part()).getByRole('alert')
     expect(told.textContent).toContain('this was not kept. Look at what holds now and decide again.')
-    expect(told.textContent).toContain('Not kept: Question 2: «From the export»')
-    expect(told.textContent).toContain('Changed meanwhile: Question 2, How long: «Never».')
-    expect(column('Left out')[0]).toContain('by the answer to question 2')
+    expect(told.textContent).toContain('Not kept: Question 1: «From the export»')
+    expect(told.textContent).toContain('Changed meanwhile: Question 1, How long: «Never».')
+    expect(column('Left out')[0]).toContain('by the answer to question 1')
     expect(main.decisions.revision).toBe(1)
     await press(button('OK'))
     expect(within(part()).queryByRole('alert')).toBeNull()
-    await press(head(2))
+    // The button is gone, and the focus is where the person decides again.
+    expect(document.activeElement).toBe(head(3))
+    await ask(2)
     await press(radio(/^From the export/u))
     expect(main.decisions).toMatchObject({ revision: 2, answers: [{ answer: { text: 'From the export' } }] })
   })
@@ -352,7 +446,7 @@ describe('the answers', () => {
   it('that could not be written goes back, with the reason; the words that were typed are still there', async () => {
     refuse = 'the disk is full'
     await view()
-    await press(head(2))
+    await ask(2)
     await press(radio(/^Other answer/u))
     fireEvent.change(within(decide()).getByRole('textbox'), { target: { value: 'Thirty days.' } })
     await press(button('Save'))
@@ -362,13 +456,70 @@ describe('the answers', () => {
     expect(within(decide()).getByRole<HTMLTextAreaElement>('textbox').value).toBe('Thirty days.')
   })
 
+  it('own words that were not kept stay as they were typed, beside those that hold', async () => {
+    main.change({ do: 'answer', answers: [{ question: 'q2', answer: { kind: 'other', text: 'Thirty days.' } }, { question: 'q3', answer: { kind: 'option', text: 'A comma' } }] })
+    await view()
+    await ask(2)
+    const field = (): HTMLTextAreaElement => within(decide()).getByRole<HTMLTextAreaElement>('textbox')
+    refuse = 'the disk is full'
+    fireEvent.change(field(), { target: { value: 'Sixty days, as the bills.' } })
+    expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «Thirty days.»')
+    await press(button('Save'))
+    expect(within(part()).getByRole('alert').textContent).toContain('Not kept: Question 1: «Sixty days, as the bills.»')
+    expect(field().value).toBe('Sixty days, as the bills.')
+    expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «Thirty days.»')
+    // One that chose an option before sees which one still holds.
+    await ask(3)
+    await press(radio(/^Other answer/u))
+    expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «A comma»')
+  })
+
+  it('a story that was left out and is not kept goes back with the focus, and is named', async () => {
+    refuse = 'the disk is full'
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    const name = 'Export a report as a table'
+    const title = (): HTMLElement => within(card(name)).getByRole('button', { name })
+    await press(title())
+    await press(within(card(name)).getByRole('button', { name: 'Leave out of the plan' }))
+    expect(column('Left out')).toHaveLength(2)
+    expect(document.activeElement).toBe(title())
+    release()
+    await settle()
+    expect(column('Left out')).toHaveLength(1)
+    expect(document.activeElement).toBe(title())
+    expect(within(part()).getByRole('alert').textContent).toContain('Not kept: Leave ST-2 out of the plan.')
+  })
+
+  it('one that could not be written after the person left the epic is told in a toast', async () => {
+    refuse = 'the disk is full'
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await ask(2)
+    await press(radio(/^Never/u))
+    cleanup()
+    release()
+    await settle()
+    expect(toasts.getState().toasts.map(({ kind, text }) => [kind, text])).toEqual([['error', 'ST-1: worfy did not keep this. Question 1: «Never». The reason: the disk is full']])
+  })
+
+  it('the answers of a damaged file are lost, and the screen says so', async () => {
+    await view()
+    expect(part().textContent).not.toContain('could not read the answers')
+    main.also = { answersLost: true }
+    await act(async () => tell())
+    expect(part().textContent).toContain('worfy could not read the answers you gave here before, so every question is open again.')
+  })
+
   it('given just before the person goes to another view is kept, also one that still waited for the write before it', async () => {
     let release = (): void => undefined
     hold = new Promise((resolve) => (release = resolve))
     await view()
-    await press(head(4))
+    await ask(4)
     await press(radio(/^The one of the shop/u))
-    await press(head(2))
+    await ask(2)
     await press(radio(/^Never/u))
     expect(main.asked).toHaveLength(1)
     cleanup()
@@ -385,7 +536,7 @@ describe('the questions for the team', () => {
     // The empty story alone is a question to the team too.
     expect(button('Questions for the team (1)')).toBeTruthy()
     for (const at of [2, 4]) {
-      await press(head(at))
+      await ask(at)
       await press(radio(/^Ask the team/u))
     }
     expect(card('Send a file by mail').textContent).toContain('team: Who sends')
@@ -431,7 +582,7 @@ describe('«Research again»', () => {
     expect(part().textContent).toContain('Reading the epic from Jira again. What was found before stays here until this ends.')
     expect(verdict()).toBe('5 answers away from a plan')
     // The person goes on meanwhile.
-    await press(head(4))
+    await ask(4)
     await press(radio(/^The one of the shop/u))
     expect(verdict()).toBe('4 answers away from a plan')
     main.more = {}

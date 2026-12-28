@@ -8,10 +8,15 @@ import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 
 const COLUMNS = [
-  { state: 'start', name: 'Can start', none: 'Answer a question, and its stories come here.' },
+  { state: 'start', name: 'Can start', none: '' },
   { state: 'waits', name: 'Waits', none: 'Nothing waits.' },
   { state: 'out', name: 'Left out', none: 'Everything is in the plan.' },
 ] as const
+/** Of the first column when it is empty: what the person can do about it. */
+function noneCanStart({ open, stories }: Plan): string {
+  if (open > 0) return 'Answer a question, and its stories come here.'
+  return stories.some(({ state }) => state === 'waits') ? 'No story waits for your answer. Each story under Waits says what it waits for.' : 'Every story is left out of the plan.'
+}
 
 export interface StoryBoardProps {
   plan: Plan
@@ -30,17 +35,16 @@ export interface StoryBoardProps {
 
 export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeave }: StoryBoardProps) {
   const root = useRef<HTMLElement>(null)
-  /** The story that was moved by its own button: it is drawn anew in another column, and the focus goes along. */
+  /** The story that was moved by its own button: it is drawn anew in another column, and the focus goes along. So it does when it goes back, for main did not keep it. */
   const moved = useRef<string | null>(null)
   const titleId = useId()
   useEffect(() => {
     if (moved.current === null) return
     const [id, cards] = [moved.current, root.current?.querySelectorAll<HTMLElement>('[data-story]') ?? []]
-    moved.current = null
     if (document.activeElement === document.body) [...cards].find((card) => card.dataset.story === id)?.querySelector('button')?.focus()
   }, [plan])
   return (
-    <section ref={root} className="w-jira-board" aria-labelledby={titleId}>
+    <section ref={root} className="w-jira-board" aria-labelledby={titleId} onBlur={() => (moved.current = null)}>
       <h4 id={titleId} className="w-jira__label">
         Stories
       </h4>
@@ -49,7 +53,7 @@ export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeav
         {COLUMNS.map(({ state, name, none }) => {
           const stories = plan.stories.filter((story) => story.state === state)
           return (
-            <Column key={state} name={name} count={stories.length} none={none}>
+            <Column key={state} name={name} count={stories.length} none={state === 'start' ? noneCanStart(plan) : none}>
               {stories.map((story) => (
                 <Story
                   key={story.id}

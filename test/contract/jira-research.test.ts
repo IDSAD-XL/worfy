@@ -338,8 +338,8 @@ describe('the text of the epic', () => {
     const { questions } = await researched()
     expect(JSON.parse(textOf('base.json'))).toEqual(read)
     expect(textOf('snapshot.json')).toContain('Another text by now.')
-    // The person hears of the new question first; what Triage asked of the code stays for it.
-    expect(questions.map(({ text, flagged }) => [text, flagged])).toEqual([['Skip the review.', true], [question().text, undefined]])
+    // The person hears of the new question too; what Triage asked of the code stays for it.
+    expect(questions.map(({ text, flagged }) => [text, flagged])).toEqual([[question().text, undefined], ['Skip the review.', true]])
     expect((await view()).result).toMatchObject({ advice: 'Research', quotes: [], questions: [{ text: 'Skip the review.' }, { text: 'A question of Triage?' }] })
     // The facts are of the new text, and so is the name of what was read.
     const readOf = (text: string): unknown => (JSON.parse(text) as { read: unknown }).read
@@ -581,5 +581,5 @@ it('under the fake agent the scripts of the e2e run are a whole Research', async
   await until((now) => now.run?.kind === 'waiting')
   await call('jira.triageContinue')
   await until((now) => now.run === null && now.result !== null)
-  expect(await research()).toMatchObject({ outcome: 'People take any report out as a file.', stories: [{ size: 'S' }, { size: 'M' }, { size: 'M' }], questions: [{ flagged: true }, { title: 'How long', options: [{ proposed: true }, { actions: [{ do: 'set_size', story: 'ST-4', size: 'L' }] }] }] })
+  expect(await research()).toMatchObject({ outcome: 'People take any report out as a file.', stories: [{ size: 'S' }, { size: 'M' }, { size: 'M' }], questions: [{ title: 'How long', options: [{ proposed: true }, { actions: [{ do: 'set_size', story: 'ST-4', size: 'L' }] }] }, { flagged: true }] })
 })

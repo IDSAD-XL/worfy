@@ -1,7 +1,7 @@
 // A Research as main keeps it, for the tests of the Scoping screen (worfy-jira tickets 05 and 09): seven questions, seven
 // stories, and an answer to most of what the screen can say. Every issue and text is invented.
 import { decided, NO_DECISIONS, type Decisions, type PlanChange, type Seen } from '../../../src/shared/jira/plan-state'
-import type { Research, ScopingQuestion } from '../../../src/shared/jira/scoping'
+import { inOrder, type Research, type ScopingQuestion } from '../../../src/shared/jira/scoping'
 import type { TriageView } from '../../../src/shared/jira/triage'
 import type { JiraEpic } from '../../../src/shared/jira/types'
 
@@ -19,7 +19,8 @@ export const STORIES: Story[] = [
   story('ST-7', 'Header row', 'S'),
 ]
 
-export const QUESTIONS: ScopingQuestion[] = [
+/** In the order main keeps them: q2, q3, q4, q6, q7, and then the two that hold no story, q1 and q5. */
+export const QUESTIONS: ScopingQuestion[] = inOrder([
   { id: 'q1', title: 'Size check', text: 'Skip the check of the size?', why: 'It drops a check.', where: '', about: ['ST-2'], options: [], flagged: true },
   {
     id: 'q2',
@@ -94,7 +95,7 @@ export const QUESTIONS: ScopingQuestion[] = [
       { text: 'Any size', consequence: 'It is written in parts.', basis: '', actions: [{ do: 'set_size', story: 'ST-2', size: 'L' }] },
     ],
   },
-]
+])
 
 const topic = { how: 'does not apply', text: 'No part of it is touched.' } as const
 export const research = (more: Partial<Research> = {}): Research => ({

@@ -12,9 +12,10 @@
 //
 // «Research again» (ticket 09) reads the epic from Jira anew first (Work.again of ./run.ts). The model then gets the
 // questions of the last time too, with their ids and the person's answers. It says which of them still mean the same; the
-// code compares them with the answers (src/shared/jira/plan-state.ts), and `answers.json` is not touched here.
-import { answerTo, type Decisions } from '../../shared/jira/plan-state'
-import { ACTIONS, lastQuestion, LINES_OF_CLASS, researchAgainSchema, researchAnswerSchema, researchOf, STORY_CLASSES, TOPICS, type PastChange, type ScopingQuestion } from '../../shared/jira/scoping'
+// code compares them with the answers (src/shared/jira/plan-state.ts), and `answers.json` is not touched here. What a chosen
+// answer does to the plan is carried over by the code, whatever the model says of it (withAnswers).
+import { answerTo, withAnswers, type Decisions } from '../../shared/jira/plan-state'
+import { ACTIONS, lastQuestion, LINES_OF_CLASS, researchAgainSchema, researchAnswerSchema, researchOf, STORY_CLASSES, TOPICS, type PastChange, type ScopingAction, type ScopingQuestion } from '../../shared/jira/scoping'
 import { isEmpty } from './context'
 import { pastChanges } from './history'
 import { echoes, outputSchemaOf, stateOf, type Findings } from './reader'
@@ -50,7 +51,7 @@ export interface AskedBefore {
   title: string
   text: string
   about: readonly string[]
-  options: readonly string[]
+  options: readonly { text: string; actions: readonly ScopingAction[] }[]
   answer: { how: 'chosen' | 'own words'; text: string } | { how: 'the team was asked' } | null
 }
 
@@ -61,7 +62,7 @@ You did this once before, and the person has seen your questions and answered so
 - A question that is still open and means the same: give it again with its "id", and with its "text", its "about" and the "text" of each option word for word as they are. Then the person's answer stays.
 - One that means something else now, or has other options: give it as it has to be asked now, with its "id" when it is about the same decision. The person is asked again.
 - One that the code or the facts answer now is not a question any more: leave it out. A new question has null as its "id". No "id" twice.
-- An answer the person chose: that option is the proposed one now, and the stories, the actions and the size of the epic are as if it holds.
+- An answer the person chose: that option is the proposed one now, and the stories and the size of the epic are as if it holds. Its "actions" are what it does to the plan, and worfy keeps "${ACTIONS[1]}", "${ACTIONS[2]}" and "${ACTIONS[3]}" of them: give them again as they are. Its "${ACTIONS[0]}" is counted now: that story has that "size" in "stories", unless the code says another one.
 - An answer in the person's own words: count it in the stories and in the size of the epic. Give the question again with its "id", so that the person sees it was counted.
 - Where the team was asked, and where there is no answer, propose as before.
 
@@ -135,7 +136,7 @@ function askedBefore(questions: readonly ScopingQuestion[], decisions: Decisions
     const answer = answerTo(decisions, question)
     if (flagged === true && (answer?.kind !== 'other' || echoes(text, orders))) return []
     const given: AskedBefore['answer'] = answer === null ? null : answer.kind === 'team' ? { how: 'the team was asked' } : { how: answer.kind === 'option' ? 'chosen' : 'own words', text: answer.text }
-    return [{ id, title, text, about, options: options.map((option) => option.text), answer: given }]
+    return [{ id, title, text, about, options: options.map(({ text: words, actions }) => ({ text: words, actions })), answer: given }]
   })
 }
 
@@ -157,7 +158,7 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
   const decisions = store.decisions(id)
   const asked = last === undefined ? undefined : askedBefore(last.questions, decisions, suspicious.map(({ quote }) => quote))
   // The titles of changes are texts too, and so are the person's answers. With the keys as this request has them.
-  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [] }, ['kind', 'state', 'commit', 'date', 'id', 'how'], check)
+  const sent = await masker.masked(store, id, { input, past, asked: asked ?? [] }, ['kind', 'state', 'commit', 'date', 'id', 'how', 'do', 'size'], check)
   const answer = await scope.ask(
     researchPrompt(project.path, sent.input, sent.past, asked === undefined ? undefined : sent.asked),
     { outputSchema: asked === undefined ? RESEARCH_SCHEMA : RESEARCH_AGAIN_SCHEMA },
@@ -169,12 +170,13 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
     asked: questions,
     plain: (text) => withoutFolder(text, project.path),
     madeAt: now().toISOString(),
+    // Answers may outlive the Research they were given to, when its file was damaged: their numbers are taken too.
+    last: Math.max(last?.last ?? 0, lastQuestion([...(last?.questions ?? []).map((each) => each.id), ...decisions.answers.map(({ question }) => question)])),
     ...(last === undefined
       ? {}
       : {
           before: {
             questions: last.questions,
-            last: lastQuestion([...last.questions.map((each) => each.id), ...decisions.answers.map(({ question }) => question)]),
             own: new Map((asked ?? []).flatMap((each) => (each.answer?.how === 'own words' ? [[each.id, each.answer.text] as const] : []))),
           },
         }),
@@ -182,8 +184,10 @@ async function research(scope: Scope, now: () => Date): Promise<void> {
   // Triage keeps what its own model asked; what the Reader asks is of the text as it was read now.
   const triage = { ...before.triage, questions: [...questions, ...before.triage.questions.filter(({ flagged }) => flagged !== true)] }
   // Masked whole once more, by the settings of now.
-  const scoping = await masker.masked<JiraScoping>(store, id, { ...before, read, goal, facts, quotes, suspicious, triage, research }, RESEARCH_FIELDS, check)
+  const masked = await masker.masked(store, id, { made: { ...before, read, goal, facts, quotes, suspicious, triage, research }, asked: last?.questions ?? [] }, RESEARCH_FIELDS, check)
   same()
+  // With the answers of this very moment: from here to the end of the write nobody gives another.
+  const scoping: JiraScoping = { ...masked.made, research: withAnswers(masked.made.research, masked.asked, decisions, store.decisions(id)) }
   store.saveScoping(id, base, scoping, scopingText(base.epic, scoping))
   scope.forget()
 }

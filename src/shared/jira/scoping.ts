@@ -115,6 +115,14 @@ const storySchema = z.object({
   note: text,
 })
 
+/** The stories that wait for the answer to `question`: none when it leaves nothing to choose. */
+export const heldBy = ({ about, options }: Pick<ScopingQuestion, 'about' | 'options'>): readonly string[] => (options.length === 0 ? [] : about)
+/** Those that hold a story stand first: few are in view at once, and the others keep nobody from beginning. */
+export const inOrder = (questions: readonly ScopingQuestion[]): ScopingQuestion[] => {
+  const holds = (question: ScopingQuestion): boolean => heldBy(question).length > 0
+  return [...questions.filter(holds), ...questions.filter((each) => !holds(each))]
+}
+
 /** What Research found out, as `scoping.json` keeps it and the view draws it: after Masking, each text on one line. */
 export const researchSchema = z.object({
   madeAt: z.iso.datetime(),
@@ -123,7 +131,9 @@ export const researchSchema = z.object({
   epic: z.object({ tickets: range, lines: range, basis: text }),
   /** Lines of tests to one line of source code, in the history of the Project; null when git says too little of it. 0 to 0: it has no line of a test. */
   tests: z.object({ low: z.number().min(0), high: z.number().min(0) }).nullable(),
-  questions: z.array(questionSchema).transform((all): ScopingQuestion[] => all.map((each, at) => ({ ...each, id: each.id ?? questionId(at + 1) }))),
+  questions: z.array(questionSchema).transform((all): ScopingQuestion[] => inOrder(all.map((each, at) => ({ ...each, id: each.id ?? questionId(at + 1) })))),
+  /** The highest number an id was ever given, also of a question that is gone. Absent in a file from before ticket 09. */
+  last: z.int().min(0).optional(),
   stories: z.array(storySchema),
   /** Past changes of the Project: title and lines are git's. */
   similar: z.array(z.object({ commit: line, title: text, source: z.int().min(0), why: text })),
@@ -135,9 +145,6 @@ export const researchSchema = z.object({
   topics,
 })
 export type Research = z.output<typeof researchSchema>
-
-/** The stories that wait for the answer to `question`: none when it leaves nothing to choose. */
-export const heldBy = ({ about, options }: Pick<ScopingQuestion, 'about' | 'options'>): readonly string[] => (options.length === 0 ? [] : about)
 
 // ── the numbers ──
 
@@ -215,8 +222,10 @@ export interface ResearchGiven {
   /** Takes the folder of the Project out of a text. */
   plain: (text: string) => string
   madeAt: string
-  /** Of a Research made again: the questions of the last one, the highest number an id has, and the person's own answers the model was given, by the id. */
-  before?: { questions: readonly ScopingQuestion[]; last: number; own: ReadonlyMap<string, string> }
+  /** The highest number an id was given so far: a new question gets a higher one. */
+  last?: number
+  /** Of a Research made again: the questions of the last one, and the person's own answers the model was given, by the id. */
+  before?: { questions: readonly ScopingQuestion[]; own: ReadonlyMap<string, string> }
 }
 
 /** What is drawn as nothing or turns the words around (src/shared/visible.ts). It goes without a trace, so what it cut in two is whole again for Masking. */
@@ -226,7 +235,7 @@ const BREAKS = /[\s\p{Cc}]+/gu
 const NOT_SAID = 'The model said nothing about this story, so its size is not known.'
 
 /** The answer of the model, or a throw when it is not in the form: then nothing of it is kept. */
-export function researchOf(structured: unknown, { stories, changes, asked, plain, madeAt, before }: ResearchGiven): Research {
+export function researchOf(structured: unknown, { stories, changes, asked, plain, madeAt, last: given = 0, before }: ResearchGiven): Research {
   const read = readSchema.safeParse(structured)
   if (!read.success) throw new Error('The model did not answer in the form worfy asked for.')
   const answer = read.data
@@ -244,7 +253,7 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
     const kept = actionSchema.safeParse({ do: data.do, story, size: data.size, title: said(data.title ?? ''), after: keys(data.after ?? []), event: said(data.event ?? '') })
     return kept.success ? [kept.data] : []
   }
-  let last = before?.last ?? 0
+  let last = given
   const taken = new Set<string>()
   /** The id `one` had the last time, as long as no other question has it now; else a new one. */
   const idOf = (one: string | undefined): string => {
@@ -256,11 +265,18 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
     const words = before?.own.get(id)
     return words === undefined ? {} : { taken: words }
   }
-  const flagged = asked.map(({ story, text: words, why }): ScopingQuestion => {
-    const about = story === null ? [] : [story]
-    const text = said(words)
-    const id = idOf(before?.questions.find((each) => each.flagged === true && each.text === text && each.about.join() === about.join())?.id)
-    return { id, title: '', text, why: said(why), where: '', about, options: [], flagged: true, ...own(id) }
+  // A question of the Reader is known again by its story: its words follow the text of Jira. Those with the same words first.
+  const flaggedBefore = (before?.questions ?? []).filter((each) => each.flagged === true)
+  const idBefore = (fits: (each: ScopingQuestion) => boolean): string | undefined => {
+    const at = flaggedBefore.findIndex(fits)
+    return at === -1 ? undefined : flaggedBefore.splice(at, 1)[0]?.id
+  }
+  const reader = asked.map(({ story, text: words, why }) => ({ text: said(words), why: said(why), about: story === null ? [] : [story] }))
+  const unchanged = reader.map(({ text, about }) => idBefore((each) => each.text === text && each.about.join() === about.join()))
+  const flagged = reader.map(({ text, why, about }, at): ScopingQuestion => {
+    const same = unchanged[at]
+    const id = idOf(same ?? idBefore((each) => each.about.join() === about.join()))
+    return { id, title: '', text, why, where: '', about, options: [], flagged: true, ...(same === undefined ? {} : own(id)) }
   })
   const questions = answer.questions.flatMap((question): ScopingQuestion[] => {
     const words = said(question.text)
@@ -294,16 +310,18 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
     outcome: said(answer.outcome),
     epic: { tickets: sorted(answer.epic.tickets), lines: sorted(answer.epic.lines), basis: said(answer.epic.basis) },
     tests: testsOf(changes),
-    questions: [...flagged, ...questions],
+    questions: inOrder([...flagged, ...questions]),
+    last,
     // Every story of the epic, in its order: one that is missing would look like one that takes no work.
     stories: [...stories.values()].map(({ key: name, empty }) => {
       const story = told.get(name)
       if (story === undefined) return { key: name, title: '', size: 'XL', after: [], empty, where: '', note: NOT_SAID }
       return { key: name, title: said(story.title), size: story.size, after: keys(story.after, name), empty, where: said(story.where), note: said(story.note) }
     }),
-    similar: answer.similar.flatMap(({ commit, why }) => {
+    similar: answer.similar.flatMap(({ commit, why }, at) => {
       const change = past.get(commit.trim())
-      return change === undefined ? [] : [{ commit: change.commit, title: said(change.title), source: change.source, why: said(why) }]
+      const twice = answer.similar.findIndex((each) => each.commit.trim() === commit.trim()) !== at
+      return change === undefined || twice ? [] : [{ commit: change.commit, title: said(change.title), source: change.source, why: said(why) }]
     }),
     risks: lines(answer.risks),
     contradictions: lines(answer.contradictions),

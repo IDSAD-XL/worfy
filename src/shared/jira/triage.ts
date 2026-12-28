@@ -91,6 +91,8 @@ export const triageViewSchema = z.object({
       leftOut: z.array(suspiciousSchema),
       research: researchSchema.optional(),
       decisions: decisionsSchema.optional(),
+      /** The file with the answers could not be read and was set aside; until the next answer. */
+      answersLost: z.literal(true).optional(),
       taken: z.array(z.object({ story: jiraKeySchema, epic: text })).optional(),
     })
     .nullable(),

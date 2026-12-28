@@ -26,7 +26,7 @@ import { jiraIdSchema, jiraKeySchema, jiraRowSchema } from '../../shared/jira/ty
 import { PlaceholderTable } from '../../shared/masking/placeholders'
 import { saveFailure } from '../layout/save-retry'
 import { FileSecretStore } from '../link/secrets'
-import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeFile, removeTree } from '../storage/remove'
 import { projectOf, type JiraChoices } from './context'
@@ -371,6 +371,12 @@ export class JiraStore {
   decisions(id: string): Decisions {
     const kept = this.read(id, 'answers.json', answersSchema)
     return kept === undefined ? NO_DECISIONS : { revision: kept.revision, answers: kept.answers, out: kept.out }
+  }
+
+  /** Whether `answers.json` was damaged and lies set aside, with none in its place yet. Asked after `decisions`, which reads it. */
+  decisionsLost(id: string): boolean {
+    const file = join(this.epicDir(id), 'answers.json')
+    return !existsSync(file) && setAsidesOf(file).length > 0
   }
 
   saveDecisions(id: string, decisions: Decisions): void {

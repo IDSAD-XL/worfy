@@ -99,21 +99,25 @@ describe('the answer of a Research', () => {
     expect(() => read({ questions: [question({ options: [first!, { ...blank, proposed: true }] })] })).toThrow('each question has exactly one proposed answer')
   })
 
-  it('the questions the Reader flagged come first and hold nothing', () => {
+  it('the questions the Reader flagged hold nothing, and stand after those that hold a story', () => {
     const { questions } = read({}, { asked: [{ story: 'ST-2', text: 'Skip the check of the size?', why: 'It drops a check.', flagged: true }, { story: null, text: 'Is it agreed?', why: '', flagged: true }] })
-    expect(questions.map(({ text, about, flagged }) => [text, about, flagged])).toEqual([['Skip the check of the size?', ['ST-2'], true], ['Is it agreed?', [], true], [question().text, ['ST-4'], undefined]])
-    expect(heldBy(questions[0]!)).toEqual([])
+    expect(questions.map(({ text, about, flagged }) => [text, about, flagged])).toEqual([[question().text, ['ST-4'], undefined], ['Skip the check of the size?', ['ST-2'], true], ['Is it agreed?', [], true]])
+    expect(questions.map(heldBy)).toEqual([['ST-4'], [], []])
   })
 
   it('a question has an id, by its place; one of a file from before the ids gets the same', () => {
     const research = read({ questions: [question(), question({ text: ' ' }), question({ text: 'Another?' })] }, { asked: [{ story: null, text: 'Is it agreed?', why: '', flagged: true }] })
-    expect(research.questions.map(({ id, text }) => [id, text])).toEqual([['q1', 'Is it agreed?'], ['q2', question().text], ['q3', 'Another?']])
-    const before = { ...research, questions: research.questions.map((each) => ({ ...each, id: undefined })) }
+    expect(research.questions.map(({ id, text }) => [id, text])).toEqual([['q2', question().text], ['q3', 'Another?'], ['q1', 'Is it agreed?']])
+    expect(research.last).toBe(3)
+    // Such a file has the Reader's questions first.
+    const before = { ...research, questions: research.questions.toSorted((one, other) => one.id.localeCompare(other.id)).map((each) => ({ ...each, id: undefined })) }
     expect(researchSchema.parse(JSON.parse(JSON.stringify(before)))).toEqual(research)
   })
 
   it('a past change counts when git knows it, and its lines are those of git', () => {
     expect(read({ similar: [{ commit: 'a1b2c3d', why: 'It wrote 9000 lines.' }, { commit: 'fffffff', why: 'Made up.' }] }).similar).toEqual([{ commit: 'a1b2c3d', title: 'Export', source: 40, why: 'It wrote 9000 lines.' }])
+    // One change is one mark on the scale, however often it is named.
+    expect(read({ similar: [{ commit: 'a1b2c3d', why: 'First.' }, { commit: ' a1b2c3d ', why: 'Again.' }] }).similar.map(({ why }) => why)).toEqual(['First.'])
   })
 
   it('each text is one line that turns no words around; a range that is upside down is put right', () => {
@@ -291,7 +295,7 @@ describe('scoping.md', () => {
   })
 
   it('has the answer of the person that Research counted', () => {
-    const before = { questions: read().questions, last: 1, own: new Map([['q1', 'Thirty days.']]) }
+    const before = { questions: read().questions, own: new Map([['q1', 'Thirty days.']]) }
     const again = researchOf({ ...researchAnswer(), questions: [{ ...question(), id: 'q1' }] }, { ...GIVEN, before })
     expect(scopingText({ key: 'ST-1' }, scoping(again))).toContain('\n  - Before: ST-4\n  - Answer of the person, counted here: Thirty days.\n')
   })

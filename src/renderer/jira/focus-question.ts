@@ -5,3 +5,9 @@ export function focusQuestion(root: HTMLElement | null, id: string): void {
   head.focus({ preventScroll: true })
   head.scrollIntoView({ block: 'nearest' })
 }
+
+/** Moves the focus to the question that is open, or to the heading «Decide» when none is: from a button that goes away. */
+export function focusDecide(root: HTMLElement | null): void {
+  const open = root?.querySelector<HTMLElement>('[data-question][aria-expanded="true"]') ?? root?.querySelector<HTMLElement>('h4')
+  open?.focus()
+}

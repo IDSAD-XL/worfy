@@ -46,7 +46,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   const pressed = useRef<Element | null>(null)
   const titleId = useId()
 
-  const sectionInUse = (): Element | null => (root.current?.contains(document.activeElement) === true ? (document.activeElement?.closest('section') ?? null) : null)
+  /** The part with the focus, Triage or Research, and not a section inside of it: that may go away, and has no such heading. */
+  const sectionInUse = (): Element | null => [...(root.current?.children ?? [])].find((part) => part.contains(document.activeElement)) ?? null
   const run = async (call: () => Promise<IpcResult<TriageView>>, of: Part = 'Triage'): Promise<void> => {
     last.current += 1
     const mine = last.current
@@ -201,6 +202,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
         onView={(now) => {
           // An answer that is still on its way is an older one.
           last.current += 1
+          pressed.current = sectionInUse()
           setView(now)
         }}
         run={
