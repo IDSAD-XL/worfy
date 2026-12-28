@@ -236,11 +236,12 @@ brief e
 in_section Land 'LAND=unverified' && in_section Journal "run folder: $(np "$RUNS/e-wave-20261029T080000Z")" && in_section Journal 'decision log: none in it' \
     && ok "saved brief: found in an older run folder when the newest has none" || bad "saved brief, newer folder: $(section Land) / $(section Journal)"
 
-# --save writes into a run folder of this epic only. Each refusal is exit 2 (3 folders beside it, a folder below one, a
+# --save writes into a run folder of this epic only. Each refusal is exit 2 (folders beside it, a folder below one, a
 # link), and nothing is written: no file, no folder, no call of gh.
 W3="$RUNS/e-wave-20261029T080000Z"
-mkdir -p "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z"
-bad_folders=("$RUNS/marks" "$RUNS" "$RUNS/other-wave-20261029T080000Z" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z" "$RUNS/nosuch/e-wave-20261029T080000Z")
+mkdir -p "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z"
+# the-e: an epic whose name ends as this one's; the last one has more after the time
+bad_folders=("$RUNS/marks" "$RUNS" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z" "$RUNS/e-wave-20261029T080000Z-old" "$HARNESS_HOME/runs/lg/e-wave-20261029T080000Z" "$T/e-wave-20261029T080000Z" "$W3/e-wave-20261029T080000Z" "$RUNS/nosuch/e-wave-20261029T080000Z")
 # Windows makes no symbolic link without a right the runner lacks
 ln -s "$T/e-wave-20261029T080000Z" "$RUNS/e-wave-20261028T000000Z" 2>/dev/null
 [ -L "$RUNS/e-wave-20261028T000000Z" ] && bad_folders+=("$RUNS/e-wave-20261028T000000Z")
@@ -254,13 +255,17 @@ find "$HARNESS_HOME" "$T/e-wave-20261029T080000Z" | sort >"$T/tree-after"
 [ -z "$wrong" ] && cmp -s "$T/tree-before" "$T/tree-after" && [ ! -s "$GHD/log" ] \
     && ok "--save: ${#bad_folders[@]} folders that are no run folder of the epic -> exit 2, nothing written" || bad "--save refusals:$wrong $(diff "$T/tree-before" "$T/tree-after")"
 rm -f "$RUNS/e-wave-20261028T000000Z"
-rmdir "$W3/e-wave-20261029T080000Z" "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z"
+rmdir "$W3/e-wave-20261029T080000Z" "$RUNS/marks" "$RUNS/other-wave-20261029T080000Z" "$RUNS/the-e-wave-20261029T080000Z"
 brief e --save; rc=$?
 [ "$rc" = 2 ] && grep -qF 'usage: wave-brief' "$T/err" && ok "--save without a folder -> exit 2 with the usage" || bad "--save without a folder: exit $rc"
 # a wave whose decision log was not written has no run folder yet: --save makes it
 brief d --save "$(tn "$RUNS/d-wave-20261029T080000Z")"; rc=$?
 [ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$RUNS/d-wave-20261029T080000Z/wave-brief.txt" && sed -n 2p "$T/out" | grep -qx 'Next wave: no command: every ticket of the epic is done' \
     && ok "--save: a run folder that is not there yet is made" || bad "--save, new folder: exit $rc: $(cat "$T/out" "$T/err")"
+# and the brief of the next wave names its own folder, not the one of the wave before
+brief d --save "$(tn "$RUNS/d-wave-20261030T080000Z")"; rc=$?
+[ "$rc" = 0 ] && grep -qxF -- "run folder: $(np "$RUNS/d-wave-20261030T080000Z")" "$RUNS/d-wave-20261030T080000Z/wave-brief.txt" && ! grep -qF 'd-wave-20261029T080000Z' "$RUNS/d-wave-20261030T080000Z/wave-brief.txt" \
+    && ok "--save without a decision log: the brief names the folder of its own wave" || bad "--save, own folder: exit $rc: $(grep -F 'run folder' "$RUNS/d-wave-20261030T080000Z/wave-brief.txt")"
 # saved again, the file is replaced whole; a link of its name is replaced too, and the file it points at keeps its text
 D1="$RUNS/d-wave-20261029T080000Z"
 printf 'old\n' >"$D1/wave-brief.txt"

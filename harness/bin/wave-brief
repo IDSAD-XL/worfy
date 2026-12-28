@@ -184,7 +184,9 @@ function saveFileIn(folder) {
     if (!fs.lstatSync(folder).isDirectory()) refuse(2, `${wanted}: it is a link or a file`)
     return path.join(folder, "wave-brief.txt")
 }
-const newestRun = runFolders.length ? runFolders[runFolders.length - 1] : null
+// The run folder of the section Journal: with --save the wave the brief is of, which may have no decision log and so was
+// not there when the folders were listed.
+const newestRun = saveFile ? path.dirname(saveFile) : runFolders.length ? runFolders[runFolders.length - 1] : null
 // A brief with no bytes is skipped: a redirection into the file creates it empty before this script starts, and taking
 // it would lose the state files the brief before it named.
 const nonEmpty = (f) => {
