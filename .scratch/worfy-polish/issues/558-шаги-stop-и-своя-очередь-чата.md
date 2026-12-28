@@ -21,11 +21,16 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 ## Готово, когда
 
 - [ ] Шаги приходят по ходу работы и остаются после ответа и после перезапуска worfy; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat-steps.test.ts test/unit/assistant-chat-strip.test.tsx test/unit/assistant-window.test.ts test/contract/assistant-home-view.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
 - [ ] Stop останавливает, беседа идёт дальше со следующим сообщением; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-window.test.ts test/unit/assistant-chat-strip.test.tsx` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
 - [ ] Пробуждение во время длинного ответа чата проходит, память цела; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
 - [ ] Предел тишины; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
 - [ ] Снимки в обеих темах: работа идёт, список шагов открыт, ответ с полосой над ним, сообщение ждёт.
 - [ ] `docs/features/assistant.md` и русская страница.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -33,3 +38,20 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 - `src/main/assistant/session/lane.ts`, `chat.ts`, `runner.ts`
 - `src/main/assistant/window/view.ts`, `src/renderer/assistant/AssistantPanel.tsx`
 - `src/shared/vendors/claude/events.ts` — события Session
+
+## Итог
+
+Чат Assistant-а показывает свои шаги полосой значков, как Session, останавливается кнопкой Stop и не держит пробуждения.
+
+1. **Шаги.** Полоса та же (`src/renderer/work-strip/`), слова «сейчас» и строки открытого шага — те же функции, что у Session; у чата своя только обвязка (`ChatSteps.tsx`). Шаги лежат в `<data>/assistant/chat-steps/`, файл на ответ, секреты вырезаны, длинный текст обрезан на 20 000 знаков. Файл уходит вместе с ответом. Вызов Subagent-а — один значок.
+2. **Окно** получает короткий вид шагов, не больше 600 последних событий; шаг целиком читается, когда его открыли. Поэтому каждое новое событие не пересылает весь вывод команд.
+3. **Stop** обрывает один ответ. Беседа остаётся, в ответе сказано, что его остановили, над ним его шаги. Следующее сообщение один раз говорит модели, что прошлый ответ оборвали и вызов в середине мог выполниться. Следующий Claude Code ждёт 3 секунды, чтобы прежний процесс дописал transcript.
+4. **Сообщение, написанное во время ответа**, ждёт под ним с пометкой «queued, goes after this answer» и ×. Stop ждущие не трогает: уходит следующее. После перезапуска worfy ждавшее само не уходит, на месте ответа об этом сказано.
+5. **Две очереди**: пробуждения и чат (со сжатием). Память и Journal каждая запись читает и пишет целиком за один раз.
+6. **Время.** У чата 15 минут тишины, считанных пятнадцатью проверками, поэтому сон Mac в них не входит; `tool_progress` шагом не считается, открытый вопрос и карточка с Accept тишиной не считаются. Предела ходов у чата нет ни при «Everything», ни при «Only worfy’s own data». У пробуждений 40 ходов и 15 минут, как было.
+7. **Вторая Machine пары.** Шаги читаются и при Read only (новый канал `assistantHome.steps`), Stop и × требуют Full access. При более старом worfy на той стороне сказано, что его надо обновить.
+8. **Чат сам свои кнопки не нажимает**: `assistant.stop`, `assistant.unsend` и `assistant.steps` закрыты для `worfy_call`.
+
+Остатки Ticket-ов 556 (полная свобода чата) и 557 (карточки с Accept): `over()` вызывается и после того, как ушёл процесс прошлого ответа; `gh auth status` с `--show-token` и `-t` запрещён в любом месте команды; «What should be different?» стоит внутри карточки Schedule. В `docs/features/assistant.md` добавлено, какие команды `gh` запрещены, и исправлены строки об одной очереди, 200 ходах и 15 минутах.
+
+Проверено: test-ы Assistant-а, transcript-а и таблиц стилей, повтор изменённых файлов по десять раз, types, eslint, десять mutant-ов, снимки семи состояний в обеих темах при 320, 440 и 900 px. Не запускались e2e, окно приложения, gate fast, Windows и `test/contract/assistant-session-claude.test.ts` (он поднимает настоящий Claude Code; изменён чтением).
