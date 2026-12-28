@@ -13,6 +13,7 @@ import { appUrlMatcher, registerIpc } from '../../src/main/ipc/index'
 import { limitsHandlers } from '../../src/main/ipc/limits'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
+import { budgetDecision } from '../../src/shared/autopilot/budget'
 import { limitBars, limitUpdatesFromUsage, type LimitWindow, type LimitsState, type LimitsView } from '../../src/shared/agent/limits'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -100,6 +101,21 @@ describe('LimitsTracker', () => {
     now = NOW
     limits.record([share(0.1, NOW - 2_000)])
     expect(limits.snapshot().windows.five_hour?.utilization).toBe(0.1)
+  })
+
+  it('a status line file written late, of the week that is over, takes no number away: Autopilot still stops at its share of the day (worfy-polish ticket 576)', () => {
+    const limits = tracker()
+    const week = NOW / 1000 + 3 * 24 * 3600
+    limits.record(limitUpdatesFromUsage({ rate_limits: { seven_day: { utilization: 86, resets_at: new Date(week * 1000).toISOString() } } }, NOW - 60_000))
+    const decision = () => budgetDecision({ budget: { enabled: true, reserve: 0.15 }, now: NOW, limits: limits.snapshot(), runs: [], estimate: null, tickets: 1 })
+    expect(decision()).toMatchObject({ kind: 'stop', cause: 'daily-share' })
+
+    const file = join(dataDir, 'statusline-limits.json')
+    writeFileSync(file, JSON.stringify({ seven_day: { used_percentage: 12, resets_at: NOW / 1000 - 600 } }))
+    utimesSync(file, NOW / 1000, NOW / 1000)
+    limits.readStatusline()
+    expect(decision()).toMatchObject({ kind: 'stop', cause: 'daily-share' })
+    expect(limitBars(limits.snapshot(), NOW, { timeZone: 'UTC' })?.find((bar) => bar.window === 'seven_day')).toMatchObject({ value: '86%' })
   })
 
   it('records the rate_limit_event of every query from the observed factory and passes every message on unchanged', async () => {

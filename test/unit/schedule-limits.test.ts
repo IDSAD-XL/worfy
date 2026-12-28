@@ -11,7 +11,7 @@ import { mayStart, type KnownLimits } from '../../src/main/schedules/limits'
 import { limitsCheck, LIMITS_STATUS_TTL_MS } from '../../src/main/agent/limits-gate'
 import { codexLimitWindows } from '../../src/main/vendors/codex/limits'
 import type { RateLimitSnapshot } from '../../src/main/vendors/codex/protocol/ts/v2/RateLimitSnapshot'
-import { limitUpdatesFromUsage, type LimitWindowState } from '../../src/shared/agent/limits'
+import { limitUpdatesFromStatusline, limitUpdatesFromUsage, type LimitWindowState } from '../../src/shared/agent/limits'
 import type { Schedule } from '../../src/shared/schedules/schedule'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
@@ -208,6 +208,19 @@ describe('a week that was refused', () => {
     expect(answers(limits, now)).toEqual([true, true])
     refuse(limits)
     expect(answers(limits, now)).toEqual([false, false])
+  })
+
+  it('and reset early: a terminal that draws its old numbers again holds no Schedule, up to the threshold of the week (ticket 570)', () => {
+    let now = NOW
+    const limits = tracker(() => now)
+    refuse(limits)
+    now += HOUR
+    limits.record(limitUpdatesFromUsage(usage(20), now))
+    now += HOUR
+    limits.record(limitUpdatesFromStatusline({ seven_day: { used_percentage: 100, resets_at: RESETS / 1000 } }, now))
+    expect(mayStart(claude({ fiveHour: 80, week: 90 }), { limits, settings: {}, now })).toEqual({ ok: true })
+    limits.record(limitUpdatesFromUsage(usage(95), now))
+    expect(mayStart(claude({ fiveHour: 80, week: 90 }), { limits, settings: {}, now })).toEqual({ ok: false, window: '7-day', share: 95, threshold: 90 })
   })
 
   it('holds them on while only the 5-hour window is free, for an old answer and for one without a share', () => {

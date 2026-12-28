@@ -203,7 +203,7 @@ describe('mergeLimits', () => {
     const beside = (seven_day: Record<string, unknown>) => sdk({ status: 'allowed', rateLimitType: 'five_hour', resetsAt: AT / 1000 + 3600, unifiedWindows: { seven_day } })
 
     it('is free again by a share below 1 of the usage answer or of an event, with the same reset time (an early reset) or another (a raised plan)', () => {
-      expect(mergeLimits(refused, limitUpdatesFromUsage(week(20), LATER)).windows.seven_day).toEqual({ utilization: 0.2, resetsAt: reset, status: null, receivedAt: LATER, source: 'usage' })
+      expect(mergeLimits(refused, limitUpdatesFromUsage(week(20), LATER)).windows.seven_day).toEqual({ utilization: 0.2, resetsAt: reset, status: null, receivedAt: LATER, source: 'usage', liftedUntil: reset * 1000 })
       expect(status(limitUpdatesFromUsage(week(99), LATER))).toBeNull()
       expect(status(limitUpdatesFromUsage(week(20, reset - 24 * 3600), LATER))).toBeNull()
       expect(status(beside({ utilization: 0.2, resetsAt: reset }))).toBeNull()
@@ -252,6 +252,92 @@ describe('mergeLimits', () => {
       expect(mergeLimits(noReset, limitUpdatesFromUsage(week(null), LATER)).windows.seven_day).toMatchObject({ status: 'rejected', resetsAt: reset })
       expect(mergeLimits(noReset, beside({})).windows.seven_day).toEqual(noReset.windows.seven_day)
       expect(mergeLimits(noReset, limitUpdatesFromUsage(week(null), AT + 3_600_000)).windows.seven_day?.status).toBeNull()
+    })
+  })
+
+  // worfy-polish ticket 576: a source may be read late and tell of the window that is over.
+  describe('an update of a window whose reset had passed as it came', () => {
+    const HOUR = 3_600_000
+    const NEXT = AT / 1000 + 5 * 3600
+    const known = mergeLimits(emptyLimits(), [{ window: 'five_hour', state: { utilization: 0.95, resetsAt: NEXT, status: 'allowed_warning', receivedAt: AT, source: 'sdk' } }])
+    const told = (over: Partial<LimitWindowState>) => [{ window: 'five_hour', state: { utilization: 0.4, resetsAt: AT / 1000 - 60, status: null, receivedAt: AT + 1000, source: 'statusline', ...over } }]
+
+    it.each(['statusline', 'sdk', 'usage'])('from %s changes nothing while the known window is on', (source) => {
+      expect(mergeLimits(known, told({ source }))).toBe(known)
+      expect(mergeLimits(known, told({ source, status: 'rejected' }))).toBe(known)
+      expect(mergeLimits(known, told({ source, resetsAt: (AT + HOUR) / 1000, receivedAt: AT + HOUR }))).toBe(known)
+      expect(mergeLimits(known, told({ source, receivedAt: NEXT * 1000 - 1 }))).toBe(known)
+    })
+
+    it('is taken when the known window is over too, has no reset time, or there is none', () => {
+      const late = told({ receivedAt: NEXT * 1000 })
+      expect(mergeLimits(known, late).windows.five_hour).toEqual(late[0]!.state)
+      const noReset = mergeLimits(emptyLimits(), told({ resetsAt: null, receivedAt: AT, source: 'sdk' }))
+      expect(mergeLimits(noReset, told({})).windows.five_hour).toEqual(told({})[0]!.state)
+      expect(mergeLimits(emptyLimits(), told({})).windows.five_hour).toEqual(told({})[0]!.state)
+    })
+
+    it('an update of the window that is on, or of the one after it, is taken as before', () => {
+      expect(mergeLimits(known, told({ resetsAt: NEXT })).windows.five_hour).toMatchObject({ utilization: 0.4, status: 'allowed_warning' })
+      const next = told({ resetsAt: NEXT + 5 * 3600 })
+      expect(mergeLimits(known, next).windows.five_hour).toEqual(next[0]!.state)
+    })
+
+    it('a refusal without a reset time, and the word that the plan has no such window, count as before', () => {
+      expect(mergeLimits(known, told({ utilization: null, resetsAt: null, status: 'rejected', source: 'sdk' })).windows.five_hour).toMatchObject({ status: 'rejected', resetsAt: NEXT })
+      const gone = mergeLimits(known, [{ window: 'five_hour', absentAt: AT + 1000 }])
+      expect(gone).toEqual({ windows: {}, absent: { five_hour: AT + 1000 } })
+      expect(mergeLimits(gone, told({ receivedAt: AT + 2000 })).windows.five_hour).toBeDefined()
+    })
+  })
+
+  // worfy-polish ticket 570: a terminal draws the numbers of its own last answer, also after the Limits were reset early.
+  describe('the status line after a refusal was lifted', () => {
+    const HOUR = 3_600_000
+    const reset = AT / 1000 + 4 * 3600
+    const at = (utilization: number, resetsAt: number | null, receivedAt: number, source = 'usage', status: string | null = null) => [{ window: 'five_hour', state: { utilization, resetsAt, status, receivedAt, source } }]
+    const refused = mergeLimits(emptyLimits(), at(1, reset, AT, 'sdk', 'rejected'))
+    const line = (state: typeof refused, utilization: number, resetsAt: number | null, receivedAt: number) => mergeLimits(state, at(utilization, resetsAt, receivedAt, 'statusline'))
+
+    it.each<[string, (string | null)[]]>([
+      ['a share', ['usage', null]],
+      ['its status', ['sdk', 'allowed']],
+    ])('by %s with the same reset time: tells nothing until that time, also over news of a live source', (_what, [source, status]) => {
+      const lifted = mergeLimits(refused, at(0.05, reset, AT + 1000, source!, status!))
+      expect(line(lifted, 1, reset, AT + 2000)).toBe(lifted)
+      expect(line(lifted, 0.9, null, AT + 2000)).toBe(lifted)
+      const later = mergeLimits(lifted, at(0.1, reset, AT + HOUR))
+      expect(later.windows.five_hour).toMatchObject({ utilization: 0.1, status, receivedAt: AT + HOUR })
+      expect(line(later, 1, reset, AT + HOUR + 1000)).toBe(later)
+      // The window after it began: both sources count.
+      expect(line(later, 0.02, reset + 5 * 3600, AT + 2 * HOUR).windows.five_hour).toEqual(at(0.02, reset + 5 * 3600, AT + 2 * HOUR, 'statusline')[0]!.state)
+      expect(line(later, 0.02, null, reset * 1000).windows.five_hour).toEqual(at(0.02, null, reset * 1000, 'statusline')[0]!.state)
+    })
+
+    it('by a new window: the numbers of the one before it change nothing, those of the new one count at once', () => {
+      const lifted = mergeLimits(refused, at(0.05, reset + 2 * 3600, AT + 1000))
+      expect(line(lifted, 1, reset, AT + 2000)).toBe(lifted)
+      expect(line(lifted, 0.3, reset + 2 * 3600, AT + 2000).windows.five_hour).toMatchObject({ utilization: 0.3, source: 'statusline' })
+    })
+
+    it('that had no reset time: it tells nothing for the hour the refusal had', () => {
+      const lifted = mergeLimits(mergeLimits(emptyLimits(), at(1, null, AT, 'sdk', 'rejected')), at(0.05, reset, AT + 1000))
+      expect(line(lifted, 1, reset, AT + HOUR - 1)).toBe(lifted)
+      expect(line(lifted, 0.3, reset, AT + HOUR).windows.five_hour).toMatchObject({ utilization: 0.3 })
+    })
+
+    it('a window never refused takes the numbers of the status line, but not those of a window before it', () => {
+      const known = mergeLimits(emptyLimits(), at(0.05, reset + 3 * 3600, AT))
+      expect(line(known, 0.9, reset, AT + 1000)).toBe(known)
+      expect(mergeLimits(known, at(0.9, reset, AT + 1000)).windows.five_hour).toMatchObject({ utilization: 0.9, resetsAt: reset })
+      expect(line(known, 0.9, reset + 2 * 3600, AT + 1000).windows.five_hour).toMatchObject({ utilization: 0.9 })
+      expect(limitsStateSchema.parse(mergeLimits(refused, at(0.05, reset, AT + 1000))).windows.five_hour?.liftedUntil).toBe(reset * 1000)
+    })
+
+    it('refused anew, it stays refused for the status line, and a later lift starts the time anew', () => {
+      const again = mergeLimits(mergeLimits(refused, at(0.05, reset, AT + 1000)), at(1, reset + 1800, AT + 2000, 'sdk', 'rejected'))
+      expect(line(again, 0.2, reset, AT + 3000)).toBe(again)
+      expect(mergeLimits(again, at(0.05, reset + 1800, AT + 4000)).windows.five_hour?.liftedUntil).toBe((reset + 1800) * 1000)
     })
   })
 
