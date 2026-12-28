@@ -283,7 +283,12 @@ while it gives the home Full access, when the two connect and after each change.
 and commitments. From then on that Machine does the closed list of actions in its own Projects by itself, also while the
 home sleeps: a Session refused by the Limits goes on after their reset, an idle Orchestrator is woken. With Full access the
 Assistant itself may act there too, by the same modes: that Machine checks everything again, writes the text and keeps the
-journal row. What its closed list did not help with wakes the Assistant at the home once the two are connected.
+journal row. What its closed list did not help with wakes the Assistant at the home once the two are connected. An item
+the Assistant closes there closes with its why, as an own one.
+
+While the two are not connected, the other Machine goes on by the duties it took last. So a mode lowered at the home, or
+the Assistant turned off there, reaches it only once they are connected again. After the Assistant was turned off and on,
+that Machine does nothing until it has taken the duties anew.
 
 Lowered to Read only or Off, that Machine stops acting at once; Full access again, and it goes on. It never acts for a
 third Linked machine. Start Autopilot and Schedules are confirmed on the Machine of the Project, so the Assistant proposes
@@ -351,7 +356,8 @@ its id. The other Machine answers only the Machine of its pair: a third Linked m
 leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
-  the same mark sent twice does no harm.
+  the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
+  that Machine refuses it for an item worfy checks again itself.
 - A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
   item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
 - What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
@@ -362,9 +368,11 @@ of the Machine that acts: the caller is the Machine of the pair, its record has 
 works there and still has Full access.
 
 - `assistantHome.serve` takes the duties, their counters and rules, and the work hours and checks in force. Of the counted
-  items only those of the other Machine go. A call that fails is made again a minute later. A duty narrowed to Projects of the home
-  alone covers none on the other Machine. `assistant/served.json` there names the home whose settings are in force, so the
-  closed list also runs after a restart of worfy without the home.
+  items only those of the other Machine go. They go once that Machine has said that it holds the record of the pair in
+  force. A call that fails is made again a minute later; a worfy too old for the call is asked again only over another
+  connection. A duty narrowed to Projects of the home alone covers none on the other Machine. `assistant/served.json`
+  there names the home whose settings are in force and the version of the record they came under. The closed list runs
+  only while both are those of the record, also after a restart of worfy without the home.
 - `assistantHome.act` takes an action of the closed list and an item, and no text. The answer is the journal row, without
   the item's text. When the answer is lost, the Assistant is told that the action may have been done.
 - The other Machine runs one closed list at a time. When the Assistant moves there, its own takes the place of the one for the
@@ -395,7 +403,8 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
-`test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/unit/assistant-home-serve.test.ts`,
+`test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
+`test/unit/assistant-home-serve.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
@@ -857,7 +866,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
 | `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |
-| `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here |
+| `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here, and the version of the pair's record they came under |
 | `assistant/session` | The empty folder its Sessions run in |
 | `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |
 | `assistant-sources` | The empty folder the checks of Slack and Jira run in |
