@@ -1,11 +1,13 @@
 // The made-up data of the four `app` recipes: a Project and what Claude Code would have kept of its Sessions.
 // Times are counted from the start: worfy takes a finished Session idle past 24 h off the Canvas (ADR-0076).
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const PROJECT = 'sample-0000000a'
-const ORCHESTRATOR = 'f0000000-0000-4000-8000-0000000000a1'
-const PRODUCT = 'f0000000-0000-4000-8000-0000000000a2'
+// New ids on every start: a Session of an earlier copy is never taken for this one.
+const ORCHESTRATOR = randomUUID()
+const PRODUCT = randomUUID()
 const MODEL = 'claude-opus-4-1'
 
 /** Writes one transcript the way Claude Code does. `lines` get their time in seconds from the start of the talk. */
