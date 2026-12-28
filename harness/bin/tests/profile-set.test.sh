@@ -163,13 +163,16 @@ check "reset with another fingerprint: exit 5" [ $? -eq 5 ]
 check "after the refusals: profile.json as it was" cmp -s "$PJ" "$T/pj-before"
 check "after the refusals: no commit" [ "$(commits)" -eq "$before_commits" ]
 
-# --- reset ----------------------------------------------------------------------------------------------
-out="$(run "$SET" -C "$T/r/demo" --expect "$fp" --reset 2>"$T/err")"
+# --- reset, by a git that knows an email and no name -------------------------------------------------------
+printf '[user]\n\temail = person@example.invalid\n\tuseConfigOnly = true\n' >"$H/.gitconfig"
+out="$(run env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$SET" -C "$T/r/demo" --expect "$fp" --reset 2>"$T/err")"
 rc=$?
 check "reset: exit 0" [ "$rc" -eq 0 ]
 check "reset: the field is gone" [ "$(field "$PJ")" = absent ]
 check "reset: the other fields are as they were" [ "$(others "$PJ")" = "$before_others" ]
 check "reset: committed" [ "$(commits)" -eq $((before_commits + 1)) ]
+check "reset: the commit has the person's email and a stand-in for the name" [ "$(git -C "$HH" log -1 --format='%an <%ae>')" = "Harness <person@example.invalid>" ]
+rm -f "$H/.gitconfig"
 check "reset: the answer gives fingerprint null" [ "$(json_get fingerprint <<<"$out")" = null ]
 resolved="$(run "$PROFILE" -C "$T/r/demo" --json | node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0,"utf8"))._resolved.pipeline))')"
 check "reset: bin/profile --json gives the default _resolved.pipeline" [ "$resolved" = "$DEFAULT" ]
