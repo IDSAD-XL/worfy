@@ -12,6 +12,7 @@ import type { SpawnGit } from '../../src/main/changes/git'
 import { kindOf, MAX_CHANGES, pastChanges, rowsOf } from '../../src/main/jira/history'
 import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 
 let root: string
 let repo: string
@@ -144,7 +145,7 @@ describe('git only reads, within bounds', () => {
     writeFileSync(file, output)
     const script = `process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}), () => { ${end === undefined ? 'setInterval(() => undefined, 1000)' : `process.exit(${end})`} })`
     const start: SpawnGit = (_command, _args, options) => {
-      const child = spawn(process.execPath, ['-e', script], { ...options, env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' } })
+      const child = spawn(scriptNode(), ['-e', script], options)
       children.push(child)
       return child
     }
