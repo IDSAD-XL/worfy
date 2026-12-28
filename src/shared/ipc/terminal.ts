@@ -122,6 +122,23 @@ export const terminalShells = invokeChannel(
   'read',
 )
 
+/** The most characters one call types into a shell; a longer paste goes in several (inputPieces). */
+export const TERMINAL_INPUT_LIMIT = 1_000_000
+
+/** `data` in the pieces a call takes, in order; none ends in the middle of a character. */
+export function inputPieces(data: string): string[] {
+  const pieces: string[] = []
+  for (let start = 0; start < data.length; ) {
+    let end = start + TERMINAL_INPUT_LIMIT
+    // The first half of a surrogate pair goes with its second half: alone, it reaches the shell as another character.
+    const last = data.charCodeAt(end - 1)
+    if (end < data.length && last >= 0xd800 && last <= 0xdbff) end--
+    pieces.push(data.slice(start, end))
+    start = end
+  }
+  return pieces
+}
+
 /**
  * Keys typed or pasted in the terminal. `reply` marks an answer of the caller's terminal to the
  * program instead (a focus report): it reaches the shell the same way, but
@@ -134,7 +151,7 @@ export const terminalShells = invokeChannel(
  */
 export const terminalInput = invokeChannel(
   'terminal.input',
-  z.object({ ...terminalRef, data: z.string().min(1).max(1_000_000), reply: z.boolean().optional(), view: z.string().min(1).max(64).optional() }),
+  z.object({ ...terminalRef, data: z.string().min(1).max(TERMINAL_INPUT_LIMIT), reply: z.boolean().optional(), view: z.string().min(1).max(64).optional() }),
   z.void(),
   'project',
   'write',
@@ -156,10 +173,13 @@ export const terminalOutput = eventChannel(
   'write',
 )
 
-/** The shell ended on its own (`exit`) or was ended by close. */
+/**
+ * The shell `pid` ended on its own (`exit`) or was ended by close. From a Linked machine it may come before the answer to
+ * the open of that shell: by the pid the view knows whose end it was. A Machine of an older build sends none.
+ */
 export const terminalExit = eventChannel(
   'terminal.exit',
-  z.object({ ...terminalRef, exitCode: z.number().int(), signal: z.number().int().nullable() }),
+  z.object({ ...terminalRef, pid: z.number().int().positive().optional(), exitCode: z.number().int(), signal: z.number().int().nullable() }),
   'project',
   'read',
 )
@@ -206,7 +226,7 @@ export const terminalSnippetAttach = invokeChannel(
 )
 
 /** Keys typed in a block's terminal, or with `reply` an answer of the view to the program, as `terminal.input` has them. */
-export const terminalSnippetInput = invokeChannel('terminal.snippet.input', snippetRefSchema.extend({ data: z.string().min(1).max(1_000_000), reply: z.boolean().optional() }), z.void(), 'local')
+export const terminalSnippetInput = invokeChannel('terminal.snippet.input', snippetRefSchema.extend({ data: z.string().min(1).max(TERMINAL_INPUT_LIMIT), reply: z.boolean().optional() }), z.void(), 'local')
 
 export const terminalSnippetResize = invokeChannel('terminal.snippet.resize', snippetRefSchema.extend({ cols: cells, rows: cells }), z.void(), 'local')
 

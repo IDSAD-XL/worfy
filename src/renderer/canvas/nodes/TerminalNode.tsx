@@ -14,13 +14,14 @@ import { useInFocusTile } from '../../focus/focus-tile'
 import { keepAltBufferFitted } from './terminal-alt-buffer'
 import { focusIsNowhere } from './terminal-focus'
 import { watchTypedLine, type TypedLineWatch } from './terminal-line'
+import { sendInput } from './terminal-input'
 import { writeReplay } from './terminal-replay'
 import { claimRequestDraft, dropRequestDraft, openRequestDraft, requestDraftKey } from './terminal-request-draft'
 import { unscaleMouse } from './terminal-mouse'
 import { watchUserInput } from './terminal-user-input'
-import { addView, isLastView, type ShellView } from './terminal-views'
+import { addView, isLastView, lastView, type ShellView } from './terminal-views'
 import TerminalAiRequest from './TerminalAiRequest'
-import { failureReason } from '../../../shared/ipc/channels'
+import { failureReason, shownReason } from '../../../shared/ipc/channels'
 import type { TerminalAiFixState } from '../../../shared/ipc/terminal-ai-fix'
 import type { TerminalAiRequestState } from '../../../shared/ipc/terminal-ai-request'
 import { SHORTCUTS } from '../../../shared/shortcuts'
@@ -41,14 +42,17 @@ import { NODE_HEADER } from '../node-header'
 // its own copy mounted under the layer (src/renderer/focus/FocusMode.tsx). Both show the output and
 // send input, but the pty has one size: the view mounted last sets it, and when that view goes, the
 // view mounted before it fits itself and sets the size again (terminal-views.ts). So leaving focus
-// mode gives the shell back the size of the Canvas Node, whose box did not change meanwhile.
+// mode gives the shell back the size of the Canvas Node, whose box did not change meanwhile. A Restart
+// in either view changes nothing in that order (worfy-polish ticket 527).
 //
 // One shell can be open on several screens (worfy-link ticket 05, ADR-0053): every window that
 // opened it gets its output and may type into it. The pty's size belongs to the screen that typed
 // or clicked in the terminal last: main resizes the pty on input, and a click in the terminal sends
 // `terminal.takeSize` from the view that sets the size in its window. Restart on one screen starts
 // a new shell for all: main announces it (`terminal.started`), and a view showing the old exit
-// opens again.
+// opens again. On a Linked machine an exit, and a restart after it, may come before the answer to the
+// open they belong to: they are told apart by the pid of their shell and count once the answer is there
+// (worfy-polish ticket 527).
 //
 // xterm.js also answers the program in the shell on its own: the device attributes, the cursor
 // position, focus reports (worfy-windows ticket 39). Those answers go to the shell marked `reply`,
@@ -270,6 +274,10 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
   }, [request.available])
   const xterm = useRef<Terminal | null>(null)
   const typedLine = useRef<TypedLineWatch | null>(null)
+  // This view among those of the shell (terminal-views.ts): one for as long as the Node is mounted, whatever shell it
+  // opens meanwhile. The effect below, which opens the shell, says what it does.
+  const place = useRef<ShellView>({ takeSize: () => undefined, size: () => SIZE_BEFORE_LAYOUT })
+  useEffect(() => (projectId === undefined ? undefined : addView(`${projectId} ${id}`, place.current)), [projectId, id])
   // The corrected command is in the line: the focus goes to the terminal, where Enter runs it, when the
   // user is still where the press left them. The button loses the focus as it goes disabled: then it is
   // on nothing. The field of this Terminal's own panel keeps it: the user may be typing there.
@@ -318,8 +326,11 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
 
     let active = true
     let attached = false
-    // Until terminal.open answers; output that comes meanwhile waits in `queued`.
+    // Until terminal.open answers; output that comes meanwhile waits in `queued`, and the exits and the start of a
+    // shell that come meanwhile are looked at once the answer names its shell.
     let opening = true
+    const exitsMeanwhile = new Map<number, number>()
+    let startedMeanwhile: number | null = null
     // While xterm.js parses the kept output: output waits in `queued` too, what the user types or
     // clicks waits in `pending`, and the answers xterm.js gives meanwhile go nowhere.
     let replaying = false
@@ -353,6 +364,10 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
     })
     const offExit = subscribe('terminal.exit', (payload) => {
       if (payload.projectId !== projectId || payload.nodeId !== id) return
+      if (opening) {
+        if (payload.pid !== undefined) exitsMeanwhile.set(payload.pid, payload.exitCode)
+        return
+      }
       attached = false
       afterExit = true
       // The shell exited while the kept output was parsed: what it printed last is shown once the
@@ -366,9 +381,11 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
     })
     // A new shell started elsewhere (Restart on another screen, or in the other view of focus mode):
     // a view that shows the exit opens again, with a new terminal whose count of written output
-    // starts from zero. A view still opening gets the new shell from its own open.
+    // starts from zero. A view still opening gets the new shell from its own open, or opens again when
+    // the answer is of the shell before it.
     const offStarted = subscribe('terminal.started', (payload) => {
       if (payload.projectId !== projectId || payload.nodeId !== id) return
+      if (opening) startedMeanwhile = payload.pid
       // What comes from now on is the new shell's: the next run of the effect shows it.
       afterExit = false
       if (active && !opening && !attached) setRun((current) => ({ count: current.count + 1, restart: false }))
@@ -377,11 +394,21 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
     // Typed, pasted or clicked data takes the size of the pty for this screen; an answer of xterm.js
     // to the program goes as `reply` and does not (ADR-0053, decision 5).
     const userInput = watchUserInput(terminal)
+    const send = (keys: string) =>
+      sendInput(
+        keys,
+        (data) => invoke('terminal.input', { ...ref, data }),
+        (error) => {
+          // A key pressed as the shell exits is no news: the header shows the exit.
+          if (!afterExit) showToast({ kind: 'error', key: `terminal-input:${projectId} ${id}`, projectId, text: `Terminal ${shellName}: not all of the input was sent. ${shownReason('terminal.input', error)}`, testId: 'terminal-input-refused' })
+        },
+      )
     const typed = terminal.onData((keys) => {
       const user = userInput.take(keys)
-      if (attached) void invoke('terminal.input', { ...ref, data: keys, ...(user ? {} : { reply: true, view: viewName }) })
+      if (attached && user) send(keys)
+      else if (attached) void invoke('terminal.input', { ...ref, data: keys, reply: true, view: viewName })
       // Typed while the kept output is parsed: sent once the view attaches.
-      else if (replaying && user) pending.push(() => void invoke('terminal.input', { ...ref, data: keys }))
+      else if (replaying && user) pending.push(() => send(keys))
     })
     // Fits the terminal to the Node: xterm.js resizes only when the size differs.
     const refit = () => {
@@ -389,14 +416,13 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
       const size = fittedSize(element, fit)
       if (size !== undefined && (size.cols !== terminal.cols || size.rows !== terminal.rows)) terminal.resize(size.cols, size.rows)
     }
-    const view: ShellView = {
-      takeSize: () => {
-        refit()
-        if (attached) void invoke('terminal.resize', { ...ref, cols: terminal.cols, rows: terminal.rows })
-      },
-    }
     const key = `${projectId} ${id}`
-    const removeView = addView(key, view)
+    const view = place.current
+    view.takeSize = () => {
+      refit()
+      if (attached) void invoke('terminal.resize', { ...ref, cols: terminal.cols, rows: terminal.rows })
+    }
+    view.size = () => fittedSize(element, fit) ?? { cols: terminal.cols, rows: terminal.rows }
     const resized = terminal.onResize(({ cols, rows }) => {
       // Only the view mounted last sets the size of the pty; another view keeps its own size.
       if (attached && isLastView(key, view)) void invoke('terminal.resize', { ...ref, cols, rows })
@@ -428,7 +454,8 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
     }
     scheme.addEventListener('change', onScheme)
 
-    const size = fittedSize(element, fit) ?? SIZE_BEFORE_LAYOUT
+    // The size of the pty after this open: that of the view that sets it, which may be another one of this window.
+    const size = lastView(key)?.size() ?? SIZE_BEFORE_LAYOUT
     // The first run of the effect attaches, or shows a shell that already exited; a run started by
     // Restart asks main for a new shell.
     void invoke('terminal.open', { ...ref, ...size, restart: run.restart }).then((result) => {
@@ -438,7 +465,14 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
         setStatus({ state: 'failed', message: result.error })
         return
       }
-      const { replay, end, sizes, shell, pid, exited } = result.value
+      const { replay, end, sizes, shell, pid } = result.value
+      // The shell of the answer was restarted since: the one that runs now is opened.
+      if (startedMeanwhile !== null && startedMeanwhile !== pid) {
+        setRun((current) => ({ count: current.count + 1, restart: false }))
+        return
+      }
+      const exitCode = result.value.exited?.exitCode ?? exitsMeanwhile.get(pid)
+      shellName = shell
       written = end
       shellPid = pid
       // The kept output at the sizes it came at, ending at the size the pty has now; then the
@@ -467,13 +501,13 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
           throw error
         }
       }
-      if (exited !== null) {
+      if (exitCode !== undefined) {
         afterExit = true
         // What came after the kept output while it was written: once, after it.
         replayed(() => {
           for (const chunk of queued.splice(0)) write(chunk.data, chunk.end)
         })
-        setStatus({ state: 'exited', shell, exitCode: exited.exitCode })
+        setStatus({ state: 'exited', shell, exitCode })
         return
       }
       const attach = () => {
@@ -497,7 +531,6 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
         if (isLastView(key, view) && (terminal.cols !== size.cols || terminal.rows !== size.rows)) void invoke('terminal.resize', { ...ref, cols: terminal.cols, rows: terminal.rows })
       }
       replaying = true
-      shellName = shell
       // Attached in the callback, once xterm.js has parsed the kept output, not before: what it
       // answers to the requests in it goes nowhere. The end of the parse, not a timer, is the line.
       replayed(attach)
@@ -516,13 +549,15 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
       resized.dispose()
       observer.disconnect()
       stopUnscaling()
-      // After `attached = false`: this view sends nothing more; the view before it takes the size.
-      removeView()
       scheme.removeEventListener('change', onScheme)
       if (xterm.current === terminal) xterm.current = null
       if (typedLine.current === line) typedLine.current = null
       line.dispose()
       altBuffer.dispose()
+      // Until the next run of the effect: another view may ask in the same commit, and this terminal is gone.
+      const last = view.size()
+      view.size = () => last
+      view.takeSize = () => undefined
       terminal.dispose()
     }
   }, [projectId, id, run, viewName, draftKey])
@@ -580,13 +615,11 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
           </button>
         ) : null}
         <span className="w-terminal__spacer" />
-        {status.state === 'exited' ? (
-          <>
-            <span className={`w-terminal__exit${status.exitCode === 0 ? ' w-terminal__exit--ok' : ''}`}>exit {status.exitCode}</span>
-            <button type="button" className="w-terminal__button nodrag" onClick={() => setRun((current) => ({ count: current.count + 1, restart: true }))}>
-              Restart
-            </button>
-          </>
+        {status.state === 'exited' ? <span className={`w-terminal__exit${status.exitCode === 0 ? ' w-terminal__exit--ok' : ''}`}>exit {status.exitCode}</span> : null}
+        {status.state === 'exited' || status.state === 'failed' ? (
+          <button type="button" className="w-terminal__button nodrag" onClick={() => setRun((current) => ({ count: current.count + 1, restart: true }))}>
+            Restart
+          </button>
         ) : null}
         {data.node.locked ? null : (
           <button type="button" className="w-terminal__button w-terminal__close nodrag" aria-label="Close terminal" title="Close terminal" onClick={() => void close()}>

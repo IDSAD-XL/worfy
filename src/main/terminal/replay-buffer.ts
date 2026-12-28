@@ -6,8 +6,12 @@
 // PSReadLine then draws its line at absolute positions for the new size. A new view that writes all
 // of the kept output at one size draws those lines in the wrong places; written with the resizes in
 // their places, it draws the screen the live view had.
+//
+// The modes a program set in output no longer kept are remembered and set before what is kept (worfy-polish ticket 527,
+// terminal-modes.ts): else a new view of a program that printed more than REPLAY_LIMIT would show it on the normal
+// screen, with no mouse and no bracketed paste.
 import type { ReplaySize } from '../../shared/ipc/terminal'
-import { OscCutScanner } from './osc'
+import { TerminalModes } from './terminal-modes'
 
 /** Output kept per terminal for redrawing it, in UTF-16 code units (one per character of ASCII). */
 export const REPLAY_LIMIT = 256 * 1024
@@ -39,8 +43,8 @@ type KeptSize = ReplaySize & { when: number }
 
 /**
  * The last REPLAY_LIMIT units of a stream, and the length of the whole stream. When the start of
- * what is kept falls inside an OSC sequence, the start is cut further, to the end of that sequence:
- * a new screen would print its tail (with the nonce of the shell) as text.
+ * what is kept falls inside a sequence, the start is cut further, to the end of that sequence:
+ * a new screen would print its tail (of an OSC with the nonce of the shell) as text.
  *
  * Also the size of the pty at the start of what is kept and at every resize after it (`sizes`).
  */
@@ -48,8 +52,8 @@ export class ReplayBuffer {
   private chunks: string[] = []
   private kept = 0
   private total = 0
-  /** Follows the part of the stream already dropped. */
-  private readonly dropped = new OscCutScanner()
+  /** Reads the part of the stream already dropped. */
+  private readonly dropped = new TerminalModes()
   /** In the order of `at`; the first one is the size at the start of what is kept, or before it. */
   private readonly resizes: KeptSize[] = []
 
@@ -127,6 +131,12 @@ export class ReplayBuffer {
     this.kept -= Math.min(count, first.length)
   }
 
+  /** What a new view writes to stand where a live one does: the modes set before the kept output, then that output. */
+  replay(): string {
+    return this.dropped.restore() + this.text()
+  }
+
+  /** The kept output, as it came. */
   text(): string {
     const joined = this.chunks.join('')
     this.chunks = joined === '' ? [] : [joined]

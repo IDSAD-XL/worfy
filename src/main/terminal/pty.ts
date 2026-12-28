@@ -274,7 +274,8 @@ export function terminalShellOptions(env: Readonly<Env>, search: ShellSearch = {
 /** Where a terminal's events go for one subscriber: the client that opened it. */
 export interface TerminalSink {
   output(data: string, end: number): void
-  exit(exitCode: number, signal: number | null): void
+  /** The shell `pid` ended. */
+  exit(exitCode: number, signal: number | null, pid: number): void
   /** A new shell started for the terminal (Restart, on this screen or another). */
   started(pid: number): void
 }
@@ -542,7 +543,7 @@ export class TerminalRegistry {
         audience.owner = client
         this.applySize(running, size)
       }
-      return { pid: running.pty.pid, shell: running.shell, replay: running.buffer.text(), end: running.buffer.end, sizes: running.buffer.sizes(), started: false, exited: null }
+      return { pid: running.pty.pid, shell: running.shell, replay: running.buffer.replay(), end: running.buffer.end, sizes: running.buffer.sizes(), started: false, exited: null }
     }
     // A shell still exiting after close: wait for it, then open again (another call may have
     // started the new shell meanwhile).
@@ -553,7 +554,7 @@ export class TerminalRegistry {
 
     const ended = this.ended.get(key)
     if (ended !== undefined && request.restart !== true) {
-      return { pid: ended.pid, shell: ended.shell, replay: ended.buffer.text(), end: ended.buffer.end, sizes: ended.buffer.sizes(), started: false, exited: ended.exit }
+      return { pid: ended.pid, shell: ended.shell, replay: ended.buffer.replay(), end: ended.buffer.end, sizes: ended.buffer.sizes(), started: false, exited: ended.exit }
     }
     if (request.attach === true) {
       audience.subscribers.delete(client)
@@ -744,7 +745,7 @@ export class TerminalRegistry {
         // Windows has no groups: closing the console ends what the command left on it (release).
         if (run !== null && this.platform !== 'win32') this.endGroup(key, pty.pid)
         exitedResolve()
-        this.broadcast(key, 'reporting the exit', (each) => each.exit(exit.exitCode, exit.signal))
+        this.broadcast(key, 'reporting the exit', (each) => each.exit(exit.exitCode, exit.signal, terminal.pty.pid))
         // A shell of Windows that exited on its own: kill() takes the pty apart, and the thread
         // that reads its output is stopped there (release).
         if (this.platform === 'win32') this.release(terminal, true)
