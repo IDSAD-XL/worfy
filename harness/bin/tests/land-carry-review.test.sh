@@ -40,7 +40,8 @@ posted() { [ -e "$GHD/posted" ]; }
 BLOCK="$(awk '/^```bash/{inb=1; buf=""; next} /^```/{if(inb && index(buf,"--carry-review")) printf "%s", buf; inb=0; next} inb{buf=buf $0 "\n"}' "$GQ")"
 [ -n "$BLOCK" ] && ok "gate-queue: a block carries the review mark" || bad "gate-queue: no block with --carry-review in $GQ"
 SHELLS=(bash zsh)
-command -v zsh >/dev/null 2>&1 || SHELLS=(bash)
+# Git Bash on Windows has no zsh; elsewhere a missing zsh fails the zsh cases
+case "$(uname -s)" in MINGW* | MSYS*) command -v zsh >/dev/null 2>&1 || SHELLS=(bash) ;; esac
 for sh in "${SHELLS[@]}"; do
     rebased "same-$sh"
     "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/before" 2>&1; rc=$?
