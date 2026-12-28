@@ -74,8 +74,10 @@ export async function addImages(files: readonly File[], at: { x: number; y: numb
       const { image } = answer.value
       const { w, h } = initialImageSize(image.width, image.height)
       const shift = made * IMAGE_CASCADE_STEP
-      await deps.ops.apply({ op: 'create', node: { kind: IMAGE_NODE_KIND, x: Math.round(at.x - w / 2 + shift), y: Math.round(at.y - h / 2 + shift), w, h, data: { ...image } } }, group)
-      made += 1
+      const node = { kind: IMAGE_NODE_KIND, x: Math.round(at.x - w / 2 + shift), y: Math.round(at.y - h / 2 + shift), w, h, data: { ...image } }
+      const refusal = await deps.ops.apply({ op: 'create', node }, group, { said: true })
+      if (typeof refusal === 'string') deps.refuse(`${name} could not be added: ${refusal}`)
+      else made += 1
     }
     return made
   })

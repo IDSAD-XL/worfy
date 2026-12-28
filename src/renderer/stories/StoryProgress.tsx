@@ -43,6 +43,11 @@ export function StoryProgress({ run, onStop, onDismiss }: StoryProgressProps) {
             </li>
           ))}
         </ol>
+        {run.stopRefused === undefined ? null : (
+          <p className="w-story-progress__reason" role="alert" data-testid="story-stop-refused">
+            Stop did not go through: {run.stopRefused}
+          </p>
+        )}
       </div>
     )
   }

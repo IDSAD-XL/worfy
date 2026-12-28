@@ -17,7 +17,8 @@
 // Nothing takes a drop while the Tickets on the Canvas are what an earlier visit of the Project left (projects/confirmed.ts).
 //
 // On a read-only screen (worfy-link ticket 25) no Node is dragged (overlays/ReadOnlyCanvas.tsx), so
-// nothing is bound, and "Remove binding" is inactive, saying why.
+// nothing is bound, and "Remove binding" is inactive, saying why. What main refuses of either gesture is a toast with the
+// reason (binding/said-refusal.ts, worfy-polish ticket 542).
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useReactFlow, useStoreApi, ViewportPortal, type InternalNode } from '@xyflow/react'
 import { bindingTargetLabel } from '../../../shared/binding/resolve'
@@ -25,7 +26,8 @@ import type { BindingAgent } from '../../../shared/ipc/bindings'
 import { EPIC_FRAME_KIND, TICKET_KIND } from '../../../shared/layout/derived'
 import { agentOfNode, dropTargetAt, type DropCandidate } from '../../binding/drop'
 import { takeBindingDrops } from '../../binding/drop-taker'
-import { bindManually, manualOf, removeManualBinding, useManualBindings } from '../../binding/store'
+import { bindSaid, removeBindingSaid } from '../../binding/said-refusal'
+import { manualOf, useManualBindings } from '../../binding/store'
 import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
 import { useTicketsWait } from '../../projects/confirmed'
 import { writeItem } from '../../projects/read-only'
@@ -142,9 +144,7 @@ function BindingDropFor({ projectId, root }: { projectId: string; root: string }
       pressed = null
       show(null)
       if (target === null) return false
-      void bindManually(projectId, done.agent, target.target).then((error) => {
-        if (error !== undefined) console.error('bindings.set failed:', error)
-      })
+      void bindSaid(projectId, done.agent, target.target)
       // The drop is the user's work with the Node (ADR-0076, point 2). A Subagent's Node is not in the Layout (ADR-0037).
       if (done.subagent === null) void applyLayoutOp(projectId, { op: 'touch', id: nodeId })
       return true
@@ -214,9 +214,7 @@ function BindingDropFor({ projectId, root }: { projectId: string; root: string }
             const agent = node ? agentOfNode(node)?.agent : menu.agent
             setMenu(null)
             if (agent === undefined) return
-            void removeManualBinding(projectId, agent).then((error) => {
-              if (error !== undefined) console.error('bindings.remove failed:', error)
-            })
+            void removeBindingSaid(projectId, agent)
           })}
         >
           Remove binding

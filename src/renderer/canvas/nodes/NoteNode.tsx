@@ -89,7 +89,7 @@ export default function NoteNode({ id, data, selected }: CanvasNodeProps) {
     sent.current = { text: value, write }
     inFlight.current += 1
     void ops
-      .apply({ op: 'patchData', id, data: textData(value, write), textOver })
+      .apply({ op: 'patchData', id, data: textData(value, write), textOver }, undefined, { said: true })
       .catch((error: unknown) => String(error))
       .then((refusal) => {
         inFlight.current -= 1

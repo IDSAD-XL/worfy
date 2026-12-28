@@ -4,7 +4,7 @@ import type { ProjectView } from '../../../shared/ipc/projects'
 import { shownOnCanvas } from '../../../shared/layout/derived'
 import type { LayoutNode } from '../../../shared/layout/types'
 import { useOrchestratorView, useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
-import { showNode } from '../../canvas/show-node'
+import { showNodeSaid } from '../../canvas/show-node'
 import { useLayout } from '../../canvas/useLayout'
 import { focusSessionNode } from '../../claude-home/focus'
 import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../../claude-home/session-nodes'
@@ -199,7 +199,7 @@ function Sessions({ project, others }: SessionsProps) {
   const openNode = (node: LayoutNode) => {
     if (useNavigation.getState().view !== 'session') setView('canvas')
     // An archived or hidden Node comes back first, as one step ⌘Z undoes (canvas/show-node.ts).
-    void showNode(project.id, node).then(() => {
+    void showNodeSaid(project.id, node).then((shown) => {
       // Read after main's answer: a user who went to the Canvas meanwhile is not taken back.
       const view = useNavigation.getState().view
       const opens = view === 'session' ? nodeSession(node, project.id, isRunning(sessionNodes[node.id])) : null
@@ -209,7 +209,7 @@ function Sessions({ project, others }: SessionsProps) {
       }
       // A Node with no Session to show goes to the Canvas, as before.
       if (view === 'session') setView('canvas')
-      focusSessionNode(project.id, node.id)
+      if (shown) focusSessionNode(project.id, node.id)
     })
   }
 
