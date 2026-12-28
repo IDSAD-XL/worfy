@@ -385,6 +385,9 @@ export interface ReturnedToField {
   chips: readonly Chip[]
 }
 
+/** A text with what parts it from the others in a field: found so, it is a message of its own and no part of a word. */
+const alone = (text: string): string => EMPTY_LINE + text + EMPTY_LINE
+
 /**
  * Puts the messages of a closed Session's queue back into the field of `key`, in their order, before what is typed there.
  * One that may not join waits beside the field (mayJoin), and so does one whose files the message has no room for. `lost`:
@@ -392,7 +395,7 @@ export interface ReturnedToField {
  */
 export function returnQueue(key: string, messages: readonly ReturnedToField[], lost = false): void {
   for (const { text, chips } of messages) {
-    if (lost && [key, ...apartKeys(key)].some((each) => readDraft(each).includes(lineFeeds(text)))) continue
+    if (lost && [key, ...apartKeys(key)].some((each) => alone(readDraft(each)).includes(alone(lineFeeds(text))))) continue
     turns += 1
     const back = whereBack(key, text, false)
     const apart = back.apart || (chips.length > 0 && readAttachments(back.key).length + chips.length > MAX_ATTACHMENTS)

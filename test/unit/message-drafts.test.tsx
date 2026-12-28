@@ -787,4 +787,11 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     expect(shown(`${key}#apart-2`).text).toBe('')
     expect(drafts.readMayBeSent(key)).toEqual(['first'])
   })
+
+  it('of such a close: a message whose words stand inside another text is not taken for one that is back already', async () => {
+    const { drafts, key, shown } = await load()
+    drafts.keepDraft(key, 'look at it')
+    drafts.returnQueue(key, [{ text: 'ok', chips: [] }], true)
+    expect(shown(key).text).toBe('ok\n\nlook at it')
+  })
 })

@@ -16,7 +16,6 @@
 //
 // Every Session of the registry masks its messages (worfy-prompt-privacy ticket 03, appSessionMasking), and the tables
 // of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
-import { join } from 'node:path'
 import { app } from 'electron'
 import { messageHabits } from '../../shared/habits'
 import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/categories'
