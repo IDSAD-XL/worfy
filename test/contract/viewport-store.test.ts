@@ -342,4 +342,27 @@ describe('viewport store: Projects of Linked machines (worfy-link ticket 09)', (
     listed = [ALPHA]
     expect(local.get(ALPHA)).toEqual(SAVED_IN_LAYOUT)
   })
+
+  it('a Project list set aside as unreadable drops no camera: the Project added again has its own, over the next starts too (worfy-polish ticket 521)', async () => {
+    const list = join(dataDir, 'projects.json')
+    const whole = readFileSync(list, 'utf8')
+    const cameras = { [ALPHA]: { x: 5, y: 5, zoom: 1 }, [BETA]: { x: 7, y: 7, zoom: 0.5 } }
+    writeFileSync(viewportsFile(), JSON.stringify(cameras))
+    writeFileSync(list, whole.slice(0, -5))
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await start()
+    const { viewportStore } = await import('../../src/main/layout/viewports')
+    expect(() => viewportStore().get(ALPHA)).toThrow('No Project')
+    viewportStore().set(ALPHA, { x: 1, y: 1, zoom: 1 }, M)
+    viewportStore().flush()
+    warned.mockRestore()
+    expect(onDisk()).toMatchObject(cameras)
+    // Only one of the two is added again; the other one's camera still waits for it.
+    const { projects } = JSON.parse(whole) as { projects: { id: string }[] }
+    writeFileSync(list, JSON.stringify({ projects: projects.filter(({ id }) => id === ALPHA), activeId: ALPHA }))
+    await start()
+    expect(await cameraOf(ALPHA)).toEqual(cameras[ALPHA])
+    quit()
+    expect(onDisk()).toMatchObject(cameras)
+  })
 })

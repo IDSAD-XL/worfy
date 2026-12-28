@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guided acceptance: trial</title>
+<style>
+/* Colours and sizes: src/renderer/theme/tokens.css */
+:root {
+  color-scheme: light dark;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --bg: #f7f7f9; --sidebar: #e9e9ec; --toolbar: #f2f2f5; --toolbar-border: #dcdce0;
+  --surface: #ffffff; --surface-raised: #f2f2f5; --selected: #e1ecfb;
+  --border: #e2e2e6; --border-strong: #cfcfd4;
+  --text: #1d1d1f; --text-secondary: #48484a; --text-muted: #636366;
+  --primary: #0071e3; --primary-text: #ffffff; --accent: #0062cc;
+  --ready-text: #146b4b; --ready-bg: #e4f4ec; --ready-dot: #30b07e;
+  --blocked-text: #a84b00; --blocked-bg: #fff0de; --blocked-ring: #ff9f0a;
+  --terminal-bg: #1d1d1f; --terminal-text: #e5e5ea; --terminal-dim: #8e8e93;
+  --kind-session: #2b8bc6; --kind-session-tint: #e6f2fa;
+  --shadow-node: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+  --shadow-primary: 0 1px 2px rgba(0,60,140,.25);
+  --hover-veil: rgba(0,0,0,.04);
+  --stage: #dfdfe4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121110; --sidebar: #161513; --toolbar: #181715; --toolbar-border: #2e2b28;
+    --surface: #1b1a18; --surface-raised: #22201e; --selected: #2a2825;
+    --border: #2e2b28; --border-strong: #3b3834;
+    --text: #ece8e1; --text-secondary: #c2bcb2; --text-muted: #9c968d;
+    --primary: #c8f25a; --primary-text: #121110; --accent: #c8f25a;
+    --ready-text: #c8f25a; --ready-bg: #23281a; --ready-dot: #c8f25a;
+    --blocked-text: #ffae5c; --blocked-bg: #2e2216; --blocked-ring: #ffae5c;
+    --terminal-bg: #0b0a09; --terminal-text: #ece8e1; --terminal-dim: #9c968d;
+    --kind-session: #56b4e9; --kind-session-tint: #1b2730;
+    --shadow-node: 0 0 #0000; --shadow-primary: 0 0 #0000;
+    --hover-veil: rgba(255,255,255,.06);
+    --stage: #0b0a09;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/18px var(--font-ui); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.muted { color: var(--text-muted); font-size: 12px; line-height: 17px; }
+.app { height: 100%; display: flex; flex-direction: column; }
+.grow { flex: 1; min-width: 0; }
+
+.btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+.btn:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--hover-veil); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { border-color: var(--primary); background: var(--primary); color: var(--primary-text); font-weight: 600; box-shadow: var(--shadow-primary); }
+.btn.primary:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--hover-veil); }
+.btn.primary:disabled { border-color: var(--border-strong); background: transparent; color: var(--text-muted); font-weight: 400; box-shadow: none; }
+.btn.big { height: 40px; font-size: 15px; border-radius: 8px; }
+.btn.warn { color: var(--blocked-text); border-color: var(--blocked-ring); }
+.btn.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); }
+.btn.link:hover { box-shadow: none; text-decoration: underline; }
+
+/* top bar */
+.bar { flex: none; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--toolbar); border-bottom: 1px solid var(--toolbar-border); }
+.bar h1 { font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.segs { display: flex; gap: 4px; flex: none; }
+.seg { width: 26px; height: 18px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); font-size: 11px; line-height: 16px; text-align: center; color: var(--text-muted); padding: 0; }
+.seg.now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); font-weight: 600; }
+.seg.yes { background: var(--ready-bg); border-color: var(--ready-dot); color: var(--ready-text); }
+.seg.wrong { background: var(--blocked-bg); border-color: var(--blocked-ring); color: var(--blocked-text); }
+.seg.skip { background: var(--surface-raised); }
+.where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* queue */
+.queue { flex: 1; overflow: auto; }
+.col { max-width: 760px; margin: 0 auto; padding: 28px 24px 40px; display: flex; flex-direction: column; gap: 24px; }
+.hero { display: flex; align-items: center; gap: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-node); }
+.hero h2 { font-size: 20px; line-height: 26px; font-weight: 600; }
+.group h3 { display: flex; gap: 8px; align-items: baseline; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.group h3 .muted { font-weight: 400; }
+.rows { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.row { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; }
+.row + .row { border-top: 1px solid var(--border); }
+.row .t { font-weight: 500; }
+.row .ico { color: var(--text-muted); display: flex; }
+.row svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* check */
+.check { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 336px; }
+.stage { position: relative; min-width: 0; min-height: 0; padding: 16px; background: var(--stage); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+.side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+.scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.side h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin-top: 2px; }
+.look { display: flex; flex-direction: column; gap: 12px; }
+.look li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; }
+.num { width: 22px; height: 22px; border-radius: 50%; background: var(--blocked-ring); color: #1d1d1f; font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
+.look b { font-weight: 600; display: block; }
+.look span.see { color: var(--text-secondary); }
+.sub { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.prep { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; line-height: 17px; color: var(--text-secondary); }
+.prep li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; }
+.prep .not { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--text-muted); }
+.answer { flex: none; padding: 14px 16px 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.answer .two { display: flex; gap: 8px; }
+.answer .two .btn { flex: 1; }
+textarea { width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+/* end */
+.res { font-size: 12px; line-height: 20px; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
+.res.yes { background: var(--ready-bg); color: var(--ready-text); }
+.res.wrong { background: var(--blocked-bg); color: var(--blocked-text); }
+.res.skip, .res.none { background: var(--surface-raised); color: var(--text-muted); }
+.words { margin-top: 2px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.right { display: flex; align-items: center; gap: 12px; }
+.send { display: flex; align-items: center; gap: 16px; }
+
+@media (max-width: 860px) {
+  .check { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1.05fr); }
+  .side { border-left: 0; border-top: 1px solid var(--border); }
+  .stage { padding: 10px; }
+  .scroll { padding: 12px 16px; gap: 12px; }
+  .answer { padding: 10px 16px 12px; }
+  .answer { flex-direction: row; }
+  .answer > .btn { flex: 1; }
+  .answer > .btn:not(.big) { height: 40px; font-size: 15px; border-radius: 8px; }
+  textarea { min-height: 60px; }
+  .hero { flex-wrap: wrap; }
+}
+
+/* the trial's own */
+.lang { display: flex; gap: 4px; }
+.lang .btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.picks { flex: none; display: flex; gap: 20px; margin-bottom: 12px; }
+.picture { flex: 1; min-height: 0; width: 100%; max-width: 922px; overflow: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); }
+.picture img { display: block; width: 100%; }
+.other { flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; }
+.doc { width: 100%; flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); }
+.doc article { margin: 0 auto; padding: 24px; font-size: 15px; line-height: 22px; }
+.doc article { max-width: 680px; }
+.doc .src { margin-bottom: 18px; }
+.doc li { margin: 10px 0; padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--text-secondary); }
+.doc li.mark { border: 2px solid var(--blocked-ring); color: var(--text); }
+.doc code, .item code { font-family: var(--font-mono); font-size: .9em; overflow-wrap: anywhere; }
+.card { width: min(560px, 100%); padding: 20px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+.card h3 { font-size: 15px; line-height: 20px; }
+.item { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.copied { min-height: 160px; font-family: var(--font-mono); font-size: 12px; }
+@media (max-width: 860px) { .bar { padding: 0 10px; gap: 8px; } .bar h1 { font-size: 13px; } .segs { flex: 1 1 auto; min-width: 0; overflow-x: auto; padding: 2px; } .seg { flex: none; } .side { overflow: auto; } }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script type="application/json" id="data">{
+ "order": [
+  {
+   "recipe": "auth-check-10-53"
+  },
+  {
+   "today": "Цвет жёлтой точки в светлой теме",
+   "ref": "worfy-auth-check/10 · 54"
+  },
+  {
+   "recipe": "guide-refresh-11"
+  },
+  {
+   "recipe": "agent-turn-03-4"
+  },
+  {
+   "today": "За минуту видно, куда ушло время хода",
+   "ref": "worfy-agent-turn/13 · 2"
+  },
+  {
+   "recipe": "agent-turn-05-4"
+  },
+  {
+   "recipe": "auth-check-10-55"
+  },
+  {
+   "today": "Снимки Topic-а Workflow",
+   "ref": "worfy-guide-refresh/03 · 6"
+  },
+  {
+   "recipe": "guide-refresh-12"
+  },
+  {
+   "recipe": "product-session-26-5"
+  },
+  {
+   "today": "Полоса и шапка Product Session",
+   "ref": "worfy-product-session/27 · 6"
+  },
+  {
+   "recipe": "polish-75-10"
+  },
+  {
+   "recipe": "auth-check-10-56"
+  },
+  {
+   "today": "Когда жёлтая строка при пустом github.account",
+   "ref": "worfy-auth-check/10 · 58"
+  },
+  {
+   "recipe": "auth-check-10-59"
+  }
+ ],
+ "checks": [
+  {
+   "id": "auth-check-10-53",
+   "ref": "worfy-auth-check/10 · 53",
+   "title": "Сбой GitHub всегда даёт красную точку",
+   "place": "text",
+   "look": [
+    {
+     "do": "Прочитай отмеченный пункт",
+     "see": "Функция сообщила, что GitHub не пустил её, — строка в Health check всегда critical. Yes — согласен. Something is wrong — нужно иначе."
+    }
+   ],
+   "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+   ],
+   "not_real": "Этому пункту экран не нужен.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: подтверди решение без владельца — Ticket 03 ([Code story](../stories/03-модель-health-check.md), раздел 4): «уровень строки из сообщения считается с `githubProject: true` — не записано в spec, решено здесь». Сбой входа GitHub, о котором сообщила фича, всегда даёт critical-строку → Должно быть: Pass — «подтверждаю», Fail — «в Ticket».",
+   "source": "worfy-auth-check/stories/03-модель-health-check.md",
+   "section": "4. Строка из сообщения не открывает First run",
+   "lines": [
+    {
+     "text": "Что делает: строит строку из сообщения поверх проверенной строки того же id и Project-а (её название и кнопки остаются) или из `REPORTED_ROWS`; ставит `fail` и всегда `opensFirstRun: false`.",
+     "mark": false
+    },
+    {
+     "text": "Почему здесь: решение владельца Q7 — First run для первой настройки Machine, о поломке позже говорит иконка.",
+     "mark": false
+    },
+    {
+     "text": "Без него: сбой PR inbox на старте открыл бы окно First run.",
+     "mark": false
+    },
+    {
+     "text": "Требование: [Что делаем, п. 5](../issues/03-модель-health-check.md#что-делаем)",
+     "mark": false
+    },
+    {
+     "text": "Риски и пробелы test-ов: уровень строки из сообщения считается с `githubProject: true` — не записано в spec, решено здесь: фича, которая сообщает о сбое GitHub, работает с GitHub.",
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "guide-refresh-11",
+   "ref": "worfy-guide-refresh/11 · 7",
+   "title": "Topic Vendors в Guide выглядит правильно",
+   "place": "pictures",
+   "look": [
+    {
+     "do": "Переключи Light и Dark",
+     "see": "Текст и подписи на схемах читаются в обеих темах."
+    },
+    {
+     "do": "Прочитай подписи на схемах",
+     "see": "Каждая подпись целая и не выходит за свой блок."
+    },
+    {
+     "do": "Нажми EN и посмотри ещё раз",
+     "see": "То же на английском."
+    }
+   ],
+   "prepared": [
+    "Собрал Guide из кода этого main",
+    "Снял Topic целиком: обе темы, оба языка, reduced motion, Under the hood развёрнут"
+   ],
+   "not_real": "Это картинки из Chromium, не окно приложения: нажать в них ничего нельзя.",
+   "written_for": "17d05410",
+   "item_text": "Снимки Topic-а Vendors: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Vendors.",
+   "pictures": {
+    "light-ru": "pictures/guide-vendors-ru-light.jpg",
+    "light-en": "pictures/guide-vendors-en-light.jpg",
+    "dark-ru": "pictures/guide-vendors-ru-dark.jpg",
+    "dark-en": "pictures/guide-vendors-en-dark.jpg"
+   }
+  },
+  {
+   "id": "agent-turn-03-4",
+   "ref": "worfy-agent-turn/03 · 4",
+   "title": "Длинный разговор прокручивается без прыжков",
+   "place": "app",
+   "look": [
+    {
+     "do": "Прокрути разговор вверх до начала",
+     "see": "Первый вопрос — «1. Why is the import slow on a large file?». Строки по дороге не прыгают."
+    },
+    {
+     "do": "Прокрути обратно вниз",
+     "see": "Последний вопрос — номер 300. Строки не прыгают."
+    }
+   ],
+   "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё разговор из 300 вопросов с ответами разной высоты"
+   ],
+   "not_real": "Агент в этом окне — stub: модель не отвечает. Твоих Project-ов в нём нет.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: в Stable worfy открой длинную Session и прокрути transcript до начала и обратно → Должно быть: строки не прыгают, прокрутка как до этого Ticket-а."
+  },
+  {
+   "id": "agent-turn-05-4",
+   "ref": "worfy-agent-turn/05 · 4",
+   "title": "Sequence читается: tool, аргумент, ответ",
+   "place": "app",
+   "look": [
+    {
+     "do": "Нажми Sequence вверху разговора",
+     "see": "Имя tool и его аргумент читаются."
+    },
+    {
+     "do": "Полистай четыре хода",
+     "see": "Ответ стоит на строке своего вызова."
+    },
+    {
+     "do": "Посмотри на шапку",
+     "see": "Она не обрезана."
+    }
+   ],
+   "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё разговор из четырёх ходов: Subagent, ошибка, долгий вызов, длинные аргументы"
+   ],
+   "not_real": "Агент в этом окне — stub: модель не отвечает. Твоих Project-ов в нём нет.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: в Stable worfy открой Session Orchestrator-а, переключи на Sequence, листай ходы → Должно быть: chip tool и аргумент читаются, ответы на строке вызова, шапка не обрезана."
+  },
+  {
+   "id": "auth-check-10-55",
+   "ref": "worfy-auth-check/10 · 55",
+   "title": "Строки Health check упорядочены внутри своей группы",
+   "place": "text",
+   "look": [
+    {
+     "do": "Прочитай отмеченный пункт",
+     "see": "Сначала critical, потом non-critical, потом ok — но внутри группы, а не по всему списку. Yes — согласен. Something is wrong — нужно иначе."
+    }
+   ],
+   "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+   ],
+   "not_real": "Этому пункту экран не нужен.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: подтверди решение без владельца — Ticket 04 (там же, раздел 5): «Так решено без владельца, чтобы строки не уходили из своих групп». Порядок «critical, non-critical, ok» строгий внутри группы, а не по всему списку: `ok`-строка Harness может стоять выше жёлтой строки jq → Должно быть: Pass — «подтверждаю», Fail — «в Ticket».",
+   "source": "worfy-auth-check/stories/04-иконка-palette-и-вид-строк.md",
+   "section": "5. Порядок строк и группы",
+   "lines": [
+    {
+     "text": "Что делает: ранг строки 0 — critical не в `ok`, 1 — прочие не в `ok` (и любая `unknown`), 2 — `ok`. Внутри группы строки идут по рангу, группы — по рангу первой строки; при равном ранге остаётся порядок `GROUPS` и отчёта (сортировка стабильная). Группа Projects делится на блоки «Projects · \u003cимя>». В `GROUPS` добавлены Projects, Codex и Linked machines.",
+     "mark": false
+    },
+    {
+     "text": "Почему здесь: Ticket называет `FirstRunChecks.tsx` и порядок «critical, non-critical, ok»; группировку по Project-ам — решение владельца Q4; группы Codex и Linked machines — замечание ревью Ticket-а 03.",
+     "mark": false
+    },
+    {
+     "text": "Без него: critical-сбой Harness стоял бы ниже зелёных строк Claude Code, строки Project-ов и Codex не показывались бы.",
+     "mark": false
+    },
+    {
+     "text": "Требование: [Что делаем, п. 4](../issues/04-иконка-palette-и-вид-строк.md#что-делаем)",
+     "mark": false
+    },
+    {
+     "text": "Риски и пробелы test-ов: порядок строгий внутри группы и по первым строкам групп, но не по всему списку: `ok`-строка группы Harness может стоять выше non-critical строки jq. Так решено без владельца, чтобы строки не уходили из своих групп. Порядок меняется и в окне First run: оно рисует те же строки.",
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "guide-refresh-12",
+   "ref": "worfy-guide-refresh/12 · 7",
+   "title": "Topic Integrations в Guide выглядит правильно",
+   "place": "pictures",
+   "look": [
+    {
+     "do": "Переключи Light и Dark",
+     "see": "Текст и подписи на схемах читаются в обеих темах."
+    },
+    {
+     "do": "Прочитай подписи на схемах",
+     "see": "Каждая подпись целая и не выходит за свой блок."
+    },
+    {
+     "do": "Нажми EN и посмотри ещё раз",
+     "see": "То же на английском."
+    }
+   ],
+   "prepared": [
+    "Собрал Guide из кода этого main",
+    "Снял Topic целиком: обе темы, оба языка, reduced motion, Under the hood развёрнут"
+   ],
+   "not_real": "Это картинки из Chromium, не окно приложения: нажать в них ничего нельзя.",
+   "written_for": "17d05410",
+   "item_text": "Снимки Topic-а Integrations: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Integrations.",
+   "pictures": {
+    "light-ru": "pictures/guide-integrations-ru-light.jpg",
+    "light-en": "pictures/guide-integrations-en-light.jpg",
+    "dark-ru": "pictures/guide-integrations-ru-dark.jpg",
+    "dark-en": "pictures/guide-integrations-en-dark.jpg"
+   }
+  },
+  {
+   "id": "product-session-26-5",
+   "ref": "worfy-product-session/26 · 5",
+   "title": "Graph в Mind map: взгляд владельца",
+   "place": "app",
+   "look": [
+    {
+     "do": "Дважды щёлкни Node «Product Session» и нажми Resume",
+     "see": "Слева Mind map, справа разговор."
+    },
+    {
+     "do": "Нажми Graph",
+     "see": "Тема в центре, ветки вокруг, узлы не накрывают друг друга."
+    }
+   ],
+   "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё Product Session и карту из 14 узлов"
+   ],
+   "not_real": "Агент в этом окне — stub: модель не отвечает. Твоих Project-ов в нём нет.",
+   "written_for": "17d05410",
+   "item_text": "Взгляд владельца на «Graph» в Mac Stable."
+  },
+  {
+   "id": "polish-75-10",
+   "ref": "worfy-polish/75 · 10",
+   "title": "Resume оживляет сохранённую Product Session",
+   "place": "app",
+   "look": [
+    {
+     "do": "Дважды щёлкни Node «Product Session»",
+     "see": "Внизу «Not running — Resume to continue» и кнопка Resume."
+    },
+    {
+     "do": "Нажми Resume",
+     "see": "На кнопке «Resuming…», потом внизу поле ввода, а строки «Not running…» нет."
+    }
+   ],
+   "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё Product Session, сохранённую до перезапуска"
+   ],
+   "not_real": "Агент в этом окне — stub: модель не отвечает. Твоих Project-ов в нём нет. Stub отвечает сразу: «Resuming…» видно меньше, чем с настоящим Claude Code.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: нажми Resume → Должно быть: на кнопке «Resuming…», потом view стал живым: внизу поле ввода, строки «Not running…» нет. Если Resume отказан, причина видна рядом с кнопкой — тогда назови её."
+  },
+  {
+   "id": "auth-check-10-56",
+   "ref": "worfy-auth-check/10 · 56",
+   "title": "Кто не запускал Codex, не видит жёлтой точки",
+   "place": "text",
+   "look": [
+    {
+     "do": "Прочитай отмеченный пункт",
+     "see": "Сборка без Codex или Codex на Machine не запускали — строки о его входе нет. Папка ~/.codex есть, а входа нет — точка жёлтая. Yes — согласен. Something is wrong — нужно иначе."
+    }
+   ],
+   "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+   ],
+   "not_real": "Этому пункту экран не нужен.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: подтверди решение без владельца — Ticket 08 ([Code story](../stories/08-сбои-codex-browser-и-link.md), раздел 3): «решение без владельца — без `CODEX_HOME` и в сборке без Codex строки нет». Кто не запускал Codex, не видит жёлтой точки. Уточнение ревью: папка по умолчанию `~/.codex` тоже считается, с ней и без входа точка жёлтая → Должно быть: Pass — «подтверждаю», Fail — «в Ticket».",
+   "source": "worfy-auth-check/stories/08-сбои-codex-browser-и-link.md",
+   "section": "3. Строка входа Codex — в своём модуле",
+   "lines": [
+    {
+     "text": "Что делает: `ok` с email и планом; без входа — `warn` с «Sign in to Codex…» (needs-user); app-server не стартовал или не ответил — `unknown`. Уровень берётся из `severityOf` — всегда non-critical; `opensFirstRun: false`. В `checks.ts` — только поле `vendorRows` и одно добавление строк в конец отчёта; приложение передаёт `appVendorRows` (`src/main/ipc/first-run.ts`).",
+     "mark": false
+    },
+    {
+     "text": "Почему здесь: модуль назван в Ticket-е и в «Alternative» critic 2026-11-18 (строка Codex — в своём модуле); уровень — решение владельца Q11.",
+     "mark": false
+    },
+    {
+     "text": "Без него: Codex в Health check не было бы вовсе.",
+     "mark": false
+    },
+    {
+     "text": "Требование: [Что делаем, п. 1 и 5]({T}#что-делаем)",
+     "mark": false
+    },
+    {
+     "text": "Риски и пробелы test-ов: решение без владельца — без `CODEX_HOME` и в сборке без Codex строки нет, иначе каждый, кто не выбирал Codex, видел бы жёлтую точку; Ticket этот случай не называет. Строка проверяется на fake app-server и stand-in, настоящий Codex не запускался.",
+     "mark": true
+    }
+   ]
+  },
+  {
+   "id": "auth-check-10-59",
+   "ref": "worfy-auth-check/10 · 59",
+   "title": "Сама перепроверяется только строка GitHub access",
+   "place": "text",
+   "look": [
+    {
+     "do": "Прочитай отмеченный пункт",
+     "see": "После сбоя и когда окно получает фокус worfy сама проверяет только GitHub access. Остальные строки ждут «Check again». Yes — согласен. Something is wrong — нужно иначе."
+    }
+   ],
+   "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+   ],
+   "not_real": "Этому пункту экран не нужен.",
+   "written_for": "17d05410",
+   "item_text": "Сделай: подтверди решение без владельца — Ticket 09 (там же, «Повторная проверка»): «ADR-0109 записан по коду». Сама перепроверяется (после сбоя фичи и при фокусе окна) только строка GitHub access; строки Machine ждут «Check again» → Должно быть: Pass — «подтверждаю», Fail — «в Ticket».",
+   "source": "worfy-auth-check/issues/09-документы-перевод-adr-context.md",
+   "section": "Итог",
+   "lines": [
+    {
+     "text": "**Переводы.** Девять страниц `docs/features/ru/` сверены с английскими на `main` (`5d1efe69`) по всему diff-у с прошлой метки перевода, а не только по Ticket-ам 03–08: в `vendors.md` дописаны и старые хвосты (конец хода и Stop hook Codex, модель и effort по умолчанию в заголовке, Code story только на Claude Code, fake Codex в собранном приложении), в `onboarding.md` — «Use Codex too» и «Remove project…» у demo, в `link.md` — точка Machines на rail, tooltip-ы read-only, ответ новой формы на старой сборке, в `browser.md` — `worfy-browser` у Session Codex. Строка «Перевод … commit» на всех девяти — `5d1efe69`; `node scripts/feature-docs-lag.mjs` их больше не называет. У четырёх страниц (`onboarding.md`, `app-shell.md`, `projects.md`, `browser.md`) метка была `same-pr`, а не SHA, и прошлой метки как базы не было. Для них база — последний commit, менявший русский файл (так считает `feature-docs-lag.mjs`): `onboarding.md` — `1745e4bb8` (2026-11-01), `app-shell.md` и `projects.md` — `dad9d11ba` (2026-11-18), `browser.md` — `244b33941` (2026-10-31). Во втором круге все четыре перечитаны целиком против английских на `5d1efe69`, абзац за абзацем. Найдено и переведено: в `onboarding.md` — три утверждения о worfy Guide (ссылка на странице «Welcome to worfy», абзац «worfy Guide» внизу панели Getting started, `test/e2e/guide-entry-links.spec.ts`), «usage» Claude Code и порядок «проверка до любого вопроса» при удалении demo; в `projects.md` — «Harness home» вместо «папки Harness» (два места), «idle Session» как простаивающая, а не «в ожидании», и «on the click alone» как «только по щелчку пользователя»; в `browser.md` — шаг строки Browser profile «войти в аккаунт», «First run сам никогда не открывается», «driven» в отказе `browser_list` и смысл «A bad file does not cost the profiles». В `app-shell.md` пропусков не нашлось.",
+     "mark": false
+    },
+    {
+     "text": "**ADR.** Новый [ADR-0109](../../../docs/adr/0109-health-check-row-levels-and-feature-reports.md): таблица уровней, состояния строки, `unknown` никогда не critical, `reportFailure` / `reportOk`, когда проверять, `opensFirstRun: false`, иконка без toast-ов, token-ы не логируются. Amendment к ADR-0042, пункт 9: источник token-а и строка при пустом `github.account`; текст выше раздела `## Amendments` не тронут.",
+     "mark": false
+    },
+    {
+     "text": "**CONTEXT.md.** Статья Health check: «не проверено» → «Couldn't check» (так пишет UI), состояния `ok | fixable | needs-user | unknown`, gh critical только при `origin` на GitHub, серое кольцо и жёлтая точка для непроверенной строки, Command palette «Health check» и «First-run checks» только для First run, ссылка на ADR-0109.",
+     "mark": false
+    },
+    {
+     "text": "**Расхождение тикета с кодом.** Тикет и spec («Уровни») говорят: non-critical, когда `github.account` пуст, а работает token окружения. Код (`src/main/first-run/checks.ts`, конец `githubAccess`) делает строку `warn` и non-critical при пустом `github.account` всякий раз, когда gh работает с тем token-ом, который берёт сам, — из переменной окружения или активного аккаунта keyring; флаг называется `environmentTokenOnly`, но ставится в обоих случаях. «Use \u003clogin>» есть только при одном логине с push во все репозитории, иначе строка `needs-user`. Amendment и ADR-0109 записаны по коду.",
+     "mark": false
+    },
+    {
+     "text": "**Повторная проверка.** Spec называет повторную проверку после сбоя и при фокусе для всех строк; в коде своя проверка (`registerRecheck`) есть только у `github-access`, строки Machine ждут «Check again». ADR-0109 записан по коду, как и английская страница `onboarding.md`.",
+     "mark": true
+    },
+    {
+     "text": "**Английские страницы (вне скоупа, не тронуты).** `docs/features/onboarding.md` говорит «Codex has no row», а строка «Codex sign-in» в Health check есть (Ticket 08, `src/main/first-run/vendor-checks.ts`); `docs/features/gate-and-github.md` называет notice Session Codex без `GH_TOKEN` «a later Ticket (worfy-auth-check 08)», а 08 влит. Перевод следует английской странице.",
+     "mark": false
+    }
+   ]
+  }
+ ],
+ "copy_build": "725e1ff1b"
+}</script>
+<script>
+'use strict'
+// Written by build-page.mjs from recipes/*.json; edit page.html and the recipes, not index.html.
+const { order: ORDER, checks: CHECKS, copy_build: COPY_BUILD } = JSON.parse(document.getElementById('data').textContent)
+const KEY = 'worfy-guided-acceptance-trial'
+const ICON = {
+  pictures: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M3 13l4-4 3 3 2-2 3 3"/></svg>',
+  app: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="10" height="9" rx="2"/><path d="M15 7v6a2 2 0 0 1-2 2H7"/></svg>',
+  text: '<svg viewBox="0 0 18 18"><path d="M5 2h6l3 3v11H5zM7 8h5M7 11h5"/></svg>',
+  stop: '<svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="7"/><path d="M9 5v4l3 2"/></svg>',
+}
+const PLACE = { text: 'Decision made without you', pictures: 'Pictures', app: 'App in its own window' }
+const SIGN = { yes: '✓', wrong: '!', skip: '–' }
+const LABEL = { yes: 'Yes', wrong: 'Something is wrong', skip: 'Skipped' }
+const S = { view: 'queue', at: 0, result: {}, words: {}, wrong: false, theme: 'light', lang: 'ru', stopped: false }
+const app = document.getElementById('app')
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+/** Text of a Markdown file as the page shows it: `code` and **bold**, a link as its words. */
+const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const place = (c) => ORDER.findIndex((o) => o.recipe === c.id) + 1
+const count = (r) => CHECKS.filter((c) => S.result[c.id] === r).length
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ result: S.result, words: S.words })) } catch { /* a page opened without storage keeps the answers until it closes */ } }
+
+const screens = {
+  text: (c) => `<div class="doc"><article><p class="muted src">${esc(c.source)} · ${inline(c.section)}</p><ul>${c.lines.map((l) => `<li class="${l.mark ? 'mark' : ''}">${inline(l.text)}</li>`).join('')}</ul></article></div>`,
+  pictures: (c) => { const pick = (key, values, name) => `<div class="lang" role="group" aria-label="${name}">${values.map(([v, label]) => `<button class="btn" data-pick="${key}" data-value="${v}" aria-pressed="${S[key] === v}">${label}</button>`).join('')}</div>`
+    return `<div class="picks">${pick('theme', [['light', 'Light'], ['dark', 'Dark']], 'Theme of the picture')}${pick('lang', [['ru', 'RU'], ['en', 'EN']], 'Language of the picture')}</div>
+      <div class="picture" id="picture" tabindex="0" role="region" aria-label="Picture"><img src="${esc(c.pictures[`${S.theme}-${S.lang}`])}" alt="${esc(c.title)}, ${S.theme}, ${S.lang}"></div>` },
+  app: () => `<div class="other"><div class="card"><h3>This check runs in its own window</h3><p>Окно worfy с Project-ом «Sample project» открывает агент. Если его нет — скажи агенту: проверка не открылась.</p><p class="muted">Это вторая копия worfy. Твоё обычное окно не трогай: Project-а «Sample project» в нём нет.</p></div></div>`,
+}
+
+function queueView() {
+  const done = Object.keys(S.result).length
+  const left = CHECKS.length - done
+  const hero = done === 0 && !S.stopped
+    ? `<div class="hero"><div class="grow"><h2>${CHECKS.length} checks are ready for you</h2><p class="muted">Их открывает агент и эта страница. Ещё ${ORDER.length - CHECKS.length} проверок между ними — сегодняшним способом. Остановиться можно на любой.</p></div><button class="btn primary big" data-act="resume">Start checking</button></div>`
+    : `<div class="hero"><div class="grow"><h2>${plural(done, 'answer is', 'answers are')} kept, ${left} left</h2><p class="muted">Ответы лежат в этом браузере и никуда не отправлены.</p></div><button class="btn" data-act="summary">Review answers</button>${left ? '<button class="btn primary big" data-act="resume">Continue</button>' : ''}</div>`
+  const rows = ORDER.map((o, i) => { const c = CHECKS.find((x) => x.id === o.recipe); const r = c && S.result[c.id]
+    return `<div class="row"><span class="ico">${c ? ICON[c.place] : ICON.stop}</span><div><div class="t">${i + 1}. ${esc(c ? c.title : o.today)}</div><div class="muted">${esc(c ? c.ref : o.ref)}</div></div>${r ? `<span class="res ${r}">${LABEL[r]}</span>` : `<span class="muted">${c ? PLACE[c.place] : 'Today’s way'}</span>`}</div>` }).join('')
+  return `<div class="bar"><h1>Acceptance: trial</h1></div><div class="queue"><div class="col">${hero}<section class="group"><h3>In this order <span class="muted">${ORDER.length}</span></h3><div class="rows">${rows}</div></section></div></div>`
+}
+
+function checkView() {
+  const c = CHECKS[S.at]
+  const segs = CHECKS.map((x, i) => `<button class="seg ${S.result[x.id] || ''} ${i === S.at ? 'now' : ''}" data-at="${i}" aria-label="Check ${place(x)}${S.result[x.id] ? ', ' + LABEL[S.result[x.id]] : ''}"${i === S.at ? ' aria-current="step"' : ''}>${SIGN[S.result[x.id]] || place(x)}</button>`).join('')
+  const head = `<div><p class="muted">${esc(c.ref)}</p><h2>${esc(c.title)}</h2></div>`
+  const words = S.words[c.id] || ''
+  const side = S.wrong
+    ? `<div class="scroll">${head}<div><div class="sub"><label for="w">What is wrong?</label></div><textarea id="w" placeholder="Своими словами">${esc(words)}</textarea></div><div class="prep">Уйдёт агенту вместе с номером проверки и сборкой копии ${esc(COPY_BUILD)}.</div></div>
+        <div class="answer"><button class="btn primary big" data-act="save" id="save" ${words.trim() ? '' : 'disabled'}>Save and go on</button><button class="btn" data-act="back">Back to the check</button></div>`
+    : `<div class="scroll">${head}<div><div class="sub"><span>Look here</span></div><ol class="look">${c.look.map((l, i) => `<li><span class="num">${i + 1}</span><div><b>${esc(l.do)}</b><span class="see">${esc(l.see)}</span></div></li>`).join('')}</ol></div>
+        <div><div class="sub"><span>Prepared by the agent</span></div><div class="prep"><ul>${c.prepared.map((p) => `<li><span>·</span><span>${esc(p)}</span></li>`).join('')}</ul><div class="not">${esc(c.not_real)} Nobody has judged the result yet: that is your answer.</div></div></div>
+        <div><div class="sub"><span>The item in the Ticket</span></div><p class="item">${inline(c.item_text)}</p></div></div>
+        <div class="answer ask"><button class="btn primary big" data-act="yes">Yes, it is right</button><button class="btn big warn" data-act="wrong">Something is wrong</button><button class="btn big" data-act="skip">Skip</button></div>`
+  return `<div class="bar"><h1>Check ${place(c)} of ${ORDER.length}</h1><div class="segs">${segs}</div><div class="grow"></div><button class="btn" data-act="later">Finish later</button></div>
+    <div class="check"><div class="stage" id="stage">${screens[c.place](c)}</div><aside class="side">${side}</aside></div>`
+}
+
+/** Between two checks of this page: the ones done today's way, which the agent leads. */
+function betweenView() {
+  const c = CHECKS[S.at]
+  const before = ORDER.slice(0, place(c) - 1).reverse()
+  const today = before.slice(0, before.findIndex((o) => o.recipe !== undefined) === -1 ? before.length : before.findIndex((o) => o.recipe !== undefined)).reverse()
+  return `<div class="bar"><h1>Acceptance: trial</h1><div class="grow"></div><button class="btn" data-act="later">Finish later</button></div><div class="queue"><div class="col"><div class="hero"><div class="grow"><h2>Next is a check done today’s way</h2>${today.map((o) => `<p class="muted">${ORDER.indexOf(o) + 1}. ${esc(o.today)} · ${esc(o.ref)}</p>`).join('')}<p class="muted">Агент прочитает пункт в чате. Когда ответишь ему, вернись сюда.</p></div><button class="btn primary big" data-act="on">Go on to check ${place(c)}</button></div></div></div>`
+}
+
+const asText = () => `Build of the copy: ${COPY_BUILD}\n${CHECKS.map((c) => `${place(c)}. ${c.ref}: ${S.result[c.id] ? LABEL[S.result[c.id]] : 'Not answered'}${S.result[c.id] === 'wrong' ? ` — ${S.words[c.id]}` : ''}`).join('\n')}`
+function summaryView() {
+  const n = count('yes') + count('wrong')
+  return `<div class="bar"><h1>Acceptance: trial</h1><div class="grow"></div><button class="btn" data-act="later">Back to the list</button></div><div class="queue"><div class="col">
+    <div class="hero"><div class="grow"><h2>${n} of ${CHECKS.length} checks answered</h2><p class="muted">Ничего не отправлено. Скопируй ответы и вставь их агенту: он запишет их через owner-check.</p></div><button class="btn primary big" data-act="copy">Copy answers</button></div>
+    <section class="group"><div class="rows">${CHECKS.map((c, i) => { const r = S.result[c.id]; return `<div class="row"><span class="ico">${ICON[c.place]}</span><div><div class="t">${place(c)}. ${esc(c.title)}</div><div class="muted">${esc(c.ref)}</div>${r === 'wrong' ? `<div class="words">“${esc(S.words[c.id])}”</div>` : ''}</div><div class="right"><span class="res ${r || 'none'}">${r ? LABEL[r] : 'Not answered'}</span><button class="btn link" data-at="${i}">Change</button></div></div>` }).join('')}</div></section>
+    <section class="group"><h3><label for="text">The same as text</label></h3><textarea class="copied" id="text" readonly>${esc(asText())}</textarea></section></div></div>`
+}
+
+const VIEWS = { queue: queueView, check: checkView, between: betweenView, summary: summaryView }
+function draw() { app.innerHTML = VIEWS[S.view](); document.querySelector('.seg.now')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const m = document.querySelector('.doc li.mark'); if (m) m.scrollIntoView({ block: 'center' }) }
+function open(i) { S.at = i; S.view = 'check'; S.wrong = false; S.stopped = false; draw() }
+/** The next check without an answer; a check done today's way that stands before it is named first. */
+function next(from) {
+  const all = [...CHECKS.keys()]
+  const i = [...all.slice(from), ...all.slice(0, from)].find((k) => !S.result[CHECKS[k].id])
+  if (i === undefined) { S.view = 'summary'; S.wrong = false; return draw() }
+  if (ORDER[place(CHECKS[i]) - 2]?.today === undefined) return open(i)
+  S.at = i; S.view = 'between'; S.wrong = false; draw()
+}
+const answer = (c, r) => { S.result[c.id] = r; save(); next(S.at + 1) }
+const ACT = {
+  resume: () => next(0),
+  on: () => open(S.at),
+  yes: (c) => answer(c, 'yes'),
+  skip: (c) => answer(c, 'skip'),
+  wrong: () => { S.wrong = true; draw(); document.getElementById('w').focus() },
+  back: () => { S.wrong = false; draw() },
+  save: (c) => { if ((S.words[c.id] || '').trim()) answer(c, 'wrong') },
+  later: () => { S.view = 'queue'; S.stopped = true; draw() },
+  summary: () => { S.view = 'summary'; draw() },
+  copy: () => { const text = document.getElementById('text'); text.select(); navigator.clipboard?.writeText(text.value).catch(() => document.execCommand('copy')) },
+}
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act], [data-at], [data-pick]')
+  if (!el) return
+  if (el.dataset.at !== undefined) return open(Number(el.dataset.at))
+  if (el.dataset.pick) {
+    // The same place of the other picture: the person compares, so the scroll stays.
+    const top = document.getElementById('picture').scrollTop
+    S[el.dataset.pick] = el.dataset.value
+    draw()
+    const picture = document.getElementById('picture')
+    const keep = () => { picture.scrollTop = top }
+    picture.firstElementChild.addEventListener('load', keep)
+    keep()
+    return document.querySelector(`[data-pick="${el.dataset.pick}"][data-value="${el.dataset.value}"]`).focus()
+  }
+  ACT[el.dataset.act](CHECKS[S.at])
+})
+app.addEventListener('input', (e) => {
+  if (e.target.id !== 'w') return
+  S.words[CHECKS[S.at].id] = e.target.value
+  document.getElementById('save').disabled = !e.target.value.trim()
+})
+// #state=<recipe, summary, between or wrong>: the page on one state with no answers in it, for screenshots
+function start() {
+  const name = new URLSearchParams(location.hash.slice(1)).get('state')
+  const at = CHECKS.findIndex((c) => c.id === name)
+  if (at >= 0) return open(at)
+  if (name === 'wrong') { open(0); return ACT.wrong() }
+  if (name === 'between') { S.at = 1; S.view = 'between'; return draw() }
+  if (name === 'summary') { S.view = 'summary'; return draw() }
+  try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) ?? '{}')) } catch { /* a damaged copy of the answers is not read */ }
+  draw()
+}
+start()
+</script>
+</body>
+</html>

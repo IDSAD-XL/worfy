@@ -33,7 +33,24 @@ import {
   WAITING_TEXT,
 } from '../update/store'
 import { SettingRow, SettingSwitch } from './controls'
+import type { SettingsRows } from './search'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+
+/** No block in a copy without Update: the search finds nothing there. */
+const updateOn = (): boolean => useUpdateStore.getState().snapshot?.enabled === true
+
+/** The rows of the block for the search of the window, part of the section's `searchRows` (GeneralSection.tsx). */
+export const updateRows = {
+  updates: { label: 'Updates', words: 'check now new version install upgrade restart', available: updateOn },
+  auto: { label: 'Update automatically', description: 'Build new versions of worfy in the background. worfy restarts only when you say so.', words: 'upgrade', available: updateOn },
+  wave: {
+    label: 'Install updates at a Wave boundary',
+    description:
+      'When an update is built, the Orchestrator finishes its Wave and starts no new one; worfy then restarts by itself once nothing works, and the Orchestrator continues its Epic. Waits 3 h at most.',
+    available: updateOn,
+  },
+  rollback: { label: 'Roll back to previous version', words: 'return downgrade undo update', available: updateOn },
+} satisfies SettingsRows
 
 /** The time of the last check: the clock today, the day and the clock before. */
 function checkedAt(at: string, now: Date = new Date()): string {
@@ -113,7 +130,7 @@ function UpdatesRow({ snapshot, version, now }: { snapshot: UpdateSnapshot; vers
 
   return (
     <SettingRow
-      label="Updates"
+      row={updateRows.updates}
       description={
         <>
           <span data-testid="settings-updates-status">{statusLine(snapshot, version, time)}</span>
@@ -177,11 +194,9 @@ function AutoUpdateRow() {
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label="Update automatically"
+      row={updateRows.auto}
       description={
-        problem === undefined ? (
-          'Build new versions of worfy in the background. worfy restarts only when you say so.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-updates-auto-problem">
             Not saved: {problem}
           </span>
@@ -210,11 +225,9 @@ function WaveBoundaryRow() {
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label="Install updates at a Wave boundary"
+      row={updateRows.wave}
       description={
-        problem === undefined ? (
-          'When an update is built, the Orchestrator finishes its Wave and starts no new one; worfy then restarts by itself once nothing works, and the Orchestrator continues its Epic. Waits 3 h at most.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-updates-wave-problem">
             Not saved: {problem}
           </span>
@@ -242,7 +255,7 @@ function RollbackRow({ snapshot }: { snapshot: UpdateSnapshot }) {
   const off = previous === null || asking
   return (
     <SettingRow
-      label="Roll back to previous version"
+      row={updateRows.rollback}
       description={
         <>
           {previous === null ? 'No previous version is kept.' : `Return to worfy ${updateVersionLabel(snapshot, previous.version)}. Automatic updates wait for the next commit on main.`}

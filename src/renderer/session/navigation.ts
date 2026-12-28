@@ -8,8 +8,10 @@
 //
 // The Session view remembers the last Session opened in each Project, not one for the window
 // (worfy-polish ticket 44): back in a Project, the Session tab shows that Project's last Session
-// again, or its Orchestrator once that Session's Node is closed, archived or hidden. The memory
-// lives as long as the window; nothing of it is saved.
+// again. The memory lives as long as the window; what is saved is the row of tabs over the view
+// (session-tabs.ts, worfy-polish ticket 552): every Session opened here gets a tab there. Once the Node
+// of the Session shown is closed, archived or hidden, its tab leaves and the one next to it shows
+// (SessionTabs.tsx, showInstead).
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { isSourceNodeId, shownOnCanvas } from '../../shared/layout/derived'
@@ -20,6 +22,7 @@ import { OPEN_ON_DEFAULT, openOnOf, type OpenOn } from '../../shared/settings/ap
 import { hasPreloadBridge, invoke, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import type { ShellView } from '../shell/Toolbar'
+import { noteNodes, noteOpened } from './session-tabs'
 
 /** The Node whose Session the Session view shows, and the Project it belongs to. */
 export interface OpenedSession {
@@ -172,8 +175,9 @@ const onCanvas = (opened: OpenedSession, nodes: readonly LayoutNode[] | undefine
   return node !== undefined && shownOnCanvas(node)
 }
 
-/** Clears the Project's `offCanvas` once its last Session's Node is on the Canvas in `nodes`. */
+/** Clears the Project's `offCanvas` once its last Session's Node is on the Canvas in `nodes`; its tabs note their Nodes. */
 function noteLayout(projectId: string, nodes: readonly LayoutNode[] | undefined): void {
+  noteNodes(projectId, nodes)
   const { opened, offCanvas } = useNavigation.getState()
   const last = opened[projectId]
   if (offCanvas[projectId] === true && last !== undefined && onCanvas(last, nodes)) useNavigation.setState((state) => ({ offCanvas: without(state.offCanvas, projectId) }))
@@ -196,24 +200,39 @@ function followLayouts(): void {
   }
 }
 
+/** The store with `opened` as the last Session of the Project; null: none, its Orchestrator. */
+function shows(state: NavigationStore, projectId: string, opened: OpenedSession | null): Pick<NavigationStore, 'opened' | 'offCanvas'> {
+  if (opened === null) return { opened: without(state.opened, projectId), offCanvas: without(state.offCanvas, projectId) }
+  const placed = onCanvas(opened, currentLayout(projectId)?.nodes)
+  if (!placed) followLayouts()
+  return {
+    opened: { ...state.opened, [projectId]: opened },
+    offCanvas: placed ? without(state.offCanvas, projectId) : { ...state.offCanvas, [projectId]: true },
+  }
+}
+
 /**
- * Shows the Session view on the Session behind a Node, the last one of its Project from now on,
- * and tells main the user opened it: a `touch` of the Node, so the automatic archive leaves it for
+ * Shows the Session view on the Session behind a Node, the last one of its Project from now on, on a
+ * tab of its own (session-tabs.ts), and tells main the user opened it: a `touch` of the Node, so the automatic archive leaves it for
  * a while (ADR-0076, point 2). Not from a read-only screen, which writes nothing, and not for a
  * Subagent's Node, which the Layout does not keep. The touch is sent without a screen: it is no
  * step of the undo history.
  */
 export function openSession(opened: OpenedSession): void {
-  const placed = onCanvas(opened, currentLayout(opened.projectId)?.nodes)
-  if (!placed) followLayouts()
   startDecided = true
-  useNavigation.setState((state) => ({
-    view: 'session',
-    opened: { ...state.opened, [opened.projectId]: opened },
-    offCanvas: placed ? without(state.offCanvas, opened.projectId) : { ...state.offCanvas, [opened.projectId]: true },
-  }))
+  noteOpened(opened, currentLayout(opened.projectId)?.nodes)
+  useNavigation.setState((state) => ({ view: 'session', ...shows(state, opened.projectId, opened) }))
   if (readOnlyNow() !== null || isSourceNodeId(opened.nodeId)) return
   void invoke('layout.apply', { projectId: opened.projectId, op: { op: 'touch', id: opened.nodeId } }).catch(() => undefined)
+}
+
+/**
+ * What the Session view of a Project shows from now on, in the place of a Session whose tab went (SessionTabs.tsx):
+ * another tab's Session, or null, its Orchestrator. The view on screen stays, and main hears nothing: the person did not
+ * open it.
+ */
+export function showInstead(projectId: string, opened: OpenedSession | null): void {
+  useNavigation.setState((state) => shows(state, projectId, opened))
 }
 
 let turnAsks = 0
@@ -263,7 +282,7 @@ export function useOpenedSession(projectId: string): OpenedSession | null {
 
 /**
  * What a double click on a Layout Node opens (OrchestratorNode.tsx, SessionNode.tsx), for the
- * Session picker and the sidebar's rows in the Session view: the Orchestrator; a Session worfy runs
+ * tabs of the Session view and the sidebar's rows in the Session view: the Orchestrator; a Session worfy runs
  * on its Node live while it runs (`running`), else read-only from the transcript it saved; a
  * Session started outside worfy read-only. null for any other Node, and for a Session Node that
  * never had a Session.
@@ -289,7 +308,7 @@ export function nodeSession(node: LayoutNode, projectId: string, running: boolea
  */
 export async function openOrchestrator(projectId: string): Promise<string | undefined> {
   startDecided = true
-  useNavigation.setState((state) => ({ view: 'session', opened: without(state.opened, projectId), offCanvas: without(state.offCanvas, projectId) }))
+  useNavigation.setState((state) => ({ view: 'session', ...shows(state, projectId, null) }))
   // A read-only screen (worfy-link ticket 25) only shows the Orchestrator: starting it is a write.
   if (readOnlyNow() !== null) return undefined
   const result = await invoke('orchestrator.open', { projectId })

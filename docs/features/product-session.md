@@ -29,12 +29,12 @@ Modes menu: that menu belongs to the Orchestrator.
 
 **The screen.** The Session view of a Product Session is built as the owner's prototype draws it. Its header, 48 px on
 the toolbar's background, holds a violet "Product Session" label, "Product Session" and the topic of the Mind map (the
-Project's name until a topic is known), the Vendor, the state, the Session switcher, the share of accepted advice (see
-the last section) and Interrupt. The share shows only once the Project has advice, decided or not. It has no Model,
+Project's name until a topic is known), the Vendor, the state, the share of accepted advice (see
+the last section) and Interrupt. The tabs of the open Sessions stand over it, as over every Session
+([Sessions](sessions.md)). The share shows only once the Project has advice, decided or not. It has no Model,
 Effort, Permissions, Cost, "Hide tools", layout switch or "← Orchestrator": the header has no icon for that arrow to
 stand in place of, and the room it took was the share's. When the header is short of room, the share gives way first:
-it ends in "…", and in a narrow header it is gone. The Session switcher is never narrower than 140 px and shows the
-Session's name, ending in "…" when it is long, with the whole name in its tooltip. A narrower header shows the state as
+it ends in "…", and in a narrow header it is gone. A narrower header shows the state as
 its icon alone, the word in its tooltip and for a screen reader, and the narrowest leaves the Vendor to the chat's
 heading, so Interrupt stays in sight down to the smallest window. Its body is three parts side by side:
 
@@ -122,7 +122,7 @@ The input field keeps about 126 px in a chat as narrow as the agents list leaves
 - The input field is one line, as in the prototype: the attach button, a field in the interface font, and an icon
   Send button (an arrow, named "Send", its tooltip "Send (⏎)"). Both buttons are as tall as the one-line field and stay
   at its bottom edge as the field grows. The line has no Interrupt of its own: the header's Interrupt stops the turn,
-  and so does Esc in the field. Return sends; during a turn it queues the message. It keeps attaching a file or a
+  and no key does. Return sends; during a turn it queues the message. It keeps attaching a file or a
   picture. It has no pickers, context meter, queue chip or hints.
 - A message sent while a turn runs waits in the Session's queue, and the chat shows it at once: the owner's bubble,
   dimmed, with "queued" and no number, last in the chat, below the status line and below whatever the advisor
@@ -289,7 +289,7 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
 | `src/shared/product/paths.ts` | `productFolder` and the names of a topic folder |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | The two entries "New Product Session" |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | The header, the body, the chat's heading and the agents strip |
-| `src/renderer/session/SessionPicker.tsx`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/session.css` | The header short of room: the switcher's floor and tooltip, the state chip's word, what gives way and in which order |
+| `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/session.css` | The header short of room: the state chip's word, what gives way and in which order |
 | `src/renderer/session/ProductAgentsList.tsx`, `src/renderer/session/product-agents.ts` | The agents list: names, states, the critic's objections |
 | `src/renderer/session/ProductRailPanels.tsx` | The Critic, Idea generator and Drafts panels of the strip |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: the rows the chat shows; the input field's items it leaves out; `chatQueue`: the queue as the chat draws it |
@@ -322,7 +322,7 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
   strip, its four panels and the Node.
 - `test/e2e/new-product-session.spec.ts`: the Command palette entry in the running app.
 - `test/e2e/product-session.spec.ts`: among others, the header from a wide to the smallest window — the share gives
-  way first, the switcher keeps its name, Interrupt stays inside.
+  way first, the title keeps its width, Interrupt stays inside.
 - `test/e2e/product-session.spec.ts` (question and permission cards), `test/unit/waiting-requests.test.tsx`,
   `test/contract/permissions.test.ts` (`agent.requests`): the cards of the Session and its Subagents in the narrow chat,
   and the open requests a reloaded window asks main for.

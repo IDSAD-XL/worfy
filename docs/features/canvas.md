@@ -163,6 +163,9 @@ not pinned and not touched by the user within the threshold, once one of these h
   Canvas. Never turns the rule off.
 - "…and when their Ticket is done" is on (default) and its Ticket is done, an hour after the last record.
 
+Opening the Session, moving its Node or restoring it from the Archive is a touch. "Tidy up" and "Arrange by Epic" are not,
+nor is their ⌘Z.
+
 A transcript that tells no time counts from the Node's last touch. The last record of a Codex Session is the last change
 of its thread, which worfy asks Codex for in the folder of every Vendor account, and only when the rule has a Codex Node
 to decide on. While Codex does not answer within 10 seconds, or cannot be read in one of the folders, its Nodes stay; the
@@ -176,11 +179,14 @@ account, only when the rule asks Codex about another Node of the Project. A rest
 old place if clear, otherwise to the nearest clear place. The palette's "Archive finished sessions now" is one step of
 ⌘Z, and uses 24 h while the setting is Never. Archive on the line under a Session Node's header archives that Node
 alone, at once, as one step of ⌘Z. It is inactive, saying why, while the Session runs, before it has started, and on a
-Node with Keep or pinned. A Product Session's Node never goes by itself: neither threshold, the Ticket rule nor
+Node with Keep or pinned. The sidebar's group "Finished" ([Sessions](sessions.md#session), Finished Sessions in the
+sidebar) lists the finished Sessions with the same Archive on each row, and "Archive all" takes every one that can go,
+without the threshold, as one step of ⌘Z with the same toast; Undo there takes back that step. A Product Session's Node never goes by itself: neither threshold, the Ticket rule nor
 "Archive finished sessions now" takes it, so it stays on the Canvas until the user presses its Archive, and Settings →
 Canvas says so under the threshold. One already in the
 Archive stays there until restored. A Node on which a restart left a cut-off turn or a queue that still
-waits does not go by itself either ([Session](sessions.md#session), After a restart): only its own Archive takes it.
+waits does not go by itself either ([Session](sessions.md#session), After a restart): its own Archive takes it, on the
+Node or in the sidebar, and "Archive all" too when no message of yours waits in that queue.
 
 Every 10 minutes main reads only the Projects where the rule can decide otherwise than the last time: their Layout, the
 archive's settings, the live Sessions of their Nodes, the Nodes a restart left something on, their worktrees or
@@ -278,6 +284,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/renderer/canvas/snapping.ts`, `src/renderer/canvas/NodeResizeClamp.tsx` | Snapping, and the resize stop |
 | `src/renderer/canvas/pinning.ts` | Screen and plane coordinates of a pinned Node, the toolbar's place |
 | `src/renderer/canvas/history.ts` | Undo and redo |
+| `src/renderer/canvas/archive-now.ts`, `src/renderer/canvas/archive-toast.ts` | "Archive finished sessions now", "Archive all", and the toast with Undo |
 | `src/renderer/canvas/nodes/note-unsaved.ts` | The text of a Note main did not take: kept, compared with main's, sent again |
 | `src/renderer/canvas/tidy.ts`, `src/renderer/canvas/arrange-by-epic.ts` | The two layout commands |
 | `src/renderer/canvas/overlays/` | Menu, toolbar, Trash, Archive, minimap, read-only notice, snap guides |

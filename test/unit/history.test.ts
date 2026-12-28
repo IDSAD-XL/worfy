@@ -640,6 +640,69 @@ describe('history: a drag of several Nodes (moveMany, ADR-0038)', () => {
   })
 })
 
+describe('history: the undo of one step a toast names (undoStep, worfy-polish 553)', () => {
+  beforeEach(() => {
+    note('a')
+    note('b', { x: 400 })
+  })
+
+  it('takes back that step alone, wherever it stands, and ⌘Z goes on with the rest', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await user({ op: 'move', id: 'b', x: 400, y: 500 })
+    expect(await history().undoStep(step)).toBeUndefined()
+    expect([nodeOf('a')?.y, nodeOf('b')?.y]).toEqual([0, 500])
+    expect(history().size).toBe(1)
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('b')?.y).toBe(0)
+  })
+
+  it('a step undone already is not undone again', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await history().undo()
+    sent = []
+    expect(await history().undoStep(step)).toBe(false)
+    expect(sent).toEqual([])
+  })
+
+  it("a refusal is main's reason, and the step stays for ⌘Z", async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await user({ op: 'move', id: 'b', x: 400, y: 500 })
+    agent({ op: 'remove', id: 'a' })
+    expect(await history().undoStep(step)).toEqual(expect.any(String))
+    expect(history().size).toBe(2)
+    expect(history().latest).not.toBe(step)
+  })
+
+  it('on a read-only screen it sends nothing, says why, and the step stays for when it may again', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const { answerReadOnly } = await import('../../src/renderer/projects/read-only-now')
+    answerReadOnly(() => 'read-only access')
+    try {
+      expect(await history().undoStep(step)).toBe('read-only access')
+      expect(sent).toEqual([])
+      expect(history().latest).toBe(step)
+    } finally {
+      answerReadOnly(() => null)
+    }
+    expect(await history().undoStep(step)).toBeUndefined()
+    expect(nodeOf('a')?.y).toBe(0)
+  })
+
+  it('waits for the undo asked before it: a step ⌘Z has just taken back is not undone twice', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const [byKey, byToast] = await Promise.all([history().undo(), history().undoStep(step)])
+    expect([byKey, byToast]).toEqual([true, false])
+    expect(sent).toHaveLength(1)
+  })
+})
+
 describe('history: a group move one of whose Nodes is gone (worfy-polish 395)', () => {
   const tidyUp: LayoutOpInput = { op: 'moveMany', arrange: true, moves: [{ id: 'n', x: 0, y: 0 }, { id: 's', x: 300, y: 0 }, { id: 'b', x: 600, y: 0 }] }
   const xs = () => ['n', 's', 'b'].map((id) => nodeOf(id)?.x)

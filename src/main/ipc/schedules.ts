@@ -6,7 +6,8 @@
 // src/main/link/ipc-adapter.ts) sees the Schedules of the Projects it sees: those of the list that are not kept on this
 // Machine only (`localOnly`, as in `projects.list`). Any other Schedule does not exist for it. The link's own filter
 // reads the Project a call names, and these calls name a Schedule, so the filter is here. What a Schedule or a line of its
-// history quotes goes there masked (worfy-polish ticket 290): the prompt, and why a run failed, was skipped or waits.
+// history quotes goes there masked (worfy-polish ticket 290): the prompt, why a run failed, was skipped or waits, and why
+// it went without the Project's skills.
 import {
   NEXT_RUNS,
   schedulesAccept,
@@ -111,11 +112,12 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
       delete shown.closing
       return runForLinked(textsOf, cwd, shown)
     }
-    const { outcome } = run
     const text = (words: string): string => masked(textsOf, { id: run.sessionId, cwd }, words, SCHEDULE_REASON_MAX)
-    if (outcome?.kind === 'needs-you' || outcome?.kind === 'error') return { ...run, outcome: { ...outcome, reason: text(outcome.reason) } }
-    if (outcome?.kind === 'skipped' && outcome.detail !== undefined) return { ...run, outcome: { ...outcome, detail: text(outcome.detail) } }
-    return run
+    const shown = { ...run, ...(run.skillsMissing === undefined ? {} : { skillsMissing: text(run.skillsMissing) }) }
+    const { outcome } = run
+    if (outcome?.kind === 'needs-you' || outcome?.kind === 'error') return { ...shown, outcome: { ...outcome, reason: text(outcome.reason) } }
+    if (outcome?.kind === 'skipped' && outcome.detail !== undefined) return { ...shown, outcome: { ...outcome, detail: text(outcome.detail) } }
+    return shown
   }
 
   const pathOf = (projectId: string): string | null => deps.projects().find(({ id }) => id === projectId)?.path ?? null

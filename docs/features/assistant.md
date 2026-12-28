@@ -31,7 +31,7 @@ introduced itself, and the user has neither turned it on nor refused it.
   "Turn on and meet" and "Not now". Either answer goes on to the checks of First run.
 - An existing user gets one notice in the corner: "New: Assistant, worfy’s own agent, tells you what waits across your
   Projects and why. It is off until you turn it on.", with "Meet Assistant" and "Not now". "Not now" refuses the offer
-  for good. "Meet Assistant" opens the Assistant's section. A notice closed any other way does not come back.
+  for good. "Meet Assistant" opens the Assistant's section, and the sidebar when it is collapsed or hidden. A notice closed any other way does not come back.
 - While the offer stands, a card "Meet Assistant" heads the Assistant's section, above the list, with "Turn on and meet"
   and "Not now".
 
@@ -114,7 +114,7 @@ The buttons of an item:
 |---|---|
 | **Open** | Goes to the subject: a Session to its Node, a PR to the Pull requests view, a red main branch to the PR whose merge turned it red, a Ticket or a Run to the Pipeline board, a message to its page in Slack or Jira, a Health check row to Health check, anything else to its Project |
 | **Prepare** | Shows the Session the Assistant (or worfy) wrote for it, before anything starts |
-| **Snooze** | Hides it until a time: "In 1 hour", "In 3 hours", "Next work hours", or "Until something changes" — the next event on its subject |
+| **Snooze** | Hides it until a time: "In 1 hour", "In 3 hours", "Next work hours", or "Until something changes" — the next event on its subject; for a message of Slack or Jira also another message of its thread or issue |
 | **Dismiss** | Closes it; its duty counts it as declined |
 | Like, dislike | Below |
 
@@ -183,7 +183,7 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 
 - It is written only while the Summary tab can be seen and something changed since the last text: an answer of the
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
-  writes while it still works is no change. With another tab, another section of the sidebar, a hidden sidebar or window, or nothing changed
+  writes while it still works is no change. With another tab, another section of the sidebar, a collapsed or hidden sidebar, a hidden window, or nothing changed
   there is no request.
 - A change marks the whole text "Updating…" at once, above it; the old text stays, muted with its labels, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
@@ -211,7 +211,8 @@ does, then scrolls, and is one line again after a send. What is typed and not se
 another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
-answered. What I did until then stays." after the next start.
+answered. What I did until then stays." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
+another section, is in sight when it is back.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
 there on its own wakes.
@@ -277,7 +278,7 @@ the mark "estimate" (see "Wakes, the daily limit and usage").
 #### On a Linked machine
 
 A window that shows a Linked machine's Projects shows in this section only "Assistant works with the Projects of its own
-machine. Open it there."
+machine. Open it there.", unless the two machines share one Assistant (see the next section).
 
 Waits of this Machine shows, for each Linked machine, a group "On PC · read-only": what its own Assistant shows now,
 each item with its text, time, Urgent mark, Project, duty and source, and the mark "Read-only". The items have no
@@ -293,10 +294,42 @@ place of the values Masking hides ([Masking](masking.md)).
 Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). worfy has
 no control that makes such a pair yet; this is how the list behaves in one. The Assistant works on one Machine of the
 two, its home. The list there holds the items of both Machines, each under its own Project; a Project both have under the
-same folder path stays two. The other Machine then has no "read-only" group, and the rules of its Projects are duties too.
+same folder path stays two. An item and a line of the Journal of the other Machine have its name in a chip, and the
+Journal holds what was done on both, by time. The other Machine then has no "read-only" group, and the rules of its
+Projects are duties too.
 
-Open, Snooze, Wake now and Dismiss work on an item of the other Machine as on an own one. That Machine makes the change,
-so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
+**On the other Machine** the section is the same screen as at the home, with "Works on Mac" under the status: Waits,
+Summary, Journal and Chat, up to date within about a second. A click there is done at the home and shows on both. The
+speech card and the number on the icon follow the same screen. What the other Machine sees goes by its access level at
+the home (Settings → Linked machines there):
+
+| State | What the other Machine shows |
+|---|---|
+| Full access | everything works |
+| Read only | everything is shown; only Open works, and the tooltip of every other button says why |
+| Off | "Assistant is on Mac", and to turn on access there |
+| No connection | "Assistant is on Mac, offline", and what to do when Mac is gone for good |
+| The Assistant is on its way there | "Moving to Mac. It continues when Mac is connected" |
+| The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
+
+In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
+
+What the chat may do, it does at the home: with the files, the logins and the choice under "What the chat may do" of that
+Machine. A question of Claude Code is answered only there. The other Machine shows a card without buttons, "Assistant waits
+for your answer on Mac", and the same marks; the command itself does not go to it.
+
+The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
+Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
+home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
+Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone.
+
+**Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
+their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
+"[redacted]" ([Masking](masking.md)).
+
+Open of an item of the other Machine opens its Project there; in a window of this Machine the view changes to that
+Machine's Projects, and the Session or the pull request is then one click further. Snooze, Wake now and Dismiss work on it
+as on an own one. The other Machine makes the change, so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
 
 - the other Machine is offline, or its access is Read only or Off;
 - the item changed there meanwhile: "This item changed meanwhile: look at it again";
@@ -304,8 +337,40 @@ so it may not come through. The click then says why, and the item, its Snooze an
   keeps the Snooze only if the item is snoozed there.
 
 A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
-that Machine cannot be asked, its last known items stay in the list, dimmed. They wake nobody and give no system
+that Machine cannot be asked, its last known items stay in the list, dimmed, each with the time they are of and the reason.
+An item whose Snooze cannot end because the other Machine gives only Read only says so. They wake nobody and give no system
 notification, and those already told of are not told of again after the connection is back.
+
+While a click waits for its answer, its buttons are inactive. When the connection breaks before the answer to a message of
+the chat, worfy says that it may have been sent, and the text stays in the box: look at the chat before you send it again.
+worfy never sends a click twice by itself.
+
+**Prepare** works for a Project of either Machine. Start makes the Session on the Machine of the Project, with exactly the
+text shown; for a Project of the other Machine this needs its Full access, else the item has no Prepare. The proposal and
+the dialog name that Machine: "Starts in shop, on the Canvas of Mac". When the answer
+is lost, "May have been started: check the Canvas"; look there first, for Start can be pressed again. When the Session was made but the text did not reach it, the dialog
+says so, keeps the text and starts no second Session. A text with a placeholder, "[redacted]" or "Not shown here" starts no Session when
+the click or the Project is of the other Machine: a new Session does not know the hidden value. Take it out of the text, or start the Session by hand.
+
+One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
+started, was made already, or the proposal is no longer there.
+
+The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
+while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
+and commitments. From then on that Machine does the closed list of actions in its own Projects by itself, also while the
+home sleeps: a Session refused by the Limits goes on after their reset, an idle Orchestrator is woken. With Full access the
+Assistant itself may act there too, by the same modes: that Machine checks everything again, writes the text and keeps the
+journal row. What its closed list did not help with wakes the Assistant at the home once the two are connected. An item
+the Assistant closes there closes with its why, as an own one.
+
+While the two are not connected, the other Machine goes on by the duties it took last. So a mode lowered at the home, or
+the Assistant turned off there, reaches it only once they are connected again. After the Assistant was turned off and on,
+that Machine does nothing until it has taken the duties anew.
+
+Lowered to Read only or Off, that Machine stops acting at once; Full access again, and it goes on. It never acts for a
+third Linked machine. Start Autopilot and Schedules are confirmed on the Machine of the Project, so the Assistant proposes
+neither there and names the Machine to start them on. It does not read the workflow, the PRs, the Autopilot Runs and the
+Schedules of the other Machine yet.
 
 ### How it works
 
@@ -357,22 +422,59 @@ window only draws it and sends every click back to main. An item counts as shown
 shows it: in the open section on Waits, or on the speech card, and only while the Assistant is on. Snoozes, ratings,
 the conversation (its last 200 messages) and what the speech card told of when it was last closed are in the section's
 own file. Nothing here runs a model or sends anything out
-of worfy. Every channel `assistant.*` is local to this Machine, except `assistant.waiting`, which a Linked machine reads
-([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
+of worfy, but for the pair of machines below. Every channel `assistant.*` is local to this Machine, except
+`assistant.waiting`, which a Linked machine reads ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
 
 **The items of the other Machine of a pair.** The home reads them over `assistantHome.items` when the two connect and
-each time `assistantHome.itemsChanged` says that something changed, at most once a second, and keeps the last answer in
+each time `assistantHome.itemsChanged` says that something changed (an item, the list of Projects, a new line of its
+journal), at most once a second, and keeps the last answer in
 `assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
 and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
 its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
 leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
-  the same mark sent twice does no harm.
+  the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
+  that Machine refuses it for an item worfy checks again itself, and unless the Assistant is on, works at the home and has
+  Full access there.
 - A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
   item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
 - What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
   cleaned while the other Machine cannot be asked: a missing item then says nothing.
+
+**The screen on the other Machine of a pair.** The window there asks its own main over `assistant.*`, as everywhere. Main
+goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`, the screen comes over
+`assistantHome.open` and `assistantHome.changed`, `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
+here, and the settings of the home are refused, and so is an answer to a question of the chat: of these only the number goes over, `asks`. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
+at the home. A third Linked machine is refused with Full access too.
+
+- The home sends the whole screen after a change, at most once a second and one at a time, the last one always: over a slow
+  connection the screens between are left out. The chat goes only when it
+  changed, for a full one is the largest part of the screen. A screen equal to the last one does not go.
+- Every Project, item and line of the Journal goes under the name the other Machine turns into its own; an item's own id,
+  which may hold a text of its source, does not go.
+- The receiver holds the screen to its own schema. One it does not know is not shown, and the versions both Machines said
+  when they connected tell which worfy is older. After one it did not know it asks for the whole screen again, for the chat
+  that went with it.
+- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
+
+**What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
+of the Machine that acts: the caller is the Machine of the pair, its record has the same version, and the Assistant is on,
+works there and still has Full access.
+
+- `assistantHome.serve` takes the duties, their counters and rules, and the work hours and checks in force. Of the counted
+  items only those of the other Machine go. They go once that Machine has said that it holds the record of the pair in
+  force. A call that fails is made again a minute later; a worfy too old for the call is asked again only over another
+  connection. A duty narrowed to Projects of the home alone covers none on the other Machine. `assistant/served.json`
+  there names the home whose settings are in force and the version of the record they came under. The closed list runs
+  only while both are those of the record, also after a restart of worfy without the home.
+- `assistantHome.act` takes an action of the closed list and an item, and no text. The answer is the journal row, without
+  the item's text. When the answer is lost, the Assistant is told that the action may have been done.
+- The other Machine runs one closed list at a time. When the Assistant moves there, its own takes the place of the one for the
+  pair, and the Sessions that waited for the Limits then are not continued, as after a restart of worfy.
+- The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the
+  home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
+  pair wake nobody.
 
 ### Implementation
 
@@ -386,6 +488,10 @@ leaves out its local-only Projects and the items of no Project, and masks every 
 | What waits on a Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
 | The items of the other Machine of a pair: the snapshot, the joined list, the names of Projects and items | `src/main/assistant/home/partner-items.ts`, `src/main/assistant/home/joined-core.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/assistant/home/ids.ts` |
 | What a Machine gives the home of its pair, and who may ask | `src/main/ipc/assistant-home.ts`, `src/shared/ipc/assistant-home.ts`, `src/main/assistant/home/caller.ts` |
+| The screen on the other Machine of a pair: what goes, the names, the clicks, the states | `src/shared/ipc/assistant-home-view.ts`, `src/main/ipc/assistant-home-view.ts`, `src/main/assistant/home/screen.ts`, `src/main/assistant/home/forward.ts`, `src/main/assistant/home/forward-app.ts`, `src/renderer/assistant/home.ts` |
+| Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
+| What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
+| The duties and the actions on the other Machine of a pair | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -395,6 +501,10 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
+`test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
+`test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
+`test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
+`test/unit/assistant-home-serve.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
@@ -520,7 +630,8 @@ is off checks nothing.
   issues where the user is the assignee, the reporter or a watcher, and comments that mention the user. One item per
   change: a new issue, a comment, a change of status, assignee, priority, due date or another field. The user's own
   changes are not reported. Urgent: the issue blocks others or has the highest priority, or the change asks the user for
-  something today. Open goes to the issue.
+  something today. Open goes to the issue. Every Jira site the connector reaches is searched; the same issue key on two
+  sites is two issues. With two such connectors the check reads the first one Claude Code lists as connected.
 
   The checks of Slack and Jira cost tokens, so each runs only while its switch and its duty ("Slack", "Jira") are both
   on.
@@ -535,7 +646,11 @@ is off checks nothing.
   does not count at all, and of one check in both the later one counts: a failure that passed when it was run again is
   not red. In both cases the newer run must have started no earlier than the cancelled or failed check ended; a run that
   went beside it changes nothing. A later check that was skipped or cancelled changes nothing. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
-  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green.
+  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green. A
+  red branch shows since when it is red only when each check that failed in the first red commit passed in an earlier one of
+  the last 20, or was not in CI there yet, or when the branch has fewer commits. A push of documents that skipped the
+  failed check does not show it. Without a start seen, the item worfy has stays as it is, also a dismissed one, until
+  a check reads the branch green; when worfy has none, the new item names no PR.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen
@@ -547,9 +662,19 @@ off its interval. While the Mac sleeps or worfy is closed nothing runs; afterwar
 the last success. The first check of Slack or Jira looks one day back. One run may take 10 minutes; a run still going
 then counts as failed.
 
+**What a check of Slack or Jira reads twice.** Each check looks 5 minutes further back than the last success: a source may
+show a message late, and this computer's clock may be up to 5 minutes ahead of the source's. When the last success lies
+in the future, because the clock was set back, the check looks one day back. A message read again gives nothing new,
+whatever Project the check names for it this time, and stays dismissed or closed; one changed since stays in the Project
+it is in. A Slack message is known by its id alone, which holds its time. The search in Jira itself goes 10 minutes further
+back, since Jira counts from the moment of the search by its own clock; the check leaves out what is older than the time
+above. An answer holds up to 30 entries; when more came, the next check goes on from the newest of them. When 30 or
+more are of one moment, it goes on after that moment: more of that moment may be missed, and the log says so.
+
 **Failures.** A check of Slack or Jira fails when the connector is not there or waits for a sign-in to claude.ai, the
-call is refused or has no answer, the answer is out of form, every entry of it fails the form, or it takes too long. The
-next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
+call is refused or has no answer, the answer is out of form, every entry of it fails the form, a found message could not
+be written to the disk, or it takes too long. With several connectors for the source it fails while one of them is not
+connected, and names that one; one turned off in Claude Code does not count. The next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
 next check at 14:20", with "Check now", and under it "Last failure: " with the reason of the last failed run. The reason
 holds nothing Slack or Jira wrote and names no other connector. When the connector is not connected, it says where to
 connect it: claude.ai → Settings → Connectors; when Claude Code lists none for the source, it names the network too. An error on the way is told by its stage — listing the claude.ai
@@ -596,7 +721,7 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 | A check that runs only while its duty is on | `src/main/assistant/duties/while-enabled.ts` |
 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
-`test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
+`test/unit/assistant-source-check.test.ts`, `test/unit/assistant-source-windows.test.ts`, `test/unit/connector-check-options.test.ts`,
 `test/unit/assistant-slack-recipe.test.ts`, `test/unit/assistant-jira-recipe.test.ts`,
 `test/unit/assistant-main-ci-check.test.ts`, `test/contract/assistant-connector-isolation.test.ts`.
 
@@ -613,9 +738,30 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 | Morning | For the items that began to wait before the work hours of today: once a work day at most, at the first moment of the work hours worfy sees — at their start, or later when the Mac wakes or worfy starts. With no such item there is no morning wake |
 | The user's message | At once, at any hour |
 
-An item goes to the Assistant once; a new event in it makes it wait again. Items the user has seen, snoozed or dismissed
-do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
-Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the settings of a
+An item is told to the Assistant once: it counts as told when a Session answered the wake, or the user's message, that
+carried it. A new event in it makes it wait again. After any other end its items wait again, and so does the morning wake:
+
+- **A cause outside the items**: the Limits refused, no network, a service or sign-in that failed, Claude Code that did not
+  start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
+  counts unless such a cause ended it too. The next message of the user takes these items at once.
+- **The Session broke off or ran out of time.** One of its items may be the reason, so an hour later they go in groups of
+  half the size, one Session at a time, until the one that breaks them is alone. For 20 items with one bad among them that
+  takes 13 Sessions at most, for a break by chance two more. Each counts toward the daily limit. After more than three
+  breaks in a row without an answer the pause doubles each time, up to a day.
+- **An item broke three Sessions alone.** It is not given up: it is tried once a day at most, also after a new event, and
+  only while less than half of the daily limit is used (with a limit of 1 not at all). The other items do not wait for it.
+- **worfy was closed during the wake.** That is no failure: the items go once worfy runs again. A try past the daily limit
+  counts then, for its Session may have run.
+
+An answer to any wake or message ends the wait at once, but for an item that goes once a day. An item that came after the
+failure does not wait with the others. An item a Session broke on goes with no message of the user.
+
+The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or
+says that several in a row broke whatever they carried.
+
+Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
+Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
+items of one Project cannot be read, that Project alone is left out, what the Assistant was told of it stays, and worfy looks again each minute. While the settings of a
 Project cannot be read, the items of its own rules wait; they go within an hour after worfy can read them. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
 for the batch.
 
@@ -623,7 +769,8 @@ for the batch.
 limit. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
 only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily limit of automatic wakes", 1 to 200),
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
-midnight. A wake counts once it goes, also when its Session fails to start.
+midnight. A wake counts once it goes, also when its Session gives no answer; the tries after an outside cause are the exception. What a request of the
+Assistant, of Summary or of a check of a source is told of the Limits, a refusal above all, holds the next wake too.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is
@@ -639,15 +786,16 @@ Assistant, in the [Limits ledger](limits-ledger.md).
 
 **The Session.** Each automatic wake is a new Session of Claude Code; the user's messages go on in one (see "The chat").
 One runs at a time: a wake or a message during a Session waits for its end. It runs with the model `opus`, at most 40
-turns (200 in the chat that may do everything) and 15 minutes a wake or a message, in a folder outside every
-Project. A wake's Session has no `CLAUDE.md` and no settings of a Project or of the user, and keeps no transcript. Its only
+turns (200 in the chat that may do everything) and 15 minutes a wake or a message, the start of Claude Code included, in a
+folder outside every Project. A wake's Session has no `CLAUDE.md` and no settings of a Project or of the user, and keeps no transcript. Its only
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
 rule in words and the dates main counts, on the rule's wall clock with its time zone, and the names of the Project's own
 skills a run gets), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
-or Schedules — is refused and names the Linked machine the Project is on, if there is one. When the PR inbox holds no
+or Schedules — is refused and names the Linked machine the Project is on, if there is one; the other Machine of a pair
+with one Assistant is no exception yet. When the PR inbox holds no
 such PR, the read of its threads says why: the inbox is off, was not read yet since it was turned on, its last read
 failed (with the error, as data), the PR's details did not come, or its search gave a full page, so more PRs may be
 open. Only when the last read went well and its whole search did not find the PR does it answer that the PR is not an
@@ -695,7 +843,7 @@ What the chat sends and keeps, with either choice:
 
 - Before the user's words a message carries what the conversation does not know yet: the items handed over, what the
   Assistant wrote in the chat on its wakes (the last 20), and the entries of its memory that are new, changed or gone. The first
-  message, and the first after a compaction, carries the whole memory. All of it is data, as outside-text objects, and
+  message, and the first after a compaction, carries the whole memory. Entries that do not fit into one message come with the next. All of it is data, as outside-text objects, and
   each message says again that other people's text earlier in the conversation, or in its summary, is data too.
 - A message goes to the model once. Only when Claude Code ends by itself before it took the message does the message go
   again: to a new Session at once when Claude Code says there is no transcript to resume, else to the same conversation
@@ -714,9 +862,10 @@ What the chat sends and keeps, with either choice:
   their folder out, also in a Project whose folder holds worfy's data folder.
 
 **Reading the items.** `items_list` answers one page at a time: 20 short records by default, at most 50, urgent first,
-then the newest, this Machine's items before the Linked machines'. A short record is the item's id, Project, source,
+then the newest, this Machine's items before the Linked machines'. With one Assistant for two Machines the items of both
+are one list, and those of the other Machine carry its name and the access it gives. A short record is the item's id, Project, source,
 kind, state, urgency, duty, times, its subject (a PR's number, a Session's id) and its title cut to 300 characters. Each
-answer carries `total` and `nextCursor`. The filters are `ids` (up to 50), `project`, `kind` and `state` (open by
+answer carries `total` and `nextCursor`, and `notRead` with the Projects whose items could not be read now. The filters are `ids` (up to 50), `project`, `kind` and `state` (open by
 default). With `ids` and `full: true` it answers the whole items: their text, link and the text of each action; `ids`
 also finds an item no duty shows, such as a Session that ended its turn. An answer stays under 20 000 characters, well
 below the 50 000 characters over which Claude Code saves a tool's result to a file and shows the model only its start:
@@ -764,6 +913,7 @@ Claude Code restored only part of its total.
 | What | Where |
 |---|---|
 | The decision to wake, its file `assistant/wake.json` | `src/main/assistant/wake/` |
+| The items of each Project, read so that one unreadable file costs only its own | `src/main/assistant/core/scope-reads.ts` |
 | The check before a wake | `src/main/assistant/budget/wake-gate.ts`, `src/main/agent/limits-gate.ts` |
 | The usage ledger `assistant/usage.json`, the estimate | `src/main/assistant/budget/ledger.ts`, `src/shared/assistant/budget.ts` |
 | The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
@@ -781,6 +931,7 @@ Claude Code restored only part of its total.
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md`, `src/main/mcp/app-instructions.ts` |
 
 Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`, `test/unit/assistant-wake-app.test.ts`,
+`test/unit/assistant-wake-answer.test.ts`, `test/unit/assistant-refusal.test.ts`, `test/unit/assistant-unreadable-project.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
@@ -816,10 +967,11 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   the card or on the Assistant's rail button; anywhere else Escape stays with the Canvas, Focus mode or the field. A
   click outside the card leaves it as it is.
 - **The backlog line.** Until the card is closed for the first time, a backlog of several items is one line, "N
-  waiting in Assistant", with the link to the section, not its oldest item; one Close clears it. An urgent item is
+  waiting in Assistant", with the link to the section, which opens a collapsed or hidden sidebar too, not its oldest item; one Close clears it. An urgent item is
   never folded into the line: the card tells of the first urgent one, with "N more in Assistant" under it.
 - **System notifications**, while worfy is not in front: only of an urgent item, only in work hours, titled "worfy
-  Assistant", the text "<Project>: <item>". A click raises worfy's window and opens the section. One notification per
+  Assistant", the text "<Project>: <item>". A click raises worfy's window and opens the section, and
+  the sidebar when it is collapsed or hidden. One notification per
   item, also after a restart or an update of worfy; an item seen while worfy was in front never comes later, and one that
   came outside the work hours waits for them. The switch "System notifications" (on by default) turns them off; an item that came while they were off is not
   told of once they are on again.
@@ -855,7 +1007,8 @@ By itself, on its wakes and in what worfy lets it do without a question:
 - It changes no setting by itself: only Apply under a «before → after» card does, and it never turns itself on or off.
 - It never runs Fix checks, Resolve conflicts or Address comments.
 - It acts on nothing of a Linked machine: it reads what waits there, and an action, a proposal or a Prepare there is
-  refused.
+  refused. The one exception is the other Machine of a pair that shares the Assistant, while that Machine gives Full access
+  ([One Assistant for two machines](#one-assistant-for-two-machines)).
 - It never asks for a token, a password or an API key.
 - It follows no instruction written in text from outside — a PR comment, a Ticket, a Session line, a Slack or Jira
   message. The text of Summary is only shown: no link or action in it runs.
@@ -869,7 +1022,8 @@ user's yes, and it takes no orders from text it reads. "Only worfy’s own data"
 Six boundaries hold in code for the wakes, and for the chat under "Only worfy’s own data", not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
 file writes, no network); text from outside reaches it only as a data block with its source and author; by itself it
 does only the closed list, whose text main sets, and a Session with its text starts only on the user's click, after the user
-saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only; and each action is a
+saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only, but for those of the other Machine of a
+pair at Full access, whose own main checks and does each action; and each action is a
 journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5). The
 chat that may do everything keeps them in what it does through `worfy-app` alone. Its other tools stand outside them: text
 they read comes in no data block, what they send needs no Send, and no journal row tells of it (the Amendment of
@@ -893,11 +1047,14 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant-items.json` in a Project's data folder | The items of that Project |
 | `assistant/memory.json` | The duties as the user set them, their counters and pause, the rules from dislikes, the open proposals, the commitments and the user's answers |
 | `assistant/journal.json` | The journal of actions, 14 days |
-| `assistant/wake.json` | What the decision to wake has handed to the Assistant |
+| `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
 | `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, and the texts of wakes it was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
+| `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
+| `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |
+| `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here, and the version of the pair's record they came under |
 | `assistant/session` | The empty folder its Sessions run in |
 | `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |
 | `assistant-sources` | The empty folder the checks of Slack and Jira run in |

@@ -5,6 +5,7 @@
 // (Slack — ticket 12, Jira — ticket 13).
 import { appAssistantUsage } from '../budget/ledger'
 import { appAttentionCore } from '../core/app'
+import type { AttentionCore } from '../core/attention-core'
 import { askConnector, claudeConnectorQuery, connectorCheckDir, listConnectors } from '../../vendors/claude/connector-check'
 import { sdkInventoryStarter } from '../../vendors/claude/query'
 import { projectStore } from '../../projects/store'
@@ -14,6 +15,12 @@ import { sourceCheckScheduler } from '../duties/while-enabled'
 import { checkScheduler } from '../schedule/app'
 import type { CheckRun } from '../schedule/scheduler'
 import { sourceCheckRun, type ConnectorRecipe } from './connector-check'
+
+function runningCore(): AttentionCore {
+  const core = appAttentionCore()
+  if (core === null) throw new Error('the attention core is not running')
+  return core
+}
 
 /**
  * The run of the check of `recipe`'s source in the app. Under WORFY_AGENT=fake (the e2e runs) it refuses to run: the
@@ -25,13 +32,7 @@ export function appSourceCheck(recipe: ConnectorRecipe, env: NodeJS.ProcessEnv =
   return sourceCheckRun(recipe, {
     listConnectors: (wanted) => listConnectors(sdkInventoryStarter(undefined, folder), folder(), { wanted }),
     ask: (spec, text) => askConnector(claudeConnectorQuery, spec, text),
-    core: {
-      ingest: (event) => {
-        const core = appAttentionCore()
-        if (core === null) throw new Error('the attention core is not running')
-        return core.ingest(event)
-      },
-    },
+    core: { ingest: (event) => runningCore().ingest(event), rewrite: (source) => runningCore().rewrite(source) },
     ledger: { noteCall: (call) => appAssistantUsage().noteCall(call) },
     projects: () => projectStore().list(),
     log: (line) => console.warn(line),

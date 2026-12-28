@@ -31,7 +31,8 @@ import { settled } from './wait'
 //   window, so each flips over its button and stays inside the window, on top.
 // - Esc in a composer popover while the agent's turn runs (ADR-0106, the e2e case of tickets 10 and
 //   11): with the focus in the popover or on its button, Esc closes the popover and the turn goes on;
-//   the next Esc in the input field interrupts the turn. No popover of this ticket opens with the focus
+//   the next Esc, in the input field, leaves it running too; Interrupt stops it, reached by Tab and
+//   pressed by Enter (worfy-polish ticket 560). No popover of this ticket opens with the focus
 //   left in the field; that case is the unit test `the chat field keeps the focus while a kit popup is
 //   open` (test/unit/kit-layer.test.tsx).
 // - History of the sidebar and Settings: the Settings window is modal and covers the whole window, so
@@ -436,7 +437,7 @@ test('in the composer: Queued messages and Effort, at the bottom edge of the win
   await expect(popover).toHaveCount(0)
 })
 
-test('Esc in a composer popover during a turn closes the popover and leaves the turn running; the next Esc in the input field interrupts it', async () => {
+test('Esc in a composer popover during a turn closes the popover and leaves the turn running, and so does Esc in the input field; Interrupt from the keyboard stops it', async () => {
   const { window, view } = await startSession()
   const field = await busyWithQueue(view)
   const state = view.getByTestId('session-state')
@@ -480,9 +481,17 @@ test('Esc in a composer popover during a turn closes the popover and leaves the 
   // Nothing of the queue went either.
   await expect(chip).toHaveText('1 queued')
 
-  // No popover open: Esc in the input field is the field's, and interrupts the turn.
+  // No popover open: Esc in the input field does nothing, however often it is pressed.
   await field.focus()
-  await window.keyboard.press('Escape')
+  for (let press = 0; press < 10; press++) await window.keyboard.press('Escape')
+  await expect(field).toBeFocused()
+  await turnRuns()
+
+  // Interrupt has no key of its own: Tab reaches it from the field, and Enter presses it.
+  const interrupt = view.getByTestId('input-interrupt')
+  for (let tab = 0; tab < 20 && !(await focusInside(interrupt)); tab++) await window.keyboard.press('Tab')
+  await expect(interrupt).toBeFocused()
+  await window.keyboard.press('Enter')
   await expect(state).toHaveText('idle')
 })
 

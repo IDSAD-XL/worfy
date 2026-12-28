@@ -71,7 +71,7 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.stop(projectId, id)
       return links.unlink(projectId, id)
     }),
-    defineHandler(jiraOpenEpics, ({ projectId, after }) => links.openEpics(projectId, after)),
+    defineHandler(jiraOpenEpics, ({ projectId, list, after }) => links.openEpics(projectId, list, after)),
     defineHandler(jiraTriage, ({ projectId, id }) => triages.view(projectId, id)),
     defineHandler(jiraTriageOff, async () => ({ reason: await off() })),
     defineHandler(jiraTriageStart, ({ projectId, id }) => {

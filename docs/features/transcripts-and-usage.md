@@ -398,7 +398,7 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 
 ### How it works
 
-- **Three sources.** The SDK's `rate_limit_event` from any Session. The `rate_limits` that Claude Code passes to the status line
+- **Three sources.** The SDK's `rate_limit_event` from any Session, and from requests worfy makes itself: the Assistant's Sessions, its checks of Slack and Jira, the text of Summary and the live summary of a Product Session. The `rate_limits` that Claude Code passes to the status line
   command, copied to a file by a small script worfy puts in front of the user's own command. And a usage request of the SDK.
   Claude Code updates the status line up to about three times a second while it streams, so the script rewrites the file
   only when its content changed, and at most once in 5 seconds. A change that comes sooner waits for the next update of

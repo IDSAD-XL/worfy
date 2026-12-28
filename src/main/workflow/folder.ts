@@ -60,6 +60,8 @@ export interface ProjectLayout {
   finish?: 'pr-green-ci' | 'local-green'
   /** `worktree.base` of the Profile; absent when it names none (main-ref.ts takes `main`). */
   mainBranch?: string
+  /** The Profile's file, which the watch of the Project looks at for a change (watch.ts); absent without a Profile. */
+  profileFile?: string
 }
 
 /** Full mode as worfy read every Project before Silent mode existed. */
@@ -141,7 +143,7 @@ export async function readProjectLayout(options: ReadLayoutOptions): Promise<Pro
     log(`[workflow] ${root}: Full mode, the workflow files in the Project root, because ${read.reason}`)
     return fullLayout(root, read.reason)
   }
-  const { mode, workspace, repos, headings, finish, mainBranch } = read.profile
+  const { mode, workspace, repos, headings, finish, mainBranch, dir } = read.profile
   // Full mode: the workflow files are in the root worfy shows, whatever spelling of it the Harness printed.
   const workflowFolder = mode === 'silent' ? read.profile.workflowFolder : root
   const tickets = await ticketsRootOf(root, options.runTicket ?? harnessScriptRunner(options.claudeHome, env, 'ticket'))
@@ -163,6 +165,7 @@ export async function readProjectLayout(options: ReadLayoutOptions): Promise<Pro
     ...(headings ? { headings } : {}),
     ...(finish ? { finish } : {}),
     ...(mainBranch ? { mainBranch } : {}),
+    ...(dir ? { profileFile: join(dir, 'profile.json') } : {}),
   }
 }
 

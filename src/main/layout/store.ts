@@ -60,6 +60,7 @@
 // busy for a moment on Windows is waited out by the first write that meets it, by a flush() someone
 // asked for and by the quit, whose waits have one limit for all Projects (worfy-polish ticket 464).
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { freePlace, freeShift, isParticipant, obstaclesFor, stopResize } from '../../shared/layout/free-place'
@@ -686,4 +687,27 @@ export function layoutStore(): LayoutStore {
     return projects.dataDir(projects.get(projectId).id)
   })
   return shared
+}
+
+/**
+ * The Nodes on a Project's Canvas for the work of the start-up: as the running app holds them, else those of the layout.json in
+ * `dataDir`, read here without the store, whose first read would start the automatic archive of every Project. Null when
+ * there is no layout.json, or one that does not parse; one the system refuses throws.
+ */
+export function savedNodes(projectId: string, dataDir: string): readonly LayoutNode[] | null {
+  const held = layoutStore().peek(projectId)
+  if (held !== undefined) return held.layout.nodes
+  let text: string
+  try {
+    text = readFileSync(join(dataDir, LAYOUT_FILE), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+  try {
+    const parsed = layoutSchema.safeParse(JSON.parse(text))
+    return parsed.success ? parsed.data.nodes : null
+  } catch {
+    return null
+  }
 }

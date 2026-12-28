@@ -26,12 +26,16 @@
   flex-direction: column;
 }
 
+/* The container of the line in it, which takes a second row in a narrow sidebar (below). */
 .w-sidebar-section__header {
   flex: none;
+  container-type: inline-size;
+}
+.w-sidebar-section__line {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  min-height: 32px;
   box-sizing: border-box;
   padding: 0 6px 0 8px;
   min-width: 0;
@@ -55,10 +59,12 @@
   font-size: var(--text-11);
   color: var(--text-muted);
 }
-/* The row of the section's main buttons (SidebarSection `actions`): they share it, the first one the primary. */
+/* The row of the section's main buttons (SidebarSection `actions`): they share it, the first one the primary. Where the
+   sidebar is too narrow for both labels they stand under each other (worfy-polish ticket 553). */
 .w-sidebar-section__actions {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 2px 2px 8px;
   min-width: 0;
@@ -77,6 +83,25 @@
   align-items: center;
   gap: 3px;
   margin-left: auto;
+}
+
+/*
+ * Narrower than the default sidebar of 264 px, a header with a count and buttons (Sessions) has no room for the Projects
+ * it shows: they take a row of their own, whole (worfy-polish ticket 553).
+ */
+@container (width < 203px) {
+  .w-sidebar-section__line:has(> .w-sidebar-section__meta):has(> .w-sidebar-section__trailing) {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 2px;
+    padding-block: 6px;
+  }
+  .w-sidebar-section__line:has(> .w-sidebar-section__meta):has(> .w-sidebar-section__trailing) > .w-sidebar-section__scope {
+    order: 1;
+    flex: 1 0 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* A message about an action of the header, between the header and the list: never higher than 3 rows. */

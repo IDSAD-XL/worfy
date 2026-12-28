@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHAT_DOES_MORE, CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
+import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -20,7 +21,9 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
 const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDialog')
-const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { ASSISTANT_SECTION, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { acceptAppSettings } = await import('../../src/renderer/settings/useAppSettings')
+const { useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
 const { useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
 const { ASSISTANT_DRAFT, clearDraft } = await import('../../src/renderer/session/drafts')
 
@@ -84,6 +87,7 @@ beforeEach(() => {
   ipc.invoke.mockReset()
   ipc.invoke.mockResolvedValue({ ok: true, value: {} })
   useAssistant.setState({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null })
+  useSidebarScope.setState({ section: ASSISTANT_SECTION })
 })
 
 afterEach(() => {
@@ -628,6 +632,52 @@ describe('the Chat tab with a scroll that returns a value (worfy-polish ticket 1
       if (original === undefined) delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
       else Object.defineProperty(Element.prototype, 'scrollIntoView', original)
     }
+  })
+})
+
+describe('the Chat tab out of sight (worfy-polish ticket 554: the sections of a collapsed sidebar stay mounted)', () => {
+  type Said = AssistantView['conversation'][number]
+  const said = (id: string, state: Said['state'] = 'done'): Said => ({ id, at: NOW, who: 'assistant', text: `Message ${id}`, state, reason: 'user', rating: null })
+  const scroll = vi.fn()
+  let revision = 0
+  const sidebarOpen = (normal: boolean): void => {
+    revision += 1
+    act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision }))
+  }
+  const section = (id: string): void => act(() => useSidebarScope.setState({ section: id }))
+  const leave: Record<string, [() => void, () => void]> = {
+    'a collapsed sidebar': [() => sidebarOpen(false), () => sidebarOpen(true)],
+    'another section in the panel': [() => section('ProjectsSection'), () => section(ASSISTANT_SECTION)],
+  }
+
+  beforeEach(() => {
+    scroll.mockClear()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scroll })
+    useAssistant.setState({ tab: 'chat' })
+  })
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    sidebarOpen(true)
+  })
+
+  it.each(Object.keys(leave))('%s: a message that came meanwhile is in sight once it is back; with nothing new the place stays', (name) => {
+    const [away, back] = leave[name]!
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [said('m1'), said('m2', 'pending')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    away()
+    back()
+    expect(scroll).toHaveBeenCalledTimes(1)
+    // The answer in place of its dots: no message more, and still news.
+    away()
+    rerender(<AssistantPanel view={view({ conversation: [said('m1'), said('m2')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    back()
+    expect(scroll).toHaveBeenCalledTimes(2)
+    away()
+    rerender(<AssistantPanel view={view({ conversation: [said('m1'), said('m2'), said('m3')] })} />)
+    expect(scroll).toHaveBeenCalledTimes(2)
+    back()
+    expect(scroll).toHaveBeenCalledTimes(3)
   })
 })
 

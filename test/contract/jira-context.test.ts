@@ -784,19 +784,19 @@ describe('beside the list of open epics (worfy-jira ticket 17)', () => {
   const FIELDS_JQL = 'key = "ST-1" OR parent = "ST-1" ORDER BY created'
   /** Every call in its order: a search by its JQL, comments and pages by what they are of, another call by its tool. */
   const order = (): string[] => jira.calls.map(({ tool, args }) => String(args.jql ?? args.contentId ?? (tool === 'listJiraIssueComments' ? `comments ${String(args.issueIdOrKey)}` : tool)))
-  const listOf = (): Promise<{ state: { kind: string } }> => call('jira.openEpics', { after: null }) as Promise<{ state: { kind: string } }>
+  const listOf = (): Promise<{ state: { kind: string } }> => call('jira.openEpics', { list: { kind: 'mine' }, after: null }) as Promise<{ state: { kind: string } }>
 
   it('an epic that is only opened waits for one call of the list, and the list for all of it, its pages too', async () => {
     jira.pages = [1, 2, 3].map((id) => ({ id: String(id), title: `Page ${id}`, body: 'Text.' }))
     issue('ST-1').description = jira.pages.map(({ id }) => `${PAGE}/${id}`).join(' ')
-    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.own)
+    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.assigned)
     const list = listOf()
     await held.reached
     const opened = open()
     held.release()
     expect(contextOf(await opened).pages).toHaveLength(3)
     expect((await list).state.kind).toBe('ready')
-    expect(order().slice(2).filter((each) => !each.startsWith('parent'))).toEqual(['getAccessibleAtlassianResources', 'getJiraIssue', FIELDS_JQL, '1', '2', '3', OPEN_EPICS_JQL.all])
+    expect(order().slice(2).filter((each) => !each.startsWith('parent'))).toEqual(['getAccessibleAtlassianResources', 'getJiraIssue', FIELDS_JQL, '1', '2', '3', OPEN_EPICS_JQL.mine([])])
   })
 
   it.each<[string, () => Promise<unknown>]>([
@@ -814,18 +814,18 @@ describe('beside the list of open epics (worfy-jira ticket 17)', () => {
     expect((await list).state.kind).toBe('ready')
     await reading
     const from = order().indexOf('comments 30003')
-    expect(order().slice(from, from + 8)).toEqual(['comments 30003', 'getAccessibleAtlassianResources', 'comments 30004', OPEN_EPICS_JQL.own, 'comments 30005', OPEN_EPICS_JQL.all, 'comments 30006', 'comments 30007'])
+    expect(order().slice(from, from + 8)).toEqual(['comments 30003', 'getAccessibleAtlassianResources', 'comments 30004', OPEN_EPICS_JQL.assigned, 'comments 30005', OPEN_EPICS_JQL.mine([]), 'comments 30006', 'comments 30007'])
   })
 
   it('Start work reads the epic and its stories before the rest of the list', async () => {
-    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.own)
+    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.assigned)
     const list = listOf()
     await held.reached
     const started = startWork()
     held.release()
     expect((await started).inWork).toHaveLength(1)
     expect((await list).state.kind).toBe('ready')
-    expect(order().indexOf(OPEN_EPICS_JQL.all)).toBeGreaterThan(order().indexOf(FIELDS_JQL))
+    expect(order().indexOf(OPEN_EPICS_JQL.mine([]))).toBeGreaterThan(order().indexOf(FIELDS_JQL))
   })
 
   it('Cancel of an epic that is only opened lets the list go on at once', async () => {

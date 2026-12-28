@@ -18,11 +18,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../shared/ipc/vendors'
 import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, sameAccountLabel, type VendorAccount, type VendorAccountSignIn } from '../../shared/vendors/account'
-import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import { VENDOR_IDS, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { VendorBadge } from '../session/VendorBadge'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 import { openAccountSignInTerminal } from './sign-in-terminal'
 
@@ -30,6 +31,9 @@ export const order = 58
 export const title = 'Vendors'
 export const group: SettingsGroup = 'Agents'
 export const icon: SettingsIconName = 'layers'
+export const searchWhole = true
+export const searchWords = 'agents'
+export const searchRows: SettingsRows = Object.fromEntries(VENDOR_IDS.map((id) => [id, { label: vendorLabel(id), words: 'sign in login account email plan' }]))
 
 const styles = {
   lead: { margin: '0 0 var(--space-3)', color: 'var(--text-secondary)', fontSize: 'var(--text-12)' },

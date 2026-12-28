@@ -78,15 +78,15 @@ describe('the edge of the sidebar (worfy-polish ticket 158)', () => {
     expect(edge.classList.contains('w-sidebar__resize')).toBe(true)
   })
 
-  it('hidden with the focus on the edge, the sidebar gives the focus to «Show sidebar»', () => {
+  it('collapsed with the focus on the edge, the sidebar gives the focus to the icon of the open section', () => {
     render(<AppShell />)
     screen.getByRole('separator', { name: 'Resize the sidebar' }).focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
-    // The click took no focus in jsdom: the edge still had it when the sidebar went away.
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show sidebar' }))
-    // Shown again: the switch lives in a module, and the tests after this one start with the sidebar shown.
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
-    expect(screen.getByRole('navigation', { name: 'Sidebar' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    // The click took no focus in jsdom: the edge still had it when the sidebar collapsed.
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Projects' }))
+    // Opened again: the switch lives in a module, and the tests after this one start with the sidebar open.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(screen.getByRole('separator', { name: 'Resize the sidebar' })).toBeTruthy()
   })
 })
 
@@ -148,49 +148,49 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'clicks 1' })).toBeTruthy()
   })
 
-  it('hides and shows the sidebar', () => {
+  it('collapses the sidebar to its rail and opens it', () => {
     render(<AppShell />)
     const toolbar = screen.getByRole('banner')
     expect(toolbar.dataset.sidebar).toBe('visible')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
-    expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull()
-    expect(toolbar.dataset.sidebar).toBe('hidden')
-    expect(screen.getByTestId('app-shell').dataset.sidebar).toBe('hidden')
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
-    expect(screen.getByRole('navigation', { name: 'Sidebar' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    expect(screen.getByRole('navigation', { name: 'Sidebar' }).hasAttribute('data-collapsed')).toBe(true)
+    expect(toolbar.dataset.sidebar).toBe('collapsed')
+    expect(screen.getByTestId('app-shell').dataset.sidebar).toBe('collapsed')
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    expect(screen.getByRole('navigation', { name: 'Sidebar' }).hasAttribute('data-collapsed')).toBe(false)
     expect(toolbar.dataset.sidebar).toBe('visible')
   })
 
-  it('keeps the keyboard focus on the button of the sidebar both ways: hidden, it is on «Show sidebar»; shown again, on «Hide sidebar» in the sidebar strip', () => {
+  it('keeps the keyboard focus on the button of the sidebar both ways: collapsed, it is on «Expand sidebar»; opened again, on «Collapse sidebar» in the sidebar strip', () => {
     render(<AppShell />)
-    const hide = screen.getByRole('button', { name: 'Hide sidebar' })
+    const hide = screen.getByRole('button', { name: 'Collapse sidebar' })
     hide.focus()
     fireEvent.click(hide)
-    const show = screen.getByRole('button', { name: 'Show sidebar' })
+    const show = screen.getByRole('button', { name: 'Expand sidebar' })
     expect(document.activeElement).toBe(show)
     fireEvent.click(show)
-    // The toolbar's button went away with the press (it is there only while the sidebar is hidden).
-    expect(screen.queryByRole('button', { name: 'Show sidebar' })).toBeNull()
+    // The toolbar's button went away with the press (it is there only while the sidebar is collapsed).
+    expect(screen.queryByRole('button', { name: 'Expand sidebar' })).toBeNull()
     const sidebar = screen.getByRole('navigation', { name: 'Sidebar' })
-    expect(document.activeElement).toBe(within(sidebar).getByRole('button', { name: 'Hide sidebar' }))
+    expect(document.activeElement).toBe(within(sidebar).getByRole('button', { name: 'Collapse sidebar' }))
   })
 
-  it('shown again with the focus elsewhere, the sidebar leaves the focus where it is', () => {
+  it('opened again with the focus elsewhere, the sidebar leaves the focus where it is', () => {
     render(<AppShell canvas={<button type="button">on the canvas</button>} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
     const elsewhere = screen.getByRole('button', { name: 'on the canvas' })
     elsewhere.focus()
-    fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
     expect(document.activeElement).toBe(elsewhere)
   })
 
   it.each([
-    ['mac', 'Hide sidebar (⌘B)', 'Meta+B'],
-    ['windows', 'Hide sidebar (Ctrl+B)', 'Control+B'],
+    ['mac', 'Collapse sidebar (⌘B)', 'Meta+B'],
+    ['windows', 'Collapse sidebar (Ctrl+B)', 'Control+B'],
   ])('on %s the button names the keys of View ▸ Toggle Sidebar in its tooltip, and keeps its name', (system, tooltip, keys) => {
     document.documentElement.dataset.platform = system
     render(<AppShell />)
-    const button = screen.getByRole('button', { name: 'Hide sidebar' })
+    const button = screen.getByRole('button', { name: 'Collapse sidebar' })
     // The tooltip is the Tooltip kit's (worfy-ui-kit ticket 13); a screen reader hears it as the description.
     expect(button.getAttribute('aria-description')).toBe(tooltip)
     expect(button.hasAttribute('title')).toBe(false)
@@ -277,8 +277,9 @@ describe('the sidebar, hidden and shown', () => {
 
   // `hidden: true`: with Settings open the page behind the window is hidden from a screen reader.
   const sidebar = () => screen.queryByRole('navigation', { name: 'Sidebar', hidden: true })
-  const shown = () => sidebar() !== null
-  const toggleButton = () => screen.getByRole('button', { name: /^(Hide|Show) sidebar$/ })
+  // The whole sidebar, its panel too: collapsed in the normal view it is its rail alone, hidden in focus mode it is off the page.
+  const shown = () => sidebar()?.hasAttribute('data-collapsed') === false
+  const toggleButton = () => screen.getByRole('button', { name: /^(Collapse|Expand|Hide|Show) sidebar$/ })
   const click = () => fireEvent.click(toggleButton())
   const menuToggle = () => act(() => main.emit('menu.command', 'toggleSidebar'))
   /** Answers the `index`-th `appSettings.set` the way main does: the settings after the change. */
@@ -303,9 +304,13 @@ describe('the sidebar, hidden and shown', () => {
     const { setFocusActive } = await mount()
     await act(async () => main.answerGet(settings(4, visible)))
     expect(shown()).toBe(visible.normal)
-    expect(screen.getByRole('banner').dataset.sidebar).toBe(visible.normal ? 'visible' : 'hidden')
+    expect(screen.getByRole('banner').dataset.sidebar).toBe(visible.normal ? 'visible' : 'collapsed')
+    expect(sidebar()).not.toBeNull()
     setFocusActive(true)
     expect(shown()).toBe(visible.focus)
+    // Focus mode hides it whole, the rail too.
+    expect(sidebar() !== null).toBe(visible.focus)
+    expect(screen.getByTestId('app-shell').dataset.sidebar).toBe(visible.focus ? 'visible' : 'hidden')
     setFocusActive(false)
     expect(shown()).toBe(visible.normal)
     // Looking writes nothing.
@@ -363,6 +368,47 @@ describe('the sidebar, hidden and shown', () => {
     await menuToggle()
     expect(shown()).toBe(true)
     expect(inputs()[1]).toEqual({ sidebar: { visible: { normal: true } } })
+  })
+
+  describe('when the Assistant has to be seen (a clicked notification, «Meet Assistant», «N more»)', () => {
+    const reveal = () => act(async () => main.emit('assistant.reveal', {}))
+    const chosen = () => screen.getByRole('tab', { name: 'Assistant' }).getAttribute('aria-expanded')
+
+    it('a collapsed sidebar opens on its section, and that is saved', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(1, { normal: false })))
+      await reveal()
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+      expect(main.sets.map((set) => set.input)).toEqual([{ sidebar: { visible: { normal: true } } }])
+    })
+
+    it('in focus mode the hidden sidebar comes back, and the answer of the normal view stays', async () => {
+      const { setFocusActive } = await mount()
+      await act(async () => main.answerGet(settings(1, { normal: false, focus: false })))
+      setFocusActive(true)
+      expect(sidebar()).toBeNull()
+      await reveal()
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+      expect(main.sets.map((set) => set.input)).toEqual([{ sidebar: { visible: { focus: true } } }])
+    })
+
+    it('an open sidebar only changes the section', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(1)))
+      await reveal()
+      expect(chosen()).toBe('true')
+      expect(main.sets).toEqual([])
+    })
+
+    it('a window that just started opens it too, before main has told the settings', async () => {
+      await mount()
+      await reveal()
+      await act(async () => main.answerGet(settings(1, { normal: false })))
+      expect(shown()).toBe(true)
+      expect(chosen()).toBe('true')
+    })
   })
 
   it('the shell that left listens to the menu no more', async () => {
@@ -458,13 +504,13 @@ describe('the sidebar, hidden and shown', () => {
     click()
     await act(async () => main.sets[0]!.answer({ ok: false, error: 'app-settings.json cannot be written' }))
     expect(shown()).toBe(false)
-    expect(vi.mocked(console.error).mock.calls.some(([message]) => String(message).includes('the sidebar stays hidden in this window only'))).toBe(true)
+    expect(vi.mocked(console.error).mock.calls.some(([message]) => String(message).includes('the sidebar stays collapsed in this window only'))).toBe(true)
     click()
     expect(shown()).toBe(true)
   })
 
   describe('the keyboard focus', () => {
-    it('goes to the toolbar button when the sidebar is hidden with the focus inside it', async () => {
+    it('goes to the toolbar button when the sidebar collapses with the focus on the button of its strip', async () => {
       await mount()
       await act(async () => main.answerGet(settings(0)))
       const row = within(sidebar()!).getAllByRole('button')[0]!
@@ -472,7 +518,7 @@ describe('the sidebar, hidden and shown', () => {
       expect(document.activeElement).toBe(row)
       await menuToggle()
       expect(shown()).toBe(false)
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show sidebar' }))
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Expand sidebar' }))
     })
 
     it('stays where it is when it was not in the sidebar', async () => {
@@ -487,6 +533,45 @@ describe('the sidebar, hidden and shown', () => {
       await menuToggle()
       expect(shown()).toBe(true)
       expect(document.activeElement).toBe(onCanvas)
+    })
+
+    it('goes to the icon of the open section when the sidebar collapses with the focus in its panel', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(0)))
+      fireEvent.click(screen.getByRole('tab', { name: 'Epics' }))
+      const inPanel = document.querySelector<HTMLElement>('[data-section="EpicsSection"]')!
+      inPanel.tabIndex = -1
+      inPanel.focus()
+      await menuToggle()
+      expect(shown()).toBe(false)
+      const icon = screen.getByRole('tab', { name: 'Epics' })
+      expect(document.activeElement).toBe(icon)
+      // Opened again, the focus stays on the icon.
+      await menuToggle()
+      expect(shown()).toBe(true)
+      expect(document.activeElement).toBe(icon)
+    })
+
+    it('goes there too from the menu of the Project switcher, which is drawn outside the sidebar and goes with it', async () => {
+      await mount()
+      await act(async () => main.answerGet(settings(0)))
+      const menu = async () => {
+        await act(async () => fireEvent.click(screen.getByTestId('project-switcher')))
+        await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'All Projects' })))
+      }
+      const icon = () => screen.getByRole('tab', { name: 'Projects', hidden: true })
+      fireEvent.click(icon())
+      if (!shown()) await menuToggle()
+      await menu()
+      await menuToggle()
+      expect(shown()).toBe(false)
+      expect(document.activeElement).toBe(icon())
+      // The menu itself has the focus while the pointer is between its items.
+      await menuToggle()
+      await menu()
+      act(() => screen.getByRole('menu').focus())
+      await menuToggle()
+      expect(document.activeElement).toBe(icon())
     })
 
     it('goes to a button that is not inert: the one of the focus mode bar while the toolbar is covered', async () => {

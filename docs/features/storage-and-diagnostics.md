@@ -38,10 +38,14 @@ data and keeps its settings. A repository moved to another path and added again 
 and the old subfolder stays where it was.
 
 Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`) and what worfy read
-of Jira (`jira`), and drops its saved camera. A `jira` that Windows holds open at that moment is deleted at the next start or
+of Jira (`jira`), and drops its saved camera, unless a `projects.json.unreadable-<time>` is there: then no camera is dropped, as
+the Projects of the lost list may be added again. A `jira` that Windows holds open at that moment is deleted at the next start or
 when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
-in the list.
+in the list. Three kinds of entries stay with their files, and once they are older than 3 days the log names them at each start.
+The Trash could not show the first, because its `entry.json` is missing or cannot be read. The second was made before
+`layout.json` was set aside, or `layout.json` is missing or cannot be read now: worfy cannot tell whether a crash cut the
+deletion short. A crash cut the Restore of the third before its Node was on the Canvas: restore it once more.
 
 **A state file that cannot be read.** A JSON state file that does not parse or does not match its schema is not
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
@@ -50,6 +54,16 @@ decides whether a user is new, a set-aside Project list counts as an existing us
 Masking was lost with a set-aside `settings.json` sends no message until its Masking is saved again
 ([Masking](masking.md), "Settings that cannot be read"). When `masking/store.json` was set aside, a Project that hides own
 words waits the same way for a Save of them.
+
+A set-aside `live-sessions.json`, also one a newer build wrote with another `version` before a Roll back, takes the turns and
+the queued messages of the run before with it: no Session of it goes on, and their texts are in the set-aside file. One record
+that cannot be read does not cost the others. They go on, and the file with that record is kept in a copy named the same
+way, which the warning names. While the system refuses to read the file, worfy does not write it and archives no Session Node
+of the Project. It tries again after 0.1 seconds, then after pauses that grow to 4 seconds, and once more when it quits. What was queued
+meanwhile is written with the first read that goes through.
+Until that read a message counts as waiting for the Session of any scheduled run, so the worktree of the run stays
+([Schedules](schedules.md#a-restart-of-worfy)). Read later in the same run, the records stay in the file for the next start; that
+of a Node whose Session has worked meanwhile keeps only its queue.
 
 Four files are not set aside. A window position or a First run mark that cannot be read counts as missing, and the next
 write replaces it. The file with the Limits of the status line is not worfy's to move: worfy only reads it. Of the pause
@@ -123,6 +137,12 @@ Project is not in this Machine's list.
   When it cannot be written, the Restore is refused with "The Canvas could not be saved, so nothing was changed" and the reason, and the
   entry stays. After a crash in between, the Node is on the Canvas or its entry can be restored, with its Card or image. When
   the crash left the entry of a Card or an image already restored, the next Restore says so and deletes that entry.
+- **A deletion is written down before it moves a file.** `entry.json` is in the `trash` folder first, then the files of the Card
+  or the image move there, then the Node leaves the Layout. When a crash cuts this short, the Node is still on the Canvas at
+  the next start: worfy puts its files back and deletes the entry, whatever its age. It does the same with what a crash left
+  of a Restore. Nothing is put back when a file has the place again, as after the Card was made anew. Then the entry stays.
+- **`live-sessions.json` is written until it holds what it should.** A write that fails is tried again after 0.1 seconds, then
+  after pauses that grow to 4 seconds, with every further change and when worfy quits. The log says each reason once.
 - **A removal does not follow a link.** A link at the path or anywhere below is removed as the link it is, and what it
   leads to is not touched. This holds as long as nobody else changes the tree meanwhile. The one exception is on macOS:
   a path given with a separator at its end is read as the folder behind the link, and no caller writes one.
@@ -204,7 +224,7 @@ folder:
 | `autopilot` (folder) | `<run>.jsonl`, the journal of each run | `src/main/autopilot/journal.ts` |
 | `usage-index` (folder) | The transcript index of the Limits ledger and Work track: `files/<hash>.json`, one per transcript file of the Claude home, with where its read stopped and the cut-down records it gave (times, ids, token counts, no text); `set-aside/`, saved files that did not parse, did not load or were of another version, or whose last load was cut off (their part of the index is built again); `loading`, there only while the index is loaded, the name of the saved file being loaded. A transcript last written more than 35 days ago drops out, and what was set aside or a write left behind goes at a start once older than 3 days; deleting the folder only makes the next read slower | `src/main/usage/transcript-index/store.ts` |
 | `guard-log` (folder) | `<id>.jsonl`, one file per Session worfy started: the lines the Harness's guard hook appends on each refusal (`WORFY_GUARD_LOG`); an Autopilot run copies the refusals of its Session into its journal. worfy makes the folder and never cleans it: the files stay until the user deletes them | `src/main/agent/guard-log.ts` |
-| `session-states` (folder) | `<sessionId>.jsonl`, one file per Session of Claude Code or Codex that worfy runs: a line for each change of the Session's state, each wait for the person's answer (start and end, with the id of the tool call it is about), each `status` requesting or compacting, and each `result` (duration, tokens, the cost of that part of the turn and the running total). No text: no prompt, no tool argument or result, no answer of the model, no decision on a permission. A Session started under a temporary id moves its lines into the file of the id its Vendor gives it. It is read for an older turn of a Claude Code Session in the Sequence view ([Transcripts and usage](transcripts-and-usage.md)) and for the waits and errors of a Session on Work track ([Work track](work-track.md)), never sent to a window as it is; an older Codex turn does not read it. A file last written more than 35 days ago goes at a start; deleting the folder loses only these figures of past turns | `src/main/agent/session-states.ts` |
+| `session-states` (folder) | `<sessionId>.jsonl`, one file per Session of Claude Code or Codex that worfy runs: a line for each change of the Session's state, each wait for the person's answer (start and end, with the id of the tool call it is about), each `status` requesting or compacting, and each `result` (duration, tokens, the cost of that part of the turn and the running total). No text: no prompt, no tool argument or result, no answer of the model, no decision on a permission. A Session started under a temporary id moves its lines into the file of the id its Vendor gives it. `/clear` begins a file of its own: the one before keeps its lines and ends `closed`, and the running total goes on. It is read for an older turn of a Claude Code Session in the Sequence view ([Transcripts and usage](transcripts-and-usage.md)) and for the waits and errors of a Session on Work track ([Work track](work-track.md)), never sent to a window as it is; an older Codex turn does not read it. A file last written more than 35 days ago goes at a start; deleting the folder loses only these figures of past turns | `src/main/agent/session-states.ts` |
 | `assistant` (folder) | `usage.json`, the Assistant's usage ledger: its automatic wakes, the tokens and cost of each of its calls, checks of sources and requests of Summary, and the cost of other Sessions' turns summed per hour; nothing older than 8 days; `items.json`, the attention core's items of the Machine itself, not of one Project (Limits, a Health check row), with the keys of the events already taken; an item with no event for 14 days is dropped; `wake.json`, what the decision to wake the Assistant has handed to it: each item with the number of its events, when each item not handed over yet began to wait, the items waiting for an urgent wake, the last wake, the day of the last morning wake and when it first ran; `memory.json`, the Assistant's memory: the duties as the user set them, their counters and pause, the rules drawn from dislikes, the open proposals, the Assistant's commitments and the user's answers — each new Session of the Assistant gets it in its first message; `journal.json`, the journal of the actions of the closed list: one line per action done, refused or escalated, with the item that caused it; nothing older than 14 days; `window.json`, the Assistant's section: the snoozed items, the likes and dislikes of the Assistant's messages, the conversation, at most 200 messages and 1,000 ratings, and the last text of Summary with its hidden values as placeholders; `chat.json`, the chat with the Assistant beside its messages: the id of its Claude Code Session, its running cost, the size of its context, when the user wrote last and whether it was compacted since, digests of the memory entries it was told, and the texts of the Assistant's wakes it was not told yet (at most 20), no message of the user; `intro.json`, the introduction: what the user did with the one offer to turn the Assistant on, whether the message after an update was shown, and whether the introduction is owed or done; `session`, the empty folder the Sessions of the Assistant run in, outside every Project; Claude Code keeps the transcript of the chat under its own config folder, and none of a wake | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | For each kind of source check (Slack, Jira): when it last started, when it last succeeded and how many times in a row it failed; absent while no check is on | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (folder) | The empty folder each check of a source through a claude.ai connector runs in, outside every Project | `src/main/vendors/claude/connector-check.ts` |
@@ -216,7 +236,7 @@ folder:
 | `linked-prototypes` (folder) | The cache of a Linked machine's prototypes, cleared when worfy starts | `src/main/results/linked-prototypes.ts` |
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
-| `diagnostics` (folder) | `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
+| `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -230,7 +250,7 @@ The subfolder of a Project:
 | `stories.json` | The Code stories made by the button, by PR or Epic; for a colleague's PR only the agent's text and links `path:line@commit`, never the PR's text, comments or title. The answers to questions about lines of any story shown, by what the story names (its file under the Tickets root, or `owner/name#N` and `epic:<name>` for one made by the button): the question, the agent's text, what it rests on, the lines asked about, links `path:line@commit` and a hash of the story's text it was asked about. Under the same name, the screens of a story read (a step by its Ticket and its number inside it) and the person's answers to its "Check yourself" (the question and their words, or "I don't know") | `src/main/stories/store.ts` |
 | `layout.json` | The Layout | `src/main/layout/store.ts` |
 | `bindings.json` | Manual Bindings | `src/main/layout/bindings.ts` |
-| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the Vendor account and the fingerprint of its sign-in, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event, the automatic continuations of the last hour and the ids of the calls that wait for a permission; the file carries a `version`, and a build that does not know it reads nothing. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. After a start the records the run before left are read before the first write, and each stays in the file until the continuation has decided on it; that of a Session Node with the chip **Interrupted by restart** stays until Continue has given what it holds or the user resumed the Session from History, and a start that finds the Node archived or removed drops it. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. A call it names as waiting never started: a person's Allow goes to the agent only once the file no longer has the call. When the file cannot be written it is removed and written again; both are tried for ten seconds, and then the call is not started ([Sessions](sessions.md#session)). No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
+| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the Vendor account and the fingerprint of its sign-in, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event, the automatic continuations of the last hour and the ids of the calls that wait for a permission; the file carries a `version`, and a build that does not know it sets the file aside. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. After a start the records the run before left are read before the first write, and each stays in the file until the continuation has decided on it; that of a Session Node with the chip **Interrupted by restart** stays until Continue has given what it holds or the user resumed the Session from History, and a start that finds the Node archived or removed drops it. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. A call it names as waiting never started: a person's Allow goes to the agent only once the file no longer has the call. When the file cannot be written it is removed and written again; both are tried for ten seconds, and then the call is not started ([Sessions](sessions.md#session)). No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
 | `pause.json` | When the user paused the Project; the Project is paused while the file exists, whatever it holds, so it is never set aside | `src/main/projects/pause.ts` |
 | `session-settings.json` | Model, effort and permission mode by Session Node | `src/main/agent/session-settings.ts` |
 | `assistant-items.json` | The attention core's items of this Project for the Assistant, with the keys of the events already taken; an item with no event for 14 days is dropped | `src/main/assistant/core/store.ts` |
@@ -256,13 +276,14 @@ The subfolder of a Project:
 - `test/unit/json-file.test.ts`: the set-aside and the atomic write.
 - `test/unit/remove-tree.test.ts`, `test/unit/remove-tree-walk.test.ts`, `test/unit/remove-tree-mounted.test.ts` and
   `test/unit/move-when-free.test.ts`: the removal and the move, with links, busy files and mounted volumes.
-- `test/unit/live-sessions.test.ts`: the reader of `live-sessions.json` (an unknown version, broken JSON, an empty
-  file), a write that crashes halfway, changes made during a write, a rename of a resumed Session, the records of the
+- `test/unit/live-sessions.test.ts`: a `live-sessions.json` that cannot be read (an unknown version, broken JSON, one bad
+  record, a refusal of the system), a write that crashes halfway or is refused by a full disk, changes made during a write, a rename of a resumed Session, the records of the
   run before until they are decided on, the calls that wait for a permission, and the Allow that waits for the write, also while the file is held or the disk is full.
 - `test/contract/continuity-order.test.ts`: the restore of two Projects while a person or an Autopilot run works in the
   second, and a crash in the middle of it.
 - `test/contract/live-sessions.test.ts`: on the fake agent, a Session Node in a turn with a queue, Interrupt, a turn
   that ends with an empty queue, an Orchestrator under a Run, the temporary file and the rename, the quit, a crash before and right after an Allow, an Interrupt and a quit while an Allow waits for the file.
+- `test/contract/trash.test.ts`: a crash at each step of a deletion of a Card and of an image and of a Restore, and the purge.
 - `test/contract/projects.test.ts`: the name of a Project's subfolder, which stays after a removal from the list.
 - `test/contract/claude-home-isolation.test.ts`: a contract test file gets a data folder of its own.
 - `test/contract/startup-failure.test.ts`: the check of the folder, before the lock.
@@ -274,18 +295,61 @@ The subfolder of a Project:
 
 | What happened | Where it shows |
 |---|---|
+| Something in worfy went wrong: a warning or an error of main, an error of a window, a failed build of an Update | A record in `app.log` in the data folder |
 | worfy could not start | An error window and stderr, then exit code 1 |
 | A renderer or helper process ended | One line in a log file in the data folder |
-| An uncaught exception in main | The stack on stderr, then Electron's error box |
+| An uncaught exception in main | The stack on stderr and in `app.log`, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
 | The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
 | A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
 | A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
 
-worfy has no general log file. Console output goes to the stdout and stderr of the process. Two Features keep files of
-their own: the [Autopilot](autopilot.md) journal, and the `[link]` lines of [Link](link.md), which rotate at 1 MiB and
-take 4 MiB at most. The log of main-thread blocks and the log of long frames rotate the same way.
+Console output goes to the stdout and stderr of the process, and what went wrong goes to `app.log` as well (see
+[worfy's own log](#worfys-own-log)). Two Features keep files of their own: the [Autopilot](autopilot.md) journal, and the
+`[link]` lines of [Link](link.md), which rotate at 1 MiB and take 4 MiB at most. `app.log`, the log of main-thread blocks
+and the log of long frames rotate the same way.
+
+#### worfy's own log
+
+`diagnostics/app.log` in the data folder says what went wrong in worfy, when and in which build. "Open log folder" in
+Settings → Diagnostics opens its folder, and the file can be sent to the developer by hand: worfy itself sends it nowhere.
+
+```text
+2026-12-28T09:15:02.113Z 3522 error [update] build failed: package, exit 1
+  $ pnpm package
+  pnpm exited with 1
+```
+
+A record holds the time, the build number (`-` for a build without one), the level and the text. The text begins with a
+label in square brackets, and each further line of it with two spaces. The levels:
+
+| Level | What it is |
+|---|---|
+| `warn`, `error` | A warning or an error main printed on its console, when its text begins with a label such as `[update]` |
+| `uncaught` | An uncaught exception or an unhandled rejection in main, with its stack; the label is `main-uncaught` |
+| `window` | An error of a window: `react` for a part that failed to render, with its component, `error` for one nothing caught, `rejection` for a promise nobody handled |
+
+A line of the console without a label may hold another program's text, so it is only counted: once an hour and at the quit
+comes `[app-log] unlabelled: <n>`, the number since the last such line. One window writes at most 20 errors a minute; the
+rest become one line, `[window] <n> more errors`. The browser's "ResizeObserver loop" notice is no error and is not written.
+A failed build of an Update is one record: the step, its exit code and the last 20 lines of its output. A build that the
+quit stopped is none.
+
+A record is at most 30 lines and 8,000 characters. Before it is written, secrets of known shapes become `[redacted]`: keys
+and tokens, a credential after `Bearer`, the value of a variable or option whose name says it is a secret. In a `[link]`
+line a pairing code and a device token are hidden too. An object is written only as `(object)`, since it may hold an
+environment or a prompt, and an error only as its stack and causes. The piece of a text that a JSON error quotes is left out.
+Of a command that failed only the program and its subcommand stay. What the command said stays when worfy has the error
+itself; when it has only the text of the message, as with an unhandled rejection or an error of a window, that goes too, up
+to the stack. A URL loses its user, password, query and fragment: `https://example.com/a?…`. Paths and names of Projects are
+not hidden.
+
+The file is created with the first record, for this user only (rights 0600, not on Windows). When it would grow past 1 MiB
+it becomes `app.log.1`, the older files move up to `.3`, and the oldest goes. When the file cannot be written, worfy says so
+once on the console and runs without it. While another program holds one of the files (Windows), the lines go on into
+`app.log`, and at most the oldest file is lost. A native crash of main, `console.log` lines and what a second start prints before
+it quits are not in it.
 
 #### A failed start
 
@@ -321,22 +385,23 @@ When a renderer process or a helper process (GPU, utility) ends, worfy appends o
 the `logs` folder of the data folder:
 
 ```json
-{"time":"2026-10-10T12:00:00.000Z","process":"renderer","reason":"crashed","exitCode":11}
-{"time":"2026-10-10T12:00:05.000Z","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
+{"time":"2026-10-10T12:00:00.000Z","build":"3522","process":"renderer","reason":"crashed","exitCode":11}
+{"time":"2026-10-10T12:00:05.000Z","build":"3522","process":"Utility","reason":"oom","exitCode":-1,"service":"network.mojom.NetworkService"}
 ```
 
-The line holds the time, the kind of process, the reason, the exit code and, when Electron names one, the service. It
-holds no URL, no path and nothing of a Session. In a text value, each character other than a letter, a digit, a space,
+The line holds the time, the build number (`-` for a build without one; lines of older builds have no such field), the
+kind of process, the reason, the exit code and, when Electron names one, the service. It holds no URL, no path and nothing of a Session. In a text value, each character other than a letter, a digit, a space,
 `.`, `_` or `-` becomes `?`, and the value is cut to 80 characters. A value that is not text is `unknown`, and an exit
 code that is not a whole number is `null`.
 
-This is only a record: worfy shows nothing and does not reopen the window. The file appears with the first event and is
-not trimmed. A line that cannot be written goes to `console.error`.
+This is only a record: worfy shows nothing and does not reopen the window. The file appears with the first event.
+When worfy starts and finds it over 256 KB, it keeps the last 500 lines. A line that cannot be written goes to `console.error`.
 
 #### An uncaught exception
 
-An uncaught exception in main writes `[worfy] uncaught exception in main (<origin>): <stack>` to stderr. Electron's own
-error box then appears as usual and blocks the main thread until someone clicks it.
+An uncaught exception in main writes `[worfy] uncaught exception in main (<origin>): <stack>` to stderr and, once the
+log is open, a record to `app.log`. Electron's own error box then appears as usual and blocks the main thread until someone
+clicks it. An unhandled rejection shows no box: it stays a warning on stderr and is a record in `app.log`.
 
 #### Stacks of a hung app (macOS)
 
@@ -449,9 +514,9 @@ diagnostics on this page has no branch by system, and their files go to the data
 #### On a Linked machine
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
-reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
+reaches them. Each Machine writes its own `app.log`, `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
 `diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
-Machine, a window showing a Linked machine writes its long frames to its own Machine's log, and a Linked machine can
+Machine, a window showing a Linked machine writes its long frames and its errors to its own Machine's logs, and a Linked machine can
 neither write a line nor record a profile.
 
 ### How it works
@@ -505,6 +570,10 @@ neither write a line nor record a profile.
 | `src/main/index.ts` | The order of the start and which parts are steps. |
 | `src/main/window.ts` | Reports a failed page load of the first window as step `loadURL` or `loadFile`. |
 | `src/main/diagnostics/process-gone.ts` | `installProcessGone` subscribes to `render-process-gone` and `child-process-gone`, as the first step after `ready`. |
+| `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
+| `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
+| `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
+| `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
 | `src/main/diagnostics/uncaught-stderr.ts` | `reportUncaughtToStderr`, the first statement of `src/main/index.ts` after its imports. |
 | `src/main/diagnostics/memory.ts` | `MemorySampler` over `app.getAppMetrics()`, following the `memoryIndicator` setting. |
 | `src/shared/memory.ts` | The sum by process kind, the format and the tooltip. Pure. |
@@ -513,7 +582,7 @@ neither write a line nor record a profile.
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
-| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog` and `diagnostics.cpuProfile`. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks`, `diagnostics.openFolder`, `diagnostics.rendererLog`, `diagnostics.windowError` and `diagnostics.cpuProfile`. |
 | `src/renderer/perf/long-frames.ts` | The window's observer of long frames, their labels and the send to main; installed once in `src/renderer/main.tsx`. |
 | `src/main/perf/cpu-profile.ts` | The CPU profile of main and the window, and the closing of both targets. |
 | `src/main/workflow/reader.ts` | Labels the parse of `epic-status` as `epic-status.parse`. |
@@ -532,8 +601,13 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 #### Tests
 
 - `test/contract/startup-failure.test.ts`: the window, the advice, the exit code and the steps, over a mocked Electron.
-- `test/unit/process-gone.test.ts`: the record, what stays out of it, and that the start subscribes before the first
-  window.
+- `test/unit/app-log.test.ts`: which lines become records, their form read back, the limits of a record and of the file, a
+  file that cannot be written or rotated, what stays out of it, and the log next to the link journal.
+- `test/contract/uncaught-log.test.ts`: an unhandled rejection in a real Node, in Electron's mode for main.
+- `test/contract/main-app-log-wiring.test.ts`: only the first worfy over a data folder writes the log.
+- `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
+- `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
+  before the first window.
 - `test/unit/uncaught-stderr.test.ts`: the text, and that only the monitor event is used.
 - `test/unit/hang-sample.test.ts`: which processes are sampled, the exit codes and the folder, with `ps`, `pgrep` and
   `sample` faked.
@@ -546,7 +620,7 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   "Open log folder", and "Record CPU profile" with its stop and its failure.
 - `test/unit/renderer-long-frames.test.tsx`: a 150 ms frame is sent and an 80 ms one is not, 100 ms against 99.4 ms, the
   `longtask` fallback, and labels without a URL or a path.
-- `test/contract/diagnostics-ipc.test.ts`: the long frames' log, the count and newest lines of both logs, and the CPU
+- `test/contract/diagnostics-ipc.test.ts`: the errors of a window with their limits, the long frames' log, the count and newest lines of both logs, and the CPU
   profile over a fake debugger and the real `node:inspector` Session, closed on success, on an error and on a second
   call.
 - `test/contract/epic-status-parse.test.ts`: the parse is labelled `epic-status.parse` for one ref and for several, and

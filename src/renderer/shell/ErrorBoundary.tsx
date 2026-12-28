@@ -6,6 +6,7 @@
 // `scope` says what Reload does: a section, a tab or a view mounts its content again (a fresh state,
 // the same data); the window — the boundary at the root, around the whole App — reloads the page.
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { reportReactError } from '../diagnostics/window-errors'
 import { Button } from '../theme/Button'
 import { errorText, topComponent } from './error-text'
 import './error-boundary.css'
@@ -46,6 +47,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
     this.setState({ where: topComponent(info.componentStack) })
+    reportReactError(error, info.componentStack)
     this.props.onError?.()
     console.error(`[worfy] ${this.props.name} failed to render:`, error, info.componentStack)
   }

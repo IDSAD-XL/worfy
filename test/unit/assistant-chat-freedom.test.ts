@@ -360,7 +360,7 @@ describe('the rules of worfy-app for the two kinds of Session', () => {
     for (const each of [wake, full]) expect(each).not.toMatch(/<!--|-->/u)
     expect(wake).toContain('are your only tools')
     expect(wake).toContain('Nothing you do goes out of worfy.')
-    expect(full).toContain('you have every tool of\na Session')
+    expect(full).toMatch(/you have every tool of\sa Session/u)
     expect(full).not.toContain('are your only tools')
     expect(full).not.toContain('Nothing you do goes out of worfy.')
     // What both read is the same.

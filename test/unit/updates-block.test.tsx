@@ -11,6 +11,7 @@ import { updateSnapshotSchema, type UpdateSnapshot } from '../../src/shared/ipc/
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 import GeneralSection from '../../src/renderer/settings/GeneralSection'
 import { UpdatesBlock } from '../../src/renderer/settings/UpdatesBlock'
+import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
 import { useUpdateStore } from '../../src/renderer/update/store'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
@@ -47,6 +48,8 @@ beforeEach(() => {
   invoke.mockClear()
   for (const key of Object.keys(handlers)) delete handlers[key]
   current = snapshot()
+  // What a switch wrote in an earlier run of the same test, which has this revision, goes.
+  acceptAppSettings(settings({ revision: 2 }))
   useUpdateStore.setState({ snapshot: current })
   handlers['update.state'] = () => ({ ok: true, value: current })
   handlers['appSettings.get'] = () => ({ ok: true, value: settings() })

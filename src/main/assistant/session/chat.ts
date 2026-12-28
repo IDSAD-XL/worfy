@@ -9,7 +9,8 @@
 //   when that ends so too a new Session takes the message. Cut by a stop or the time limit, which all of these share, or
 //   broken after `init`, it is sent nowhere again: the person sees that no answer came.
 // - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
-//   (prompt.ts). They count as told once the model answered with them.
+//   (prompt.ts). They count as told once the model answered with them; an entry of the memory left out for the size of the
+//   message comes with the next one.
 // - What it may do is asked before each message (freedom.ts; worfy-polish ticket 556): everything, with what worfy knows of
 //   this Machine and its Projects, or worfy's own data alone. The conversation is the same one either way.
 // - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
@@ -27,7 +28,7 @@ import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-st
 import { chatWorkStarted } from './chat-work'
 import { chatMay, type ChatFreedomSource, type ChatMay } from './freedom'
 import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
-import { memoryChanges, memoryDigests, type MemoryView } from './memory'
+import { memoryChanges, memoryKnown, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
 import { ENDED_BY_ITSELF, startupReasonOf } from './trouble'
 
@@ -271,9 +272,10 @@ export class AssistantChat {
       async () => {
         may = options.freedom === undefined ? null : await chatMay(options.freedom, before)
         const memory = options.memory()
-        known = memoryDigests(memory)
         const told = before?.memory ?? null
-        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: told === null ? { whole: memory } : { changes: memoryChanges(memory, told) }, start, worfy: may?.lines ?? [] })
+        const changes = told === null ? null : memoryChanges(memory, told)
+        known = memoryKnown(memory, told, changes === null ? memory : changes.changed)
+        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: changes === null ? { whole: memory } : { changes }, start, worfy: may?.lines ?? [] })
         return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new', ...(may?.freedom === undefined ? {} : { freedom: may.freedom }) }, prompt)
       },
       {

@@ -7,7 +7,7 @@
 // what comes after. Until the first Close the card sums the backlog up in one line instead of telling of its oldest item,
 // unless an urgent item waits: that one is told of.
 import type { InWindowNotices } from '../../shared/assistant/settings'
-import type { AssistantView, WindowItem } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type WindowItem } from '../../shared/assistant/window'
 import type { RailBadge } from '../shell/sidebar-scope'
 
 /**
@@ -38,9 +38,11 @@ export function speechCard(view: AssistantView | null, queue: readonly WindowIte
 /**
  * The ids this window still keeps off the card after a click, of a fresh view: an id goes once main's view does the
  * same — the card told of the item, it left the state `new`, or it left the list — so a new event on it later tells again.
+ * While the home of a pair cannot be seen (`trouble`) its items are not in the list, and nothing goes: a Machine that may
+ * only look tells main of no click, so this window alone knows what was closed.
  */
 export function stillClosed(closed: readonly string[], view: AssistantView | null): string[] {
-  if (view === null) return [...closed]
+  if (view === null || view.home?.trouble !== undefined) return [...closed]
   const waiting = new Set(view.items.filter((item) => item.state === 'new' && item.cardSeen !== true).map((item) => item.id))
   return closed.filter((id) => waiting.has(id))
 }
@@ -64,7 +66,7 @@ export function shownItemIds(view: AssistantView | null, sectionShown: boolean, 
  */
 export function assistantBadge(view: AssistantView | null, queue: readonly WindowItem[]): RailBadge | undefined {
   if (view === null || !view.on) return undefined
-  const asks = view.questions?.length ?? 0
+  const asks = openQuestions(view)
   if (asks > 0) return { tone: 'blocked', count: asks, label: 'Assistant’s chat waits for your answer' }
   if (speechCard(view, queue)?.kind === 'item') {
     const more = queue.length - 1
