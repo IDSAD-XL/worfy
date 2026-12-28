@@ -23,6 +23,7 @@ both: a speech card next to its rail icon and a system notification titled "worf
 | The [PR inbox](pr-inbox.md) has a new review request for the user | The Project's name | "Review requested: `owner/name#N` `<PR title>`" | The Pull requests view on that PR |
 | Someone else replied in an unresolved thread of the user's own PR | The Project's name | "New reply: `owner/name#N` `<PR title>`" | The Pull requests view on that PR |
 | Too many pairing attempts failed within an hour | Link a machine is paused | How many, from which addresses, until when | Nothing: it raises the window |
+| The computer runs out of memory and a Session uses much of it ([Storage and diagnostics](storage-and-diagnostics.md#when-the-computer-runs-out-of-memory)) | Memory is running out | Which Session uses how much, and with which programs | The Session |
 
 While a scheduled run drives a Session, that Session's own turns, permission requests and questions give no notification: the run
 tells of them itself. A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is

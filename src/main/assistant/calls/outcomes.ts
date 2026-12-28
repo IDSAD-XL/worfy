@@ -305,6 +305,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'link.setKeepAwake': linkState,
   'link.setMachineAccess': linkState,
   'link.setTailscale': linkState,
+  'memory.interrupt': flag('interrupted', 'Nothing of the Session ran.'),
   'orchestrator.newConversation': session,
   'orchestrator.open': session,
   'pinnedCard.set': DONE,

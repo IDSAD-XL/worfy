@@ -31,6 +31,7 @@ import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
 import { openAppLog } from './diagnostics/app-log'
 import { ignoreStdioErrors } from './diagnostics/closed-stdio'
+import { installMemoryWatch } from './diagnostics/memory-watch-app'
 import { installProcessGone } from './diagnostics/process-gone'
 import { reportUncaughtToStderr } from './diagnostics/uncaught-stderr'
 import { BindingSignalReader } from './claude-home/binding-signals'
@@ -283,6 +284,13 @@ function start(): void {
         app.on('will-quit', startInsights())
       } catch (error) {
         console.error('[insights] the count of errors did not start', error)
+      }
+      // The memory of the computer while Sessions work (worfy-polish ticket 550): a warning that names the Session that
+      // uses it, before the system stops apps. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', installMemoryWatch())
+      } catch (error) {
+        console.error('[memory] the watch did not start', error)
       }
       // The automatic archive of finished Sessions (worfy-canvas ticket 07, ADR-0076): main runs it
       // for a Project of this Machine when it first reads the Project's Layout — the first window

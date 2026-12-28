@@ -62,3 +62,32 @@ export function memoryTooltip(usage: MemoryUsage): string {
     `Main ${formatMemory(main)} · Windows ${formatMemory(windows)} · GPU ${formatMemory(gpu)} · Other ${formatMemory(other)}`,
   ].join('\n')
 }
+
+/** What the computer's memory ran short with (src/main/diagnostics/memory-watch.ts): the one Session that uses the most of it. */
+export const memoryWarningSchema = z.object({
+  /** One per warning: a window tells each once. */
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+  /** The Session in words: "The Orchestrator of demo", "A Session of demo". */
+  who: z.string().min(1),
+  availableKb: kb,
+  totalKb: kb,
+  /** What the processes of the Session use, its agent and every program under it. */
+  usedKb: kb,
+  /** The programs that use the most of it, the largest first; names alone, never their arguments. */
+  programs: z.array(z.object({ name: z.string().min(1), count: z.number().int().positive() })),
+})
+export type MemoryWarning = z.output<typeof memoryWarningSchema>
+
+/** "tsc ×24, eslint ×12". */
+const programsText = (programs: MemoryWarning['programs']): string => programs.map(({ name, count }) => (count === 1 ? name : `${name} ×${count}`)).join(', ')
+
+/** Which Session uses how much, and with what: the body of the system notification, a sentence of the toast. */
+export function memoryUserText(warning: MemoryWarning): string {
+  const programs = programsText(warning.programs)
+  return `${warning.who} uses ${formatMemory(warning.usedKb)}${programs === '' ? '' : ` (${programs})`}.`
+}
+
+/** The text of the toast: it shows three lines (toast.css), so the numbers and the Session come first. */
+export const memoryWarningText = (warning: MemoryWarning): string =>
+  `Memory is running out: ${formatMemory(warning.availableKb)} of ${formatMemory(warning.totalKb)} free. ${memoryUserText(warning)}`

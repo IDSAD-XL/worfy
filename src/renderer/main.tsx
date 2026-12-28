@@ -35,6 +35,7 @@ import { ToastRegion } from './toast/ToastRegion'
 import { installPrInboxDigest } from './pr-inbox/digest'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
+import { installMemoryPressureToast } from './memory/pressure-toast'
 import { followFirstRunReport } from './shell/first-run-store'
 
 export function App() {
@@ -114,6 +115,8 @@ if (container) {
   // A failed row "Harness on Claude Code" of Health: the Harness does not hold on a Claude Code version
   // (worfy-harness-guarantees ticket 09).
   installHarnessClaudeToasts()
+  // The computer runs out of memory: which Session uses it (worfy-polish ticket 550).
+  installMemoryPressureToast()
   // The checks shown take the rows that come after a check answered (the same ticket).
   followFirstRunReport()
   // The offer of the team reviewer after a Project is added (worfy-human-review ticket 09), and the

@@ -7,7 +7,7 @@
 // Many agents that check at the same moment take all the memory of a computer. The queue lets as many run as there is
 // memory for; the others wait. lib/heavy-queue.cjs says who gets a place and what frees it.
 //
-// While it waits it says on stderr what it waits for, at once and then every minute. The output of the command is its
+// While it waits it says on stderr what it waits for, after some seconds and then every minute. The output of the command is its
 // own: nothing is added to stdout. The command is a program and its arguments, without a shell: `cd`, `&&`, a pipe or a
 // redirect stand outside, around `heavy`.
 //
