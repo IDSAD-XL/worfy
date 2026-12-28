@@ -12,6 +12,7 @@ import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/inde
 import { projectsAccessMessage, RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { definitionOf, eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
 import { LINK_LOST_ANSWER } from '../../src/shared/ipc/linked'
+import { agentControls } from '../../src/shared/ipc/agent'
 import { projectsSettingsChanged, projectsSettingsGet } from '../../src/shared/ipc/projects'
 import { storiesActivity, storiesMadeEvent } from '../../src/shared/ipc/stories'
 import { parseStory } from '../../src/shared/stories/parse'
@@ -86,6 +87,16 @@ async function until(calls: RemoteCalls, check: () => boolean): Promise<void> {
 }
 
 describe('calls on a Linked machine', () => {
+  it('the settings and the queue of a Session of a Machine on v0.4.0, which knows no quietSince, are read (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, bId } = await linkedPair()
+    b.service.settings.set({ projectsAccess: true })
+    await a.service.connect(bId)
+    await until(calls, () => calls.machines().find((machine) => machine.id === bId)?.sharing === 'yes')
+    const answer = { settings: { model: 'opus', effort: null, permissionMode: 'default' }, queue: { items: [], paused: false } }
+    vi.spyOn(a.service.connectionTo(bId)!, 'call').mockResolvedValue({ ok: true, value: answer })
+    expect(await calls.call(bId, agentControls.name, { sessionId: 's1' })).toMatchObject({ ok: true, value: { settings: { model: 'opus' }, queue: { items: [] }, quietSince: null } })
+  })
+
   it("are refused there while it does not share its Projects, and this side learns so from its message; sharing on starts a new epoch", async () => {
     const { a, b, calls, bId } = await linkedPair()
     const infoOf = () => calls.machines().find((machine) => machine.id === bId)
