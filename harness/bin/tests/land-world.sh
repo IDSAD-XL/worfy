@@ -121,7 +121,12 @@ if (cmd === "pr view") {
     out({})
 } else if (a[0] === "api") {
     const [, sha, what] = /commits\/([0-9a-f]{40})\/(check-runs|status)/.exec(a[1])
-    if (what === "check-runs") out({ check_runs: JSON.parse(read(`checks-${sha}`, '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z"}]')) })
+    if (what === "check-runs") {
+        // As GitHub: the runs of the name asked for, a page of at most per_page of them (30 without it).
+        const q = new URLSearchParams(a[1].split("?")[1])
+        const all = JSON.parse(read(`checks-${sha}`, '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z"}]'))
+        out({ check_runs: all.filter((c) => !q.has("check_name") || c.name === q.get("check_name")).slice(0, Number(q.get("per_page") || 30)) })
+    }
     else out({ statuses: Object.entries(JSON.parse(read(`status-${sha}.json`, '{"review":"success"}'))).map(([context, state]) => ({ context, state, description: state })) })
 } else if (cmd === "pr merge") {
     const n = a[2], sha = a[a.indexOf("--match-head-commit") + 1]

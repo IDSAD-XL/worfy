@@ -611,7 +611,7 @@ const merged = fs.existsSync(path.join(D, "merged"))
 if (a[0] === "pr" && a[1] === "view") out({ number: 1, state: merged ? "MERGED" : "OPEN", headRefOid: process.env.SHEAD, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", mergeCommit: merged ? { oid: "f".repeat(40) } : null, baseRefName: "main" })
 else if (a[0] === "pr" && a[1] === "merge") fs.writeFileSync(path.join(D, "merged"), "")
 else if (a[0] === "run" && a[1] === "list") out([])
-else if (a[0] === "api" && a[1].endsWith("/check-runs?per_page=100")) out({ check_runs: [{ id: 1, name: "ci-ok", status: "completed", conclusion: "success", started_at: "2026-11-16T10:00:00Z" }] })
+else if (a[0] === "api" && a[1].endsWith("/check-runs?check_name=ci-ok&per_page=100")) out({ check_runs: [{ id: 1, name: "ci-ok", status: "completed", conclusion: "success", started_at: "2026-11-16T10:00:00Z" }] })
 else if (a[0] === "api" && a[1].includes("/status")) out({ statuses: [{ context: "review", state: "success" }] })
 else { process.stderr.write(`stub gh: unexpected ${a.join(" ")}\n`); process.exit(1) }
 EOF

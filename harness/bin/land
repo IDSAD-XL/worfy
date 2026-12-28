@@ -508,9 +508,10 @@ function ciGreen(st, head) {
     if (last.status !== "completed") throw new Wait(`${st.ci_check} is ${last.status} on ${short(head)}`, "ci")
     if (last.conclusion !== "success") throw new Wait(`${st.ci_check} ${last.conclusion} on ${short(head)}`, "red")
 }
-// The latest check run named ci_check on head; none yet — a wait for CI.
+// The latest check run named ci_check on head; none yet — a wait for CI. GitHub is asked by that name: a page holds 100
+// runs, and a head with more of them would leave ci_check out.
 function latestCheck(st, head) {
-    const cr = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`], `the check runs of ${short(head)}`)
+    const cr = ghJson(st, ["api", `repos/{owner}/{repo}/commits/${head}/check-runs?check_name=${encodeURIComponent(st.ci_check)}&per_page=100`], `the check runs of ${short(head)}`)
     const mine = (Array.isArray(cr.check_runs) ? cr.check_runs : [])
         .filter((c) => c.name === st.ci_check)
         .sort((a, b) => String(a.started_at || "").localeCompare(String(b.started_at || "")) || (a.id || 0) - (b.id || 0))
