@@ -250,7 +250,11 @@ describe('a call on its way, and an answer lost', () => {
     ipc.invoke.mockImplementation((channel: string) => (channel === 'assistant.item' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true, value: {} })))
     render(<AssistantPanel view={view()} />)
     const dismiss = (id: string) => within(card(id)).getByRole('button', { name: 'Dismiss' })
-    await act(async () => fireEvent.click(dismiss(THERE.id)))
+    // Twice before the section is drawn anew, then on the inactive button.
+    await act(async () => {
+      fireEvent.click(dismiss(THERE.id))
+      fireEvent.click(dismiss(THERE.id))
+    })
     await act(async () => fireEvent.click(dismiss(THERE.id)))
     expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.item')).toHaveLength(1)
     expect([dismiss(THERE.id), dismiss(OWN.id)].map((button) => button.getAttribute('aria-disabled'))).toEqual(['true', null])

@@ -411,7 +411,7 @@ const itemIn = (view: AssistantView, id: string) => [...view.items, ...view.snoo
 
 describe('the same screen on both Machines', () => {
   it('each item stands under the name its own window knows, with its Open and its Project; the Demo project does not leave', async () => {
-    const { mac, pc, ids, demo } = await pair()
+    const { link, mac, pc, ids, demo } = await pair()
     const view = pc.window.view()
     expect(view.home).toEqual({ here: false, machine: { id: MAC, name: 'Mac' }, online: true, access: 'all' })
     expect(view.on).toBe(true)
@@ -421,7 +421,8 @@ describe('the same screen on both Machines', () => {
     expect(view.projects).toBe(2)
     expect(JSON.stringify(view)).not.toMatch(/demo/iu)
     // No raw id of an item goes: it may hold a source's text.
-    expect(JSON.stringify(view)).not.toContain(mac.core.items(SHOP)[0]!.id)
+    expect(link.heard.pc.length).toBeGreaterThan(0)
+    expect(JSON.stringify([view, await link.call('mac', 'assistantHome.open'), link.heard.pc])).not.toContain(mac.core.items(SHOP)[0]!.id)
     expect(itemIn(mac.window.view(), demo.id)).toBeDefined()
     expect(mac.window.view().home).toEqual({ here: true, machine: { id: PC, name: 'PC' }, online: true, access: 'all', knownAt: T0 })
   })
