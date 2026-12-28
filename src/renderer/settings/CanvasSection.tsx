@@ -13,6 +13,7 @@ import { sessionArchiveOf, type SessionArchiveAfter, type SessionArchiveChoice }
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 65
@@ -32,6 +33,16 @@ const ARCHIVE_AFTER_OPTIONS: readonly SelectOption<SessionArchiveAfter>[] = [
 export const ARCHIVE_AFTER_LABEL = 'Archive finished sessions after'
 export const TICKET_DONE_LABEL = '…and when their Ticket is done'
 
+export const searchRows = {
+  after: {
+    label: ARCHIVE_AFTER_LABEL,
+    description:
+      'A finished Session leaves the Canvas this long after its last message; nothing is deleted. Never turns this off. A Product Session never leaves by itself: archive it from its Node.',
+    words: 'automatic hide clean up',
+  },
+  ticketDone: { label: TICKET_DONE_LABEL, description: 'Also an hour after the last message of a Session whose Ticket is done.', words: 'archive finished' },
+} satisfies SettingsRows
+
 export default function CanvasSection() {
   const after = useAppSettings((settings) => sessionArchiveOf(settings).after)
   const ticketDone = useAppSettings((settings) => sessionArchiveOf(settings).ticketDone)
@@ -43,11 +54,9 @@ export default function CanvasSection() {
   return (
     <>
       <SettingRow
-        label={ARCHIVE_AFTER_LABEL}
+        row={searchRows.after}
         description={
-          problem === undefined ? (
-            'A finished Session leaves the Canvas this long after its last message; nothing is deleted. Never turns this off. A Product Session never leaves by itself: archive it from its Node.'
-          ) : (
+          problem === undefined ? undefined : (
             <span role="alert" data-testid="settings-archive-problem">
               Not saved: {problem}
             </span>
@@ -57,7 +66,7 @@ export default function CanvasSection() {
       >
         <Select aria-label={ARCHIVE_AFTER_LABEL} value={after} options={ARCHIVE_AFTER_OPTIONS} onChange={(value) => choose({ after: value })} data-testid="settings-archive-after" />
       </SettingRow>
-      <SettingRow label={TICKET_DONE_LABEL} description="Also an hour after the last message of a Session whose Ticket is done." testId="settings-archive-ticket-done-row">
+      <SettingRow row={searchRows.ticketDone} testId="settings-archive-ticket-done-row">
         <SettingSwitch label={TICKET_DONE_LABEL} checked={ticketDone} onChange={(next) => choose({ ticketDone: next })} testId="settings-archive-ticket-done" />
       </SettingRow>
     </>

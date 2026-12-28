@@ -5,7 +5,8 @@
 //
 // An entry folder holds entry.json — the Node's Layout entry, when it was deleted, which Card it
 // showed, the name a Session had on the Canvas — and, for a Card, `card/` (the Card's folder, moved) and `card-data.json` (its data,
-// moved). The Node leaves the Layout through the Layout store like any other operation (main is
+// moved). entry.json is written first, so no file is ever in an entry the Trash cannot list (worfy-polish ticket 521): after a
+// crash in the middle the next start puts the files back to the Node, which is still on the Canvas (purge). The Node leaves the Layout through the Layout store like any other operation (main is
 // its only writer, ADR-0003), and comes back through it with the same id, place and fields.
 //
 // A Node of kind `image` (worfy-canvas ticket 23) takes its image file along the same way: the file
@@ -35,15 +36,16 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { TRASH_KEEP_MS, TRASH_LABEL_PATTERN, trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
-import { layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
+import { isArchived, layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
 import { IMAGE_FILE_PATTERN } from '../../shared/ipc/canvas-images'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { titleOf } from '../cards/store'
 import { leadsToRemoteSync, type LinkFsSync, type PathRules } from '../remote-links'
-import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { lastSetAside, readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeTree } from '../storage/remove'
 import { imageFileOf, imagesDirOf, SWEEP_GRACE_MS } from './images'
+import { LAYOUT_FILE, sessionOfNode } from './store'
 
 /** The folder of a Project's trash, inside its data folder. */
 export const TRASH_DIR = 'trash'
@@ -56,7 +58,7 @@ export const TITLE_LENGTH_LIMIT = 200
 const storedEntrySchema = z.object({
   trashedAt: z.number().int().nonnegative(),
   node: layoutNodeSchema,
-  /** The Card the Node showed and what of it moved here; null for a Node of another kind. */
+  /** The Card the Node showed and what of it moves here right after this file is written; null for a Node of another kind. */
   card: z
     .object({
       cardId: z.string().regex(CARD_ID_PATTERN),
@@ -65,13 +67,18 @@ const storedEntrySchema = z.object({
       title: z.string().nullable(),
     })
     .nullable(),
-  /** The image file of an `image` Node, and whether it moved here; absent or null for a Node of another kind. */
+  /** The image file of an `image` Node, and whether it moves here; absent or null for a Node of another kind. */
   image: z
     .object({ file: z.string().regex(IMAGE_FILE_PATTERN), moved: z.boolean() })
     .nullable()
     .optional(),
   /** The name of a Session Node's Session as the screen that deleted it showed it: the Node does not hold it. Absent without one, and in an entry of an older worfy. */
   title: z.string().optional(),
+  /**
+   * The Nodes that showed the same Session when this one was deleted, by id: on the Canvas, hidden, in the Archive, and
+   * those deleted before it while it was there. Absent for a Node without a Session, and in an entry of an older worfy.
+   */
+  beside: z.array(z.string()).optional(),
 })
 type StoredEntry = z.output<typeof storedEntrySchema>
 
@@ -99,6 +106,11 @@ export interface TrashDeps {
    */
   cardPaths: (projectId: string, cardId: string) => { folder: string; data: string }
   layout: TrashLayout
+  /**
+   * The Nodes on the Project's Canvas for purge(), which runs as the app starts: savedNodes (store.ts), as a first read of the
+   * Layout would start its archive; null when there is no Layout that reads. The Layout's own by default.
+   */
+  nodes?: (projectId: string) => readonly LayoutNode[] | null
   /** Why this Node may not be deleted now, beyond trashRefusal(): a Session running on it. */
   busy?: (projectId: string, node: LayoutNode) => string | null
   now?: () => number
@@ -125,9 +137,13 @@ export const diskTrashFs: TrashFs = {
   removeTree: (path) => removeTree(path),
 }
 
-/** What purge() did: the labels of the entries it deleted, and the entries it had to leave, each with what its removal threw. */
+/**
+ * What purge() did: the labels of the entries it deleted, of those whose files it put back to their Node (finishCut), and the
+ * entries it had to leave, each with what its removal threw.
+ */
 export interface TrashPurge {
   removed: string[]
+  putBack: string[]
   refused: { label: string; error: unknown }[]
 }
 
@@ -152,7 +168,7 @@ function titleLine(text: string): string | null {
 
 /** The two calls the trash makes about a Card's files; replaced in tests. */
 export interface CardFilesFs {
-  /** Whether something is at the path, by lstat: a link is there whatever it leads to. */
+  /** Whether something is at the path, by lstat: a link is there whatever it leads to. Throws when the system does not say. */
   there: (path: string) => boolean
   readText: (path: string) => string
 }
@@ -162,8 +178,10 @@ const nodeCardFiles: CardFilesFs = {
     try {
       lstatSync(path)
       return true
-    } catch {
-      return false
+    } catch (error) {
+      // Any other refusal says nothing of the file: taken for "nothing there", it could cost the only copy of a Card.
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false
+      throw error
     }
   },
   readText: (path) => readFileSync(path, 'utf8'),
@@ -236,6 +254,9 @@ export function trashedNodes(dataDir: string): LayoutNode[] {
     })
 }
 
+/** Whether an entry folder has nothing of the person's, or is gone: a crash came before its entry.json, at most half of that is there. */
+const holdsNothing = (dir: string): boolean => !existsSync(dir) || readdirSync(dir).every((name) => name.startsWith(`.${ENTRY_FILE}.`))
+
 /** The time a label was made at (its first part). */
 const labelTime = (label: string): number => Number(label.slice(0, label.indexOf('-')))
 
@@ -260,6 +281,16 @@ export class TrashStore {
   private entryDir(projectId: string, label: string): string {
     if (!TRASH_LABEL_PATTERN.test(label)) throw new Error(`${label} is not a trash label`)
     return join(this.trashDir(projectId), label)
+  }
+
+  /** The files `entry` names, each with its place in the entry folder `dir` and its place on the Canvas's side. */
+  private filesOf(projectId: string, dir: string, { card, image }: StoredEntry): { from: string; to: string }[] {
+    const paths = card === null ? null : this.deps.cardPaths(projectId, card.cardId)
+    return [
+      ...(paths !== null && card?.files === true ? [{ from: join(dir, CARD_FOLDER), to: paths.folder }] : []),
+      ...(paths !== null && card?.data === true ? [{ from: join(dir, CARD_DATA_FILE), to: paths.data }] : []),
+      ...(image?.moved === true ? [{ from: join(dir, image.file), to: join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file) }] : []),
+    ]
   }
 
   /**
@@ -287,17 +318,8 @@ export class TrashStore {
     let card: StoredEntry['card'] = null
     try {
       if (cardId !== null) {
-        const paths = this.deps.cardPaths(projectId, cardId)
-        const found = cardOnDisk(paths, this.deps.dataDirOf(projectId))
-        const move = (there: boolean, from: string, to: string): boolean => {
-          if (shared || !there) return false
-          this.move(from, to)
-          moved.push({ from, to })
-          return true
-        }
-        const files = move(found.folder, paths.folder, join(dir, CARD_FOLDER))
-        const data = move(found.data, paths.data, join(dir, CARD_DATA_FILE))
-        card = { cardId, files, data, title: found.title }
+        const found = cardOnDisk(this.deps.cardPaths(projectId, cardId), this.deps.dataDirOf(projectId))
+        card = { cardId, files: !shared && found.folder, data: !shared && found.data, title: found.title }
       }
       const imageFile = imageFileOf(node)
       let image: StoredEntry['image'] = null
@@ -305,18 +327,17 @@ export class TrashStore {
         const dataDir = this.deps.dataDirOf(projectId)
         const from = join(imagesDirOf(dataDir), imageFile)
         const sharedImage = layout.nodes.some((each) => each.id !== nodeId && imageFileOf(each) === imageFile)
-        const there = placeOf(from, dataDir) === 'taken'
-        const imageMoved = !sharedImage && there
-        if (imageMoved) {
-          const to = join(dir, imageFile)
-          this.move(from, to)
-          moved.push({ from, to })
-        }
-        image = { file: imageFile, moved: imageMoved }
+        image = { file: imageFile, moved: !sharedImage && placeOf(from, dataDir) === 'taken' }
       }
       const name = title === undefined || node.kind !== SESSION_NODE_KIND ? null : titleLine(title)
-      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }) }
+      const beside = this.besideOf(projectId, node, layout.nodes)
+      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }), ...(beside === null ? {} : { beside }) }
+      // Before the files: an entry without it is in no list, so a crash after the first move would hide them.
       writeJsonFile(join(dir, ENTRY_FILE), storedEntrySchema, entry)
+      for (const { from: here, to: place } of this.filesOf(projectId, dir, entry)) {
+        this.move(place, here)
+        moved.push({ from: place, to: here })
+      }
       this.deps.layout.apply(projectId, keep === undefined ? { op: 'remove', id: nodeId } : { op: 'remove', id: nodeId, keep: [...keep] }, screen)
       return summaryOf(label, entry)
     } catch (error) {
@@ -325,6 +346,16 @@ export class TrashStore {
       this.fs.removeTree(dir)
       throw error
     }
+  }
+
+  /** The Nodes of the Session of `node` that are there as it is deleted (`beside` of its entry); null when it has no Session. */
+  private besideOf(projectId: string, node: LayoutNode, nodes: readonly LayoutNode[]): string[] | null {
+    const session = sessionOfNode(node)
+    if (session === null) return null
+    const here = nodes.filter((each) => each.id !== node.id && sessionOfNode(each) === session)
+    // One in the trash counts when this one was there as it was deleted: undone in any order, both come back.
+    const gone = this.entries(projectId).filter(({ entry }) => sessionOfNode(entry.node) === session && entry.beside?.includes(node.id) === true)
+    return [...new Set([...here.map((each) => each.id), ...gone.map(({ entry }) => entry.node.id)])]
   }
 
   /**
@@ -338,23 +369,38 @@ export class TrashStore {
   restore(projectId: string, label: string, screen: string | null = null): TrashedNode {
     const dir = this.entryDir(projectId, label)
     const entry = readJsonFile(join(dir, ENTRY_FILE), storedEntrySchema)
-    if (!entry) throw new Error(`The Trash no longer has entry ${label}: it was restored, or deleted after 3 days`)
+    if (!entry) {
+      throw new Error(
+        existsSync(dir)
+          ? `What the Trash knew of entry ${label} cannot be read, so it cannot be restored; its files stay in worfy's data folder, in ${TRASH_DIR}/${label}`
+          : `The Trash no longer has entry ${label}: it was restored, or deleted after 3 days`,
+      )
+    }
     const { node, card, image } = entry
     if (this.deps.layout.get(projectId).layout.nodes.some((each) => each.id === node.id)) {
-      const files = [...(card?.files === true ? [CARD_FOLDER] : []), ...(card?.data === true ? [CARD_DATA_FILE] : []), ...(image?.moved === true ? [image.file] : [])]
-      if (files.length > 0 && !files.some((name) => nodeCardFiles.there(join(dir, name)))) {
+      const files = this.filesOf(projectId, dir, entry)
+      if (files.length > 0 && !files.some(({ from }) => nodeCardFiles.there(from))) {
         this.fs.removeTree(dir)
         throw new Error(`Node ${node.id} is restored already and is on the Canvas; its old entry has left the Trash`)
       }
       throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
+    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that
+    // was there beside this one already is no reason: the restore brings back what the person had.
+    const session = sessionOfNode(node)
+    const { beside } = entry
+    const other = session === null || beside === undefined ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
+    if (other !== undefined) throw new Error(`This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`)
 
     const back: { from: string; to: string }[] = []
-    /** Adds a move back; none when a restore cut short by a crash has made it: gone from the entry, and in its place. */
+    /** Adds a move back; none when a restore cut short by a crash has made it: gone from the entry, and in its place. Throws for a file that is in neither. */
     const bring = (name: string, to: string): 'away' | 'taken' | 'free' => {
       const place = placeOf(to, this.deps.dataDirOf(projectId))
       const from = join(dir, name)
-      if (place === 'taken' && placeOf(from, this.deps.dataDirOf(projectId)) === 'free') return 'free'
+      if (placeOf(from, this.deps.dataDirOf(projectId)) === 'free') {
+        if (place === 'taken') return 'free'
+        if (place === 'free') throw new Error(`"${name}" of entry ${label} is neither in the Trash nor in its place, so the entry cannot be restored; what is left of it stays in worfy's data folder, in ${TRASH_DIR}/${label}, until 3 days after the deletion`)
+      }
       back.push({ from, to })
       return place
     }
@@ -391,16 +437,24 @@ export class TrashStore {
 
   /** The Project's entries, newest first. An entry whose entry.json cannot be read is left out. */
   list(projectId: string): TrashedNode[] {
-    const entries: TrashedNode[] = []
-    for (const label of this.labels(projectId)) {
+    return this.entries(projectId)
+      .map(({ label, entry }) => summaryOf(label, entry))
+      .sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+  }
+
+  private entries(projectId: string): { label: string; entry: StoredEntry }[] {
+    return this.labels(projectId).flatMap((label) => {
       const entry = readJsonFile(join(this.trashDir(projectId), label, ENTRY_FILE), storedEntrySchema)
-      if (entry) entries.push(summaryOf(label, entry))
-    }
-    return entries.sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+      return entry ? [{ label, entry }] : []
+    })
   }
 
   /**
-   * Deletes the entries made more than TRASH_KEEP_MS ago. An entry that cannot be removed does not
+   * Puts the files of a deletion a crash cut back to their Node (finishCut), then deletes the entries made more than
+   * TRASH_KEEP_MS ago, but for one the Trash could not list, as its entry.json is missing or does not read: nobody saw that
+   * it was there. It is named in `refused`, unless nothing is in it. So is one with files made before the Layout was lost:
+   * nobody can tell whether its Node was still on the Canvas. So is one whose Restore a crash cut before its Node was on
+   * the Canvas: restoring it once more ends that. An entry that cannot be removed does not
    * end it (worfy-windows ticket 44): the entry is named in `refused` with what its removal threw,
    * and the entries after it are still deleted — on every system, Windows too. The next purge
    * finds the entry again.
@@ -418,17 +472,57 @@ export class TrashStore {
    */
   purge(projectId: string): TrashPurge {
     const oldest = this.now() - TRASH_KEEP_MS
-    const done: TrashPurge = { removed: [], refused: [] }
+    const done: TrashPurge = { removed: [], putBack: [], refused: [] }
+    let nodes: readonly LayoutNode[] | null | undefined
+    const onCanvas = (): readonly LayoutNode[] | null => (nodes === undefined ? (nodes = (this.deps.nodes ?? ((id: string) => this.deps.layout.get(id).layout.nodes))(projectId)) : nodes)
+    /** When the Layout was last lost: the Nodes of before are in the file set aside, not on the Canvas. */
+    const lostAt = lastSetAside(join(this.deps.dataDirOf(projectId), LAYOUT_FILE))
     for (const label of this.labels(projectId)) {
-      if (labelTime(label) >= oldest) continue
+      const dir = this.entryDir(projectId, label)
       try {
-        this.fs.removeTree(this.entryDir(projectId, label))
+        const entry = readJsonFile(join(dir, ENTRY_FILE), storedEntrySchema)
+        if (entry !== undefined && this.finishCut(projectId, dir, entry, onCanvas)) {
+          done.putBack.push(label)
+          continue
+        }
+        if (labelTime(label) >= oldest) continue
+        if (entry === undefined && !holdsNothing(dir)) throw new Error(`its ${ENTRY_FILE} is missing or cannot be read, so the Trash never showed it`)
+        if (entry !== undefined && this.filesOf(projectId, dir, entry).some(({ from }) => nodeCardFiles.there(from)) && (labelTime(label) <= lostAt || onCanvas() === null))
+          throw new Error(`${LAYOUT_FILE} cannot be read, or was set aside after this deletion: whether a crash cut it short is not known, and its files may be the only copy`)
+        // Its Node is in no Layout yet: the entry alone knows it, and has the files that did not move.
+        if (entry !== undefined && this.filesOf(projectId, dir, entry).some(({ from, to }) => !nodeCardFiles.there(from) && placeOf(to, this.deps.dataDirOf(projectId)) === 'taken'))
+          throw new Error('a crash cut its Restore short: some of its files are back in their place, its Node is not; restore it from the Trash once more')
+        this.fs.removeTree(dir)
         done.removed.push(label)
       } catch (error) {
         done.refused.push({ label, error })
       }
     }
     return done
+  }
+
+  /**
+   * An entry whose Node is on the Canvas still, showing the Card or the image the entry names: a crash cut its deletion, or
+   * the last step of its Restore. What the entry has of the files goes back to its place, and the entry goes; answers whether
+   * it did. Not when something else has such a place: the Card was made anew, and the entry holds the one before it.
+   */
+  private finishCut(projectId: string, dir: string, entry: StoredEntry, onCanvas: () => readonly LayoutNode[] | null): boolean {
+    const files = this.filesOf(projectId, dir, entry)
+    if (files.length === 0) return false
+    const node = onCanvas()?.find((each) => each.id === entry.node.id)
+    if (node === undefined || cardIdOf(node) !== cardIdOf(entry.node) || imageFileOf(node) !== imageFileOf(entry.node)) return false
+    const here = files.filter(({ from }) => nodeCardFiles.there(from))
+    if (here.some(({ to }) => placeOf(to, this.deps.dataDirOf(projectId)) !== 'free')) return false
+    try {
+      for (const { from, to } of here) {
+        mkdirSync(join(to, '..'), { recursive: true })
+        this.move(from, to)
+      }
+    } catch (error) {
+      throw new Error('its deletion was cut short, and its files could not be put back', { cause: error })
+    }
+    this.fs.removeTree(dir)
+    return true
   }
 
   /** The entry folders of the Project's trash; anything else in it is not ours to read or delete. */

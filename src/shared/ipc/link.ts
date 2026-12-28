@@ -99,6 +99,19 @@ export const ACCESS_LEVELS = ['off', 'read', 'all'] as const
 export const accessLevelSchema = z.enum(ACCESS_LEVELS)
 export type AccessLevel = z.output<typeof accessLevelSchema>
 
+/** The names of the levels, and what each lets the Linked machine do: Settings → Linked machines, and the card of a change (src/main/assistant/calls/present.ts). */
+export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = { off: 'Off', read: 'Read only', all: 'Full access' }
+export const ACCESS_LEVEL_HINTS: Readonly<Record<AccessLevel, string>> = {
+  off: 'Cannot see or change your Projects',
+  read: 'Sees your Projects, Sessions and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
+  all: 'Works with your Projects as you do: Sessions, Terminal, Autopilot',
+}
+/** The switch over all of them. */
+export const ACCESS_LABEL = 'Linked machines can work with my Projects'
+// Switching access off closes the way in, not the work: what a Linked machine started before keeps
+// running (ADR-0060).
+export const ACCESS_HINT = 'Work already started from a Linked machine keeps running'
+
 // ---- the state the UI shows ----------------------------------------------------------------------
 
 /** A Linked machine as the sidebar shows it. */

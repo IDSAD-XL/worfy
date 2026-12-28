@@ -1258,6 +1258,16 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
     expect(w.shown[0]!.note).toMatchObject({ projectRoot: ROOT, ticket: { epic: 'worfy-link', num: 16 } })
   })
 
+  it('a `Waits: owner` left in a Ticket set to open or done by hand gives none; blocked with it, it does (worfy-polish ticket 543)', () => {
+    const w = waits()
+    w.notices.read(ROOT, model([ticket('worfy-link', 16), ticket('worfy-link', 17)]))
+    const left = (num: number, state: 'open' | 'done'): Ticket => ({ ...owner('worfy-link', num, 'acceptance'), state, statusRaw: state })
+    w.notices.read(ROOT, delta([left(16, 'open'), left(17, 'done')]))
+    expect(w.shown).toEqual([])
+    w.notices.read(ROOT, delta([owner('worfy-link', 16, 'acceptance')]))
+    expect(w.shown.map((each) => each.note.title)).toEqual(['worfy-link 16 is waiting for you'])
+  })
+
   it('without a Blocked reason the text is «<epic> NN — <title of the Ticket>»', () => {
     const w = waits()
     w.notices.read(ROOT, model([]))
@@ -1946,6 +1956,23 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
     expect(ticketRecipients('agent', machines)).toEqual({ here: false, linked: [] })
     // Before the link started this Machine has no name: a wait for a Machine shows nowhere.
     expect(ticketRecipients('Mac', { self: null, linked: [] })).toEqual({ here: false, linked: [] })
+    // The three words as everywhere else (whoWaits), also over a Machine of that name.
+    expect(ticketRecipients('Owner', { ...machines, self: 'Owner' })).toEqual({ here: true, linked: 'all' })
+    expect(ticketRecipients('Team', { self: 'Team', linked: [] })).toEqual({ here: false, linked: [] })
+  })
+
+  it('Waits: Owner, as a person may write it — one note here and one sending to every Linked machine, though this Machine has no name yet (worfy-polish ticket 543)', async () => {
+    const mac = machine({ self: null, linked: [{ id: 'pc', name: 'Windows PC' }] })
+    mac.notices.read(MAC_ROOT, model(MAC_ROOT))
+    mac.notices.read(MAC_ROOT, delta(MAC_ROOT, [ticket('worfy-link', 16, 'Owner')]))
+    await settle()
+    expect(mac.titles()).toEqual(['worfy-link 16 is waiting for you'])
+    expect(mac.sent.map((each) => each.to)).toEqual(['all'])
+  })
+
+  it('a wait for a team written `Team` counts as seen before this Machine has a name: it is for nobody', async () => {
+    const mac = machine({ self: null })
+    expect(mac.tickets.show({ title: 't', body: 'b', sessionId: null, projectRoot: MAC_ROOT, ticket: { epic: 'e', num: 1 }, waits: 'Team', wait: 'k' })).toBe(true)
   })
 
   it('a received note is shown with the name of the Machine that sent it, and goes nowhere; a click opens the Pipeline board of that Project on that Machine', async () => {

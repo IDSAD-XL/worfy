@@ -4,6 +4,7 @@ import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
 import { invoke } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
+import { EndTasksQuestion } from '../../session/EndTasksQuestion'
 import { openSession } from '../../session/navigation'
 import { apiDollars, shareHeading, STATE_CHIPS } from '../../session/format'
 import { StatusChip } from '../../theme/primitives'
@@ -24,7 +25,8 @@ import { useOrchestratorView } from './orchestrator-view'
 // Orchestrator (src/main/agent/orchestrator.ts), asked for once and then followed on
 // `orchestrator.changed` (orchestrator-view.ts). A double click opens the Session view on its
 // Session (src/renderer/session/SessionView.tsx). "New Orchestrator Session" (ticket 18) sends the current
-// Session to the history and makes a new one the Orchestrator; it waits for the turn to end.
+// Session to the history and makes a new one the Orchestrator; it waits for the turn to end, and asks first while
+// background tasks live, such as the agents of a Wave (worfy-polish ticket 539).
 //
 // main creates the Node with the kind and size of src/shared/ipc/orchestrator.ts. The registry
 // (index.ts) needs them here as literals (fast refresh accepts no other constant exports);
@@ -152,10 +154,16 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
   const readOnly = useReadOnly()
   const [problem, setProblem] = useState<string | null>(null)
 
-  const newConversation = () => {
+  const tasks = view?.backgroundTasks ?? 0
+  const [asksToEnd, setAsksToEnd] = useState(false)
+  // With none left there is nothing to ask.
+  if (asksToEnd && tasks === 0) setAsksToEnd(false)
+
+  const newConversation = (endTasks?: number) => {
     if (!view) return
     setProblem(null)
-    void invoke('orchestrator.newConversation', { projectId: view.projectId }).then((result) => {
+    setAsksToEnd(false)
+    void invoke('orchestrator.newConversation', { projectId: view.projectId, ...(endTasks === undefined ? {} : { endTasks }) }).then((result) => {
       if (!result.ok) setProblem(result.error)
     })
   }
@@ -195,7 +203,7 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
           disabled={!view || busy}
           {...writeAction(
             readOnly,
-            newConversation,
+            () => (tasks > 0 ? setAsksToEnd(true) : newConversation()),
             busy ? 'Interrupt the turn first' : 'The current Session goes to the history; the Orchestrator starts again with a clean context.',
           )}
         >
@@ -207,6 +215,9 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
         <PermissionBadge view={view} />
         <AnswerBadge view={view} />
       </div>
+      {asksToEnd ? (
+        <EndTasksQuestion count={tasks} what="a new Orchestrator Session" confirm="Start anyway" onCancel={() => setAsksToEnd(false)} onConfirm={() => newConversation(tasks)} style={{ padding: 'var(--space-1) var(--space-3) 0' }} />
+      ) : null}
       {problem !== null ? (
         <div style={styles.problem} role="alert">
           {problem}

@@ -15,8 +15,8 @@ export interface NotKept {
   failure: string | null
   changes: readonly string[]
   lost: readonly string[]
-  /** The ids of the questions among them. */
-  questions: readonly string[]
+  /** The ids of the questions among them that were answered in own words. */
+  own: readonly string[]
 }
 
 interface State {
@@ -52,9 +52,9 @@ export function useDecisions(one: { projectId: string; id: string }, epic: strin
   }
   const drop = (failure: string | null, changes: readonly string[]): void => {
     const lost = queue.current.flatMap((change) => lostText(seen.current.research, change))
-    const questions = queue.current.flatMap((change) => (change.do === 'answer' ? change.answers.map(({ question }) => question) : []))
+    const own = queue.current.flatMap((change) => (change.do === 'answer' ? change.answers.flatMap(({ question, answer }) => (answer.kind === 'other' ? [question] : [])) : []))
     setQueue([])
-    setNotKept({ failure, changes, lost, questions })
+    setNotKept({ failure, changes, lost, own })
     // The screen that says it is not there any more.
     if (gone.current) showToast({ kind: 'error', key: `jira-not-kept ${one.id}`, text: `${epic}: worfy did not keep this. ${lost.map((each) => each.replace(/\.?$/u, '.')).join(' ')} The reason: ${failure ?? 'something changed in another window or by a new Research.'}` })
   }

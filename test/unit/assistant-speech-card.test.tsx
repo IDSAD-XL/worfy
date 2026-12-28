@@ -71,7 +71,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 
 const { AssistantSpeech } = await import('../../src/renderer/assistant/AssistantSpeech')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
-const { useRailBadge } = await import('../../src/renderer/shell/sidebar-scope')
+const { useRailBadge, useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
 
 const item = (id: string, lastAt = 1): WindowItem => ({
   id,
@@ -111,7 +111,7 @@ async function launch(): Promise<void> {
   useAssistant.setState({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null })
   render(
     <>
-      <AssistantSpeech sidebarVisible={false} />
+      <AssistantSpeech sidebar="hidden" />
       <Badge />
     </>,
   )
@@ -280,6 +280,37 @@ describe('the speech card closes as a whole', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Like' }))
     await settle()
     expect(card()).toBeNull()
+  })
+})
+
+// worfy-polish ticket 554: the collapsed sidebar keeps the rail, and the card stands at the icon there too.
+describe('the speech card at a collapsed sidebar', () => {
+  const button = document.createElement('button')
+  let top = 90
+
+  beforeEach(() => {
+    top = 90
+    // «N more» of the run before opened the section, and its list is shown in place of the card.
+    useSidebarScope.setState({ section: null })
+    button.setAttribute('data-section-tab', 'AssistantSection')
+    button.getBoundingClientRect = () => new DOMRect(7, top, 34, 34)
+    document.body.append(button)
+  })
+  afterEach(() => button.remove())
+
+  it('follows the icon as the rail moves up, and «N more» shows the list', async () => {
+    main.closedOnce = true
+    main.items = [item('a'), item('b')]
+    useAssistant.setState({ view: null, tab: 'journal', focus: null, closed: [], gone: [], prepare: null })
+    const { rerender } = render(<AssistantSpeech sidebar="visible" />)
+    await settle()
+    expect(card()?.style.top).toBe('84px')
+    top = 60
+    rerender(<AssistantSpeech sidebar="collapsed" />)
+    expect(card()?.style.top).toBe('54px')
+    expect(card()?.style.left).toBe('51px')
+    fireEvent.click(screen.getByRole('button', { name: /1 more in Assistant/u }))
+    expect(useAssistant.getState().tab).toBe('waits')
   })
 })
 

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, type MenuProps } from '../../src/renderer/theme/kit/Menu'
 import { insideNodePopup } from '../../src/renderer/theme/kit/layer'
 import { LAYERS } from '../../src/renderer/theme/layers'
-import { escapeBelongsToPopup, openLayers } from '../../src/renderer/theme/open-layers'
+import { openLayers } from '../../src/renderer/theme/open-layers'
 import { axeViolations } from './jsdom-axe'
 
 /** A pointer press as a browser sends it: pointerdown, mousedown, pointerup, mouseup, click. */
@@ -203,21 +203,6 @@ describe('the kit Menu', () => {
     expect(menu()).toBeNull()
     expect(panel).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(trigger())
-  })
-
-  it('a field outside that keeps the focus learns that Esc belongs to the open menu', async () => {
-    render(
-      <>
-        <textarea aria-label="Message" />
-        <Actions />
-      </>,
-    )
-    const field = screen.getByRole('textbox', { name: 'Message' })
-    await openIt()
-    expect(escapeBelongsToPopup(field)).toBe(true)
-    fireEvent.keyDown(item('Run'), { key: 'Escape' })
-    await flush()
-    expect(escapeBelongsToPopup(field)).toBe(false)
   })
 
   it('Tab closes the menu and gives the focus to the trigger first, so the focus moves on from there', async () => {

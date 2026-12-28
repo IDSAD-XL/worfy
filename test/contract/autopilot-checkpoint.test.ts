@@ -4,7 +4,7 @@
 // (src/shared/autopilot/checkpoint.ts), as the run after a Force stop always did within one launch (ADR-0050).
 // Runs on faultRun() (autopilot-faults-setup.ts) and ends with checkRecovery (test/autopilot-invariants.ts).
 import { describe, expect, it, vi } from 'vitest'
-import { readCheckpoint, resumableAfter } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers, readCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { parseJournal } from '../../src/shared/autopilot/journal'
 import { ticketNumber } from '../../src/shared/actions/render-template'
 import { checkRecovery } from '../autopilot-invariants'
@@ -33,7 +33,7 @@ describe('the journal as the checkpoint of a Run (worfy-continuity ticket 02)', 
     // The same journal says the same: the checkpoint's resumable is the memory's.
     const first = h.journals()[0]!
     expect(readCheckpoint(first)).toMatchObject({ epic: EPIC, wave: 1, stopped: { reason: 'user-force-stop', tickets: ['01', '02'] }, cutOff: null, resumable: ['01', '02'] })
-    expect(resumableAfter([parseJournal(first).events])?.resumable).toEqual(stopped.resumable.map(ticketNumber))
+    expect(leftOvers([parseJournal(first).events])[0]?.resumable).toEqual(stopped.resumable.map(ticketNumber))
 
     // The app starts again: no memory of the stop. 01 and 02 stay claimed, 03 waits for both, so only the
     // journal can make a Wave of them.
@@ -57,6 +57,6 @@ describe('the journal as the checkpoint of a Run (worfy-continuity ticket 02)', 
     // The journal as a killed app leaves it: the run's lines so far, no end.
     const cut = readCheckpoint(h.journals()[0]!)
     expect(cut).toMatchObject({ wave: 1, inWork: ['01', '02'], stopped: null, cutOff: { after: 'crash' }, resumable: [] })
-    expect(resumableAfter([parseJournal(h.journals()[0]!).events])).toMatchObject({ epic: EPIC, resumable: [] })
+    expect(leftOvers([parseJournal(h.journals()[0]!).events])[0]).toMatchObject({ epic: EPIC, resumable: [] })
   })
 })

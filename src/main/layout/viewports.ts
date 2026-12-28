@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { viewportSchema, type Viewport } from '../../shared/layout/types'
 import { projectStore } from '../projects/store'
-import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
 import { SaveRetry } from './save-retry'
 import { LAYOUT_SAVE_DELAY_MS, layoutStore } from './store'
@@ -36,6 +36,8 @@ export interface ViewportStoreOptions {
   file: string
   /** The ids of the Projects in the list; a camera of any other Project is refused and dropped. */
   projectIds: () => readonly string[]
+  /** Whether the Project list was ever set aside as unreadable: no camera is dropped then, as its Projects may be added again. Never by default. */
+  listLost?: () => boolean
   /** The camera of a Project that has none of its own: the `viewport` of its layout.json. */
   fallback: (projectId: string) => Viewport
   /** Writes the file; tests pass a recorder. */
@@ -105,10 +107,10 @@ export class ViewportStore {
     this.changed()
   }
 
-  /** Drops the cameras of this machine's Projects that are no longer in its list; a Linked machine's stay. */
+  /** Drops the cameras of this machine's Projects that are no longer in its list; a Linked machine's stay, and all of them once the list was lost. */
   prune(): void {
     const data = this.loaded
-    if (data === undefined) return
+    if (data === undefined || this.options.listLost?.() === true) return
     const listed = new Set(this.options.projectIds())
     let removed = false
     for (const projectId of [...data.keys()]) {
@@ -148,6 +150,7 @@ export function viewportStore(): ViewportStore {
   shared ??= new ViewportStore({
     file: join(dataRoot(), VIEWPORTS_FILE),
     projectIds: () => projectStore().list().map((project) => project.id),
+    listLost: () => setAsidesOf(projectStore().file).length > 0,
     fallback: (projectId) => layoutStore().get(projectId).layout.viewport,
   })
   return shared

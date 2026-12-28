@@ -242,6 +242,7 @@ async function app(options: Options = {}) {
     git: (options.creation?.git ?? same)(demoGit(scriptEnvironment())),
     connect: (options.creation?.connect ?? same)(realConnect()),
     projects,
+    leaving: () => Promise.resolve([]),
     openOrchestrator: (options.creation?.open ?? same)(open),
     state,
     removeUnfinished: (left, untouched) => removeUnfinished(removeDeps(confirm), left, untouched),

@@ -43,7 +43,9 @@ The approval policy judges each request in a fixed order and gives one outcome w
   rc files, `~/Library`), the folders of the [Vendor accounts](vendors.md) and the Claude Code and Codex folders the
   Session runs with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), with the same `projects/*/memory` and `plans` open as in
   `~/.claude`, and `%APPDATA%` and worfy's data folder (except the run's own temporary folder), to write,
-  delete or read; writing into the Harness home, the folders of other live Sessions and other worktrees; programs that
+  delete or read; writing into the Harness home, but for the default Workflow folder of a Silent mode Project in it
+  (`projects/<name>/workflow/`: a write there goes to the person, as in a Workflow folder chosen elsewhere), the folders of
+  other live Sessions and other worktrees; programs that
   change the system or app settings (`sudo`, `launchctl`, `security`, `crontab`, `defaults write` and the like);
   `chmod` and `chown` outside the roots; a force push, a push that deletes, a push to the default branch or a branch of
   another worktree, and deleting, checking out or committing on such a branch; running what was downloaded
@@ -99,7 +101,7 @@ policy is not asked, so neither its hard deny nor its park holds here.
   answers yes to the permission cards open now in the Project's Sessions, a parked request of a run too. Questions and
   plans stay open. So does the parked file change of Codex with a `grantRoot`, whose card has no Accept: the agent asks
   again.
-- **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of the folded calls and on a
+- **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of icons of Compact and on a
   Subagent's row with the number of its calls. A few requests of Codex get the yes but no
   mark. One is its request for more permissions of the sandbox: the transcript has no call for it. Of the others the
   request does not say which call it is about. Of a call of an MCP tool worfy takes the one running call
@@ -111,7 +113,9 @@ policy is not asked, so neither its hard deny nor its park holds here.
   parked, a question or a plan, is named there only when there was some: `Auto-approval All: allowed 5, denied 2`. A
   Schedule has no such journal.
 
-The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it. A
+The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it.
+The chat of the Assistant can only propose it: a card with the text of that question, and your Accept
+([Assistant](assistant.md)). A
 worfy older than this mode reads it as Off for that Project and keeps the other settings; it skips such a journal line. A
 window of an older worfy on a Linked machine shows the mode as not available. This
 window cannot turn All on there: the toast says that worfy on that Machine does not know the mode yet and needs an update.
@@ -229,7 +233,7 @@ these hold in `bypassPermissions` and in Codex's Full access, where the policy s
 
 Four things differ from the policy. The guard does not refuse reads, since agents read the rules of the Harness; the
 policy still refuses a read of a secret where it sees the request. Claude Code's memory and plans, the Card folders and
-the Session's own `TMPDIR` stay open to the guard. The policy is stricter with a download: it refuses any interpreter
+the Session's own `TMPDIR` stay open to the guard, and so does the default Workflow folder of a Silent mode Project. The policy is stricter with a download: it refuses any interpreter
 that gets one (`curl … | python3 -c '…'`), knows a few more of them (`tcsh`, `lua`, `osascript`), reads what `find -exec`
 runs, and takes a read behind a wrapper (`env schtasks /query`) for a change; the guard lets these go on. And the rules
 that depend on the roots of a run (`chmod` outside them, sending a file from outside them, other Sessions and worktrees)
@@ -260,7 +264,7 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
 | `test/contract/approve-all.test.ts` | All on the Session's gate and in Claude Code Sessions with a person: a command, a Subagent's write, an MCP tool, what stays with the person, the cards open when it is turned on, a mode that cannot be read. |
 | `test/contract/app-registry-approve-all.test.ts` | The app's Sessions read All from the Project of their folder. |
-| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, folded calls, a Subagent's steps and its row; the line of a Product Session's write; that the approvals take no place in the history. |
+| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, the line of icons, a Subagent's steps and its row; the line of a Product Session's write; that the approvals take no place in the history. |
 | `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, All, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
 | `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, All (with a person too), the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |

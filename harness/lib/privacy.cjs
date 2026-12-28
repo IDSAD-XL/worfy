@@ -22,8 +22,10 @@
 //                       CIDR, 100.64.0.0/10, is not an address).
 //         uuid          a UUID of any version.
 //         email         an email address.
-//         token         gh[pousr]_…, github_pat_…, sk-… (sk-ant-… too), AKIA…, xox?-…, a JWT, the
-//                       first line of a PEM private key, the value after `Bearer `.
+//         token         gh[pousr]_…, github_pat_…, sk-… (sk-ant-… too), AKIA… and ASIA… (the key of a
+//                       temporary AWS session), xox?-…, xapp-…, a JWT, the first line of a PEM private
+//                       key, the value after `Bearer `, and after `bearer ` in any case behind
+//                       `authorization:` (HTTP/2 and many logs write the header in lower case).
 //         deny          a word of options.deny, matched case-insensitively anywhere in the text.
 //       options: { hostname?: string, deny?: string[] } — the short host name of the machine running
 //       the check (os.hostname()) and the words of the personal list (personal() below).
@@ -99,11 +101,14 @@ const RULES = [
     { rule: "token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
     { rule: "token", re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g },
     { rule: "token", re: /\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/g }, // a digit: not a branch like sk-learn-upgrade-…
-    { rule: "token", re: /\bAKIA[0-9A-Z]{16}(?![0-9A-Za-z])/g },
+    { rule: "token", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Za-z])/g },
     { rule: "token", re: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
+    { rule: "token", re: /\bxapp-[0-9]-[A-Za-z0-9-]{10,}/g },
     { rule: "token", re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
     { rule: "token", re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
     { rule: "token", re: /\bBearer\s+([A-Za-z0-9._~+/-]{16,}=*)/g, group: 1 },
+    // Any case only behind the name of the header: "the bearer responsibilities-of-the-role" is a text.
+    { rule: "token", re: /\bauthorization[\\"']{0,4}\s{0,8}[:=]\s{0,8}[\\"']{0,4}bearer\s{1,8}([A-Za-z0-9._~+/-]{16,}=*)/gi, group: 1 },
 ]
 
 // A stand-in user name of a home path.

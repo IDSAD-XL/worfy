@@ -6,7 +6,7 @@
 // page is in it.
 import { z } from 'zod'
 import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
-import { openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
+import { openEpicsListSchema, openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
 import { planChangeSchema, seenSchema } from '../jira/plan-state'
 import { jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
@@ -41,10 +41,10 @@ export const jiraStartWork = invokeChannel('jira.startWork', one.extend({ url: z
 /** Deletes everything worfy kept of the Jira epic. */
 export const jiraUnlink = invokeChannel('jira.unlink', one, screen, 'local')
 
-// ── Open epics (worfy-jira ticket 17; src/main/jira/open-epics.ts). ──
+// ── Open epics (worfy-jira tickets 17 and 21; src/main/jira/open-epics.ts). ──
 
-/** A part of the open epics of the site, read from Jira: the start of the list, or what follows `after`, the `next` of the part before. */
-export const jiraOpenEpics = invokeChannel('jira.openEpics', z.object({ projectId, after: openEpicsNextSchema.nullable() }), openEpicsSchema, 'local')
+/** A part of a list of the open epics of the site, read from Jira: its start, or what follows `after`, the `next` of the part before. */
+export const jiraOpenEpics = invokeChannel('jira.openEpics', z.object({ projectId, list: openEpicsListSchema, after: openEpicsNextSchema.nullable() }), openEpicsSchema, 'local')
 
 // ── Triage and Research (worfy-jira tickets 15 and 05; src/main/jira/triage.ts). Each answer is what their part of the view shows. ──
 

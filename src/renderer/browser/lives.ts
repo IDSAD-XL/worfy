@@ -52,6 +52,9 @@ export function useBrowserLife(projectId: string | undefined, nodeId: string): B
   return useLives((all) => (projectId === undefined ? undefined : all[projectId]?.[nodeId]))
 }
 
+/** Whether a window of this Machine draws the page of a Browser of Project `projectId`, as far as this window knows; `here` — this window. */
+export const hasLiveBrowser = (projectId: string, here = false): boolean => Object.values(useLives.getState()[projectId] ?? {}).some((life) => life.live && (!here || life.here))
+
 /** The Node ids of the Live Browsers of Project `projectId` whose page this window draws (`here`). */
 export function useLiveBrowserIds(projectId: string | undefined): ReadonlySet<string> {
   // One string, so the hook gives a new set only when the Live Browsers change.

@@ -42,6 +42,12 @@ function start(): void {
   void refreshAppSettings()
 }
 
+/** The settings main has told of, for a decision outside a render; undefined until it did (every state of main has a revision). */
+export function knownAppSettings(): AppSettings | undefined {
+  const { settings } = useAppSettingsStore.getState()
+  return settings.revision > defaultAppSettings().revision ? settings : undefined
+}
+
 const whole = (settings: AppSettings): AppSettings => settings
 
 /** The app settings, or the part `select` takes; the defaults until main has answered once. */

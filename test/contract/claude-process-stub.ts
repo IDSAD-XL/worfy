@@ -13,8 +13,14 @@ import { exitOf } from '../../src/main/agent/session/process'
 import type { QueryFactory, QueryRequest } from '../../src/main/agent/session'
 import { ms } from '../time-scale'
 
-/** `ignore-term`: SIGTERM and the stdin's end do not end it, only SIGKILL does; `exit-at-once`: exits when its stdin ends. */
-export type StubKind = 'ignore-term' | 'exit-at-once'
+/**
+ * `ignore-term`: SIGTERM and the stdin's end do not end it, only SIGKILL does; `exit-at-once`: exits when its stdin ends;
+ * `exit-late`: goes on for LATE_MS after its close, as Claude Code does (on Windows the close's SIGTERM ends it at once).
+ */
+export type StubKind = 'ignore-term' | 'exit-at-once' | 'exit-late'
+
+/** How long an `exit-late` process lives after its stdin ended. */
+const LATE_MS = 400
 
 /**
  * The signal an `ignore-term` process's exit reports after its Session closed it. On Windows Node's
@@ -34,6 +40,7 @@ const READY = `process.stdin.resume(); setTimeout(() => process.exit(3), ${STUB_
 
 const SCRIPTS: Record<StubKind, string> = {
   'ignore-term': `process.on('SIGTERM', () => process.stderr.write('SIGTERM ignored\\n')); ${READY}`,
+  'exit-late': `process.on('SIGTERM', () => undefined); process.stdin.on('end', () => setTimeout(() => process.exit(0), ${LATE_MS})); ${READY}`,
   'exit-at-once': `process.stdin.on('end', () => process.exit(0)); ${READY}`,
 }
 

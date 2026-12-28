@@ -12,6 +12,7 @@ import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/inde
 import { projectsAccessMessage, RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { definitionOf, eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
 import { LINK_LOST_ANSWER } from '../../src/shared/ipc/linked'
+import { agentControls } from '../../src/shared/ipc/agent'
 import { projectsSettingsChanged, projectsSettingsGet } from '../../src/shared/ipc/projects'
 import { storiesActivity, storiesMadeEvent } from '../../src/shared/ipc/stories'
 import { parseStory } from '../../src/shared/stories/parse'
@@ -86,6 +87,16 @@ async function until(calls: RemoteCalls, check: () => boolean): Promise<void> {
 }
 
 describe('calls on a Linked machine', () => {
+  it('the settings and the queue of a Session of a Machine on v0.4.0, which knows no quietSince, are read (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, bId } = await linkedPair()
+    b.service.settings.set({ projectsAccess: true })
+    await a.service.connect(bId)
+    await until(calls, () => calls.machines().find((machine) => machine.id === bId)?.sharing === 'yes')
+    const answer = { settings: { model: 'opus', effort: null, permissionMode: 'default' }, queue: { items: [], paused: false } }
+    vi.spyOn(a.service.connectionTo(bId)!, 'call').mockResolvedValue({ ok: true, value: answer })
+    expect(await calls.call(bId, agentControls.name, { sessionId: 's1' })).toMatchObject({ ok: true, value: { settings: { model: 'opus' }, queue: { items: [] }, quietSince: null } })
+  })
+
   it("are refused there while it does not share its Projects, and this side learns so from its message; sharing on starts a new epoch", async () => {
     const { a, b, calls, bId } = await linkedPair()
     const infoOf = () => calls.machines().find((machine) => machine.id === bId)
@@ -141,6 +152,58 @@ describe('calls on a Linked machine', () => {
     b.service.sendMessage(aId, projectsAccessMessage, { on: false })
     await until(calls, () => calls.machines().find((machine) => machine.id === bId)?.sharing === 'no')
     expect(calls.machines().find((machine) => machine.id === bId)).toMatchObject({ sharing: 'no', readOnly: false })
+  })
+
+  it('an answer that comes after access went off does not say it is on again (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, aId, bId } = await linkedPair()
+    b.service.settings.set({ projectsAccess: true })
+    await a.service.connect(bId)
+    const infoOf = () => calls.machines().find((machine) => machine.id === bId)
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    const connection = a.service.connectionTo(bId)!
+    const call = connection.call.bind(connection)
+    let answer: (() => void) | undefined
+    connection.call = async (channel, input) => {
+      const result = await call(channel, input)
+      await new Promise<void>((resolve) => (answer = resolve))
+      return result
+    }
+    const late = calls.call(bId, 'remote.echo', { text: 'x' })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    b.service.settings.setLevel(aId, 'off')
+    await until(calls, () => infoOf()?.sharing === 'no')
+    const off = infoOf()
+    answer!()
+    // The call was let in while access was on: its answer is given.
+    expect(await late).toMatchObject({ ok: true, value: { echoed: 'x' } })
+    expect(infoOf()).toEqual(off)
+    connection.call = call
+    b.service.settings.setLevel(aId, 'all')
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    expect(await calls.call(bId, 'remote.echo', { text: 'y' })).toMatchObject({ ok: true, value: { echoed: 'y' } })
+  })
+
+  it('a refusal that comes after access went on again does not mark the Machine as not sharing (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, aId, bId } = await linkedPair()
+    const infoOf = () => calls.machines().find((machine) => machine.id === bId)
+    await a.service.connect(bId)
+    await until(calls, () => infoOf()?.sharing === 'no')
+    const connection = a.service.connectionTo(bId)!
+    const call = connection.call.bind(connection)
+    let answer: (() => void) | undefined
+    connection.call = async (channel, input) => {
+      const result = await call(channel, input)
+      await new Promise<void>((resolve) => (answer = resolve))
+      return result
+    }
+    const late = calls.call(bId, 'remote.echo', { text: 'x' })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    b.service.settings.set({ projectsAccess: true, machines: { [aId]: 'all' } })
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    const on = infoOf()
+    answer!()
+    expect((await late).ok).toBe(false)
+    expect(infoOf()).toEqual(on)
   })
 
   it('a refusal "access is off" marks the Machine as not sharing, even without its message', async () => {

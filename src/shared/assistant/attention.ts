@@ -133,6 +133,11 @@ export const attentionItemSchema = z.object({
   events: z.number().int().positive(),
   /** Set on an item that says «nothing happened»: the id of its condition. */
   condition: z.string().optional(),
+  /**
+   * Set on a dismissed item of a condition once what it told of is over (worfy-polish 533): it no longer stands for the
+   * condition when a source that cannot see how long it has held names it again. Absent in a file written before the field.
+   */
+  over: z.literal(true).optional(),
   /** The message of an outside source of the latest event glued into it (ticket 11). */
   message: sourceMessageSchema.optional(),
   /**

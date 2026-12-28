@@ -11,6 +11,7 @@ import { updateSnapshotSchema, type UpdateSnapshot } from '../../src/shared/ipc/
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 import GeneralSection from '../../src/renderer/settings/GeneralSection'
 import { UpdatesBlock } from '../../src/renderer/settings/UpdatesBlock'
+import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
 import { useUpdateStore } from '../../src/renderer/update/store'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
@@ -47,6 +48,8 @@ beforeEach(() => {
   invoke.mockClear()
   for (const key of Object.keys(handlers)) delete handlers[key]
   current = snapshot()
+  // What a switch wrote in an earlier run of the same test, which has this revision, goes.
+  acceptAppSettings(settings({ revision: 2 }))
   useUpdateStore.setState({ snapshot: current })
   handlers['update.state'] = () => ({ ok: true, value: current })
   handlers['appSettings.get'] = () => ({ ok: true, value: settings() })
@@ -140,7 +143,7 @@ describe('Settings → General → Updates (worfy-update ticket 09)', () => {
     await waitFor(() => expect(callsOf('update.restart')).toEqual([{ when: 'idle' }]))
     // The wish waits: the line says when worfy restarts, "Restart when idle" is inactive and "Restart now" is not.
     give(snapshot({ available, idle: false, restartWhenIdle: true, build: { phase: 'ready', sha: available.sha, version: available.version } }))
-    expect(row().textContent).toContain('worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers')
+    expect(row().textContent).toContain('worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers')
     expect(disabled(within(row()).getByRole('button', { name: 'Restart when idle' }))).toBe(true)
     expect(disabled(within(row()).getByRole('button', { name: 'Restart now' }))).toBe(false)
   })

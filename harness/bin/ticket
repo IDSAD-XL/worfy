@@ -21,7 +21,8 @@
 //                                       A ticket already claimed with a Branch: line is held by that branch: a claim
 //                                       with another --branch, or with none, is refused (exit 1, nothing written,
 //                                       the branch and the time named); the same --branch claims it again; --force
-//                                       takes it over
+//                                       takes it over. A done ticket is claimed only with --force (exit 1 without
+//                                       it): its work is merged, and what is left is a ticket of its own
 //   ticket pr    <epic> <NN> <repo>#N   the line `PR: <repo>#N` when the PR is open (a ticket of one repository: #N,
 //                                       the line `PR: #N`); Status is not touched. A bare #N on a ticket of several
 //                                       repositories, or a repository that is not its Repo: line — exit 2
@@ -81,6 +82,10 @@
 // folder (_resolved.workflow_folder): the status lives there, one for every worktree, not in a branch.
 //
 // Epic and number can be written with a slash: ticket done disputes/03
+// Two commands on one ticket (one file for every worktree in Silent mode) write one after the other: a command that
+// writes holds the lock <ticket file>.lock (lib/write-lock.cjs) from reading the file to its own end, and waits up to
+// 30 s for another. The lock of a command that was killed is taken over.
+//
 // The -n flag prints the future line and does not write it. Flags are recognised in any
 // position, so a block reason must not contain a separate token "-n".
 //
@@ -98,8 +103,10 @@ import { createRequire } from "node:module"
 import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 // Code blocks: the rule epic-status, the reader of the header, skips them by.
 import { codeLines } from "../lib/code-fence.cjs"
+import { takeWriteLock } from "../lib/write-lock.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
+import { githubRepository } from "../lib/github-remote.cjs"
 
 const die = (msg) => {
     process.stderr.write(msg + "\n")
@@ -439,9 +446,10 @@ function readTicket(target) {
     return { bom, eol, lines: raw.split(/\r?\n/) }
 }
 
-// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket.
+// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket. Its name is this
+// process's own: a shared one was renamed away by another command.
 function writeTicket(target, { bom, eol, lines }) {
-    const tmp = `${target}.ticket.tmp`
+    const tmp = `${target}.${process.pid}.ticket.tmp`
     try {
         fs.writeFileSync(tmp, bom + lines.join(eol))
         fs.renameSync(tmp, target)
@@ -608,6 +616,19 @@ try {
 }
 const viaLink = target !== file
 
+// Before the file is read: of two commands that read it at one time the second would write the first one's line away.
+// The exit of the process gives the lock back, on every path.
+const writes = cmd === "evidence" ? evLine !== null : !["show", "mark"].includes(cmd)
+if (writes && !dryRun) {
+    let lock
+    try {
+        lock = takeWriteLock(`${target}.lock`, { waitMs: 30_000, deadOwner: true })
+    } catch (e) {
+        die(`could not write ${rel(target)}: ${e.message}; nothing written`)
+    }
+    if (!lock) die(`${rel(target)}: another ticket command has held it for more than 30 s (${rel(target)}.lock); nothing written, run the command again`)
+}
+
 const doc = readTicket(target)
 const { lines } = doc
 const sh = shape(lines)
@@ -749,6 +770,9 @@ if (cmd === "claim" && !forceArg && sh.kind === "new" && STATUS_NEW.exec(lines[s
         )
     }
 }
+// A done ticket is merged: a claim would open it again without a word, and name another branch as the one of its work.
+if (cmd === "claim" && !forceArg && sh.kind === "new" && STATUS_NEW.exec(lines[sh.first])[1] === "done")
+    die(`${rel(target)}: ${lines[sh.first].trim()} — the ticket is closed. File a new ticket for what is left, or open this one again with --force; nothing written`)
 // claim --repo sets the repositories of the ticket. A repository it leaves out must not leave its PR: or Release: line
 // behind: that line would stand for a repository the ticket no longer names, so the claim is refused and the person
 // decides. One repository growing into several: a bare `PR: #N` was the PR of that one repository and becomes
@@ -1299,7 +1323,7 @@ function diff(a, b) {
 //                 state = the verdict (skipped → success with the description "skipped"); the description names
 //                 no ticket and no epic. The repository is the ticket's `Repo:` line (a project of several
 //                 repositories), otherwise the git repository ticket runs in; its origin must be on
-//                 GitHub. gh runs with the session's environment: the plugin's session hook sets GH_TOKEN of
+//                 GitHub, also by a name of the ssh config (lib/github-remote.cjs). gh runs with the session's environment: the plugin's session hook sets GH_TOKEN of
 //                 the profile's github.account. $TICKET_GH, when set, names the program run instead of gh from
 //                 PATH (a test's stand-in; a node script runs with this node, as the sibling scripts do).
 //   Silent mode — <HARNESS_HOME>/runs/<project>/marks/<epic>-<NN>.json: {epic, num, marks: [{kind, verdict, sha,
@@ -1331,9 +1355,9 @@ function marksStore() {
         if (prof.workflow?.finish === "local-green") return { file: true }
         die(`${dir} has no origin: a commit status needs a repository on GitHub`)
     }
-    const m = url.match(/^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/)
-    if (!m) die(`origin of ${dir} is not on GitHub (${url}): a commit status needs a repository on GitHub`)
-    return { dir, owner: m[1], name: m[2] }
+    const repository = githubRepository(url)
+    if (!repository) die(`origin of ${dir} is not on GitHub (${url}): a commit status needs a repository on GitHub`)
+    return { dir, ...repository }
 }
 
 // The repository of the ticket: its `Repo:` line (a project of several repositories), otherwise the git

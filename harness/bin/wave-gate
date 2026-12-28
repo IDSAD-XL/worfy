@@ -44,7 +44,8 @@
 //     label's name): it is merged the old way (one at a time, rebase, its own gate full);
 //   - a temporary worktree at a fixed path in the git directory, <git common dir>/worfy-wave-gate,
 //     starts at base; each PR in order is `git merge --squash` + commit, as GitHub's squash merge does;
-//     a conflict takes the PR out of the set with reason DIRTY;
+//     a conflict takes the PR out of the set with reason DIRTY, a base other than the main branch (a stacked PR: gh would
+//     merge it into that one) with reason "base <its base>"; gh giving no base leaves the PR in, and merge asks again;
 //   - `GATE_SCOPE=all gate full` on the tree of the whole set, under the e2e lock. Green — status green.
 //     Red — the same tree once more: green now — status green with flaky (the failures of the first run);
 //     red again — bisection over the prefixes of the merge order: the shortest red prefix names the
@@ -61,9 +62,11 @@
 // merge (status green: the set; status red: green_prefix), under the main-branch lock:
 //   - fetch; <remote>/<branch> must still be base, else no merge at all: "base moved";
 //     resumed after a break, it must still be the commit of the last recorded merge;
-//   - each PR: `gh pr merge <N> --squash --match-head-commit <head>`, fetch, and the tree of the main
+//   - each PR: its base is read again and must be the main branch, then
+//     `gh pr merge <N> --squash --match-head-commit <head>`, fetch, and the tree of the main
 //     branch must equal the checked tree of that prefix; the first mismatch stops: no further merges,
-//     the reason goes to the state file — then gate full on the main branch.
+//     the reason goes to the state file — then gate full on the main branch. A base that is another branch, or that gh
+//     does not give in BASE_READS readings, stops nothing while no PR of the set is merged: exit 3, run merge again.
 //
 // The screen (macOS: a locked screen shows no Electron window, and every e2e fails on its first window):
 //   - when `ioreg` is in PATH, check asks `ioreg -n Root -d1` for "IOConsoleLocked" before each gate run;
@@ -88,11 +91,11 @@
 // `gate-failures rerun` shares.
 //
 // Exit codes. check: 0 green (or nothing to check), 2 red, 3 unverified, 1 error. merge: 0 merged
-// (or nothing to merge), 4 stopped (reason in the state file), 1 error or refused.
+// (or nothing to merge), 3 nothing merged yet for the base of a PR (run merge again), 4 stopped (reason in the state file), 1 error or refused.
 //
 // Environment: WAVE_GATE_GATE — an executable used instead of `node <plugin>/hooks/gate.mjs` (it gets
 // the argument `full`); WAVE_GATE_GH — an executable used instead of `gh` from PATH, also for a leading `gh` of the
-// ci_batch_run command; a `.mjs` file in either runs with this node (Windows cannot start a shell script); WAVE_GATE_SCREEN_POLL_S — the screen poll (30); WAVE_GATE_LOCK_POLL_S, WAVE_GATE_LOCK_STALE_S, WAVE_GATE_HEARTBEAT_S — the e2e
+// ci_batch_run command; a `.mjs` file in either runs with this node (Windows cannot start a shell script); WAVE_GATE_BASE_POLL_S — the pause before the base of a PR is read again (5); WAVE_GATE_SCREEN_POLL_S — the screen poll (30); WAVE_GATE_LOCK_POLL_S, WAVE_GATE_LOCK_STALE_S, WAVE_GATE_HEARTBEAT_S — the e2e
 // lock timings (20, 1800, 300); WAVE_GATE_MAIN_LOCK_POLL_S, WAVE_GATE_MAIN_LOCK_STALE_S — the main
 // lock (30, 5400). Tests set them; the defaults are the project's.
 "use strict"
@@ -504,7 +507,7 @@ async function check(file) {
     const ctx = { st, file, repo, remote, dir: path.join(common, TREE_NAME), logs: `${file}.logs` }
     fs.mkdirSync(ctx.logs, { recursive: true })
     openTree(repo, ctx.dir, st.base)
-    squashAll(ctx)
+    await squashAll(ctx)
     if (!st.set.length) return finish(ctx, "empty")
 
     const N = st.set.length
@@ -542,13 +545,36 @@ function fetchHead(ctx, pr) {
     git(["fetch", "-q", ctx.remote, pr.head], ctx.repo, { allowFail: true })
     return haveCommit(ctx.repo, pr.head)
 }
-function squashAll(ctx) {
+// The base branch of PR n as gh gives it, read up to BASE_READS times: {base} or {error}.
+const BASE_READS = 3
+async function baseOf(repo, n) {
+    const [gh, pre] = program(process.env.WAVE_GATE_GH, "gh")
+    for (let read = 1; ; read++) {
+        const r = spawnSync(gh, [...pre, "pr", "view", String(n), "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: repo, encoding: "utf8", windowsHide: true })
+        const base = r.error || r.status !== 0 ? "" : r.stdout.trim()
+        if (base) return { base }
+        if (read >= BASE_READS) return { error: `gh pr view gave no base of #${n} (exit ${r.status ?? r.error.message}): ${(r.stderr || "").trim().split("\n")[0]}` }
+        await sleep(seconds("WAVE_GATE_BASE_POLL_S", 5))
+    }
+}
+async function squashAll(ctx) {
     const { st, dir } = ctx
     const done = new Set([...st.prefixes.map((p) => p.number), ...st.excluded.map((e) => e.number)])
+    let ghSilent = false // gh gave no base of one PR: the others are not asked for either
     for (const p of st.prefixes) if (!haveCommit(ctx.repo, p.commit)) fail(`the squash commit of PR #${p.number} is gone — start from a fresh state file`)
     for (const n of st.candidates) {
         if (done.has(n)) continue
         const pr = st.prs.find((p) => p.number === n)
+        const { base, error } = ghSilent ? {} : await baseOf(ctx.repo, n)
+        if (error) {
+            ghSilent = true
+            say(`${error} — the bases of the set are read again at the merge`)
+        } else if (base && base !== st.branch) {
+            st.excluded.push({ number: n, reason: `base ${base}` })
+            say(`PR #${n} goes into ${base}, not into ${st.branch}: out of the set`)
+            save(ctx.file, st)
+            continue
+        }
         const tip = st.prefixes.length ? st.prefixes[st.prefixes.length - 1].commit : st.base
         git(["reset", "-q", "--hard", tip], dir)
         git(["clean", "-fdqx", "-e", "node_modules"], dir)
@@ -709,6 +735,17 @@ async function merge(file) {
         for (let i = k; i < list.length; i++) {
             const n = list[i]
             const pr = st.prs.find((p) => p.number === n)
+            // gh merges a PR into its own base: one that goes into another branch would leave the main branch without its
+            // code. Asked for each PR right before its merge, for a base may change at any time.
+            const { base, error } = await baseOf(repo, n)
+            const reason = error ?? (base === st.branch ? null : `#${n} goes into ${base}, not into ${st.branch}: point it at ${st.branch} (gh pr edit ${n} --base ${st.branch})`)
+            if (reason && !st.merge.merged.length) {
+                // the main branch is as it was checked: nothing to stop for, the same set may still merge
+                summary(st)
+                say(`nothing is merged: ${reason}. Run merge again on the same state file`)
+                return 3
+            }
+            if (reason) return stop(n, reason)
             say(`gh pr merge ${n} --squash --match-head-commit ${pr.head}`)
             const [gh, ghArgs] = program(process.env.WAVE_GATE_GH, "gh")
             const r = spawnSync(gh, [...ghArgs, "pr", "merge", String(n), "--squash", "--match-head-commit", pr.head], { cwd: repo, encoding: "utf8", windowsHide: true })
@@ -751,14 +788,21 @@ function loadCi(file) {
     if (st.merge && st.merge.status === "pending") fail(`${file}: the merge of this set is not finished (merge.status pending): run merge first`)
     return st
 }
+// The workflow a `gh workflow run <workflow>` of a shell command names, as the shell gives it to gh: a name with a space
+// comes in quotes or with a backslash before it ("Full CI", 'Full CI', Full\ CI). null — none is named right after `run`.
+function workflowOf(command) {
+    const m = /\bgh\s+workflow\s+run\s+(?!-)((?:"(?:\\[^]|[^"\\])*"|'[^']*'|\\[^]|[^\s"'\\;&|])+)/.exec(command)
+    if (!m) return null
+    return m[1].replace(/"((?:\\[^]|[^"\\])*)"|'([^']*)'|\\([^])/g, (_all, double, single, escaped) => (double !== undefined ? double.replace(/\\(["\\$`])/g, "$1") : (single ?? escaped)))
+}
 // The run the dispatch created: the URL `gh workflow run` prints, else the newest workflow_dispatch run on the
 // dispatched commit that was created after the dispatch (2 min for clock skew), of the workflow the command names.
 async function findRun(st, text) {
     const m = RUN_URL.exec(text || "")
     if (m) return { run_id: Number(m[1]), url: m[0] }
     const args = ["run", "list", "--branch", st.branch, "--commit", st.ci_run.commit, "--event", "workflow_dispatch", "--json", "databaseId,url,createdAt", "--limit", "20"]
-    const wf = /\bgh\s+workflow\s+run\s+([^\s-][^\s]*)/.exec(st.ci_run.command)
-    if (wf) args.push("--workflow", wf[1])
+    const wf = workflowOf(st.ci_run.command)
+    if (wf) args.push("--workflow", wf)
     const since = Date.parse(st.ci_run.dispatched_at) - 120000
     const tries = seconds("WAVE_GATE_CI_TRIES", 12)
     for (let i = 0; i < tries; i++) {
