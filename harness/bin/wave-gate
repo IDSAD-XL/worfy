@@ -709,8 +709,14 @@ async function merge(file) {
         for (let i = k; i < list.length; i++) {
             const n = list[i]
             const pr = st.prs.find((p) => p.number === n)
-            say(`gh pr merge ${n} --squash --match-head-commit ${pr.head}`)
             const [gh, ghArgs] = program(process.env.WAVE_GATE_GH, "gh")
+            // gh merges a PR into its own base: one that goes into another branch would leave the main branch without its
+            // code. Asked for each PR right before its merge, for a base may change at any time.
+            const v = spawnSync(gh, [...ghArgs, "pr", "view", String(n), "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: repo, encoding: "utf8", windowsHide: true })
+            const into = v.error || v.status !== 0 ? "" : v.stdout.trim()
+            if (!into) return stop(n, `gh pr view gave no base of #${n} (exit ${v.status ?? v.error.message}): ${(v.stderr || "").trim().split("\n")[0]}`)
+            if (into !== st.branch) return stop(n, `#${n} goes into ${into}, not into ${st.branch}: point it at ${st.branch} (gh pr edit ${n} --base ${st.branch})`)
+            say(`gh pr merge ${n} --squash --match-head-commit ${pr.head}`)
             const r = spawnSync(gh, [...ghArgs, "pr", "merge", String(n), "--squash", "--match-head-commit", pr.head], { cwd: repo, encoding: "utf8", windowsHide: true })
             if (r.error || r.status !== 0) return stop(n, `gh pr merge failed (exit ${r.status ?? r.error.message}): ${(r.stderr || "").trim().split("\n")[0]}`)
             const sha = fetch()

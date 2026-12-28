@@ -61,6 +61,21 @@ grep -q "gate full on" "$W/mout" && ok "merge: the stop asks for gate full on th
 "$WG" merge "$S" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 4 ] && [ "$(grep -c 'pr merge' "$GH_LOG")" = 2 ] && ok "merge: a stopped merge does not go on" || bad "merge tree: second merge exit $rc"
 
+# --- merge: a PR whose base is another branch, or has no answer about it -------------------------
+new_world mother 1:a.txt 2:b.txt 3:c.txt
+S="$W/state.json"; state "$S" null 1 2 3
+"$WG" check "$S" >/dev/null 2>&1
+GH_BASE_2=part-1 "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
+[ "$rc" -eq 4 ] && [ "$(awk '$2=="merge"{print $3}' "$GH_LOG" | tr '\n' ' ')" = "1 " ] && [ "$(q "$S" s.merge.stopped.number)" = 2 ] \
+    && [[ "$(q "$S" s.merge.stopped.reason)" == "#2 goes into part-1, not into main: "* ]] \
+    && ok "merge: PR 2 goes into another branch -> it and the ones after it are not merged" || bad "merge other base: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
+new_world mnobase 1:a.txt
+S="$W/state.json"; state "$S" null 1
+"$WG" check "$S" >/dev/null 2>&1
+GH_BASE_1=- "$WG" merge "$S" >"$W/mout" 2>&1; rc=$?
+[ "$rc" -eq 4 ] && ! grep -q "pr merge" "$GH_LOG" && [[ "$(q "$S" s.merge.stopped.reason)" == "gh pr view gave no base of #1 (exit 1): HTTP 502" ]] \
+    && ok "merge: no answer about the base -> no merge" || bad "merge no base: exit $rc gh $(cat "$GH_LOG"): $(tail -3 "$W/mout")"
+
 # --- merge resumed after a break: the main branch must still be the commit of the last recorded merge ---
 new_world mresume 1:a.txt 2:b.txt 3:c.txt
 S="$W/state.json"; state "$S" null 1 2 3

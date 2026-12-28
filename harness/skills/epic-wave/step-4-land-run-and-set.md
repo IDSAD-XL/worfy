@@ -127,7 +127,8 @@ run; when the main branch has moved meanwhile, it checks the set again.
 `EXIT=0` — merged, the main branch has exactly the checked tree after each PR. `EXIT=4` — stopped:
 `merge.stopped` in the state file names the PR and the reason (`base moved` before the first merge
 — nothing merged, check again with a new state file; a tree mismatch or a failed `gh pr merge` — the
-PRs after it are not merged). After a stop, run gate full on the main branch (the project's lock
+PRs after it are not merged; `goes into <branch>` — the base of that PR is not the main branch: nothing from it on is
+merged, `gh pr edit <N> --base <main branch>` first). After a stop, run gate full on the main branch (the project's lock
 command); the PRs not merged go into a new set.
 Red CI on the main branch after the set's merges: the rule of "A red push run on the main branch"
 below. With `F workflow.ci` `batch` there are no push runs: the rule for a red batch CI run is below.
