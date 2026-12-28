@@ -4,15 +4,15 @@
 // on a Linked machine, read-only (worfy-assistant ticket 18).
 import { useContext, useState, type ReactElement } from 'react'
 import type { LinkedMachineWaits } from '../../shared/assistant/linked'
-import type { Rating, SnoozeChoice, WindowItem } from '../../shared/assistant/window'
+import type { Rating, SnoozeChoice, StartedView, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
 import { Markdown } from '../markdown/Markdown'
 import { Menu, MenuItem, MenuSeparator } from '../theme/kit/Menu'
 import { itemIcon, shortTime } from './format'
-import { HomeContext, itemNote, machineNameOf, useActs } from './home'
+import { canvasOf, HomeContext, itemNote, machineNameOf, useActs } from './home'
 import { Icon, Spark } from './icons'
-import { openItem } from './open'
-import { closeCard, itemAction, prepareItem, rate, snoozeItem, undoDislike, type GoneItem } from './useAssistant'
+import { openItem, openStarted } from './open'
+import { canPrepare, closeCard, itemAction, prepareItem, rate, snoozeItem, undoDislike, type GoneItem } from './useAssistant'
 
 /**
  * The text of a message the Assistant wrote in the Chat, as Markdown, with the
@@ -75,6 +75,8 @@ function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): React
   )
   // Inactive, it is the same button with its reason, and its menu does not open: the focus a choice gave back to it stays.
   const held = acts['aria-disabled'] !== undefined
+  // Closed for good: it does not open by itself once the button works again.
+  if (open && held) setOpen(false)
   return (
     <Menu
       open={open && !held}
@@ -122,6 +124,38 @@ function OpenButton({ item, used }: { item: WindowItem; used?: () => void }): Re
   )
 }
 
+/** The Session that was started on a card: said before anybody prepares another. */
+export function StartedNote({ started }: { started: StartedView | undefined }): ReactElement | null {
+  const home = useContext(HomeContext)
+  if (started === undefined || started.open.kind !== 'session') return null
+  return (
+    <div className="w-asst-source w-asst-source--note" data-testid="assistant-started">
+      <Icon name="term" size={12} />
+      <span>A Session was started already, on {canvasOf(started.open.projectId, home)}</span>
+    </div>
+  )
+}
+
+/** Shows that Session. It changes nothing, as Open. */
+export function OpenStarted({ id, started, used }: { id: string; started: StartedView | undefined; used?: () => void }): ReactElement | null {
+  if (started === undefined) return null
+  return (
+    <button
+      type="button"
+      className="w-asst-button"
+      data-action="open-session"
+      title="Go to the Session that was started already"
+      onClick={() => {
+        used?.()
+        void openStarted(id, started)
+      }}
+    >
+      <Icon name="term" />
+      Open Session
+    </button>
+  )
+}
+
 /**
  * The buttons of an item: in the list, or on the speech card (`say`), which has no Dismiss and closes once used. Open alone
  * (`openOnly`) while the Assistant that would do the rest cannot be asked.
@@ -142,7 +176,8 @@ export function ItemActions({ item, from, openOnly = false }: { item: WindowItem
         </button>
       ) : null}
       <OpenButton item={item} used={used} />
-      {item.prepare !== null ? (
+      <OpenStarted id={item.id} started={item.started} used={used} />
+      {canPrepare(item) ? (
         <button
           type="button"
           className="w-asst-button w-asst-button--assistant"
@@ -252,6 +287,7 @@ export function ItemCard({ item, focus, openOnly }: { item: WindowItem; focus: b
           <span>{note}</span>
         </div>
       )}
+      <StartedNote started={item.started} />
       <ItemActions item={item} {...(openOnly === undefined ? {} : { openOnly })} />
       {item.rating === 'like' && item.duty !== null ? (
         <div className="w-asst-note">

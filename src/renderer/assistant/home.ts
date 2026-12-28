@@ -51,13 +51,17 @@ export function itemNote(item: WindowItem, home: HomeView | undefined): string |
   if (home === undefined || machineNameOf(item.id, home) === null) return null
   const { name } = home.machine
   const parts: string[] = []
-  if (item.unavailable === true) {
+  // It answers, but could not read the items of this Project: what is known of them is from before that answer.
+  const notRead = home.online && home.access !== 'off' && item.projectId !== null && home.notRead?.includes(item.projectId) === true
+  if (item.unavailable === true && notRead) {
+    parts.push(`${name} could not read the items of ${item.projectName ?? 'this Project'}.${home.knownAt === undefined ? '' : ` This is from before ${shortTime(home.knownAt)}.`}`)
+  } else if (item.unavailable === true) {
     const why = !home.online ? `${name} is offline` : home.access === 'off' ? `${name} gives this Machine no access` : `${name} has not answered yet`
     parts.push(home.knownAt === undefined ? `${why}.` : `As of ${shortTime(home.knownAt)}: ${why}.`)
   }
   if (item.state === 'snoozed' && home.here) {
     if (home.access === 'read') parts.push(`Its Snooze does not end: ${readOnlyHint(name)}.`)
-    else if (item.unavailable === true) parts.push(`Its Snooze ends once ${name} answers.`)
+    else if (item.unavailable === true) parts.push(`Its Snooze ends once ${name} ${notRead ? 'can read them' : 'answers'}.`)
   }
   return parts.length === 0 ? null : parts.join(' ')
 }

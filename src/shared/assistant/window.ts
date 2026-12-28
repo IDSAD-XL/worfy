@@ -46,6 +46,13 @@ export const prepareViewSchema = z.object({
 })
 export type PrepareView = z.output<typeof prepareViewSchema>
 
+/**
+ * The Session that was started on a card already, while its Node is there. `again`: Start may be tried all the same — of
+ * another text, or because only the Machine of that Node knows whether it is still there, and Start asks it.
+ */
+export const startedViewSchema = z.object({ open: openTargetSchema, again: z.boolean() })
+export type StartedView = z.output<typeof startedViewSchema>
+
 export const windowItemSchema = z.object({
   /** The core's id of the item. */
   id: z.string(),
@@ -72,6 +79,7 @@ export const windowItemSchema = z.object({
   /** The Assistant's open proposal for the item; null without one. */
   proposalId: z.string().nullable(),
   prepare: prepareViewSchema.nullable(),
+  started: startedViewSchema.optional(),
   open: openTargetSchema.nullable(),
   rating: ratingSchema.nullable(),
   /** When it is snoozed: until when (ms), or null for «until something changes». */
@@ -97,6 +105,7 @@ export const windowProposalSchema = z.object({
   title: z.string(),
   why: z.string(),
   prepare: prepareViewSchema.nullable(),
+  started: startedViewSchema.optional(),
   /**
    * The card «before → after» of a change of the settings (ticket 15): each setting as it is now and as it would be;
    * once the user applied it, the rows as they were then and when, and whether Undo may take it back (ticket 25: absent
@@ -287,6 +296,8 @@ export const homeViewSchema = z.object({
   access: accessLevelSchema,
   /** The Assistant works here: when the items of the other Machine were last read, ms; absent before the first read. */
   knownAt: z.number().optional(),
+  /** The Assistant works here: the Projects of the other Machine whose items it could not read then, by their names here; absent: it read every one, or did not say. */
+  notRead: z.array(z.string()).optional(),
   /** The Assistant works there and its screen is not here: the view then holds the items of this Machine alone. */
   trouble: homeTroubleSchema.optional(),
 })

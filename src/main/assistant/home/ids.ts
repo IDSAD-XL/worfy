@@ -10,7 +10,7 @@ import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import type { OpenTarget } from '../../../shared/assistant/window'
 import type { AssistantMemory } from '../duties/memory'
 import type { WakeState } from '../wake/planner'
-import type { WindowState } from '../window/store'
+import type { StartedOf, WindowState } from '../window/store'
 
 /** What stands for an item's id, or its revision, on another Machine. */
 export const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 24)
@@ -21,12 +21,16 @@ export const idOn = (machineId: string, id: string): string => `${machineId}/${i
 /** Whether `id` names a Project or an item of another Machine. */
 export const isForeign = (id: string): boolean => foreignOf(id) !== null
 
+/** The Project of a duty that is a rule of one, by the duty's id; null for a duty of worfy's own. */
+export function projectOfDuty(id: string): string | null {
+  // The id of a rule holds no `/` (projectRuleSchema).
+  return id.startsWith('rule:') ? id.slice('rule:'.length, id.lastIndexOf('/')) : null
+}
+
 /** The id of a duty with the Project in it, if it is a rule of one, named by `project`. */
 export function dutyWith(id: string, project: (id: string) => string): string {
-  if (!id.startsWith('rule:')) return id
-  // The id of a rule holds no `/` (projectRuleSchema).
-  const slash = id.lastIndexOf('/')
-  return projectRuleDutyId(project(id.slice('rule:'.length, slash)), id.slice(slash + 1))
+  const of = projectOfDuty(id)
+  return of === null ? id : projectRuleDutyId(project(of), id.slice(id.lastIndexOf('/') + 1))
 }
 
 /** What a Project, an item and a duty of one Machine are called on the other. */
@@ -109,15 +113,27 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
     return [next]
   }
 
+  /** `kept`, a revision of the item `id`, as the item has it there; null: the item is another by now. */
+  const revision = (id: string, kept: string): string | null => {
+    const mine = ownItem(id)
+    if (mine === undefined) return isForeign(id) ? kept : digestOf(kept)
+    return digestOf(mine.revision) === kept ? mine.revision : null
+  }
+
   const snooze = (kept: WindowState['snoozes'][number]): WindowState['snoozes'] => {
     const itemId = item(kept.itemId)
     if (itemId === null) return []
     const next = { ...kept, itemId, scope: kept.scope === null ? null : project(kept.scope) }
-    const mine = ownItem(kept.itemId)
-    if (mine === undefined) return [{ ...next, revision: isForeign(kept.itemId) ? kept.revision : digestOf(kept.revision) }]
-    if (digestOf(mine.revision) === kept.revision) return [{ ...next, revision: mine.revision }]
+    const turned = revision(kept.itemId, kept.revision)
     // The item is not as it was when it was snoozed: due, so that it is never lost behind a Snooze of something else.
-    return [{ ...next, until: 0 }]
+    return [turned === null ? { ...next, until: 0 } : { ...next, revision: turned }]
+  }
+
+  const start = (kept: StartedOf): StartedOf[] => {
+    const next = kept.node === undefined ? kept : { ...kept, node: { ...kept.node, projectId: project(kept.node.projectId) } }
+    if (kept.kind === 'proposal') return [next]
+    const [id, version] = [item(kept.id), revision(kept.id, kept.version)]
+    return id === null || version === null ? [] : [{ ...next, id, version }]
   }
 
   /** `item:<id>` or `journal:<id of the line>`; any other key names no item. */
@@ -154,6 +170,7 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
       ratings: state.ratings.flatMap(rating),
       ...(state.card === undefined ? {} : { card: { told: byItem(state.card.told) } }),
       ...(state.notices === undefined ? {} : { notices: { told: all(state.notices.told) } }),
+      ...(state.starts === undefined ? {} : { starts: state.starts.flatMap(start) }),
     }),
     wake: (state) => ({
       ...state,

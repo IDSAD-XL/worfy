@@ -2,7 +2,8 @@
 // the user writes in the section goes to the Assistant's own Session (ticket 10: appAssistant, composeAssistant), and it
 // is refused while the Assistant is off. The Assistant of ticket 10 is real here (composeAssistant); its decision to wake
 // and its Sessions are stand-ins, so no Claude Code starts. worfy's data folder is a temporary one.
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -157,6 +158,59 @@ describe('a question of Claude Code in the chat of the app (worfy-polish ticket 
     await Promise.resolve()
     expect(heard).not.toHaveBeenCalled()
     appChatQuestions().cancel()
+  })
+})
+
+describe('the Node of a started Session in the app (worfy-polish ticket 573)', () => {
+  it('is there until it is deleted, archived or not, held by worfy or read from the file; the windows hear when it goes', async () => {
+    vi.resetModules()
+    const root = mkdtempSync(join(temp, 'nodes-'))
+    vi.stubEnv('WORFY_DATA_DIR', root)
+    const load = async () => ({
+      window: await import('../../src/main/assistant/window/app'),
+      projects: (await import('../../src/main/projects/store')).projectStore(),
+      layout: (await import('../../src/main/layout/store')).layoutStore(),
+    })
+    const folder = mkdtempSync(join(temp, 'project-'))
+    const { window, projects, layout } = await load()
+    execFileSync('git', ['init', '--quiet', folder])
+    const added = await projects.add(folder)
+    if (added.status !== 'added') throw new Error('the Project was not added')
+    const { id } = added.project
+    mkdirSync(projects.dataDir(id), { recursive: true })
+    const node = (nodeId: string) => ({ op: 'create' as const, node: { id: nodeId, kind: 'session', x: 0, y: 0, w: 100, h: 100, data: { origin: 'worfy' } } })
+    for (const nodeId of ['n-1', 'n-2']) layout.apply(id, node(nodeId))
+    layout.apply(id, { op: 'archive', batch: 'b-1', nodes: [{ id: 'n-2', rule: 'idle' }] })
+    expect(['n-1', 'n-2', 'n-3'].map((nodeId) => window.appHasNode(id, nodeId))).toEqual([true, true, false])
+    expect(window.appHasNode('no-such-project', 'n-1')).toBe(false)
+
+    const stop = window.startAssistantWindow()
+    const heard = vi.fn()
+    const unsubscribe = window.appAssistantWindow().subscribe(heard)
+    try {
+      await new Promise((done) => setTimeout(done, 0))
+      heard.mockClear()
+      layout.apply(id, { op: 'move', id: 'n-1', x: 5, y: 5 })
+      await Promise.resolve()
+      expect(heard).not.toHaveBeenCalled()
+      layout.apply(id, { op: 'remove', id: 'n-1' })
+      await Promise.resolve()
+      expect(heard).toHaveBeenCalledOnce()
+    } finally {
+      unsubscribe()
+      stop()
+    }
+    expect(window.appHasNode(id, 'n-1')).toBe(false)
+    expect(layout.flush(id)).toBeNull()
+
+    // After a restart nobody opened the Project yet.
+    vi.resetModules()
+    const again = await load()
+    expect(['n-1', 'n-2'].map((nodeId) => again.window.appHasNode(id, nodeId))).toEqual([false, true])
+    expect(again.layout.peek(id)).toBeUndefined()
+    // A Project that left worfy has no Canvas, though its folder of data stays.
+    await again.projects.remove(id)
+    expect([existsSync(join(again.projects.dataDir(id), 'layout.json')), again.window.appHasNode(id, 'n-2')]).toEqual([true, false])
   })
 })
 

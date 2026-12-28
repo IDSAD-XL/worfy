@@ -3,6 +3,8 @@
 // in each state of the link, whose an item is, where its Open leads, what a button does while its call is on its way, and
 // that a message whose answer is lost stays in the box. IPC and the opening of a Project are replaced; the section's store
 // and components are real. What main sends is checked in test/contract/assistant-home-view.test.ts.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantView, HomeTrouble, HomeView, OpenTarget, WindowItem, WindowProposal } from '../../src/shared/assistant/window'
@@ -239,6 +241,25 @@ describe('whose an item is', () => {
     expect(screen.getByTestId('assistant-item-note').textContent).toBe(`As of ${shortTime(knownAt)}: Mac gives this Machine no access.`)
   })
 
+  it('at the home, an item of a Project the other Machine could not read says so, and nothing of an answer that did not come', () => {
+    const knownAt = NOW - 2 * 3_600_000
+    const gone = { ...THERE, unavailable: true as const }
+    const note = (over: Partial<HomeView>, item = gone): string | null => {
+      const shown = render(<AssistantPanel view={view({ items: [], [item.state === 'snoozed' ? 'snoozed' : 'items']: [item], home: home({ here: true, knownAt, ...over }) })} />)
+      const { textContent } = screen.getByTestId('assistant-item-note')
+      shown.unmount()
+      return textContent
+    }
+    const notRead = [THERE.projectId!]
+    const words = `Mac could not read the items of ${THERE.projectName}. This is from before ${shortTime(knownAt)}.`
+    expect(note({ notRead })).toBe(words)
+    expect(note({ notRead }, { ...gone, state: 'snoozed', snoozedUntil: NOW - 60_000 })).toBe(`${words} Its Snooze ends once Mac can read them.`)
+    // Another Project, a worfy there that does not say, and a Machine that cannot be asked at all.
+    const waits = `As of ${shortTime(knownAt)}: Mac has not answered yet.`
+    expect([note({ notRead: [`${MAC}/other`] }), note({})]).toEqual([waits, waits])
+    expect(note({ notRead, online: false })).toBe(`As of ${shortTime(knownAt)}: Mac is offline.`)
+  })
+
   it('at the home, a snoozed item of a Machine that lets it only look says why its Snooze does not end', () => {
     render(<AssistantPanel view={view({ items: [], snoozed: [{ ...THERE, state: 'snoozed', snoozedUntil: NOW - 60_000 }, { ...OWN, state: 'snoozed', snoozedUntil: NOW + 60_000 }], home: home({ here: true, access: 'read' }) })} />)
     expect(screen.getAllByTestId('assistant-item-note').map((note) => note.textContent)).toEqual([`Its Snooze does not end: ${READ_ONLY}.`])
@@ -317,6 +338,171 @@ describe('a call on its way, and an answer lost', () => {
     expect(start().disabled).toBe(true)
     await act(async () => fireEvent.click(start()))
     expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.start')).toHaveLength(1)
+  })
+})
+
+// worfy-polish ticket 573.
+describe('a break while the person is at work', () => {
+  const box = () => screen.queryByRole<HTMLTextAreaElement>('textbox')
+
+  it('the box to write is the same one before, during and after it, with its focus and its text; nothing goes meanwhile', async () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    const field = box()!
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: 'Tell them' } })
+    for (const shown of [away({ kind: 'offline' }, { online: false, access: 'read' }), away({ kind: 'reading' })]) {
+      rerender(<AssistantPanel view={shown} />)
+      expect(screen.getByTestId('assistant-trouble')).toBeDefined()
+      expect([box() === field, document.activeElement === field, field.disabled, hintOf(field)]).toEqual([true, true, false, 'Mac cannot be asked now'])
+      fireEvent.change(field, { target: { value: `${field.value} more` } })
+      fireEvent.keyDown(field, { key: 'Enter' })
+      const send = screen.getByRole('button', { name: 'Send' })
+      expect([send.getAttribute('aria-disabled'), hintOf(send)]).toEqual(['true', 'Mac cannot be asked now'])
+      await act(async () => fireEvent.click(send))
+    }
+    expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.send')).toEqual([])
+    rerender(<AssistantPanel view={view()} />)
+    expect([box() === field, document.activeElement === field, field.value]).toEqual([true, true, 'Tell them more more'])
+    await act(async () => fireEvent.keyDown(field, { key: 'Enter' }))
+    expect(ipc.invoke).toHaveBeenCalledWith('assistant.send', { text: 'Tell them more more' })
+  })
+
+  it('without the focus the box goes with the screen, and it leaves with the focus; another window in front takes it from nobody', () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    const offline = away({ kind: 'offline' }, { online: false })
+    rerender(<AssistantPanel view={offline} />)
+    expect(box()).toBeNull()
+    rerender(<AssistantPanel view={view()} />)
+    const field = box()!
+    act(() => field.focus())
+    fireEvent.blur(field)
+    rerender(<AssistantPanel view={offline} />)
+    expect(box()).toBe(field)
+    act(() => within(card(OWN.id)).getByRole('button', { name: 'Open' }).focus())
+    expect(box()).toBeNull()
+  })
+
+  it('the focus on Send counts as writing, also while it moves there; once Send took the text and turned off, it does not', async () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    const offline = away({ kind: 'offline' }, { online: false })
+    const field = box()!
+    const leave = () => {
+      const quiet = (event: Event) => event.stopImmediatePropagation()
+      window.addEventListener('focusout', quiet, true)
+      ;(document.activeElement as HTMLElement).blur()
+      window.removeEventListener('focusout', quiet, true)
+    }
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: 'Tell them' } })
+    act(() => screen.getByRole('button', { name: 'Send' }).focus())
+    rerender(<AssistantPanel view={offline} />)
+    expect([box() === field, document.activeElement === screen.getByRole('button', { name: 'Send' })]).toEqual([true, true])
+    // Without the screen too: the box stays while the focus moves in it.
+    for (const next of [field, screen.getByRole('button', { name: 'Send' })]) {
+      act(() => next.focus())
+      expect([box() === field, document.activeElement === next]).toEqual([true, true])
+    }
+    // A press moves it in two events; between them nothing has the focus.
+    act(leave)
+    fireEvent.focusOut(screen.getByRole('button', { name: 'Send' }), { relatedTarget: field })
+    expect(box()).toBe(field)
+    act(() => field.focus())
+    rerender(<AssistantPanel view={view()} />)
+    // Chromium takes the focus from a button that turned off without a blur.
+    act(leave)
+    rerender(<AssistantPanel view={offline} />)
+    expect(box()).toBeNull()
+  })
+
+  it('a refusal keeps an id that is a part of a path: only the words about another Machine name its Project', async () => {
+    const error = 'ENOENT: /data/docs/layout.json, and docs is not one of its folders'
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'assistant.start' ? { ok: false, error: `assistant.start: ${error}` } : { ok: true, value: {} }))
+    renderWithPrepare(view({ items: [item('own', { prepare: { projectId: 'docs', projectName: 'My docs', text: 'Go', by: 'worfy' } })] }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Prepare' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Start/u })))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringContaining(error)])
+  })
+
+  it('a box turned off under the person does not come back with the next break', () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    act(() => box()!.focus())
+    rerender(<AssistantPanel view={view({ home: home({ access: 'read' }) })} />)
+    rerender(<AssistantPanel view={away({ kind: 'offline' }, { online: false })} />)
+    expect(box()).toBeNull()
+  })
+
+  it('an open menu Snooze closes when the access goes down, and does not open by itself when Full access is back', async () => {
+    const { rerender } = render(<AssistantPanel view={view({ items: [THERE] })} />)
+    const choice = () => screen.queryByTestId('assistant-snooze-hour')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Snooze' })))
+    await waitFor(() => expect(choice()).not.toBeNull())
+    rerender(<AssistantPanel view={view({ items: [THERE], home: home({ access: 'read' }) })} />)
+    await waitFor(() => expect(choice()).toBeNull())
+    rerender(<AssistantPanel view={view({ items: [THERE] })} />)
+    await act(async () => {})
+    expect(choice()).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Snooze' })))
+    await waitFor(() => expect(choice()).not.toBeNull())
+  })
+
+  it('the pair ends while Prepare is open: the window and the refusal name the Machine and the Project, not their ids', async () => {
+    const { projectId } = THERE.prepare!
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'assistant.start' ? { ok: false, error: `assistant.start: A Session starts only in a Project of this Machine: ${projectId} is not one` } : { ok: true, value: {} }))
+    const { rerender } = renderWithPrepare(view({ items: [THERE] }))
+    await act(async () => fireEvent.click(within(card(THERE.id)).getByRole('button', { name: 'Prepare' })))
+    const alone = view({ items: [OWN] })
+    delete alone.home
+    rerender(
+      <HomeContext.Provider value={undefined}>
+        <AssistantPanel view={alone} />
+        <PrepareDialog />
+      </HomeContext.Provider>,
+    )
+    expect(screen.getByRole('dialog').querySelector('.w-asst-prepare__facts')!.textContent).toContain('New Session on the Canvas of Mac')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Start/u })))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringContaining('A Session starts only in a Project of this Machine: shop on Mac is not one')])
+    expect(toasts.getState().toasts[0]!.text).not.toContain(MAC)
+  })
+
+  it('a name of one long word breaks in Prepare: it may not make its row wider than the window', () => {
+    // jsdom has no layout; the pictures of the ticket show it.
+    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/assistant/assistant.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '')
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)].map(([, selectors, body]) => ({ selectors: selectors!.split(',').map((each) => each.trim()), body: body! }))
+    for (const part of ['.w-asst-prepare__title', '.w-asst-prepare__facts b', '.w-asst-prepare__hint']) {
+      const body = rules.filter(({ selectors }) => selectors.includes(part)).map((rule) => rule.body).join('')
+      expect(body, part).toMatch(/min-width: 0;/u)
+      expect(body, part).toMatch(/overflow-wrap: anywhere;/u)
+    }
+  })
+})
+
+describe('a Session that was started already', () => {
+  const started = (projectId: string, again: boolean) => ({ open: { kind: 'session' as const, projectId, nodeId: 'n-9' }, again })
+  const open = () => screen.getAllByRole('button', { name: 'Open Session' })
+
+  it('its card says so and leads to it; Prepare is there only where Start may make another', async () => {
+    const own = item('own', { prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'worfy' }, started: started('docs', false) })
+    const there = { ...THERE, started: started(`${MAC}/shop`, true) }
+    render(<AssistantPanel view={view({ items: [own, there, item('plain')] })} />)
+    expect(screen.getAllByTestId('assistant-started').map((note) => note.textContent)).toEqual(['A Session was started already, on the Canvas of this machine', 'A Session was started already, on the Canvas of Mac'])
+    expect(names(card('own'))).toEqual(expect.arrayContaining(['Open Session']))
+    expect(names(card('own'))).not.toContain('Prepare')
+    expect(names(card(THERE.id))).toEqual(expect.arrayContaining(['Open Session', 'Prepare']))
+    await act(async () => fireEvent.click(open()[1]!))
+    await waitFor(() => expect(ipc.openProject.mock.calls).toEqual([[MAC, 'shop']]))
+  })
+
+  it('so do the card of a proposal and «What to take first», also under Read only', () => {
+    const own = item('own', { prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'worfy' }, started: started('docs', false) })
+    const proposal: WindowProposal = { id: 'p-1', title: 'Fix', why: 'red', prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'assistant' }, started: started('docs', false), change: null, createdAt: NOW, rating: null }
+    const shown = view({ items: [own], proposals: [proposal], summary: { ...view().summary, first: ['own'] }, home: home({ access: 'read' }) })
+    render(<AssistantPanel view={shown} />)
+    expect(within(screen.getByTestId('assistant-proposal')).getByTestId('assistant-started')).toBeDefined()
+    expect(open().map((button) => button.getAttribute('aria-disabled'))).toEqual([null, null])
+    expect(screen.queryByRole('button', { name: 'Prepare' })).toBeNull()
+    act(() => useAssistant.setState({ tab: 'summary' }))
+    expect(screen.queryByRole('button', { name: 'Prepare' })).toBeNull()
+    expect(within(screen.getByTestId('assistant-summary')).getByRole('button', { name: 'Open' })).toBeDefined()
   })
 })
 

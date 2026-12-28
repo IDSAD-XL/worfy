@@ -19,9 +19,11 @@ import { sharedRegistry } from '../../agent/app-registry'
 import type { Client } from '../../clients'
 import { appNow } from '../../clock'
 import { emit } from '../../ipc/index'
+import { layoutStore, savedNodes } from '../../layout/store'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService, onAppLinkStart } from '../../link/service'
 import { electronWindowNoteDeps, openNote } from '../../notify'
+import { projectStore } from '../../projects/store'
 import { scheduleStore } from '../../schedules/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
@@ -30,7 +32,7 @@ import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { appAssistantHome } from '../home/app'
-import { appHomeForward, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
+import { appHomeForward, appNodeThere, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
 import { appJoinedCore, appJoinedProjects, appNodeOf, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
 import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
@@ -89,6 +91,17 @@ export function assistantShares(): LimitsShareEstimate[] {
   return withLedgerShare(ledger.limitsShare(appLimits().snapshot()), lastCalibration(), ledger.snapshot().calls, appNow())
 }
 
+/** Whether the Canvas of a Project of this Machine has the Node, archived or not; a layout.json that cannot be read now says nothing against it. */
+export function appHasNode(projectId: string, nodeId: string): boolean {
+  const projects = projectStore()
+  if (!projects.list().some((project) => project.id === projectId)) return false
+  try {
+    return savedNodes(projectId, projects.dataDir(projectId))?.some((node) => node.id === nodeId) ?? false
+  } catch {
+    return true
+  }
+}
+
 /** The section of the running app, made on first use. */
 export function appAssistantWindow(): AssistantWindow {
   shared ??= new AssistantWindow({
@@ -129,6 +142,8 @@ export function appAssistantWindow(): AssistantWindow {
       return { nodeId: view.nodeId, sessionId: view.sessionId }
     },
     startThere: appStartThere,
+    hasNode: appHasNode,
+    nodeThere: appNodeThere,
     projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
     log: (message, error) => console.warn(message, error),
     linked: () => appLinkedWaits().snapshot(),
@@ -187,6 +202,10 @@ export function startAssistantWindow(): () => void {
   const stopCompacting = onChatCompacting(() => window.changed())
   const stopQuestions = appChatQuestions().onChange(() => window.changed())
   const stopLook = window.subscribe(look)
+  // A deleted Session Node lets its suggestion start another; one brought back does not.
+  const stopLayout = layoutStore().onChange(({ op }) => {
+    if (op.op === 'remove' || op.op === 'create') window.changed()
+  })
   const stopLinked = followLinkedWaits(appLinkedWaits(), window)
   const stopPartner = startPartnerItems()
   const stopForward = startHomeForward()
@@ -207,6 +226,7 @@ export function startAssistantWindow(): () => void {
   return () => {
     clearInterval(timer)
     stopLook()
+    stopLayout()
     stopWatch()
     stopRuns()
     stopCompacting()

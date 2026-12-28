@@ -402,6 +402,8 @@ the home (Settings → Machines there):
 | The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
 
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
+The box to write goes with that screen, but not from under the person who is writing in it: it keeps the focus and the text, takes
+more text, and sends nothing, "Mac cannot be asked now", until the screen is back. It goes when the focus leaves it.
 
 What the chat may do, it does at the home: with the files, the logins and the choice under "What the chat may do" of that
 Machine. A question of Claude Code is answered only there. The other Machine shows a card without buttons, "Assistant waits
@@ -410,7 +412,8 @@ for your answer on Mac", and the same marks; the command itself does not go to i
 The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
 Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
 home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
-Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone.
+Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone, nor a card that changes
+a rule of a local-only Project, with the line of its Undo.
 
 **Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
 their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
@@ -442,7 +445,15 @@ says so, keeps the text and starts no second Session. A text with a placeholder,
 the click or the Project is of the other Machine: a new Session does not know the hidden value. Take it out of the text, or start the Session by hand.
 
 One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
-started, was made already, or the proposal is no longer there.
+started, was made already, or the proposal is no longer there. The same holds for the text worfy itself prepares for an
+item, the red CI of the main branch: one Session for each red run, also when that Session was started with the Assistant's
+own text. worfy remembers it after a restart. When the Assistant gives another text, that text may start its own Session.
+When a file cannot be written after the Session was made, Start still answers that it started.
+
+The card says "A Session was started already, on the Canvas of Mac" and has **Open Session**, in place of Prepare while no
+other can start. This holds while the Session Node is there: a closed or archived Session counts, a deleted one lets you
+start another. Only the Machine with that Canvas knows whether the Node is still there, so for a Session on the other
+Machine Prepare stays, and Start asks that Machine first. When it does not answer, nothing starts, and Start says so.
 
 The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
 while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
@@ -1173,7 +1184,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/journal.json` | The journal of actions, 14 days |
 | `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
-| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
+| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), the last text of Summary with its hidden values as placeholders, and which proposals and items made their Session already, with its Project and Node |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, whether the last answer was cut by Stop or the silence, and the texts of wakes it was not told yet |
 | `assistant/chat-steps/` | The steps of the answers in the chat, a file for each answer the conversation still holds, without secrets |
 | `assistant/change-cards.json` | The last 40 cards of changes of the chat: the call that waits or ran, what the card shows, what became of it and what Undo puts back; and the outcomes the chat was not told yet |
