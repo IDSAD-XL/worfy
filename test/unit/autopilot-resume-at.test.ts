@@ -60,7 +60,11 @@ describe('resumeAt', () => {
     const later = S(NOW + 72 * H)
     // mergeLimits keeps the window that began since (worfy-polish ticket 576): the refusal is not of that one.
     for (const room of [win(later, 'allowed'), win(later, 'allowed_warning'), { ...win(later), utilization: 0.01 }]) {
-      expect(resumeAt({ hit, limits: limits({ seven_day: room }), now: NOW, since: NOW, farReset: 'wait' })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+      for (const more of [{}, { farReset: 'wait' as const }]) {
+        expect(resumeAt({ hit, limits: limits({ seven_day: room }), now: NOW, since: NOW, ...more })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+      }
+      // A refusal that named no reset at all still takes the one of its window.
+      expect(resumeAt({ hit: { ...hit, resetsAt: null }, limits: limits({ seven_day: room }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', resetsAt: NOW + 72 * H })
     }
     // Refused itself, or used up, it is the one to wait for.
     for (const full of [win(later, 'rejected'), { ...win(later), utilization: 1 }]) {
