@@ -50,6 +50,8 @@ export interface IndexQuestions {
   bindingSignals: { args: [path: string, known: string | null]; answer: Versioned<SessionSignals> }
   /** The Binding signals of one transcript. */
   bindingFile: { args: [path: string, subagent: boolean]; answer: AgentSignals }
+  /** Every git branch the transcript of a Session names. */
+  sessionBranches: { args: [path: string]; answer: readonly string[] }
   /** An old turn of the Session whose transcript is at `path`, as the window gets it (turns.ts, worfy-agent-turn ticket 04), with its journal of states in the folder `journal` (ticket 07); `live`: the app runs the Session. */
   agentTurn: { args: [path: string, question: TurnQuestion, journal?: string | null, live?: boolean]; answer: AgentTurnAnswer }
 }
@@ -151,6 +153,7 @@ export function answersOf(index: IndexAnswers): PortAnswers {
     subagents: (path, known) => agents.subagents(path, known),
     bindingSignals: (path, known) => agents.bindingSignals(path, known),
     bindingFile: (path, subagent) => agents.bindingFile(path, subagent),
+    sessionBranches: (path) => agents.sessionBranches(path),
     agentTurn: (path, question, journal, live = false) => readAgentTurn(path, question, { journal, live }),
     projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
     workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [], earlier: [] }),
@@ -238,6 +241,8 @@ function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flu
       return answers.bindingSignals(...request.args)
     case 'bindingFile':
       return answers.bindingFile(...request.args)
+    case 'sessionBranches':
+      return answers.sessionBranches(...request.args)
     case 'agentTurn':
       return answers.agentTurn(...request.args)
   }

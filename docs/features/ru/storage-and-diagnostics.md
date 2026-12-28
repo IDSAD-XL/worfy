@@ -239,7 +239,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
 | `diagnostics` (папка) | `app.log`, `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
-| `insights` (папка) | Только пока задан адрес сервера: `day.json`, счёт собственных ошибок worfy за сегодня, и `outbox/<day>-<id>.json`, ежедневные Report-ы, которые ждут отправки; режим 0600, без имени, пути или секрета человека | `src/main/insights/` (см. [Диагностика](#диагностика)) |
+| `insights` (папка) | Только пока задан адрес сервера: `day.json`, счёт собственных ошибок worfy и того, чем пользовались сегодня, `merged.json`, посчитанные влитые pull request-ы, и `outbox/<day>-<id>.json`, ежедневные Report-ы, которые ждут отправки; режим 0600, без имени, пути или секрета человека | `src/main/insights/` (см. [Диагностика](#диагностика)) |
 
 У `secrets.json` своё чтение и своя запись, тоже атомарная и с тем же откладыванием, потому что его сообщения об ошибках не
 должны цитировать файл: в нём закрытый ключ и исходящие токены. Его режим — 0600, в папке с режимом 0700.
@@ -381,6 +381,28 @@ worfy умеет собирать собственные ошибки за де�
 Текст, который не удалось очистить, не попадает в Report, как и строки за время, когда git не назвал ветки. Некоторые ваши
 слова всё же могут пройти: английские слова, которые worfy напечатал без кавычек и которых нет среди имён выше. За минуту
 считается не больше 100 разных текстов с одной меткой.
+
+В Report-е есть ещё две суммы за день, обе без чьих-либо имён:
+
+- **Сколько раз пользовались каждой возможностью.** Их пятнадцать, среди них сообщение Session-у, старт Autopilot, Schedule,
+  review и отправка в PR inbox, story, сохранённый Epic, owner check, habit. Считается то, что начали вы, а worfy сделал: не отказ, не
+  ошибка и не то, что окно делает само при открытии. Terminal, Browser и работа с Linked machine считаются один раз за день,
+  review — один раз за день для каждого pull request-а.
+- **Сколько строк из Session-ов worfy влито.** Раз в день worfy просматривает влитые pull request-ы, которые уже знает от
+  GitHub: новых запросов к GitHub нет, и git ничего не загружает. Pull request считается, если над его веткой или
+  его Ticket-ом работала Session, которую worfy запускал на этом компьютере за последние 35 дней, или её Subagent, и влит он туда,
+  где работу собирают: в главную ветку, которую называет Profile, а без него clone знает от сервера, в любую из `main`, `master`,
+  `trunk`, `develop`, `development` и `dev` или в release-ветку вроде `release/2.1`, если это не ветка Ticket-а. Pull request из такой
+  ветки не считается, поэтому то, что идёт через `develop` в `main`, считается один раз. Ветка, влитая в другую рабочую ветку,
+  считается вместе с ней, а исправление, влитое в две такие ветки без изменений, — один раз. Добавленные и удалённые строки
+  складываются отдельно для кода, test-ов и документов. Пустые строки, строки длиннее 1 000 символов, lock-файлы, snapshot-ы,
+  сгенерированные и бинарные файлы не считаются. Session Claude Code считается для каждой из 100 последних веток, на которых
+  была; Codex веток не записывает, поэтому его Session считается для ветки, на которой её папка стоит в этот день.
+
+После rebase merge считается только последний commit: других GitHub не называет. Pull request, commit-а которого ещё нет на этом
+компьютере, ждёт до семи дней, а за день считается не больше 20 на Project. День ждёт первого ответа GitHub
+пять минут по часам компьютера: если worfy закрыли раньше, день закроется при следующем запуске. Влитые строки Project-а, про
+который worfy к этому времени ещё не спросил GitHub, остаются на следующий день.
 
 #### Неудачный старт
 
@@ -598,6 +620,8 @@ Diagnostics показывает блоки и долгие кадры Machine �
 | `src/main/insights/index.ts` | `startInsights`: считаются ли ошибки и откуда. |
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | Счёт за день и конец дня; файлы, их размер, число и возраст. |
 | `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | Что убирается из текста, откуда берутся имена и какие слова — собственные слова worfy. |
+| `src/main/insights/usage/count.ts` | Какие вызовы окна — использование возможности. |
+| `src/main/insights/usage/merged.ts`, `src/main/insights/usage/kinds.ts`, `src/main/insights/usage/sessions.ts`, `src/main/insights/usage/app-merged.ts` | Влитые строки: какие pull request-ы, какие строки, чьи ветки и откуда их берёт приложение. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | Форма Report-а, общая с сервером, и как узнаётся ошибка. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Откуда берутся записи: копия консоли main, общая с journal-ом Link, и то, что main не поймал. |
 | `src/main/storage/rotating-file.ts` | Файл с ротацией по размеру, общий с journal-ом Link. |
@@ -635,6 +659,10 @@ Diagnostics показывает блоки и долгие кадры Machine �
 - `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: ни в тексте, ни в байтах файла не остаётся ничего от
   выдуманного человека; счёт при перезапуске и конец дня; что не удалось очистить.
 - `test/unit/insights-start.test.ts`: без адреса нет ни файла, ни подписки; имена, прочитанные из настоящих репозиториев.
+- `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: что считается использованием возможности и что
+  старт целого окна не считается ничем.
+- `test/unit/insights-merged.test.ts`, `test/contract/insights-merged-git.test.ts`: каждый влитый pull request один раз и в свой
+  день; строки после squash, merge commit и rebase в настоящем репозитории.
 - `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: одна ошибка на нескольких компьютерах, с
   именами, которые совпадают со словами worfy, и в двух сборках; пределы.
 - `test/unit/window-errors.test.tsx`: каждый источник ошибок окна отправляет их один раз, и что он пропускает.

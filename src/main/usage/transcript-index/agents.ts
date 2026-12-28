@@ -116,6 +116,8 @@ export interface AgentIndexPort {
   bindingSignals(path: string, known: string | null): Promise<Versioned<SessionSignals>>
   /** The Binding signals of one transcript; the empty signals while it does not exist. */
   bindingFile(path: string, subagent: boolean): Promise<AgentSignals>
+  /** Every git branch the transcript of a Session names (SignalState.branches), from the same read; none while it does not exist. */
+  sessionBranches(path: string): Promise<readonly string[]>
 }
 
 /** The names in a folder and the stamps of files: the transcript index's (by its events) or the file system's. */
@@ -304,6 +306,12 @@ export class AgentFiles {
     if (!subagent) return (await this.thread(this.session(subagentsFolder(path)), path, slice)).binding.signals
     const agentId = AGENT_FILE.exec(lastPathSegment(path))?.[1] ?? transcriptSessionId(path)
     return (await this.agent(this.session(dirname(path)), path, agentId, slice)).binding.signals
+  }
+
+  /** Every git branch the Session whose transcript is at `path` was on, the last ones; none while it does not exist. */
+  async sessionBranches(path: string): Promise<readonly string[]> {
+    this.fs.begin?.()
+    return (await this.thread(this.session(subagentsFolder(path)), path, slicer())).binding.branches
   }
 
   /** What is kept of the Session whose Subagents are in `folder`, asked about now; before it, the old ones are let go. */
@@ -602,6 +610,7 @@ export function localAgentIndex(files: AgentFiles = new AgentFiles()): AgentInde
     subagents: (path, known) => files.subagents(path, known),
     bindingSignals: (path, known) => files.bindingSignals(path, known),
     bindingFile: (path, subagent) => files.bindingFile(path, subagent),
+    sessionBranches: (path) => files.sessionBranches(path),
   }
 }
 
@@ -617,6 +626,7 @@ export function lazyAgentIndex(load: () => Promise<AgentIndexPort>): AgentIndexP
     subagents: async (path, known) => (await get()).subagents(path, known),
     bindingSignals: async (path, known) => (await get()).bindingSignals(path, known),
     bindingFile: async (path, subagent) => (await get()).bindingFile(path, subagent),
+    sessionBranches: async (path) => (await get()).sessionBranches(path),
   }
 }
 

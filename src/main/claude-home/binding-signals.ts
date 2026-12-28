@@ -34,4 +34,9 @@ export class BindingSignalReader {
   session(path: string): Promise<SessionSignals> {
     return this.sessions.get(path, (known) => this.index.bindingSignals(path, known))
   }
+
+  /** Every git branch the Session whose transcript is at `path` was on; its Binding goes by the last one alone. */
+  branches(path: string): Promise<readonly string[]> {
+    return this.index.sessionBranches(path)
+  }
 }

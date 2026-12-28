@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors of today, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -379,6 +379,28 @@ cleaned: [Masking](masking.md) with every category looks at it, and worfy replac
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
 words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
 different texts of one label are counted in a minute.
+
+A Report has two more sums of the day, both without a name of anything:
+
+- **How often each feature was used.** Fifteen features, among them a message to a Session, a start of Autopilot, a Schedule, a
+  review and a send in PR inbox, a story, a saved Epic, an owner check, a habit. What counts is a thing you began and worfy did:
+  not a refusal, not an error, and not what a window does by itself when it opens. A Terminal, a Browser and the work from a
+  Linked machine count once a day, a review once a day for each pull request.
+- **How many lines of worfy's Sessions were merged.** Once a day worfy looks at the merged pull requests it already knows from
+  GitHub; it asks GitHub nothing more and fetches nothing. One counts when a Session that worfy
+  ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket, and it went into a branch
+  where work is gathered: the main branch, which the Profile names or else the clone has from the server, any of `main`, `master`,
+  `trunk`, `develop`, `development` and `dev`, or a release branch as `release/2.1` that is no Ticket's. A pull request from such a
+  branch does not count, so what goes through `develop` to `main` counts once. A branch merged into another branch of work counts
+  with that one, and a fix merged into two such branches as it was counts once. Added and deleted lines are summed apart for code, tests and
+  documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
+  A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
+  branch its folder is on that day.
+
+After a rebase merge only the last commit is counted, for GitHub names no other. A pull request whose commit is not on this
+computer yet waits up to seven days, and at most 20 of one Project count in a day. The day waits
+five minutes for GitHub's first answer, by the clock of the computer: when worfy quits earlier, it closes at the next start. The
+merged lines of a Project worfy has not asked GitHub about by then are left for the next day.
 
 The server that takes the Reports is in the folder `insights-server/` of the repository, not in the app: a Cloudflare Worker
 with a database. It is not deployed yet, and worfy does not send to it. It takes at most 64 KB at a time and 50 requests a day
@@ -608,6 +630,8 @@ neither write a line nor record a profile.
 | `src/main/insights/index.ts` | `startInsights`: whether the errors are counted, and from where. |
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
 | `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | What is taken out of a text, where the names come from, and the words that are worfy's own. |
+| `src/main/insights/usage/count.ts` | Which calls of a window are the use of a feature. |
+| `src/main/insights/usage/merged.ts`, `src/main/insights/usage/kinds.ts`, `src/main/insights/usage/sessions.ts`, `src/main/insights/usage/app-merged.ts` | The merged lines: which pull requests, which lines, whose branches, and where the app has them from. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | The server that takes the Reports: the checks of a request, and its database. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
@@ -647,6 +671,10 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: nothing of an invented person is left in a text or in
   the bytes of a file; the count over a restart and the end of a day; what could not be cleaned.
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
+- `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: what counts as the use of a feature, and that the
+  start of a whole window counts as none.
+- `test/unit/insights-merged.test.ts`, `test/contract/insights-merged-git.test.ts`: each merged pull request once and on its day; the
+  lines after a squash, a merge commit and a rebase in a real repository.
 - `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on several computers, under names that are
   words of worfy's own, and in two builds; the limits.
 - `test/contract/insights-server.test.ts`: what the server takes, refuses, stores and deletes, over a stand-in for its database.

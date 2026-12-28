@@ -17,6 +17,7 @@
 // window (`here`). A read-only Linked machine reaches none of these: they are `write`.
 import { session, webContents, type WebContents } from 'electron'
 import {
+  browserAddressed,
   browserControlHold,
   browserControlList,
   browserLeaving,
@@ -176,6 +177,8 @@ export default [
     await liveBrowsers().navigate(projectId, nodeId, webUrl(url), callerOf(event).id)
     return {}
   }),
+  // Nothing to do: wrap() counts the call.
+  defineHandler(browserAddressed, () => ({})),
   defineHandler(browserPicture, ({ projectId, nodeId }) => ({ picture: liveBrowsers().pictureOf(projectId, nodeId) })),
   defineHandler(browserControlList, ({ projectId }) => ({ controls: liveBrowsers().controlsOf(projectId) })),
   defineHandler(browserControlTake, ({ projectId, nodeId }) => ({ taken: liveBrowsers().takeOver(projectId, nodeId) })),

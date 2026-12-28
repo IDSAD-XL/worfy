@@ -58,13 +58,14 @@ interface GhPull {
   reviewDecision?: string
   mergeCommit?: { oid: string }
   mergedAt?: string
+  baseRefName?: string
 }
 
 /** The fields every `gh pr list` of worfy asks for: those of the badges, then those of the Stage (ADR-0067). */
-const JSON_FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt'
+const JSON_FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName'
 
 /** What the tracker adds for the Stage to a PR whose gh answer has none of those fields. */
-const NO_STAGE_FIELDS = { headSha: null, reviewDecision: null, mergeCommit: null, mergedAt: null, checks: [], markStatuses: [] }
+const NO_STAGE_FIELDS = { headSha: null, reviewDecision: null, mergeCommit: null, mergedAt: null, baseBranch: null, checks: [], markStatuses: [] }
 
 const pull = (number: number, headRefName: string, extra: Partial<GhPull> = {}): GhPull => ({
   number,
@@ -290,7 +291,7 @@ describe('the fields of the Stage (ADR-0067)', () => {
   const HEAD = 'a'.repeat(40)
   const MERGE = 'c'.repeat(40)
 
-  it('reads headRefOid, reviewDecision, mergeCommit and mergedAt, and the checks one by one with their times', () => {
+  it('reads headRefOid, reviewDecision, mergeCommit, mergedAt and baseRefName, and the checks one by one with their times', () => {
     const [parsed] = parsePrList(
       JSON.stringify([
         pull(9, 'demo/09', {
@@ -299,6 +300,7 @@ describe('the fields of the Stage (ADR-0067)', () => {
           reviewDecision: 'APPROVED',
           mergeCommit: { oid: MERGE },
           mergedAt: '2026-10-17T12:00:00Z',
+          baseRefName: 'main',
           statusCheckRollup: [
             { __typename: 'CheckRun', name: 'check', status: 'COMPLETED', conclusion: 'FAILURE', startedAt: '2026-10-17T10:00:00Z', completedAt: '2026-10-17T10:04:00Z' },
             { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: '', startedAt: '2026-10-17T10:00:00Z', completedAt: '0001-01-01T00:00:00Z' },
@@ -314,6 +316,7 @@ describe('the fields of the Stage (ADR-0067)', () => {
       reviewDecision: 'APPROVED',
       mergeCommit: MERGE,
       mergedAt: '2026-10-17T12:00:00Z',
+      baseBranch: 'main',
       checks: [
         { name: 'check', state: 'failure', startedAt: '2026-10-17T10:00:00Z', completedAt: '2026-10-17T10:04:00Z' },
         { name: 'lint', state: 'pending', startedAt: '2026-10-17T10:00:00Z', completedAt: null },
