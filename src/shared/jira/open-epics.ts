@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { jiraStateSchema } from './state'
 import { isJiraClosed, jiraKeySchema, jiraRowSchema, type JiraRow } from './types'
 
-/** The most characters and words a search takes: a title has 255 characters at most, and each word is a condition of its own. */
+/** The most characters and words a search takes: a title has 255 characters at most. */
 export const MAX_SEARCH_TEXT = 200
 export const MAX_SEARCH_WORDS = 10
 
@@ -21,13 +21,15 @@ export const openEpicsListSchema = z.discriminatedUnion('kind', [
 export type OpenEpicsList = z.output<typeof openEpicsListSchema>
 
 /**
- * The words of `text` a search looks for, or why there is none, in words for the person. A word is letters, digits and the
- * signs that stand inside one: `v2.0`, `don't`, `order_id`. Anything else parts two words, as it does in the index of
- * Jira: a quote, a hyphen, every sign of the syntax of its search. Main asks this again before it asks Jira.
+ * The words of `text` a search looks for, or why there is none, in words for the person. A word begins with a letter or a
+ * digit and has those and the signs that stand inside one: `v2.0`, `don't`, `order_id`. Anything else parts two words, as
+ * it does in the index of Jira: a quote, a hyphen, every sign of the syntax of its search. An emoji is no word, nor is the
+ * digit of a keycap: Jira may have neither in its index. Main asks this again before it asks Jira.
  */
 export function searchWords(text: string): { words: string[] } | { problem: string } {
   if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)) return { problem: 'The text has a tab, a line break or another character that is not seen. Type the words again.' }
-  const words = (text.normalize('NFC').match(/[\p{L}\p{M}\p{N}._'’]+/gu) ?? []).flatMap((part) => part.replace(/^[._'’]+|[._'’]+$/gu, '') || [])
+  const plain = text.normalize('NFC').replace(/[\d#*]\uFE0F?\u20E3/gu, ' ').replace(/[\uFE0E\uFE0F]/gu, '')
+  const words = (plain.match(/[\p{L}\p{Nd}\p{Nl}][\p{L}\p{M}\p{Nd}\p{Nl}._'’]*/gu) ?? []).map((word) => word.replace(/[._'’]+$/u, ''))
   if (words.length === 0) return { problem: 'Type a key, such as PROJ-123, or words of the title of an epic, or paste the address of an issue.' }
   if (text.length > MAX_SEARCH_TEXT || words.length > MAX_SEARCH_WORDS) return { problem: `A search takes ${MAX_SEARCH_WORDS} words and ${MAX_SEARCH_TEXT} characters at most.` }
   return { words }

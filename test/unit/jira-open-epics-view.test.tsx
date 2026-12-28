@@ -814,8 +814,42 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
     expect(rows(foundGroup('export'))).toEqual(['OPS-5', 'OPS-7'])
   })
 
+  it.each(['https://example.atlassian.net/wiki/spaces/OPS', 'example.atlassian.net/browse/x', 'ops-1'])('the button beside %s says Open, and beside words Search', async (text) => {
+    await view()
+    type(text)
+    expect(within(left()).getByRole('button', { name: 'Open' })).toBeTruthy()
+    type('ops one')
+    expect(within(left()).getByRole('button', { name: 'Search' })).toBeTruthy()
+  })
+
+  it.each(['example.atlassian.net/browse/OPS-7', 'jira.example.com:8443/jira/browse/OPS-7?focusedId=1'])('an address without https opens its issue: %s', async (text) => {
+    answers['jira.open'] = screenOf({ epic: opened(epic(7)) })
+    await view()
+    await search(text)
+    expect(sent('jira.open')).toEqual([{ projectId: SHOP, ref: `https://${text}` }])
+    expect(reads).toHaveLength(1)
+  })
+
+  it('the same words again while they are read start no second read; after the answer they do, and the rows stay until it is there', async () => {
+    await view()
+    await search('export')
+    await search('export')
+    await search(' export ')
+    expect(reads).toHaveLength(2)
+    await reads[1]!.give(part([epic(5)]))
+    expect(rows(foundGroup('export'))).toEqual(['OPS-5'])
+    expect(reads).toHaveLength(2)
+    await search('export')
+    expect(reads).toHaveLength(3)
+    expect(rows(foundGroup('export'))).toEqual(['OPS-5'])
+    await reads[2]!.give(part([epic(6)]))
+    expect(rows(foundGroup('export'))).toEqual(['OPS-6'])
+  })
+
   it.each([
-    ['https://example.atlassian.net/wiki/spaces/OPS', 'This address is not of an issue.'],
+    ['https://example.atlassian.net/wiki/spaces/OPS', 'worfy finds no issue in this address.'],
+    ['example.atlassian.net/browse/', 'worfy finds no issue in this address.'],
+    ['see example.atlassian.net/browse/OPS-1', 'worfy finds no issue in this address.'],
     ['"*"', 'Type a key, such as PROJ-123, or words of the title of an epic'],
     ['a b c d e f g h i j k', 'A search takes 10 words'],
   ])('%s is no search: the field says why, and nothing is asked', async (text, says) => {

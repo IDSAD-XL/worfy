@@ -23,7 +23,7 @@ const WHOSE: readonly SegmentOption<Whose>[] = [
   { value: 'all', label: 'All', title: 'Every open epic of the site' },
 ]
 
-/** A search by words; each one the person starts is another object. */
+/** A search by words; each one the person starts is another object, one for the same words too. */
 export interface Search {
   words: string
 }
@@ -103,9 +103,10 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
   }
 
   // Nothing of one search is shown under the words of another.
-  const [searched, setSearched] = useState(search)
-  if (searched !== search) {
-    setSearched(search)
+  const words = search?.words
+  const [searched, setSearched] = useState(words)
+  if (searched !== words) {
+    setSearched(words)
     setLists((before) => ({ ...before, found: undefined }))
     setReadings((before) => ({ ...before, found: undefined }))
   }
@@ -168,7 +169,7 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
     () => () => {
       last.current.found += 1
     },
-    [search],
+    [words],
   )
   // The button that was pressed may be gone with the answer («Show more» at the end, «Try again»): the focus goes on in the group.
   // It is about this answer alone: a row that goes later leaves the focus to what the person opened.
@@ -185,18 +186,15 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
   useEffect(() => {
     if (shown) openings.current += 1
   }, [shown])
-  const readAt = useRef<Partial<Record<Kind, { round: number; opening: number }>>>({})
+  const readAt = useRef<Partial<Record<Kind, { round: number; opening: number; search: Search | null }>>>({})
   const opens = useEffectEvent(() => {
     const before = readAt.current[kind]
+    readAt.current[kind] = { round, opening: openings.current, search }
     if (before !== undefined && before.round === round) {
-      // Hidden and shown again while the list is read: that read is enough.
-      if (reading !== undefined) {
-        before.opening = openings.current
-        return
-      }
-      if (before.opening === openings.current && list !== undefined && list.anew !== true) return
+      // Hidden and shown again, or the same words searched for again, while the list is read: that read is enough.
+      if (reading !== undefined) return
+      if (before.opening === openings.current && before.search === search && list !== undefined && list.anew !== true) return
     }
-    readAt.current[kind] = { round, opening: openings.current }
     void read(null)
   })
   const wanting = list === undefined || list.anew === true

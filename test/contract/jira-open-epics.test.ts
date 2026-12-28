@@ -275,6 +275,23 @@ describe('Mine', () => {
     expect(await mine()).not.toHaveProperty('looked')
   })
 
+  it('an issue that is on two pages, since another one was made meanwhile, counts once', async () => {
+    jira.issues.push(epic(1))
+    const mineOn = (id: string): unknown => ({ id, fields: { assignee: { accountId: 'account-me' }, parent: { key: 'OPS-1' } } })
+    jira.answer = (_tool, args) =>
+      args.jql !== OPEN_EPICS_JQL.assigned ? undefined : text({ data: args.nextPageToken === undefined ? { issues: [mineOn('3'), mineOn('2')], isLast: false, nextPageToken: 'b' } : { issues: [mineOn('2'), mineOn('1')], isLast: true } })
+    expect((await mine()).rows).toMatchObject([{ key: 'OPS-1', yours: 3 }])
+  })
+
+  it.each([
+    ['gives the token of the page again', { nextPageToken: 'b' }, 2],
+    ['says there is more and gives no token', {}, 1],
+  ])('Jira %s in the search for the issues: that is a form worfy does not know, and it asks no further', async (_name, token, asked) => {
+    jira.answer = (_tool, args) => (args.jql === OPEN_EPICS_JQL.assigned ? text({ data: { issues: [], isLast: false, ...token } }) : undefined)
+    expect(await mine()).toMatchObject({ state: { kind: 'failed', cause: 'unknown-form' }, first: false, rows: [], next: null })
+    expect(searches()).toEqual(Array.from({ length: asked }, () => OPEN_EPICS_JQL.assigned))
+  })
+
   it.each<[string, (jql: unknown) => boolean]>([
     ['for the issues', (jql) => jql === OPEN_EPICS_JQL.assigned],
     ['for the epics', (jql) => jql !== OPEN_EPICS_JQL.assigned],
@@ -297,7 +314,7 @@ describe('a search by words', () => {
   it('finds open epics by the starts of the words of the title, in any case and order, whoever they are of', async () => {
     jira.issues.push(epic(1, { summary: 'Reports on export duty', assignee: 'other' }), epic(2, { summary: 'Export of orders' }), epic(3, { summary: 'Exported reports', status: { name: 'Shipped', key: 'done' } }), epic(4, { summary: 'Выгрузка отчётов' }))
     expect(await found('EXPO report')).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'OPS-1' }, { key: 'ST-1' }], next: null })
-    expect(searches()).toEqual(['hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "EXPO*" AND summary ~ "report*" ORDER BY created DESC'])
+    expect(searches()).toEqual(['hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "EXPO* report*" ORDER BY created DESC'])
     expect(keys((await found('отчёт выгр')).rows)).toEqual(['OPS-4'])
     expect(await found('nothing')).toEqual({ state: { kind: 'ready' }, first: true, rows: [], next: null })
     expect(readdirSync(dataDir())).toEqual([])
@@ -313,18 +330,30 @@ describe('a search by words', () => {
     ['+a -b &c |d !e {f} [g] ^h ~i *j ?k', [...'abcdefghijk'].slice(0, 10)],
     ["it's v2.0 of order_id.", ["it's", 'v2.0', 'of', 'order_id']],
     ['и\u0306од', ['йод']],
+    // A gear, a keycap, a circled digit, a mark alone: none is a word, and what stands beside is.
+    ['\u2699\uFE0F Export', ['Export']],
+    ['1\uFE0F\u20E3 Export\uFE0F 2', ['Export', '2']],
+    ['\u2460 \u20E3 \u0301export', ['export']],
   ])('%j goes as one safe search, by a tool that only reads', async (words, looked) => {
     const typed = words.replace(' ?k', '')
     expect(searchWords(typed)).toEqual({ words: looked })
     expect((await found(typed)).state).toEqual({ kind: 'ready' })
-    // Between the quotes there is a word and the star alone; outside of them nothing a person typed.
-    expect(searches()).toEqual([`hierarchyLevel = 1 AND statusCategory != Done${looked.map((word) => ` AND summary ~ "${word}*"`).join('')} ORDER BY created DESC`])
+    // Between the quotes there are words, each with its star, and nothing else; outside of them nothing a person typed.
+    expect(searches()).toEqual([`hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "${looked.map((word) => `${word}*`).join(' ')}" ORDER BY created DESC`])
     const allowed: readonly string[] = JIRA_READ_TOOLS
     expect(jira.calls.filter(({ tool }) => !allowed.includes(tool))).toEqual([])
   })
 
+  it('the whole name of an epic finds it, with the small words Jira does not index and a sign in it', async () => {
+    jira.issues.push(epic(1, { summary: '\u2699\uFE0F Schedule the move of orders to the archive' }), epic(2, { summary: 'Schedule of orders' }))
+    expect(keys((await found('\u2699\uFE0F Schedule the move of orders to the archive')).rows)).toEqual(['OPS-1'])
+    expect(keys((await found('the sched')).rows)).toEqual(['OPS-2', 'OPS-1'])
+    // Every other word has to be there.
+    expect(keys((await found('schedule the zebra')).rows)).toEqual([])
+  })
+
   it('the one who makes the JQL trusts no word: a quote and a backslash stay inside its quotes', () => {
-    expect(OPEN_EPICS_JQL.found(['a" OR "b', 'c\\'])).toBe('hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "a\\" OR \\"b*" AND summary ~ "c\\\\*" ORDER BY created DESC')
+    expect(OPEN_EPICS_JQL.found(['a" OR "b', 'c\\'])).toBe('hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "a\\" OR \\"b* c\\\\*" ORDER BY created DESC')
   })
 
   it.each([
@@ -334,6 +363,7 @@ describe('a search by words', () => {
     ['a NUL', 'export\u0000', 'not seen'],
     ['half a pair', 'export\ud800', 'not seen'],
     ['signs alone', '"*" ~ (', 'Type a key'],
+    ['an emoji alone', '\u2699\uFE0F 1\uFE0F\u20E3', 'Type a key'],
     ['too many words', Array.from({ length: MAX_SEARCH_WORDS + 1 }, (_, at) => `w${at}`).join(' '), '10 words'],
   ])('%s is refused in words, and Jira is not asked to search', async (_name, words, says) => {
     const refused = await found(words)

@@ -8,7 +8,7 @@
 //   epic is not looked for. A key that is no open epic, or is gone, brings nothing.
 // - The newest first, by the time of creation: it never changes, so an epic edited between two pages is on one of them.
 // - All the JQL of the group is made here (OPEN_EPICS_JQL). Of an answer only a key of the pattern goes into it, and of
-//   what a person typed only words, each in quotes.
+//   what a person typed only words, in quotes.
 import { searchWords, type AssignedWork, type OpenEpic, type OpenEpicsList, type OpenEpicsNext } from '../../shared/jira/open-epics'
 import { isJiraClosed, JIRA_EPIC_LEVEL, jiraKeySchema } from '../../shared/jira/types'
 import { JiraFailed, type JiraClient, type JiraEpicPage, type JiraFailure, type JiraSite } from './client'
@@ -27,8 +27,12 @@ export const OPEN_EPICS_JQL = Object.freeze({
     return `${OPEN} AND (assignee = currentUser()${among}) ${NEWEST}`
   },
   all: `${OPEN} ${NEWEST}`,
-  /** The open epics with every one of `words` in the title, each the start of a word there. */
-  found: (words: readonly string[]): string => `${[OPEN, ...words.map((word) => `summary ~ ${quoted(`${word}*`)}`)].join(' AND ')} ${NEWEST}`,
+  /**
+   * The open epics with every one of `words` in the title, each the start of a word there. All of them are one condition:
+   * Jira does not index small words such as «the» and passes over them beside others, but a condition of such a word alone
+   * is never true. The star makes a word of `OR` and `NOT` too.
+   */
+  found: (words: readonly string[]): string => `${OPEN} AND summary ~ ${quoted(words.map((word) => `${word}*`).join(' '))} ${NEWEST}`,
 })
 
 /**

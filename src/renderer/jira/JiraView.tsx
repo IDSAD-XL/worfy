@@ -71,12 +71,15 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
 /** Failures that hold until Jira answers or the person signs in again; the others have a time of their own, or no pause. */
 const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
 
-/** Whether `text` is meant as an address: it is never searched for as words. */
-const isAddress = (text: string): boolean => /^https?:\/\//iu.test(text.trim())
+/** What the field holds: an address of an issue without `https://`, as some browsers show it, gets it. */
+const typedOf = (text: string): string => text.trim().replace(/^(?=[\w.-]+(?::\d+)?\/(?:\S*\/)?browse\/)/u, 'https://')
+
+/** Whether `ref` is meant as an address: it is never searched for as words. */
+const isAddress = (ref: string): boolean => /^https?:\/\/|\/browse\//iu.test(ref)
 
 /** Why worfy cannot search for `text`, which names no issue; null when it can. */
 function searchProblem(text: string, off: boolean): string | null {
-  if (isAddress(text)) return 'This address is not of an issue. Paste the one of its page, or type a key, such as PROJ-123.'
+  if (isAddress(text)) return 'worfy finds no issue in this address. Paste the whole address of its page, or type a key, such as PROJ-123.'
   if (off) return 'To search Jira, this Project needs the Integration Jira and Confluence.'
   const search = searchWords(text)
   return 'problem' in search ? search.problem : null
@@ -194,7 +197,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   /** Opens the issue the field names, or searches for its words. */
   const submit = (event: FormEvent): void => {
     event.preventDefault()
-    const ref = text.trim()
+    const ref = typedOf(text)
     const named = parseJiraRef(ref)
     if (named !== null) return void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
     const problem = searchProblem(ref, screen?.state.kind === 'no-integration')
@@ -220,7 +223,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   const linked = epic !== null && inWork.some((row) => row.id === epic.id)
   const reads = epic !== null && readings.some(({ id }) => id === epic.id)
   /** The field names an issue: the button opens it, and searches for anything else. */
-  const names = isAddress(text) || parseJiraRef(text) !== null
+  const names = isAddress(typedOf(text)) || parseJiraRef(typedOf(text)) !== null
   const toSettings = (): void =>
     openIntegrations(project, () => {
       void refresh(true)

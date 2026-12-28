@@ -91,7 +91,17 @@ const levelOf = (issue: FakeIssue): number | null => (issue.level === undefined 
 
 /** The searches of the group Open epics, word for word: a text beside a value in quotes is a refusal, as Jira gives one. */
 const ASSIGNED = 'assignee = currentUser() AND statusCategory != Done AND parent IS NOT EMPTY ORDER BY created DESC'
-const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done(?<mine> AND \(assignee = currentUser\(\)(?: OR key in \((?<keys>"[A-Z][A-Z0-9_]*-\d+"(?:, "[A-Z][A-Z0-9_]*-\d+")*)\))?\))?(?<words>(?: AND summary ~ "(?:[^"\\]|\\["\\])+\*")*) ORDER BY created DESC$/u
+const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done(?<mine> AND \(assignee = currentUser\(\)(?: OR key in \((?<keys>"[A-Z][A-Z0-9_]*-\d+"(?:, "[A-Z][A-Z0-9_]*-\d+")*)\))?\))?(?<words>(?: AND summary ~ "(?:[^"\\]|\\["\\])+")*) ORDER BY created DESC$/u
+
+/** Words Jira does not index, of the list of Lucene: tried on a real site on 2026-12-28 with «the», «of» and «to». */
+const STOP_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'if', 'in', 'into', 'is', 'it', 'no', 'not', 'of', 'on', 'or', 'such', 'that', 'the', 'their', 'then', 'there', 'these', 'they', 'this', 'to', 'was', 'will', 'with'])
+
+/** Whether one condition `summary ~ "…"` is true of a title: a stop word is passed over beside others, and alone never is. */
+function titleHas(summary: string, condition: string): boolean {
+  const title = summary.toLowerCase().split(/[^\p{L}\p{M}\p{N}._]+/u).filter((word) => !STOP_WORDS.has(word))
+  const asked = condition.toLowerCase().split(' ').filter((word) => !STOP_WORDS.has(word.replace(/\*$/u, '')))
+  return asked.length > 0 && asked.every((word) => title.some((each) => (word.endsWith('*') ? each.startsWith(word.slice(0, -1)) : each === word)))
+}
 
 /** The issues a search of the group finds, the newest first: an id stands for the time of creation. Undefined — it is another search. */
 function openEpicsFound(issues: readonly FakeIssue[], jql: string): FakeIssue[] | undefined {
@@ -100,11 +110,8 @@ function openEpicsFound(issues: readonly FakeIssue[], jql: string): FakeIssue[] 
   const { groups } = OPEN_EPICS.exec(jql) ?? {}
   if (groups === undefined) return undefined
   const keys = [...(groups.keys ?? '').matchAll(/"([^"]+)"/gu)].map((each) => each[1])
-  const words = [...(groups.words ?? '').matchAll(/ ~ "(.+?)\*"/gu)].map((each) => (each[1] ?? '').toLowerCase())
-  return open.filter((issue) => {
-    const title = issue.summary.toLowerCase().split(/[^\p{L}\p{M}\p{N}._]+/u)
-    return levelOf(issue) === 1 && (groups.mine === undefined || issue.assignee === 'me' || keys.includes(issue.key)) && words.every((word) => title.some((each) => each.startsWith(word)))
-  })
+  const conditions = [...(groups.words ?? '').matchAll(/ ~ "(.+?)"/gu)].map((each) => each[1] ?? '')
+  return open.filter((issue) => levelOf(issue) === 1 && (groups.mine === undefined || issue.assignee === 'me' || keys.includes(issue.key)) && conditions.every((each) => titleHas(issue.summary, each)))
 }
 
 /** An issue as getJiraIssue and a search give it. */

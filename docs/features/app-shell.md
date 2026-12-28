@@ -348,10 +348,10 @@ time of the last change; a press opens the epic as its key in the field does. An
 epic is told by the level of its type in Jira, and an open one by the category of its status: a team may call both as it likes.
 
 **Search by words.** Words in the field, then Enter or **Search**, look for open epics of the whole site by their title,
-whatever the switch says. An epic is found when every word is the start of a word of its title. What was found stands in
-place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the person types nothing is
+whatever the switch says. An epic is found when every word is the start of a word of its title; small words that Jira does
+not index, such as "the" and "of", are passed over beside others. What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the person types nothing is
 searched for. A key or an address in the same field opens its issue, and the button then says **Open**. So a word that looks
-like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words. A search takes 10 words and 200
+like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an emoji is not looked for. A search takes 10 words and 200
 characters at most, and no tab or line break.
 
 A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
@@ -385,7 +385,7 @@ In work: Masking stands before a model, not before the person at the Machine of 
   theirs or have one of those keys. "Show more" goes on with the second alone. All and a search by words take one. worfy
   checks the level and the category once more in each answer.
 - One place in the code makes every one of these searches. Of an answer of Jira only a key of the right form goes into it.
-  Of what a person typed only words do, letters, digits and the signs inside a word, each in quotes of its own. The words go to
+  Of what a person typed only words do, letters, digits and the signs inside a word, together in one pair of quotes. The words go to
   Jira and nowhere else: worfy writes them into no file and no log.
 - An answer goes to the list it was asked for, also when the person has turned to the other one. An answer to a search that
   was cleared, or replaced by another, is dropped.
