@@ -210,7 +210,8 @@ The price: a real password that is one of these words, such as `password`, is sh
 or of code is none, and what stands beside it stays: a count, a share, a time or a date (`pass: 12 tests`, `pass=1024`), a
 path of a file, a version (`pass: v2.1.0`), an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit
 outside a line `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` and `if ok: pass`. In an object an
-agent wrote, a number of up to five digits and a text with a space under `pass` stay too.
+agent wrote, a number of up to five digits and a text with a space under `pass` stay too. The price: a password that looks
+like a file name stays visible behind such a name in small letters (`pass=Kq9x7Wz2.sh`); «Mask» hides it.
 
 **A value alone in an object an agent wrote**, such as the input of a tool, is whole, so two words joined by a full stop
 (`{ password: 'horse.battery' }`) are a password there, unless they are a path of code (`config.password`), a file or a host
@@ -472,9 +473,10 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 
 Characters written as in a URL (`%40` for `@`) or in JSON (`\u041a`, its backslash doubled in JSON put into other JSON)
 are read as what they stand for, in both directions: a password known as `Kq9x@7Wz2` is hidden as `Kq9x%407Wz2`, and one
-known as `Kq9x%407Wz2` is hidden with its `@`. The own words are found so in a message to the model as well, with the
-same placeholder for every spelling. The detectors read a text as it is written: a new email with `%40` in it, one that
-is neither an own word nor in the table, stays readable.
+known as `Kq9x%407Wz2` is hidden with its `@`. The own words are found so in a message to the model as well. A word in
+such a spelling has a placeholder of its own, so the chat and Copy give each text back as it was written. The detectors
+read a text as it is written: a new email with `%40` in it, one that is neither an own word nor in the table, stays
+readable.
 
 A short value does not take ordinary text with it there. A value of eight characters or more is hidden wherever it
 stands, inside a word too; a shorter one only as a whole word, with no letter, digit or `_` beside it: `ab12` is hidden,

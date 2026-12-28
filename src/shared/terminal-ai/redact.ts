@@ -102,9 +102,8 @@ function mayBeSecret(name: string, raw: string): boolean {
   if (!plausibleSecret(value, quoted) && !isKeyLikeCode(value, environment || quoted, environment && !quoted)) return false
   // `(PASS=1024/1024)`: the marks behind a bare value are no part of it.
   const bare = quoted ? value : trimEnd(value, SEPARATORS)
-  // `pass=test2.spec.ts`, `db_pass=config2.value`. After `DB_PASS=` such a value is a password.
-  if (/^pass$/i.test(name) && FILE_NAME.test(bare)) return false
-  if (!quoted && (!environment || name === 'PASS') && isExpression(bare)) return false
+  // `pass=test2.spec.ts`, `pass=stats.p95`: `pass` alone counts tests too. After `db_pass=` such a value is a password.
+  if (/^pass$/i.test(name) && (FILE_NAME.test(bare) || (!quoted && isExpression(bare)))) return false
   if (isNameOrFolder(name, bare) || isWordPass(name, bare, quoted, environment) || isSumOfName(name, bare)) return false
   return environment || (/\d/.test(value) && !/\s/.test(value))
 }

@@ -11,7 +11,7 @@ Masking кладёт копию вложенного файла в `attachments/
 
 ## 2. Копия принадлежит Session, агент которой её получил
 
-Code: `src/main/agent/session/masking.ts:1187-1200` · key lines: 1188, 1194
+Code: `src/main/agent/session/masking.ts:1189-1202` · key lines: 1190, 1196
 
 ```ts
   private noteCopies(attachments: readonly Attachment[], id: string | null): void {
@@ -114,26 +114,28 @@ function findWords(text: string, words: readonly string[]): Found[] {
 - Почему здесь: ticket называет `detectors.ts`. То же чтение получила история для Linked machine (`HistoryMasker.text`), там ищутся значения таблицы.
 - Без него: клиент из списка слов виден модели, стоит ему попасть в адрес или в JSON.
 - Требование: [Что делаем](../issues/571-копии-вложений-masking-и-остатки-532.md#что-делаем)
-- Риски и пробелы test-ов: детекторы читают текст как он записан, поэтому новый email с `%40` остаётся видимым.
+- Риски и пробелы test-ов: слово в такой записи получает свой placeholder, чтобы чат показывал каждый текст как он был написан; модель не знает, что это то же слово. Детекторы читают текст как он записан, поэтому новый email с `%40` остаётся видимым.
 
 ## 6. Пароли sshpass и redis-cli
 
-Code: `src/shared/masking/command-forms.ts:53-58` · key lines: 53, 56
+Code: `src/shared/masking/command-forms.ts:53-60` · key lines: 53, 55, 58
 
 ```ts
 const SSHPASS_OPTIONS = String.raw`(?:[^\S\n]{1,8}(?:-[vV]|-P[^\S\n]{0,8}(?:"[^"\n]{0,64}"|'[^'\n]{0,64}'|[^\s'"]{1,64}))){0,4}`
-/** `sshpass -p password ssh …`, `sshpass -ppassword`, `redis-cli -a password`, `redis-cli --pass password`, quoted too; not `sshpass -p` in backticks. */
+/** What follows an option in prose, not in quotes: marks alone (`-p, -f`), or after a space one of these words (`-p is insecure`). Any other word may be a password. */
+const PROSE = String.raw`(?:[!#-&(-/:-@[\]^_{-~\u2013\u2014\u2026]{1,512}(?![^\s'"])|(?<=\s)(?:is|to|and|or|with|for)(?=[,.;:!?)]{0,8}(?:[\s'"]|$)))`
+/** `sshpass -p password ssh …`, `sshpass -ppassword`, `redis-cli -a password`, `redis-cli --pass password`, quoted too; not `sshpass -p` in backticks or in prose. */
 export const TOOL_PASSWORD = new RegExp(
-  String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?(?:sshpass${SSHPASS_OPTIONS}[^\S\n]{1,8}-v?p[^\S\n]{0,8}|redis-cli(?=\s)${ARGUMENTS}(?:-a|--pass)[^\S\n]{1,8})(?!${'`'})(?:${OPEN})?(?<value>${PASSWORD})`,
+  String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?(?:sshpass${SSHPASS_OPTIONS}[^\S\n]{1,8}-v?p[^\S\n]{0,8}|redis-cli(?=\s)${ARGUMENTS}(?:-a|--pass)[^\S\n]{1,8})(?!${'`'}|${PROSE})(?:${OPEN})?(?<value>${PASSWORD})`,
   'dg',
 )
 ```
 
-- Что делает: находит значение после `sshpass -p`, `redis-cli -a` и `--pass`. Опция `-p` у sshpass считается паролем только до начала его команды.
+- Что делает: находит значение после `sshpass -p`, `redis-cli -a` и `--pass`. Опция `-p` у sshpass считается паролем только до начала его команды. Одни знаки и шесть слов обычной фразы (`PROSE`) паролем не считаются.
 - Почему здесь: ticket называет этот файл, его шаблоны общие для Masking и Terminal AI.
 - Без него: пароль уходит модели. А без границы порт в `sshpass -e ssh -p 2222` скрывался бы как пароль.
 - Требование: [Что делаем](../issues/571-копии-вложений-masking-и-остатки-532.md#что-делаем)
-- Риски и пробелы test-ов: длинные враждебные строки добавлены в test линейного времени.
+- Риски и пробелы test-ов: пароль, который без кавычек равен одному из шести слов, останется видимым. Длинные враждебные строки есть в test-е линейного времени.
 
 ## 7. Что после `pass=` видно, а что скрыто
 
@@ -153,7 +155,7 @@ function isKeyLikeCode(value: string, brackets: boolean, brace: boolean): boolea
 - Почему здесь: ticket называет эти строки `redact.ts`.
 - Без него: `DB_PASS={…` уходит в Terminal AI как есть.
 - Требование: [Что делаем](../issues/571-копии-вложений-masking-и-остатки-532.md#что-делаем)
-- Риски и пробелы test-ов: после `DB_PASS=` имя вида `config2.value` по-прежнему скрывается. После строчного `pass=` значение с `{` остаётся видимым: так пишут выражения.
+- Риски и пробелы test-ов: имена файлов и выражения видны только после самого `pass`, поэтому `pass=Kq9x7Wz2.sh` остаётся видимым, а `db_pass=config2.value` скрывается. После строчного `pass=` значение с `{` остаётся видимым: так пишут выражения.
 
 ## 8. Имя сравнивается как строка
 
@@ -181,7 +183,7 @@ function isSumOfName(name: string, value: string): boolean {
 
 - Test-ы затронутых модулей и все test-ы, которые называют изменённые файлы, types, eslint: exit 0.
 - Новые test-ы по десять повторов.
-- 18 mutant-ов, по одному на правило: все красные.
+- 18 mutant-ов в первом проходе и шесть после review: все красные.
 - Время на 4 MB `git log -p`: Masking 398 и 407 ms, redaction 415 и 368 ms (до и после).
 - Не запускались e2e, gate fast и Windows.
 
@@ -189,7 +191,7 @@ function isSumOfName(name: string, value: string): boolean {
 
 ### 1. Почему копию отмечает Session, которая получила сообщение, а не та, в которой файл вложили?
 Ответ: очередь может перейти к другой Session. Файл нужен агенту, который получил путь, и ровно столько, сколько живёт его разговор.
-Строки: `src/main/agent/session/masking.ts:1187-1200`
+Строки: `src/main/agent/session/masking.ts:1189-1202`
 
 ### 2. Почему копия, которую не отмечает ни одна таблица, не удаляется сразу?
 Ответ: прежние версии отметок не делали, а повреждённый файл таблиц их теряет. Владелец может быть жив, поэтому копия ждёт 30 дней.

@@ -340,13 +340,14 @@ Every field is trimmed, and secrets of known shapes are replaced with `[redacted
 options (`--db-password`, `--access-token`) and URLs, values of variables and headers whose name says they are secrets
 (`DB_PASS=`, `MYSQL_PWD=`, `X-Api-Key:`), private key blocks. Behind a name that says less (`pass`, a header,
 `--access-token`) only a value that looks like a secret goes, a key of parts joined by dots (`hvs.…`) too:
-`pass=12 fail=1`, `pass=pass+1`, `id-token: write` and `DB_PASS=$DB_PASS` stay, and so do a file and an expression of code after
-`pass` (`pass=test2.spec.ts`, `pass=stats.p95`). The patterns for a quoted password, one glued to `curl -u`, the proxy
-password of curl, the password of `sshpass -p` and `redis-cli -a`, a value with an escaped character and `"token": "…"`
-of JSON are the same as in [Masking](masking.md). A line or command that starts with a space stays out of the context, a
-command of several lines as a whole. Nothing goes out while a command runs, because what is typed then may be a
-password, or while a full-screen program holds the Terminal. The log names each process start and the function and model
-of each request. It never has the words, the line, the context or the answer.
+`pass=12 fail=1`, `pass=pass+1`, `id-token: write` and `DB_PASS=$DB_PASS` stay, and so do a file and an expression of
+code after the bare name `pass` (`pass=test2.spec.ts`, `pass=stats.p95`). So a password after `pass=` that looks like a
+file name, such as `Kq9x7Wz2.sh`, stays visible too; after `db_pass=` it is hidden. The patterns for a quoted password,
+one glued to `curl -u`, the proxy password of curl, the password of `sshpass -p` and `redis-cli -a`, a value with an
+escaped character and `"token": "…"` of JSON are the same as in [Masking](masking.md). A line or command that starts
+with a space stays out of the context, a command of several lines as a whole. Nothing goes out while a command runs,
+because what is typed then may be a password, or while a full-screen program holds the Terminal. The log names each
+process start and the function and model of each request. It never has the words, the line, the context or the answer.
 
 **Linked machines.** The settings and the state are local to each Machine, and a Linked machine does not reach them. From a
 Linked machine's screen with write access, Fix works on any system, and the panel works only on a macOS screen, because ⌘I

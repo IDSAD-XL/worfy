@@ -3,7 +3,6 @@
 // does; a text that may go as it is takes one for each spelling (spelled, worfy-polish ticket 427). The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
 // (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
-import { decoded } from './encoded'
 import { isNameOfSecret, isPlainWord, withoutClosingMarks } from './words'
 
 /** What a table keeps across a restart: its values by placeholder, and the foreign placeholders it saw. */
@@ -82,10 +81,11 @@ export function normalized(type: ValueType, value: string): string {
   }
 }
 
-/** The form of an own word or a name: `normalized`, its characters written as `%40` or `\u041a` read (encoded.ts). */
-const wordForm = (value: string): string => normalized('WORD', decoded(value)?.text ?? value)
-/** A value, whatever its spelling: detectors of one category share it. */
-const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${type === 'WORD' || type === 'NAME' ? wordForm(value) : normalized(type, value)}`
+/**
+ * A value, whatever its spelling: detectors of one category share it. One written as `%40` or `\u041a` is another value: the chat
+ * shows the one value of a placeholder, and would show the encoded one in place of the plain (worfy-polish ticket 571).
+ */
+const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${normalized(type, value)}`
 /** A value as it is written. */
 const spellingKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${value}`
 
@@ -201,7 +201,7 @@ export class PlaceholderTable {
   }
 
   private known(type: ValueType, value: string): string | undefined {
-    return this.byValue.get(valueKey(type, value)) ?? (type === 'WORD' ? this.secretAsWord.get(wordForm(value)) : undefined)
+    return this.byValue.get(valueKey(type, value)) ?? (type === 'WORD' ? this.secretAsWord.get(normalized(type, value)) : undefined)
   }
 
   /** The next number of `type` that no foreign placeholder took. */
@@ -220,7 +220,7 @@ export class PlaceholderTable {
     this.values.set(placeholder, value)
     const spelling = spellingKey(type, value)
     if (!this.bySpelling.has(spelling)) this.bySpelling.set(spelling, placeholder)
-    const word = wordForm(value)
+    const word = normalized('WORD', value)
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
   }
 

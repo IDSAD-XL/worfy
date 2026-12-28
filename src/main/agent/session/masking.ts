@@ -743,12 +743,14 @@ export class HistoryMasker {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
     const known: KnownValue[] = []
-    for (const [own, value] of Object.entries(this.table.snapshot().values)) {
+    const values = Object.entries(this.table.snapshot().values)
+    // One the table has as `%40` may stand with the `@` elsewhere: after all the others, for the table may have that one too.
+    const plain = values.map(([own, value]) => ({ own, value, spellings: [decoded(value)?.text ?? ''] }))
+    for (const { own, value, spellings } of [...values.map(([own, value]) => ({ own, value, spellings: [value, collapsed(value)] })), ...plain]) {
       const type = this.table.soughtAs(own)
       const placeholder = this.table.first(own)
-      // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there. One the table
-      // has as `%40` may stand with the `@` elsewhere.
-      for (const spelling of [value, collapsed(value), decoded(value)?.text ?? value]) {
+      // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
+      for (const spelling of spellings) {
         if (spelling === '' || this.exact.has(spelling)) continue
         const where = reachOf(this.table, own, spelling)
         const followed = this.table.followed(own)
@@ -800,15 +802,15 @@ export class HistoryMasker {
     const pieces = this.knownIn(text)
     const hidden: Hidden[] = this.found(text)
     if (name !== undefined) hidden.push(...this.foundUnder(name, text))
-    // The values of the table written with `%40` or `\u041a` in them.
-    const plain = decoded(text)
-    if (plain !== null) {
-      for (const { is, start, end, text: placeholder, after } of this.knownIn(plain.text)) if (is === 'value') hidden.push({ start: plain.at(start), end: plain.at(end), placeholder, after })
-    }
     if (pieces.some(({ is }) => is === 'value')) {
       if (this.settings !== null) hidden.push(...inPieces(this.found(pieces.map((piece) => piece.text).join('')), pieces))
       for (const { is, start, end, text: placeholder, after } of pieces) if (is === 'value') hidden.push({ start, end, placeholder, after })
       hidden.push(...this.broken(text, pieces))
+    }
+    // The values of the table written with `%40` or `\u041a` in them, after those the table has written so.
+    const plain = decoded(text)
+    if (plain !== null) {
+      for (const { is, start, end, text: placeholder, after } of this.knownIn(plain.text)) if (is === 'value') hidden.push({ start: plain.at(start), end: plain.at(end), placeholder, after })
     }
     let out = ''
     let from = 0
@@ -1600,7 +1602,6 @@ export class SessionMasker {
       return leftOut(attachment.name, 'its masked copy could not be written to worfy’s data folder')
     }
     this.copies.add(copy)
-    table.copies.add(basename(dirname(copy)))
     return { ...attachment, path: copy, size: masked === null ? attachment.size : Buffer.byteLength(masked), copied: true }
   }
 }

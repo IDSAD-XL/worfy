@@ -35,14 +35,39 @@ describe('a value written with encoded characters', () => {
     expect(read('WORD', CLIENT, `q=${written}&page=2`)).toBe('q=\u2039WORD_1\u203a&page=2')
   })
 
-  it('gives each spelling of an own word one placeholder, and the text as it was back', () => {
-    const texts = [CLIENT, encodeURIComponent(CLIENT), json(CLIENT)].map((written) => `for ${written}, now`)
+  const inUrl = `https://example.com/?q=${encodeURIComponent(CLIENT)}`
+  it.each([
+    ['the encoded one first', [inUrl, `for ${json(CLIENT)}, now`, `for ${CLIENT}, now`]],
+    ['the plain one first', [`for ${CLIENT}, now`, `for ${json(CLIENT)}, now`, inUrl]],
+  ])('gives each text back as it was written, %s, in the next Session of the Node too', (_order, texts) => {
+    const opened = (text: string, table: PlaceholderTable): string => text.replace(PLACEHOLDER, (placeholder) => table.valueOf(placeholder)!)
     const table = new PlaceholderTable()
-    expect(texts.map((text) => own(text, table))).toEqual(texts.map(() => 'for \u2039WORD_1\u203a, now'))
+    const sent = texts.map((text) => own(text, table))
+    // To the model: a placeholder of its own for the plain spelling, the one in a URL and the one in JSON, the same each time.
+    expect(sent.join()).not.toMatch(/Ltd|%D0|u041a/)
+    expect(new Set(sent.join().match(PLACEHOLDER))).toEqual(new Set([1, 2, 3].map((number) => `\u2039WORD_${number}\u203a`)))
+    expect(texts.map((text) => own(text, table))).toEqual(sent)
+    expect(sent.map((text) => opened(text, table))).toEqual(texts)
+
+    const next = new PlaceholderTable()
+    next.takeOver(JSON.parse(JSON.stringify(table.snapshot())) as ReturnType<PlaceholderTable['snapshot']>)
+    expect(texts.map((text) => own(text, next))).toEqual(sent)
+    expect(sent.map((text) => opened(text, next))).toEqual(texts)
+
+    // A field, whose text may still go as it is (PlaceholderTable.spelled).
     const spelled = new PlaceholderTable()
-    const settings = { level: 'secrets', mode: 'detect', ownWords: [CLIENT] } as const
-    const masked = texts.map((text) => replaced(text, maskText(text, settings, spelled).found, spelled, true))
-    expect(masked.map((text) => text.replace(PLACEHOLDER, (placeholder) => spelled.valueOf(placeholder)!))).toEqual(texts)
+    const pasted = texts.map((text) => replaced(text, maskText(text, { level: 'secrets', mode: 'detect', ownWords: [CLIENT] }, spelled).found, spelled, true))
+    expect(pasted.map((text) => opened(text, spelled))).toEqual(texts)
+  })
+
+  it.each([
+    ['the encoded one first', [encodeURIComponent(CLIENT), CLIENT]],
+    ['the plain one first', [CLIENT, encodeURIComponent(CLIENT)]],
+  ])('shows a Linked machine the placeholder of each spelling, %s', (_order, values) => {
+    const table = new PlaceholderTable()
+    const placeholders = values.map((value) => table.placeholderFor('WORD', value))
+    const history = new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id: 'session-1' }, '/projects/demo', null)
+    expect(values.map((value) => history.text(`q=${value}&page=2`))).toEqual(placeholders.map((placeholder) => `q=${placeholder}&page=2`))
   })
 
   it('hides a password of the Session with its @ as %40, a key of any other mark, and the other way round', () => {
@@ -76,6 +101,8 @@ describe('the password of sshpass and redis-cli', () => {
     ['redis-cli -a # ping'],
     ['redis-cli -h cache.example.com -p 6379 -a "#" ping; echo -a b'],
     ['redis-cli --user app --pass # ping'],
+    [String.raw`{"command":"sshpass -p \"#\" ssh db"}`],
+    ['sshpass -p is insecure: sshpass -p # ssh db'],
   ])('is hidden in %s, by Masking and by Terminal AI', (command) => {
     const text = command.replace('#', secret)
     expect(maskText(text, { level: 'secrets' }, new PlaceholderTable()).text).toBe(command.replace('#', '\u2039PASSWORD_1\u203a'))
@@ -89,9 +116,28 @@ describe('the password of sshpass and redis-cli', () => {
     'redis-cli ping; ls -a notes',
     'my-redis-cli -a notes',
     'use `sshpass -p` or `redis-cli -a`',
+    'sshpass -p is insecure, and redis-cli -a is too',
+    'use redis-cli -a to authenticate',
+    'sshpass -p and redis-cli -a: both show in ps',
+    'redis-cli -a or --pass',
+    'use sshpass -p with care, sshpass -p for tests',
+    'the options of sshpass -p, -f and -e',
+    '(see redis-cli --pass).',
+    'run "sshpass -p" or sshpass -p ... ssh db',
   ])('is not seen in %s', (command) => {
     expect(maskText(command, { level: 'secrets' }, new PlaceholderTable()).text).toBe(command)
     expect(redactSecrets(command)).toBe(command)
+  })
+
+  it.each(['tomato', 'island', 'or2', 'to-do', 'for!x', ')battery', 'meadow'])('may start as a word of prose does, or be a word: %s', (password) => {
+    for (const command of [`sshpass -p ${password} ssh db`, `redis-cli -a ${password} ping`, `sshpass -p${password} ssh db`]) {
+      expect(maskText(command, { level: 'secrets' }, new PlaceholderTable()).text).toBe(command.replace(password, '\u2039PASSWORD_1\u203a'))
+      expect(redactSecrets(command)).toBe(command.replace(password, REDACTED))
+    }
+  })
+
+  it('may be such a word itself when it is quoted or glued to the option', () => {
+    for (const command of ['sshpass -p "to" ssh db', "redis-cli -a 'with' ping", 'sshpass -pto ssh db', 'sshpass -p ".&!" ssh db']) expect(redactSecrets(command)).toContain(REDACTED)
   })
 
   it('stays a reference for Masking', () => {
@@ -107,10 +153,11 @@ describe('a value of Terminal AI after a name that says less', () => {
     '{"pass":"test2.spec.ts"}',
     'pass=result.count2 fail=result.count3',
     'pass=stats.p95',
+    // The price of the file names: a password like this one stays too (docs/features/terminal.md).
+    `pass=${'Kq9x'}7Wz2.sh`,
     'pass=result.count2+1',
     'pass=(result.count2)',
     'pass=run.oauth2Token',
-    'db_pass=config2.value',
     'pass={count1}',
     'pass={count1 + 1}',
     'DB_PASS={PW1}',
@@ -130,6 +177,9 @@ describe('a value of Terminal AI after a name that says less', () => {
     `pass=${'Kq9x'}7Wz2.tail`,
     `db_pass=${'Kq9x'}7Wz2.sh`,
     `db_pass=hvs.${'CAESIJK2LM'}`,
+    `db_pass=${'horse2'}.battery`,
+    `mysql_pwd=${'horse2'}.x`,
+    `passphrase=${'horse2'}.horse2`,
     `{"db_pass":"${'horse2'}.battery"}`,
   ])('is hidden in %s', (text) => {
     expect(redactSecrets(text)).toContain(REDACTED)
