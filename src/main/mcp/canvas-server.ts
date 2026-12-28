@@ -35,7 +35,7 @@ import * as nativePath from 'node:path'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { AgentEvent } from '../../shared/agent/events'
-import { PROFILE_PROPOSABLE_FIELDS, type ProfileProposableField } from '../../shared/ipc/profile-edit'
+import { needsRestart, PROFILE_PROPOSABLE_FIELDS, type ProfileProposableField } from '../../shared/ipc/profile-edit'
 import type { SessionKind } from '../../shared/ipc/sessions'
 import { sdkMessageToEvents } from '../../shared/vendors/claude/events'
 import {
@@ -458,7 +458,7 @@ function handlers(context: CanvasContext): Handlers {
       if (written.status === 'conflict') throw new ToolError(PROFILE_CHANGE_CONFLICT)
       if (written.status === 'busy') throw new ToolError(PROFILE_CHANGE_BUSY)
       if (written.status === 'invalid') throw new ToolError(`The Profile refused the value: ${written.reason}; nothing written.`)
-      return `Written: ${field} = ${shownValue(value)}`
+      return `Written: ${field} = ${shownValue(value)}${needsRestart(field) ? '; worfy uses it after a restart' : ''}`
     },
   }
 }

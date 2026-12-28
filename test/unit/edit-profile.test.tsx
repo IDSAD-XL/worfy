@@ -48,6 +48,7 @@ vi.mock('../../src/renderer/projects/useProjects', () => ({ useReadOnly: () => m
 
 const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')
 const { CHECK_DELAY_MS } = await import('../../src/renderer/projects/EditProfile')
+const { commaItems } = await import('../../src/renderer/projects/profile-fields')
 const { acceptAgentEvent, useSessionLogs } = await import('../../src/renderer/session/store')
 const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
@@ -305,6 +306,52 @@ describe('Edit profile', () => {
     expect(calls('profileEdit.write')).toEqual([{ root: '/repos/shop', values: { ...VALUES, 'tickets.path': 'tickets/NN-*.md' }, expected: FP }])
     expect(screen.queryByTestId('edit-profile')).toBeNull()
     expect(screen.getByTestId('project-settings-profile-saved').textContent).toBe('Profile saved.')
+  })
+
+  it.each([
+    [null, 'Profile saved.'],
+    ['the change was not committed', 'Profile saved; the change was not committed.'],
+  ])('names the changed fields that count after a restart (worfy-polish ticket 546; warning: %s)', async (warning, saved) => {
+    main.answers['profileEdit.write'] = { ok: true, value: { status: 'saved', fingerprint: FP2, warning } }
+    const form = await openForm()
+    // Beside them a field that counts at once, and one put back as it was.
+    for (const [label, value] of [
+      ['Title', 'Shop'],
+      ['Tickets root', 'work'],
+      ['Base', 'origin/trunk'],
+      ['Done section', 'Готово'],
+      ['Done section', 'tickets.done_section'],
+    ] as const)
+      fireEvent.change(input(form, label), { target: { value } })
+    await checked(form)
+    await act(async () => {
+      fireEvent.click(save(form))
+    })
+    expect(screen.getByTestId('project-settings-profile-saved').textContent).toBe(`${saved} These count after a restart of worfy: Tickets root, Worktree base.`)
+  })
+
+  it('a lens with a comma stays one item when another is typed beside it (worfy-polish ticket 546)', async () => {
+    const lenses = ['correctness (races, errors)', 'names, comments', 'tests']
+    main.answers['profileEdit.read'] = { ok: true, value: { ...READ, values: { ...VALUES, 'review.lenses': lenses } } }
+    const form = await openForm()
+    const field = input(form, 'Review lenses')
+    expect(field.value).toBe('correctness (races, errors), names, comments, tests')
+    fireEvent.change(field, { target: { value: `${field.value}, docs (pages, ADRs)` } })
+    await checked(form)
+    expect(lastCheck()['review.lenses']).toEqual([...lenses, 'docs (pages, ADRs)'])
+    fireEvent.change(field, { target: { value: 'names, comments and more, tests' } })
+    await checked(form)
+    expect(lastCheck()['review.lenses']).toEqual(['names', 'comments and more', 'tests'])
+  })
+
+  it.each([
+    ['', []],
+    [' , a,, b ,', ['a', 'b']],
+    ['a (b, c', ['a (b', 'c']],
+    ['a, bc', ['a', 'bc']],
+    ['x, a, b , y', ['x', 'a, b', 'y']],
+  ])('the items of %j, beside a known «a, b»', (typed, items) => {
+    expect(commaItems(typed, ['a, b'])).toEqual(items)
   })
 
   it('a value the write refuses shows its reason under the field, and nothing closes', async () => {

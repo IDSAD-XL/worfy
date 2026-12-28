@@ -3,10 +3,10 @@
 // Harness's reasons under it, a text input, a list input and a choice of fixed values. The look is the
 // first-run screen's (docs/design/F-SPEC.md, "First run"); the focus ring of the inputs is
 // connect-project.css; the styles and the path helpers are profile-fields.ts.
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import './connect-project.css'
 import { Select } from '../theme/Select'
-import { fieldStyles, issuesAt, list, text, words, type FieldIssue } from './profile-fields'
+import { commaItems, fieldStyles, issuesAt, text, type FieldIssue } from './profile-fields'
 
 interface FieldProps {
   label: string
@@ -83,11 +83,13 @@ export function TextField({ path, label, value, issues, disabled, hint, emptyAs 
 }
 
 /**
- * A list of words separated by `separator` (", " or " "); the input keeps what is typed, the value is the words.
+ * A list of items separated by commas; the input keeps what is typed, the value is the items (commaItems).
  * An empty input is `[]`, or null with `emptyAs={null}`: a field the Profile did not have stays absent, since
  * `[]` in skills.allowed or mcp.allowed means "none" and absent means "all".
  */
-export function ListField({ path, label, value, issues, disabled, hint, separator, emptyAs = [], onChange }: InputProps<string[] | null> & { separator: ', ' | ' '; emptyAs?: [] | null }) {
+export function ListField({ path, label, value, issues, disabled, hint, emptyAs = [], onChange }: InputProps<string[] | null> & { emptyAs?: [] | null }) {
+  /** The items the input started with: what of them is left untouched stays whole. */
+  const [first] = useState(() => (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []))
   return (
     <Field label={label} path={path} issues={issues} hint={hint}>
       {({ id, invalid, describedBy }) => (
@@ -95,15 +97,15 @@ export function ListField({ path, label, value, issues, disabled, hint, separato
           id={id}
           className="w-connect-input"
           style={inputStyle(invalid)}
-          defaultValue={list(value, separator)}
+          defaultValue={first.join(', ')}
           spellCheck={false}
           autoComplete="off"
           aria-invalid={invalid ? 'true' : undefined}
           aria-describedby={describedBy}
           disabled={disabled}
           onChange={(event) => {
-            const value = words(event.target.value, separator === ' ' ? /\s+/ : /,/)
-            onChange(value.length === 0 ? emptyAs : value)
+            const items = commaItems(event.target.value, first)
+            onChange(items.length === 0 ? emptyAs : items)
           }}
         />
       )}

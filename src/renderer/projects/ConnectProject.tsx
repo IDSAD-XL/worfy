@@ -785,7 +785,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       const at = (path: string): string[] => path.split('.')
       const input = (path: string, label: string) => <TextField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} onChange={(value) => edit(at(path), value)} />
       const listInput = (path: string, label: string) => (
-        <ListField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} separator=", " onChange={(value) => edit(at(path), value)} />
+        <ListField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} onChange={(value) => edit(at(path), value)} />
       )
       const select = (path: string, label: string, options: readonly string[]) => (
         <SelectField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} options={options} onChange={(value) => edit(at(path), value)} />
