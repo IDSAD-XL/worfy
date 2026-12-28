@@ -387,6 +387,12 @@ describe('a Product Session that waits', () => {
     expect(asks(turn({ lastMessage: '' }))[0]?.text).toBe('Pricing page')
   })
 
+  // worfy-live-blocks ticket 02: the marks of the format would stand in place of the question.
+  it('says a round of questions in words, not its Markdown', () => {
+    const lastMessage = 'I read the plan.\n\n❓ **Q1** - **Storage**: Where to?\n\n➡️ S3.\n\n---\n\n❓ **Q2** - **Retries**: How many?\n\n➡️ Three.'
+    expect(asks(turn({ lastMessage }))[0]?.text).toBe('Pricing page: 2 questions: Storage, Retries')
+  })
+
   it('a Session that is not a Product Session never gives this Ask', () => {
     expect(asksOf(sources({ sessions: [session('plain')] }))).toEqual([])
   })

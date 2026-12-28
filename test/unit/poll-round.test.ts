@@ -1,0 +1,262 @@
+// The reader of a round of questions (src/shared/polls/round.ts, ADR-0131): what is a round and what stays text, which
+// options become buttons, and the limits. The samples are in test/fixtures/polls/samples.ts, all data invented.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { MAX_LABEL, MAX_OPTIONS, MAX_QUESTIONS, parseRound, standsIn, type PollQuestion, type Round } from '../../src/shared/polls/round'
+import { roundWords } from '../../src/shared/polls/text'
+import { good, near, SKILL_ROUND, TEMPLATE } from '../fixtures/polls/samples'
+
+function round(text: string): Round {
+  const read = parseRound(text)
+  if (read.kind === 'none') throw new Error(`not a round: ${read.reason}`)
+  return read
+}
+
+/** One question with this body and advice. */
+const one = (body: string, advice: string, title = 'Storage'): PollQuestion => round(`❓ **Q1** - **${title}**: ${body}\n\n➡️ ${advice}`).questions[0]!
+const labels = (question: PollQuestion): string[] => question.options.map(({ label }) => label)
+const question = (n: number): string => `❓ **Q${n}** - **Title ${n}**: Body ${n}?\n\n➡️ Advice ${n}.`
+const kind = (text: string): string => parseRound(text).kind
+
+describe('the samples of the check on models', () => {
+  for (const sample of good) {
+    it(`reads: ${sample.name}`, () => {
+      const read = round(sample.text)
+      expect(read.questions.map((each) => each.options.length)).toEqual(sample.options)
+      if (sample.recommended !== undefined) expect(read.questions.map((each) => each.recommended)).toEqual(sample.recommended)
+      expect(read.questions.filter((each) => each.advice === '')).toHaveLength(sample.noAdvice ?? 0)
+      expect(read.tail.trim()).toBe(sample.tail ?? '')
+    })
+  }
+
+  for (const sample of near) {
+    it(`stays text: ${sample.name}`, () => {
+      const read = parseRound(sample.text)
+      const copy = read.kind === 'round' && (sample.foreign ?? []).some((text) => standsIn(read, text))
+      // A Session that never called the skill is known by its history: test/unit/poll-read.test.ts.
+      if (sample.skillCalled !== false) expect(read.kind === 'none' || copy).toBe(true)
+    })
+  }
+})
+
+describe('what a round is', () => {
+  it('has the number, the title, the body and the advice of every question', () => {
+    expect(round(SKILL_ROUND).questions).toEqual([
+      { n: 1, title: 'Storage', lead: '', body: 'Where do the uploaded photos go?', after: '', options: [], listed: false, recommended: null, advice: 'S3, it survives a move of the server.' },
+      { n: 2, title: 'Retries', lead: '', body: 'Do we retry a failed upload?', after: '', options: [], listed: false, recommended: null, advice: 'Yes, three times.' },
+    ])
+  })
+
+  it('needs its question lines at the top level of the message', () => {
+    expect(kind(SKILL_ROUND)).toBe('round')
+    for (const [open, close] of [['```', '```'], ['````md', '````'], ['~~~', '~~~']]) expect(kind(`${open}\n${SKILL_ROUND}\n${close}`)).toBe('none')
+    for (const start of ['> ', '- ', '1. ', '    ', '\t']) expect(kind(SKILL_ROUND.replaceAll('❓', `${start}❓`))).toBe('none')
+    expect(kind(`> A note\n${SKILL_ROUND}`)).toBe('none')
+  })
+
+  it('needs the mark, the number and a bold title', () => {
+    expect(kind(SKILL_ROUND.replaceAll('❓ ', ''))).toBe('none')
+    expect(kind(SKILL_ROUND.replace('**Q1**', '**First**').replace('**Q2**', '**Second**'))).toBe('none')
+    expect(kind(SKILL_ROUND.replace('**Storage**', 'Storage'))).toBe('none')
+  })
+
+  it('is all or nothing: one question line that does not read makes the message text', () => {
+    expect(kind(`${SKILL_ROUND}\n\n❓ **Q3** - Logs: do we keep them?\n\n➡️ Yes.`)).toBe('none')
+    expect(kind(`${SKILL_ROUND}\n\n- ❓ **Q3** - **Logs**: do we keep them?`)).toBe('none')
+  })
+
+  it('has numbers that follow each other, from any first one', () => {
+    expect(round(`${question(6)}\n\n${question(7)}`).questions.map(({ n }) => n)).toEqual([6, 7])
+    expect(kind(`${question(1)}\n\n${question(3)}`)).toBe('none')
+    expect(kind(`${question(2)}\n\n${question(1)}`)).toBe('none')
+    expect(kind(`${question(1)}\n\n${question(1)}`)).toBe('none')
+  })
+
+  it('has an advice for one question at least', () => {
+    expect(kind(SKILL_ROUND.replace('➡️ S3', 'S3'))).toBe('round')
+    expect(kind(SKILL_ROUND.replaceAll('➡️ ', ''))).toBe('none')
+  })
+
+  it('is not the template of the skill', () => {
+    expect(kind(TEMPLATE)).toBe('none')
+    expect(kind(TEMPLATE.replace('<question title>', 'Storage'))).toBe('none')
+    expect(kind(TEMPLATE.replace('<question title>', 'Storage').replace('<question body>', 'Where?'))).toBe('none')
+  })
+
+  it('takes a paragraph after the last advice as text after the round, not a list of the advice', () => {
+    const list = round(`${question(1)}\n\n- because of this\n- and of that`)
+    expect(list.questions[0]!.advice).toBe('Advice 1.\n\n- because of this\n- and of that')
+    const after = round(`Before.\n\n${question(1)}\n\nAnswer as you like.\n`)
+    expect(after.questions[0]!.advice).toBe('Advice 1.')
+    expect([after.intro, after.tail]).toEqual(['Before.\n', 'Answer as you like.\n'])
+    expect(after.source).toBe(question(1))
+  })
+
+  it('keeps the text between two questions, as what leads to the second one', () => {
+    const read = round(`${question(1)}\n\n---\n\n## Money\n\n${question(2)}`)
+    expect(read.questions.map(({ lead }) => lead)).toEqual(['', '## Money'])
+  })
+
+  it('knows where the text after the round stands in the message', () => {
+    const text = `${question(1)}\n\n---\n\nThen run \`make\`.`
+    expect(text.slice(round(text).tailAt)).toBe('Then run `make`.')
+  })
+})
+
+describe('a copy of a round', () => {
+  const read = round(SKILL_ROUND)
+
+  it('is known by one question that stands word for word in what the Session read', () => {
+    expect(standsIn(read, SKILL_ROUND)).toBe(true)
+    expect(standsIn(read, 'notes\n12\t❓ **Q2** - **Retries**: Do we retry?')).toBe(true)
+    expect(standsIn(read, 'Q1: Storage. Q2: Retries.')).toBe(true)
+  })
+
+  it('is not known by the words alone or by another number', () => {
+    expect(standsIn(read, 'Storage and Retries are open')).toBe(false)
+    expect(standsIn(read, '❓ **Q3** - **Storage**: Where?')).toBe(false)
+  })
+})
+
+// Both files hold the format. An agent that shows them, in a code block or not, asks nothing.
+describe('the files that describe the format', () => {
+  for (const path of ['harness/skills/grilling/SKILL.md', 'harness/evals/grill-with-docs-refunds/graders/round-of-questions.md']) {
+    it(`${path} shown by the agent is no round`, () => {
+      const file = readFileSync(join(import.meta.dirname, '../..', path), 'utf8')
+      expect(kind(file)).toBe('none')
+      expect(kind(`Here it is:\n\n\`\`\`\`\n${file}\n\`\`\`\``)).toBe('none')
+      // The same with the fence of the file itself lost on the way.
+      expect(kind(file.replaceAll('```', ''))).toBe('none')
+    })
+  }
+})
+
+describe('options: the rows of the table in spec.md', () => {
+  it('letters in a line', () => {
+    const read = one('Where to: (a) the card, (b) the balance, or (c) the buyer chooses?', '(b), it is instant.')
+    expect(read.options).toEqual([
+      { letter: 'a', label: 'the card', note: '' },
+      { letter: 'b', label: 'the balance', note: '' },
+      { letter: 'c', label: 'the buyer chooses', note: '' },
+    ])
+    // The sentence keeps them: the buttons stand under it.
+    expect([read.listed, read.recommended, read.body]).toEqual([false, 1, 'Where to: (a) the card, (b) the balance, or (c) the buyer chooses?'])
+  })
+
+  it('letters one a line: the buttons take their place, and what follows them stays after', () => {
+    const read = one('What carries the jobs?\n\n- (a) **Postgres** — no new service\n- (b) **Redis** — faster\n\nBoth keep the order.', '(a). We have forty jobs a day.')
+    expect(read).toMatchObject({ listed: true, body: 'What carries the jobs?', after: 'Both keep the order.', recommended: 0 })
+    expect(read.options).toEqual([
+      { letter: 'a', label: 'Postgres', note: 'no new service' },
+      { letter: 'b', label: 'Redis', note: 'faster' },
+    ])
+  })
+
+  it('Cyrillic letters', () => {
+    const read = one('Кто выбирает?\n\nа) клиент\nб) система\nв) администратор', 'Вариант (б): быстрее.')
+    expect(read.options.map(({ letter, label }) => [letter, label])).toEqual([['а', 'клиент'], ['б', 'система'], ['в', 'администратор']])
+    expect(read.recommended).toBe(1)
+  })
+
+  it('letters that skip one or do not begin with the first are no options', () => {
+    expect(one('Where to: (a) the card or (c) the balance?', '(a).').options).toEqual([])
+    expect(one('See (b) and (c) of the plan?', '(b).').options).toEqual([])
+  })
+
+  it('one list without letters, after «:» or «?», when the advice begins with an item', () => {
+    const list = '\n\n- **SMS**: costs money\n- **Telegram**: needs a bot'
+    expect(one(`How do we remind?${list}`, '**Telegram**, most are there.')).toMatchObject({ listed: true, recommended: 1 })
+    expect(one(`These are the ways:${list}`, 'Telegram.').options).toHaveLength(2)
+    expect(one(`We remind the client.${list}`, 'Telegram.').options).toEqual([])
+    expect(one(`How do we remind?${list}`, 'The bot is cheap.').options).toEqual([])
+    expect(one(`How do we remind?${list}`, 'Telegram does not fit.').options).toEqual([])
+    expect(one(`How do we remind?${list}\n\nAnd when?\n\n- today\n- tomorrow`, 'Telegram.').options).toEqual([])
+  })
+
+  it('a list of facts is no options', () => {
+    expect(one('What we know:\n\n- 1 200 orders have no address\n- the export runs at night\n\nDo we fill them?', 'No, we ask.').options).toEqual([])
+  })
+
+  it('X or Y as the title, after a colon, or in bold, when the advice begins with X or with Y', () => {
+    expect(labels(one('Where does the money go?', 'Balance, it is instant.', 'Card or balance?'))).toEqual(['Card', 'balance'])
+    expect(labels(one('Where does the money go: card or balance?', 'Balance, it is instant.'))).toEqual(['card', 'balance'])
+    expect(labels(one('Do we take **the card** or **the balance** here?', 'The card.'))).toEqual(['the card', 'the balance'])
+    expect(labels(one('Where does the money go?', 'It depends.', 'Card or balance?'))).toEqual([])
+  })
+
+  it('X or Y inside a sentence is no options: where the first begins does not show', () => {
+    expect(one('Should we stop the export or only warn?', 'Only warn.').options).toEqual([])
+  })
+
+  it('an option with a link or code of its own keeps its line in the text, and the button stands under it', () => {
+    const read = one('Which one?\n\n- (a) see [the plan](https://example.com/plan)\n- (b) nothing', '(b).')
+    expect(read.listed).toBe(false)
+    expect(read.body).toContain('https://example.com/plan')
+  })
+
+  it('says no advice where the advice names no option', () => {
+    expect(one('Where to: (a) the card or (b) the balance?', 'A refund is rare, decide later.').recommended).toBeNull()
+    expect(one('Where to: (a) the card or (b) the balance?', 'Neither.').options).toHaveLength(2)
+  })
+})
+
+describe('limits', () => {
+  const many = (count: number): string => Array.from({ length: count }, (_, i) => question(i + 1)).join('\n\n')
+  const lettersTo = (count: number): string => Array.from({ length: count }, (_, i) => `- (${'abcdefghij'[i]!}) way ${i + 1}`).join('\n')
+
+  it(`takes ${MAX_QUESTIONS} questions, not one more`, () => {
+    expect(round(many(MAX_QUESTIONS)).questions).toHaveLength(MAX_QUESTIONS)
+    expect(kind(many(MAX_QUESTIONS + 1))).toBe('none')
+  })
+
+  it(`takes two to ${MAX_OPTIONS} options`, () => {
+    expect(one(`Which?\n\n${lettersTo(MAX_OPTIONS)}`, '(a).').options).toHaveLength(MAX_OPTIONS)
+    expect(one(`Which?\n\n${lettersTo(MAX_OPTIONS + 1)}`, '(a).').options).toEqual([])
+    expect(one('Which?\n\n- (a) the only way', '(a).').options).toEqual([])
+  })
+
+  it(`takes a label of ${MAX_LABEL} characters, whole, and none longer`, () => {
+    const label = 'x'.repeat(MAX_LABEL)
+    expect(labels(one(`Which?\n\n- (a) ${label}\n- (b) y`, '(b).'))).toEqual([label, 'y'])
+    expect(one(`Which?\n\n- (a) ${label}x\n- (b) y`, '(b).').options).toEqual([])
+  })
+
+  it('takes a message of 200,000 characters, not a longer one', () => {
+    const rest = 200_000 - SKILL_ROUND.length - 1
+    expect(kind(`${'x'.repeat(rest)}\n${SKILL_ROUND}`)).toBe('round')
+    expect(kind(`${'x'.repeat(rest + 1)}\n${SKILL_ROUND}`)).toBe('none')
+  })
+
+  it('looks for no options in a body longer than 5,000 characters', () => {
+    expect(one(`${'x'.repeat(4_900)}: (a) one or (b) two?`, '(a).').options).toHaveLength(2)
+    expect(one(`${'x'.repeat(5_000)}: (a) one or (b) two?`, '(a).').options).toEqual([])
+  })
+})
+
+describe('any text', () => {
+  it('cut at every character reads or stays text, and never throws', () => {
+    for (const { text } of [...good, ...near]) for (let end = 0; end <= text.length; end += 1) expect(() => parseRound(text.slice(0, end))).not.toThrow()
+  })
+
+  it('of 100,000 equal characters costs no more than any other', () => {
+    const long = (part: string): string => part.repeat(Math.ceil(100_000 / part.length))
+    const started = performance.now()
+    for (const part of ['❓', ' ', '*', '-', '(', '(a) ', '`', '> ', '\n', 'x', '**Q1** ', '❓ **Q1** ', ', or ', '"']) {
+      parseRound(`${question(1)}\n\n${long(part)}`)
+      parseRound(`❓ **Q1** - **Storage**: ${long(part).slice(0, 4_990)}\n\n➡️ ${long(part).slice(0, 4_990)}`)
+      parseRound(`❓ **Q1** ${long(part)}`)
+      parseRound(`❓ **${long(part)}`)
+    }
+    // 56 texts, 100 KB each. One quadratic pattern alone takes minutes.
+    expect(performance.now() - started).toBeLessThan(20_000)
+  })
+})
+
+describe('a round in words', () => {
+  it('counts the questions and names every one', () => {
+    expect(roundWords(SKILL_ROUND)).toBe('2 questions: Storage, Retries')
+    expect(roundWords(question(6))).toBe('1 question: Title 6')
+    expect(roundWords('Done, all tests pass.')).toBeNull()
+  })
+})
