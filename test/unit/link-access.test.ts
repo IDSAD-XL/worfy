@@ -77,6 +77,7 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
     expect(jira.map((channel) => channel.name).sort()).toEqual([
       'jira.cancel',
       'jira.changed',
+      'jira.chooseSite',
       'jira.chooseStories',
       'jira.decide',
       'jira.field',
@@ -89,6 +90,7 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
       'jira.researchAgain',
       'jira.researchStart',
       'jira.show',
+      'jira.sites',
       'jira.startWork',
       'jira.triage',
       'jira.triageChanged',

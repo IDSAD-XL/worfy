@@ -22,6 +22,8 @@ export const jiraStateSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ready'), access }),
   /** The Project has no Integration «Jira and Confluence» turned on. */
   z.object({ kind: z.literal('no-integration'), access }),
+  /** The Project reaches several Jira sites, and nobody said yet which one is its own (worfy-polish ticket 564). */
+  z.object({ kind: z.literal('choose-site'), access }),
   /** The last read or write failed, or a pause holds: one line, and what to press. */
   z.object({
     kind: z.literal('failed'),

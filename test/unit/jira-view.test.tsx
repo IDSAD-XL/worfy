@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
-import type { JiraScreen } from '../../src/shared/ipc/jira'
+import type { JiraScreen, JiraSitePlace } from '../../src/shared/ipc/jira'
 import type { OpenEpics } from '../../src/shared/jira/open-epics'
 import type { TriageView } from '../../src/shared/jira/triage'
 import type { JiraEpic } from '../../src/shared/jira/types'
@@ -29,7 +29,7 @@ const NO_TRIAGE: TriageView = { goes: { kind: 'masked' }, run: null, result: nul
 /** The group Open epics has tests of its own (jira-open-epics-view.test.tsx): here it is empty. */
 const NO_OPEN: OpenEpics = { state: { kind: 'ready' }, first: true, rows: [], next: null }
 
-type Answer = JiraScreen | OpenEpics | TriageView | { reason: string | null } | string | Promise<JiraScreen>
+type Answer = JiraScreen | OpenEpics | { places: JiraSitePlace[] } | TriageView | { reason: string | null } | string | Promise<JiraScreen>
 /** The answers of a channel that depend on the epic it is asked about. */
 type ByEpic = (id: string) => Answer
 let calls: { channel: string; input: unknown }[]
@@ -164,6 +164,85 @@ describe('where the view is closed', () => {
       fireEvent.keyDown(settings, { key: 'Escape' })
     })
     await waitFor(() => expect(screen.queryByText(/needs the Integration/u)).toBeNull())
+  })
+})
+
+describe('a Project that reaches several Jira sites (worfy-polish ticket 564)', () => {
+  const ACME = { integrationId: 'i-acme', label: 'Acme', sites: [{ id: 'c-acme', name: 'example.atlassian.net' }], reason: null }
+  const BIRCH = { integrationId: 'i-birch', label: 'Birch', sites: [{ id: 'c-birch', name: 'birch.atlassian.net' }], reason: null }
+  const WANTED = answer({ state: { kind: 'choose-site' } })
+  const chosen = (over: Partial<JiraScreen> = {}): JiraScreen => answer({ site: { integrationId: 'i-birch', id: 'c-birch', name: 'birch.atlassian.net' }, ...over })
+  const radios = (): string[] => screen.getAllByRole('radio').map((radio) => radio.textContent ?? '')
+
+  it('asks once which one is its own, reads no list before, and goes on with the answer', async () => {
+    answers['jira.list'] = WANTED
+    answers['jira.sites'] = { places: [ACME, BIRCH] }
+    answers['jira.chooseSite'] = chosen()
+    await view()
+    await waitFor(() => expect(radios()).toEqual(['example.atlassian.netIntegration «Acme»', 'birch.atlassian.netIntegration «Birch»']))
+    expect(sent('jira.openEpics')).toEqual([])
+    // Nothing is picked for the person.
+    expect(screen.getAllByRole('radio').map((radio) => radio.getAttribute('aria-checked'))).toEqual(['false', 'false'])
+    await press('Use this site')
+    expect(sent('jira.chooseSite')).toEqual([])
+    fireEvent.click(screen.getByRole('radio', { name: /birch/u }))
+    await press('Use this site')
+    expect(sent('jira.chooseSite')).toEqual([{ projectId: SHOP, integrationId: 'i-birch', siteId: 'c-birch' }])
+    await waitFor(() => expect(sent('jira.openEpics')).toHaveLength(1))
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+  })
+
+  it('a key opened before the choice says to choose; a search is refused in the field', async () => {
+    answers['jira.list'] = WANTED
+    answers['jira.sites'] = { places: [ACME, BIRCH] }
+    answers['jira.open'] = WANTED
+    await view()
+    await open('ST-1')
+    expect(screen.getByRole('heading', { name: 'Which Jira is this Project’s?' })).toBeTruthy()
+    type('export of reports')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
+    expect(screen.getByRole('alert').textContent).toBe('To search Jira, choose the Jira site of this Project first.')
+  })
+
+  it('an Integration that did not answer is named, the others can be chosen; a refusal is said, and Ask again asks', async () => {
+    answers['jira.list'] = WANTED
+    answers['jira.sites'] = { places: [{ ...ACME, sites: [], reason: 'Jira is not reachable.' }, BIRCH] }
+    answers['jira.chooseSite'] = 'This sign-in does not reach that site any more.'
+    await view()
+    await waitFor(() => expect(radios()).toHaveLength(1))
+    expect(screen.getByText(/«Acme» are not known\. Jira is not reachable\./u)).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio'))
+    await press('Use this site')
+    expect(screen.getByRole('alert').textContent).toContain('does not reach that site any more')
+    answers['jira.sites'] = { places: [ACME, BIRCH] }
+    await press('Ask again')
+    await waitFor(() => expect(radios()).toHaveLength(2))
+  })
+
+  it('a sign-in found to reach several sites while the list is read brings the question', async () => {
+    answers['jira.sites'] = { places: [ACME, BIRCH] }
+    answers['jira.openEpics'] = { ...NO_OPEN, state: { kind: 'choose-site' } }
+    let lists = 0
+    answers['jira.list'] = () => (lists++ === 0 ? answer() : WANTED)
+    await view()
+    await waitFor(() => expect(radios()).toHaveLength(2))
+  })
+
+  it('another site chosen elsewhere takes away the epic and the lists of the one before', async () => {
+    const theirs = { ...EPIC, ...row(7, 'Another open epic'), yours: 1 }
+    answers['jira.list'] = answer({ site: { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' } })
+    answers['jira.openEpics'] = { ...NO_OPEN, rows: [{ id: theirs.id, key: theirs.key, title: theirs.title, status: theirs.status, updated: theirs.updated, url: 'https://example.atlassian.net/browse/ST-7' }] }
+    answers['jira.open'] = answer({ epic: EPIC, site: { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' } })
+    await view()
+    await open('ST-1')
+    await waitFor(() => expect(rows().join()).toContain('Another open epic'))
+    answers['jira.list'] = chosen()
+    answers['jira.show'] = answer({ state: { kind: 'failed', message: 'worfy cannot read it.' } })
+    answers['jira.openEpics'] = new Promise<JiraScreen>(() => undefined)
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Export of reports' })).toBeNull())
+    expect(rows()).toEqual([])
   })
 })
 

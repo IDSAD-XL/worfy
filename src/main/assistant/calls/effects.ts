@@ -41,6 +41,7 @@ export const READING: ReadonlySet<string> = new Set([
   'jira.openEpics',
   'jira.readings',
   'jira.show',
+  'jira.sites',
   'jira.triage',
   'jira.triageOff',
   'layout.unsaved',

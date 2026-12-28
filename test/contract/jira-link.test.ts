@@ -184,9 +184,9 @@ describe('what stops a read', () => {
     expect(jira.calls).toEqual([])
   })
 
-  it('several sites: a key needs the address, and one Project works with one site', async () => {
+  it('several sites: a key asks which one, and one Project works with one site', async () => {
     jira.sites = [SITE, OTHER_SITE]
-    expect((await call('jira.open', { ref: 'ST-1' })).state).toMatchObject({ kind: 'failed', message: expect.stringContaining('Paste the address') as string })
+    expect((await call('jira.open', { ref: 'ST-1' })).state).toEqual({ kind: 'choose-site' })
     const opened = await call('jira.open', { ref: `${OTHER_SITE.url}/browse/ST-1` })
     expect(opened.epic?.url).toBe(`${OTHER_SITE.url}/browse/ST-1`)
     // Start work reads the site of the page, not a guess.
