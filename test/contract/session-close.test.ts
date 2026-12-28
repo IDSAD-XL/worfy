@@ -18,6 +18,7 @@ import { LayoutStore } from '../../src/main/layout/store'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { LiveSession } from '../../src/shared/ipc/claude-home'
+import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { ms } from '../time-scale'
 import { StubProcesses } from './claude-process-stub'
@@ -60,8 +61,11 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-/** One run of the app whose Sessions play `lines`; `late`: a process that lives on after its close stands behind each. */
-function app(lines: unknown[], { late = false } = {}) {
+/**
+ * One run of the app whose Sessions play `lines`; `late`: a process that lives on after its close stands behind each;
+ * `unread`: the facts of the Project's status block cannot be read, so the block stays as it was.
+ */
+function app(lines: unknown[], { late = false, unread = false } = {}) {
   writeFileSync(join(scratch, 'scripts', 'turn.jsonl'), `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`)
   const calls: FakeCall[] = []
   const requests: QueryRequest[] = []
@@ -80,6 +84,8 @@ function app(lines: unknown[], { late = false } = {}) {
   const settings = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
   settings.write(PROJECT, 'node-1', { model: null, effort: null, permissionMode: 'default' })
   const events: AgentEvent[] = []
+  /** The views main sent to the windows, in order. */
+  const published: (SessionNodeView | OrchestratorView)[] = []
   /** The registry of Claude Code's processes, as ~/.claude/sessions has it: each process of worfy with its conversation. */
   const processes: LiveSession[] = []
   const known = () => ({ live: [...processes], history: [...new Set(processes.map((each) => each.sessionId))].map((sessionId) => ({ sessionId, cwd: repo })) })
@@ -93,7 +99,7 @@ function app(lines: unknown[], { late = false } = {}) {
     vendorSessions: (vendor) => Promise.resolve(vendor === 'codex' ? { ...known(), live: [] } : known()),
     isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
     broadcast: (_id, event) => events.push(event),
-    publish: () => undefined,
+    publish: (view) => void published.push(view),
   })
   const orchestrators = new Orchestrators({
     layout,
@@ -101,8 +107,9 @@ function app(lines: unknown[], { late = false } = {}) {
     registry,
     settings: { read: () => ({ model: null, effort: null, permissionMode: 'default' }), write: () => undefined },
     transcript: () => Promise.resolve({ model: null, statusBlock: null }),
+    ...(unread ? { statusFacts: () => { throw new Error('unreadable') } } : {}),
     broadcast: (_id, event) => events.push(event),
-    publish: () => undefined,
+    publish: (view) => void published.push(view),
   })
   const node = (): SessionNodeView => nodes.list(PROJECT)[0]!
   /** Notes the live process of `session` in the registry of Claude Code, as the process itself does. */
@@ -120,24 +127,24 @@ function app(lines: unknown[], { late = false } = {}) {
     }
     return lists
   }
-  return { layout, nodes, orchestrators, node, events, requests, registered, agentClose, messages }
+  return { layout, nodes, orchestrators, node, events, published, requests, registered, agentClose, messages }
 }
 type App = ReturnType<typeof app>
 
 const until = (session: Session, state: Session['state']) => vi.waitFor(() => expect(session.state).toBe(state), { timeout: ms(5000) })
 const alive = (session: Session, count: number) => vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(count), { timeout: ms(5000) })
 
-/** The two places a person ends a Session's process at, each with its Session, its end and its view's count of tasks. */
+/** The two places a person ends a Session's process at, each with its Session, its end and the count of tasks the windows were last told. */
 const PLACES = {
   'Close of a Session Node': async (h: App) => {
     h.layout.apply(PROJECT, { op: 'create', node: { id: 'node-1', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude' } } })
     const { sessionId } = await h.nodes.start(PROJECT, 'node-1')
-    return { session: registry.get(sessionId), end: async (endTasks?: number) => h.nodes.close('node-1', endTasks), shown: () => h.node().backgroundTasks }
+    return { session: registry.get(sessionId), end: async (endTasks?: number) => h.nodes.close('node-1', endTasks), shown: () => h.published.at(-1)?.backgroundTasks }
   },
   '«New Orchestrator Session»': async (h: App) => {
-    const { sessionId, nodeId } = await h.orchestrators.open(PROJECT)
+    const { sessionId } = await h.orchestrators.open(PROJECT)
     const session = registry.get(sessionId!)
-    return { session, end: async (endTasks?: number) => void (await h.orchestrators.newConversation(PROJECT, endTasks)), shown: () => h.orchestrators.view(nodeId)?.backgroundTasks }
+    return { session, end: async (endTasks?: number) => void (await h.orchestrators.newConversation(PROJECT, endTasks)), shown: () => h.published.at(-1)?.backgroundTasks }
   },
   'agent.close': async (h: App) => {
     const session = registry.start(repo, undefined, (_id, event) => h.events.push(event), { model: null, effort: null, permissionMode: 'default' })
@@ -187,6 +194,18 @@ describe.each(Object.entries(PLACES))('%s', (_name, place) => {
     await end(1)
     expect(session.state).toBe('closed')
   })
+})
+
+it('the windows hear the count of the Orchestrator\'s tasks also when nothing else of its view changed', async () => {
+  const h = app([message, init, tasks('a'), result, release('more'), tasks('a', 'b')], { unread: true })
+  const { session, shown } = await PLACES['«New Orchestrator Session»'](h)
+  await until(session, 'idle')
+  session.send('run the Wave')
+  await alive(session, 1)
+  await until(session, 'idle')
+  releases.release('more')
+  await alive(session, 2)
+  expect(shown()).toBe(2)
 })
 
 describe('a message or Resume right after Close', () => {
