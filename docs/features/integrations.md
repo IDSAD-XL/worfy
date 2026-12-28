@@ -304,8 +304,9 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   Session's token. The service's token never reaches the agent's process: not its arguments, not its environment, not
   the files of Claude Code or Codex. A secret of the Integration that the service quotes back reads `[redacted]` in the
   answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
-  connection too. So does, in an error alone, a key that stands in the address, the arguments or the environment of a
-  custom server: a password, the value of `api_key=…`, `--token …` or the like, and a long mix of letters and digits. An
+  connection too. So does, in an error and in the answer of a tool that failed, a key that stands in the address, the
+  arguments or the environment of a custom server: a password, the value of `api_key=…`, `--token …`, `x-api-key: …` or
+  the like, and a long mix of letters and digits, also one that ends with `=`. An
   argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
 - **A call that fails fails alone.** An HTTP error of the service — 403, 429, 500 — ends the call it answers, and the next
@@ -493,5 +494,5 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine; no key of an address, an argument, a variable or a header in any answer there, the own window's records whole, the real key kept after a change made there; no other channel or event with an Integration's record. |
-| `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | A key of the address or the arguments that a service quotes back: hidden in the errors of a call, a token check and an OAuth sign-in; which parts are taken for a key. |
+| `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | A key of the address or the arguments that a service quotes back: hidden in the errors of a call, the answer of a tool that failed, a token check and an OAuth sign-in; which parts are taken for a key. |
 | `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in a stand-in of the default browser and in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row and Settings → Health and «Sign in to use it here» in the chip; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |

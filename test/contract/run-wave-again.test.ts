@@ -390,7 +390,9 @@ describe('Process gate queue again while the last one is under way (worfy-polish
   // Review of the PR: the refusal named an agent of the Wave and advised to stop it.
   it('a background task the Wave starts after the gate queue ended is not its: the next click sends, also while the Orchestrator answers that task', async () => {
     const tasks = turn({ impl1: 'Implement ticket 01' })
-    const w = await world(script('wave-goes-on', [...tasks, ...tasks, { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...turn({ impl2: 'Implement ticket 02' })]))
+    // Claude Code's own turn on the end of a task: no message begins it.
+    const answers = turn().slice(1)
+    const w = await world(script('wave-goes-on', [...tasks, ...tasks, { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...answers, ...turn()]))
     await w.run()
     w.endTurn()
     await w.idle()
@@ -400,7 +402,8 @@ describe('Process gate queue again while the last one is under way (worfy-polish
     await w.idle()
     w.endTask()
     await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ description: 'Implement ticket 02' }]), { timeout: ms(5000) })
-    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+    await vi.waitFor(() => expect(w.session().state).toBe('busy'), { timeout: ms(5000) })
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
   })
 
   it('a task begun in its own turn holds it, from the queue too, and the refusal names that one alone', async () => {

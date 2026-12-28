@@ -35,7 +35,7 @@ export function integrationForLinked(integration: Integration): Integration {
 
 ## 3. Какие части считаются ключом в тексте ошибки
 
-Code: `src/main/integrations/private-parts.ts:75-85` · key lines: 78, 81, 84
+Code: `src/main/integrations/private-parts.ts:90-100` · key lines: 93, 96, 99
 
 ```ts
 export function keysOf(transport: IntegrationTransport): string[] {
@@ -57,7 +57,32 @@ export function keysOf(transport: IntegrationTransport): string[] {
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
 - Риски и пробелы test-ов: аргумент из одних букв без имени вроде `--token` перед ним ключом не считается; об этом говорит комментарий `shortcut:`.
 
-## 4. Адрес при отказе записи
+## 4. Ключ, который похож на пару
+
+Code: `src/main/integrations/private-parts.ts:55-66` · key lines: 59, 61, 65
+
+```ts
+function keysIn(value: string, name: string, depth = 0): string[] {
+  const bare = value.trim().replace(/^["']|["']$/gu, '')
+  if (depth < DEPTH && /^[a-z][a-z0-9+.-]*:\/\//iu.test(bare) && URL.canParse(bare)) return keysOfAddress(new URL(bare), depth + 1)
+  // The value of a name that says so, and what stands after a first word: `Bearer <key>`.
+  const named = KEY_NAME.test(name) && bare.length >= NAMED_MIN ? [bare, ...bare.split(/\s+/u).slice(1).filter((word) => word.length >= NAMED_MIN)] : []
+  const at = bare.search(/[=:]/u)
+  const pair = depth < DEPTH && at > 0 && NAME.test(bare.slice(0, at))
+  const found = [...named, ...(pair ? keysIn(bare.slice(at + 1), bare.slice(0, at), depth + 1) : [])]
+  if (found.length > 0) return found
+  // `<key>==` reads as a pair too. A pair of anything else is an ordinary option: `--transport=http2`.
+  return !pair || (bare[at] === '=' && PADDING.test(bare.slice(at))) ? bare.split(':').filter(looksLikeKey) : []
+}
+```
+
+- Что делает: значение под именем вроде `token` прячет целиком и заглядывает внутрь пар `имя=значение` и `имя: значение`. Ключ base64 с `==` на конце тоже выглядит парой; его берут целиком, потому что после имени одни `=`.
+- Почему здесь: ticket просит проверить ключ в тексте ошибки; случай с `==` нашёл review PR-а.
+- Без него: ключ, который кончается на `==`, читается как имя с пустым значением и остаётся в тексте ошибки.
+- Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
+- Риски и пробелы test-ов: пара без «ключевого» имени и с обычным значением, например `--transport=http2`, целиком не прячется.
+
+## 5. Адрес при отказе записи
 
 Code: `src/main/link/store.ts:97-112` · key lines: 103, 108, 110
 
@@ -86,7 +111,7 @@ Code: `src/main/link/store.ts:97-112` · key lines: 103, 108, 110
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
 - Риски и пробелы test-ов: если до выхода из worfy ни одна запись не удалась, новый адрес теряется. Настоящий антивирус на Windows не проверялся: отказ в test-е — папка на месте файла.
 
-## 5. Повторное связывание: всё или ничего
+## 6. Повторное связывание: всё или ничего
 
 Code: `src/main/link/service.ts:1001-1032` · key lines: 1005, 1021, 1023, 1027
 
@@ -131,7 +156,7 @@ Code: `src/main/link/service.ts:1001-1032` · key lines: 1005, 1021, 1023, 1027
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
 - Риски и пробелы test-ов: уровень доступа к моменту отказа может быть уже выключен, обратно он не включается. Отказ на стороне, которая вводила код, по-прежнему снимает связь на другой.
 
-## 6. Комментарии в окне Linked machine
+## 7. Комментарии в окне Linked machine
 
 Code: `src/renderer/session/QuoteComments.tsx:64-68` · key lines: 66, 67
 
@@ -149,7 +174,7 @@ function hasPrompt(round: PendingRound, prompts: QuoteCommentsOptions['prompts']
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
 - Риски и пробелы test-ов: точно такое же прежнее сообщение, показанное позже отправки, сбивает счёт на одно. В Changes view счёта нет: transcript-а там не видно.
 
-## 7. Второй клик «Process gate queue»
+## 8. Второй клик «Process gate queue»
 
 Code: `src/main/actions/launch.ts:560-578` · key lines: 563, 565, 573
 
@@ -167,7 +192,7 @@ Code: `src/main/actions/launch.ts:560-578` · key lines: 563, 565, 573
       if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
       let given = text.text
       const delivery = this.deps.registry.get(view.sessionId).send(text.text, [], { onText: (masked) => (given = masked) })
-      this.waves?.sent(projectId, GATE_QUEUE, given, delivery)
+      this.waves?.sent(projectId, GATE_QUEUE, given, delivery, true)
       return { sessionId: view.sessionId, text: text.text, delivery }
     } finally {
       this.sendingWaves.delete(key)
@@ -175,22 +200,22 @@ Code: `src/main/actions/launch.ts:560-578` · key lines: 563, 565, 573
   }
 ```
 
-- Что делает: отказывает с причиной, пока прошлый текст отправляется, ждёт в очереди, работает или оставил фоновые задачи. Использует тот же учёт, что «Run wave», под пустым именем Epic-а.
+- Что делает: отказывает с причиной, пока прошлый текст отправляется, ждёт в очереди, работает или оставил фоновые задачи, начатые в его ходе. Использует тот же учёт, что «Run wave», под пустым именем Epic-а.
 - Почему здесь: место названо в подозрении ticket-а; учёт `SentWaves` уже решал эту задачу для «Run wave».
 - Без него: ответ первого клика теряется на связи, человек кликает снова, и Orchestrator получает текст дважды.
 - Требование: [Что делаем](../issues/523-linked-machine-gets-no-key-of-an-integration.md#что-делаем)
 - Риски и пробелы test-ов: учёт живёт в памяти: после перезапуска worfy прошлый текст не помнят, как и у «Run wave».
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Своё окно видит запись Integration целиком, без сокращений. Экран не менялся: он и раньше показывал только host. Это окно не прячет ключ, который прислала старая сборка с другой Machine: лечит это обновление той Machine. Русские страницы документации не тронуты.
 
 - Требование: [Готово, когда](../issues/523-linked-machine-gets-no-key-of-an-integration.md#готово-когда)
 
-## 9. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs` на test-ах затронутых модулей: exit 0, больше трёх тысяч test-ов; единственный красный (mock без `windowMachine`) исправлен и повторён.
-- 32 mutant-а в новых правилах: каждый делает test-ы красными.
+- 53 mutant-а в новых правилах: каждый делает test-ы красными.
 - Проверка типов четырёх проектов и eslint всего репозитория: exit 0.
 - Не запускались gate fast, e2e, две настоящие Machine и Windows.
 

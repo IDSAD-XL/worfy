@@ -195,7 +195,8 @@ no "disconnected", and the journal on each side notes which connection was repla
 no answer is shown in the window as a refusal, and the address and the open connections stay as they were.
 
 **Remove** always asks first, and the focus starts on Cancel. It forgets the Machine here at once, including its
-access level and tokens. The other side loses the link at once when connected, otherwise on its next connection, when
+access level and tokens. When the disk refuses to write the list, Remove says so and the Machine stays in it, with its
+access off; Remove again takes it out. The other side loses the link at once when connected, otherwise on its next connection, when
 it gets a refusal and forgets this Machine too. After the last Linked machine is removed the server stays open for under
 two minutes, only to give that refusal; quitting worfy does not wait for it. A Machine that is off or away for longer
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.
@@ -558,7 +559,7 @@ of everything it subscribed to there with a call that has a closing one, such as
   (names, also with several addresses), `test/contract/link-server.test.ts` (the
   certificate, the checks before the handshake, revoke, the heartbeat, size limits),
   `test/contract/link-refused-write.test.ts` (`linked.json` that cannot be written while a Machine connects, is given an
-  address or is linked again), `test/contract/link-remove-unaware.test.ts` (Remove of a Machine that is not connected),
+  address, is linked again or is removed), `test/contract/link-remove-unaware.test.ts` (Remove of a Machine that is not connected),
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new
