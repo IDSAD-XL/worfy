@@ -113,7 +113,7 @@ describe('the states of the second Machine', () => {
       home: home({ access: 'read' }),
       hidden: [{ item: item('hid'), rule: { id: 'r-1', text: 'no such items' } }],
       proposals: [{ id: 'p-1', title: 'Fix', why: 'red', prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'assistant' }, change: null, createdAt: NOW, rating: null } as never],
-      journal: [{ id: 'j-1', at: NOW, by: 'assistant', text: 'woke', outcome: 'done', cause: { itemId: THERE.id, text: 'A line', open: null }, duty: null, rating: null } as never],
+      journal: [{ id: 'j-1', at: NOW, by: 'assistant', text: 'woke', outcome: 'done', cause: { itemId: THERE.id, text: 'A line', open: true }, duty: null, rating: null } as never],
       conversation: [{ id: 'm-1', at: NOW, who: 'assistant', text: 'Hello', state: 'done', reason: 'user', rating: null }],
       summary: { ...view().summary, first: [OWN.id], text: { shown: null, writing: false, problem: { kind: 'failed', until: null }, rating: null } },
     })
@@ -189,7 +189,7 @@ describe('the states of the second Machine', () => {
 
 describe('whose an item is', () => {
   it('an item and a line of the journal of the other Machine have its name; those of this one do not', () => {
-    const line = (id: string, itemId: string) => ({ id, at: NOW, by: 'main', text: 'woke', outcome: 'done', cause: { itemId, text: `Line ${id}`, open: null }, duty: null, rating: null }) as never
+    const line = (id: string, itemId: string) => ({ id, at: NOW, by: 'worfy', text: 'woke', outcome: 'done', cause: { itemId, text: `Line ${id}`, open: true }, duty: null, rating: null }) as never
     render(<AssistantPanel view={view({ journal: [line('j-1', THERE.id), line('j-2', OWN.id)] })} />)
     expect(within(card(THERE.id)).getByTestId('assistant-machine').textContent).toBe('Mac')
     expect(within(card(OWN.id)).queryByTestId('assistant-machine')).toBeNull()

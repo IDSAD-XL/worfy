@@ -3,8 +3,8 @@
 // way in: moves, turns of the switch, links that break off, crashes before any write of a file, restarts, files put back
 // from a copy, messages in any order, a disk that refuses. On the way out: never two Assistants at work, but for a stop the
 // disk refused until its retry, and exactly one once the two Machines are connected and the Assistant is on.
-import { describe, expect, it } from 'vitest'
-import { FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
+import { describe, expect, it, vi } from 'vitest'
+import { followHomeLink, FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
 import { answerTo, type HomeRecord } from '../../src/main/assistant/home/record'
 
 /** The disk of a Machine: the record, `assistant.on`, and what the Assistant remembers, a number that grows as it works. */
@@ -666,6 +666,30 @@ describe('the agreement of one Machine', () => {
     agreement.handOver()
     expect(log).toEqual(['record pc true v6', 'works false', 'to pc: pc true v6'])
     expect(() => agreement.handOver()).toThrow('does not work on this Machine')
+  })
+
+  // worfy-assistant-home ticket 03: until then the section says that the Assistant is on its way.
+  it('a move away is under way, over a restart too, until the other Machine says the same record; neither the message nor a record taken has the mark', async () => {
+    const { agreement, link, disk } = machine(here, true, { accepts: false })
+    link()
+    agreement.handOver()
+    expect(disk.record).toEqual({ ...there, version: 6, moving: true })
+    const sent: unknown[] = []
+    const after = machine(disk.record, false)
+    followHomeLink(after.agreement, { machine: { id: 'mac' }, settings: { levelOf: () => 'all' }, linkedMachines: () => [], isLinked: () => true, accepts: () => true, registerMessage: () => undefined, sendMessage: (_id: string, _message: unknown, { record }: { record: unknown }) => void sent.push(record), on: () => undefined, off: () => undefined } as never)
+    expect(after.agreement.record()?.moving).toBe(true)
+    after.agreement.tell('pc')
+    expect(sent).toEqual([{ partner: 'pc', home: 'pc', on: true, version: 6 }])
+    const heard = vi.fn()
+    after.agreement.onChange(heard)
+    await after.agreement.receive('pc', { partner: 'mac', home: 'pc', on: true, version: 6 })
+    expect([after.disk.record, after.agreement.record()]).toEqual([{ ...there, version: 6 }, { ...there, version: 6 }])
+    expect(heard).toHaveBeenCalled()
+    // The other Machine takes the record, not the mark, though a worfy sent it.
+    const other = machine({ partner: 'mac', home: 'mac', on: true, version: 5 }, false)
+    other.agreement.linked({ self: 'pc', isLinked: () => true, accepts: () => true, send: () => undefined, hasFullAccess: () => true })
+    await other.agreement.receive('mac', { partner: 'pc', home: 'mac', on: false, version: 6, moving: true } as HomeRecord)
+    expect(other.disk.record).toEqual({ partner: 'mac', home: 'mac', on: false, version: 6 })
   })
 
   it('a move here: what moves, then the start, and the record last', async () => {
