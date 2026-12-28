@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path'
 import { accepted, DEFAULT_DOC_HEADINGS, docHeadings, escapeRegExp, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from '../../shared/workflow/doc-headings'
 import { codeLines, evidenceItems } from '../../shared/workflow/evidence'
 import { manualChecks } from '../../shared/workflow/manual-checks'
+import { rebasedBranch } from '../git/rebase'
 import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
@@ -96,7 +97,10 @@ export type GitRunner = (cwd: string, args: string[]) => Promise<string>
 export interface TicketWorktree {
   path: string
   branch: string
+  /** The commit `branch` points to, in the middle of a rebase too: HEAD moves there, the branch does not. */
   head: string
+  /** A rebase holds the branch: HEAD is detached, and git gives the branch back at the end. */
+  rebasing?: true
 }
 
 /** The Status line and the header facts beside it: a branch's status of its Ticket carries all of them. */
@@ -699,7 +703,8 @@ function git(cwd: string, args: string[]): Promise<string> {
 }
 
 /**
- * Worktrees of the Project whose branch names a Ticket (`git worktree list --porcelain`). The
+ * Worktrees of the Project whose branch names a Ticket (`git worktree list --porcelain`), one in the middle of a
+ * rebase by the branch the rebase holds (rebasedBranch): its Ticket is still in work. The
  * first entry is the checkout itself and is skipped: its state is the checkout's read. Outside
  * git the list is empty. Rejects when the list fails in a repository (a git error), and on a timeout anywhere:
  * no worktrees is not what git said, and a Ticket claimed in one would read as open
@@ -732,10 +737,11 @@ export async function ticketWorktrees(
     const field = (name: string) => block.split('\n').find((line) => line.startsWith(`${name} `))?.slice(name.length + 1)
     const path = field('worktree')
     const head = field('HEAD')
+    if (!path || !head) continue
     const ref = field('branch')
-    if (!path || !head || !ref) continue
-    const branch = ref.replace(/^refs\/heads\//, '')
-    if (names(branch)) result.push({ path, branch, head })
+    const held = ref ? null : await rebasedBranch(path)
+    const branch = held?.branch ?? ref?.replace(/^refs\/heads\//, '')
+    if (branch && names(branch)) result.push({ path, branch, head: held?.tip ?? head, ...(held ? { rebasing: true } : {}) })
   }
   return result
 }
