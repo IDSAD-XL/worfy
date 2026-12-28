@@ -8,6 +8,12 @@ import { ownText } from './quote-comments'
 export { INTERRUPT_NOTICE }
 
 /**
+ * A command the user ran in the terminal with `!`, or what it printed, as Claude Code writes them into the transcript. They
+ * stay of kind `user` there (parse.ts): the command is the person's and starts a turn, but it is no message to send again.
+ */
+const BASH_RECORD = /^\s*<bash-(input|stdout|stderr)>[\s\S]*<\/bash-\1>/
+
+/**
  * The user's messages of a Session, oldest first, as the user typed them: without the lines naming
  * their attachments (ticket 20), which are not brought back with the text. With the line ends of the field, as its text is
  * compared with them.
@@ -15,7 +21,7 @@ export { INTERRUPT_NOTICE }
 export function promptHistory(events: readonly AgentEvent[]): string[] {
   const prompts: string[] = []
   for (const event of events) {
-    if (event.type !== 'notice' || event.kind !== 'user' || INTERRUPT_NOTICE.test(event.text)) continue
+    if (event.type !== 'notice' || event.kind !== 'user' || INTERRUPT_NOTICE.test(event.text) || BASH_RECORD.test(event.text)) continue
     // A round of comments on quotes gives back the text the user typed after them (worfy-polish ticket 102).
     const typed = lineFeeds(ownText(typedText(event.text)))
     if (typed.trim() !== '') prompts.push(typed)

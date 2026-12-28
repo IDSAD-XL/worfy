@@ -98,6 +98,13 @@ describe('cutOffTurn: only the turn the restart cut off', () => {
     expect(unknownSideEffects({ session: RECORD, events: cut.events, subagents: [], workflow: undefined }).session.map((call) => call.description)).toEqual(['git push origin main'])
   })
 
+  it('starts at the message of the person, not at the summary of a compaction in the middle of the turn (worfy-polish ticket 524)', () => {
+    const summary = JSON.stringify({ ...(JSON.parse(userLine('This session is being continued', 3)) as object), isCompactSummary: true })
+    const cut = cutOffTurn(parseTranscriptLines([userLine('ship it', 1), useLine('t-push', 'git push origin main', 2), summary, useLine('t-ls', 'ls', 4)]))
+    expect(cut.since).toBe(Date.parse(at(1)))
+    expect(cut.events.flatMap((event) => (event.type === 'tool_use' ? [event.id] : []))).toEqual(['t-push', 't-ls'])
+  })
+
   it('leaves out the records a Subagent wrote into the Session file, and gives the whole file when no person spoke', () => {
     const cut = cutOffTurn(parseTranscriptLines([useLine('t-side', 'git push', 1, true), useLine('t-own', 'gh pr merge 12', 2)]))
     expect(cut.since).toBeNull()

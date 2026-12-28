@@ -597,7 +597,7 @@ export function claudeHomeHandlers(
     if (isRemoteCall(event)) return undefined
     const masking = await historyMasking()
     try {
-      return masking === null ? undefined : new Map(Object.entries(masking.store.table({ vendor: 'claude', id: sessionId }).snapshot().values))
+      return masking?.store.values?.({ vendor: 'claude', id: sessionId })
     } catch {
       return undefined
     }

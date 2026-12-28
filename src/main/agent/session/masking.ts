@@ -128,7 +128,7 @@ export interface SessionMasking {
    */
   settings(cwd: string, memory?: MaskingMemory): ReadMaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
-  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode' | 'holdTable' | 'saveHeld'>>
+  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'values' | 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode' | 'holdTable' | 'saveHeld'>>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
   /**

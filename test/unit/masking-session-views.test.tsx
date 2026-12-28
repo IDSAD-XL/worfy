@@ -3,10 +3,13 @@
 // (ExternalSessionPanel). Each asks `agent.maskingTable` with the Session's Vendor and the Vendor's id of it — never
 // worfy's temporary `pending-…` id — and its chat shows the real value. Rendered against a fake bridge: no main
 // process, no ~/.claude.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { forkableEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { ms } from '../time-scale'
 
 const PROJECT = 'alpha-0000000a'
@@ -47,6 +50,7 @@ beforeEach(() => {
     'orchestrator.view': () => ({ view: null }),
     'agent.controls': () => ({ settings: { model: null, effort: null, permissionMode: 'bypassPermissions' }, queue: { items: [], paused: false }, quietSince: null }),
     'agent.maskingTable': () => ({ values: { [KEY_PH]: KEY } }),
+    'agent.maskingInput': () => ({ settings: { level: 'secrets', mode: 'mask' }, values: { [KEY_PH]: KEY } }),
   }
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
@@ -199,6 +203,7 @@ describe('the Session views and the chat they show', () => {
     const { SessionPanel } = await import('../../src/renderer/session/SessionView')
     render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
     await waitFor(() => expect(masked()).toHaveLength(1))
+    await waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
     const field = screen.getByRole('textbox', { name: /^Message/ }) as HTMLTextAreaElement
     act(() => void fireEvent.keyDown(field, { key: 'ArrowUp' }))
     expect(field.value).toBe('run the tests\nof the chat')
@@ -210,6 +215,28 @@ describe('the Session views and the chat they show', () => {
     expect(field.value).toBe('')
     expect(await find(KEY.slice(0, 12))).toBe('1 of 1')
     expect(await openNotes()).toEqual([`${WORKTREE}/notes.md`])
+  })
+
+  it('live: ↑ brings back what the person wrote, never the summary of a compaction or a command run with `!`', async () => {
+    const recorded = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'agent-turn', 'retry-compaction.jsonl'), 'utf8').split('\n').filter((line) => line !== '')
+    expect(recorded.join('')).toContain('"isCompactSummary":true')
+    const user = (content: string) => JSON.stringify({ type: 'user', isSidechain: false, timestamp: '2026-12-01T12:02:00.000Z', message: { role: 'user', content } })
+    const bash = [user('<bash-input>ls docs</bash-input>'), user('<bash-stdout>a.md\nb.md</bash-stdout><bash-stderr></bash-stderr>')]
+    const events = forkableEvents(parseTranscriptLines([...recorded, ...bash]))
+    answers['claudeHome.transcript'] = () => ({ found: true, events, reset: false, more: false, cursor: { offset: 0, fileId: null } })
+    nodes = [sessionNode({ sessionId: SESSION })]
+    answers['sessions.views'] = () => ({ views: [{ projectId: PROJECT, nodeId: NODE, vendor: 'claude', sessionId: 'pending-1', sdkSessionId: SESSION, state: 'idle', error: null, cwd: ROOT, model: null, version: 1 }] })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+    await waitFor(() => expect(screen.getAllByTestId('transcript-text').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
+    const field = screen.getByRole('textbox', { name: /^Message/ }) as HTMLTextAreaElement
+    const step = (key: string) => {
+      act(() => void fireEvent.keyDown(field, { key }))
+      return field.value
+    }
+    expect([step('ArrowUp'), step('ArrowUp'), step('ArrowUp')]).toEqual(['Thanks.', 'Make the test green.', 'Make the test green.'])
+    expect([step('ArrowDown'), step('ArrowDown')]).toEqual(['Thanks.', ''])
   })
 
   it('read-only: find counts the shown value, a link is read from the folder the history names, the root as it was', async () => {

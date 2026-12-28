@@ -528,7 +528,10 @@ describe('MessageInput', () => {
     guard()
     const onSend = vi.fn(props.onSend ?? (() => Promise.resolve(null)))
     const onInterrupt = vi.fn()
+    if (props.history !== undefined) answers['agent.maskingInput'] = () => ({ settings: { level: 'secrets', mode: 'mask' }, values: {} })
     render(<MessageInput sessionId="s" busy={props.busy ?? false} history={props.history ?? []} recipient="Orchestrator" onSend={onSend} onInterrupt={onInterrupt} />)
+    // The field steps through the history once main has answered about Masking (worfy-polish ticket 524).
+    if (props.history !== undefined) await waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
     return { field: screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement, onSend, onInterrupt }
   }
 

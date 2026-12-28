@@ -542,6 +542,9 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       // Only an empty field, or one that still shows a prompt from the history, steps through it.
       if (text !== '' && !browsing) return
+      // Until main has given the Session's table, a message may hold a value the field must not get. A Linked machine's window
+      // gets no table: main masked its messages already.
+      if (!masking.ready && windowMachine() === null) return
       const next = stepHistory(history, shownAt ?? null, event.key === 'ArrowUp' ? 'older' : 'newer')
       if (next === null) return
       event.preventDefault()

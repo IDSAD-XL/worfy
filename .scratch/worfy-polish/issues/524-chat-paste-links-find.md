@@ -51,7 +51,21 @@ Source: поиск ошибок 2026-12-28, область «chat», head `17d05
 Mutant-ы: 33 правила, все красные (`message-paste`, `markdown`, `session-find-masked`, `transcript-find`, `masking-session-views`, `session-view`, `masking-link`). Новые test-ы прошли по
 десять раз.
 
+**Rework, круг 1 (review PR #3606).**
+
+- **Summary сжатия** (`isCompactSummary`) теперь `synthetic` уже в `parse.ts`, как в живом чате. Выбран этот путь, а не пропуск в одной `promptHistory`: ни один читатель `kind: 'user'` не
+  теряет нужного, а несколько выигрывают. Просмотрены: Sequence (summary больше не открывает ложный turn), Work track (и раньше пропускал), `cutOffTurn` (оборванный turn начинается с
+  сообщения человека), название Session (больше не «This session is being continued…»), Find (summary считается в своей свёрнутой строке), поиск по Project-у (summary больше не находит), «Fork from
+  here» (и раньше отказывал). Insights этого вида не читает.
+- **Записи `bash-input`, `bash-stdout`, `bash-stderr`** остались `kind: 'user'`: команду через `!` ввёл человек, с неё начинается turn. Их пропускает только `promptHistory`.
+- **↑/↓** ничего не делают, пока main не отдал таблицу Masking. Окно Linked machine таблицы не получает и ходит по истории сразу: его сообщения main уже закрыл.
+- **Значения для Find в main:** `MaskingStore.values` отдаёт одну и ту же Map, пока значения не изменились, для четырёх последних Session; с удалением таблицы Map уходит. На 200 ответах четыре
+  запроса разбирают markdown 200 раз, а не 800.
+- **`typeInto`:** есть test, где поле показывает другой текст.
+
+Mutant-ы круга: ещё 12 правил, все красные. Два сначала выжили (Map после удаления таблицы, порядок вытеснения), test дописан.
+
 Вне списка «Где в коде»: `src/main/ipc/claude-home.ts`, `src/main/claude-home/transcript-find.ts`, `src/shared/ipc/claude-home.ts`, `src/shared/markdown/visible-text.ts`,
-`src/shared/masking/shown.ts`, `src/renderer/polls/Poll.tsx` — без них Find не посчитал бы незагруженную часть, а ссылка внутри poll-а не знала бы папки Session.
+`src/shared/masking/shown.ts`, `src/renderer/polls/Poll.tsx`, `src/main/masking/store.ts` — без них Find не посчитал бы незагруженную часть, а ссылка внутри poll-а не знала бы папки Session.
 
 Не сделано: материалы Epic overview не понимают `notes.md:42` (`src/renderer/epic-overview/spec-text.ts`). Сообщение с комментариями к цитатам показывает placeholder-ы и ищется по ним.

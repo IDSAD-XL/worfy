@@ -240,6 +240,7 @@ interrupts a quiet turn by itself. On a read-only screen both buttons show and d
 
 **Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages,
 those sent before a restart of worfy too, as far back as the chat is loaded. A value a message was sent with as it is comes back as its placeholder.
+A command run in the terminal with `!`, its output and the agent's summary of a compaction are no messages to walk to. The walk starts once worfy has read the Session's Masking table.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
 attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
 a space in the one-line field of a Session Node on the Canvas. Two refused messages come back in the order they were sent,
@@ -959,7 +960,8 @@ login shell overrides both rows, and the section says so. A running Session keep
 events: `Context compacted (auto) · 812K → 41K`. The word in brackets is the trigger, `auto` or `manual` (`/compact`); the
 numbers are the tokens before and after, written as the Context meter writes them. Claude Code does not always say the
 tokens after, and then the line ends with the first number. A Codex Session shows only `Context compacted`: Codex names
-neither the trigger nor the tokens. What the summary keeps is the Harness's affair: its compaction rules go to Claude Code
+neither the trigger nor the tokens. Claude Code's summary itself is a folded row "Added by Claude Code", in a chat read from the
+file as in a live one: it is not a message of the person, starts no turn and gives no title. What the summary keeps is the Harness's affair: its compaction rules go to Claude Code
 through a hook, and to Codex as the thread's `compact_prompt`, which replaces a `compact_prompt` of the user's own Codex
 config for the threads worfy starts.
 

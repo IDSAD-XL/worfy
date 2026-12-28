@@ -15,6 +15,9 @@ let level: string
 let values: Record<string, string>
 let masked: string[]
 let commands: string[]
+/** Main's answer about the Session's Masking waits for this; `refused`: it gives none, as to a window on a Linked machine. */
+let table: Promise<void>
+let refused: boolean
 
 // The field is read and compiled once here: on a loaded machine that alone may take the whole time of the first test.
 beforeAll(async () => void (await import('../../src/renderer/session/MessageInput')), ms(30_000))
@@ -25,9 +28,12 @@ beforeEach(() => {
   values = {}
   masked = []
   commands = []
+  table = Promise.resolve()
+  refused = false
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string, input: Record<string, unknown>) => {
-      if (channel === 'agent.maskingInput') return { ok: true, value: { settings: { level, mode: 'mask' }, values } }
+      if (channel === 'agent.maskingInput') await table
+      if (channel === 'agent.maskingInput' && !refused) return { ok: true, value: { settings: { level, mode: 'mask' }, values } }
       if (channel === 'agent.maskPaste') {
         masked.push(input.text as string)
         return { ok: true, value: { text: input.text } }
@@ -62,7 +68,7 @@ function browserTypes(): void {
   }
 }
 
-async function mount(history: readonly string[] = []) {
+async function mount(history: readonly string[] = [], ready = true) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const sent: string[] = []
   const element = (shown: readonly string[]) => (
@@ -70,7 +76,7 @@ async function mount(history: readonly string[] = []) {
   )
   const view = render(element(history))
   const field = within(view.container).getByRole('textbox') as HTMLTextAreaElement
-  await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
+  if (ready) await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
   await act(async () => undefined)
   return {
     field,
@@ -134,6 +140,27 @@ describe('typing a paste in', () => {
   })
 })
 
+describe('typeInto', () => {
+  it('leaves a field alone that shows another text than the places are of', async () => {
+    browserTypes()
+    const { typeInto } = await import('../../src/renderer/session/type-into')
+    const field = document.createElement('textarea')
+    document.body.append(field)
+    try {
+      field.value = 'typed since'
+      field.focus()
+      field.setSelectionRange(2, 4)
+      expect(typeInto(field, 'typed', 0, 5, 'pasted')).toBe(false)
+      expect(commands).toEqual([])
+      expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['typed since', 2, 4])
+      expect(typeInto(field, 'typed since', 0, 5, 'pasted')).toBe(true)
+      expect(field.value).toBe('pasted since')
+    } finally {
+      field.remove()
+    }
+  })
+})
+
 describe('every other way into the draft', () => {
   it('has `\\n` alone: a change, a piece put in, a message that comes back, a stored draft of an earlier build', async () => {
     localStorage.setItem(`worfy.draft:${KEY}`, 'old\r\ndraft')
@@ -170,6 +197,34 @@ describe('↑ in an empty field', () => {
     await key('ArrowDown')
     await key('ArrowDown')
     expect(field.value).toBe('')
+  })
+
+  it('waits for the table of Masking: before it, a value would get into the field and its stored draft', async () => {
+    values = { '‹WORD_1›': 'alpha-key.7' }
+    let give = (): void => undefined
+    table = new Promise((resolve) => (give = resolve))
+    const { field, key } = await mount(['use alpha-key.7'], false)
+    await key('ArrowUp')
+    expect(field.value).toBe('')
+    give()
+    await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
+    await key('ArrowUp')
+    expect(field.value).toBe('use ‹WORD_1›')
+  })
+
+  it.each([
+    ['a Linked machine, which gets no table and whose messages main has masked, steps', '?machine=beta', 'use ‹WORD_1›'],
+    ['this Machine, whose main could not give the table, does not', '', ''],
+  ])('in a window on %s', async (_name, search, shown) => {
+    refused = true
+    window.history.replaceState(null, '', `/${search}`)
+    try {
+      const { field, key } = await mount(['use ‹WORD_1›'], false)
+      await key('ArrowUp')
+      expect(field.value).toBe(shown)
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
   })
 
   it('goes on from the message it shows when older ones come before it, and when a new one comes after', async () => {

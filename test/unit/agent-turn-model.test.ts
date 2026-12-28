@@ -10,7 +10,7 @@ import { agentTurns, mainArgument, type AgentTurn, type TurnSection } from '../.
 import { turnEventsOf } from '../../src/shared/agent-turn/transcript'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { compactedText } from '../../src/shared/vendors/claude/events'
-import { parseTranscriptLines } from '../../src/shared/transcript/parse'
+import { forkableEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 
 const fixtures = join(import.meta.dirname, '..', 'fixtures', 'agent-turn')
 
@@ -235,6 +235,13 @@ describe('compaction', () => {
     const [first] = turnsOfFile('retry-compaction.jsonl')
     expect(first?.compactions).toEqual([{ start: ms('2026-12-01T12:00:30.100Z'), end: ms('2026-12-01T12:00:30.100Z') }])
     expect(first?.sections).toHaveLength(1)
+  })
+
+  it('the summary in the events of a window, which has the file as the chat shows it, starts no turn either (worfy-polish ticket 524)', () => {
+    const lines = readFileSync(join(fixtures, 'retry-compaction.jsonl'), 'utf8').split('\n').filter((line) => line !== '')
+    const events = forkableEvents(parseTranscriptLines(lines))
+    expect(events.flatMap((event) => (event.type === 'notice' ? [event.kind] : []))).toEqual(['user', 'user', 'synthetic', 'user'])
+    expect(agentTurns(events).map((turn) => turn.prompt)).toEqual(['Make the test green.', 'Thanks.'])
   })
 
   it('the live line of a compaction is the one the model takes', () => {

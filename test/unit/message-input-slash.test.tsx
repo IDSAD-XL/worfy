@@ -54,7 +54,10 @@ async function mount(onSend: (message: OutgoingMessage) => Promise<string | null
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const send = vi.fn(onSend)
   const interrupt = vi.fn()
+  if (history.length > 0) answers['agent.maskingInput'] = () => ({ settings: { level: 'secrets', mode: 'mask' }, values: {} })
   render(<MessageInput ref={input} sessionId="s" busy={busy} history={history} recipient="Orchestrator" onSend={send} onInterrupt={interrupt} />)
+  // The field steps through the history once main has answered about Masking (worfy-polish ticket 524).
+  if (history.length > 0) await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
   const field = screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement
   const type = async (value: string) => {
     await act(async () => {
@@ -307,8 +310,9 @@ describe('the slash menu', () => {
   })
 
   it('a slash command from the history, once edited, opens the menu again', async () => {
-    const { type, key } = await mount(undefined, { history: ['/comp'] })
+    const { field, type, key } = await mount(undefined, { history: ['/comp'] })
     await key('ArrowUp')
+    expect(field.value).toBe('/comp')
     await type('/compa')
     await vi.waitFor(() => expect(items()).toEqual(['compact']))
   })

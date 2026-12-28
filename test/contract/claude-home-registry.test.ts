@@ -432,6 +432,17 @@ describe('Session history', () => {
     expect((await registry.sessions(DEMO)).history.find((entry) => entry.sessionId === S2)?.title).toBe('/demo-skill')
   })
 
+  it('takes the first prompt the user typed as the title, not the summary of a compaction the file starts with (worfy-polish ticket 524)', async () => {
+    const home = await copyOfFixture()
+    const lines = [
+      JSON.stringify({ type: 'user', uuid: 'summary', isCompactSummary: true, timestamp: '2026-06-01T00:00:00.000Z', cwd: DEMO, message: { content: 'This session is being continued from a previous conversation' } }),
+      JSON.stringify({ type: 'user', uuid: 'real', timestamp: '2026-06-01T00:00:02.000Z', cwd: DEMO, message: { content: 'The prompt the user typed' } }),
+    ]
+    await writeFile(join(home, 'projects', projectDir(DEMO), 'compact-1.jsonl'), `${lines.join('\n')}\n`)
+    const registry = new ClaudeHomeRegistry({ home, listWorktrees: noWorktrees, isAlive: alive() })
+    expect((await registry.sessions(DEMO)).history.find((entry) => entry.sessionId === 'compact-1')?.title).toBe('The prompt the user typed')
+  })
+
   it('skips text the harness injected (isMeta) and takes the first prompt the user typed as the title', async () => {
     const home = await copyOfFixture()
     const file = join(home, 'projects', projectDir(DEMO), 'meta-1.jsonl')
