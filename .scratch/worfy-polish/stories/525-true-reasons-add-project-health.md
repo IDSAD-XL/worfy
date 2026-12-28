@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 525 · PR: - · Language: ru
 
 ## 2. Что git ответил на самом деле
 
-Code: `src/main/projects/work-tree.ts:37-46` · key lines: 42, 44
+Code: `src/main/projects/work-tree.ts:39-48` · key lines: 44, 46
 
 ```ts
 async function revParse(folder: string, args: readonly string[], git: GitRunner): Promise<Said> {
@@ -83,7 +83,7 @@ async function browseDrives(fs: BrowseFs, waitMs: number): Promise<BrowseAnswer>
 
 ## 5. Почему сервис не ответил
 
-Code: `src/main/integrations/proxy.ts:745-760` · key lines: 750, 757, 759
+Code: `src/main/integrations/proxy.ts:754-769` · key lines: 759, 766, 768
 
 ```ts
     const hidden = [...secrets, ...this.keysOfRecord(id)]
@@ -108,7 +108,7 @@ Code: `src/main/integrations/proxy.ts:745-760` · key lines: 750, 757, 759
 - Почему здесь: ticket называет `failureOf`. Только здесь ещё есть сама ошибка: дальше идёт готовый текст.
 - Без него: человек видит `fetch failed` или `spawn … ENOENT`, а Health check не отличает пропавшую сеть от негодного token-а.
 - Требование: [Что делаем](../issues/525-true-reasons-add-project-health.md#что-делаем)
-- Риски и пробелы test-ов: на Windows cmd.exe запускается всегда и лишь затем кончается с ошибкой; этот путь проверен подменой spawn, а не на настоящем Windows.
+- Риски и пробелы test-ов: на Windows cmd.exe запускается всегда и лишь затем кончается с ошибкой; этот путь проверен подменой spawn, а не на настоящем Windows. Из целой строки в поле Command показано только имя программы (`programName`); у программы с пробелом в имени видно его первое слово, потому что дальше может стоять ключ.
 
 ## 6. Совет по причине
 
@@ -172,7 +172,7 @@ Code: `src/main/first-run/checks.ts:363-369` · key lines: 366, 367
 
 2. Почему после обрыва связи текст бывает двух видов?
 Ответ: запрос, который уже ушёл, сервис мог выполнить; «Could not reach» здесь сказал бы неправду.
-Строки: `src/main/integrations/proxy.ts:756-759`
+Строки: `src/main/integrations/proxy.ts:765-768`
 
 3. Что будет со списком дисков, если сетевой диск не отвечает?
 Ответ: через отведённое время его буква выпадет из списка, остальные диски показаны.

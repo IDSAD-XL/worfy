@@ -13,6 +13,7 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { nodeScript } from '../harness-node'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => {
   const sent: { channel: string; payload: unknown }[] = []
@@ -604,9 +605,14 @@ describe('projects.pause (worfy-polish ticket 183)', () => {
     expect(answered.projects.find((project) => project.id === shop.id)).toStrictEqual({ id: shop.id, name: 'shop', path: shop.path, branch: 'main' })
     expect(answered.activeId).toBe(shop.id)
     expect(pausedOf(await value<State>('projects.list'))).toStrictEqual({ auberge: true, shop: undefined })
-    const told = (): State[] => electron.sent.filter((item) => item.channel === IPC_CHANNEL_PREFIX + 'projects.changed').map((item) => item.payload as State)
-    await vi.waitFor(() => expect(told().some((state) => state.revision === answered.revision)).toBe(true))
-    expect(pausedOf(told().at(-1)!)).toStrictEqual({ auberge: true, shop: undefined })
+    // The broadcast of this change alone: the one of an addition above, or of an earlier test, may come after it.
+    const told = (): State | undefined =>
+      electron.sent
+        .filter((item) => item.channel === IPC_CHANNEL_PREFIX + 'projects.changed')
+        .map((item) => item.payload as State)
+        .find((state) => state.revision === answered.revision && state.activeId === shop.id)
+    await vi.waitFor(() => expect(told()).toBeDefined(), { timeout: ms(10_000) })
+    expect(pausedOf(told()!)).toStrictEqual({ auberge: true, shop: undefined })
     expect(repoStatus(auberge.path)).toBe('')
 
     const lifted = await value<State>('projects.pause', { id: auberge.id, paused: false })

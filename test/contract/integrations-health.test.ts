@@ -248,9 +248,30 @@ describe('what the row says to do', () => {
     const row = await failed(stdio('zz-no-such-command', ['--key=arg-5d1c9e20']))
     expect(row.title).toBe('Local: the command "zz-no-such-command" was not found')
     expect(row.hint).toMatch(/^Install the command/u)
-    store.remove(rows().find((each) => each.title === row.title)!.subject!.id)
-    // A whole command line in the place of the command.
-    expect((await failed(stdio('/opt/tools/zz-no-such --key=line-5d1c9e20'))).title).toBe('Local: the command "zz-no-such" was not found')
+  })
+
+  it.each([
+    ['npx @playwright/mcp@latest', 'npx'],
+    ['npx mcp-remote https://mcp.example.com/sse', 'npx'],
+    ['npx @modelcontextprotocol/server-filesystem /Users/user/Desktop', 'npx'],
+    ['uvx my-server line-key-5d1c9e20', 'uvx'],
+    ['/opt/tools/zz-no-such --key=line-5d1c9e20', 'zz-no-such'],
+    ['/opt/my tools/zz-no-such line-key-5d1c9e20', 'zz-no-such'],
+    ['/opt/tools/zz-no-such https://mcp.example.com/sse', 'zz-no-such'],
+    ['/opt/tools/zz-no-such @scope/server /Users/user/Desktop', 'zz-no-such'],
+    ['/opt/tools/zz-no-such /Users/user/Desktop', 'zz-no-such'],
+    ['C:\\Program Files\\zz tools\\zz-no-such.cmd', 'zz-no-such.cmd'],
+    ['C:\\Program Files\\zz tools\\zz-no-such.cmd D:\\work', 'zz-no-such.cmd'],
+  ])('a whole command line in the place of the command, %s: the name of the program alone', async (line, name) => {
+    const row = await failed(stdio(line))
+    expect(row.title).toBe(`Local: the command "${name}" was not found`)
+    expect(row.said).toBe(row.title)
+  })
+
+  it('a token with a character no header takes: that is said, not the network blamed', async () => {
+    const row = await failed(http('Tracker', stub.url), 'abc-5d1c\u2026e20')
+    expect(row.title).toBe('Tracker: The token has a character that cannot be sent: copy it whole, not masked, and put it in again')
+    expect(row.hint).toContain('New token\u2026')
   })
 
   it('on Windows, where cmd.exe starts and only its end says that there is no such command, the name is told too', async () => {

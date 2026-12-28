@@ -273,11 +273,20 @@ export function retryAfterMs(header: string | null, now = Date.now()): number | 
   return Number.isNaN(at) ? undefined : Math.max(0, at - now)
 }
 
-/** The name of a local server's program, for a person: no folder, and none of the words after it when a whole command line stands there, which may hold a key. */
+/** What starts or marks an argument after the program's path, not a folder with a space in its name: an option, a value, an address, a package, a path. */
+const ARGUMENT = /^[-/~]|^[A-Za-z]:|[=@]|:\/\//u
+
+/**
+ * The name of a local server's program, for a person: no folder, and none of the words after it when a whole command
+ * line stands there (`npx some-server <key>`), which may hold a key. A name found on the PATH is the first word; a path
+ * may have spaces in its folders, but of the program's own name only the first word is told, since a key may stand next.
+ */
 function programName(command: string): string {
-  const words = command.split(/\s/u)
-  const end = words.findIndex((word, index) => index > 0 && (word.startsWith('-') || word.includes('=')))
-  return basename((end === -1 ? words : words.slice(0, end)).join(' ').replaceAll('\\', '/'))
+  const words = command.trim().split(/\s+/u)
+  if (!/[\\/]/u.test(words[0]!)) return words[0]!
+  const end = words.findIndex((word, index) => index > 0 && ARGUMENT.test(word))
+  const path = (end === -1 ? words : words.slice(0, end)).join(' ')
+  return basename(path.replaceAll('\\', '/')).split(' ')[0]!
 }
 
 /**

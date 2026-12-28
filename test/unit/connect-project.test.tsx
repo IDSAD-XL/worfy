@@ -186,12 +186,18 @@ async function toForm(issues: { path: string; kind: string; message: string }[],
   open()
   if (mode === 'full') fireEvent.click(within(screen.getByTestId('connect-mode-full')).getByRole('radio'))
   fireEvent.click(screen.getByRole('button', { name: 'Write draft' }))
-  await vi.waitFor(() => screen.getByLabelText('Name'))
+  await vi.waitFor(() => screen.getByLabelText('Name'), { timeout: ms(10_000) })
 }
 
-/** Waits until the accounts have come, moves the clock past the debounce, and waits for the check of the last edit to come back. */
+/** Waits until the form is there (after a load of the window it is not at once) and the accounts have come, moves the clock past the debounce, and waits for the check of the last edit to come back. */
 const checked = async () => {
-  await vi.waitFor(() => expect(screen.queryByTestId('connect-github-loading')).toBeNull())
+  await vi.waitFor(
+    () => {
+      screen.getByRole('button', { name: /Connect/ })
+      expect(screen.queryByTestId('connect-github-loading')).toBeNull()
+    },
+    { timeout: ms(10_000) },
+  )
   await advance(CHECK_DELAY_MS)
   expect(screen.getByRole('button', { name: /Connect/ }).closest('[role=dialog]')?.textContent).not.toContain('Checking the draft')
 }

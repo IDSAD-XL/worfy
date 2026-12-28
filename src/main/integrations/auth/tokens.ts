@@ -59,13 +59,22 @@ function basicEmail(secret: string): string {
 }
 
 /**
+ * `value` when a header takes each of its characters; a masked copy (`abc…xyz`) or a letter of another alphabet throws,
+ * without quoting it. fetch would refuse it as well, before any request, in words that read as a network failure.
+ */
+function sendable(value: string, name: string): string {
+  if (/[^\t\x20-\x7e\x80-\xff]/u.test(value.trim())) throw new Error(`${name} has a character that cannot be sent: copy it whole, not masked, and put it in again`)
+  return value
+}
+
+/**
  * The headers of the Integration's sign-in, for every request to its server; `{}` for `none` and for `oauth`, whose
  * token the transport's authProvider adds (ticket 05). A token that is not kept throws MissingSecretError.
  */
 export function signInHeaders(integration: Integration, read: SecretReader): Record<string, string> {
   switch (integration.auth) {
     case 'bearer':
-      return { Authorization: `Bearer ${required(read, 'access')}` }
+      return { Authorization: `Bearer ${sendable(required(read, 'access'), 'The token')}` }
     case 'basic': {
       const secret = required(read, 'access')
       basicEmail(secret)
@@ -73,7 +82,7 @@ export function signInHeaders(integration: Integration, read: SecretReader): Rec
     }
     case 'header': {
       if (integration.headerName === null) throw new Error(`Integration ${integration.id} signs in with a header but names none`)
-      return { [integration.headerName]: required(read, 'access') }
+      return { [integration.headerName]: sendable(required(read, 'access'), `The value of ${integration.headerName}`) }
     }
     case 'none':
     case 'oauth':

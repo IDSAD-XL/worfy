@@ -59,7 +59,7 @@ describe('a git repository git does not read', () => {
 
   it('without git on the computer: git was not found, and where worfy says how to install it', async () => {
     const shop = repository('shop')
-    const said = `git could not read ${shop}: it was not found. Settings → Health says how to install it.`
+    const said = 'git was not found on this computer. Settings → Health says how to install it.'
     expect(await reasons(shop, gitWith(async () => noGit))).toEqual([said, said])
   })
 

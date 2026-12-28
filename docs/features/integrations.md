@@ -287,7 +287,8 @@ failed: «<label>: sign-in needed» or «<label>: <what failed>», tokens hidden
 |---|---|---|
 | The service refused the sign-in | «sign-in needed» | Sign in, for an Integration that signs in through the service's page; a new token otherwise |
 | No answer: no network, a wrong address, a connection that was lost | «Could not reach <host>: <code>» or «No answer from <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
-| The command of a local server is not there | «the command "<name>" was not found» | Install it, or add the Integration again with another command |
+| The command of a local server is not there | «the command "<name>" was not found»: the program alone, `npx` of a whole line typed as the command | Install it, or add the Integration again with another command |
+| The token has a character a header does not take: a masked copy, a letter of another alphabet | «The token has a character that cannot be sent: copy it whole, not masked, and put it in again»; no request is sent | As for anything else: «New token…» |
 | The service does not let the token in (HTTP 403) | The service's text | Another token, with «New token…» |
 | Anything else | The service's text | Test again; then Sign in, or «New token…» if the service refuses the token |
 

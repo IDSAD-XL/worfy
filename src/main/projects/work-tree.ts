@@ -3,7 +3,7 @@
 // is gone, no git on the PATH — is a refusal with git's words, the command it gives included, never "not a repository".
 import type { GitRunner } from './store'
 
-/** Why git could not answer, for a person: it completes "git could not read <folder>: ". */
+/** Why git could not answer, for a person: it completes "git could not read <folder>: ", but for NO_GIT, which stands alone. */
 export interface GitRefusal {
   kind: 'refused'
   why: string
@@ -22,11 +22,13 @@ const OUTSIDE = /not a git repository(?!: )/iu
 const NO_WORK_TREE = /must be run in a work tree/iu
 /** execFile found no git (runGit, src/main/projects/store.ts). */
 const NOT_FOUND = /^spawn git(?:\.exe)? ENOENT$/u
+/** It is git that is missing, not the folder. */
+const NO_GIT = 'git was not found on this computer. Settings → Health says how to install it.'
 
 /** git's words on one line, without its `fatal:`; the command it gives stays whole at the end. */
 function words(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
-  if (NOT_FOUND.test(text)) return 'it was not found. Settings → Health says how to install it.'
+  if (NOT_FOUND.test(text)) return NO_GIT
   const lines = text.split('\n').map((line) => line.trim())
   return lines
     .filter((line) => line !== '')
@@ -57,4 +59,4 @@ export async function workTreeOf(folder: string, git: GitRunner): Promise<{ kind
 }
 
 /** The refusal of a folder git did not answer about. */
-export const couldNotRead = (folder: string, { why }: GitRefusal): string => `git could not read ${folder}: ${why}`
+export const couldNotRead = (folder: string, { why }: GitRefusal): string => (why === NO_GIT ? why : `git could not read ${folder}: ${why}`)

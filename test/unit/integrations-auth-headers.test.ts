@@ -50,6 +50,29 @@ describe('signInHeaders', () => {
     expect(() => signInHeaders(integration({ auth: 'bearer' }), reading({}))).toThrow(/access/)
   })
 
+  // worfy-polish ticket 525
+  it.each([
+    ['a masked copy', 'tok-UNIT\u2026SECRET', false],
+    ['letters of another alphabet', 'tok-UNIT-\u0441\u0435\u043a\u0440\u0435\u0442', false],
+    ['a line break inside', 'tok-UNIT\nSECRET', false],
+    ['a letter of Latin-1', 'tok-UNIT-\u00e9', true],
+    ['spaces around it', ' tok-UNIT\n', true],
+  ])('a token with %s goes into a header only when fetch sends it', (_name, access, sent) => {
+    const bearer = () => signInHeaders(integration({ auth: 'bearer' }), reading({ access }))
+    const header = () => signInHeaders(integration({ auth: 'header', headerName: 'X-Api-Key' }), reading({ access }))
+    // The rule is fetch's own.
+    const taken = () => new Headers({ Authorization: `Bearer ${access}` })
+    if (sent) {
+      expect(taken).not.toThrow()
+      expect(bearer()).toEqual({ Authorization: `Bearer ${access}` })
+      expect(header()).toEqual({ 'X-Api-Key': access })
+    } else {
+      expect(taken).toThrow()
+      expect(bearer).toThrow(/^The token has a character that cannot be sent: copy it whole, not masked, and put it in again$/u)
+      expect(header).toThrow(/^The value of X-Api-Key has a character that cannot be sent/u)
+    }
+  })
+
   it('refuses a Basic secret without an e-mail, and an e-mail with a colon, never quoting the token', () => {
     let message = ''
     try {
