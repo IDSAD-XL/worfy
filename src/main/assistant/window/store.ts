@@ -20,6 +20,11 @@ export const snoozeSchema = z.object({
   /** Until when, ms; null: until the item's revision changes. */
   until: z.number().nullable(),
   revision: z.string(),
+  /**
+   * Written before the item was marked, and the mark is not known to have been made (worfy-assistant-home ticket 02): the
+   * item's state decides, once it is known. Absent in a file written before the field, whose items were marked first.
+   */
+  unconfirmed: z.literal(true).optional(),
 })
 export type Snooze = z.output<typeof snoozeSchema>
 

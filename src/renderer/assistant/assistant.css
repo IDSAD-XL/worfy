@@ -1355,6 +1355,11 @@
   }
 }
 
+/* An item of the other Machine of the pair as last known, while that Machine cannot be asked (worfy-assistant-home ticket 02). */
+.w-asst-item[data-unavailable] {
+  opacity: 0.6;
+}
+
 /* What waits on a Linked machine (worfy-assistant ticket 18): read-only, kept by that Machine's Assistant. */
 .w-asst-item--linked {
   opacity: 0.85;

@@ -4,7 +4,8 @@
 // src/main/index.ts starts the notifications after the attention core and stops them on `will-quit`.
 //
 // What waits on the Linked machines (worfy-assistant ticket 18, linked.ts) is read over the link at the start, on every
-// look and on every change RemoteCalls tells of (a connection, an unlink, a change of access), and shown read-only.
+// look and on every change RemoteCalls tells of (a connection, an unlink, a change of access), and shown read-only. The
+// other Machine of a pair with one Assistant is not among them: its items are in the list, read by ../home/joined-app.ts.
 //
 // The conversation reaches the Assistant's Session of ticket 10 (src/main/assistant/session/app.ts, appAssistant) while
 // it runs: the switch of Settings → Assistant (ticket 15) starts it; while it is off a message is refused with ASSISTANT_OFF.
@@ -21,14 +22,14 @@ import { emit } from '../../ipc/index'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService, onAppLinkStart } from '../../link/service'
 import { electronWindowNoteDeps, openNote } from '../../notify'
-import { projectStore } from '../../projects/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { lastCalibration } from '../../usage/last-calibration'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
-import { appAttentionCore } from '../core/app'
 import { appDuties } from '../duties/app'
+import { appAssistantHome } from '../home/app'
+import { appJoinedCore, appJoinedProjects, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
 import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
@@ -63,6 +64,7 @@ export function appLinkedWaits(): LinkedWaits {
       const online = new Map(calls.machines().map((machine) => [machine.id, machine.online]))
       return service.linkedMachines().map((machine) => ({ id: machine.id, name: machine.name, online: online.get(machine.id) ?? false }))
     },
+    partner: () => appAssistantHome().record()?.partner ?? null,
     call: (machine) => callOn(machine, assistantWaiting.name),
   })
   return sharedLinked
@@ -90,9 +92,11 @@ export function assistantShares(): LimitsShareEstimate[] {
 export function appAssistantWindow(): AssistantWindow {
   shared ??= new AssistantWindow({
     now: appNow,
-    core: appAttentionCore,
+    // With the items of the other Machine of the pair (worfy-assistant-home ticket 02).
+    core: appJoinedCore,
     duties: appDuties(),
-    projects: () => projectStore().list(),
+    projects: appJoinedProjects,
+    elsewhere: assistantWorksElsewhere,
     proposals: appProposals(),
     journal: () => actionJournalFile(actionJournalPath(dataRoot()), appNow).lines(),
     record: (line) => actionJournalFile(actionJournalPath(dataRoot()), appNow).append(line),
@@ -105,7 +109,7 @@ export function appAssistantWindow(): AssistantWindow {
     // A card «before → after» reads the settings and the duties as they are, and its Apply (ticket 15) and Undo (ticket
     // 25) change them.
     settings: {
-      now: () => ({ settings: appSettingsStore().get(), duties: appDuties().look([], { countShown: false }).duties, projects: projectStore().list() }),
+      now: () => ({ settings: appSettingsStore().get(), duties: appDuties().look([], { countShown: false }).duties, projects: appJoinedProjects() }),
       apply: (change) => applySettingsChange(change, { duties: appDuties(), setSettings: (patch) => void appSettingsStore().set(patch) }),
     },
     store: windowStateFile(windowStatePath(dataRoot())),
@@ -173,6 +177,7 @@ export function startAssistantWindow(): () => void {
   const stopCompacting = onChatCompacting(() => window.changed())
   const stopLook = window.subscribe(look)
   const stopLinked = followLinkedWaits(appLinkedWaits(), window)
+  const stopPartner = startPartnerItems()
   const stopSummary = startAssistantSummary(window)
   const timer = setInterval(() => {
     try {
@@ -182,6 +187,7 @@ export function startAssistantWindow(): () => void {
     }
     window.changed()
     void appLinkedWaits().refresh()
+    appPartnerItems().look()
   }, WINDOW_LOOK_MS)
   timer.unref?.()
   look()
@@ -192,6 +198,7 @@ export function startAssistantWindow(): () => void {
     stopRuns()
     stopCompacting()
     stopLinked()
+    stopPartner()
     stopSummary()
   }
 }
@@ -230,10 +237,13 @@ function followLinkedWaits(linked: LinkedWaits, window: AssistantWindow): () => 
     read()
   }
   const stopStart = onAppLinkStart(follow)
+  // A pair made or ended: its other Machine leaves the list, or comes back into it.
+  const stopHome = appAssistantHome().onChange(read)
   follow()
   read()
   return () => {
     stopStart()
+    stopHome()
     unfollow?.()
     stopChanged()
   }

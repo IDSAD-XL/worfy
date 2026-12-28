@@ -90,6 +90,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// worfy-assistant-home ticket 02: an item of the other Machine of the pair, while that Machine cannot be asked.
+it('an item as it was last known is marked for the dimmed look, and keeps its buttons; the others are not', () => {
+  render(<AssistantPanel view={view({ items: [item({ unavailable: true }), RED] })} />)
+  expect([card('item-1').hasAttribute('data-unavailable'), card('item-2').hasAttribute('data-unavailable')]).toEqual([true, false])
+  expect(within(card('item-1')).getAllByRole('button').length).toBeGreaterThan(0)
+})
+
 describe('Chat is one conversation that goes on (worfy-polish ticket 371)', () => {
   const said = (id: string, who: 'you' | 'assistant', text: string, over: Partial<AssistantView['conversation'][number]> = {}) => ({ id, at: NOW, who, text, state: 'done' as const, reason: 'user' as const, rating: null, ...over })
   const line = (id: string, kind: 'new-chat' | 'not-continued') => said(id, 'assistant', CHAT_LINE_TEXT[kind], { line: kind })

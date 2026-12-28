@@ -207,10 +207,10 @@ export function ItemSource({ item }: { item: WindowItem }): ReactElement {
   )
 }
 
-/** One item of the list. */
+/** One item of the list; dimmed while its Machine cannot be asked, for it is then as it was last known. */
 export function ItemCard({ item, focus }: { item: WindowItem; focus: boolean }): ReactElement {
   return (
-    <article className="w-asst-item" data-testid="assistant-item" data-item-id={item.id} data-urgent={item.urgent ? '' : undefined} data-focus={focus ? '' : undefined}>
+    <article className="w-asst-item" data-testid="assistant-item" data-item-id={item.id} data-urgent={item.urgent ? '' : undefined} data-focus={focus ? '' : undefined} data-unavailable={item.unavailable === true ? '' : undefined}>
       <ItemHead item={item} />
       <ItemMeta item={item} />
       <ItemSource item={item} />

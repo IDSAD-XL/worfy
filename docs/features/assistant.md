@@ -259,6 +259,25 @@ access level as well as with Full access, and not with Off ([Link](link.md)). It
 Project such as the Demo project, or the items of no Project, such as the Limits. The texts there show placeholders in
 place of the values Masking hides ([Masking](masking.md)).
 
+#### One Assistant for two machines
+
+Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). worfy has
+no control that makes such a pair yet; this is how the list behaves in one. The Assistant works on one Machine of the
+two, its home. The list there holds the items of both Machines, each under its own Project; a Project both have under the
+same folder path stays two. The other Machine then has no "read-only" group, and the rules of its Projects are duties too.
+
+Open, Snooze, Wake now and Dismiss work on an item of the other Machine as on an own one. That Machine makes the change,
+so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
+
+- the other Machine is offline, or its access is Read only or Off;
+- the item changed there meanwhile: "This item changed meanwhile: look at it again";
+- the connection broke before the answer: the change may have been made all the same. worfy reads the items again and
+  keeps the Snooze only if the item is snoozed there.
+
+A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
+that Machine cannot be asked, its last known items stay in the list, dimmed. They wake nobody and give no system
+notification, and those already told of are not told of again after the connection is back.
+
 ### How it works
 
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
@@ -312,6 +331,20 @@ own file. Nothing here runs a model or sends anything out
 of worfy. Every channel `assistant.*` is local to this Machine, except `assistant.waiting`, which a Linked machine reads
 ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
 
+**The items of the other Machine of a pair.** The home reads them over `assistantHome.items` when the two connect and
+each time `assistantHome.itemsChanged` says that something changed, at most once a second, and keeps the last answer in
+`assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
+and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
+its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
+leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
+
+- A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
+  the same mark sent twice does no harm.
+- A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
+  item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
+- What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
+  cleaned while the other Machine cannot be asked: a missing item then says nothing.
+
 ### Implementation
 
 | What | Where |
@@ -322,6 +355,8 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 | The «before → after» change, its rows, Apply and Undo | `src/shared/assistant/settings-change.ts`, `src/main/assistant/settings/panel.ts` |
 | The cards of Schedules, their rows and clicks | `src/shared/assistant/schedule-proposal.ts`, `src/renderer/assistant/ScheduleProposalCard.tsx`, the fields of `src/renderer/schedules/ScheduleEditor.tsx` |
 | What waits on a Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
+| The items of the other Machine of a pair: the snapshot, the joined list, the names of Projects and items | `src/main/assistant/home/partner-items.ts`, `src/main/assistant/home/joined-core.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/assistant/home/ids.ts` |
+| What a Machine gives the home of its pair, and who may ask | `src/main/ipc/assistant-home.ts`, `src/shared/ipc/assistant-home.ts`, `src/main/assistant/home/caller.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -329,6 +364,8 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-attention-sources.test.ts`,
 `test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/unit/assistant-panel.test.tsx`,
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
+`test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
+`test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 

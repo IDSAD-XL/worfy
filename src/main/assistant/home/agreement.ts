@@ -85,6 +85,7 @@ export class HomeAgreement {
   /** Cancels the retry that is due; null while none is. */
   private cancelRetry: (() => void) | null = null
   private retryMs = FIRST_RETRY_MS
+  private started = false
   private stopped = false
   private readonly log: (message: string) => void
 
@@ -95,6 +96,11 @@ export class HomeAgreement {
   /** The record in force; null without a pair. */
   record(): HomeRecord | null {
     return this.own ?? null
+  }
+
+  /** Whether the file of the record could not be read yet: record() then says nothing of a pair. False before start(). */
+  unread(): boolean {
+    return this.started && this.own === undefined
   }
 
   /** Whether the Assistant works on the other Machine, which has Full access here: what it needs of this one goes on. */
@@ -117,6 +123,7 @@ export class HomeAgreement {
   /** Reads the record and brings `assistant.on` in step with it, without the link: before anything of the Assistant starts. */
   start(): void {
     this.stopped = false
+    this.started = true
     this.bringInStep()
   }
 

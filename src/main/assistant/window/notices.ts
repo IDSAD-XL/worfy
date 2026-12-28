@@ -37,11 +37,11 @@ export class AssistantNotices {
 
   constructor(private readonly deps: AssistantNoticeDeps) {}
 
-  /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow. */
+  /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow; not of one that may be old. */
   look(view: AssistantView): void {
     if (!view.on || !view.workHours) return
     const done = (this.done ??= new Set(this.deps.told?.read()))
-    const due = view.items.filter((item) => item.urgent && item.state === 'new' && !done.has(item.id))
+    const due = view.items.filter((item) => item.urgent && item.state === 'new' && item.unavailable !== true && !done.has(item.id))
     if (due.length === 0) return
     for (const item of due) done.add(item.id)
     try {
