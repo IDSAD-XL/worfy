@@ -9,7 +9,8 @@
 // - The command inside `$(...)` stays in the group of the shell, and so do the helpers bash starts from its profile and its
 //   PROMPT_COMMAND. The mode of the terminal tells them apart: a shell at its prompt reads the keys itself (readsKeys).
 // - A child in a group of its own on the terminal of the shell is a job in the background. One older than the first line the
-//   person ran is a helper of the startup files.
+//   person ran is a helper of the startup files. After a line that was only `exec zsh` the first line counts anew
+//   (ShellTracker.running): the new shell read startup files of its own. Where that cannot be told, the job is the person's.
 // What a shell runs without a process (`read`, a loop of builtins) is not seen. The `ps` and `stty` started here are
 // children of worfy, not of the shell.
 import { execFile } from 'node:child_process'
@@ -83,6 +84,8 @@ export interface ShellOfTerminal {
   name: string
   /** When the person first ran something in it, by Date.now(); Infinity when they have not. */
   typedAt: number
+  /** Jobs known to be the person's, however old: those of the shell that stood here before an `exec`. */
+  jobs?: readonly ShellJob[]
 }
 
 /** Whether `args` is a shell: `-bash`, `/bin/bash -l`. The shell `name` counts too. */
@@ -127,8 +130,9 @@ export async function commandInShell(list: string, of: ShellOfTerminal, reads: (
   const children = rows.filter((row) => row.ppid === shell.pid && row.tty === shell.tty)
   const inside = children.find((row) => row.pgid === shell.pgid)
   if (inside !== undefined && !(await reads(shell.tty))) return { state: 'running', command: lineOf(rows, inside, shell) }
-  const job = children.find((row) => row.pgid !== shell.pgid && ofThePerson(row, of, now))
-  return job === undefined ? IDLE : { state: 'background', command: lineOf(rows, job, shell) }
+  const known = (row: Row): ShellJob | undefined => of.jobs?.find(({ pid }) => pid === row.pid)
+  const job = children.find((row) => row.pgid !== shell.pgid && (known(row) !== undefined || ofThePerson(row, of, now)))
+  return job === undefined ? IDLE : { state: 'background', command: known(job)?.hidden === true ? null : lineOf(rows, job, shell) }
 }
 
 /**

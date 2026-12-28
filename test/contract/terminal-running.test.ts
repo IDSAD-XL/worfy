@@ -92,6 +92,36 @@ describe('what runs in bash, on a real pty', () => {
     }
   })
 
+  it('a helper of the startup files is no command, also when a line was typed before it started and after `exec bash`', async (context) => {
+    needsPosix(context)
+    context.skip(!existsSync('/bin/bash'), 'this machine has no /bin/bash')
+    // Seconds no other process of this machine sleeps: 1 is the helper, 2 and 3 are the person's.
+    const mark = `600.${process.pid}${Math.floor(Math.random() * 1e6)}`
+    const sleeping = async (what: string) => (await listProcesses()).split('\n').filter((line) => line.includes(`sleep ${what}`))
+    await writeFile(join(home, '.bash_profile'), `echo reading; until [ -e "$HOME/go" ]; do sleep 0.05; done; sleep ${mark}1 &\n`)
+    await writeFile(join(home, '.bashrc'), `sleep ${mark}1 &\n`)
+    const h = await harness({ env: { SHELL: '/bin/bash', BASH_SILENCE_DEPRECATION_WARNING: '1' } })
+    try {
+      await h.open()
+      await vi.waitFor(() => expect(h.text()).toMatch(/reading/), { timeout: ms(10_000) })
+      await h.type('echo rea""dy\r')
+      await writeFile(join(home, 'go'), '')
+      await vi.waitFor(() => expect(h.text()).toMatch(/ready\r?\n/), { timeout: ms(10_000) })
+      await answers(h, IDLE)
+      expect(await sleeping(`${mark}1`)).toHaveLength(1)
+      await h.type(`sleep ${mark}2 &\r`)
+      await answers(h, { state: 'background', command: `sleep ${mark}2` })
+      await h.type('exec bash\r')
+      await vi.waitFor(async () => expect(await sleeping(`${mark}1`)).toHaveLength(2), { timeout: ms(10_000) })
+      for (const line of await sleeping(`${mark}2`)) process.kill(Number(line.trim().split(/\s+/)[0]))
+      await answers(h, IDLE)
+      await h.type(`sleep ${mark}3 &\r`)
+      await answers(h, { state: 'background', command: `sleep ${mark}3` })
+    } finally {
+      for (const line of await sleeping(mark)) process.kill(Number(line.trim().split(/\s+/)[0]))
+    }
+  })
+
   it('a job in the background, a stopped one, and a program that took the place of the shell', async (context) => {
     const h = await bash(context)
     await h.type('sleep 301 &\r')

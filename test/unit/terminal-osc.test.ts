@@ -68,7 +68,7 @@ describe('ShellTracker: the sequences of its own shell', () => {
     const tracker = new ShellTracker(NONCE)
     expect([tracker.running, tracker.jobs]).toEqual([null, []])
     tracker.feed(`${E('make')}${C}`)
-    expect(tracker.running).toEqual({ command: 'make' })
+    expect(tracker.running).toEqual({ command: 'make', execTypedAt: null })
     tracker.feed(`${D(0)}${osc('P;Jobs=12,345')}`)
     expect([tracker.running, tracker.jobs, tracker.state.cwd]).toEqual([null, [{ pid: 12, hidden: false }, { pid: 345, hidden: false }], null])
     for (const wrong of ['P;Jobs=1;2', 'P;Jobs=-1', 'P;Jobs=1,', 'P;Jobs=all']) tracker.feed(osc(wrong))
@@ -78,10 +78,58 @@ describe('ShellTracker: the sequences of its own shell', () => {
     expect(tracker.jobs).toEqual([])
     // A line that began with a space.
     tracker.feed(C)
-    expect(tracker.running).toEqual({ command: null })
+    expect(tracker.running).toEqual({ command: null, execTypedAt: null })
     // Its job is hidden, and stays so when a later line brings another.
     tracker.feed(`${D(0)}${osc('P;Jobs=7')}${E('make &')}${C}${D(0)}${osc('P;Jobs=7,8')}`)
     expect(tracker.jobs).toEqual([{ pid: 7, hidden: true }, { pid: 8, hidden: false }])
+  })
+
+  it('the jobs of the first prompt are of the startup files, until one ends and its pid comes back', () => {
+    const tracker = new ShellTracker(NONCE)
+    tracker.feed(`${P('/work')}${osc('P;Jobs=12')}${A}$ ${B}`)
+    expect(tracker.jobs).toEqual([])
+    tracker.feed(`${E('make &')}${C}${D(0)}${osc('P;Jobs=12,13')}`)
+    expect(tracker.jobs).toEqual([{ pid: 13, hidden: false }])
+    tracker.feed(`${osc('P;Jobs=13')}${osc('P;Jobs=13,12')}`)
+    expect(tracker.jobs.map(({ pid }) => pid)).toEqual([13, 12])
+  })
+
+  describe('a line that is one exec', () => {
+    const prompt = `${P('/work')}${A}$ ${B}`
+    /** What the tracker says of `line`, typed at a prompt after `keys`. */
+    const ran = (line: string, ...keys: string[]) => {
+      const tracker = new ShellTracker(NONCE)
+      tracker.feed(prompt)
+      for (const each of [...keys, ...line, '\r']) tracker.typed(each)
+      tracker.feed(`${E(line)}${C}`)
+      return tracker
+    }
+
+    it.each(['exec zsh', 'exec $SHELL -l', 'exec env DEMO=1 zsh'])('%s: the first line counts anew, from the next key that may run one', (line) => {
+      const tracker = ran(line, '\t')
+      expect(tracker.running?.execTypedAt).toBe(Infinity)
+      tracker.typed('ls')
+      expect(tracker.running?.execTypedAt).toBe(Infinity)
+      const from = Date.now()
+      tracker.typed('\r')
+      const typedAt = tracker.running?.execTypedAt ?? 0
+      expect(typedAt).toBeGreaterThanOrEqual(from)
+      expect(typedAt).toBeLessThanOrEqual(Date.now())
+      tracker.feed(D(0))
+      expect(tracker.running).toBeNull()
+    })
+
+    it.each(['make & exec zsh', 'exec zsh; make', 'exec zsh $(make &)', 'exec zsh `make &`', 'again', 'executor zsh'])('%s: it does not, a job may be of that line', (line) => {
+      expect(ran(line).running?.execTypedAt).toBeNull()
+    })
+
+    it('nor when another line was sent with it, or it was sent before the prompt', () => {
+      expect(ran('exec zsh', 'make &\r').running?.execTypedAt).toBeNull()
+      const early = new ShellTracker(NONCE)
+      early.typed('exec zsh\r')
+      early.feed(`${prompt}${E('exec zsh')}${C}`)
+      expect(early.running?.execTypedAt).toBeNull()
+    })
   })
 
   it('without the nonce, with another nonce, and OSC 133: nothing changes', () => {
