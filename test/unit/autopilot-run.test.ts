@@ -3239,6 +3239,11 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     return join(folder, 'session.jsonl')
   }
   const denials = (s: StandIn) => s.journal.filter((line) => line.kind === 'guard-deny')
+  /** Waits until the run has read `count` refusals from the real file, then goes on as settle(): one more would show. */
+  const read = async (s: StandIn, count: number): Promise<void> => {
+    await vi.waitFor(() => expect(denials(s).length).toBeGreaterThanOrEqual(count), { timeout: ms(5_000) })
+    await settle()
+  }
 
   it('carries the lines the guard appended into guard-deny at the end of a turn, each once; one written before the run is not its own', async () => {
     const s = standIn()
@@ -3251,7 +3256,7 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     // half of a line the guard is still writing waits for its end
     appendFileSync(s.guardLog, '{"time":"')
     s.emit({ type: 'background_tasks', tasks: [] } as unknown as AgentEvent)
-    await settle()
+    await read(s, 2)
     expect(denials(s)).toEqual([
       { kind: 'guard-deny', session: SESSION, rule: 'uncommitted-work', tool: 'Bash', command: 'git reset --hard', refusedAt: expect.any(String), agent: 'worfy:implementer', ticket: 'demo/01' },
       { kind: 'guard-deny', session: SESSION, rule: 'verification-path', tool: 'Write', command: 'Write /repo/.github/workflows/ci.yml', refusedAt: expect.any(String) },
@@ -3261,7 +3266,7 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     appendFileSync(s.guardLog, `${refusal(new Date(), 'read-only-agent').slice('{"time":"'.length)}`)
     // the end of a turn reads too
     s.emit(result())
-    await settle()
+    await read(s, 3)
     expect(denials(s).map((line) => ('rule' in line ? line.rule : null))).toEqual(['uncommitted-work', 'verification-path', 'read-only-agent'])
   })
 
@@ -3272,7 +3277,7 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     await settle()
     appendFileSync(s.guardLog, refusal(new Date(), 'uncommitted-work'))
     await s.autopilot.forceStop(PROJECT)
-    await settle()
+    await read(s, 1)
     expect(denials(s)).toHaveLength(1)
   })
 

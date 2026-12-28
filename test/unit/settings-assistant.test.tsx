@@ -14,7 +14,8 @@ import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { pressEnter } from './press-enter'
 
-const NOW = Date.now()
+/** Saturday 2026-12-05, 10:00 local: the section tells of the window's local days, and no midnight comes in a test. */
+const NOW = new Date(2026, 11, 5, 10).getTime()
 const MIN = 60_000
 
 const appSettings = (over: Partial<AppSettings> = {}): AppSettings => ({
@@ -98,9 +99,11 @@ function preload(state: AppSettings, view: AssistantSettingsView, checkNow: unkn
 
 beforeEach(() => {
   vi.resetModules()
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -171,7 +174,7 @@ describe('Settings → Assistant: General', () => {
     const held = (kind: 'slack' | 'jira', nextAt: number) => ({ kind, failures: 0, reason: null, nextAt, running: false, waitsForLimits: true })
     const later = new Date(NOW)
     later.setDate(later.getDate() + 3)
-    await mount(slackOn, panel({ checks: [held('slack', new Date().setHours(23, 58, 0, 0)), held('jira', later.setHours(9, 5, 0, 0))] }))
+    await mount(slackOn, panel({ checks: [held('slack', new Date(NOW).setHours(23, 58, 0, 0)), held('jira', later.setHours(9, 5, 0, 0))] }))
     expect(screen.getByTestId('settings-assistant-limits-slack').textContent).toBe('Slack waits for the Limits, next check at 23:58')
     expect(screen.getByTestId('settings-assistant-limits-jira').textContent).toMatch(/^Jira waits for the Limits, next check at \w{3},? \d+ \w+, 09:05$/)
     expect(screen.queryByTestId('settings-assistant-failures-slack')).toBeNull()

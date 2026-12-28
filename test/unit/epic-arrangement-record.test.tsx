@@ -264,25 +264,28 @@ describe('the upkeep of the record (useArrangementUpkeep)', () => {
   })
 
   it('computes the day\'s order only once the frames show ELK\'s answers, active first', async () => {
+    const id = `upkeep-day-${crypto.randomUUID()}`
     setElkEngine({} as never)
     const layout = layoutWith({ order: names, columns: 11, at: '2026-01-01T08:00:00.000Z' })
     sent.layout = layout
-    const early = buildEpicNodes('upkeep-day', '/repo', model, layout, {})
-    expect(arrangementOf('upkeep-day')!.settled).toBe(false)
-    const { rerender } = upkeep('upkeep-day', early)
+    const early = buildEpicNodes(id, '/repo', model, layout, {})
+    expect(arrangementOf(id)!.settled).toBe(false)
+    const { rerender } = upkeep(id, early)
     await act(async () => {})
     // Neither the day's order nor the K is written from the synchronous sizes.
     expect(invoke).not.toHaveBeenCalled()
     expect(sent.ops).toEqual([])
-    const answered = buildEpicNodes('upkeep-day', '/repo', model, layout, {}, [], answers())
-    expect(arrangementOf('upkeep-day')!.settled).toBe(true)
+    const answered = buildEpicNodes(id, '/repo', model, layout, {}, [], answers())
+    expect(arrangementOf(id)!.settled).toBe(true)
+    const before = Date.now()
     rerender({ current: answered })
     await waitFor(() => expect(sent.ops).toHaveLength(1))
     const op = sent.ops[0] as { op: string; id: string; data: { order: string[]; columns: number; at: string } }
     expect(op).toMatchObject({ op: 'patchData', id: EPIC_ARRANGEMENT_ID })
     expect(op.data.order).toEqual(['e06', ...names.filter((name) => name !== 'e06')])
-    expect(op.data.columns).toBe(arrangementOf('upkeep-day')!.columns)
-    expect(new Date(op.data.at).toDateString()).toBe(new Date().toDateString())
+    expect(op.data.columns).toBe(arrangementOf(id)!.columns)
+    expect(Date.parse(op.data.at)).toBeGreaterThanOrEqual(before)
+    expect(Date.parse(op.data.at)).toBeLessThanOrEqual(Date.now())
   })
 
   it('waits for no frame that is collapsed, and counts an answer for older inputs as no answer', () => {

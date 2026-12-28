@@ -34,6 +34,7 @@ let bench: LinkBench | undefined
 const errors: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   if (bench === undefined) return
   // No token and no pairing code in the console output or in an error text a test met.
   expect(bench.leakedSecrets(errors)).toEqual([])
@@ -144,7 +145,6 @@ describe('the remembered certificate', () => {
     const port = b.service.status().port ?? 0
     const token = secretsOf(a)[`outgoing:${bId}`] ?? ''
     expect(token).not.toBe('')
-    await b.service.stop()
 
     // An impostor on B's port: its own certificate, recording every byte it receives after TLS.
     const own = await generateCertificate(randomUUID())
@@ -158,6 +158,8 @@ describe('the remembered certificate', () => {
       reached += 1
     })
     impostor.on('tlsClientError', () => undefined)
+    // All is ready before B lets its port go: another test of the run may take a free port.
+    await b.service.stop()
     await new Promise<void>((resolve, reject) => {
       impostor.once('error', reject)
       impostor.listen(port, '127.0.0.1', resolve)
@@ -407,10 +409,14 @@ describe('revoking', () => {
     bench!.rememberTokens()
     const forgotten = new Promise<{ id: string; by: string }>((resolve) => b.service.once('unlinked', resolve))
     const closed = new Promise<void>((resolve) => b.service.once('disconnected', () => resolve()))
+    // A cuts a connection whose close was not answered after a second (LinkConnection.close): without that cut only the
+    // close itself ends it, however slow the machine is.
+    const cut = vi.spyOn(WebSocket.prototype, 'terminate').mockImplementation(() => undefined)
     const started = Date.now()
     a.service.revoke(bId)
     await closed
-    expect(Date.now() - started).toBeLessThan(1000)
+    cut.mockRestore()
+    expect(Date.now() - started).toBeLessThan(ms(1000))
     expect(await forgotten).toEqual({ id: aId, name: 'alpha', by: 'other-machine' })
     expect(b.service.linkedMachines()).toEqual([])
     expect(a.service.linkedMachines()).toEqual([])
@@ -745,7 +751,7 @@ describe('the heartbeat', () => {
     const connection = new LinkConnection(ws, randomUUID(), 'out', { pingIntervalMs: 50, warn: () => undefined })
     const started = Date.now()
     await new Promise<void>((resolve) => connection.once('close', () => resolve()))
-    expect(Date.now() - started).toBeLessThan(1000)
+    expect(Date.now() - started).toBeLessThan(ms(1000))
     server.close()
   })
 
@@ -760,10 +766,10 @@ describe('the heartbeat', () => {
   })
 })
 
-/** Resolves with the close code of `ws`, or 'still open' after `ms`. */
-function closeCode(ws: WebSocket, ms = 1000): Promise<number | 'still open'> {
+/** Resolves with the close code of `ws`, or 'still open' after `limit`. */
+function closeCode(ws: WebSocket, limit = ms(1000)): Promise<number | 'still open'> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve('still open'), ms)
+    const timer = setTimeout(() => resolve('still open'), limit)
     ws.once('close', (code: number) => {
       clearTimeout(timer)
       resolve(code)
@@ -801,7 +807,7 @@ describe('round 2: revoking closes from this side', () => {
     const started = Date.now()
     a.service.revoke(bId)
     expect(await code).toBe(4003)
-    expect(Date.now() - started).toBeLessThan(1000)
+    expect(Date.now() - started).toBeLessThan(ms(1000))
     expect(received.some((frame) => frame.includes('"revoked"'))).toBe(true)
   })
 })
@@ -1094,10 +1100,10 @@ describe('dialing a Tailscale address from this Machine', () => {
             return 'failed'
           },
         ),
-        new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3000)),
+        new Promise((resolve) => setTimeout(() => resolve('still waiting'), ms(3000))),
       ])
       expect(outcome).toBe('failed')
-      expect(Date.now() - started).toBeLessThan(3000)
+      expect(Date.now() - started).toBeLessThan(ms(3000))
     } finally {
       wss.close()
       server.close()
@@ -1122,7 +1128,7 @@ describe('round 2: message size limits', () => {
     const { a, b } = await linkedPair()
     bench!.rememberTokens()
     const ws = await bareConnection(a, b)
-    const code = closeCode(ws, 5000)
+    const code = closeCode(ws, ms(5000))
     ws.send('x'.repeat(LINK_MAX_PAYLOAD + 1))
     expect(await code).toBe(1009)
   })
@@ -1158,7 +1164,7 @@ describe('round 2: message size limits', () => {
       ws.on('message', () => {
         delivered = true
       })
-      expect(await closeCode(ws, 5000)).not.toBe('still open')
+      expect(await closeCode(ws, ms(5000))).not.toBe('still open')
       expect(errors).toEqual(['WS_ERR_UNSUPPORTED_MESSAGE_LENGTH'])
       expect(delivered).toBe(false)
     } finally {
