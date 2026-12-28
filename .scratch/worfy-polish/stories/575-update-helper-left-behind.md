@@ -85,7 +85,7 @@ Code: `scripts/install-stable.mjs:319-321` · key lines: 320
 
 ## 6. Сигнал
 
-Code: `scripts/install-stable.mjs:1216-1225` · key lines: 1218, 1220, 1225
+Code: `scripts/install-stable.mjs:1217-1226` · key lines: 1219, 1221, 1226
 
 ```js
     for (const { pid } of leftBehind(platform, [...spellings], list, commands, spell)) {
@@ -144,7 +144,7 @@ Code: `src/main/update/restart.ts:535-541` · key lines: 538
 
 ### 1. Почему недостаточно того, что worfy завершает свои команды сам?
 Ответ: при выходе worfy успевает послать только SIGTERM. Команду, которая его не слушает, завершает установщик, потому что видел её под этим worfy.
-Строки: `scripts/install-stable.mjs:1216-1225`
+Строки: `scripts/install-stable.mjs:1217-1226`
 
 ### 2. Почему установщик запоминает команды, пока worfy ещё работает?
 Ответ: после выхода worfy родителя сироты уже не узнать, и команда worfy выглядит так же, как программа, которую человек оставил через `nohup`.

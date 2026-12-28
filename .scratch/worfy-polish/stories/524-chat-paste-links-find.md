@@ -83,7 +83,7 @@ export function textMatches(field: FindText, needle: string, values?: MaskedValu
 
 ## 6. Незагруженную часть main считает по своей таблице
 
-Code: `src/main/ipc/claude-home.ts:596-604` · key lines: 597, 600
+Code: `src/main/ipc/claude-home.ts:597-605` · key lines: 598, 601
 
 ```ts
   const shownValues = async (event: { readonly sender?: unknown }, sessionId: string): Promise<MaskedValues | undefined> => {
@@ -172,7 +172,7 @@ Code: `src/renderer/session/type-into.ts:13-21` · key lines: 19
 
 ### 1. Почему main не получает от окна значений, хотя Find их ищет?
 Ответ: таблица Session лежит в main, и для незагруженной части он берёт значения оттуда. Окно говорит только, показывает ли чат placeholder-ы. Для Linked machine значений нет вовсе.
-Строки: `src/main/ipc/claude-home.ts:596-604`
+Строки: `src/main/ipc/claude-home.ts:597-605`
 
 ### 2. Почему `store.ts:42` — файл, а `javascript:1` и `localhost:5173` нет?
 Ответ: у имени файла должно быть расширение, которое начинается с буквы, а после двоеточия — только цифры места. У схемы и у адреса с портом расширения нет.

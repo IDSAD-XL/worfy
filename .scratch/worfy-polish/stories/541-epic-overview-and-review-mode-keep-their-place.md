@@ -72,7 +72,7 @@ Code: `src/renderer/epic-overview/MaterialsTab.tsx:157-184` · key lines: 160, 1
 
 ## 4. Неудачное чтение
 
-Code: `src/renderer/epic-overview/EpicOverview.tsx:479-480` · key lines: 480
+Code: `src/renderer/epic-overview/EpicOverview.tsx:480-481` · key lines: 481
 
 ```tsx
         if (result.ok) setState({ key, read: result.value })

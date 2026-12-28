@@ -68,7 +68,7 @@ Code: `src/main/assistant/window/view.ts:1211-1216` · key lines: 1213, 1214
 
 ## 5. Следующий ответ ждёт конца прежнего процесса
 
-Code: `src/main/assistant/session/lane.ts:209-214` · key lines: 209, 210, 213, 214
+Code: `src/main/assistant/session/lane.ts:220-225` · key lines: 220, 221, 224, 225
 
 ```ts
       const interrupted = async (): Promise<unknown> => query.interrupt?.().then(() => ended)

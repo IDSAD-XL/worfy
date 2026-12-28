@@ -54,9 +54,9 @@ Code: `src/main/workflow/reader.ts:741-744` · key lines: 742, 744
 Code: `src/main/github/inbox.ts:472-476` · key lines: 474, 475
 
 ```ts
-function keptConflict(read: Omit<CachedPull, 'readAt'>, before: InboxPull | undefined): Omit<CachedPull, 'readAt'> {
+function keptConflict(read: Omit<CachedPull, 'readAt'>, before: ReadPull | undefined): Omit<CachedPull, 'readAt'> {
   const { pull } = read
-  if (pull.state !== 'OPEN' || !mergeStateUnknown(pull) || before?.mergeStateStatus !== 'DIRTY' || pull.headRefOid === null || before.headRefOid !== pull.headRefOid) return read
+  if (pull.state !== 'OPEN' || !mergeStateUnknown(pull) || before?.mergeStateStatus !== 'DIRTY' || pull.headRefOid === null || before.headRefOid !== pull.headRefOid || before.baseRefName !== pull.baseRefName) return read
   return { pull: { ...pull, mergeable: before.mergeable, mergeStateStatus: before.mergeStateStatus }, again: true }
 }
 ```

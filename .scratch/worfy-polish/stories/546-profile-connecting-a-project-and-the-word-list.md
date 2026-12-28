@@ -43,7 +43,7 @@ Code: `src/main/ipc/profile-edit.ts:404-407` · key lines: 405
 
 ## 4. Битый личный список — ошибка, а не пустой список
 
-Code: `harness/lib/privacy.cjs:253-261` · key lines: 256, 259, 261
+Code: `harness/lib/privacy.cjs:259-267` · key lines: 262, 265, 267
 
 ```js
     try {
@@ -104,13 +104,14 @@ export function homedirIn(env: Readonly<Record<string, string | undefined>>, pla
 
 ## 7. Worktree — часть своего репозитория
 
-Code: `src/main/projects/connect.ts:221-224` · key lines: 223
+Code: `src/main/projects/connect.ts:225-229` · key lines: 228
 
 ```ts
-  const found = roots.filter((repo): repo is { name: string; path: string } => repo.path !== null)
+  const found = roots.flatMap(({ name, root: path }) => (typeof path === 'string' ? [{ name, path }] : []))
+  const refused = roots.flatMap(({ name, root: refusal }) => (refusal !== null && typeof refusal === 'object' ? [{ name, why: refusal.why }] : []))
   // A worktree is not a repository of its own: bin/profile takes it for the main one, so an entry for it would match nothing.
   const repos = found.filter((repo) => repo.path === realpathOrSelf(join(root, repo.name)))
-  if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null } }
+  if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null, ...(refused.length === 0 ? {} : { refused }) } }
 ```
 
 - Что делает: оставляет только подпапки, которые сами — корень своего репозитория.
@@ -142,7 +143,7 @@ Code: `src/renderer/projects/profile-fields.ts:69-76` · key lines: 72, 73
 
 ## 9. Resume берёт Node заново
 
-Code: `src/main/agent/node-sessions.ts:785-787` · key lines: 785, 786
+Code: `src/main/agent/node-sessions.ts:800-802` · key lines: 800, 801
 
 ```ts
     const now = node && this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === node.id)
@@ -177,8 +178,8 @@ Code: `src/main/agent/node-sessions.ts:785-787` · key lines: 785, 786
 
 ### 2. Что увидит человек, чей `privacy.json` записал PowerShell 5 в cp1251?
 Ответ: проверка станет красной и назовёт файл и причину, но не слова из него. Раньше она была зелёной и русских слов не находила.
-Строки: `harness/lib/privacy.cjs:253-261`
+Строки: `harness/lib/privacy.cjs:259-267`
 
 ### 3. Человек передвинул read-only Node, пока шёл Resume. Где окажется живой Node?
 Ответ: на новом месте: Node берётся из Layout заново, а не из копии, сделанной до чтения истории.
-Строки: `src/main/agent/node-sessions.ts:785-787`
+Строки: `src/main/agent/node-sessions.ts:800-802`

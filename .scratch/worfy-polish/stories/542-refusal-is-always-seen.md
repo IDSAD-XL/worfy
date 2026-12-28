@@ -79,7 +79,7 @@ Code: `src/renderer/stories/story-build.ts:227-237` · key lines: 234, 235
 
 ## 5. Отказ жеста на Canvas
 
-Code: `src/renderer/canvas/Canvas.tsx:236-240` · key lines: 238
+Code: `src/renderer/canvas/Canvas.tsx:237-241` · key lines: 239
 
 ```tsx
       async apply(op: LayoutOpInput, group?: Group, options?: GestureOptions) {
@@ -136,7 +136,7 @@ export async function showNodeSaid(projectId: string, node: Pick<LayoutNode, 'id
 
 ## 8. Trash, который не прочитан
 
-Code: `src/renderer/canvas/overlays/TrashPopover.tsx:43-52` · key lines: 48, 50
+Code: `src/renderer/canvas/overlays/TrashPopover.tsx:35-44` · key lines: 40, 42
 
 ```tsx
   const reload = useCallback(() => {
@@ -181,4 +181,4 @@ Code: `src/renderer/canvas/overlays/TrashPopover.tsx:43-52` · key lines: 48, 50
 
 ### 3. Почему Canvas не говорит отказ для вызовов с `said`?
 Ответ: такой вызов говорит причину на своём месте, и человек увидел бы её дважды, либо изменения никто не ждал.
-Строки: `src/renderer/canvas/Canvas.tsx:238`
+Строки: `src/renderer/canvas/Canvas.tsx:239`

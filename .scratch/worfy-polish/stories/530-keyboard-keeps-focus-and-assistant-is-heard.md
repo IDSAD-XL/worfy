@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 530 · PR: - · Language: ru
 
 ## 2. Один помощник решает, куда идёт фокус
 
-Code: `src/renderer/theme/kept-focus.ts:103-110` · key lines: 106, 108
+Code: `src/renderer/theme/kept-focus.ts:109-116` · key lines: 112, 114
 
 ```ts
     // Still held, so nothing else has taken the focus since: `onFocusIn` would have heard of it.
@@ -37,7 +37,7 @@ Code: `src/renderer/theme/kept-focus.ts:103-110` · key lines: 106, 108
 
 ## 3. Чат Assistant-а: слышен и не соглашается за человека
 
-Code: `src/renderer/assistant/AssistantPanel.tsx:48-56` · key lines: 55
+Code: `src/renderer/assistant/AssistantPanel.tsx:51-59` · key lines: 58
 
 ```tsx
 /**
@@ -62,7 +62,7 @@ function neutralPlace(): HTMLElement | null {
 
 ## 4. Панель в скрытом виде не берёт Escape
 
-Code: `src/renderer/work-track/SpanPanel.tsx:208-218` · key lines: 211
+Code: `src/renderer/work-track/SpanPanel.tsx:209-219` · key lines: 212
 
 ```tsx
     const onKey = (event: KeyboardEvent) => {
@@ -148,4 +148,4 @@ Code: `src/renderer/pr-review/FinishReviewDialog.tsx:286-296` · key lines: 286,
    - Строки: `src/renderer/assistant/AssistantPanel.tsx:703-704`
 2. Человек щёлкнул Dismiss мышью. Куда встанет фокус?
    - Ответ: никуда, как раньше: последним было нажатие мыши, и клавиши Canvas продолжают работать.
-   - Строки: `src/renderer/theme/kept-focus.ts:105`
+   - Строки: `src/renderer/theme/kept-focus.ts:111`

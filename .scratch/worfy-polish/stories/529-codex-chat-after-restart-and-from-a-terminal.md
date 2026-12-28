@@ -157,7 +157,7 @@ function mayRun(turns: readonly Turn[], turn: Turn): boolean {
 
 ## 8. Упавший ход и то же сообщение после Resume
 
-Code: `src/renderer/session/store.ts:862-873` · key lines: 866
+Code: `src/renderer/session/store.ts:936-947` · key lines: 940
 
 ```ts
   for (let at = cut - 1; at >= 0; at -= 1) {
