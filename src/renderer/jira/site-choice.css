@@ -11,12 +11,15 @@
   border-radius: var(--radius-node);
   background: var(--surface-raised);
 }
+/* In Project settings it is as wide as the rows above it. */
+.w-int .w-jira-site {
+  max-width: none;
+}
 .w-jira-site--line {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  max-width: none;
   padding: var(--space-2) 0 0;
   border: none;
   border-top: 1px solid var(--border);
