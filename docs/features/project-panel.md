@@ -257,8 +257,10 @@ at any access ([Results and Library](results.md)).
   with the larger revision. No model is asked. A window that asked while no list could be made is sent the first one there is.
 - **One source that cannot be read hides nothing of the others.** Its own Asks are missing, or stay as they were for the
   Tickets, the log says why, and the next build reads it again. A run's journal the system refuses to read is left out of
-  the runs of every Project, with one line in the log, so the newest run is the newest of those that can be read. Autopilot
-  alone does not go by such a list: with a journal it cannot read it continues no run by itself.
+  the runs of every Project, with one line in the log, so the newest run is the newest of those that can be read. While a
+  journal newer than that run cannot be read, the run is shown but not kept, and the next build reads the journals again:
+  one is asked for after 5 seconds, any later one comes with the next change of the Project. Autopilot alone does not go by
+  such a list: with a journal it cannot read it continues no run by itself.
 - **The command or action of a permission request shows its hidden characters** as `\uXXXX`, as its card does.
 - **Its own records are two**: the answers to Tickets you sent ("Sent"), and the failed runs you dismissed. They live in
   `asks.json` in the Project's data folder, so they survive a restart; an answer is kept as the Ticket and its `Status:`,

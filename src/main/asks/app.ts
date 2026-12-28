@@ -5,7 +5,7 @@
 import { isArchived } from '../../shared/layout/types'
 import { onSessionNodeView, sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedRegistry } from '../agent/app-registry'
-import { onJournalLine, readRecentRuns } from '../autopilot/journal'
+import { onJournalLine, readNewestRun } from '../autopilot/journal'
 import { onAutopilotState } from '../autopilot/state-listeners'
 import { appPrInboxSource } from '../ipc/pr-inbox'
 import { workflowHub } from '../ipc/workflow'
@@ -14,6 +14,9 @@ import { projectStore } from '../projects/store'
 import { scheduleStore } from '../schedules/store'
 import { AsksHub } from './hub'
 import { askNodeChanges, askSources, type AppAskParts, type AskNodeView, type AskViewChange } from './sources'
+
+/** The Autopilot's journals, as the hub reads and follows them. */
+export const APP_JOURNAL: AppAskParts['journal'] = { onLine: onJournalLine, newest: (projectId, leftOut) => readNewestRun(projectId, leftOut) }
 
 /** The parts of the app. */
 export function appAskParts(): AppAskParts {
@@ -29,7 +32,7 @@ export function appAskParts(): AppAskParts {
     // The app's Autopilot is made at its first use; the hub makes none.
     autopilot: async (projectId) => (await import('../ipc/autopilot')).existingAutopilot()?.state(projectId) ?? null,
     onAutopilotChange: (listener) => onAutopilotState((state) => listener(state.projectId)),
-    journal: { onLine: onJournalLine, newest: async (projectId) => (await readRecentRuns(projectId, { limit: 1 }))[0] ?? null },
+    journal: APP_JOURNAL,
     schedules: scheduleStore(),
     nodes: appAskNodes(),
     now: () => Date.now(),

@@ -279,6 +279,8 @@ export interface ReadRunsOptions extends Pick<JournalOptions, 'env'> {
    * with what it left: without that file an older run would pass for the newest one.
    */
   strict?: boolean
+  /** Told the run of each journal that was left out as the system refused to read it. */
+  onRefused?: (run: string) => void
 }
 
 /** The journals told of in the log as not readable, by path, until they are read again. */
@@ -289,7 +291,7 @@ const refusedFiles = new Set<string>()
  * the log, once, and is left out like one that is gone: the folder holds the journals of every Project, and one bad file
  * must not hide the runs of all of them (worfy-polish ticket 518). With `strict` the refusal is thrown.
  */
-async function readListed(file: string, strict: boolean | undefined): Promise<string | undefined> {
+async function readListed(file: string, { strict, onRefused }: ReadRunsOptions): Promise<string | undefined> {
   try {
     const text = await readIfPresent(file)
     refusedFiles.delete(file)
@@ -298,6 +300,7 @@ async function readListed(file: string, strict: boolean | undefined): Promise<st
     if (strict === true) throw error
     if (!refusedFiles.has(file)) console.warn(`[autopilot] ${basename(file)} could not be read and is left out of the runs`, error)
     refusedFiles.add(file)
+    onRefused?.(basename(file, '.jsonl'))
     return undefined
   }
 }
@@ -320,7 +323,7 @@ export async function listRuns(project: string, options: ReadRunsOptions = {}): 
   const summaries = await Promise.all(
     runs.map(async (run): Promise<RunSummary | undefined> => {
       const file = join(dir, journalFileName(run))
-      const text = await readListed(file, options.strict)
+      const text = await readListed(file, options)
       if (text === undefined) return undefined
       const { events } = parseJournal(text)
       const first = events.find((event) => event.kind === 'run-started') ?? events[0]
@@ -350,6 +353,18 @@ export const ESTIMATE_RUNS = 30
 /** The events of a Project's newest runs (at most `limit`, newest first); a file gone or not readable meanwhile is left out. */
 export async function readRecentRuns(project: string, options: ReadRunsOptions & { limit?: number } = {}): Promise<JournalEvent[][]> {
   const runs = (await listRuns(project, options)).slice(0, options.limit ?? ESTIMATE_RUNS)
-  const read = await Promise.all(runs.map((summary) => readListed(summary.file, options.strict)))
+  const read = await Promise.all(runs.map((summary) => readListed(summary.file, options)))
   return read.flatMap((text) => (text === undefined ? [] : [parseJournal(text).events]))
+}
+
+/**
+ * The events of a Project's newest run; null without one. `leftOut` is called when a journal newer than it could not be
+ * read: whose run that is nobody knows, so the answer may be an older run than the newest, and is not to be kept.
+ */
+export async function readNewestRun(project: string, leftOut: () => void, options: Pick<JournalOptions, 'env'> = {}): Promise<JournalEvent[] | null> {
+  const refused: string[] = []
+  const events = (await readRecentRuns(project, { ...options, limit: 1, onRefused: (run) => refused.push(run) }))[0] ?? null
+  const newest = events?.[0]?.run
+  if (refused.some((run) => newest === undefined || run > newest)) leftOut()
+  return events
 }

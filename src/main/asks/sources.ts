@@ -29,7 +29,9 @@
 //   background tasks tell; the events of any other Session build nothing.
 //
 // One source that cannot be read hides nothing of the others (worfy-polish ticket 518): its own Asks are missing, or stay as
-// they were where the source says so above, the log has the reason, and the next build reads it again.
+// they were where the source says so above, the log has the reason, and the next build reads it again. So it is with a journal
+// that cannot be read and may be the newest Run's: the newest of the others is shown and not kept. As nothing may tell once the
+// file can be read, one more build is asked for JOURNAL_AGAIN_MS later; after that one the next change of the Project brings it.
 //
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
@@ -197,7 +199,8 @@ export interface AppAskParts {
   autopilot: (projectId: string) => Promise<AutopilotState | null>
   /** Calls the listener with the Project of each change of the Autopilot state; answers the unsubscribe. */
   onAutopilotChange: (listener: (projectId: string) => void) => () => void
-  journal: { onLine(listener: (event: JournalEvent) => void): () => void; newest(projectId: string): Promise<JournalEvent[] | null> }
+  /** `newest` calls `leftOut` when a journal that may be of a newer Run could not be read. */
+  journal: { onLine(listener: (event: JournalEvent) => void): () => void; newest(projectId: string, leftOut: () => void): Promise<JournalEvent[] | null> }
   schedules: Pick<ScheduleStore, 'list' | 'stateOf' | 'history' | 'on' | 'off'>
   /** The app's Session Nodes; absent: no Session cut off by a restart and no Product Session is an Ask. */
   nodes?: AskNodeParts
@@ -206,6 +209,9 @@ export interface AppAskParts {
 }
 
 const SUBSCRIBER_ID = 'asks'
+
+/** How long after a journal could not be read one more build is asked for: a file held by another process is free by then. */
+export const JOURNAL_AGAIN_MS = 5000
 
 /** The hub's sources over the parts of the app (or a test's). */
 export function askSources(parts: AppAskParts): AsksHubSources {
@@ -226,6 +232,10 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   let allSchedules: ReturnType<AppAskParts['schedules']['list']> | null = null
   /** The newest Run of each Project read so far; undefined until its journal is read. */
   const runs = new Map<string, AskSourceRun | null>()
+  /** The one more build asked for a Project whose newest journal could not be read, until it can: its timer, also once it went off. */
+  const journalAgain = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Tells the hub that a Project's part may have changed; null while nobody listens. */
+  let tellHub: ((projectId: string) => void) | null = null
   /**
    * What was heard of each Product Session's turn while listening.
    * shortcut: a turn that ended before the hub listened (no window had asked for Asks since worfy started) gives no
@@ -252,6 +262,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     schedules.clear()
     allSchedules = null
     runs.clear()
+    for (const timer of journalAgain.values()) clearTimeout(timer)
+    journalAgain.clear()
     turns.clear()
   }
 
@@ -329,11 +341,29 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }
 
+  /** One more build of the Project, once until its journals can be read: a file that never can is no reason to poll. */
+  const readJournalAgain = (projectId: string): void => {
+    if (tellHub === null || journalAgain.has(projectId)) return
+    const timer = setTimeout(() => tellHub?.(projectId), JOURNAL_AGAIN_MS)
+    timer.unref?.()
+    journalAgain.set(projectId, timer)
+  }
+
   const lastRun = async (projectId: string): Promise<AskSourceRun | null> => {
     if (!runs.has(projectId)) {
-      const events = await parts.journal.newest(projectId)
+      const refused: true[] = []
+      const events = await parts.journal.newest(projectId, () => refused.push(true))
       // A line heard while the file was read is newer than what the file said.
-      if (!runs.has(projectId)) runs.set(projectId, events === null ? null : runOf(events))
+      if (!runs.has(projectId)) {
+        const run = events === null ? null : runOf(events)
+        if (refused.length > 0) {
+          readJournalAgain(projectId)
+          return run
+        }
+        runs.set(projectId, run)
+      }
+      clearTimeout(journalAgain.get(projectId))
+      journalAgain.delete(projectId)
     }
     return runs.get(projectId) ?? null
   }
@@ -405,6 +435,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       const tell = (projectId: string | null): void => {
         if (!stopped && projectId !== null) changed(projectId)
       }
+      tellHub = tell
       /** The Project of a Session the registry holds, by its cwd; null for one it does not. */
       const projectOfInfo = (sessionId: string): string | null => {
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
@@ -521,6 +552,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       return () => {
         stopped = true
         listening = false
+        tellHub = null
         for (const stop of stops) stop()
         parts.schedules.off('changed', onSchedules)
         acceptance?.unsubscribe(SUBSCRIBER_ID)
