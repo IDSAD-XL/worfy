@@ -46,7 +46,7 @@ not accepted yet` или `No spec.md`. В Full mode, пока есть несо�
   title и состояние — в tooltip; справа `done/total`. Ticket, которого таблица не называет, стоит под `Outside the plan`,
   последним. Без таблицы Wave-ов, которая читается, волны — это уровни `Blocked by`, и строка говорит об этом.
 - **Next**: `Next: NN <title>` — первый открытый Ticket, все blocker-ы которого готовы, или `No Ticket is ready to start.`
-- **Latest results**: пять самых новых результатов, у каждого Ticket, дата (`done <дата>`), его PR (`no PR`) и первый
+- **Latest results**: пять самых новых результатов, у каждого Ticket, местная дата (`done <дата>`), его PR (`no PR`) и первый
   абзац результата. Без них — `No Ticket has a result yet.`
 - Справа три сводки, у каждой ссылка на свою вкладку: spec (когда принят, сколько в нём строк и разделов `##`, или
   `No spec.md`), материалы (сколько каждого вида и сколько не найдено, или `No materials`) и работа (pull request-ы и

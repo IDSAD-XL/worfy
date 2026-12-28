@@ -620,7 +620,7 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
       const midnight = new Date(before.getFullYear(), before.getMonth(), before.getDate() + 1).getTime()
       await tickAt(midnight + 5_000)
       expect(label()).toBe(is)
-      expect(main.reads.slice(asked).map((read) => read.period)).toEqual([{ kind: period.toLowerCase(), start: start.toISOString() }])
+      expect(main.reads.slice(asked).map((read) => read.period)).toEqual([{ kind: period.toLowerCase(), start: start.toISOString(), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }])
       // What is drawn is of the period the words name.
       expect(useWorkTrack.getState().view?.period.start).toBe(start.toISOString())
       expect(laneTitles().length).toBeGreaterThan(0)

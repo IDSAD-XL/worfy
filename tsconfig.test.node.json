@@ -87,6 +87,7 @@
     "test/failures-reporter.ts",
     "test/time-scale.ts",
     "test/timeout-literals.ts",
+    "test/zone.ts",
     "test/zsh.ts",
     "test/windows-runner.ts",
     "test/windows-profile.ts",

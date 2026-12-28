@@ -217,6 +217,11 @@ access turned off lets the period go. The names of Sessions and Subagents and wh
 ([Masking](masking.md)). Open in Sequence of the Span panel shows no turn there: the turn of a Session is
 not read over the link ([Transcripts and usage](transcripts-and-usage.md)).
 
+The days are those of the window. It sends its time zone with the period, and the Machine counts the end of the period
+and its days there: a Day is the whole local day of the person who looks, also when the Machine is in another time zone
+or its clocks change on another date. "Limits by Epic" and the chips of the Canvas take the same period. When either side
+is a build from before that, or the Machine does not know the zone, the Machine counts in its own zone, as it did.
+
 ### How it works
 
 **A view, not a store.** Work track is computed from the sources each time it is read. worfy writes no index of work
@@ -373,6 +378,7 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
 | `test/contract/main-branch.test.ts` | The main branch by the Profile, the remote's HEAD and the names `main` and `master`, with the remotes of the repository, and what Work track reads in each. |
 | `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. Following a period with fake timers: at most once in 5 seconds, nothing sent without a change, GitHub once a minute, the Ticket status at most once a minute, no Month and no past period, the end of following, a write to a journal of Session states as a signal, slow sources that cannot be read again sent as gaps; the channels over the link. The waits and errors from the journals, with no text of the requests, a wait with no end ended by a new start of the Session or, for a Session the app runs no more, at the journal's last line, and a Session of the Canvas named by its Node. |
+| `test/unit/work-track-time-zone.test.tsx` | The period of a window counted on a Machine of another time zone: the end and every day, the days the clocks change on either side, the 31 days of a Month; a period with no zone or an unknown one. |
 | `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. The live period: an update keeps the unfolded Sessions and the scroll, moves "now" and adds a new Session; no update of another period; a Day, a Week and a Month left open past their end, a sleep over midnight and another time zone read the new period once; the waits hatched and errors marked with no text; the following ended when the view goes; the open work growing between updates. |
 | `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |

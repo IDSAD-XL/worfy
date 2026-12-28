@@ -303,7 +303,7 @@ describe('the summary of the period', () => {
   })
 })
 
-const DAY_PERIOD = { kind: 'day', start: new Date(2026, 10, 4).toISOString() }
+const DAY_PERIOD = { kind: 'day', start: new Date(2026, 10, 4).toISOString(), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
 const ledgerCalls = (calls: readonly { channel: string; input: unknown }[]) => calls.filter((call) => call.channel === 'ledger.read').map((call) => call.input)
 const cells = (row: Element): (string | null)[] => [...row.querySelectorAll('td')].map((cell) => cell.textContent)
 

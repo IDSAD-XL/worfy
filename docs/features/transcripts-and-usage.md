@@ -388,6 +388,8 @@ by the window shown here.
   tooltips; a Codex window longer than a day shows the weekday too.
 - **Colour:** changes at 60% and 85%. A near-limit status also gives the first colour, and a rejected one the second; so does a used-up
   Codex window.
+- **After the reset:** once the reset time has passed, the share and the status were those of the old window. Until the
+  next numbers come the bar says `unknown`, with no colour and no reset time.
 - **Old data:** older than an hour, the bar dims and its tooltip ends with `as of 13:05`.
 - **Narrow window:** up to 1100 px wide, each bar shows its value alone, with no "Limits" heading, label or reset time. The
   value's tooltip names the rest: `5-hour: 62% · resets 14:20`, with `· as of 13:05` for old data.
