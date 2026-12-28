@@ -23,6 +23,7 @@ import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { ChangeCards } from './ChangeCards'
 import { AskedThere, ChatQuestions } from './ChatQuestion'
 import { shortTime } from './format'
 import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
@@ -33,6 +34,7 @@ import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateBut
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
 import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -436,9 +438,11 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const count = view.conversation.length
+  const changeCards = useCardsOfChat()
+  const cardsUnder = cardsByMessage(view.conversation, changeCards)
   const questions = view.questions ?? []
-  // A question of the chat below the messages is a row of its own.
-  const rows = count + openQuestions(view)
+  // A question of the chat below the messages is a row of its own, and so is a card of changes.
+  const rows = count + openQuestions(view) + changeCards.length
   const last = view.conversation.at(-1)
   const newest = `${rows} ${last?.id} ${last?.state}`
   const onScreen = useSectionOnScreen(ASSISTANT_SECTION)
@@ -507,11 +511,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
               </div>
             </div>
             {handed?.change === null || handed?.change === undefined ? null : <ChangeCard proposal={handed} change={handed.change} />}
+            <ChangeCards cards={cardsUnder.get(message.id)} />
           </Fragment>
         )
       })}
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
       {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ProposalCard key={proposal.id} proposal={proposal} />]))}
+      <ChangeCards cards={cardsUnder.get(null)} />
       <ChatQuestions questions={questions} />
       {view.asks === undefined || view.home === undefined ? null : <AskedThere name={view.home.machine.name} />}
       <div ref={end} />

@@ -190,6 +190,7 @@ async function chat(chains: ScriptedChain[] = []) {
   const start = async (spec: AssistantSessionSpec, prompt: string): Promise<AssistantQuery> => {
     c.specs.push(spec)
     const server = await claudeMcpServer({ name: 'worfy-app', version: '1', tools: [{ name: c.tool, description: 'A tool of the test.', shape: {}, call: () => Promise.resolve({ content: [{ type: 'text', text: 'ok' }] }) }] })
+    const functions = await claudeMcpServer({ name: 'worfy-functions', version: '1', tools: [{ name: 'worfy_find', description: 'A tool of the test.', shape: {}, call: () => Promise.resolve({ content: [{ type: 'text', text: 'ok' }] }) }] })
     const input = {
       cwd,
       env: {},
@@ -202,7 +203,7 @@ async function chat(chains: ScriptedChain[] = []) {
     }
     // As claudeAssistantQuery chooses.
     const options =
-      spec.chat !== undefined && spec.freedom !== undefined ? assistantChatOptions({ ...input, chat: spec.chat, freedom: spec.freedom, dataFolders: [c.data], harnessHomes: [join(c.data, 'harness-home')] }) : assistantSessionOptions(input)
+      spec.chat !== undefined && spec.freedom !== undefined ? assistantChatOptions({ ...input, chat: spec.chat, freedom: spec.freedom, functions, dataFolders: [c.data], harnessHomes: [join(c.data, 'harness-home')] }) : assistantSessionOptions(input)
     let child: ChildProcess | null = null
     const run = query({
       prompt,
@@ -351,7 +352,7 @@ describe('the Chat that may do everything, on the real Claude Code (worfy-polish
     const [first] = c.standIn.requests()
     expect(first!.tools).toEqual(expect.arrayContaining(['Bash', 'Read', 'Write', 'Edit', 'Skill', 'Agent', 'ToolSearch']))
     // The others are named to the model, which loads them with ToolSearch, as in any Session.
-    for (const name of ['WebFetch', 'WebSearch', 'mcp__worfy-app__items_list']) expect(first!.messages.join('\n')).toContain(name)
+    for (const name of ['WebFetch', 'WebSearch', 'mcp__worfy-app__items_list', 'mcp__worfy-functions__worfy_find']) expect(first!.messages.join('\n')).toContain(name)
     for (const name of ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'ScheduleWakeup', 'Workflow']) expect(first!.tools).not.toContain(name)
     expect(`${first!.system}\n${first!.messages.join('\n')}`).toContain('Writes the digest of the week.')
     expect(first!.messages.join('\n')).toContain('Europe/Lisbon')

@@ -14,7 +14,7 @@
 // Each Linked machine's row also says the access both ways and has "Remove" (worfy-link ticket 37),
 // which asks to confirm first (machines/MachineDialogs.tsx); Remove works with access off too.
 import { useRef, useState } from 'react'
-import type { AccessLevel } from '../../shared/ipc/link'
+import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, ACCESS_LEVELS, type AccessLevel } from '../../shared/ipc/link'
 import { askRemoveMachine } from '../machines/machine-dialogs'
 import '../machines/machines.css'
 import { useLinked } from '../projects/useProjects'
@@ -29,11 +29,7 @@ export const title = 'Machines'
 export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'monitor'
 
-const ACCESS_LABEL = 'Linked machines can work with my Projects'
 const KEEP_AWAKE_LABEL = 'Keep this computer awake while linked machines are connected'
-// Switching access off closes the way in, not the work: what a Linked machine started before keeps
-// running (ADR-0060).
-const ACCESS_HINT = 'Work already started from a Linked machine keeps running'
 const NEEDS_ACCESS = `Turn on "${ACCESS_LABEL}" first`
 const TAILSCALE_LABEL = 'Link through Tailscale'
 const TAILSCALE_HINT = 'Lets a Linked machine reach this computer at its Tailscale address. Turn it on on both computers. Off closes the links that came through Tailscale'
@@ -47,18 +43,7 @@ export const searchRows = {
   tailscale: { label: TAILSCALE_LABEL, description: TAILSCALE_HINT, words: 'VPN network' },
 } satisfies SettingsRows
 
-const LEVEL_OPTIONS: readonly SelectOption<AccessLevel>[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'read', label: 'Read only' },
-  { value: 'all', label: 'Full access' },
-]
-
-/** What each level lets the Linked machine do, under its name. */
-const LEVEL_HINTS: Readonly<Record<AccessLevel, string>> = {
-  off: 'Cannot see or change your Projects',
-  read: 'Sees your Projects, Sessions and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
-  all: 'Works with your Projects as you do: Sessions, Terminal, Autopilot',
-}
+const LEVEL_OPTIONS: readonly SelectOption<AccessLevel>[] = ACCESS_LEVELS.map((value) => ({ value, label: ACCESS_LEVEL_LABELS[value] }))
 
 export default function MachinesSection() {
   const state = useMachines()
@@ -102,7 +87,7 @@ export default function MachinesSection() {
             label={machine.name}
             description={
               <>
-                {LEVEL_HINTS[level]}
+                {ACCESS_LEVEL_HINTS[level]}
                 {lines.map((line) => (
                   <span key={line} className="w-machines-settings__access" data-testid="settings-machine-access-line">
                     {line}

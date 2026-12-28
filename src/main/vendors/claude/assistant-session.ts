@@ -160,8 +160,9 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),
   }
   if (full === null) return observedByLimits(query({ prompt, options: assistantSessionOptions(input) }))
-  const { assistantChatOptions } = await import('./assistant-chat-options')
+  const [{ assistantChatOptions }, { functionsForChat }] = await Promise.all([import('./assistant-chat-options'), import('../../assistant/calls/app')])
   // Claude Code compares a deny rule with the path it was given and with the real one.
   const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
-  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
+  const functions = await functionsForChat(spec.wakeId)
+  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, functions, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
 }

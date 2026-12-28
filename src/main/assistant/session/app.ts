@@ -40,6 +40,10 @@ let running: Assistant | null = null
 let memory: SessionMemory | undefined
 const runListeners = new Set<(run: AssistantRun) => void>()
 const compactingListeners = new Set<() => void>()
+const chatListeners = new Set<(event: ChatEvent) => void>()
+
+/** Of the Chat: the Assistant can be told something now (`started`), or the user began a new chat. */
+export type ChatEvent = 'started' | 'new-chat'
 
 /** Follows the finished runs of the Assistant, a wake's or the user's message's (ticket 14); answers the unsubscribe. */
 export function onAssistantRun(listener: (run: AssistantRun) => void): () => void {
@@ -51,6 +55,12 @@ export function onAssistantRun(listener: (run: AssistantRun) => void): () => voi
 export function onChatCompacting(listener: () => void): () => void {
   compactingListeners.add(listener)
   return () => void compactingListeners.delete(listener)
+}
+
+/** Follows the start of the Assistant and each New chat (worfy-polish 557); answers the unsubscribe. */
+export function onAssistantChat(listener: (event: ChatEvent) => void): () => void {
+  chatListeners.add(listener)
+  return () => void chatListeners.delete(listener)
 }
 
 /** The Assistant once started; null while it is off. */
@@ -119,7 +129,7 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       return core === null ? [] : appDuties().visible(appJoinedItems(core).filter((item) => !core.away(item.id)))
     },
   })
-  const assistant = composeAssistant({
+  const composed = composeAssistant({
     sessions,
     startWake: (onWake) => startAssistantWake(onWake, power),
     startClosedList: (escalate) => startClosedList({ escalate, power }),
@@ -127,11 +137,22 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       for (const listener of [...runListeners]) listener(run)
     },
   })
-  if (assistant === null) {
+  if (composed === null) {
     sessions.stop()
     return null
   }
+  const told = (event: ChatEvent): void => {
+    for (const listener of [...chatListeners]) listener(event)
+  }
+  const assistant: Assistant = {
+    ...composed,
+    newChat: () => {
+      composed.newChat()
+      told('new-chat')
+    },
+  }
   running = assistant
+  told('started')
   const stopEscalations = followEscalations(appPartnerItems(), (itemId) => assistant.escalate(itemId))
   return () => {
     stopEscalations()
