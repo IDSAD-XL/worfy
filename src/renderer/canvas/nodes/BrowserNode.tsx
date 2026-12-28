@@ -7,6 +7,7 @@ import { buttonOf, framePoint, keyText, modifiersOf, navigateBrowserFrames, send
 import { useBrowserLife, useBrowserPicture, wakeBrowser } from '../../browser/lives'
 import { useBrowserProfiles } from '../../browser/profiles'
 import { useInFocusTile, useSeeThroughTile } from '../../focus/focus-tile'
+import { invoke } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { Chip } from '../../theme/Chip'
@@ -110,7 +111,10 @@ function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; ur
     input.blur()
     // The page is drawn elsewhere: main sends it there (`framesOf` — its Project).
     if (framesOf !== null) navigateBrowserFrames(framesOf, id, next)
-    else navigateBrowserPage(id, next)
+    else {
+      navigateBrowserPage(id, next)
+      void invoke('browser.addressed', {})
+    }
     const kept = next === url ? Promise.resolve() : ops.apply({ op: 'patchData', id, data: { url: next } })
     void kept.then((refused) => {
       // The Node has main's answer: the bar shows the Node again, also when the page went on to another address meanwhile.
@@ -224,6 +228,7 @@ function OpenBar({ id, url }: { id: string; url: string | null }) {
   const open = () => {
     dismissBrowserOpenRequest(id)
     navigateBrowserPage(id, request)
+    void invoke('browser.addressed', {})
     // On a read-only screen the page goes there as by a link, and the Node keeps its address.
     if (readOnly === null && request !== url) void ops.apply({ op: 'patchData', id, data: { url: request } })
   }

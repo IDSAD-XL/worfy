@@ -133,7 +133,9 @@ describe('the count that is on', () => {
 
   it('has nothing to send with: no file of it names a way to the network', () => {
     for (const folder of ['src/main/insights', 'src/shared/insights']) {
-      for (const name of readdirSync(folder)) {
+      const names = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))
+      expect(names.length).toBeGreaterThan(1)
+      for (const name of names) {
         const code = readFileSync(join(folder, name), 'utf8').replace(/^\s*\/\/.*$/gm, '')
         expect(code, `${folder}/${name}`).not.toMatch(/\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|from '(?:node:)?(?:https?|http2|net|tls|dgram|dns)(?:\/promises)?'|\bnet\b[^\n]*from 'electron'|from '(?:undici|ws)'/)
       }

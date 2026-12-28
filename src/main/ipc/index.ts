@@ -23,6 +23,7 @@ import {
   type IpcContract,
   type IpcResult,
 } from '../../shared/ipc/channels'
+import { countUse } from '../insights/usage/count'
 import { runLabelled } from '../perf/watchdog'
 
 type MaybePromise<T> = T | Promise<T>
@@ -164,6 +165,7 @@ function wrap(handler: InvokeHandler, isTrustedSender: (url: string) => boolean)
       console.error(`[ipc] ${channel.name} returned an invalid output\n${z.prettifyError(parsedOutput.error)}`)
       return { ok: false, error: `${channel.name}: invalid output from the handler` }
     }
+    countUse(channel, parsedInput.data, parsedOutput.data, frameUrl)
     return { ok: true, value: parsedOutput.data }
   }
   return (event: IpcMainInvokeEvent, input: unknown): Promise<IpcResult<unknown>> => runLabelled(channel.name, () => call(event, input))
