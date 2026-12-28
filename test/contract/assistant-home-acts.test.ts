@@ -19,7 +19,7 @@ import type { ServeInput } from '../../src/shared/ipc/assistant-home-acts'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
-import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
+import { ATTENTION_FILE, attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
 import { NOT_SERVED, NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
@@ -33,6 +33,7 @@ import { runWakeLoop } from '../../src/main/assistant/wake/loop'
 import { memoryWakeStore, WakePlanner, type AssistantWake } from '../../src/main/assistant/wake/planner'
 import { ITEM_GONE } from '../../src/main/assistant/window/view'
 import type { EventSink } from '../../src/main/agent/session/types'
+import { NOT_READ_THERE } from '../../src/main/ipc/assistant-home'
 import { OTHER_VERSION } from '../../src/main/ipc/assistant-home-acts'
 import { readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { removeTestTree } from '../remove'
@@ -352,9 +353,10 @@ function startMac(wire: Wire, files = { partner: null as PartnerFile | null, wak
 }
 
 /** The two Machines run and know they are a pair; the Mac has Full access on the PC, and is not connected yet. */
-async function pair() {
-  for (const project of [DOCS, DEMO]) mkdirSync(join(temp, project))
-  pcPut({ projects: [{ id: DOCS, name: 'docs', path: join(temp, DOCS) }, { id: DEMO, name: 'demo', path: join(temp, DEMO), localOnly: true }], activeId: DOCS }, 'projects.json')
+async function pair(before: readonly string[] = []) {
+  for (const project of [...before, DOCS, DEMO]) mkdirSync(join(temp, project))
+  const first = before.map((id) => ({ id, name: id, path: join(temp, id) }))
+  pcPut({ projects: [...first, { id: DOCS, name: 'docs', path: join(temp, DOCS) }, { id: DEMO, name: 'demo', path: join(temp, DEMO), localOnly: true }], activeId: DOCS }, 'projects.json')
   pcPut({ partner: MAC, home: MAC, on: true, version: 1 } satisfies HomeRecord, 'assistant', 'home.json')
   pc.orchestrators.set(DOCS, ORCH)
   const wire = new Wire()
@@ -459,6 +461,24 @@ describe('an action asked for by the Assistant', () => {
     await expect(world.mac.act('wake-orchestrator', hidden!)).rejects.toThrow(ITEM_GONE)
     await expect(world.mac.act('wake-orchestrator', { ...hidden!, id: 'gone' })).rejects.toThrow(ITEM_GONE)
     expect(sentTo('demo-1')).toEqual([])
+  })
+
+  it('a Project there whose items cannot be read costs the others neither the duties of the home nor an action, and is named (worfy-polish ticket 580)', async () => {
+    const BROKEN = 'broken-4d3c2b1a'
+    // A folder in the place of its file: no read of it goes well, on any system.
+    mkdirSync(join(temp, 'pc', BROKEN, ATTENTION_FILE), { recursive: true })
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const world = await pair([BROKEN])
+    mode(world, 'self')
+    await connected(world)
+    expect(world.pc.duties.shared().duties['work-stalled']?.modes).toEqual({ 'wake-orchestrator': 'self', 'continue-session': 'self' })
+    const item = orchestratorStands(world)
+    expect(await world.mac.act('wake-orchestrator', item)).toMatchObject({ ok: true, line: { item: digestOf(item.id), outcome: 'done' } })
+    expect(sentTo(ORCH)).toEqual([WAKE_ORCHESTRATOR_TEXT])
+    // The item may be one of that Project: nobody can say that it is gone.
+    await expect(world.mac.act('wake-orchestrator', { ...item, id: 'gone' })).rejects.toThrow(NOT_READ_THERE)
+    expect(world.mac.partner.notRead()).toEqual([idOn(PC, BROKEN)])
+    said.mockRestore()
   })
 })
 
