@@ -22,8 +22,8 @@ const ROWS = [row(1, 1, '(manual) The panel shows the **list**'), row(1, 2, '(ma
 const pick = (at: number) => ({ num: ROWS[at]!.ticket.num, item: ROWS[at]!.item.index, text: ROWS[at]!.item.text })
 
 const card = (over: Partial<ByUseCard> = {}): ByUseCard => ({ projectId: PROJECT, projectName: 'worfy', epic: 'shop', days: 16, used: 12, items: [pick(0), pick(1)], epicLine: pick(2), stay: [], ...over })
-const queue = (byUse: ByUseCard[] | undefined): AcceptanceState => ({
-  groups: (['ready', 'update', 'waits', 'failed', 'work', 'older'] as const).map((group) => ({ group, rows: group === 'ready' ? ROWS : [] })),
+const queue = (byUse: ByUseCard[] | undefined, rows = ROWS): AcceptanceState => ({
+  groups: (['ready', 'update', 'waits', 'failed', 'work', 'older'] as const).map((group) => ({ group, rows: group === 'ready' ? rows : [] })),
   ...(byUse === undefined ? {} : { byUse }),
 })
 
@@ -186,6 +186,39 @@ describe('the buttons', () => {
     expect(screen.queryByTestId('by-use')).toBeNull()
   })
 
+  /** The card in focus; null when the focus is elsewhere. */
+  const focused = (): string | null => (document.activeElement as HTMLElement | null)?.dataset.epic ?? null
+  const three = ['a', 'b', 'c'].map((epic) => card({ epic }))
+  const press = async (testId: string, at: number): Promise<void> => {
+    const button = screen.getAllByTestId(testId)[at]!
+    button.focus()
+    await act(async () => void fireEvent.click(button))
+  }
+
+  it.each(['by-use-accept', 'by-use-not-yet'])('after %s the focus goes to the card in its place, to the last one, and to the list when none is left', async (button) => {
+    await view(three)
+    await press(button, 0)
+    act(() => emit('acceptance.changed', queue(three.slice(1))))
+    expect(focused()).toBe('b')
+    await press(button, 1)
+    act(() => emit('acceptance.changed', queue([three[1]!])))
+    expect(focused()).toBe('b')
+    await press(button, 0)
+    act(() => emit('acceptance.changed', queue(undefined)))
+    expect(document.activeElement).toBe(screen.getAllByTestId('acceptance-row')[0])
+  })
+
+  it('the focus the owner has moved on stays, and with an empty list it goes to the heading', async () => {
+    await view(three)
+    await press('by-use-not-yet', 0)
+    screen.getByTestId('acceptance-words').focus()
+    act(() => emit('acceptance.changed', queue(three.slice(1))))
+    expect(document.activeElement).toBe(screen.getByTestId('acceptance-words'))
+    await press('by-use-not-yet', 0)
+    act(() => emit('acceptance.changed', queue(undefined, [])))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+  })
+
   it('"Something is wrong" opens the check below with the focus in its comment, and sends nothing', async () => {
     await view([card()])
     fireEvent.click(screen.getByRole('button', { name: 'Something is wrong with 01 · 2' }))
@@ -222,6 +255,22 @@ describe('the place the view opens at', () => {
     const { openAcceptance } = await import('../../src/renderer/acceptance/open')
     // Also the row selected already.
     act(() => void openAcceptance({ projectId: PROJECT, epic: 'shop', num: 1, item: 1 }))
+    expect(scrolled()).toBe(600)
+  })
+
+  it('stays while the queue selects another row, and moves when the owner does', async () => {
+    await view([card()])
+    act(() => emit('acceptance.changed', queue([card()], ROWS.slice(1))))
+    expect(screen.getByTestId('acceptance-pane').dataset.key).toBe(`${PROJECT}\nshop\n1\n2`)
+    expect(scrolled()).toBe(0)
+    fireEvent.click(screen.getAllByTestId('acceptance-row')[1]!)
+    expect(scrolled()).toBe(600)
+  })
+
+  it('without a card every change of the row scrolls to it, as before', async () => {
+    await view(undefined)
+    screen.getByTestId('acceptance-view').scrollTop = 0
+    act(() => emit('acceptance.changed', queue(undefined, ROWS.slice(1))))
     expect(scrolled()).toBe(600)
   })
 })

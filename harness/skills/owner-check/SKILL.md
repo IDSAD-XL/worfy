@@ -110,6 +110,9 @@ What its output means:
   `… is not the item the owner decided on …` — the ticket was edited after the decision: ask the owner
   to look at the item again and decide again; do not run the block with another number or without the
   hash.
+  `… accepts <epic> as a whole after its other manual items …` — a Pass on the line that the owner
+  accepted the epic, while the named items still wait: tell the owner which, and record this line
+  only after they are decided.
 - `already recorded: …` — the same decision is in the ticket already (a repeated "Send again"): no
   second line. A Pass still ticks the item when it was not ticked, and closes the ticket as above.
 - `+ - evidence: owner-check …` under the path of the ticket file — the line, written by `ticket evidence`.
@@ -118,7 +121,9 @@ What its output means:
 - `closed: <epic> <NN>: …` — that was the last open item, and the block ran `ticket done` for the ticket:
   it has no `PR:` and no `Branch:`, nobody claimed it, and its blockers are done. It goes into the same
   documents PR. A ticket it does not close is closed by the merge of its own PR: never run `ticket done`
-  for it yourself. `note: … is not closed: …` — say so in the report.
+  for it yourself. `note: … is not closed: …` — the ticket stays open for the reason named there
+  (`ticket done` refused, no `Blocked by:` line that reads, `epic-status` did not run), and the
+  decision itself is recorded: say so in the report.
 - `owner words: replaced by a stand-in: <rules>` — the words named a home folder with a user name, a
   machine, an email, an address, a token or a word of the personal list (the privacy check,
   `evidence-check`): the line has `<home>`, `<host>`, `<email>`, `<ip>`, `<uuid>`, `<token>` or

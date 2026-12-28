@@ -74,10 +74,17 @@ describe('the days of a build', () => {
     expect(readStableBuilds(dir)).toEqual([{ commit: B, days: ['2026-09-29', '2026-12-28'] }])
   })
 
-  it('a clock set back writes nothing', () => {
-    recordUse(dir, A, at('2026-12-28'))
-    expect(recordUse(dir, B, at('2020-01-01'))).toBe(false)
-    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-12-28'] }])
+  it('days of a clock that ran ahead go once it is right, and the count goes on', () => {
+    recordUse(dir, A, at('2026-12-27'))
+    recordUse(dir, A, at('2027-03-01'))
+    recordUse(dir, B, at('2027-03-02'))
+    expect(recordUse(dir, A, at('2026-12-28'))).toBe(true)
+    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-12-27', '2026-12-28'] }])
+    // Also when today is written already.
+    recordUse(dir, B, at('2027-03-02'))
+    expect(recordUse(dir, A, at('2026-12-28'))).toBe(true)
+    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-12-27', '2026-12-28'] }])
+    expect(recordUse(dir, A, at('2026-12-28'))).toBe(false)
   })
 
   it('a damaged file is set aside and the count starts again', () => {

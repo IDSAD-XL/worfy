@@ -43,7 +43,7 @@ export const daysBetween = (from: string, to: string): number => Math.round((Dat
 export interface EpicUse {
   /** The first day of the run; BY_USE_MAX_DAYS ago when it began then or earlier. */
   since: string
-  /** The days of the run worfy was used on. */
+  /** The days after `since` worfy was used on: counted as the days that have passed are, so never more of them. */
   used: number
 }
 
@@ -65,7 +65,10 @@ export const STAY_TEXT: Readonly<Record<StayReason, string>> = {
   machine: 'needs another machine or another build',
   decision: 'asks for your decision',
   security: 'is about security or access',
+  money: 'is about money',
+  setup: 'needs a set-up by hand',
   loss: 'may lose data or cannot be undone',
+  copy: 'does not name the Stable copy',
   unread: 'has a line worfy cannot read',
 }
 
@@ -74,18 +77,32 @@ export const STAY_TEXT: Readonly<Record<StayReason, string>> = {
  * check more to the owner, a word too few closes what nobody looked at. A space stands for any white space.
  */
 // shortcut: accepts the old Russian token of the Tickets of this repository, remove once their documents are English
-const STAY_WORDS: Readonly<Record<Exclude<StayReason, 'unread'>, readonly string[]>> = {
-  machine: ['windows', 'linux', 'пк', 'pc', 'linked machine', 'dev[ -]?(?:build|copy|сборк)', 'pnpm dev', 'пользовател\\p{L}* macos', 'macos user', 'уч[её]тн\\p{L}* запис\\p{L}* macos'],
-  decision: ['подтверд', 'подтвержд', 'утверд', 'утвержд', 'реш\\p{L}* (?:без|за) владельц', 'adr', 'approv', 'confirm', 'decid', 'decision'],
+const STAY_WORDS: Readonly<Record<Exclude<StayReason, 'unread' | 'copy'>, readonly string[]>> = {
+  machine: [
+    'windows', 'linux', 'пк', 'pc', 'linked machine', 'dev[ -]?(?:build|copy|сборк)', 'pnpm dev', 'пользовател\\p{L}* macos', 'macos user', 'уч[её]тн\\p{L}* запис\\p{L}* macos',
+    '(?:друг|втор)\\p{L}* (?:машин|компьютер|machine|mac)', '(?:another|other|second) (?:machine|computer|mac)',
+  ],
+  decision: [
+    'подтверд', 'подтвержд', 'утверд', 'утвержд', 'реш\\p{L}* (?:без|за) владельц', 'выб(?:ра|ер|ир|ор)\\p{L}* (?:\\p{L}+ )?вариант',
+    'adr', 'approv', 'confirm', 'decid', 'decision', '(?:choos|chose|pick)\\p{L}* (?:\\p{L}+ )?(?:variant|option)',
+  ],
   security: [
     'парол', 'секрет', 'токен', 'ключ', 'masking', 'маскир', 'доступ', 'разреш', 'вход', 'войти', 'войд', 'аккаунт',
-    'password', 'secret', 'token', 'permission', 'access', 'account', 'credential', 'keychain', 'sign(?:s|ed|ing)?[ -]?in', 'log(?:s|ged|ging)?[ -]?in',
+    'password', 'secret', 'token', 'permission', 'access', 'account', 'credential', 'keychain', 'api[ -]?key', 'oauth', 'sign(?:s|ed|ing)?[ -]?in', 'log(?:s|ged|ging)?[ -]?in',
+  ],
+  money: ['расход', 'стоимост', 'цен[аыуе]', 'деньг', 'денег', 'оплат', 'usd', 'cost', 'price', 'pricing', 'bill', 'money', 'spend', 'console'],
+  setup: [
+    'подлож', 'слома', 'руками', 'усып', 'без сети', 'песочниц', 'тестов\\p{L}* (?:project|проект|репозитори)', 'трет\\p{L}* (?:старт|запуск)',
+    'sandbox', 'test (?:project|repositor)', 'broken', 'by hand', 'wi-?fi', 'offline', 'asleep', 'sleep', 'third start',
   ],
   loss: [
-    'удал', 'потер', 'теря', 'восстан', 'перен[оеё]с', 'откат', 'откач', 'миграц',
-    'merg', 'push', 'delet', 'remov', 'restor', 'migrat', 'roll(?:s|ed|ing)?[ -]?back', 'los[et]', 'losing', 'loss',
+    'удал', 'потер', 'теря', 'восстан', 'перен[оеё]с', 'откат', 'откач', 'миграц', 'ст[её]р', 'стира', 'очист', 'очищ', 'перезапис',
+    'merg', 'push', 'delet', 'remov', 'restor', 'migrat', 'roll(?:s|ed|ing)?[ -]?back', 'los[et]', 'losing', 'loss', 'eras', 'overwrit', 'discard',
   ],
 }
+
+/** A command to type, in a code span: `ps -p 71`, `bin/ticket block …`. Whoever reads its answer looks outside worfy. */
+const COMMAND = /`(?:[^\s`]*\/)?(?:sudo|p?kill|killall|pgrep|ps|ticket|git|gh|profile(?:-set)?|node|npm|npx|pnpm|bash|zsh|sh|curl|python3?|rm|claude|codex)(?![\p{L}\p{N}_.-])/iu
 
 /** `\b` knows no Cyrillic letter: a word begins where no letter or digit stands before it. */
 const wordStart = (words: readonly string[]): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|').replaceAll(' ', '\\s+')})`, 'iu')
@@ -94,9 +111,17 @@ const STAY: Readonly<Record<keyof typeof STAY_WORDS, RegExp>> = {
   machine: wordStart(STAY_WORDS.machine),
   decision: wordStart(STAY_WORDS.decision),
   security: wordStart(STAY_WORDS.security),
+  money: wordStart(STAY_WORDS.money),
+  setup: wordStart(STAY_WORDS.setup),
   loss: wordStart(STAY_WORDS.loss),
 }
 const MAC = wordStart(['mac'])
+// The comments of a review are looked at where they stand, on GitHub or in a draft made for the check.
+// shortcut: accepts the old Russian token of the Tickets of this repository, remove once their documents are English
+const COMMENTS = wordStart(['комментари', 'comment'])
+// shortcut: accepts the old Russian token of the Tickets of this repository, remove once their documents are English
+const REVIEW_PLACE = wordStart(['github', 'submit', 'черновик', 'draft'])
+const byHand = (text: string): boolean => STAY.setup.test(text) || COMMAND.test(text) || (COMMENTS.test(text) && REVIEW_PLACE.test(text))
 
 /** The kind of machine this worfy runs on, as `needs:` names it. */
 export type ByUsePlatform = 'mac' | 'windows' | 'linux'
@@ -106,7 +131,7 @@ export type ByUsePlatform = 'mac' | 'windows' | 'linux'
  * line too: a check that needs this machine may need a second one as well ("on the Mac, while the PC sleeps").
  */
 function elsewhere({ needs, text }: Pick<EvidenceItem, 'needs' | 'text'>, platform: ByUsePlatform): boolean {
-  if (needs !== null && (needs.platform !== platform || (needs.copy !== null && needs.copy !== 'stable'))) return true
+  if (needs !== null && (needs.platform !== platform || needs.copy === 'dev' || needs.copy === 'ci')) return true
   return STAY.machine.test(text) || (platform !== 'mac' && needs === null && MAC.test(text))
 }
 
@@ -119,7 +144,11 @@ export function stayReason(item: Pick<EvidenceItem, 'text' | 'needs' | 'errors'>
   if (STAY.decision.test(text)) return 'decision'
   // The title counts here only: a check of a Ticket about secrets may not name them itself.
   if (STAY.security.test(text) || STAY.security.test(title)) return 'security'
-  return STAY.loss.test(text) ? 'loss' : null
+  if (STAY.money.test(text)) return 'money'
+  if (byHand(text)) return 'setup'
+  if (STAY.loss.test(text)) return 'loss'
+  // `needs: mac` alone may be a bill, a report or another app: only the Stable copy is what the owner used.
+  return item.needs !== null && item.needs.copy !== 'stable' ? 'copy' : null
 }
 
 // ── which Epic is offered ────────────────────────────────────────────────────

@@ -13,7 +13,7 @@
 // src/shared/acceptance/by-use.ts, what the builds say comes from ./by-use.ts, the "Not yet" answers from ./not-yet-store.ts.
 import { BLOCK_TEXT, NOT_YET_DAYS, addDays, blockOf, dayOf, doneNums, offerOf, type ByUseBlock, type ByUseInput, type ByUseOffer, type ByUsePlatform } from '../../shared/acceptance/by-use'
 import { acceptanceQueue, itemWaitsForOwner, type QueueProject } from '../../shared/acceptance/queue'
-import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread, type ByUseCard } from '../../shared/ipc/acceptance'
+import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread, type ByUseCard, type ByUseItem } from '../../shared/ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
 import { linkPlatform } from '../link/messages'
@@ -232,14 +232,15 @@ export class AcceptanceService {
 
   /**
    * The card of the Epic by the model as it is now, with what a decision by use names: the commit of the Stable copy and
-   * this Machine's platform. Throws, with the reason, when the Epic is not offered any more.
+   * this Machine's platform. Throws, with the reason, when the Epic is not offered any more. A Pass on one of `went`, the
+   * checks the click under way has sent, does not end the offer.
    */
-  byUseOffer(projectId: string, epic: string): { offer: ByUseOffer; sha: string; platform: ByUsePlatform } {
+  byUseOffer(projectId: string, epic: string, went: readonly ByUseItem[] = []): { offer: ByUseOffer; sha: string; platform: ByUsePlatform } {
     const model = this.followed.get(projectId)?.model
     const sha = this.stableLine?.stableCommit() ?? null
     if (!model || sha === null) throw new Error(`${epic} cannot be accepted by use now: its Tickets or the Stable copy are not read`)
     const tickets = model.tickets.filter((ticket) => ticket.epic === epic)
-    const offer = this.offer(projectId, model, epic, tickets, this.timing.now())
+    const offer = this.offer(projectId, model, epic, tickets, this.timing.now(), went)
     if (typeof offer === 'string') throw new Error(`${epic} is not offered any more: ${BLOCK_TEXT[offer]}`)
     return { offer, sha, platform: this.platform() }
   }
@@ -267,19 +268,22 @@ export class AcceptanceService {
     return this.sources.byUse?.platform ?? linkPlatform()
   }
 
-  private byUseInput(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number): ByUseInput {
+  private byUseInput(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number, went: readonly ByUseItem[] = []): ByUseInput {
     return {
       tickets,
       worfy: isWorfyRepo(model.repoUrl),
       platform: this.platform(),
       today: dayOf(now),
-      sent: (ticket, item) => this.sentOn(projectId, ticket, item, now),
+      sent: (ticket, item) => {
+        const mark = this.sentOn(projectId, ticket, item, now)
+        return mark?.verdict === 'pass' && went.some((each) => each.num === ticket.num && each.item === item.index && each.text === item.text) ? null : mark
+      },
       notYet: this.notYet.get(projectId)?.find((each) => each.epic === epic)?.until ?? null,
     }
   }
 
-  private offer(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number): ByUseOffer | ByUseBlock {
-    return offerOf(this.byUseInput(projectId, model, epic, tickets, now), this.walk?.use(projectId, { epic, done: doneNums(tickets) }) ?? null)
+  private offer(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number, went: readonly ByUseItem[] = []): ByUseOffer | ByUseBlock {
+    return offerOf(this.byUseInput(projectId, model, epic, tickets, now, went), this.walk?.use(projectId, { epic, done: doneNums(tickets) }) ?? null)
   }
 
   /** The cards of "Accept by use", the Epic longest in the copy first; asks the builds about every Epic that lacks only the days. */
@@ -310,7 +314,14 @@ export class AcceptanceService {
   private dropNotYet(projectId: string, byEpic: ReadonlyMap<string, readonly Ticket[]>, today: string): void {
     const answers = this.notYet.get(projectId) ?? []
     const kept = answers.filter(({ epic, until, done }) => today < until && doneNums(byEpic.get(epic) ?? []).join() === done.join())
-    if (kept.length < answers.length) this.keepNotYet(projectId, kept)
+    if (kept.length === answers.length) return
+    try {
+      this.keepNotYet(projectId, kept)
+    } catch (error) {
+      // The queue goes on without the file: an answer that is over is dropped again after the next start.
+      console.warn(`[acceptance] ${projectId}: the "Not yet" answers could not be written`, error)
+      this.notYet.set(projectId, kept)
+    }
   }
 
   /** The mark the item shows for the decision sent on it; null when none was. */

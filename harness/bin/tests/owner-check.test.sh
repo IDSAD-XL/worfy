@@ -5,7 +5,9 @@
 # Checked: Pass writes one owner-check line through `ticket evidence` and ticks the item; the same decision again
 # writes no second line; a sha of "-" leaves the sha to `ticket evidence` (HEAD); Fail writes owner-check fail, leaves
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
-# records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other; an item that is not manual, or whose text has another hash than the one given, is
+# records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other, also where epic-status
+# answers more than 1 MB; a ticket that cannot be closed gets a note; the line that the owner accepted the epic waits for the
+# epic's other manual items; an item that is not manual, or whose text has another hash than the one given, is
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
@@ -185,7 +187,7 @@ for sh in "${SHELLS[@]}"; do
     # accept_ticket <issues dir> <NN> <box of the first item> <header line>...: a ticket of two manual items.
     accept_ticket() {
         local dir="$1" nn="$2" box="$3"; shift 3; mkdir -p "$dir"
-        printf '%s\n' "# $nn — Accept" '' "$@" '' '## Done when' '' "- [$box] (manual) The list opens" '- [ ] (manual) The owner accepted the Epic' >"$dir/$nn-accept.md"
+        printf '%s\n' "# $nn — Accept" '' "$@" '' '## Done when' '' "- [$box] (manual) The list opens" "- [ ] ${ITEM2:-(manual) The list closes}" >"$dir/$nn-accept.md"
     }
     # closes <what> <yes|no> <NN> <box of the first item> <header line>...: Pass on item 2 of such a ticket of epic a-<sh>.
     closes() {
@@ -196,7 +198,7 @@ for sh in "${SHELLS[@]}"; do
             [[ "$out" == *"closed: a-$sh $nn: every item is ticked"* && "$out" == *"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/$nn-accept.md" \
                 && ok "$sh: the last Pass closes a ticket $what" || bad "$sh: not closed, a ticket $what: [$out]"$'\n'"$(cat "$I/$nn-accept.md")"
         else
-            [[ "$out" != *"closed:"* && "$out" == *"[x] a-$sh $nn item 2"* && "$out" == *"EXIT=0"* ]] && [ "$(grep '^Status:' "$I/$nn-accept.md")" = "$was" ] \
+            [[ "$out" != *"closed: a-$sh"* && "$out" == *"[x] a-$sh $nn item 2"* && "$out" == *"EXIT=0"* ]] && [ "$(grep '^Status:' "$I/$nn-accept.md")" = "$was" ] \
                 && ok "$sh: the Pass ticks the item and does not close a ticket $what" || bad "$sh: closed, a ticket $what: [$out]"$'\n'"$(cat "$I/$nn-accept.md")"
         fi
     }
@@ -214,6 +216,33 @@ for sh in "${SHELLS[@]}"; do
     closes 'somebody claimed' no 16 x 'Status: claimed 2026-11-20T00:00Z' 'Blocked by: 01'
     closes 'blocked on somebody else' no 17 x 'Status: blocked 2026-11-20T00:00Z' 'Blocked reason: a key' 'Waits: team' 'Blocked by: 01'
     closes 'whose blocker is not done' no 18 x 'Status: open' 'Blocked by: 01, 02'
+    # A ticket that cannot be closed stays open, with a note, and the decision is recorded all the same.
+    closes 'without a "Blocked by:" line' no 19 x 'Status: open'
+    [[ "$out" == *"note: a-$sh 19 is not closed: it has no \"Blocked by:\" line"* ]] && ok "$sh: a ticket without a Blocked by line gets a note" || bad "$sh: no note for a ticket without a Blocked by line: [$out]"
+    # `ticket done` refuses a ticket of two repositories without their PRs; the item it reworks is recorded after that.
+    R="$FR/.scratch/r-$sh/issues"; ticket02 "$R"
+    printf '%s\n' '# 03 — Rework' '' 'Status: open' 'Blocked by: —' 'Repo: app' 'Repo: api' "Source: owner-check fail $D of r-$sh 02, item 2 — 02-demo.md" \
+        '' '## Done when' '' '- [ ] (manual) The panel shows the list' '  - needs: mac stable' >"$R/03-rework-02-item-2.md"
+    run "$sh" "$FR" FENV "r-$sh" 03 1 pass -
+    [[ "$out" == *"note: r-$sh 03 is not closed: ticket done refused: "* && "$out" == *"[x] r-$sh 02 item 2"* && "$out" == *"EXIT=0"* ]] && grep -qx 'Status: open' "$R/03-rework-02-item-2.md" \
+        && ok "$sh: a refused ticket done is a note, and the reworked item is recorded" || bad "$sh: a refused ticket done: [$out]"
+    # The line that the owner accepted the epic: refused, with nothing written, while another manual item of the epic waits.
+    I="$FR/.scratch/e-$sh/issues"; accept_ticket "$I" 01 ' ' 'Status: open' 'Blocked by: —'
+    ITEM2='(manual) The owner accepted the Epic' accept_ticket "$I" 02 x 'Status: open' 'Blocked by: —'
+    printf '%s\n' '# 03 — Shown' '' 'Status: done 2026-11-20T00:00Z' 'PR: #1' 'Blocked by: —' '' '## Done when' '' '- [ ] Contract test' \
+        '- [ ] (manual) The clip shows the list' '  - needs: mac stable' "  - evidence: owner-check pass · $D: ok · mac stable · abcdef1" >"$I/03-shown.md"
+    before="$(cat "$I/02-accept.md")"
+    run "$sh" "$FR" FENV "e-$sh" 02 2 pass -
+    [[ "$out" == *"refused: the owner accepts e-$sh as a whole"*"still wait: 01 item 1, 01 item 2"$'\n'*"EXIT=1"* ]] && [ "$(cat "$I/02-accept.md")" = "$before" ] \
+        && ok "$sh: the line that the owner accepted the epic waits for its other manual items" || bad "$sh: the line of the epic with items open: [$out]"
+    run "$sh" "$FR" FENV "e-$sh" 01 1 pass -; run "$sh" "$FR" FENV "e-$sh" 01 2 pass -
+    # An answer of epic-status over 1 MB: a project with one very long title stands for one with many tickets.
+    { printf '# 04 — '; head -c 1200000 /dev/zero | tr '\0' a; printf '\n\nStatus: open\nBlocked by: —\n'; } >"$I/04-long.md"
+    size="$(cd "$FR" && "${FENV[@]}" node "$PLUGIN_ROOT/bin/epic-status" --json | wc -c)"
+    run "$sh" "$FR" FENV "e-$sh" 02 2 pass -
+    [ "$size" -gt 1100000 ] && [[ "$out" == *"closed: e-$sh 02"* && "$out" == *"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/02-accept.md" \
+        && ok "$sh: the line of the epic is recorded once nothing else waits, and closes the ticket where epic-status answers over 1 MB" || bad "$sh: over 1 MB ($size): [${out:0:600}]"
+    rm -f "$I/04-long.md"; I="$FR/.scratch/a-$sh/issues"
     # The same Pass again closes a ticket left open by a run before.
     awk '{ if (/^Status: done/) print "Status: open"; else print }' "$I/11-accept.md" >"$T/reopened" && cp "$T/reopened" "$I/11-accept.md"
     run "$sh" "$FR" FENV "a-$sh" 11 2 pass -

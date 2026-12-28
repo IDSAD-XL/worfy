@@ -43,7 +43,7 @@ export interface AcceptanceStore {
   error: string | null
   /** The key of the selected row (rowKey); null before there is one. */
   selected: string | null
-  /** The row was selected by focusAcceptance and the view has not scrolled to it yet. */
+  /** The owner chose the row (a click, an arrow, focusAcceptance) and the view has not scrolled to it yet. A row selected in place of one that went is not chosen. */
   jump: boolean
   /** The groups the owner opened (In work, Older) or closed. */
   open: Readonly<Record<AcceptanceGroupName, boolean>>
@@ -280,7 +280,7 @@ export function useAcceptanceKnown(): boolean {
 }
 
 export function selectRow(key: string): void {
-  useAcceptanceStore.setState({ selected: key })
+  useAcceptanceStore.setState({ selected: key, jump: true })
 }
 
 /** ↑ (-1) or ↓ (1) along the shown rows; stops at the ends. */
@@ -313,7 +313,7 @@ export function focusAcceptance(target: { projectId: string; epic: string; num: 
   return false
 }
 
-/** The view has shown the row focusAcceptance selected. */
+/** The view has shown the row the owner chose. */
 export function jumped(): void {
   useAcceptanceStore.setState({ jump: false })
 }

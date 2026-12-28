@@ -111,7 +111,7 @@ export const acceptanceGroupSchema = z.object({ group: acceptanceGroupNameSchema
 export type AcceptanceGroup = z.infer<typeof acceptanceGroupSchema>
 
 /** Why a check of an Epic offered by use stays with the owner (src/shared/acceptance/by-use.ts, STAY_TEXT). */
-export const stayReasonSchema = z.enum(['machine', 'decision', 'security', 'loss', 'unread'])
+export const stayReasonSchema = z.enum(['machine', 'decision', 'security', 'money', 'setup', 'loss', 'copy', 'unread'])
 export type StayReason = z.infer<typeof stayReasonSchema>
 
 /** One check of such an Epic: its Ticket, its number there and its text as the owner sees it. */

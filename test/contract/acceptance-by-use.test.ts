@@ -6,7 +6,7 @@
 // has no other way to it, and it is never started (the Stable copy line of an item asks gh by itself, through a source of
 // its own, which refuses here). The clock is given.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -242,7 +242,7 @@ function sixteenDays(): string {
   rows[0]!.state = 'done'
   const docs = commit('docs')
   usedFrom(before, 20, 17)
-  usedFrom(docs, 16, 5)
+  usedFrom(docs, 16, 4)
   return docs
 }
 
@@ -277,11 +277,11 @@ describe('the builds of the Stable copy', () => {
     expect(gitCalls.some((args) => args.join(' ').includes(before))).toBe(true)
   })
 
-  it('days of several builds in a row count together, and days without use do not count as used', async () => {
+  it('days of several builds in a row count together, and neither the first day nor a day without use counts as used', async () => {
     rows[0]!.state = 'done'
     usedFrom(commit('one'), 20, 18)
     usedFrom(commit('two'), 10, 8)
-    usedFrom(commit('three'), 3, 3)
+    usedFrom(commit('three'), 3, 2)
     expect(days(await cards(makeService()))).toEqual(['shop 20/7'])
   })
 
@@ -294,7 +294,7 @@ describe('the builds of the Stable copy', () => {
     // 14 days after the build with the rework it is offered, by the days of that build alone.
     for (let day = 1; day <= 9; day += 1) recordUse(dataDir, running, ago(-day))
     now = ago(-9)
-    expect(days(await cards(makeService()))).toEqual(['shop 14/15'])
+    expect(days(await cards(makeService()))).toEqual(['shop 14/14'])
   })
 
   it('a copy rolled back to a build without the Epic begins the count again', async () => {
@@ -308,7 +308,27 @@ describe('the builds of the Stable copy', () => {
     expect(await cards(makeService())).toEqual([])
     now = ago(-12)
     for (let day = 1; day <= 12; day += 1) recordUse(dataDir, docs, ago(-day))
-    expect(days(await cards(makeService()))).toEqual(['shop 16/17'])
+    expect(days(await cards(makeService()))).toEqual(['shop 16/16'])
+  })
+
+  it('a copy rolled back that no window has had the focus of yet offers nothing', async () => {
+    const before = commit('code')
+    rows[0]!.state = 'done'
+    usedFrom(commit('docs'), 16, 0)
+    expect(await cards(makeService())).toHaveLength(1)
+    running = before
+    expect(await cards(makeService())).toEqual([])
+  })
+
+  it('a rework merged while worfy runs takes the card away at once, before the builds are asked again', async () => {
+    sixteenDays()
+    const service = makeService()
+    expect(await cards(service)).toHaveLength(1)
+    const asked = gitCalls.length
+    rows.push({ num: 3, state: 'done', items: [], slug: 'rework-01-item-1' })
+    await publish(service)
+    expect((await service.get()).byUse).toBeUndefined()
+    expect(gitCalls).toHaveLength(asked)
   })
 
   it('a commit the checkout does not have ends the count: no card, and it is asked again an hour later', async () => {
@@ -328,7 +348,7 @@ describe('the builds of the Stable copy', () => {
     now += WALK_MS
     await publish(service)
     await service.byUseIdle()
-    expect(days(await cards(service))).toEqual(['shop 16/17'])
+    expect(days(await cards(service))).toEqual(['shop 16/16'])
   })
 
   it('no git runs while the history is too short, and the answer about a commit is kept', async () => {
@@ -340,12 +360,12 @@ describe('the builds of the Stable copy', () => {
     recordUse(dataDir, docs, ago(-1))
     now = ago(-1)
     const service = makeService()
-    expect(days(await cards(service))).toEqual(['shop 14/15'])
+    expect(days(await cards(service))).toEqual(['shop 14/14'])
     const trees = (): number => gitCalls.filter((args) => args.includes('ls-tree')).length
     expect(trees()).toBe(1)
     now += WALK_MS
     await publish(service)
-    expect(days(await cards(service))).toEqual(['shop 14/15'])
+    expect(days(await cards(service))).toEqual(['shop 14/14'])
     expect(trees()).toBe(1)
   })
 
@@ -410,6 +430,35 @@ describe('Accept', () => {
     expect(texts).toEqual([])
   })
 
+  /** Accept of the whole card; `meanwhile` changes the Tickets once the last check before the line of the Epic has gone. */
+  async function acceptWhile(meanwhile: () => void): Promise<unknown> {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    const actions = launcher(service)
+    const send = async (...decision: Parameters<ActionLauncher['ownerCheck']>): Promise<void> => {
+      await actions.ownerCheck(...decision)
+      if (texts.length !== 2) return
+      meanwhile()
+      await publish(service)
+    }
+    return acceptByUse(service, send, { projectId: PROJECT, epic: EPIC, items: [...card!.items, card!.epicLine!] })
+  }
+
+  it.each<[string, () => void, string]>([
+    ['a Fail', () => (rows[0]!.items = [PANEL, FAIL]), 'one of its checks has a Fail'],
+    ['a new check', () => rows[0]!.items.push('- [ ] (manual) The badge counts'), 'has another check to make by now'],
+    ['a new check that stays with the owner', () => rows[0]!.items.push('- [ ] (manual) The PC shows the list'), 'has another check to make by now'],
+  ])('%s that comes while the checks are sent holds back the line of the Epic', async (_what, meanwhile, why) => {
+    expect(await acceptWhile(meanwhile)).toEqual({ sent: 2, total: 3, refused: expect.stringContaining(why) as unknown })
+    expect(texts).toHaveLength(2)
+  })
+
+  it('a check recorded while the others are sent holds back nothing', async () => {
+    const recorded = '- [x] (manual) The panel shows the list\n  - evidence: owner-check pass · 2026-12-28: accepted by use, not checked · mac stable · abcdef1'
+    expect(await acceptWhile(() => (rows[0]!.items = [recorded]))).toEqual({ sent: 3, total: 3, refused: null })
+  })
+
   it('a second click while the first is being sent is refused', async () => {
     sixteenDays()
     const service = makeService()
@@ -469,6 +518,25 @@ describe('Not yet', () => {
     expect(JSON.parse(readFileSync(byUsePath(projectDir), 'utf8'))).toEqual({ notYet: [] })
     usedFrom(commit('more'), 0, 0)
     expect(await cards(makeService())).toEqual([])
+  })
+
+  it('a folder that cannot be written does not stop the queue', async () => {
+    sixteenDays()
+    const service = makeService()
+    await cards(service)
+    await notYet(service)
+    // A folder in the place of the file: no write gets there.
+    renameSync(byUsePath(projectDir), join(scratch, 'moved.json'))
+    mkdirSync(join(byUsePath(projectDir), 'taken'), { recursive: true })
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    rows.push({ num: 3, state: 'done', items: ['- [ ] (manual) The badge counts'] })
+    await publish(service)
+    const shown = (await service.get()).groups.flatMap((group) => group.rows).map((each) => each.ticket.num)
+    expect(shown).toContain(3)
+    await publish(service)
+    // Said once: the answer is dropped from memory.
+    expect(warned.mock.calls.filter(([text]) => String(text).includes('"Not yet" answers'))).toHaveLength(1)
+    warned.mockRestore()
   })
 
   it('is refused for an Epic without a card', async () => {

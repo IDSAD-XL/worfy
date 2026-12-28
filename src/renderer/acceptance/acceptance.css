@@ -94,6 +94,8 @@
   background: var(--selected);
 }
 .w-acc-row:focus-visible,
+.w-acc__heading:focus-visible,
+.w-by-use:focus-visible,
 .w-acc-group__title button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

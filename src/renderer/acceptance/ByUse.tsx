@@ -3,7 +3,7 @@
 // and which checks (src/shared/acceptance/by-use.ts) and computes the card again at the click. The card says what worfy
 // does not know, lists every check with a box to untick, and those that stay with the owner with the reason. Nothing is
 // closed without the click, and there is no notification and no count for these cards.
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { STAY_TEXT, daysText } from '../../shared/acceptance/by-use'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
@@ -24,9 +24,10 @@ const checks = (count: number): string => `${count} check${count === 1 ? '' : 's
 const refOf = ({ num, item }: ByUseItem): string => `${String(num).padStart(2, '0')} · ${item}`
 /** By its text too: another check that takes the number is not the one unticked. */
 const keyOf = ({ num, item, text }: ByUseItem): string => `${num} ${item} ${text}`
+const cardKey = ({ projectId, epic }: ByUseCard): string => `${projectId} ${epic}`
 const textOf = ({ text }: ByUseItem): string => plainText({ text, manual: true })
 
-function Card({ card, onWrong }: { card: ByUseCard; onWrong: (item: ByUseItem) => void }) {
+function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: ByUseItem) => void; onAnswered: () => void }) {
   const { projectId, epic, items, epicLine, stay } = card
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set())
   const [sending, setSending] = useState(false)
@@ -48,6 +49,7 @@ function Card({ card, onWrong }: { card: ByUseCard; onWrong: (item: ByUseItem) =
   // The card goes with the first check sent, so what became of the click is said by a toast.
   const accept = async (): Promise<void> => {
     setSending(true)
+    onAnswered()
     const result = await invoke('acceptance.byUseAccept', { projectId, epic, items: picked })
     setSending(false)
     if (!result.ok) showToast({ kind: 'error', text: `Nothing was accepted: ${readableReason(result.error)}` })
@@ -55,6 +57,7 @@ function Card({ card, onWrong }: { card: ByUseCard; onWrong: (item: ByUseItem) =
     else showToast({ kind: 'success', text: `${checks(result.value.sent)} of ${epic} went to the Orchestrator as accepted by use` })
   }
   const notYet = async (): Promise<void> => {
+    onAnswered()
     const result = await invoke('acceptance.byUseNotYet', { projectId, epic })
     if (!result.ok) showToast({ kind: 'error', text: readableReason(result.error) })
   }
@@ -65,7 +68,7 @@ function Card({ card, onWrong }: { card: ByUseCard; onWrong: (item: ByUseItem) =
     </Button>
   )
   return (
-    <section className="w-by-use" aria-label={`Accept ${epic} by use`} data-testid="by-use-card" data-epic={epic}>
+    <section className="w-by-use" tabIndex={-1} aria-label={`Accept ${epic} by use`} data-testid="by-use-card" data-epic={epic}>
       <h2 className="w-by-use__title">
         {epic}: in your Stable copy for {daysText(card.days)}, worfy used on {card.used} of them. No Fail and no open rework Ticket.
       </h2>
@@ -119,9 +122,26 @@ function Card({ card, onWrong }: { card: ByUseCard; onWrong: (item: ByUseItem) =
   )
 }
 
-/** The cards; nothing without one. `focusWords`: puts the focus into the comment of the check selected in the panes below. */
-export function ByUseCards({ cards, focusWords }: { cards: readonly ByUseCard[]; focusWords: () => void }) {
+/**
+ * The cards; nothing without one. `focusWords`: puts the focus into the comment of the check selected in the panes below;
+ * `focusList`: onto the list there.
+ */
+export function ByUseCards({ cards, focusWords, focusList }: { cards: readonly ByUseCard[]; focusWords: () => void; focusList: () => void }) {
   const [all, setAll] = useState(false)
+  const list = useRef<HTMLDivElement>(null)
+  /** The card the owner answered last and its place: it goes when main sends the queue, and takes the focus with it. */
+  const answered = useRef<{ key: string; at: number } | null>(null)
+  useLayoutEffect(() => {
+    if (answered.current === null || cards.some((card) => cardKey(card) === answered.current?.key)) return
+    const { at } = answered.current
+    answered.current = null
+    // The owner went on to something else meanwhile: the focus stays there.
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    const drawn = list.current?.querySelectorAll<HTMLElement>('[data-testid="by-use-card"]')
+    const next = drawn?.[Math.min(at, drawn.length - 1)]
+    if (next === undefined) focusList()
+    else next.focus()
+  }, [cards, focusList])
   if (cards.length === 0) return null
   const shown = all ? cards : cards.slice(0, SHOWN)
   const wrong = ({ projectId, epic }: ByUseCard, { num, item }: ByUseItem): void => {
@@ -130,9 +150,9 @@ export function ByUseCards({ cards, focusWords }: { cards: readonly ByUseCard[];
     else showToast({ kind: 'error', text: 'This check is not in the list any more' })
   }
   return (
-    <div className="w-by-use-list" data-testid="by-use">
-      {shown.map((card) => (
-        <Card key={`${card.projectId} ${card.epic}`} card={card} onWrong={(item) => wrong(card, item)} />
+    <div ref={list} className="w-by-use-list" data-testid="by-use">
+      {shown.map((card, at) => (
+        <Card key={cardKey(card)} card={card} onWrong={(item) => wrong(card, item)} onAnswered={() => (answered.current = { key: cardKey(card), at })} />
       ))}
       {cards.length > shown.length ? (
         <Button variant="link" onClick={() => setAll(true)} data-testid="by-use-more">

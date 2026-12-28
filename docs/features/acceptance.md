@@ -350,7 +350,8 @@ line says only **merged #N** (or **merged** for a Ticket done without a PR) or *
 An Epic of worfy itself that ran in the owner's Stable copy for two weeks without a complaint can be accepted with one
 click, without going through its checks. worfy closes nothing by itself: it draws a card, and the owner answers it.
 
-**The card** stands above the panes; with one, the whole view scrolls. Three cards are shown, the rest after **Show N
+**The card** stands above the panes; with one, the whole view scrolls, opens on the cards, and
+moves to a row only when the owner chooses it. Three cards are shown, the rest after **Show N
 more**, the Epic longest in the copy first. There is no notification for a card and no count on the View button. It says:
 
 - "<epic>: in your Stable copy for 16 days, worfy used on 12 of them. No Fail and no open rework Ticket." From 30 days on
@@ -367,7 +368,9 @@ more**, the Epic longest in the copy first. There is no notification for a card 
 this Machine's platform, the copy `stable` and its commit. The owner's words are always the same and always in English:
 "accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them". So a line written this way is never
 taken for a check somebody made. Main computes the card again at the click and refuses one that no longer holds, a Fail
-that came since for example; a toast says what went and what did not. While Autopilot runs in the Project the button is
+that came since for example. It computes it once more before the line that the owner accepted the Epic: with a Fail or
+another check that came while the others were sent, that line does not go. A toast says what went and what did not. After
+Accept and **Not yet** the focus goes to the card that takes the place, and to the list when none is left. While Autopilot runs in the Project the button is
 inactive, as Pass is.
 
 **Not yet** hides the card for 14 days, also after a restart. A Ticket of the Epic merged meanwhile ends that, as it
@@ -381,7 +384,7 @@ begins the count of days again.
    acceptance.
 3. No manual item has a `fail` as its last line, a `fail` dated within these days, or one without a date that no `pass`
    followed.
-4. The Stable copy has had the whole Epic for at least 14 days, and worfy was used on at least 7 of them. A day counts once
+4. The Stable copy has had the whole Epic for at least 14 days, and worfy was used on at least 7 of them. The first day counts neither as passed nor as used. A day counts once
    a window of worfy had the focus on it: a night of Autopilot does not.
 5. At least one check is left that the click may close.
 6. No decision on its checks is on its way, and no "Not yet" is in force.
@@ -391,14 +394,19 @@ too many leaves one check more to look at.
 
 | Reason on the card | How worfy knows |
 |---|---|
-| needs another machine or another build | the `needs:` line names another platform or a copy other than `stable`; or the text names Windows, Linux, a PC, a Linked machine, a dev build |
-| asks for your decision | the text says confirm, approve, decide or names an ADR |
-| is about security or access | the text or the Ticket's title speaks of a password, a secret, a token, a key, Masking, a permission, an account, signing in |
-| may lose data or cannot be undone | the text says delete, remove, lose, restore, move, migrate, roll back, merge, push |
+| needs another machine or another build | the `needs:` line names another platform or the copy `dev` or `ci`; or the text names Windows, Linux, a PC, a Linked machine, another or a second machine, a dev build |
+| asks for your decision | the text says confirm, approve, decide, choose a variant, or names an ADR |
+| is about security or access | the text or the Ticket's title speaks of a password, a secret, a token, a key, OAuth, Masking, a permission, an account, signing in |
+| is about money | the text says cost, price, bill, USD, or names the Console |
+| needs a set-up by hand | the text names a sandbox or a test Project, something broken on purpose or done by hand, Wi-Fi, a Mac asleep, a third start; or it has a command in a code span (`ps`, `git`, `gh`, `ticket`, `node` and others); or it is about review comments on GitHub or in a draft |
+| may lose data or cannot be undone | the text says delete, remove, erase, overwrite, discard, lose, restore, move, migrate, roll back, merge, push |
+| does not name the Stable copy | there is a `needs:` line, and its copy is not `stable`: `needs: mac` alone may be a bill, a report or another app |
 | has a line worfy cannot read | a `needs:` or an Evidence line of the item does not read |
 
 The last Pass on an acceptance Ticket also closes the Ticket: the skill `owner-check` runs `ticket done` for it in the
-same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too.
+same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too. A Ticket without a
+`Blocked by:` line, or one `ticket done` refuses, stays open, and the skill says so. The skill refuses a Pass on the line
+that the owner accepted the Epic while another manual item of the Epic waits, and names those items.
 
 #### On a Linked machine
 
@@ -409,7 +417,7 @@ nor Not yet can be called over the link.
 
 - worfy keeps the days itself, from the first version with this feature on: `stable-builds.json` in its data folder has, per
   build of the Stable copy, the local days a window had the focus on. Only the packaged Stable copy writes it, once a day
-  per build; days older than 90 are dropped. The history is never filled in backwards, so the first card can come two weeks
+  per build; days older than 90 are dropped, and so are days later than today, which a wrong clock left. The history is never filled in backwards, so the first card can come two weeks
   after that version is installed.
 - Whether a build has the whole Epic is read from the Tickets in the tree of its commit: every Ticket that is done in the main
   branch now is done there too. The documents PR that writes `Status: done` is merged after the code, so the code is there

@@ -154,7 +154,14 @@ describe('what stays with the owner', () => {
     ['(manual) The panel on the PC shows the list', 'machine'],
     ['(manual) The Linked machine shows the list', 'machine'],
     ['(вручную) Список в dev-сборке', 'machine'],
+    ['(вручную) Открой Project другой машины', 'machine'],
+    ['(вручную) Список на втором Mac', 'machine'],
+    ['(manual) Open the list on another machine', 'machine'],
+    ['(manual) The second Mac shows the list', 'machine'],
     ['(вручную) Владелец подтвердил названия', 'decision'],
+    ['(вручную) Выбрать вариант карточки', 'decision'],
+    ['(вручную) Выбери один вариант', 'decision'],
+    ['(manual) Choose a variant of the card', 'decision'],
     ['(вручную) Утвердить цвета', 'decision'],
     ['(вручную) Это решение без владельца не принять', 'decision'],
     ['(вручную) Prompt-ов нет, решение за владельцем', 'decision'],
@@ -174,6 +181,37 @@ describe('what stays with the owner', () => {
     ['(manual) The token is hidden', 'security'],
     ['(manual) A permission request', 'security'],
     ['(manual) Sign in with a code', 'security'],
+    ['(manual) The API key is accepted', 'security'],
+    ['(manual) OAuth ends in the browser', 'security'],
+    ['(вручную) Расход за месяц', 'money'],
+    ['(вручную) Стоимость и цена запуска', 'money'],
+    ['(manual) The cost of the month in USD', 'money'],
+    ['(manual) The price is shown', 'money'],
+    ['(manual) Open the Console', 'money'],
+    ['(вручную) Открой sandbox Project', 'setup'],
+    ['(вручную) Список тестового Project-а', 'setup'],
+    ['(вручную) Подложи пустой файл', 'setup'],
+    ['(вручную) Сломанный файл назван', 'setup'],
+    ['(вручную) Поставь старую версию руками', 'setup'],
+    ['(вручную) Усыпи Mac на час', 'setup'],
+    ['(вручную) Вопрос на третьем старте', 'setup'],
+    ['(manual) Open a test project', 'setup'],
+    ['(manual) Install the old one by hand', 'setup'],
+    ['(manual) Turn the Wi-Fi off', 'setup'],
+    ['(manual) The Mac was asleep for an hour', 'setup'],
+    ['(manual) Look with `ps -p 71`', 'setup'],
+    ['(manual) Look with `pgrep -lP 71`', 'setup'],
+    ['(manual) Type `bin/ticket block shop 01`', 'setup'],
+    ['(manual) `git status` is empty', 'setup'],
+    ['(manual) `kill 71` ends it', 'setup'],
+    ['(вручную) На GitHub до Submit нет комментариев', 'setup'],
+    ['(manual) Add comments to your draft', 'setup'],
+    ['(вручную) Стереть заметку', 'loss'],
+    ['(вручную) Очистить список', 'loss'],
+    ['(вручную) Файл перезаписан', 'loss'],
+    ['(manual) Erase the note', 'loss'],
+    ['(manual) Overwrite the file', 'loss'],
+    ['(manual) Discard the note', 'loss'],
     ['(вручную) Удалить заметку', 'loss'],
     ['(вручную) Ничего не потеряно', 'loss'],
     ['(вручную) Восстановить Canvas', 'loss'],
@@ -192,8 +230,39 @@ describe('what stays with the owner', () => {
     expect(reason(text.toUpperCase(), { needs: { platform: 'mac', copy: 'stable' } })).toBe(expected)
   })
 
-  it.each(['(вручную) Панель показывает три строки', '(manual) The panel shows three rows', '(вручную) Настройка включена', '(manual) Zoom in and out', '(manual) The epic opens'])('%s may be closed', (text) => {
+  it.each(['(вручную) Панель показывает три строки', '(manual) The panel shows three rows', '(вручную) Настройка включена', '(manual) Zoom in and out', '(manual) The epic opens', '(manual) `shop` and `ticket-list` are shown', '(вручную) Комментарий под строкой', '(manual) The GitHub tab opens', '(вручную) Список по центру'])('%s may be closed', (text) => {
     expect(reason(text)).toBeNull()
+  })
+
+  // Checks written in Tickets of this repository that two weeks of use say nothing about: each was offered once.
+  const STABLE = { platform: 'mac', copy: 'stable' } as const
+  const MAC = { platform: 'mac', copy: null } as const
+  it.each<[string, EvidenceItem['needs'], string]>([
+    ['(вручную) Сделай: открой Console → Usage за каждый месяц → Должно быть: расход кредитов за месяц не больше N USD.', MAC, 'money'],
+    ['(вручную) Сделай: открой сводки двух полных прогонов подряд в истории прогонов → Должно быть: та же модель и тот же judge, видно изменение по каждому case-у, «k из n» с интервалом.', MAC, 'copy'],
+    ['(вручную) Сделай: открой отчёт пилота как внешний человек → Должно быть: четыре метрики заголовка с интервалами, доля решённых, цена и минуты на решённую задачу по веткам, рабочие ссылки на задачи, grader-ы и сырые результаты.', MAC, 'money'],
+    ['(вручную) Сделай: в приложении Claude открой список запланированных задач → Должно быть: в описании — запуск `node scripts/guide-lag.mjs`.', MAC, 'setup'],
+    ['(вручную) Сделай: подложи сломанный `hooks.json` в копию Harness и открой Session → Должно быть: notice «Harness did not load»; Autopilot на Claude Code не стартует и называет причину.', STABLE, 'setup'],
+    ['(вручную) На Mac владельца, в sandbox Project-е: вызов handler-а с настоящим `profile-set` пишет поле; `profile --field workflow.ci_check` печатает предложенное значение.', null, 'setup'],
+    ['(вручную) На Mac владельца Session предлагает `workflow.ci_check`, карточка появляется в Session view и в Needs you, Accept пишет поле, и `profile --field workflow.ci_check` печатает значение.', null, 'setup'],
+    ['(вручную) На Mac владельца после обновления Harness: агент в Session делает `profile-set --field workflow.ci_check --set …`, guard отказывает и советует `profile_propose`.', null, 'setup'],
+    ['(вручную) На стабильной копии Autopilot проводит одну Wave тестового Project. Агент-наблюдатель через computer use снимает экран раз в 10 минут.', null, 'setup'],
+    ['(вручную) Сделай: оставь Stable worfy открытым на час, потом посмотри PR inbox и `gh api rate_limit` → Должно быть: PR inbox и CI обновляются, остаток REST-квоты не у нуля.', STABLE, 'setup'],
+    ['(вручную, после влития) На Stable copy идёт долгий ход настоящего Claude Code. До Force stop записан pid процесса: `pgrep -lP <pid worfy>`. После ответа Force stop `ps -p <старый pid>` его не находит.', null, 'setup'],
+    ['(вручную) Stable copy: `ticket block <epic> <NN> "приёмка" --waits owner` на Ticket-е тестового Project-а — уведомление приходит, клик открывает доску.', null, 'setup'],
+    ['(вручную) При старте Stable copy: точка на version chip-е, Settings → Health — красная строка «worfy version»; без сети (Wi-Fi выключен) — ни ошибок, ни toast-ов.', null, 'setup'],
+    ['(вручную) Отстаёт только Harness (поставить Harness старше руками): акцентная кнопка Harness с точкой, toast «Harness out of date», «Update Harness» с диалогом согласия.', null, 'setup'],
+    ['(вручную) Сделай: Start review ▾ → Agent review на другом PR → Должно быть: комментарии агента на строках с «Written by the agent», «The agent suggests: …»; переключатель диалога на Comment; на GitHub до Submit — ничего.', STABLE, 'setup'],
+    ['(вручную) Сделай: Ask the agent to add comments к своему черновику, затем Take over → Должно быть: свои комментарии не тронуты, Session остановлена, записи агента остались.', STABLE, 'setup'],
+    ['(вручную) Сделай: прерви Run перезапуском worfy → Должно быть: после одного перезапуска Run продолжается сам, просьбы Resume нет. Просьба Resume приходит в Needs you только на третьем старте за час.', STABLE, 'setup'],
+    ['(вручную) Сделай: усыпи Mac через время run-а на 1–2 часа и разбуди → Должно быть: один catch-up run с пометкой «Catch-up for …».', STABLE, 'setup'],
+    ['(вручную) Сделай: в Stable worfy открой Project другой машины, в Code story задай вопрос к строке, ответ на который идёт дольше 30 секунд → Должно быть: ответ показан под строкой.', STABLE, 'machine'],
+  ])('not by use: %s', (text, needs, expected) => {
+    expect(reason(text, { needs })).toBe(expected)
+  })
+
+  it('pictures of a page in both themes and languages may be closed: the owner asked not to be asked about small old checks', () => {
+    expect(reason('(вручную) Снимки Topic-а Sessions: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Sessions.')).toBeNull()
   })
 
   it('a needs line of another platform or another copy stays; one of this machine and the Stable copy does not', () => {
@@ -202,7 +271,9 @@ describe('what stays with the owner', () => {
     expect(reason(text, { needs: { platform: 'mac', copy: 'dev' } })).toBe('machine')
     expect(reason(text, { needs: { platform: 'mac', copy: 'ci' } })).toBe('machine')
     expect(reason(text, { needs: { platform: 'mac', copy: 'stable' } })).toBeNull()
-    expect(reason(text, { needs: { platform: 'mac', copy: null } })).toBeNull()
+    expect(reason(text, { needs: { platform: 'mac', copy: null } })).toBe('copy')
+    expect(reason(text, { needs: { platform: 'mac', copy: 'installed' } })).toBe('copy')
+    expect(reason(text, { needs: { platform: 'windows', copy: null } })).toBe('machine')
     expect(reason(text, { needs: { platform: 'windows', copy: 'stable' } }, 'The list', 'windows')).toBeNull()
     expect(reason('(manual) The panel on the Mac shows the list', {}, 'The list', 'windows')).toBe('machine')
   })
@@ -220,7 +291,7 @@ describe('what stays with the owner', () => {
 
   it('a text of 100,000 equal characters is read in no time', () => {
     const started = performance.now()
-    for (const each of ['а', 'a', ' ', 'dev ', 'реш']) reason(each.repeat(100_000))
+    for (const each of ['а', 'a', ' ', 'dev ', 'реш', 'выбрать ', '`', '`a/', 'a/', 'pick a ']) reason(each.repeat(100_000))
     expect(performance.now() - started).toBeLessThan(2_000)
   })
 })

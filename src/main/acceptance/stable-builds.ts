@@ -34,21 +34,18 @@ export function readStableBuilds(dataDir: string): StableBuild[] {
 }
 
 /**
- * Keeps that the build `commit` was used at `now`; answers whether anything was written: once a day per build. A clock set
- * back before the last day kept writes nothing, so a wrong date never makes a run of builds look older.
+ * Keeps that the build `commit` was used at `now`; answers whether anything was written: once a day per build. Days later
+ * than today come from a clock that was wrong and are dropped, so a clock that ran ahead once does not stop the count.
  */
 export function recordUse(dataDir: string, commit: string, now: number): boolean {
   const today = dayOf(now)
-  const builds = readStableBuilds(dataDir)
-  const last = builds.at(-1)
-  const lastDay = last?.days.at(-1)
-  if (lastDay !== undefined && today < lastDay) return false
-  if (last?.commit === commit) {
-    if (lastDay === today) return false
-    last.days.push(today)
-  } else builds.push({ commit, days: [today] })
+  const read = readStableBuilds(dataDir)
   const from = addDays(today, -KEEP_DAYS)
-  const kept = builds.map((build) => ({ ...build, days: build.days.filter((day) => day >= from) })).filter((build) => build.days.length > 0)
+  const kept = read.map((build) => ({ ...build, days: build.days.filter((day) => day >= from && day <= today) })).filter((build) => build.days.length > 0)
+  const last = kept.at(-1)
+  if (last?.commit !== commit) kept.push({ commit, days: [today] })
+  else if (last.days.at(-1) !== today) last.days.push(today)
+  else if (!read.some((build) => build.days.some((day) => day > today))) return false
   writeJsonFile(stableBuildsPath(dataDir), fileSchema, { builds: kept })
   return true
 }

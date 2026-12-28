@@ -377,8 +377,8 @@ export function AcceptanceView() {
   // A worfy on the window's Linked machine older than the view has no `acceptance.get`: say to update it there.
   const error = failed === null || elsewhere === null ? failed : (olderWorfyText('acceptance.get', failed, elsewhere) ?? failed)
   const frame = useRef<HTMLDivElement>(null)
-  /** A row was scrolled to since the view was opened. */
-  const opened = useRef(false)
+  const cards = state?.byUse ?? []
+  const withCards = cards.length > 0
   const row = (state?.groups ?? []).flatMap((group) => group.rows).find((each) => rowKey(each) === selected)
   // The model of the selected row's Project, kept while the rows of that Project are walked, and open only while the view
   // is on screen: an open model fetches the Project's main branch (src/main/workflow/watch.ts).
@@ -397,22 +397,25 @@ export function AcceptanceView() {
   }, [])
   useEffect(() => {
     const item = frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]')
-    item?.scrollIntoView?.({ block: 'nearest' })
-    // The view opens on the cards above the panes, unless it was opened on a row.
-    if (!opened.current && !jump && frame.current !== null) frame.current.scrollTop = 0
-    if (selected !== null) opened.current = true
+    // With cards above the panes the view scrolls as a whole: it opens on them, and only a row the owner chose moves it.
+    if (jump || !withCards) item?.scrollIntoView?.({ block: 'nearest' })
     if (jump) jumped()
     // The focus in the list follows the selection, so Enter on it never selects the row left behind.
-    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus()
-  }, [selected, jump])
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus({ preventScroll: true })
+  }, [selected, jump, withCards])
   const empty = state !== null && state.groups.every((group) => group.rows.length === 0)
-  const cards = state?.byUse ?? []
   const unread = state?.unread ?? []
   return (
-    <div ref={frame} className={cards.length > 0 ? 'w-acc w-acc--by-use' : 'w-acc'} data-testid="acceptance-view">
-      <h1 className="w-acc__heading">Acceptance</h1>
+    <div ref={frame} className={withCards ? 'w-acc w-acc--by-use' : 'w-acc'} data-testid="acceptance-view">
+      <h1 className="w-acc__heading" tabIndex={-1}>
+        Acceptance
+      </h1>
       {error !== null ? <p className="w-acc-error">{error}</p> : null}
-      <ByUseCards cards={cards} focusWords={() => frame.current?.querySelector<HTMLElement>('.w-acc-decision__words')?.focus()} />
+      <ByUseCards
+        cards={cards}
+        focusWords={() => frame.current?.querySelector<HTMLElement>('.w-acc-decision__words')?.focus()}
+        focusList={() => (frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]') ?? frame.current?.querySelector<HTMLElement>('.w-acc__heading'))?.focus()}
+      />
       {state === null && error === null ? <p className="w-acc-muted">Reading the Tickets…</p> : null}
       {unread.map(({ projectId, projectName, reason }) => (
         <p key={projectId} className="w-acc-error" data-testid="acceptance-unread">

@@ -121,7 +121,7 @@ export class BuildWalk {
     const builds = this.sources.builds()
     // A day ahead of today is a clock that was wrong: it counts for nothing.
     const days = new Set(builds.flatMap((build) => build.days).filter((day) => day <= today))
-    if (epics.length === 0 || ![...days].some((day) => day <= addDays(today, -BY_USE_DAYS)) || [...days].filter((day) => day >= from).length < BY_USE_USED_DAYS) return answers
+    if (epics.length === 0 || ![...days].some((day) => day <= addDays(today, -BY_USE_DAYS)) || [...days].filter((day) => day > from).length < BY_USE_USED_DAYS) return answers
     const source = await resolveSource(root, await this.sources.layout(root), { details: false, git: this.git })
     // Read from the working tree, no Ticket is known to be done in main.
     if (source.kind !== 'ref') return answers
@@ -142,7 +142,8 @@ export class BuildWalk {
         const first = [...run.days].sort()[0]
         if (first === undefined) continue
         const since = first < from ? from : first
-        answers.get(epic)!.use = { since, used: [...run.days].filter((day) => day >= since).length }
+        // The days that have passed are those after the first one: worfy is asked about the same days.
+        answers.get(epic)!.use = { since, used: [...run.days].filter((day) => day > since).length }
       }
     }
     return answers
@@ -188,8 +189,11 @@ export interface ByUseSent {
 
 /** What the click needs of the Acceptance service. */
 export interface ByUseGate {
-  /** The card of the Epic by the model as it is now, with the commit of the copy; throws when it is not offered any more. */
-  byUseOffer: (projectId: string, epic: string) => { offer: ByUseOffer; sha: string; platform: SeenOwnerCheck['platform'] }
+  /**
+   * The card of the Epic by the model as it is now, with the commit of the copy; throws when it is not offered any more.
+   * `sent`: the checks of this click that went already; their mark does not end the offer.
+   */
+  byUseOffer: (projectId: string, epic: string, sent?: readonly ByUseItem[]) => { offer: ByUseOffer; sha: string; platform: SeenOwnerCheck['platform'] }
 }
 
 const same = (a: ByUseItem, b: ByUseItem): boolean => a.num === b.num && a.item === b.item && a.text === b.text
@@ -201,7 +205,8 @@ const sending = new Set<string>()
  * "Accept N checks by use": every ticked check goes to the Orchestrator as "Record owner check", the line that the owner
  * accepted the Epic last. The card is computed again first, so a Fail that came since it was drawn refuses the click, and
  * so does a check that is not on the card or has other words now. The Epic's own line goes only with every other check:
- * one the owner left unticked still waits. A send that fails stops the rest; the answer says how many went.
+ * one the owner left unticked still waits. The sends take their time, so the card is computed once more before that line: a
+ * Fail or a new check that came meanwhile holds it back. A send that fails stops the rest; the answer says how many went.
  */
 export async function acceptByUse(gate: ByUseGate, ownerCheck: (projectId: string, decision: SeenOwnerCheck) => Promise<unknown>, { projectId, epic, items }: ByUseRequest): Promise<ByUseSent> {
   const key = `${projectId}\n${epic}`
@@ -221,7 +226,12 @@ export async function acceptByUse(gate: ByUseGate, ownerCheck: (projectId: strin
   const words = byUseWords(offer.days, offer.used)
   let sent = 0
   try {
-    for (const { num, item, text } of checks) {
+    for (const check of checks) {
+      if (check === line && sent > 0) {
+        const now = gate.byUseOffer(projectId, epic, checks).offer
+        if (now.epicLine === null || !same(now.epicLine, line) || !now.items.every((each) => checks.some((went) => same(went, each)))) throw new Error(`${epic} has another check to make by now, so it is not accepted as a whole`)
+      }
+      const { num, item, text } = check
       await ownerCheck(projectId, { epic, num, item, itemText: text, verdict: 'pass', platform, copy: 'stable', sha, words })
       sent += 1
     }
