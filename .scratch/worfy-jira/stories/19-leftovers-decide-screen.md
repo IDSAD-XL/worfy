@@ -11,20 +11,19 @@ story ушла из epic-а, ответ человека переставал с
 
 ## 2. Вопрос узнаётся по словам
 
-Code: `src/shared/jira/scoping.ts:306-313` · key lines: 306, 311
+Code: `src/shared/jira/scoping.ts:311-317` · key lines: 311, 314, 315
 
 ```ts
-  const repeated = asks.map((ask) => before?.questions.find((each) => each.flagged !== true && each.text === ask.text && sameTexts(each.about.filter((story) => inEpic.has(story)), ask.about) && sameTexts(wordsOf(each), wordsOf(ask)))?.id)
+  const repeated = asks.map((ask) => before?.questions.find((each) => each.flagged !== true && sameQuestion({ ...each, about: each.about.filter((story) => inEpic.has(story)) }, ask))?.id)
   const questions = asks.flatMap(({ named, ...ask }, at): ScopingQuestion[] => {
-    const same = repeated[at]
     // The model gave it twice.
-    if (same !== undefined && repeated.indexOf(same) !== at) return []
-    const id = idOf(same ?? (repeated.includes(named) ? undefined : named))
+    if (asks.findIndex((each) => sameQuestion(each, ask)) !== at) return []
+    const id = idOf(repeated[at] ?? (repeated.includes(named) ? undefined : named))
     return [{ id, ...ask, ...own(id) }]
   })
 ```
 
-- Что делает: сравнивает текст, оставшиеся в epic-е story и варианты с прежними вопросами. Совпало всё — вопрос получает прежний id, а второй такой же отбрасывается.
+- Что делает: сравнивает текст, оставшиеся в epic-е story и варианты с прежними вопросами. Совпало всё — вопрос получает прежний id. Второй такой же в одном ответе отбрасывается, и новый тоже.
 - Почему здесь: файл назван в Ticket-е. Id вопросам даёт эта функция, и ответы хранятся под ними.
 - Без него: прежний вопрос с ответом остаётся, рядом встаёт такой же новый, и story из ответа попадает в план дважды.
 - Требование: [Что делаем](../issues/19-leftovers-decide-screen.md#что-делаем)
@@ -51,7 +50,7 @@ export function earlierAnswers(decisions: Decisions, question: ScopingQuestion, 
 
 ## 4. Ответы проходят ту же Masking
 
-Code: `src/main/jira/research.ts:202-213` · key lines: 202, 205, 213
+Code: `src/main/jira/research.ts:207-218` · key lines: 207, 210, 218
 
 ```ts
   const mask = (held: Decisions) => masker.masked(store, id, { made, asked: last?.questions ?? [], told: partsOf(decisions), held: partsOf(held) }, RESEARCH_FIELDS, check)
@@ -76,7 +75,7 @@ Code: `src/main/jira/research.ts:202-213` · key lines: 202, 205, 213
 
 ## 5. Story ушла, ответ остался
 
-Code: `src/shared/jira/plan-state.ts:134-137` · key lines: 136
+Code: `src/shared/jira/plan-state.ts:144-147` · key lines: 146
 
 ```ts
   const still = (about: readonly string[]): string[] => about.filter((key) => keys.has(key))
@@ -89,7 +88,7 @@ Code: `src/shared/jira/plan-state.ts:134-137` · key lines: 136
 - Почему здесь: файл назван в Ticket-е; само правило дано в брифе и записано в «Итоге».
 - Без него: вопрос открывается снова, хотя изменился не он, а состав epic-а.
 - Требование: [Итог](../issues/19-leftovers-decide-screen.md#итог)
-- Риски и пробелы test-ов: story, которая вернулась в epic, снова открывает вопрос: ответ давали без неё.
+- Риски и пробелы test-ов: если модель включит вернувшуюся story в `about`, вопрос откроется снова, а прежний ответ встанет рядом.
 
 ## 6. Возвращаются только неудержанные свои слова
 
@@ -115,20 +114,20 @@ Code: `src/renderer/jira/useDecisions.ts:55-57` · key lines: 55
 
 ## 8. Как проверено
 
-- Пять изменённых файлов test-ов с `--repeats 9` — exit 0, 144 test-а.
-- Все test-ы Jira, `link-access`, `canvas-zoom` и пять общих проверок — exit 0, 844 test-а в 29 файлах.
-- 37 mutant-ов: 36 красных, один равнозначный, он назван в «Итоге».
-- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs.mjs` — exit 0.
+- Пять изменённых файлов test-ов с `--repeats 9` — exit 0, 151 test-ов.
+- Все test-ы Jira, `link-access`, `canvas-zoom` и пять общих проверок — exit 0, 851 test-ов.
+- 53 mutant-а: 52 красных, один равнозначный, он назван в «Итоге».
+- Проверка типов всех четырёх проектов, `pnpm lint` — exit 0.
 - Не запускались: полный `pnpm test`, gate fast, e2e и Windows.
 
 ## Проверить себя
 
 1. Модель сузила вопрос с трёх story до двух, а в следующий раз третья ушла из epic-а. Станет ли прежний ответ снова считаться?
    - Ответ: нет. Story убираются только у ответа, который считался до этого Research, а этот уже не считался.
-   - Строки: `src/shared/jira/plan-state.ts:134-137`
+   - Строки: `src/shared/jira/plan-state.ts:144-147`
 2. Зачем после Masking ещё раз читать номер ответов?
    - Ответ: Masking идёт с паузами, и человек может ответить за это время. Его ответ должен пройти ту же Masking, иначе он не совпадёт с вопросом.
-   - Строки: `src/main/jira/research.ts:202-213`
+   - Строки: `src/main/jira/research.ts:207-218`
 3. Модель вернула вопрос слово в слово, но с id другого вопроса. Чей ответ он получит?
    - Ответ: свой прежний. Слова решают раньше id, а чужой id остаётся тому, кому был дан.
-   - Строки: `src/shared/jira/scoping.ts:306-313`
+   - Строки: `src/shared/jira/scoping.ts:311-317`
