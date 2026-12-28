@@ -405,7 +405,7 @@ four modes.
 
 - **Continue the Session.** While the Assistant is on, a Session on the Canvas whose turn the Limits refused — not an
   Orchestrator and not a Session an Autopilot Run owns — waits for their reset, and its chat says "worfy: waiting for
-  the Limits, they reset at 06:02". A message from the user ends the wait. With On its own or Pre-approved, worfy sends
+  the Limits, they reset at 06:02". A message from the user ends the wait, and so do Limits reset before their time. With On its own or Pre-approved, worfy sends
   the Session a fixed text once the reset has passed ("Continue from where you stopped: the Limits refused your previous
   turn, and they have reset."). After a passing 429 of the API ([A passing 429](autopilot-faults.md#waiting-for-the-limits))
   it tries again in 30 minutes, and both the chat and the text speak of the API, not of the Limits. An Orchestrator is continued by Auto-continue instead ([Orchestrator
@@ -594,7 +594,8 @@ for the batch.
 limit. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
 only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily limit of automatic wakes", 1 to 200),
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
-midnight. A wake counts once it goes, also when its Session fails to start.
+midnight. A wake counts once it goes, also when its Session fails to start; one stamped on a later day, by a clock that was ahead, does not
+count today.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is

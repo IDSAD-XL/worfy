@@ -14,6 +14,10 @@ When the Limits refuse a turn of the Wave, the Wave does not end. The run waits 
 window: on a plan without it the run waits for the 7-day window. If no reset time is known, it tries again every 30
 minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
 
+When Claude's Limits are reset early or the plan is raised, the wait ends within a minute of the moment worfy learns of it: from an
+answer in any Session, or from its own usage request, which goes every 30 minutes while a window is refused. While another
+window still refuses, the run waits on. A wait on Codex goes to its reset time.
+
 With Auto-continue on for the Project, a known reset more than 24 hours away does not stop the run: it waits until that
 reset, for example 3 days for the 7-day window. While the continuation is more than 24 hours away, no turn runs and no
 background task lives, the run releases keep-awake ([ADR-0097](../adr/0097-far-limits-wait-releases-keep-awake.md)): the
@@ -505,12 +509,17 @@ the old one has exited, killed past a limit, so two processes never continue one
 ([ADR-0064](../adr/0064-orchestrator-relaunch-waits-for-old-process-exit.md)).
 
 **The wait goes by the wall clock.** The timer of a wait checks the time at least once a minute instead of using one long timeout,
-so a Machine that slept does not continue late by the time it slept.
+so a Machine that slept does not continue late by the time it slept. At each check it also asks whether the wait is over early:
+the window was refused when the wait began, and by newer data no window refuses now ([What ends a
+refusal](transcripts-and-usage.md#limits)). A 30-minute try that is more than 30 minutes away, because the clock was
+set back, goes at once.
 
 **What counts as a refusal.** A turn that ended with an error is refused by the Limits when the Session reported `rejected` during
 that turn, or when its error text is a refusal of the Limits. Claude Code reports the status only when it changes, so an old `rejected`
 does not turn a later error of another kind into a refusal. Rate limiting in a text that begins with "API Error:" is a passing
-429, not a refusal; a text that says "not your usage limit" is believed even over a `rejected` of the same turn.
+429, not a refusal; a text that says "not your usage limit" is believed even over a `rejected` of the same turn. A turn that ended
+well was not refused, whatever was reported: extra usage may have paid for it. Auto-continue, the waits of the Sessions on the
+Canvas and [scheduled runs](schedules.md) use the same check.
 
 ### Implementation
 
@@ -518,7 +527,8 @@ does not turn a later error of another kind into a refusal. Rate limiting in a t
 
 | Path | What it holds |
 |---|---|
-| `src/main/autopilot/limits-wait.ts` | The wait for the Limits, the wall-clock timer, the continuation text. |
+| `src/main/autopilot/limits-wait.ts` | The wait for the Limits, its early end, the wall-clock timer, the continuation text. |
+| `src/main/agent/limits-refusal.ts` | Whether the end of a turn is a refusal by the Limits. |
 | `src/main/autopilot/turn-retry.ts` | The retry after a temporary API error: the count, the timer, the continuation. The pauses, the refusals and the text are `src/shared/agent/continue-plan.ts`, which error is temporary `src/shared/agent/turn-failure.ts`. |
 | `src/shared/autopilot/resume-at.ts` | When a run continues after a refusal. Pure. |
 | `src/shared/autopilot/continuation.ts` | The texts of the ladder: the continuation line, the set-aside message, the status line words; the ceiling `MAX_CONTINUATIONS`. Pure. |

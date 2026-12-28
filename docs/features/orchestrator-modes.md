@@ -169,6 +169,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
   stays silent. The countdown asks for the run's wait first, then the manual one, and Retry now and Cancel go to
   whichever waits.
 - **The wait goes by the wall clock**, as a run's does: a Mac that slept does not continue late by the time it slept.
+  It ends early as a run's does too, when the Limits are reset before their time.
   A manual wait does not keep the Mac awake, unlike a run
   ([ADR-0034](../adr/0034-autopilot-keeps-display-awake.md)).
 
