@@ -222,7 +222,7 @@ describe('Start work and Unlink', () => {
     await started()
     await press('Unlink')
     const question = screen.getByRole('dialog', { name: 'Unlink ST-1?' })
-    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['its row In work', 'the texts of the epic and of its 2 stories, as last read from Jira', 'their comments', 'what Triage found, and your «Not now» with its reason'])
+    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['its row In work', 'the texts of the epic and of its 2 stories, as last read from Jira', 'their comments', 'what Triage and Research found, your answers to their questions, and your «Not now» with its reason'])
     expect(question.textContent).toContain('Nothing changes in Jira.')
     await press('Cancel', question)
     expect(screen.queryByRole('dialog')).toBeNull()

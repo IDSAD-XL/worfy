@@ -13,6 +13,7 @@
 //
 // The disk gets the result alone, in one step at the end, with the snapshot the Reader read (`base.json`).
 import { z } from 'zod'
+import { decided, type PlanChange, type Seen } from '../../shared/jira/plan-state'
 import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TICKETS_OF_CLASS, TRIAGE_ADVICE, type Triage, type TriageView } from '../../shared/jira/triage'
 import { given, isEmpty, type Given } from './context'
 import { outputSchemaOf, stateOf, type Findings } from './reader'
@@ -117,7 +118,15 @@ export class JiraTriages {
     return {
       goes: this.deps.masker(projectId).textGoes(),
       run,
-      result: scoping === undefined ? null : { ...scoping.triage, quotes: scoping.quotes, leftOut: scoping.suspicious, ...(scoping.research === undefined ? {} : { research: scoping.research }) },
+      result:
+        scoping === undefined
+          ? null
+          : {
+              ...scoping.triage,
+              quotes: scoping.quotes,
+              leftOut: scoping.suspicious,
+              ...(scoping.research === undefined ? {} : { research: scoping.research, decisions: store.decisions(id), taken: store.taken(id) }),
+            },
       notNow: link?.notNow ?? null,
       ...(link?.chosen === undefined ? {} : { chosen: link.chosen }),
     }
@@ -164,6 +173,39 @@ export class JiraTriages {
     const scoping = this.scoping(store, id)
     if (scoping?.triage.size === undefined || scoping.research !== undefined) return
     this.runs.begin(projectId, id, researchWork(this.deps.now))
+  }
+
+  /** Begins a Research of an epic that has one: Jira is read anew, and the person's answers go along. */
+  researchAgain(projectId: string, id: string): void {
+    const store = this.runs.store(projectId)
+    if (!this.runs.free(projectId, id) || store.link(id) === undefined || this.scoping(store, id)?.research === undefined) return
+    this.runs.begin(projectId, id, researchWork(this.deps.now, true))
+  }
+
+  /**
+   * Keeps what the person decided about the plan (worfy-jira ticket 09); no model is asked. False when `seen` is not what
+   * holds now, or the change names something that is not there: then nothing is kept. Their own words go through Masking
+   * first; what holds now is asked after that, in one step with the write, so of two windows the second is refused.
+   */
+  async decide(projectId: string, id: string, seen: Seen, change: PlanChange): Promise<boolean> {
+    const store = this.runs.store(projectId)
+    const project = this.deps.project(projectId)
+    const check = (): void => {
+      if (this.deps.project(projectId) !== project || store.link(id) === undefined) throw new Error('The epic is not In work any more.')
+    }
+    check()
+    const words = change.do === 'answer' ? change.answers.flatMap(({ answer }) => (answer.kind === 'other' ? [answer.text] : [])) : []
+    // An option is one of Research's own texts, masked already, and has to stay the same word for word.
+    const masked = words.length === 0 ? [] : await this.deps.masker(projectId).masked(store, id, words, [], check)
+    const kept: PlanChange = change.do === 'answer' ? { do: 'answer', answers: change.answers.map(({ question, answer }) => ({ question, answer: answer.kind === 'other' ? { kind: 'other', text: masked.shift() ?? '' } : answer })) } : change
+    const research = this.scoping(store, id)?.research
+    const decisions = store.decisions(id)
+    if (research === undefined || research.madeAt !== seen.madeAt || decisions.revision !== seen.revision) return false
+    const next = decided(decisions, research, kept)
+    if (next === null) return false
+    store.saveDecisions(id, next)
+    this.deps.changed(projectId, id)
+    return true
   }
 
   /** «Continue without it»: the facts go on, the texts the person saw do not. */

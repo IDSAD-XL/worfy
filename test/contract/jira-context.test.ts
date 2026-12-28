@@ -118,6 +118,7 @@ function start(): typeof call {
   })
   const triages = new JiraTriages({
     ...deps,
+    reread: (projectId, id, signal) => links.reread(projectId, id, signal),
     dataDir,
     masker: () => new JiraMasker(root, () => projectMaskingSettings(dataDir(), 'p1', words, 'plugin')),
     oneShot: (prompt, { outputSchema }) => {

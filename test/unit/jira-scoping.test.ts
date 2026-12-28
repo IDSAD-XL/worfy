@@ -105,6 +105,13 @@ describe('the answer of a Research', () => {
     expect(heldBy(questions[0]!)).toEqual([])
   })
 
+  it('a question has an id, by its place; one of a file from before the ids gets the same', () => {
+    const research = read({ questions: [question(), question({ text: ' ' }), question({ text: 'Another?' })] }, { asked: [{ story: null, text: 'Is it agreed?', why: '', flagged: true }] })
+    expect(research.questions.map(({ id, text }) => [id, text])).toEqual([['q1', 'Is it agreed?'], ['q2', question().text], ['q3', 'Another?']])
+    const before = { ...research, questions: research.questions.map((each) => ({ ...each, id: undefined })) }
+    expect(researchSchema.parse(JSON.parse(JSON.stringify(before)))).toEqual(research)
+  })
+
   it('a past change counts when git knows it, and its lines are those of git', () => {
     expect(read({ similar: [{ commit: 'a1b2c3d', why: 'It wrote 9000 lines.' }, { commit: 'fffffff', why: 'Made up.' }] }).similar).toEqual([{ commit: 'a1b2c3d', title: 'Export', source: 40, why: 'It wrote 9000 lines.' }])
   })
@@ -272,15 +279,21 @@ describe('scoping.md', () => {
     `)
   })
 
-  it('has each text that was found, but for what became of the nine topics', () => {
+  it('has each text that was found, but for what became of the nine topics and the ids of the questions', () => {
     const texts = (value: unknown): string[] => (typeof value === 'string' ? [value] : typeof value === 'object' && value !== null ? Object.values(value).flatMap(texts) : [])
     const found = read({ similar: [{ commit: 'a1b2c3d', why: 'A file too.' }] }, { asked: [{ story: 'ST-2', text: 'Skip the check of the size?', why: 'It drops a check.', flagged: true }] })
     const text = scopingText({ key: 'ST-1' }, scoping(found))
     const { topics, questions, ...rest } = found
-    const shown = texts([rest, questions.map(({ options, ...each }) => [each, options.map(({ text: words, consequence, basis }) => [words, consequence, basis])])])
+    const shown = texts([rest, questions.map(({ title, text: asked, why, where, about, options }) => [title, asked, why, where, about, options.map(({ text: words, consequence, basis }) => [words, consequence, basis])])])
     for (const each of shown) expect(text).toContain(each)
     expect(shown.length).toBeGreaterThan(30)
     for (const hidden of ['Reports as files.', 'A fact the person is not shown.', topics.cost.text]) expect(text).not.toContain(hidden)
+  })
+
+  it('has the answer of the person that Research counted', () => {
+    const before = { questions: read().questions, last: 1, own: new Map([['q1', 'Thirty days.']]) }
+    const again = researchOf({ ...researchAnswer(), questions: [{ ...question(), id: 'q1' }] }, { ...GIVEN, before })
+    expect(scopingText({ key: 'ST-1' }, scoping(again))).toContain('\n  - Before: ST-4\n  - Answer of the person, counted here: Thirty days.\n')
   })
 
   it('a question without options names the story it is about, and says of none that it waits', () => {

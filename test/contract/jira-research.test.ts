@@ -123,6 +123,7 @@ function start(oneShot: OneShot = claudeOneShotOver(claude, () => Promise.resolv
     oneShot,
     off: () => Promise.resolve(off),
     runDir: () => join(root, 'data', 'empty'),
+    reread: (projectId, id, signal) => links.reread(projectId, id, signal),
     onProjects: () => undefined,
     changed: () => undefined,
     now: () => new Date('2026-12-27T10:05:00.000Z'),

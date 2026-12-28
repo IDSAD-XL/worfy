@@ -2,6 +2,7 @@
 // what Research found (./scoping.ts). The texts are the models' words and quotes of the team's text, after Masking
 // (src/main/jira/masking.ts): placeholders stay.
 import { z } from 'zod'
+import { decisionsSchema } from './plan-state'
 import { researchSchema } from './scoping'
 import { jiraIdSchema, jiraKeySchema } from './types'
 
@@ -66,14 +67,16 @@ export type TextGoes = z.output<typeof goesSchema>
 
 /** The run is a Research (worfy-jira ticket 05); absent for a Triage. An epic has one run at a time. */
 const research = z.literal(true).optional()
+/** A Research made again (ticket 09): the last one stays on the screen meanwhile. */
+const again = z.literal(true).optional()
 
 const runSchema = z.discriminatedUnion('kind', [
   /** `activity`: what the model does now; null before it did anything. `part`: of a long epic, the part the Reader reads. */
-  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage', 'research']), research, activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
+  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage', 'research']), research, again, activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
   /** The Reader found a text that reads like an instruction to an agent: nothing goes on until the person decides. */
-  z.object({ kind: z.literal('waiting'), research, suspicious: z.array(suspiciousSchema).min(1) }),
+  z.object({ kind: z.literal('waiting'), research, again, suspicious: z.array(suspiciousSchema).min(1) }),
   /** `read`: the parts of the text the Reader answered about before the failure; the next run does not send them again. */
-  z.object({ kind: z.literal('failed'), research, message: text, read: z.object({ parts: z.number().int(), of: z.number().int() }).optional() }),
+  z.object({ kind: z.literal('failed'), research, again, message: text, read: z.object({ parts: z.number().int(), of: z.number().int() }).optional() }),
 ])
 
 /** All the Triage part of the view shows of one Jira epic. */
@@ -81,8 +84,16 @@ export const triageViewSchema = z.object({
   goes: goesSchema,
   /** The Triage or the Research that runs, waits or failed; null: none since worfy started, or it ended well. */
   run: runSchema.nullable(),
-  /** `research`: what Research found, once it was made. */
-  result: triageSchema.extend({ quotes: z.array(quote), leftOut: z.array(suspiciousSchema), research: researchSchema.optional() }).nullable(),
+  /** `research`: what Research found, once it was made; then `decisions` are the person's answers, and `taken` the stories that are in an Epic already. */
+  result: triageSchema
+    .extend({
+      quotes: z.array(quote),
+      leftOut: z.array(suspiciousSchema),
+      research: researchSchema.optional(),
+      decisions: decisionsSchema.optional(),
+      taken: z.array(z.object({ story: jiraKeySchema, epic: text })).optional(),
+    })
+    .nullable(),
   /** The person's decision «Not now». */
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).nullable(),
   /** The ids of the stories chosen for Scoping, of an epic with more than it takes (worfy-jira ticket 03). */

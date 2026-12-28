@@ -349,7 +349,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   | `epics/<id>/base.json` | snapshot, по которому сделан Scoping | да |
   | `epics/<id>/plans/<Epic>.json` | один план: его story, их основа, его Session, отметки «Ignore» | да |
   | `epics/<id>/placeholders.json` | таблица placeholder-ов Jira link-а: номер и значение; права 0600 в папке 0700 | да, настоящие значения |
-  | `epics/<id>/scoping.json`, `scoping.md`, `answers.json` | разбор полями и текстом; ответы человека и выбор story | да, цитаты |
+  | `epics/<id>/scoping.json`, `scoping.md` | разбор полями и текстом | да, цитаты |
+  | `epics/<id>/answers.json` | номер записи; ответы человека, каждый с вопросом, его story и текстами вариантов; story, которые человек вывел из плана. Research файл не меняет (Ticket 09) | да, тексты вопросов и вариантов от модели и свой текст человека, после Masking |
 
   - **Удаление.** «Unlink» удаляет папку `epics/<id>/` целиком. Удаление Project-а из worfy удаляет всю `jira/`, хотя остальные
     данные Project-а при этом остаются (кроме картинок Card, ADR-0120): это чужой текст, и без Project-а он не нужен.

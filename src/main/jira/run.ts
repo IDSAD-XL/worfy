@@ -10,7 +10,7 @@
 //     choice stops: it is not made anew;
 //   - each request has a limit of time, keeps no transcript, and starts in an empty folder outside every Project.
 //
-// No request calls Jira: the text is the snapshot ticket 01 keeps. A text goes to a model, and an answer to the
+// No request calls Jira: the text is the snapshot ticket 01 keeps. «Research again» alone reads it anew, before anything else. A text goes to a model, and an answer to the
 // disk, only through JiraMasker, which asks the settings of the Project anew each time.
 //
 // A run lives in the memory of main. After a restart, a Stop or a failure the disk is as it was and the view offers to begin
@@ -57,6 +57,8 @@ export interface ScopingRunsDeps {
   runDir: () => string
   /** Calls back after each change of the list of Projects. Asked for once, with the first run. */
   onProjects: (listener: () => void) => void
+  /** Reads an epic In work from Jira again and keeps it; a throw says why not, in words for the person. */
+  reread: (projectId: string, id: string, signal: AbortSignal) => Promise<void>
   /** Tells the windows that the Triage or the Research of an epic changed. */
   changed: (projectId: string, id: string) => void
 }
@@ -66,6 +68,8 @@ export interface Work {
   name: 'Triage' | 'Research'
   /** Its own request, after those of the Reader. */
   step: 'triage' | 'research'
+  /** There is a result already, and it stays until this one is made. Jira is read again first. */
+  again?: true
   /** What a failure leaves, for the person who waited until the limit. */
   left: string
   /** Asks and keeps the result; a throw is the failure the person reads. */
@@ -212,6 +216,10 @@ export class ScopingRuns {
       if (run.stop.signal.aborted) throw new Error(`${work.name} was stopped.`)
       if (this.deps.project(projectId) !== project || store.link(id) === undefined) throw new Error('The epic is not In work any more.')
     }
+    if (work.again === true) {
+      await this.deps.reread(projectId, id, run.stop.signal)
+      check()
+    }
     const base = store.snapshot(id)
     if (base === undefined) throw new Error('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
     const choices = store.choices(base)
@@ -329,4 +337,4 @@ export class ScopingRuns {
 }
 
 /** What a window has to know besides: which of the two buttons began it. */
-const viewOf = ({ name }: Work, view: TriageRun): TriageRun => (name === 'Research' ? { ...view, research: true } : view)
+const viewOf = ({ name, again }: Work, view: TriageRun): TriageRun => (name === 'Research' ? { ...view, research: true, ...(again === true ? { again } : {}) } : view)

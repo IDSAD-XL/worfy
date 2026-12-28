@@ -7,6 +7,9 @@
 //   epics/<id>/base.json        the snapshot Triage, or the Research after it, was made of: the team's text
 //   epics/<id>/scoping.json     the facts, quotes and answers of Triage and Research (scopingSchema), after Masking
 //   epics/<id>/scoping.md       the same as a text (./scoping-text.ts), without what reads like an instruction to an agent
+//   epics/<id>/answers.json     what the person decided on the Scoping screen (src/shared/jira/plan-state.ts), with the number
+//                               of the write; their own words after Masking
+//   epics/<id>/plans/<Epic>.json  an accepted plan: its stories as Jira had them then, the team's text. Read here; ticket 08 writes it
 //   epics/<id>/placeholders.json  the table of placeholders with the real values: 0600 in a 0700 folder
 //
 // `<id>` is the id of the issue, digits, since a key changes when an issue moves. Each file has a `version`: one of a
@@ -16,6 +19,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { decisionsSchema, NO_DECISIONS, type Decisions } from '../../shared/jira/plan-state'
 import { researchSchema } from '../../shared/jira/scoping'
 import { suspiciousSchema, triageSchema } from '../../shared/jira/triage'
 import { jiraIdSchema, jiraKeySchema, jiraRowSchema } from '../../shared/jira/types'
@@ -26,7 +30,7 @@ import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeFile, removeTree } from '../storage/remove'
 import { projectOf, type JiraChoices } from './context'
-import { jiraSnapshotSchema, rowOf, type JiraSnapshot } from './snapshot'
+import { issueSchema, jiraSnapshotSchema, rowOf, type JiraSnapshot } from './snapshot'
 
 /** The folder of the view in a Project's data folder: "Remove from list" deletes it (src/main/projects/store.ts). */
 export const JIRA_DIR = 'jira'
@@ -83,6 +87,17 @@ const scopingFields = z.object({
 })
 export type JiraScoping = z.output<typeof scopingFields>
 const scopingSchema = z.looseObject({ version: z.literal(VERSION), ...scopingFields.shape })
+
+const answersSchema = z.looseObject({ version: z.literal(VERSION), ...decisionsSchema.shape })
+
+/** An accepted plan of the epic; it has several when its stories were taken in parts. The file has the name of the Epic. */
+export const jiraPlanSchema = z.looseObject({
+  version: z.literal(VERSION),
+  /** The Epic in the Project the stories went to. */
+  epic: z.string().min(1),
+  /** The stories of the plan as they were read: what changed in Jira since is told by these, and Research never touches them. */
+  stories: z.array(issueSchema),
+})
 
 /** A file of a newer worfy: left as it is. */
 export class NewerJiraFile extends Error {
@@ -350,6 +365,37 @@ export class JiraStore {
       if (codeOf(error) === '') throw error
       throw new Error(`worfy could not keep the result: ${saveFailure(error)}.`, { cause: error })
     }
+  }
+
+  /** What the person decided about the plan; NO_DECISIONS before the first time. */
+  decisions(id: string): Decisions {
+    const kept = this.read(id, 'answers.json', answersSchema)
+    return kept === undefined ? NO_DECISIONS : { revision: kept.revision, answers: kept.answers, out: kept.out }
+  }
+
+  saveDecisions(id: string, decisions: Decisions): void {
+    this.linkOrThrow(id)
+    const before = this.read(id, 'answers.json', answersSchema)
+    try {
+      writeVersioned(join(this.epicDir(id), 'answers.json'), answersSchema, { ...before, ...decisions, version: VERSION })
+    } catch (error) {
+      if (codeOf(error) === '') throw error
+      throw new Error(`worfy could not keep your answer: ${saveFailure(error)}.`, { cause: error })
+    }
+  }
+
+  /** The stories the accepted plans of the epic took, each with the Epic it went to. */
+  taken(id: string): { story: string; epic: string }[] {
+    let names: string[] = []
+    try {
+      names = readdirSync(join(this.epicDir(id), 'plans')).filter((name) => name.endsWith('.json'))
+    } catch (error) {
+      if (!isMissing(error)) throw error
+    }
+    return names.toSorted().flatMap((name) => {
+      const plan = this.read(id, join('plans', name), jiraPlanSchema)
+      return plan === undefined ? [] : plan.stories.map(({ key }) => ({ story: key, epic: plan.epic }))
+    })
   }
 
   /**

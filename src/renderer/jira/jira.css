@@ -419,68 +419,412 @@ h3.w-jira__label {
   overflow-wrap: anywhere;
 }
 
-/* ── Research (ScopingPart.tsx), under Triage ── */
+/* ── Research (ScopingPart.tsx) ── */
 /* Triage and Research are sections of the epic; what is around both only keeps the focus. */
 .w-jira-scoping {
   display: contents;
 }
-.w-jira-scoping__outcome {
+
+/* ── the Scoping screen (ScopingPart.tsx, Questions.tsx, StoryBoard.tsx, SizeScale.tsx) ── */
+.w-jira-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.w-jira-plan p {
   margin: 0;
-  font-size: var(--text-15);
-  line-height: 20px;
+}
+.w-jira-plan__top,
+.w-jira-plan__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.w-jira-plan__verdict {
+  font-size: var(--text-20);
+  line-height: 25px;
+  font-weight: 650;
+}
+.w-jira-plan .w-jira-plan__outcome {
+  margin-top: 2px;
+  font-size: var(--text-13);
+  line-height: 18px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-jira-plan__size {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.w-jira-plan__right {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  container: w-jira-right / inline-size;
+}
+/* Beside each other once the epic has the room: 5 : 7, as the questions are text and the stories are cards. */
+@container w-jira-epic (min-width: 740px) {
+  .w-jira-plan__top {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    align-items: start;
+  }
+  .w-jira-plan__main {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+    column-gap: calc(var(--space-4) + var(--space-2));
+  }
+}
+.w-jira-plan .w-jira-state {
+  align-items: flex-start;
+}
+.w-jira-plan .w-jira-state__text > ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
+.w-jira-plan__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--row-height);
+  padding: 10px 0;
+  border-block: 1px solid var(--border);
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-jira-plan__again {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* The size. The range moves with an answer. */
+.w-jira-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--radius-chip);
+}
+.w-jira-scale__words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-jira-scale__track {
+  position: relative;
+  display: block;
+  height: 8px;
+  margin: 4px 0;
+  border-radius: 4px;
+  background: var(--border);
+}
+.w-jira-scale__range {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 4px;
+  background: var(--primary);
+  transition:
+    left 0.25s,
+    width 0.25s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-jira-scale__range {
+    transition: none;
+  }
+}
+.w-jira-scale__past,
+.w-jira-scale__mark {
+  width: 2px;
+  height: 16px;
+  background: var(--text-secondary);
+}
+/* A ring of the ground around the mark: it is seen on the range too. */
+.w-jira-scale__past {
+  position: absolute;
+  top: -4px;
+  margin-left: -1px;
+  box-shadow: 0 0 0 1px var(--bg);
+}
+.w-jira-scale__key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.w-jira-scale__mark {
+  flex: none;
+  height: 10px;
+}
+
+/* The questions. */
+.w-jira-decide,
+.w-jira-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.w-jira-decide__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.w-jira-decide__all {
+  margin-left: auto;
+}
+.w-jira-decide__head > .w-button,
+.w-jira-decide__more,
+.w-jira-question__next {
+  --button-height: 18px;
+}
+.w-jira-decide__more,
+.w-jira-question__next {
+  align-self: flex-start;
+}
+.w-jira-decide__list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+.w-jira-decide__list:empty {
+  display: none;
+}
+.w-jira-question {
+  border-top: 1px solid var(--border);
+}
+.w-jira-question__head {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-13);
+  line-height: 18px;
+  text-align: left;
+}
+.w-jira-question__number {
+  height: 18px;
+  border-radius: 50%;
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+  font-size: var(--text-11);
+  font-weight: 600;
+  text-align: center;
+}
+.w-jira-question--done .w-jira-question__number {
+  background: var(--ready-bg);
+  color: var(--ready-text);
+}
+.w-jira-question--team .w-jira-question__number {
+  background: var(--working-bg);
+  color: var(--working-text);
+}
+.w-jira-question__ask {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.w-jira-scoping__more {
-  display: block;
+.w-jira-question__head[aria-expanded='false']:is(.w-jira-question--done > *, .w-jira-question--team > *) .w-jira-question__ask {
+  font-weight: 400;
+  color: var(--text-secondary);
 }
-.w-jira-scoping__name {
-  margin-top: var(--space-1);
+.w-jira-question__head > .w-chip {
+  max-width: 120px;
+  height: auto;
+  min-height: 18px;
+  white-space: normal;
 }
-.w-jira-scoping__items {
-  gap: var(--space-2);
-}
-.w-jira-scoping__item,
-.w-jira-scoping__options > li {
+.w-jira-question__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
+  gap: 6px;
+  padding: 0 0 var(--space-3) 26px;
   font-size: var(--text-13);
   line-height: 18px;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
-.w-jira-scoping__item {
-  padding: 9px 10px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-node);
-  background: var(--surface);
+.w-jira-question__earlier {
+  padding: 6px 10px;
+  border-radius: var(--radius-button);
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
 }
-.w-jira-scoping__item p {
-  margin: 0;
+.w-jira-question__earlier .w-jira-muted {
+  color: inherit;
 }
-.w-jira-scoping__head {
+.w-jira-question__answers,
+.w-jira-question__options,
+.w-jira-question__own {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-jira-question__option {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px var(--space-2);
-  font-weight: 600;
 }
-.w-jira-scoping__head > .w-chip {
-  flex: none;
-  font-weight: 400;
+.w-jira-question__then {
+  display: block;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-muted);
 }
-.w-jira-scoping__head > span {
-  min-width: 0;
+.w-jira-area {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-13);
+  line-height: 18px;
+  resize: vertical;
 }
-.w-jira-scoping__options {
+
+/* The stories. */
+.w-jira-board__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+@container w-jira-right (min-width: 340px) {
+  .w-jira-board__columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container w-jira-right (min-width: 540px) {
+  .w-jira-board__columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.w-jira-board__column {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: var(--space-1) 0 0;
-  padding: 0 0 0 10px;
-  border-left: 2px solid var(--border-strong);
+  min-width: 0;
+}
+.w-jira-board__name {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.w-jira-story--lit {
+  border-color: var(--blocked-ring);
+  box-shadow: 0 0 0 1px var(--blocked-ring);
+}
+.w-jira-story__name,
+.w-jira-story__ask {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.w-jira-story__ask {
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: var(--radius-chip);
+}
+.w-jira-story__ask > .w-chip {
+  height: auto;
+  min-height: 18px;
+  white-space: normal;
+  text-align: left;
+}
+.w-jira-story__more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-jira-story__more > .w-button {
+  --button-height: 18px;
+  align-self: flex-start;
+  font-size: var(--text-12);
+}
+
+/* What else Research found. */
+.w-jira-records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.w-jira-records__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.w-jira-records__tab {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-jira-records__tab[aria-selected='true'] {
+  background: var(--selected);
+  color: var(--text);
+  font-weight: 600;
+}
+.w-jira-records__count {
+  font-variant-numeric: tabular-nums;
+}
+.w-jira-records__panel {
+  font-size: var(--text-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-jira-records__panel > ul {
+  margin: 0;
+  padding: 0;
   list-style: none;
+}
+.w-jira-records__panel li {
+  padding: 6px 0;
+}
+.w-jira-records__panel li + li {
+  border-top: 1px solid var(--border);
+}
+.w-jira-dialog--wide {
+  width: 620px;
+}
+.w-jira-dialog__told {
+  flex: 1;
+  align-self: center;
 }
 
 /* ── What the agents will get (ContextList.tsx) and the choice of stories (StoryChoice.tsx) ── */
