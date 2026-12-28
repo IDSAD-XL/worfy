@@ -226,7 +226,8 @@ test('rate_limit_event fills the toolbar bars, they survive a restart marked wit
     await expect(fiveHour).not.toHaveAttribute('data-stale', 'true')
     await expect(fiveHour).not.toHaveAttribute('title', /as of/)
     expect((await fiveHour.boundingBox())!.height).toBe(staleHeight)
-    await expect(animatedText(meter(second.window).getByTestId('limit-seven_day-value'))).toHaveText('9%')
+    // The status line does not lift a refusal of the server (worfy-polish ticket 528).
+    await expect(meter(second.window).getByTestId('limit-seven_day-value')).toHaveText('limit reached')
   } finally {
     await second.close()
   }

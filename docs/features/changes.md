@@ -44,7 +44,8 @@ comes from the Project's Profile, in this order:
 3. in a repository without `origin`, in a Project whose Tickets end with `local-green`, the local branch: the value of
    `worktree.base` without `origin/`, then the default branch, `main`, `master`.
 
-When no branch of these exists, the local `main` or `master` is tried in any Project. When there is none, the
+The Harness `preflight` goes by another order: a `worktree.base` that names no branch blocks it. When no branch of these
+exists, the local `main` or `master` is tried in any Project. When there is none, the
 repository's answer says there is no base and lists no files.
 
 #### Scopes

@@ -264,7 +264,8 @@ clicked, or the lines picked with **c**) and **Delete**.
 
 **A draft that could not be written** (a full disk): the change is taken and shown, and a notice above the diff says "The
 review draft is not written yet: <reason>. worfy tries again every 5 s, and when it quits". It goes once the file has the
-change; do not save the comment again. An Agent review whose start could not be written into the draft did not start, and
+change; do not save the comment again. When worfy quits and still cannot read or write the file, the file stays as it was: the
+changes that waited are lost, and the log says how many. An Agent review whose start could not be written into the draft did not start, and
 nothing of it is written later.
 
 **The bar Your review** at the bottom: "Your review · 3 pending comments on 2 files", or "5 comments (5 by the agent) on

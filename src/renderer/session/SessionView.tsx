@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { AgentEvent } from '../../shared/agent/events'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
+import { failureReason } from '../../shared/ipc/channels'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { turnBack, useSessionMode } from '../agent-turn/session-mode'
@@ -20,8 +20,7 @@ import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { showToast } from '../toast/toasts'
-import { apiDollars, permissionLabel, shareHeading } from './format'
-import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from './header-facts'
+import { apiDollars, shareHeading } from './format'
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
@@ -29,7 +28,7 @@ import { draftKey, readDraft } from './drafts'
 import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
-import { useOpenedSession, type OpenedTurn } from './navigation'
+import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
@@ -37,11 +36,11 @@ import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { bringCode, followQuotes, isTemporaryId, quoteKey } from './quote-store'
 import { transcriptRecords, useFork, withRecords } from './fork'
-import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
+import { SessionTabs } from './SessionTabs'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
@@ -49,17 +48,18 @@ import { useShowSession } from './shown-session'
 import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog } from './store'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
-import { HideToolsButton } from './HideToolsButton'
+import { DetailedButton } from './DetailedButton'
 import { SessionFind } from './SessionFind'
 import { pastSettled, useTranscriptFind } from './transcript-find'
-import { useSessionToolsHidden } from './transcript-view'
+import { useSessionDetailed } from './transcript-view'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
-// full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), model,
-// effort, permission mode and the share of the week (once its Cost), and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
-// servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the right the rail, made of the blocks in
-// rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
+// full, under the row of tabs of the Sessions open in the Project (SessionTabs.tsx, worfy-polish ticket 552). A header
+// with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), the share of the week (once its Cost), and an
+// Interrupt button; the transcript; the input field, whose bar holds the model, the effort and the permission mode
+// (composer/Pickers.tsx) and the chip of its MCP servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the
+// right the rail, made of the blocks in rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
 // or else the active Project's Orchestrator. The Orchestrator has the Project panel in place of the rail, whose
 // tab Session holds the rail's blocks (project-panel/ProjectPanel.tsx, worfy-project-panel ticket 03); every other
 // Session has «← Orchestrator» in its header. When main refuses to start the Orchestrator, «Starting the
@@ -67,7 +67,7 @@ import './session.css'
 // said over the view, as over the Canvas (worfy-project-panel ticket 11).
 //
 // The header's switch `Transcript | Sequence` (worfy-agent-turn ticket 05, agent-turn/) shows one turn of the Session
-// as a sequence diagram in place of the transcript, read from the Session's files; «Hide tools» is hidden meanwhile.
+// as a sequence diagram in place of the transcript, read from the Session's files; «Compact / Detailed» is hidden meanwhile.
 //
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
@@ -77,7 +77,7 @@ import './session.css'
 // A Product Session (a Session Node of kind `product`, worfy-product-session ticket 07) is headed
 // «Product Session» and has its own body (ProductSessionPanel.tsx): the Mind map, a divider and the
 // chat, with an agents strip in place of the rail and no Binding. As in the owner's prototype (ticket 19),
-// its header names the topic and has no Model, Effort, Permissions, Week or Hide tools, its chat has a
+// its header names the topic and has no Week or «Compact / Detailed», its chat has a
 // heading of its own and draws the conversation only, and its input field has no pickers, meter or queue.
 
 export interface SessionViewProps {
@@ -159,21 +159,6 @@ function ReadOnlyOrchestrator({ projectId, projectName, hint }: { projectId: str
   return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} />
 }
 
-/** The Session's model and permission mode as its last system/init and system/status said. */
-function sessionFacts(events: readonly AgentEvent[]): { model: string | null; permissionMode: string | null } {
-  let model: string | null = null
-  let permissionMode: string | null = null
-  for (const event of events) {
-    if (event.type === 'init') {
-      model = event.model
-      permissionMode = event.permissionMode
-    } else if (event.type === 'status' && event.permissionMode !== null) {
-      permissionMode = event.permissionMode
-    }
-  }
-  return { model, permissionMode }
-}
-
 interface SessionPanelProps {
   projectId: string
   projectName: string | undefined
@@ -194,7 +179,6 @@ function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disable
         <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
       </svg>
       Interrupt
-      <kbd className="w-session__kbd w-mono">esc</kbd>
     </button>
   )
 }
@@ -264,19 +248,18 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // a live event keeps its row as the turns before it grow or shrink.
   const firstIndex = log.first - (events.length - live.length)
   const history = useMemo(() => promptHistory(live), [live])
-  const facts = useMemo(() => sessionFacts(live), [live])
   const state = view?.state ?? 'starting'
   // A window that opened or reloaded after a request went out asks main for the open ones, so their cards
   // stand in the transcript, a Product Session's chat too (worfy-product-session ticket 30).
   const { unseen } = useWaitingRequests(sessionId, view === undefined ? null : state)
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
-  const { settings, modelPick, queue } = useSessionControls(sessionId)
+  const { queue } = useSessionControls(sessionId)
   // The SDK session id: the live id once it is Claude Code's own — a resumed Session's is a temporary
   // `pending-…` until system/init (src/main/agent/session.ts) — else the one the Session resumes.
   const claudeSessionId = sessionId !== null && !sessionId.startsWith('pending-') ? sessionId : (transcriptId ?? null)
   // A view choice of this screen, kept per Session (worfy-ui ticket 25), not one of the agent's picks above.
-  const [hideTools, setHideTools] = useSessionToolsHidden({ projectId, nodeId, liveId: sessionId, sessionId: claudeSessionId })
+  const [detailed, setDetailed] = useSessionDetailed({ projectId, nodeId, liveId: sessionId, sessionId: claudeSessionId })
   // The kind of a Session Node: its view's, else the one its Node saved, so the body does not change once the view arrives.
   const savedKind = savedNode?.data.kind
   const product = orchestrator === undefined && (nodeSession?.kind ?? savedKind) === 'product'
@@ -295,7 +278,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const find = useTranscriptFind({
     events,
     firstIndex,
-    hideTools,
+    compact: !detailed,
     product,
     log: logRef,
     source:
@@ -312,11 +295,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
             settle: loadPast,
           },
   })
-  // A model picked since the last system/init shows at once, as the picker shows it; the next
-  // init names the model it runs (store.ts, modelPick; worfy-week ticket 12). Claude Code's
-  // default model is «default» until then: only init says which model it stands for.
-  // An empty name reads as unknown («—»), as none does (worfy-polish 52).
-  const model = headerModel(modelPick, facts.model, view?.model ?? null)
   const heading = orchestrator !== undefined || nodeSession === undefined ? 'Orchestrator' : product ? 'Product Session' : 'Session'
   // The Vendor whose agent runs the Session, the Orchestrator's too (worfy-multi-vendor ticket 24, worfy-polish ticket
   // 310): its view's, else the one its Node saved, Claude Code for a Node saved without one.
@@ -327,10 +305,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const conversationVendor = orchestratorNode && claudeSessionId !== sessionId ? savedVendor : vendor
   // «orch» is the Orchestrator's alone (worfy-daily ticket 24); any other Session answers by its Vendor's name, «claude» or «codex».
   const assistantLabel = orchestrator !== undefined || orchestratorNode ? 'orch' : vendorLabel(vendor, 'agent')
-  // A Codex Session with no level picked shows its model's default level (header-facts.ts; worfy-polish 52).
-  const runningModel = headerModel(null, facts.model, view?.model ?? null)
-  const codexModels = useCodexModels(sessionId, vendor, runningModel)
-  const effort = headerEffort(settings?.effort ?? null, vendor, codexDefaultEffort(codexModels, modelPick, runningModel))
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
@@ -361,6 +335,15 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
+  // Starts a Session that was closed, for the message that comes: the Orchestrator after «Stop Sessions and change» of
+  // the Project's account, a Session Node after its Close (worfy-polish ticket 539).
+  const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {
+    const channel = orchestrator === undefined ? 'sessions.start' : 'orchestrator.open'
+    const result = await (orchestrator === undefined ? invoke('sessions.start', { projectId, nodeId }) : invoke('orchestrator.open', { projectId }))
+    if (!result.ok) return { error: readableReason(failureReason(channel, result.error)) }
+    return result.value.sessionId === null ? { error: 'The Session is not running' } : { sessionId: result.value.sessionId }
+  }
+
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
   // once, or after the running turn when it waits in the queue. The comments of the round go in it,
   // before the field's text (QuoteComments.tsx, compose); they wait for that event to stay as sent
@@ -373,8 +356,15 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
       return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty, outgoing.masking)
     }
+    // To a live Session the message goes at once.
+    if (view?.state !== 'closed') return sendTo(sessionId, outgoing)
+    const started = await startClosed()
+    return 'error' in started ? started.error : sendTo(started.sessionId, outgoing)
+  }
+
+  const sendTo = async (sessionId: string, outgoing: OutgoingMessage): Promise<string | null> => {
     // Without comments the message goes at once, with no wait for main (a command too).
-    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
+    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing, sessionId)
     if ('error' in composed) return composed.error
     const { text, attachments } = composed.message
     const follow = quotesKey === null ? null : followQuotes(sessionId, quotesKey)
@@ -448,7 +438,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         projectId={projectId}
         assistantLabel={assistantLabel}
         earlier={earlier}
-        hideTools={hideTools}
+        compact={!detailed}
         find={find.transcript}
         logRef={logRef}
         working={state === 'busy'}
@@ -515,57 +505,21 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           </span>
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
-        <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
-        {/* A Product Session's header has no Model, Effort, Permissions, Week or Hide tools (ticket 19, Q3), and no
-            layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
+        {/* The model, the effort and the permission mode are under the input field only (composer/Pickers.tsx; the owner's
+            decision of 2026-12-28, worfy-polish ticket 559). A Product Session's header has no Week or «Compact / Detailed»
+            either (ticket 19, Q3), and no layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
         {product ? null : (
           <>
             <span className="w-session__divider" aria-hidden="true" />
-            {/* The model gives way first when the header is short of room: its value ends in «…», the whole name in the tooltip. */}
-            <span className="w-session__fact w-session__fact--model">
-              <span className="w-session__fact-label">Model</span>
-              <span
-                className="w-mono w-session__fact-value"
-                data-testid="session-model"
-                title={modelPick !== null ? 'Picked for the next turn: its system/init will name the model' : (model ?? undefined)}
-              >
-                {model ?? '—'}
-              </span>
-            </span>
-            <span className="w-session__fact" title={effort.title}>
-              <span className="w-session__fact-label">Effort</span>
-              <span
-                className={`w-mono w-session__fact-value${effort.isDefault ? ' w-session__fact-value--default' : ''}`}
-                data-testid="session-effort"
-                data-default={effort.isDefault ? 'true' : undefined}
-              >
-                {effort.text}
-              </span>
-            </span>
-            <span className="w-session__fact">
-              <span className="w-session__fact-label">Permissions</span>
-              {facts.permissionMode !== null ? (
-                <span
-                  className={`w-session__mode w-mono${facts.permissionMode === 'bypassPermissions' ? ' w-session__mode--bypass' : ''}`}
-                  data-testid="session-permissions"
-                >
-                  {permissionLabel(facts.permissionMode)}
-                </span>
-              ) : (
-                <span className="w-mono w-session__fact-value" data-testid="session-permissions">
-                  —
-                </span>
-              )}
-            </span>
             <SessionShare projectId={projectId} sessionId={claudeSessionId} vendor={vendor} cost={orchestrator?.costUsd} />
           </>
         )}
         {/* The share of the advisor's advice the Product owner accepted (worfy-product-session ticket 14). */}
         {product ? <AcceptedAdvice projectId={projectId} /> : null}
         <span className="w-session__spacer" />
-        {/* Transcript | Sequence; «Hide tools» only over the Transcript (worfy-agent-turn ticket 05). */}
+        {/* Transcript | Sequence; «Compact / Detailed» only over the Transcript (worfy-agent-turn ticket 05). */}
         {product ? null : <ViewSwitch mode={modes.mode} onChange={modes.setMode} />}
-        {product || sequence ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
+        {product || sequence ? null : <DetailedButton detailed={detailed} onChange={setDetailed} />}
         <Interrupt testId="session-interrupt" disabled={!busy} onClick={interrupt} />
       </header>
       {product ? (
@@ -604,9 +558,17 @@ export function SessionView({ projectId, projectName }: SessionViewProps) {
   )
 }
 
-/** The Session view of a Project: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
+/** The Session view of a Project under its row of tabs: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
 function ProjectSessionView({ projectId, projectName }: { projectId: string; projectName: string | undefined }) {
   const opened = useOpenedSession(projectId)
+  return (
+    <SessionTabs projectId={projectId} shown={opened}>
+      <ShownSession projectId={projectId} projectName={projectName} opened={opened} />
+    </SessionTabs>
+  )
+}
+
+function ShownSession({ projectId, projectName, opened }: { projectId: string; projectName: string | undefined; opened: OpenedSession | null }) {
   const readOnly = useReadOnly()
   const orchestrator = useOrchestratorNode(projectId, readOnly !== null)
   // The Orchestrator's Node is in the Layout, which the window keeps (canvas/useLayout.ts): its conversation shows at

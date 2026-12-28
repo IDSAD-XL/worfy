@@ -10,6 +10,8 @@ import { whoWaits } from '../../src/shared/asks/who-waits'
 import { ownersOwn } from '../../src/shared/autopilot/epic-queue'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../src/shared/autopilot/cycle'
 import type { AcceptanceRow } from '../../src/shared/ipc/acceptance'
+import { asksAnswerSent } from '../../src/shared/ipc/asks'
+import { autopilotInclude, autopilotStateSchema } from '../../src/shared/ipc/autopilot'
 import { waitsForPerson as pulseWaits } from '../../src/shared/ipc/project-pulse'
 import type { ScheduledRun } from '../../src/shared/schedules/schedule'
 import { STAGE_KINDS, stuckAfterMs, PEOPLE_STUCK_MS, AGENT_STUCK_MS, type StageKind } from '../../src/shared/workflow/pipeline'
@@ -531,6 +533,22 @@ describe('Stage → step', () => {
 
 // ── who a Ticket waits for ───────────────────────────────────────────────────
 
+describe('Ticket 0 (worfy-polish ticket 543)', () => {
+  it('a Ticket from a file `00-…` that waits for the owner, or was left over calls without a result, leaves the list whole', () => {
+    const asks = asksOf(sources({ tickets: [blockedOnOwner(0), blockedOnOwner(4)], autopilot: { last: null, cutOff: null, unknownSideEffects: [{ epic: 'worfy-memory', ticket: 0, actions: ['gh pr merge 41'], at: null }] } }))
+    const list = askListSchema.parse({ projectId: 'p', revision: 1, asks })
+    expect(list.asks.map((each) => each.target)).toEqual([0, 0, 4].map((num) => ({ kind: 'ticket', epic: 'worfy-memory', num })))
+  })
+
+  it('the state of Autopilot carries it, and «Checked, include» and the answer to it take it', () => {
+    const unknown = autopilotStateSchema.shape.unknownSideEffects
+    expect(unknown.safeParse([{ epic: 'worfy-memory', ticket: 0, actions: ['gh pr merge 41'] }]).success).toBe(true)
+    expect(autopilotInclude.input.safeParse({ projectId: 'p-0000000a', epic: 'worfy-memory', ticket: 0 }).success).toBe(true)
+    expect(asksAnswerSent.input.safeParse({ projectId: 'p-0000000a', epic: 'worfy-memory', num: 0 }).success).toBe(true)
+    expect(asksAnswerSent.input.safeParse({ projectId: 'p-0000000a', epic: 'worfy-memory', num: -1 }).success).toBe(false)
+  })
+})
+
 describe('who a Ticket waits for: one rule', () => {
   it('reads `Waits:` and the Status', () => {
     expect(whoWaits({ waits: 'owner' })).toBe('owner')
@@ -574,7 +592,11 @@ describe('who a Ticket waits for: one rule', () => {
   })
 
   it('the notifications and the attention core take the same persons as before', () => {
-    for (const waits of [...WAITS, undefined]) expect(notifyWaits(waits), String(waits)).toBe(before.notify(waits))
+    for (const state of ['none', 'work', 'blocked'] as const) for (const waits of [...WAITS, undefined]) expect(notifyWaits({ state, waits }), `${state} ${String(waits)}`).toBe(before.notify(waits))
+  })
+
+  it('a `Waits:` line left in an open or a done Ticket names nobody for the notifications and the attention core (worfy-polish ticket 543)', () => {
+    for (const state of ['open', 'done'] as const) for (const waits of WAITS) expect(notifyWaits({ state, waits }), `${state} ${waits}`).toBe(false)
   })
 
   it('Acceptance takes the same Tickets of Waits for you as before', () => {
@@ -592,7 +614,7 @@ describe('who a Ticket waits for: one rule', () => {
 
   it('each place keeps its own meaning: Needs you only the owner, the notifications a person, the dot anyone but an agent', () => {
     expect(asksOf(sources({ tickets: [ticket(1, 'blocked', { waits: 'Mac mini' }), ticket(2, 'blocked', { waits: 'team' }), ticket(3, 'blocked')] }))).toEqual([])
-    expect(notifyWaits('Mac mini')).toBe(true)
+    expect(notifyWaits({ state: 'blocked', waits: 'Mac mini' })).toBe(true)
     expect(pulseWaits({ kind: 'human-review', blocked: null, waits: 'team' })).toBe(true)
     expect(pulseWaits({ kind: 'implementing', blocked: null, waits: 'agent' })).toBe(false)
   })

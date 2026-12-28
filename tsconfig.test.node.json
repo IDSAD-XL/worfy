@@ -51,6 +51,8 @@
     "src/renderer/integrations/cost.ts",
     "test/app-url.ts",
     "test/asar.ts",
+    "test/live-sessions.ts",
+    "test/insights-people.ts",
     "test/masked-sessions.ts",
     "test/masking-pairs.ts",
     "test/fixtures/masking-detectors-frozen.ts",

@@ -14,6 +14,9 @@ import { sessionSettingsSchema } from './settings'
 export const sessionState = z.enum(['starting', 'busy', 'idle', 'needs_permission', 'error', 'closed'])
 export type SessionState = z.infer<typeof sessionState>
 
+/** How many background tasks a person agreed to end with the Session's process (closeRefusal, src/main/agent/resume.ts). */
+export const endTasksSchema = z.number().int().nonnegative()
+
 const nullableString = z.string().nullable()
 
 /**
@@ -143,7 +146,7 @@ const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape
  * driver (worfy-polish ticket 507; Claude: src/main/vendors/claude/ask-reason.ts), not the agent's; absent when it does not
  * say, and for Codex, whose reason is the `description`.
  */
-const permissionRequestEvent = timed({
+export const permissionRequestEvent = timed({
   type: z.literal('permission_request'),
   requestId: z.string().min(1),
   subject: z.string(),

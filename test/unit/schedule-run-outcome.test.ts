@@ -30,6 +30,7 @@ import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, sche
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { TASKS_GRACE_MS } from '../../src/shared/autopilot/cycle'
+import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import type { SessionAccount } from '../../src/shared/vendors/account'
@@ -252,13 +253,74 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(new RunWatch('Codex').take(at({ type: 'state', state: 'closed', error: null }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } }])
   })
 
-  it('a sign-in that failed and Limits that ran out are Needs you, at once and at the end', () => {
+  it('a sign-in that failed is Needs you, at once and at the end', () => {
     const signedOut = new RunWatch('Claude Code')
     expect(signedOut.take(at({ type: 'account', loggedIn: false, subscriptionType: null, apiProvider: null, tokenSource: null }))).toEqual([{ kind: 'needs-you', reason: 'Claude Code is signed out' }])
     expect(signedOut.take(at({ type: 'state', state: 'error', error: 'not logged in' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'Claude Code is signed out' } }])
-    const limits = new RunWatch('Claude Code')
-    expect(limits.take(at({ type: 'limit_reached', vendor: 'claude', windowId: 'five_hour', resetsAt: null, reason: 'window' }))).toEqual([{ kind: 'needs-you', reason: 'the Limits ran out' }])
-    expect(limits.take(result({ isError: true, error: 'rate limited' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'the Limits ran out' } }])
+  })
+
+  // worfy-polish ticket 528. The shape of the event is that of the SDK's types (SDKRateLimitInfo), not of a recorded one.
+  describe('a window the Vendor refuses', () => {
+    const LIMITS = [{ kind: 'end', outcome: { kind: 'needs-you', reason: 'the Limits ran out' } }]
+    const DONE = [{ kind: 'end', outcome: { kind: 'done' } }]
+    const told = (watch: RunWatch, info: Record<string, unknown>): unknown[] =>
+      sdkMessageToEvents({ type: 'rate_limit_event', uuid: 'u', session_id: 's', rate_limit_info: { rateLimitType: 'five_hour', resetsAt: PLANNED / 1000 + 7200, ...info } }, PLANNED).flatMap((event) => watch.take(event))
+    const refused = (): RunWatch => {
+      const watch = new RunWatch('Claude Code')
+      expect(told(watch, { status: 'rejected' })).toEqual([])
+      return watch
+    }
+
+    it('with a turn that went through on extra usage is Done, and nobody is told', () => {
+      const watch = new RunWatch('Claude Code')
+      expect(told(watch, { status: 'rejected', overageStatus: 'allowed', overageInUse: true, isUsingOverage: true })).toEqual([])
+      expect(watch.take(result())).toEqual(DONE)
+    })
+
+    it('with a turn that ended with an error is Needs you: by any error, by a Session that failed, by one that closed', () => {
+      expect(refused().take(result({ isError: true, error: "You've hit your limit · resets 3pm" }))).toEqual(LIMITS)
+      expect(refused().take(result({ isError: true, error: 'rate limited' }))).toEqual(LIMITS)
+      expect(refused().take(result({ isError: true, error: null }))).toEqual(LIMITS)
+      expect(refused().take(at({ type: 'state', state: 'error', error: 'Claude Code exited' }))).toEqual(LIMITS)
+      expect(refused().take(at({ type: 'state', state: 'closed', error: null }))).toEqual(LIMITS)
+    })
+
+    it('a quota of Codex and a refusal told only by its text are Needs you too', () => {
+      const quota = new RunWatch('Codex')
+      quota.take(at({ type: 'limit_reached', vendor: 'codex', windowId: null, resetsAt: null, reason: 'quota' }))
+      expect(quota.take(result({ isError: true, error: 'refused' }))).toEqual(LIMITS)
+      expect(new RunWatch('Claude Code').take(result({ isError: true, error: "You've hit your limit · resets 3pm" }))).toEqual(LIMITS)
+    })
+
+    it('an error that is not the refusal stays an Error: a passing 429, a status allowed since, a later turn', () => {
+      const text = 'API Error: Rate limited (not your usage limit)'
+      expect(refused().take(result({ isError: true, error: text }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: text } }])
+      const crashed = [{ kind: 'end', outcome: { kind: 'error', reason: 'crashed' } }]
+      const allowed = refused()
+      told(allowed, { status: 'allowed' })
+      expect(allowed.take(result({ isError: true, error: 'crashed' }))).toEqual(crashed)
+      const later = refused()
+      later.take(tasks('t1'))
+      expect(later.take(result())).toEqual([])
+      later.take(tasks())
+      later.take(at({ type: 'state', state: 'busy', error: null }))
+      expect(later.take(result({ isError: true, error: 'crashed' }))).toEqual(crashed)
+      // Told between two turns: it is not of the next one.
+      const between = new RunWatch('Claude Code')
+      between.take(tasks('t1'))
+      between.take(result())
+      told(between, { status: 'rejected' })
+      between.take(tasks())
+      between.take(at({ type: 'state', state: 'busy', error: null }))
+      expect(between.take(result({ isError: true, error: 'crashed' }))).toEqual(crashed)
+    })
+
+    it('a Session that closes after its turn went through on extra usage was not refused', () => {
+      const watch = refused()
+      watch.take(tasks('t1'))
+      watch.take(result())
+      expect(watch.take(at({ type: 'state', state: 'closed', error: null }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } }])
+    })
   })
 
   it('a request in park needs you at once; answered, the run goes on to Done', () => {

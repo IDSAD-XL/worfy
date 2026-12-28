@@ -16,8 +16,8 @@ import { settled } from './wait'
 // - At the edge of the window, in an element with an Esc of its own: «Modes» stands in the composer at
 //   the bottom of the Orchestrator's Session view. Its menu opens over the button and stays inside the
 //   window. While the agent runs a turn, Esc in the menu closes the menu and the turn goes on (the
-//   Session stays busy once the renderer has caught up with main); the next Esc in the input field
-//   interrupts it (ADR-0106, the e2e scenario for Tickets 10 and 11). Every menu of this ticket takes
+//   Session stays busy once the renderer has caught up with main), and the next Esc, in the input field,
+//   leaves it running too (ADR-0106, its Amendment of 2026-12-28). Every menu of this ticket takes
 //   the focus in when it opens, so the case of a field that keeps the focus is held by
 //   test/unit/kit-layer.test.tsx.
 // - Over a window: none of the six menus of this ticket opens inside a dialog or Settings; a kit menu
@@ -139,7 +139,7 @@ test('on the Canvas, on a Node that is dragged: the menu stands over the Canvas,
   await expect.poll(async () => Math.round((await box(node)).x - before.x), { message: 'the Node moved right with the drag' }).toBeGreaterThan(40)
 })
 
-test('at the bottom edge, in the composer, while the agent works: Modes opens over its button inside the window, Esc closes it and the turn goes on, the next Esc interrupts', async () => {
+test('at the bottom edge, in the composer, while the agent works: Modes opens over its button inside the window, Esc closes it and the turn goes on, after the next Esc too', async () => {
   project([])
   const window = await start()
   const node = window.getByTestId('orchestrator-node')
@@ -173,9 +173,12 @@ test('at the bottom edge, in the composer, while the agent works: Modes opens ov
   await expect(modes).toBeFocused()
   await settled(window)
   await expect(view.getByTestId('session-state')).toHaveText('busy')
-  // The next Esc, in the input field, interrupts the turn.
+  // The next Esc, in the input field, leaves it running too; the Interrupt button stops it.
   await field.focus()
   await window.keyboard.press('Escape')
+  await settled(window)
+  await expect(view.getByTestId('session-state')).toHaveText('busy')
+  await view.getByTestId('input-interrupt').click()
   await expect(view.getByTestId('session-state')).toHaveText('idle')
 })
 

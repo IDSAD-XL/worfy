@@ -82,7 +82,7 @@ const codeSchema = z
   .refine((each) => each.endLine >= each.startLine)
 const draftSchema = z.union([codeSchema, commentSchema])
 // The comments read one by one (oneByOne), so the entry itself takes any item.
-const pendingSchema = z.object({ id: z.string(), message: z.string(), at: z.number(), comments: z.array(z.unknown()) })
+const pendingSchema = z.object({ id: z.string(), message: z.string(), at: z.number(), before: z.number().int().nonnegative().optional(), comments: z.array(z.unknown()) })
 const roundSchema = z.object({ id: z.string(), message: z.string(), at: z.number() })
 const sentSchema = z.object({ ...rangeFields, round: z.string(), images: z.number().int().nonnegative(), number: z.number().int().positive() })
 /** The schema this version writes; an entry of `v: 2` still reads (its comments are all on quotes). */

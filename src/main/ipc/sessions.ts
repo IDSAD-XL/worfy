@@ -20,8 +20,8 @@ export function sessionsHandlers(sessions: () => Pick<NodeSessions, 'open' | 've
     // A window's call is local; a Linked machine's is judged strictly (src/main/claude-home/registry.ts, RegistryRoot).
     defineHandler(sessionsResumable, async ({ projectId, sessionIds }, { event }) => ({ verdicts: await sessions().resumable(projectId, sessionIds, !isRemoteCall(event)) })),
     defineHandler(sessionsViews, ({ projectId }, { event }) => ({ views: sessions().list(projectId).map((view) => shown(event, view)) })),
-    defineHandler(sessionsClose, ({ nodeId }) => {
-      sessions().close(nodeId)
+    defineHandler(sessionsClose, ({ nodeId, endTasks }) => {
+      sessions().close(nodeId, endTasks)
     }),
   ]
 }

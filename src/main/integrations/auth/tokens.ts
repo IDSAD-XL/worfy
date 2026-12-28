@@ -19,6 +19,7 @@ import { z } from 'zod'
 import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn, IntegrationStatus } from '../../../shared/integrations/types'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
+import { keysOf } from '../private-parts'
 import { accountAuth, type GhRunner } from '../../github/prs'
 import type { IntegrationSecrets } from '../store'
 
@@ -224,7 +225,7 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
   const { transport } = integration
   if (transport.kind !== 'http') throw new Error(`Integration ${integration.id} is not an http server`)
   const doFetch = options.fetch ?? globalThis.fetch
-  const secrets = secretsOf(headers)
+  const secrets = [...secretsOf(headers), ...keysOf(transport)]
   const host = (() => {
     try {
       return new URL(transport.url).host

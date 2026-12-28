@@ -16,11 +16,11 @@ be turned on or off over the level.
 |---|---|
 | Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `DB_PASS=…`, `password: …` of YAML, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
-| Contacts | Emails and phone numbers |
+| Contacts | Emails and phone numbers: with `+`, a country code in use and 10 to 15 digits in all (11 with the codes 1 and 7), written together or in groups with one space, dash or full stop between them, with `(0)` too; without `+` in the usual groups, and written together only as a Russian, Ukrainian or Belarusian number (`8 9…`, `380…`, `375…`) |
 | Network | IPv4 addresses and hosts of internal domains |
-| People | Addresses, document numbers and birth dates after their keywords, in English and in Russian; names only in a name column of a table dump |
+| People | Addresses, document numbers, also with letters in them (`passport AB1234567`), and birth dates, also with the month as a word (`born on March 12, 1990`), after their keywords, in English and in Russian; names only in a name column of a table dump |
 | Identifiers | UUIDs and long hex strings such as git SHAs |
-| Own words | The Project's own word list: names of clients, companies, projects, each as a whole word in any case |
+| Own words | The Project's own word list: names of clients, companies, projects, each as a whole word in any case and in any Unicode form (`é` as one character or as `e` with an accent); a word may be of any length |
 
 | Level | Categories |
 |---|---|
@@ -34,6 +34,28 @@ free text is never looked for: a person's name is masked only when it is on the 
 `name`, `full_name` or `customer` of a dump. A dump is a CSV or TSV with a header row, a psql or mysql table, an SQL
 `INSERT` or a JSON array of objects; the name of a column gives each of its values a type, and the other columns (`id`,
 amounts, dates of orders, `NULL`) stay as they are, so the model still sees the schema.
+
+**The password in a URL** goes up to the last `@` before a `/`, `?`, `#`, a space or a quote, where Node ends it too: of
+`postgres://app:Kq9x@7Wz2@db.example.com` the model sees the user and, at «Secrets», the host. Such a password is two values of the table
+beside each other, the part before its first `@` and the rest, so a later text that repeats either is hidden too. A
+password with a `/` or a `'` in it, which people paste though Node refuses it, is one value. A URL without a password, a
+reference (`https://$USER:$TOKEN@host`) and `git@github.com:org/repo` stay. So does the address of a dev server with an
+`@` in its path: behind a port (`localhost:8080/@scope/pkg`), a word or a reference in its place (`localhost:PORT/@vite/client`,
+`localhost:$PORT/@scope`) and an IPv6 address (`http://[::1]:5173/@vite/client`). In doubt the address stays readable, so
+these passwords, which Node refuses too, stay visible:
+- one with a `/` where up to five digits (`12345/x`), letters of one case (`abc/K9`) or a word with `port` stand before it,
+  or one that starts with a `/` or as a reference does (`$ab9/x`, `[ab9/x`);
+- one with `//` in it, with a `/` as well as a `?` or `#` before its first `@`, or with a `'` before another mark (`ab',c`);
+- one with a space.
+
+**What is no phone number.** An added or removed line of a diff (`+1234567890`), a time, an offset of a time zone with
+the number behind it (`05:30 +1200 1234567`), a version, an amount with its unit or currency, seconds since 1970, a number
+with one full stop (`+3.1415926535`, and so `+1.4155550132`), a number whose first digits are no country code
+(`+4294967295`), and digits written together with no country code of the table above. A list of phones, one a line, is no
+diff and is hidden. A phone ends before a card number, an email or an IPv4 address behind it, which is hidden as what it
+is, and an email whose name is a phone is one email. A card number behind other groups of four digits (`2024 4111 …`) is
+found only right after such a phone: some groups in a row of any numbers have the sum of a card. A sum or an offset of 10 to
+15 digits with a `+` that starts as a country code does (`+5512345678`) still reads as a phone.
 
 **Where a value ends.** A command on an added or removed line of a diff (`+curl -u …`) is read like any other. A password
 without quotes ends at the backtick that closes its inline code, and before a `|`, `}`, `>`, `/` or `…` right after it:
@@ -68,8 +90,10 @@ What stays visible as code or text:
   `${{ secrets.NPM_TOKEN }}`;
 - a path whose last word names the secret again, a variable or a key of an i18n file: `form2.password`,
   `"login.step2.password"`, and one that ends as such a key does (`"auth.step2.title"`);
-- the name of a file (`deploy2.pem`), and what stands under a name that says something about a secret:
-  `passwordLabel`, `passwordPattern`, `POSTGRES_PASSWORD_FILE`;
+- the name of a file (`deploy2.pem`);
+- a value that reads as a path or a call under a name that says something about a secret: `passwordLabel: form2.title`,
+  `passwordPattern: make(x1)`. One word with a digit is hidden there as after `password` (`passwordLabel: login2`), and so
+  is every value with a digit of a line `NAME=value` (`POSTGRES_PASSWORD_FILE=db1.txt`);
 - a type (`u8[32]`, `list[Token2]`) and a number (`12,345`) alone on a line;
 - without quotes and beside other text, a path of words usual in code: `{ token: req.body.auth2 }`.
 
@@ -94,7 +118,7 @@ Three more forms of a pair are read (`…` is the value):
   line, indented more than the name. The name starts its line. The value is hidden as it would be after `password: `, when
   it is one word alone on its line. A text (`At least 8 characters`), a reference and another setting
   (`secrets: |` over `NODE_ENV=production1`) stay, and so does what stands on further lines of the block. A word of letters
-  with a `*` at its end is a password there as on one line; `string*` and `required*` stay. A quote behind the value stays
+  with a `*` at its end is a password there as on one line, but `string*` and `required*` stay: on one line, `password: string*`, they are hidden. A quote behind the value stays
   in the text.
 - **A name in bold or as inline code in Markdown**: `**password**: …` and `` `password`: … ``. The value is hidden when it
   is one word with a digit, without quotes, that ends its line; a full stop, a bracket, a quote or a `*` at its end stays
@@ -155,6 +179,9 @@ Sixteen digits and more are hidden after any name. What stays visible:
   Slavic language the genitive after another noun;
 - the cells of a CSV whose header stands below one more row of single words, as in a dictionary (`en,ru`). A title or a phrase
   above the header (`Export, 2026-12-27`) is no such row.
+
+`access token` and `client secret` end with a word worfy looks for by itself, so after them a value with a digit is hidden
+as after `token` and `secret`, without the exceptions of this list: `Access token: 200k`, `length of the access token: 32ab`.
 
 The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one) and `identifiants` are no names: they mean
 much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `Passwort: SunShine`,
@@ -508,11 +535,21 @@ this version, the table counts as an old one.
   password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
   goes to the model as it is. The code Triage reads is not masked.
   [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking; made again, it also sends the questions with the person's answers after Masking. When the settings cannot be read, nothing is sent.
+- **A question about lines of a Code story** ([Code stories](code-stories.md)) goes to the model by a request of its own,
+  no Session. The story, the diff, the text and the verdicts of the pull request, the Ticket, the selected lines and the
+  question are masked by the Project's categories and own words; the answer gets the values back, each in the spelling it had, before the person sees
+  it. What the agent reads in the checkout is not masked. When the settings cannot be read, or the diff holds more values
+  than Masking takes, the question is refused with the reason. A text too long to send is cut at the end of a line or a word: no
+  half of a key is left, but the first words of a value with spaces may be, and Masking may not know them for one. A story worfy writes itself is made of the diff as it is,
+  for it quotes the code word for word.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").
 - **The name of an image, and of a file that goes by its own path.** An image goes under its name. A file of the Project
   goes by its path there, its name included, when it is not text or nothing in its text is hidden.
+- **The Assistant's chat that may do everything.** With "What the chat may do" on "Everything" Masking does not work in
+  the [Assistant's](assistant.md) chat, a Session of no Project: what the person writes there and what the chat reads goes
+  to the model as it is.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **Images.** Text on a screenshot or a photo is not read.
@@ -528,7 +565,8 @@ this version, the table counts as an old one.
   in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
   `local` channels only, which the link never opens. A Linked machine gets with placeholders the history, the live
   events, the open requests, the queue, the MCP servers, the side answers, the errors and the notifications of a
-  Session, the list of what waits for the person, the Assistant's items, and the texts of Autopilot, of Schedules and of
+  Session, what became of a chat command for Autopilot, the list of what waits for the person, the Assistant's items with
+  the title of the rule each came by, and the texts of Autopilot, of Schedules and of
   the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»
@@ -548,7 +586,10 @@ this version, the table counts as an old one.
   value. Until worfy quits, the Session that comes next to the Node takes the table over as it does a written one; after a
   restart it does so only when the table was written.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
-  Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
+  Session's transcript; a table saved within the last hour is kept whatever its history says, and so is each table while a
+  folder its history may lie in is on a disk that is not there (an unmounted volume, a link that leads nowhere). That is the
+  folder of Claude Code or `projects` in it, and the folder of Codex or `sessions` and `archived_sessions` in it. A link
+  that leads nowhere counts in any folder below these too, so while one is there, the tables of that Vendor stay. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
   Node stays without a transcript as well, while the Node is on the Canvas: a draft there may need it. As each new Session
   takes the table over, a value masked on the Orchestrator's Node stays on this Machine as long as the Project does. Once
@@ -559,8 +600,8 @@ this version, the table counts as an old one.
   connected before the default changed gets it with nothing rewritten on disk. After a choice was
   lost, with a damaged file or one this version cannot read, a Save in Project settings writes the default out: that tells a
   choice from a lost one.
-- **Forms of a command line.** Beside the detectors, a few patterns shared with Terminal AI find a password in a URL
-  with no user (`redis://:…@host`), in `curl -uuser:…`, `curl -su user:…` and in quotes after `curl -u user:` or
+- **Forms of a command line.** Beside the detectors, a few patterns shared with Terminal AI find the password in a URL,
+  with a user or without (`redis://:…@host`), in `curl -uuser:…`, `curl -su user:…` and in quotes after `curl -u user:` or
   `mysql -p`, the word after a scheme such as `Authorization: ApiKey …`, and a value with an escaped character
   (`NAME=$'…'`, `NAME="a\"b"`, `NAME=ab\&c`). A find of theirs that overlaps one of a detector is joined with it.
 - **No entropy measure.** Secrets are found by known formats and names, never by how random a string looks: randomness
@@ -588,6 +629,7 @@ this version, the table counts as an old one.
 | A table the disk refuses | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, at the quit) |
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The table of a Node's next Session, and which Session was the last | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
+| The Masking of a question about lines of a Code story | `src/main/stories/ask-masking.ts`, `src/main/jira/masking.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The choice kept with the draft, and a side question masked by it | `src/renderer/session/drafts.ts`, `src/renderer/session/side-questions.ts`, `src/main/agent/session.ts` |
@@ -598,7 +640,9 @@ this version, the table counts as an old one.
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; the names of secrets in other languages and of two words in
-`test/unit/masking-names.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
+`test/unit/masking-names.test.ts`; passwords of URLs, phones, document numbers and birth dates in `test/unit/masking-url-phone.test.ts`; own words in every
+Unicode form and of any length in `test/unit/masking-own-words.test.ts`; a question about a Code story in
+`test/contract/story-ask.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
 `test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; that `pairs.ts` only adds to what `detectors.ts` hid before
 it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in

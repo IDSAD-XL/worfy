@@ -160,12 +160,50 @@ become `DIRTY`. So check `mergeStateStatus` and rebase before the rework round a
 for CI, not after. With `F workflow.ci` `batch` there is no CI to wait for: check `mergeable`
 (`CONFLICTING` — rebase) before the rework round and before the merge.
 
-**Cleanup after the merge.** Once a ticket's PR (and the wave's documents PR) is merged — at once
-`git worktree remove <worktree>` and `git branch -D <branch>`; the verifiers' worktrees too. A
+**Cleanup after the merge.** Once a ticket's PR (and the wave's documents PR) is merged, the block below
+takes the ticket's worktree and branch away, and then the verifiers' worktrees, one run for each. It runs
+before the next dispatch, not at the end of the wave: a tree with its installed packages is often tens
+of thousands of files, and the system's indexing and file-event services go on following every one of
+them. It removes a tree only when the PR is merged, every commit of the tree and of the branch is in the
+PR, and no file is left but packages and build output. A build folder counts only when git ignores all of
+it, and nobody looks inside: a note or a repository of its own in there goes without a word, so keep neither
+in such a folder:
+
+```bash
+R="<repo>"; W="<worktree>"; B="<branch>"; N=<N>; P=   # a verifier's tree: B=   a batch: N of the batch PR   local-green: N= and P=<main branch>
+G='^!! "?(.*/)?(node_modules|\.venv|venv|__pycache__|\.[a-z]+_cache|\.cache|\.next|\.turbo|\.gradle|out|dist|build|target|coverage|test-results|playwright-report)/"?$|^!! "?(.*/)?(\.DS_Store|\.eslintcache|[^/]*\.(tsbuildinfo|pyc))"?$|^$'
+S=MERGED; [ -z "$N" ] || { S=$(cd "$R" && gh pr view "$N" --json state,headRefOid --jq '.state + " " + .headRefOid'); P=${S#* }; }
+if [ "${S%% *}" != MERGED ]; then echo "KEEP: PR #$N is not merged: ${S:-no answer from gh}"
+elif ! git -C "$R" cat-file -e "${P}^{commit}" 2>/dev/null &&
+  { [ -z "$N" ] || ! git -C "$R" fetch -q origin "pull/$N/head" || ! git -C "$R" cat-file -e "${P}^{commit}"; }
+then echo "KEEP: the merged head '$P' is not in this repository"
+elif ! ST=$(git -C "$W" status --porcelain --untracked-files=all --ignored=matching) || ! H=$(git -C "$W" rev-parse HEAD) ||
+  ! { ST=$(printf '%s\n' "$ST" | grep -vE "$G") || [ $? -eq 1 ]; }
+then echo "KEEP: $W could not be checked"
+elif [ -n "$ST" ]; then echo "KEEP: $W has files that are saved nowhere else (!! means ignored by git)"; echo "$ST"
+elif ! git -C "$R" merge-base --is-ancestor "$H" "$P"; then echo "KEEP: $W stands on a commit that was not merged"
+elif [ -n "$B" ] && ! git -C "$R" merge-base --is-ancestor "refs/heads/$B" "$P"; then echo "KEEP: branch $B is not here or has commits that were not merged"
+elif ! git -C "$R" worktree remove "$W"; then echo "KEEP: git did not remove $W"
+elif [ -n "$B" ]; then git -C "$R" branch -D "$B"; fi
+```
+
+`KEEP` — look at what is there and save it: commit it to a branch of its own, or put it into the
+ticket's result section. Once it is saved, or proves to be nobody's work (a build folder the list in `G`
+does not name, a verifier's tree on a head from before a rebase), the tree goes by a plain
+`git worktree remove <worktree>`, not a forced one, and its branch by `git branch -D <branch>`.
+`node_modules` that is a symlink always gives `KEEP`, since a pattern like `node_modules/` does not cover
+a link: take the link away with `rm <worktree>/node_modules` — no `-r` and no slash at the end: with
+both it deletes the packages behind the link — then run the block again. A tree with an initialised submodule
+always stays too (`KEEP: git did not remove`, after git's own `working trees containing submodules cannot be
+moved or removed`); do not run `git submodule deinit`: it does not help, and it empties the folder before the
+check. In each submodule run `git log --all --not --remotes --oneline` and
+`git status --porcelain --untracked-files=all --ignored`, and save everything that is not build output;
+with nothing left to save, this one case takes `git worktree remove --force <worktree>`,
+then the branch as above. A tree that stays has its reason in the wave report. A
 rework round's tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the
 agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a
-first round's tree (section 2) the same. With
-`local-green` the same after `MERGED=0` (`git branch -d <branch>` — the branch, with its documents
+first round's tree (section 2) the same. Such a branch stays while it has commits that neither the PR
+nor the main branch has. With `local-green` the block runs after `MERGED=0` (the branch, with its documents
 commit, is in the main branch by then). A
 worktree stays only for a ticket removed from the wave with an open PR. An old ticket branch in a
 live worktree is not litter but a false signal: worfy reads ticket status from worktree branches

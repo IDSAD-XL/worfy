@@ -242,9 +242,12 @@ export type CycleEvent =
    * (`user-stop`: its Wave still waited in the Session's queue). A run that waits for its
    * Orchestrator ends before its first Wave with `start-cancelled` or `start-refused`
    * (worfy-autopilot-queue ticket 07). `turn-error`: Cancel of the wait to retry, whose step the app's quit overtook
-   * (worfy-polish ticket 315).
+   * (worfy-polish ticket 315). `send-failed`: the Session held "Run wave" in its queue, with no Interrupt (worfy-polish ticket 535).
    */
-  | { type: 'stop'; reason: 'user-stop' | 'user-force-stop' | 'app-quit' | 'limits-timeout' | 'vendor-quota' | 'window-too-short' | 'start-cancelled' | 'start-refused' | 'turn-error' }
+  | {
+      type: 'stop'
+      reason: 'user-stop' | 'user-force-stop' | 'app-quit' | 'limits-timeout' | 'vendor-quota' | 'window-too-short' | 'start-cancelled' | 'start-refused' | 'turn-error' | 'send-failed'
+    }
   /**
    * The app quits, updates or the system shuts down (src/main/quit-grace.ts, worfy-continuity ticket 04): the run
    * is suspended where it is, to be continued from its journal after the start (`run-suspended`). No effect.

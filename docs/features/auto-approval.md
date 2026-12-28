@@ -99,7 +99,7 @@ policy is not asked, so neither its hard deny nor its park holds here.
   answers yes to the permission cards open now in the Project's Sessions, a parked request of a run too. Questions and
   plans stay open. So does the parked file change of Codex with a `grantRoot`, whose card has no Accept: the agent asks
   again.
-- **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of the folded calls and on a
+- **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of icons of Compact and on a
   Subagent's row with the number of its calls. A few requests of Codex get the yes but no
   mark. One is its request for more permissions of the sandbox: the transcript has no call for it. Of the others the
   request does not say which call it is about. Of a call of an MCP tool worfy takes the one running call
@@ -260,7 +260,7 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
 | `test/contract/approve-all.test.ts` | All on the Session's gate and in Claude Code Sessions with a person: a command, a Subagent's write, an MCP tool, what stays with the person, the cards open when it is turned on, a mode that cannot be read. |
 | `test/contract/app-registry-approve-all.test.ts` | The app's Sessions read All from the Project of their folder. |
-| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, folded calls, a Subagent's steps and its row; the line of a Product Session's write; that the approvals take no place in the history. |
+| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, the line of icons, a Subagent's steps and its row; the line of a Product Session's write; that the approvals take no place in the history. |
 | `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, All, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
 | `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, All (with a person too), the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |

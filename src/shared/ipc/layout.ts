@@ -31,8 +31,10 @@ export type ArchiveCandidate = z.output<typeof archiveCandidateSchema>
  * point 9): main's archive rule with the threshold of Settings → Canvas, 24 h under «Never». A read:
  * the screen sends the `archive` itself through `layout.apply`, as one step of its undo history, and
  * main drops there whatever the rule no longer takes (src/main/layout/archive.ts, archiveFromScreen).
+ * With `all`, those of the sidebar's «Archive all» (worfy-polish ticket 553): every finished Session a person may
+ * archive, of any age. An older build on a Linked machine drops the field and answers by its rule.
  */
-export const layoutArchiveCandidates = invokeChannel('layout.archiveCandidates', z.object({ projectId }), z.array(archiveCandidateSchema), 'project', 'read')
+export const layoutArchiveCandidates = invokeChannel('layout.archiveCandidates', z.object({ projectId, all: z.boolean().optional() }), z.array(archiveCandidateSchema), 'project', 'read')
 
 /**
  * The Undo of a toast «Archived N finished sessions» (worfy-canvas ticket 10, ADR-0076, point 8):

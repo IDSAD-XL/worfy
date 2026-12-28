@@ -7,7 +7,7 @@ import { withoutFolder } from '../../src/main/jira/run'
 import { scopingText } from '../../src/main/jira/scoping-text'
 import type { JiraScoping } from '../../src/main/jira/store'
 import { ACTIONS, heldBy, linesShown, LINES_UPPER_FACTOR, rangeText, researchOf, researchSchema, testsOf, testsText, TOPICS, type PastChange, type Research, type ResearchGiven } from '../../src/shared/jira/scoping'
-import { action, question, researchAnswer } from '../fixtures/jira/research-answer'
+import { action, question, researchAnswer, type AnswerQuestion } from '../fixtures/jira/research-answer'
 import { ms } from '../time-scale'
 
 const change = (more: Partial<PastChange> = {}): PastChange => ({ commit: 'a1b2c3d', date: '2026-12-01', source: 40, tests: 20, title: 'Export', ...more })
@@ -76,7 +76,7 @@ describe('the answer of a Research', () => {
   })
 
   it('a question without options or without stories is shown and holds nothing', () => {
-    const { questions } = read({ questions: [question(), question({ options: [] }), question({ about: [] }), question({ about: ['ST-99'] }), question({ text: ' \n ' })] })
+    const { questions } = read({ questions: [question(), question({ options: [] }), question({ about: [] }), question({ text: 'And who pays?', about: ['ST-99'] }), question({ text: ' \n ' })] })
     expect(questions).toHaveLength(4)
     expect(questions.map(heldBy)).toEqual([['ST-4'], [], [], []])
   })
@@ -92,7 +92,7 @@ describe('the answer of a Research', () => {
   it('an answer to choose from without words is dropped, and one that is left is no choice; the proposed one has words', () => {
     const [first, second] = question().options
     const blank = { ...second!, text: ' \u200B\n' }
-    const { questions } = read({ questions: [question({ options: [first!, blank, second!] }), question({ options: [first!, blank] }), question({ options: [first!] })] })
+    const { questions } = read({ questions: [question({ options: [first!, blank, second!] }), question({ options: [first!, blank] }), question({ text: 'And who pays?', options: [first!] })] })
     expect(questions.map(({ options }) => options.map(({ text }) => text))).toEqual([['From the export', 'From the last download'], [], []])
     expect(questions.map(heldBy)).toEqual([['ST-4'], [], []])
     expect(() => read({ questions: [question({ options: [{ ...first!, text: '' }, second!] })] })).toThrow('each question has exactly one proposed answer')
@@ -292,6 +292,31 @@ describe('scoping.md', () => {
     for (const each of shown) expect(text).toContain(each)
     expect(shown.length).toBeGreaterThan(30)
     for (const hidden of ['Reports as files.', 'A fact the person is not shown.', topics.cost.text]) expect(text).not.toContain(hidden)
+  })
+
+  it('a question without an id is known by its words, its stories and its options, all three; one of the Reader never', () => {
+    const before = { questions: read({}, { asked: [{ story: 'ST-4', text: 'Skip the review?', why: '', flagged: true }] }).questions, own: new Map() }
+    expect(before.questions.map(({ id }) => id)).toEqual(['q2', 'q1'])
+    const ids = (...questions: (AnswerQuestion & { id: string | null })[]) => researchOf({ ...researchAnswer(), questions }, { ...GIVEN, before, last: 2 }).questions.map(({ id, about }) => [id, about])
+    expect(ids({ ...question(), id: null })).toEqual([['q2', ['ST-4']]])
+    expect(ids({ ...question({ about: ['ST-2'] }), id: null })).toEqual([['q3', ['ST-2']]])
+    expect(ids({ ...question({ about: [] }), id: null })).toEqual([['q3', []]])
+    // The words come before the id: another question that was given the id gets a new one, whichever stands first.
+    expect(ids({ ...question({ text: 'Who pays?', about: ['ST-2'] }), id: 'q2' }, { ...question(), id: null })).toEqual([['q3', ['ST-2']], ['q2', ['ST-4']]])
+    expect(ids({ ...question({ text: 'Skip the review?', options: [] }), id: null })).toEqual([['q3', ['ST-4']]])
+  })
+
+  it('two questions that ask the same are one, in the first Research too, and so are two of the Reader', () => {
+    const [first, second] = question().options
+    const same = question({ title: 'Other title', options: [{ ...second!, actions: [] }, first!] })
+    const flag = (text: string, story: string | null) => ({ story, text, why: '', flagged: true as const })
+    const found = read({ questions: [question(), same, question({ about: ['ST-2'] })] }, { asked: [flag('Skip the review?', 'ST-4'), flag('Skip the review?', 'ST-4'), flag('Skip the review?', null)] })
+    expect(found.questions.map(({ id, title, about, flagged }) => [id, title, about, flagged])).toEqual([
+      ['q3', 'How long', ['ST-4'], undefined],
+      ['q4', 'How long', ['ST-2'], undefined],
+      ['q1', '', ['ST-4'], true],
+      ['q2', '', [], true],
+    ])
   })
 
   it('has the answer of the person that Research counted', () => {

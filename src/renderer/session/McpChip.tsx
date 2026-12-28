@@ -603,7 +603,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return
-    // Taken here: the input field does not interrupt the turn on it (MessageInput.tsx, defaultPrevented).
+    // Taken here: one press, one action, so nothing behind the popover, such as the ADR panel, closes with it.
     event.preventDefault()
     event.stopPropagation()
     close(true)

@@ -6,7 +6,7 @@
 // from today» waits for it; the transcript of each archived Session is read once, however often the
 // archived set changes. IPC and the active Project are replaced; the Layout, Bindings and workflow
 // stores are real, fresh for each test.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSignals } from '../../src/shared/binding/resolve'
@@ -233,6 +233,16 @@ describe('the Archive popover', () => {
     fireEvent.click(await renderCanvas(ops))
     fireEvent.click(screen.getByRole('button', { name: 'Restore all from today' }))
     await waitFor(() => expect(sent).toEqual(restoreOf('session:a1', 'session:a2')))
+  })
+
+  it('«Restore all from today» names one Session without a number (worfy-polish ticket 536)', async () => {
+    const tip = () => screen.getByRole('button', { name: 'Restore all from today' }).getAttribute('title')
+    fireEvent.click(await renderCanvas(recordingOps().ops))
+    expect(tip()).toBe('Restore the 2 Sessions archived today')
+    cleanup()
+    NODES = ALL_NODES.filter((node) => node.id !== 'session:a2')
+    fireEvent.click(await renderCanvas(recordingOps().ops))
+    expect(tip()).toBe('Restore the Session archived today')
   })
 
   it('«Restore all from today» also shows a hidden Node of today, in the same gesture (review of PR #656)', async () => {

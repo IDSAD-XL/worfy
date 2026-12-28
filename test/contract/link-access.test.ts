@@ -206,7 +206,7 @@ const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(claudeHome, new Set(
 const bindings = new BindingStore((projectId) => join(dataDir, projectId))
 
 /** Stand-ins that count their calls: a Session that would start Claude, a dialog of a Card. */
-const calls = { agentStart: 0, trashList: 0, autopilotStart: 0, profilers: 0 }
+const calls = { agentStart: 0, trashList: 0, autopilotStart: 0, profilers: 0, windowErrors: 0 }
 /** B's diagnostics folder: the logs and CPU profiles of B's own app. */
 const diagnosticsFolder = join(env.scratch, 'diagnostics')
 /** The folders the stand-in Session registry was asked to start Claude Code in. */
@@ -302,6 +302,7 @@ const modules: Record<string, ModuleLoader> = {
       dir: () => diagnosticsFolder,
       now: Date.now,
       openFolder: async () => '',
+      windowError: () => void (calls.windowErrors += 1),
       openMain: () => {
         calls.profilers += 1
         throw new Error('the stand-in of main\'s profiler ran')
@@ -592,7 +593,8 @@ describe('access on', () => {
     expect(await callB('diagnostics.rendererLog', { frames })).toEqual(notOpen('diagnostics.rendererLog'))
     expect(await callB('diagnostics.cpuProfile')).toEqual(notOpen('diagnostics.cpuProfile'))
     expect(await callB('diagnostics.blocks')).toEqual(notOpen('diagnostics.blocks'))
-    expect(calls.profilers).toBe(0)
+    expect(await callB('diagnostics.windowError', { kind: 'error', message: 'x', stack: '' })).toEqual(notOpen('diagnostics.windowError'))
+    expect([calls.profilers, calls.windowErrors]).toEqual([0, 0])
     expect(existsSync(diagnosticsFolder)).toBe(false)
   })
 

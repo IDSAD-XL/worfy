@@ -10,7 +10,7 @@ import { readAgain, readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
 import { removeFile } from '../../storage/remove'
 import { followHomeLink, HomeAgreement, type HomeAgreementDeps } from './agreement'
-import { homeRecordSchema } from './record'
+import { keptRecordSchema } from './record'
 
 /** The file under worfy's data root. */
 export function homeRecordPath(root: string): string {
@@ -20,8 +20,8 @@ export function homeRecordPath(root: string): string {
 /** The record in `file`; an unreadable one is set aside by readJsonFile and reads as no pair. */
 export function homeRecordFile(file: string): HomeAgreementDeps['store'] {
   return {
-    read: () => readAgain(() => readJsonFile(file, homeRecordSchema)) ?? null,
-    write: (record) => (record === null ? removeFile(file) : writeJsonFile(file, homeRecordSchema, record)),
+    read: () => readAgain(() => readJsonFile(file, keptRecordSchema)) ?? null,
+    write: (record) => (record === null ? removeFile(file) : writeJsonFile(file, keptRecordSchema, record)),
   }
 }
 
