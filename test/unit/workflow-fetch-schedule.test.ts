@@ -137,6 +137,11 @@ describe('nothing in a fetch asks the user anything', () => {
     expect(env.GIT_DIR).toBeUndefined()
   })
 
+  it('asks git for its own words, whatever language the machine speaks: worfy knows an answer of the server by them (worfy-polish ticket 511)', () => {
+    expect(fetchEnv({ LANG: 'de_DE.UTF-8' }, null)).toMatchObject({ LC_ALL: 'C' })
+    expect(fetchEnv({ LC_ALL: 'uk_UA.UTF-8', LC_MESSAGES: 'ru_RU.UTF-8' }, null)).toMatchObject({ LC_ALL: 'C' })
+  })
+
   it('keeps the ssh command git would run, in its order: GIT_SSH_COMMAND, core.sshCommand, then ssh', () => {
     expect(fetchEnv({ GIT_SSH_COMMAND: 'ssh -i ~/.ssh/work' }, 'C:/Windows/System32/OpenSSH/ssh.exe').GIT_SSH_COMMAND).toBe('ssh -i ~/.ssh/work -o BatchMode=yes')
     expect(fetchEnv({}, 'C:/Windows/System32/OpenSSH/ssh.exe').GIT_SSH_COMMAND).toBe('C:/Windows/System32/OpenSSH/ssh.exe -o BatchMode=yes')

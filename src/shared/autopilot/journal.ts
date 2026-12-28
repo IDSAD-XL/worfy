@@ -141,17 +141,23 @@
 //                  held?             held: the claimed Tickets, left by the run before or by a Wave of
 //                                    this one, that this Wave does not take along, for a background
 //                                    task was alive in the Session as it went: a later Wave, or the
-//                                    next run, takes them, unless a ticket-status of theirs follows;
-//                                    ["01"], absent without any (worfy-polish tickets 503, 508)
+//                                    next run, takes them, unless a ticket-status of theirs follows that
+//                                    says done, blocked or another claim (claims.ts);
+//                                    ["01"], absent without any (worfy-polish tickets 503, 508, 511)
 //                  account?,         the Vendor account of the Session the Wave went to, as in
 //                  signInFingerprint? run-started (worfy-accounts ticket 06)
 //   ticket-status  ticket, state,    the `Status:` line of a Ticket of the run's Epic changed while
 //                  statusAt?,        the run went on (worfy-flight-recorder ticket 11, ADR-0092):
-//                  reason?, waits?   worfy reads the workflow on each change of the Tickets' files,
-//                                    and once more right before run-stopped (not on a Force stop
-//                                    or a quit), and writes a line for every Ticket whose status
-//                                    differs from its last read; the read at the start only
-//                                    records them, so none before the run, and none after it. A
+//                  reason?, waits?,  worfy reads the workflow on each change of the Tickets' files,
+//                                    where a turn of the run has ended (the claims alone),
+//                                    at Checked, include and
+//                                    once more right before run-stopped (not on a Force stop) or
+//                                    run-suspended (read there), and writes a line for every
+//                                    Ticket whose status differs from its last read; the read at
+//                                    the start only records them, but for a claimed Ticket taken
+//                                    over from the run before whose claim no journal names; the
+//                                    end of a Wave repeats a claim whose branch was unread, and
+//                                    Checked, include writes that of its Ticket each time. A
 //                                    Ticket whose file appeared during the run writes the status
 //                                    it is first seen with, `open` too. ticket: its
 //                                    number, as in wave-started; state: `claimed` (`Status:
@@ -159,7 +165,9 @@
 //                                    whose Status cannot be read writes none. statusAt: the time
 //                                    of the Status line as the Ticket gives it (`2026-10-17T09:41Z`
 //                                    or a date); reason: its `Blocked reason:` line; waits: its
-//                                    `Waits:` line; each absent without that line. `at` is when
+//                                    `Waits:` line; each absent without that line. unread: true on
+//                                    a claim shown while the worktree branch could not be read: it
+//                                    may hold a newer one (worfy-polish ticket 511). `at` is when
 //                                    worfy saw the change, which may be later than it was made: a
 //                                    reader takes the time of the change from statusAt. Two changes
 //                                    between two reads write only the later one. Journals written
@@ -466,9 +474,13 @@
 //                                    with its process (worfy-autopilot-queue ticket 07), written
 //                                    only when there were any
 //   run-suspended  cause, wave,      the app went away while the run went on, and the run is to be
-//                  tickets, wait     continued from its journal (worfy-continuity ticket 02). A run a
-//                                    person had stopped gets its run-stopped instead (worfy-polish
-//                                    ticket 315). cause
+//                  tickets, wait,    continued from its journal (worfy-continuity ticket 02). A run a
+//                  read?             person had stopped gets its run-stopped instead (worfy-polish
+//                                    ticket 315). read: true when the statuses were read once the
+//                                    Session of the Wave in work had stopped, each change on a
+//                                    ticket-status line before this one: a claim after it is nobody's
+//                                    of the run (worfy-polish ticket 511); absent after a shutdown of
+//                                    the system or a read that failed. cause
 //                                    `quit`, `update` or `shutdown`; wave: the number of the Wave in
 //                                    work in the run's Epic of the moment, 0 before its first;
 //                                    tickets: that Wave's Tickets still in work, numbers as in
@@ -749,7 +761,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     window: z.object({ from: hour, to: hour }).optional().catch(undefined),
   }),
   event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined), held: z.array(text).optional().catch(undefined), ...accountFields }),
-  event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional() }),
+  event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional(), unread: z.literal(true).optional().catch(undefined) }),
   event('narrow-round', { ticket: text, outcome: z.enum(NARROW_OUTCOMES), text: text.max(LAST_TEXT_MAX) }),
   event('ticket-continued', { ticket: text, attempt: z.number().int().positive(), of: z.number().int().positive(), cause: z.enum(CONTINUATION_CAUSES) }).refine((line) => line.attempt <= line.of),
   event('ticket-set-aside', { ticket: text, cause: z.enum(CONTINUATION_CAUSES), attempts: z.number().int().positive() }),
@@ -792,6 +804,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     wave: count,
     tickets: z.array(text),
     wait: z.object({ kind: z.enum(RUN_WAIT_KINDS), until: isoTime.nullable() }).nullable().catch(null),
+    read: z.literal(true).optional().catch(undefined),
   }),
   event('run-continued', { after: z.enum(CONTINUED_AFTER) }),
   event('continue-refused', { after: z.enum(CONTINUED_AFTER), cutAt: isoTime, message: z.string().max(LAST_TEXT_MAX) }),

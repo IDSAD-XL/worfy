@@ -13,16 +13,15 @@ import { dailyWakeLimitOf } from '../../../shared/assistant/settings'
 import { appLimits } from '../../agent/limits'
 import { publicItemId, wakeItemRecord } from '../../mcp/app-server'
 import { appNow } from '../../clock'
-import { projectStore } from '../../projects/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { claudeAssistantQuery, type AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import { startClosedList } from '../actions/app'
 import { appAssistantUsage } from '../budget/ledger'
 import { assistantWakeGate } from '../budget/wake-gate'
-import { appAttentionCore } from '../core/app'
 import { appDuties } from '../duties/app'
 import { assistantMemoryPath, sessionMemoryStore } from '../duties/memory'
+import { appJoinedCore, appJoinedItems } from '../home/joined-app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { startAssistantWake } from '../wake/app'
 import { chatStateFile, chatStatePath } from './chat-store'
@@ -86,11 +85,12 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       },
     },
     itemRecord: wakeItemRecord,
-    // Every item of this Machine the user did not put out of sight (worfy-polish 446), read at an automatic wake: the open
-    // ones worfy cannot check again go in its first message (worfy-polish 172).
+    // Every item of this Machine, and of the other one of the pair while it can be asked, that the user did not put out of
+    // sight (worfy-polish 446), read at an automatic wake: the open ones worfy cannot check again go in its first message
+    // (worfy-polish 172).
     openItems: () => {
-      const core = appAttentionCore()
-      return core === null ? [] : appDuties().visible([null, ...projectStore().list().map((project) => project.id)].flatMap((scope) => core.items(scope)))
+      const core = appJoinedCore()
+      return core === null ? [] : appDuties().visible(appJoinedItems(core).filter((item) => !core.away(item.id)))
     },
   })
   const assistant = composeAssistant({

@@ -12,6 +12,7 @@ import {
   CUT_OFF_PAUSED,
   HARNESS_BEHIND_LABEL,
   harnessBehindTitle,
+  heldLine,
   queueAction,
   queueChip,
   queueTitle,
@@ -124,6 +125,11 @@ import { hasRunWave, useRunWaveState } from './gates'
 // line is above), while a run goes on and when none does. Its hint counts the commits and names the
 // rebuild between runs.
 //
+// A Ticket the run holds back (`held` of the state, worfy-polish ticket 511): a background task of the Orchestrator's
+// Session still runs and may work on it, so the Wave went without it, also when a person had just clicked "Checked,
+// include". Under the button of the Epic the run is on, first in the row, the chip `Ticket 01 waits for "Run the e2e
+// suite"` (heldLine) says so until no such task is left or a Wave takes the Ticket; its tooltip is the whole sentence.
+//
 // One Autopilot per Epic and origin across the Linked machines (worfy-link ticket 15, ADR-0053, Q13):
 // - While a run goes on and its Machine has Linked machines, the chip "on <Machine>" under the button
 //   says which Machine runs it; its hint names the Linked machines the start could not ask.
@@ -203,6 +209,9 @@ const historyStyle: CSSProperties = { border: 0, padding: 0, background: 'transp
  * the tooltip.
  */
 const QUEUE_LINE_WIDTH = 340
+
+/** The widest chip of the held Tickets (worfy-polish ticket 511): one Ticket and the start of the task's name; the rest is in its tooltip. */
+const HELD_CHIP_WIDTH = 260
 
 /** The title of the button while Force stop waits for main. */
 export const STOPPING_TITLE = 'Stopping Autopilot: the Orchestrator\'s turn is being interrupted'
@@ -877,6 +886,7 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   )
   const behind = state?.harnessBehind ?? null
   const ledBy = mine && running && state !== undefined ? (state.machine ?? null) : null
+  const held = mine && running && state !== undefined ? heldLine(state) : null
   // The line of a run over a queue: its place first, the queue in its tooltip (ticket 17).
   const inQueue = (state?.queue?.length ?? 0) > 1
   const queueList = mine && state !== undefined ? queueTitle(state, edits) : null
@@ -949,8 +959,13 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
           )}
         </div>
       )}
-      {behind === null && ledBy === null && refused === undefined && chip === null ? null : (
+      {behind === null && ledBy === null && refused === undefined && chip === null && held === null ? null : (
         <div style={{ position: 'absolute', right: 0, top: '100%', display: 'flex', gap: 'var(--space-1)' }}>
+          {held === null ? null : (
+            <span className="w-chip w-chip--blocked" data-testid="autopilot-held" title={held.title} style={{ maxWidth: HELD_CHIP_WIDTH }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{held.label}</span>
+            </span>
+          )}
           {chip === null ? null : (
             <span className={`w-chip w-chip--${chip.tone}`} data-testid="autopilot-queue-chip" data-epic={epic.epic} title={chip.title} style={{ whiteSpace: 'nowrap' }}>
               {chip.label}

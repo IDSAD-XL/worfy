@@ -29,6 +29,32 @@ let names = 0
 const placeOf = (path: TextPath): { what: string; way: string } => ({ what: `the text ${path.join('/')}`, way: 'Shorten it' })
 const masked = <T>(value: T, check: () => void = () => undefined, { store } = kept()): Promise<T> => masker.masked(store, '1', value, [], check, placeOf)
 
+describe('two texts of one epic at the same moment', () => {
+  /** As the disk: each reads a table of its own. */
+  const onDisk = () => {
+    let saved = new PlaceholderTable().snapshot()
+    const store = { table: () => PlaceholderTable.restore(structuredClone(saved)), saveTable: (_id: string, table: PlaceholderTable) => void (saved = structuredClone(table.snapshot())) } as unknown as JiraStore
+    return { store, values: () => saved.values }
+  }
+
+  it('give each value a placeholder of its own, and the table keeps both', async () => {
+    const disk = onDisk()
+    const both = await Promise.all([1, 2].map((n) => masked([mail(n)], undefined, disk as never)))
+    expect(both.flat()).toEqual(['Ask ‹EMAIL_1› about it.\n', 'Ask ‹EMAIL_2› about it.\n'])
+    expect(disk.values()).toEqual({ '‹EMAIL_1›': 'person1@team1.example.com', '‹EMAIL_2›': 'person2@team2.example.com' })
+  })
+
+  it('one that is stopped does not hold the next one', async () => {
+    const disk = onDisk()
+    const stopped = masked([mail(1)], () => {
+      throw new Error('stopped')
+    }, disk as never)
+    const next = masked([mail(2)], undefined, disk as never)
+    await expect(stopped).rejects.toThrow('stopped')
+    expect(await next).toEqual(['Ask ‹EMAIL_1› about it.\n'])
+  })
+})
+
 describe('a field whose name says that its text is a secret', () => {
   it('is hidden whole, and so is the same value where it stands bare', async () => {
     const { fields, comment } = await masked({ comment: `It was ${PASSWORD} before.`, fields: [{ name: 'Test account password', text: PASSWORD }, { name: 'Acceptance criteria', text: 'A header row.' }] })

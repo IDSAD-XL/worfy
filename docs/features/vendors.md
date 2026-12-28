@@ -163,7 +163,9 @@ request is declined, and the Session says "The MCP server <server> asked for inp
 request was declined."
 
 The result of a file change in the transcript has a line per file: `add`, `update` or `delete` and its path, and for a moved
-file both paths with an arrow between, hidden characters spelled out. A Codex Session that moves a file into a Card's folder
+file both paths with an arrow between. The window spells the hidden characters of the paths out, as those of that server's
+name: the event carries them as they came, so that Masking knows a word beside one before a Linked machine reads it. A line
+break in a path is `\u{A}` in the event already, for a change is one line. A Codex Session that moves a file into a Card's folder
 becomes the Session that last edited the Card, as one that writes a file there.
 
 **Slash menu of a Codex Session.** "/" opens the same menu as for Claude Code. It lists two commands the app server of Codex

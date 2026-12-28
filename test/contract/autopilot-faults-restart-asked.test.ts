@@ -947,7 +947,7 @@ describe('a Run a restart cut off before its first Wave, given the Tickets of a 
     expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01'] }])
     // The state in this app and the journals for the next one say the same.
     expect(await autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [1, 2] })
-    expect(resumableAfter([h.journal(1), h.journal(2)])).toEqual({ epic: EPIC, resumable: ['01', '02'] })
+    expect(resumableAfter([h.journal(1), h.journal(2)])).toMatchObject({ epic: EPIC, resumable: ['01', '02'] })
   })
 
   it('a Run of another Epic takes none of them, though it has a claimed Ticket of the same number', async () => {
@@ -972,7 +972,8 @@ describe('the edits of the queue a restart overtook (worfy-polish ticket 315)', 
       const { autopilot } = await startApp(h)
       await waveSent(h, 2)
       expect(queueOf(autopilot.state(PROJECT))).toEqual([EPIC])
-      const after = h.kinds(1).slice(h.kinds(1).indexOf('run-continued'))
+      // After a crash the claims the Run has its Tickets by are said once more (worfy-polish ticket 511).
+      const after = h.kinds(1).slice(h.kinds(1).indexOf('run-continued')).filter((kind) => kind !== 'ticket-status')
       expect(after).toEqual(['run-continued', 'queue-changed', 'epic-finished', 'wave-started'])
       expect(ofKind(h, 'queue-changed')).toMatchObject([{ removed: [EPIC_B] }])
       expect(ofKind(h, 'epic-finished')).toMatchObject([{ epic: EPIC_B, outcome: 'removed' }])

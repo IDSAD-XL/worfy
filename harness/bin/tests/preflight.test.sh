@@ -427,6 +427,57 @@ npf "$T/nr-dev"
 [ "$rc" -eq 0 ] && [ "$last" = GO ] && printf '%s\n' "$out" | grep -q "^develop: $dev_sha " \
     && ok "no origin, local-green, base null, layout.repos default branch develop -> base develop" \
     || bad "no origin, layout.repos develop: exit $rc, out: ${out:0:600}"
+# The order of worfy itself (mainBranch, the app): with no local main, the branch the HEAD of the only remote points at
+# goes before master. Two remotes name none, a branch that is not here gives way to master, and with neither that branch is
+# the missing one.
+# uprepo <name> <local branches> <remote>=<its HEAD>… — a repository of these branches, the first checked out, with remotes that are not origin.
+uprepo() {
+    local r="$T/$1" b first=1 up; shift
+    for b in $1; do
+        if [ "$first" = 1 ]; then newrepo "$r" "$b" "on $b"; first=0; else git -C "$r" checkout -q -b "$b" && git -C "$r" commit -q --allow-empty -m "on $b"; fi
+    done
+    shift
+    for up in "$@"; do
+        # Written into the config: a newer git refuses `remote add up/team` beside a remote `up`, but reads such a repository.
+        git -C "$r" config "remote.${up%%=*}.url" "$T/no-such-remote.git"
+        git -C "$r" config "remote.${up%%=*}.fetch" "+refs/heads/*:refs/remotes/${up%%=*}/*"
+        git -C "$r" update-ref "refs/remotes/${up%%=*}/${up#*=}" HEAD
+        git -C "$r" symbolic-ref "refs/remotes/${up%%=*}/HEAD" "refs/remotes/${up%%=*}/${up#*=}"
+    done
+}
+uprepo up-dev "master develop" upstream=develop
+uprepo up-main "master develop main" upstream=develop
+uprepo up-two "master develop" upstream=develop fork=develop
+uprepo up-far "master" upstream=develop
+uprepo up-none "trunk" upstream=develop
+uprepo up-slash "master feature/dev" upstream=feature/dev
+uprepo up-long "master team/dev dev" up=dev up/team=dev
+uprepo up-whole "master upstream/dev dev" upstream=dev
+uprepo up-xhead "master fix/xHEAD" upstream=master
+node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),j=JSON.parse(fs.readFileSync(f,"utf8"));for(const r of ["up-dev","up-main","up-two","up-far","up-none","up-slash","up-long","up-whole","up-xhead"])j.repos.push({key:r,match:`${t}/${r}`,profile:"n",pm:"npm"});fs.writeFileSync(f,JSON.stringify(j))' "$T/n.json" "$T"
+# upbase <repo> <worktree.base JSON> <branch> <what> — GO on that local branch.
+upbase() {
+    nprofile '"local-green"' "$2"
+    npf "$T/$1"
+    [ "$rc" -eq 0 ] && [ "$last" = GO ] && printf '%s\n' "$out" | grep -q "^$3: $(git -C "$T/$1" rev-parse --short "refs/heads/$3") " \
+        && ok "no origin, local-green, base $2, $4 -> base $3" || bad "no origin, base $2, $4: exit $rc, want $3, out: ${out:0:600}"
+}
+upbase up-dev null develop "no main, the HEAD of the only remote at develop"
+upbase up-slash null feature/dev "no main, the HEAD of the only remote at a branch with a slash"
+upbase up-main null main "main and the HEAD of the only remote at develop"
+upbase up-two null master "no main and two remotes with a HEAD"
+upbase up-far null master "no main, the HEAD of the only remote at a branch that is not here"
+upbase up-dev '"origin/HEAD"' develop "which names no branch"
+upbase up-dev '"upstream/develop"' develop "a branch of the only remote"
+upbase up-slash '"feature/dev"' feature/dev "a branch with a slash and no such remote"
+upbase up-long '"up/team/dev"' dev "a branch of the remote up/team, not team/dev of the remote up"
+upbase up-whole '"upstream/dev"' upstream/dev "a branch of that whole name before the one of the remote"
+upbase up-xhead '"fix/xHEAD"' fix/xHEAD "a branch whose name ends in HEAD"
+nprofile '"local-green"' null
+npf "$T/up-none"
+[ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch develop" ] \
+    && ok "no origin, local-green, base null, neither main, develop of the remote's HEAD nor master -> BLOCKED: no local branch develop" \
+    || bad "no origin, only trunk and a remote: exit $rc, out: ${out:0:600}"
 # Full mode: the ADR and migration numbers are read from the local base branch.
 npf "$T/nr-full"
 [ "$rc" -eq 0 ] && [ "$last" = GO ] && printf '%s\n' "$out" | grep -q '^ADR: highest 0003 on main, ' \

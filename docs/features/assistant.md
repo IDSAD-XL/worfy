@@ -170,8 +170,11 @@ items came, how many things were done on their own, how many Runs stopped, how m
 now**, a short text a small model writes; "By Project", one line per Project; and "What to take first", the first three
 items, each with Prepare or Open. The numbers and the two lists are worfy's own.
 
-**What goes on now** tells in plain words who waits for the user's answer and in which Project, what the user started,
-what is done, what still goes on and what to check: the main thing first, then a short paragraph per Project, in the
+**What goes on now** tells in plain words first what waits for the user's answer and in which Project, then what the user
+gets: each big feature in work under its own heading, said by what it gives, with what of it can be used now and what is
+being made; the small fixes come last, under one heading. Each line begins with a coloured label, **Ready**, **In work** or
+**Waits for you**, and its main words are bold. Tests, CI, merges, branches, pull requests, reviews, ticket numbers and
+counts are left out, unless the user has to do something about them. The text is in the
 language of the user's reports (else the language of the Guide). A question the user already answered is told as
 answered. Under the text stands the moment it holds for, "As of 03:10", with like and dislike of this text.
 
@@ -179,7 +182,7 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
   writes while it still works is no change. With another tab, another section of the sidebar, a hidden sidebar or window, or nothing changed
   there is no request.
-- A change marks the whole text "Updating…" at once, above it; the old text stays, muted, until the new one takes its place.
+- A change marks the whole text "Updating…" at once, above it; the old text stays, muted with its labels, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the
   latest, and not sooner than 20 seconds after the request before it. One request goes at a time; a change during it
   gives one more after it.
@@ -189,7 +192,8 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 - It tells of every Project of this Machine: the Projects chosen for a Duty limit what waits, not this text. The texts of
   Sessions on Codex go to Haiku too, as those on Claude Code do.
 - When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you."
-- The text is only words: no link, Markdown or command in it works.
+- Headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
+  words, and so is a label worfy does not know. A text kept from before this form shows as paragraphs.
 
 After a restart worfy shows the last text it kept. It knows of the Sessions what it heard since it started, so the text
 tells of an earlier turn only once its Session goes on.
@@ -255,6 +259,25 @@ access level as well as with Full access, and not with Off ([Link](link.md)). It
 Project such as the Demo project, or the items of no Project, such as the Limits. The texts there show placeholders in
 place of the values Masking hides ([Masking](masking.md)).
 
+#### One Assistant for two machines
+
+Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). worfy has
+no control that makes such a pair yet; this is how the list behaves in one. The Assistant works on one Machine of the
+two, its home. The list there holds the items of both Machines, each under its own Project; a Project both have under the
+same folder path stays two. The other Machine then has no "read-only" group, and the rules of its Projects are duties too.
+
+Open, Snooze, Wake now and Dismiss work on an item of the other Machine as on an own one. That Machine makes the change,
+so it may not come through. The click then says why, and the item, its Snooze and the counts of its duty stay as they were:
+
+- the other Machine is offline, or its access is Read only or Off;
+- the item changed there meanwhile: "This item changed meanwhile: look at it again";
+- the connection broke before the answer: the change may have been made all the same. worfy reads the items again and
+  keeps the Snooze only if the item is snoozed there.
+
+A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
+that Machine cannot be asked, its last known items stay in the list, dimmed. They wake nobody and give no system
+notification, and those already told of are not told of again after the connection is back.
+
 ### How it works
 
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
@@ -308,6 +331,20 @@ own file. Nothing here runs a model or sends anything out
 of worfy. Every channel `assistant.*` is local to this Machine, except `assistant.waiting`, which a Linked machine reads
 ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
 
+**The items of the other Machine of a pair.** The home reads them over `assistantHome.items` when the two connect and
+each time `assistantHome.itemsChanged` says that something changed, at most once a second, and keeps the last answer in
+`assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
+and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
+its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
+leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
+
+- A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
+  the same mark sent twice does no harm.
+- A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
+  item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
+- What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
+  cleaned while the other Machine cannot be asked: a missing item then says nothing.
+
 ### Implementation
 
 | What | Where |
@@ -318,6 +355,8 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 | The «before → after» change, its rows, Apply and Undo | `src/shared/assistant/settings-change.ts`, `src/main/assistant/settings/panel.ts` |
 | The cards of Schedules, their rows and clicks | `src/shared/assistant/schedule-proposal.ts`, `src/renderer/assistant/ScheduleProposalCard.tsx`, the fields of `src/renderer/schedules/ScheduleEditor.tsx` |
 | What waits on a Linked machine | `src/main/assistant/window/linked.ts`, `src/shared/assistant/linked.ts` |
+| The items of the other Machine of a pair: the snapshot, the joined list, the names of Projects and items | `src/main/assistant/home/partner-items.ts`, `src/main/assistant/home/joined-core.ts`, `src/main/assistant/home/joined-app.ts`, `src/main/assistant/home/ids.ts` |
+| What a Machine gives the home of its pair, and who may ask | `src/main/ipc/assistant-home.ts`, `src/shared/ipc/assistant-home.ts`, `src/main/assistant/home/caller.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -325,6 +364,8 @@ of worfy. Every channel `assistant.*` is local to this Machine, except `assistan
 Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-attention-sources.test.ts`,
 `test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/unit/assistant-panel.test.tsx`,
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
+`test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
+`test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
@@ -630,8 +671,13 @@ Session and no transcript, by the way the narrator of a Product Session goes. ma
 one JSON record per line: the items that wait, the questions already answered with their answers, each Session with its
 state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
 Tickets in work or done in
-the last 16 hours with their Epics, Autopilot, and the Schedules. It holds at most 16 000 characters: each text is cut at
-400, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
+the last 16 hours with their Epics, Autopilot, and the Schedules. A Ticket says what it is for: the paragraphs and list
+items of the first section of its file, or its `**What to build:**` paragraph when that stands before every section,
+without tables and code. main reads these files only when a request goes, a few at a time, only for the Tickets that go
+into it, for 5 seconds at most, from where the status of the Ticket came: its worktree branch, the main branch, the
+Project folder or the Workflow folder. A Ticket whose file is not read goes by its title, and a change of that text alone
+asks for no new Summary. These texts take room only from other Tickets, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
+400, what a Ticket is for at 700, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
 the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. A Session whose turn ended while a request of its Subagent still waits is told as one that waits for the user, with the request. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
 [Masking](masking.md) acts on every text of it as on a message of its Session, also in a Project that only detects; a
@@ -664,6 +710,7 @@ Claude Code restored only part of its total.
 | The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
 | The cost of the other turns, noted once each | `src/main/agent/turn-cost.ts` |
 | The text of Summary: when it is written, what the request reads, its Masking, its instructions | `src/main/assistant/summary/`, `src/main/vendors/claude/assistant-summary.ts`, `src/renderer/assistant/SummaryText.tsx` |
+| The form of the text of Summary: its headings, labels and bold | `src/shared/assistant/summary-marks.ts` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The chat: its Session and compaction, what it keeps, the messages main writes | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
 | `@path` of a prompt stays text | `src/main/vendors/claude/attachments.ts` |
@@ -675,7 +722,7 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
-`test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
+`test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`, `test/unit/assistant-summary-tickets.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
 `test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
 `test/contract/assistant-summary.test.ts`.

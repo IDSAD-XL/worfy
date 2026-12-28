@@ -70,6 +70,7 @@ import type { SlashCommand } from '../../../shared/agent/commands'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitWindow } from '../../../shared/agent/limits'
 import { sameMcpRows, type McpServerRow } from '../../../shared/agent/mcp-status'
+import { mcpInputNotice, quotingNotice } from '../../../shared/agent/quoting-notices'
 import type { ModelOption } from '../../../shared/agent/settings'
 import { GUARD_LOG_VARIABLE } from '../../../shared/autopilot/guard-deny'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
@@ -90,7 +91,6 @@ import {
   isApprovalRequest,
   isMcpToolApproval,
   MCP_INPUT_DECLINED,
-  mcpInputNotice,
   mcpPolicyRequest,
   mcpToolAsk,
   mcpToolResponse,
@@ -869,7 +869,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     if (elicitation && !isMcpToolApproval(request)) {
       // The MCP server itself asks the person for input: worfy has no form for it, so it goes on without.
       server.respond(request.id, MCP_INPUT_DECLINED)
-      this.out.push({ type: 'notice', kind: 'notification', text: boundedText(mcpInputNotice(request.params.serverName)) })
+      this.out.push(quotingNotice(boundedText(mcpInputNotice(request.params.serverName))))
       return
     }
     if (request.method === 'item/permissions/requestApproval' && (this.opts.permissions.approveAll?.(permissionsAsk(request, this.threadId)) ?? null) !== null) {

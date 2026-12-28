@@ -5,7 +5,7 @@ import { DOC_SIZE_MAX } from '../docs/watch'
 import { projectStore } from '../projects/store'
 import { isInside, type PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
-import { refTree, resolveSource, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { branchSource, refTree, resolveSource, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import { issueKey } from '../workflow/reader'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces, type ResolveOptions } from './shell'
@@ -34,6 +34,8 @@ export interface TicketReadOptions extends ResolveOptions {
   readdir?: (dir: string) => Promise<string[]>
   /** Runs git for the main branch (main-ref.ts); replaced in tests. */
   git?: RefGitRunner
+  /** The local branch the Ticket's status came from (`fromBranch`): its text there, not the main branch's. */
+  branch?: string | null
 }
 
 /**
@@ -54,6 +56,10 @@ export async function readTicketFile(layout: ProjectLayout, ref: TicketRef, opti
   // Where the Tickets live is unknown: the reason, not a guess (src/main/workflow/folder.ts).
   if (layout.failed) throw new Error(layoutFailure(layout))
   const paths: PathRules = options.paths ?? nativePath
+  if (options.branch != null) {
+    const branch = await branchSource(layout.root, layout, options.branch, options.git === undefined ? {} : { git: options.git })
+    if (branch !== null) return readCommittedTicket(layout, branch, ref, paths, options)
+  }
   // The text of the commit the list was read from (ADR-0107): the main branch, not the folder's working tree.
   const source = await resolveSource(layout.root, layout, { details: false, ...(options.git === undefined ? {} : { git: options.git }) })
   if (source.kind === 'ref') return readCommittedTicket(layout, source, ref, paths, options)
@@ -74,13 +80,13 @@ export async function readTicketFile(layout: ProjectLayout, ref: TicketRef, opti
 }
 
 /**
- * The Ticket's file in the commit of the main branch. The Epic is a name, never a path: `..` or a separator in it is
- * refused, so the read stays inside the Tickets root. `path` is where the file lies in the folder, whether or not the
- * folder has it yet.
+ * The Ticket's file in the commit of the main branch, or in the Ticket's own branch. The Epic is a name, never a path:
+ * `..` or a separator in it is refused, so the read stays inside the Tickets root. `path` is where the file lies in the
+ * folder, whether or not the folder has it yet.
  */
 async function readCommittedTicket(
   layout: ProjectLayout,
-  source: MainRef,
+  source: Pick<MainRef, 'top' | 'sha' | 'committedAt' | 'ticketsRel'>,
   ref: TicketRef,
   paths: PathRules,
   options: TicketReadOptions,
@@ -90,7 +96,7 @@ async function readCommittedTicket(
   const tree = refTree(source, source.ticketsRel, [`${ref.epic}/issues`], options.git)
   const key = `${ref.num}:${ref.slug}`
   const entry = (await tree.names(`${ref.epic}/issues`)).find((candidate) => issueKey(candidate) === key)
-  if (entry === undefined) throw new Error(`${ref.epic}/issues/${name} does not exist in the main branch`)
+  if (entry === undefined) throw new Error(`${ref.epic}/issues/${name} does not exist in ${options.branch != null ? 'its branch' : 'the main branch'}`)
   const text = (await tree.texts([`${ref.epic}/issues/${entry}`], TICKET_SIZE_MAX)).get(`${ref.epic}/issues/${entry}`)
   if (text === undefined) throw new Error(`${ref.epic}/issues/${entry} is not a file, or is larger than ${TICKET_SIZE_MAX} bytes`)
   const file = paths.join(layout.ticketsRoot, ref.epic, 'issues', entry)

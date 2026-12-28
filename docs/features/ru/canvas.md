@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `36b57a05`.
+> Перевод [английской версии](../canvas.md), commit `725e1ff1`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -379,6 +379,7 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 | `src/renderer/find/canvas-requests.ts` | Запросы из Command palette |
 | `src/renderer/find/node-rect.ts` | Где совпадение на плоскости, с chip-ом Epic-а на Done shelf |
 | `src/renderer/canvas/centre-on.ts` | Центрирование по текущему размеру Canvas, для Find, Go to и Epic-а или Session из sidebar |
+| `src/renderer/canvas/follow-request.ts` | Один открытый запрос на центрирование Canvas: новый занимает его место, и запрос кончается, когда вы сами двигаете Canvas или меняете масштаб |
 | `src/renderer/canvas/overlays/CanvasFind.tsx` | Её место на Canvas |
 | `src/renderer/palette/commands.ts` | Строки Go to и команды раскладки |
 | `src/renderer/shortcuts/match.ts` | Правило Terminal Node |

@@ -1,6 +1,6 @@
 # Flight Recorder
 
-> Перевод [английской версии](../flight-recorder.md), commit `58af1a92`.
+> Перевод [английской версии](../flight-recorder.md), commit `725e1ff1`.
 
 Flight Recorder показывает на одной оси времени, что происходило за один run Autopilot-а: его Wave-ы, Ticket-ы, Stage-ы,
 агентов, CI run-ы, gate run-ы, повторы, ожидания и блокировки, а над ними — на что ушло больше всего времени. Экран
@@ -322,7 +322,7 @@ commit-ы находятся по ветке Ticket-а и по sha; в них н
 | Transcript-ы Subagent-ов | Старт, конец и исход каждого агента. |
 | GitHub | Открытие PR и его новые head-ы, CI run-ы и их повторы, комментарии с вердиктами, отметки агентов на head, merge и label cross-machine gate (ожидание `Other Machine`). |
 | Gate log-и | Каждый gate run: его время, исход, head, worktree и шаги. |
-| Файл отметок и git | Для Ticket-ов без PR: отметки, commit-ы `gate:` у `local-green`, новые head-ы и локальный merge в main branch. Это локальная ветка, которую называет `worktree.base` Profile-а, без своего remote (`origin/main`, `upstream/main`), если только нет локальной ветки с таким полным именем; если Profile её не называет — `main` или `master` в репозитории без `main`. |
+| Файл отметок и git | Для Ticket-ов без PR: отметки, commit-ы `gate:` у `local-green`, новые head-ы и локальный merge в main branch. Это локальная ветка, которую называет `worktree.base` Profile-а, без своего remote (`origin/main`, `upstream/main`), если только нет локальной ветки с таким полным именем; если Profile её не называет — `main`, иначе ветка, на которую указывает HEAD remote-а, иначе `master`. |
 
 Journal — это каркас. Две его строки существуют ради Run history: `ticket-status`, потому что файл Ticket-а хранит
 только его текущий статус, и `gate-queue-finished`, конец turn-а «Process gate queue». Три необязательных поля тоже ему

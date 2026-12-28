@@ -79,11 +79,12 @@ export function assistantHandlers(
       if (client !== undefined) summary()?.close(client)
       return { view: section().view(), reveal: reveal().take() }
     }),
-    defineHandler(assistantItem, ({ itemId, op }) => {
-      section().item(itemId, op)
+    // An item of the other Machine of the pair answers once that Machine confirmed it, or with the reason.
+    defineHandler(assistantItem, async ({ itemId, op }) => {
+      await section().item(itemId, op)
       return {}
     }),
-    defineHandler(assistantSnooze, ({ itemId, choice }) => ({ until: section().snooze(itemId, choice) })),
+    defineHandler(assistantSnooze, async ({ itemId, choice }) => ({ until: await section().snooze(itemId, choice) })),
     defineHandler(assistantRate, ({ target, rating }) => ({ rule: section().rate(target, rating) })),
     defineHandler(assistantForgetRule, ({ ruleId }) => {
       section().forgetRule(ruleId)

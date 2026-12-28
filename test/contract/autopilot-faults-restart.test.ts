@@ -197,8 +197,9 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     await autopilot.continueCutOff(PROJECT)
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
     expect(h.journals()).toHaveLength(1)
-    expect(h.kinds(1).slice(-2)).toEqual(['run-continued', 'wave-started'])
-    expect(h.journal(1).at(-2)).toMatchObject({ kind: 'run-continued', after: 'crash' })
+    // Between them the claims the Run has its Tickets by: the crash left them unknown (worfy-polish ticket 511).
+    expect(h.kinds(1).filter((kind, index, kinds) => index >= kinds.indexOf('run-continued') && kind !== 'ticket-status')).toEqual(['run-continued', 'wave-started'])
+    expect(h.journal(1).find((event) => event.kind === 'run-continued')).toMatchObject({ after: 'crash' })
     expect(h.journal(1).at(-1)).toMatchObject({ kind: 'wave-started', wave: 2, tickets: ['01', '02'] })
     expect(waveCommands(h)).toEqual([WAVE_1, WAVE_1])
 
@@ -243,6 +244,33 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
 
     await autopilot.forceStop(PROJECT)
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'update', continued: 'update', waves: 3 }))).toEqual([])
+  })
+
+  it('the same, and somebody claimed the Ticket anew during the wait, which the watch has not said yet: no Wave takes it, and the Run leaves it to nobody (worfy-polish 511)', async () => {
+    const { h, grace } = quitRun({ scripts: ['autopilot-waves', 'autopilot-limits', UNTIL_INTERRUPT] })
+    h.registry.observe((_sessionId, event) => {
+      if (event.type === 'prompt' && /epic-wave .*\b01, 02\b/u.test(event.text)) h.setMarks('claimed')
+    })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().status === 'waiting' || h.state().status === 'stopped', 'the wait for the Limits')
+    await grace.leave('update')
+    const suspended = h.journal(1).at(-1) as Extract<JournalEvent, { kind: 'run-suspended' }>
+    expect(suspended).toMatchObject({ kind: 'run-suspended', tickets: ['03'], wait: { kind: 'limits' } })
+    const commands = waveCommands(h).length
+
+    const autopilot = h.restartApp()
+    h.setMarks('none')
+    await autopilot.continueCutOff(PROJECT)
+    await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the start')
+    // No watcher is told: the Run reads it itself once the wait is over.
+    const file = join(h.repo, '.scratch', EPIC, 'issues', '03-ticket-3.md')
+    const text = readFileSync(file, 'utf8')
+    expect(text).toMatch(/^Status: claimed /mu)
+    writeFileSync(file, text.replace(/^Status: .*$/mu, 'Status: claimed 2026-11-19T08:00Z'))
+    h.clock.advance(Date.parse(suspended.wait!.until!) - h.clock.now)
+    await until(() => autopilot.state(PROJECT).status === 'stopped', 'the end of the Run')
+    expect(waveCommands(h)).toHaveLength(commands)
+    expect(autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'no-ready-wave', resumable: [] })
   })
 
   it('the third start within the hour: no continuation, the line says cut off by restart, and Resume continues the Run', async () => {

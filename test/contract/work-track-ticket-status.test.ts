@@ -168,6 +168,19 @@ describe('readTicketStatusChanges', () => {
     expect(changes.map((c) => `${c.ticket} ${c.from} ${c.to}`)).toEqual(['09 open done'])
   })
 
+  it('reads the main branch of the remote with local-green and no local main, not the commit the folder stands on (worfy-polish ticket 511)', async () => {
+    // The folder stands on a branch of its own, one status past the main branch of the remote; no branch main is here.
+    git('checkout', '-q', '-b', 'side')
+    git('branch', '-q', '-D', 'main')
+    commit('Block 09 here alone', { [T09]: ticket('09', 'blocked 2026-11-05T14:00Z') }, '2026-11-05T14:00:00Z')
+    const read = () => readTicketStatusChanges({ repo, since: '2026-11-05T10:30:00Z', finish: 'local-green' })
+    const onMain = ['09 open done']
+    expect((await read()).map((c) => `${c.ticket} ${c.from} ${c.to}`)).toEqual(onMain)
+    // With a local main the folder's own branch is one of the branches: no remote may hold it.
+    git('branch', '-q', 'main', 'refs/remotes/origin/main')
+    expect((await read()).map((c) => `${c.ticket} ${c.from} ${c.to}`)).toEqual([...onMain, '09 done blocked'])
+  })
+
   it('leaves the repository as it was', async () => {
     // `git status` of the test itself refreshes the index: it runs before the snapshot.
     const status = git('status', '--porcelain')

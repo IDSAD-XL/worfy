@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
 import { openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
+import { planChangeSchema, seenSchema } from '../jira/plan-state'
 import { jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
@@ -62,6 +63,15 @@ export const jiraTriageStart = invokeChannel('jira.triageStart', one, triageView
  */
 export const jiraResearchStart = invokeChannel('jira.researchStart', one, triageViewSchema, 'local')
 
+/** «Research again» (ticket 09): reads the epic from Jira and makes a Research with the person's answers; the last one stays until then. */
+export const jiraResearchAgain = invokeChannel('jira.researchAgain', one, triageViewSchema, 'local')
+
+/**
+ * The person's answers to the questions of Research, or a story in or out of the plan (ticket 09; src/shared/jira/plan-state.ts).
+ * No model is asked. `seen`: what the person decided on; once it is another one, nothing is kept, and the answer has what holds now.
+ */
+export const jiraDecide = invokeChannel('jira.decide', one.extend({ seen: seenSchema, change: planChangeSchema }), z.object({ kept: z.boolean(), view: triageViewSchema }), 'local')
+
 /** «Continue without it»: the run goes on without the texts that read like an instruction to an agent. */
 export const jiraTriageContinue = invokeChannel('jira.triageContinue', one, triageViewSchema, 'local')
 
@@ -107,6 +117,8 @@ declare module './channels' {
     'jira.triageOff': typeof jiraTriageOff
     'jira.triageStart': typeof jiraTriageStart
     'jira.researchStart': typeof jiraResearchStart
+    'jira.researchAgain': typeof jiraResearchAgain
+    'jira.decide': typeof jiraDecide
     'jira.triageContinue': typeof jiraTriageContinue
     'jira.triageStop': typeof jiraTriageStop
     'jira.notNow': typeof jiraNotNow

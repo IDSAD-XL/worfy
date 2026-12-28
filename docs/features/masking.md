@@ -507,7 +507,7 @@ this version, the table counts as an old one.
   field with the name of a secret, in each language above, is hidden whole when it holds a value and not prose. A
   password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
   goes to the model as it is. The code Triage reads is not masked.
-  [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking. When the settings cannot be read, nothing is sent.
+  [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking; made again, it also sends the questions with the person's answers after Masking. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").
@@ -571,7 +571,7 @@ this version, the table counts as an old one.
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/names.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Settings and own words that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -597,7 +597,8 @@ this version, the table counts as an old one.
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
-detectors in `test/unit/masking-engine.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
+detectors in `test/unit/masking-engine.test.ts`; the names of secrets in other languages and of two words in
+`test/unit/masking-names.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
 `test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; that `pairs.ts` only adds to what `detectors.ts` hid before
 it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in

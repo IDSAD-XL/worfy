@@ -254,15 +254,17 @@ export function autopilotPrepareForLinked(answer: AutopilotPrepareAnswer): Autop
 
 /**
  * The state of a Project's Autopilot as a Linked machine gets it (worfy-polish ticket 290): why the run stopped, what
- * keeps its Orchestrator busy and the calls without a result, masked by the table of the Orchestrator's Session.
+ * keeps its Orchestrator busy, the tasks its held Tickets wait for and the calls without a result, masked by the table
+ * of the Orchestrator's Session.
  */
 export function autopilotStateForLinked(state: AutopilotState): AutopilotState {
   return quotingOrchestrator(state.projectId, (quoted) => {
-    const { busy, unknownSideEffects } = state
+    const { busy, held, unknownSideEffects } = state
     return {
       ...state,
       message: state.message === null ? null : quoted(state.message),
       ...(busy === undefined ? {} : { busy: busyQuoted(busy, quoted) }),
+      ...(held === undefined ? {} : { held: busyQuoted(held, quoted) }),
       ...(unknownSideEffects === undefined ? {} : { unknownSideEffects: unknownSideEffects.map((left) => ({ ...left, actions: left.actions.map(quoted) })) }),
     }
   })

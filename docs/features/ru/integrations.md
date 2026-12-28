@@ -1,6 +1,6 @@
 # Integrations
 
-> Перевод [английской версии](../integrations.md), commit `ddb31032`.
+> Перевод [английской версии](../integrations.md), commit `8db9af76`.
 
 Один Feature. **Integration** — один аккаунт одного сервиса (Jira and Confluence, Linear, Notion, Sentry, GitHub, Figma
 или свой сервер MCP) с меткой, например «Jira — client A». worfy добавляет его, входит в него и хранит вход на этой
@@ -148,7 +148,10 @@ Session-ы Claude Code и Codex. Её строка в разделе и в Setti
   фильтра Tools Project-а: именно это Session-ы Project-а получают в каждом запросе к модели.
 - **Фильтр Tools**: All (по умолчанию), Read only — tool-ы, которые сервис помечает как только для чтения, — и Choose…
   со списком имён. Read only не предлагается сервису, который не помечает ни одного tool-а ни так, ни иначе, и меню
-  говорит почему.
+  говорит почему. Первый Start work Project-а в виде Jira один раз переводит All его Integration Jira and Confluence в
+  Read only, и вид об этом говорит. All, выбранное потом вручную, остаётся, а список имён не меняется никогда.
+  Integration, которую убрали и добавили снова, переводится ещё раз, при следующем Start work. Project, у которого
+  epic-и In work были раньше, получает то же при следующем старте worfy.
 - **Enabled** включает и выключает Integration только в этом Project-е; выключенная строка говорит «Off in this
   Project». **Autopilot** («Available to Autopilot») у новой Integration выключен.
 - **On in**: «Projects that turn it on» (по умолчанию) или «All Projects». Integration, включённая во всех Project-ах,

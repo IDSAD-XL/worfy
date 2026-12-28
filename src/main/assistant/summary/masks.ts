@@ -46,7 +46,17 @@ export class DigestMasks {
   of(owner: EntryOwner): ((text: string) => string) | null {
     const key = owner.kind === 'session' ? `session:${owner.id}` : owner.kind === 'project' ? `project:${owner.projectId}` : 'machine'
     let mask = this.made.get(key)
-    if (mask === undefined) this.made.set(key, (mask = this.make(owner)))
+    if (mask === undefined) {
+      const once = this.make(owner)
+      // Kept, for the digest is put together again as the texts of its Tickets come (install.ts).
+      const known = new Map<string, string>()
+      mask = once && ((text) => {
+        let masked = known.get(text)
+        if (masked === undefined) known.set(text, (masked = once(text)))
+        return masked
+      })
+      this.made.set(key, mask)
+    }
     return mask
   }
 

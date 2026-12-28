@@ -40,7 +40,6 @@
 // error message of the app-server may carry a whole response body.
 import type { AgentEvent, ContextUsage } from '../../../shared/agent/events'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
-import { visible } from '../../../shared/visible'
 import type { ServerNotification } from './protocol/ts/ServerNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
 import type { FileUpdateChange } from './protocol/ts/v2/FileUpdateChange'
@@ -186,10 +185,17 @@ export function toolUse(item: ThreadItem): Extract<AgentEvent, { type: 'tool_use
   }
 }
 
-/** A change of a file as one line, whatever characters its paths hold; an update that renames the file names both places. */
+/**
+ * A path as it came, on one line: a line break in it is spelled `\u{A}`. The other hidden characters stay, and the window
+ * spells them out (fold.ts): Masking must read the path before, and knows no word of Own words behind a `\u000A`, whose
+ * last character is a letter to it (worfy-polish ticket 511).
+ */
+const onOneLine = (path: string): string => path.replace(/[\r\n]/gu, (character) => (character === '\n' ? '\\u{A}' : '\\u{D}'))
+
+/** A change of a file as one line; an update that renames the file names both places. */
 function changeLine({ path, kind }: FileUpdateChange): string {
   const movePath = kind.type === 'update' ? kind.move_path : null
-  return `${kind.type} ${visible(path)}${typeof movePath === 'string' ? ` → ${visible(movePath)}` : ''}`
+  return `${kind.type} ${onOneLine(path)}${typeof movePath === 'string' ? ` → ${onOneLine(movePath)}` : ''}`
 }
 
 /** The `tool_result` of a completed tool item: its output, and whether it failed or was declined. */

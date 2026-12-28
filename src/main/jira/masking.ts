@@ -110,6 +110,26 @@ function mayBeValue(text: string): boolean {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
+/** The last work over the table of each Jira link, by the folder of its Project and its id. */
+const lanes = new Map<string, Promise<void>>()
+/**
+ * `work` after what was begun for `key` before it. The table is read, filled over many turns and written whole, so of two
+ * at once the second would give a number of the first to another value.
+ */
+function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const before = lanes.get(key)
+  const mine = before === undefined ? work() : before.then(work)
+  const done = mine.then(
+    () => undefined,
+    () => undefined,
+  )
+  lanes.set(key, done)
+  void done.then(() => {
+    if (lanes.get(key) === done) lanes.delete(key)
+  })
+  return mine
+}
+
 export class JiraMasker {
   /** `folder`: the Project's, the key its settings are read under; `read` throws when they cannot be read. */
   constructor(
@@ -144,8 +164,13 @@ export class JiraMasker {
    * stay, and so do the texts of the fields `keep` names. The table is on the disk when this resolves. Other work goes on
    * meanwhile, so `check` is asked after each turn and before the table is written: when it throws, nothing is.
    * `placeOf` says where a text of Jira stands, and then the bounds hold; without it `value` is a short one of the models.
+   * Two at once for one link go one after the other.
    */
-  async masked<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
+  masked<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
+    return inTurn(`${this.folder}\n${id}`, () => this.maskedAlone(store, id, value, keep, check, placeOf))
+  }
+
+  private async maskedAlone<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
     const settings = this.settings()
     if (settings.mode === 'detect' || enabledCategories(settings.level, settings.categories).size === 0) return value
     const table = store.table(id)

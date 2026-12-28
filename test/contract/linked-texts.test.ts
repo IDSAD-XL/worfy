@@ -432,6 +432,18 @@ describe('a notification', () => {
     expect(tell(codex({ command: 'ls', network: { host: 'a.example', protocol: 'https' } }))[0]).toContain('Needs permission: commandExecution {')
   })
 
+  it('of a call of an MCP tool: the name and the arguments are masked as they came, then their hidden characters spelled out (worfy-polish ticket 511)', () => {
+    settings = { level: 'secrets', ownWords: ['Borealis'] }
+    const call = permission({ text: 'to \u200BBorealis' }, 'mcp__x\u202E.read\u200BBorealis')
+    expect(tell(call)).toEqual([
+      'Needs permission: mcp__x\\u202E.read\\u200BBorealis {"text":"to \\u200BBorealis"}',
+      'Needs permission: mcp__x\\u202E.read\\u200B‹WORD_1› {"text":"to \\u200B‹WORD_1›"}',
+    ])
+    expect(tell({ ...call, parked: { rule: 'unknown-tool', targets: [] } } as AgentEvent)).toEqual(['Parked: mcp__x\\u202E.read\\u200BBorealis in Session', 'Parked: mcp__x\\u202E.read\\u200B‹WORD_1› in Session'])
+    // The lines of a command are joined, not spelled out.
+    expect(tell(permission({ command: 'git add .\n\tgit push \u202Eniam' }))[0]).toBe('Needs permission: Bash git add . git push \\u202Eniam')
+  })
+
   it('masks a value whole before the text is cut or its lines are joined', () => {
     const [here, there] = tell(result(`${'x'.repeat(140)} ${TOKEN}`))
     expect(here).toBe(`${'x'.repeat(140)} ${TOKEN.slice(0, 18)}…`)

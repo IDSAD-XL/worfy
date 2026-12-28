@@ -1,6 +1,6 @@
 # Storage и диагностика
 
-> Перевод [английской версии](../storage-and-diagnostics.md), commit `36b57a05`.
+> Перевод [английской версии](../storage-and-diagnostics.md), commit `71e35064`.
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
@@ -197,7 +197,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `harness-dependencies.json` | Plugin-зависимости, которые worfy установил для Harness | `src/main/harness/dependency-cleanup.ts` |
 | `habits.json` | Habits всех Project-ов | `src/main/habits/store.ts` |
 | `terminal-ai.json` | Настройки Terminal AI | `src/main/terminal-ai/settings.ts` |
-| `terminal-ai` (папка) | Пустая папка, где идут запросы Terminal AI, обновление Limits, черновик Project profile, запрос Code story и вопрос о её строках, чтобы ни один из них не стал Session-ом Project-а | `src/main/terminal-ai/options.ts` |
+| `terminal-ai` (папка) | Пустая папка, где идут запросы Terminal AI, обновление Limits, черновик Project profile, запрос Code story и вопрос о её строках, а в её пустой папке `jira` — запросы Triage и Research epic-а Jira, чтобы ни один из них не стал Session-ом Project-а | `src/main/terminal-ai/options.ts` |
 | `attachments` (папка) | `images/<sha256>.<ext>`, копии отправленных изображений и изображений в черновике; `drafts/<sha256>.<ext>.<window storage>`, по отметке на копию, которая есть только у черновиков; и `<id>/<name>`, копии файлов, приложенных вне любого Project-а | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts` |
 | `autopilot` (папка) | `<run>.jsonl`, journal каждого запуска | `src/main/autopilot/journal.ts` |
 | `usage-index` (папка) | Индекс транскриптов для Limits ledger и Work track: `files/<hash>.json`, по одному на файл транскрипта в Claude home, с местом, где остановилось его чтение, и урезанными записями, которые оно дало (время, id, число token-ов, без текста); `set-aside/` — сохранённые файлы, которые не разобрались, не загрузились, были другой версии или чья последняя загрузка оборвалась (их часть индекса строится заново); `loading`, который есть только во время загрузки индекса, — имя сохранённого файла, который загружается. Транскрипт, последний раз записанный больше 35 дней назад, выпадает, а отложенное или оставленное записью удаляется на старте, когда оно старше 3 дней; удаление папки только замедляет следующее чтение | `src/main/usage/transcript-index/store.ts` |
@@ -241,7 +241,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `pinned-card.json` | Закреплённая Card | `src/main/projects/pinned-card.ts` |
 | `pr-searches.json` | Сохранённые поиски вида Pull requests | `src/main/github/pr-search.ts` |
 | `card-pictures` (папка) | Картинки Card-ов | `src/main/results/card-pictures.ts` |
-| `jira` (папка) | Epic-и Jira, взятые в In work: `settings.json` (Integration и site) и на каждый epic `epics/<id of the issue>/link.json` (key, заголовок, статус) и `snapshot.json` (тексты epic-а, его story и их комментариев, какими их прочитали последний раз). Unlink удаляет папку epic-а. Файл версии, которую этот worfy не знает, остаётся как есть | `src/main/jira/store.ts` |
+| `jira` (папка) | Epic-и Jira, взятые в In work: `settings.json` (Integration, site, какие Integration уже один раз переводились в Read only, и id выключенных собственных полей команды, по проектам Jira) и на каждый epic `epics/<id of the issue>/link.json` (key, заголовок, статус, причина «Not now», id story, выбранных, когда их больше 100) и `snapshot.json` (тексты epic-а и всех его story, все их комментарии, их собственные поля и страницы Confluence, на которые они ссылаются, какими их прочитали последний раз); после Triage ещё `base.json` (snapshot, по которому он сделан), `scoping.json` и `scoping.md` (что он нашёл, с цитатами, после Masking), которые Research, получив ответ, заменяет своими, а при включённом Masking — `placeholders.json` (настоящие значения за placeholder-ами; 0600). Unlink удаляет папку epic-а. `watch.json` хранит паузу, которую начал сбой Jira, и после перезапуска: её причину, tool, имена собственных полей worfy и времена, без текста команды. Файл версии, которую этот worfy не знает, остаётся как есть | `src/main/jira/store.ts`, `src/main/jira/pace.ts` |
 | `cards` (папка) | `<id>/`, файлы каждой Card | `src/main/cards/store.ts` |
 | `card-data` (папка) | `<id>.json`, данные каждой Card | `src/main/cards/data.ts` |
 | `images` (папка) | `<id>.<ext>`, изображения на Canvas | `src/main/layout/images.ts` |

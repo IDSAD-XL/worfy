@@ -92,6 +92,11 @@ export interface WakePlannerOptions {
   items: () => readonly AttentionItem[]
   /** `items` without those the user put out of sight (Duties.visible); all of them when absent. */
   visible?: (items: readonly AttentionItem[]) => readonly AttentionItem[]
+  /**
+   * Whether an item may be old, or missing from `items` though it is there: its Machine cannot be asked now. It wakes nothing
+   * then, and what is kept of it stays, so that it does not wake the model anew once that Machine is back. Never, when absent.
+   */
+  away?: (id: string) => boolean
   workHours: () => WorkHours
   limits: () => LimitsState
   /** The usage ledger of ticket 05: it counts the automatic wakes of the day. */
@@ -185,15 +190,21 @@ export class WakePlanner {
   }
 
   /** Asked only of the items that would wake or go along: `delivered` is kept by every item of the core, in sight or not. */
-  private visible(items: AttentionItem[]): AttentionItem[] {
+  private visible(all: AttentionItem[]): AttentionItem[] {
+    const items = all.filter((item) => !this.away(item.id))
     return items.length === 0 || this.options.visible === undefined ? items : [...this.options.visible(items)]
+  }
+
+  private away(id: string): boolean {
+    return this.options.away?.(id) ?? false
   }
 
   /** Notes when each pending item became pending and forgets the ones that no longer are; the first look writes the file. */
   private track(pending: readonly AttentionItem[], now: number): void {
     const since = Object.fromEntries(pending.map((item) => [item.id, this.state.pendingSince[item.id] ?? Math.min(now, item.updatedAt)]))
+    for (const [id, at] of Object.entries(this.state.pendingSince)) if (since[id] === undefined && this.away(id)) since[id] = at
     const known = Object.keys(this.state.pendingSince)
-    const changed = known.length !== pending.length || pending.some((item) => this.state.pendingSince[item.id] === undefined)
+    const changed = known.length !== Object.keys(since).length || pending.some((item) => this.state.pendingSince[item.id] === undefined)
     if (changed || this.fresh) this.save({ ...this.state, pendingSince: since })
     this.fresh = false
   }
@@ -229,7 +240,7 @@ export class WakePlanner {
   private handOver(reason: WakeReason, now: number, items: readonly AttentionItem[], carried: AttentionItem[]): AssistantWake {
     const present = new Set(items.map((item) => item.id))
     // Items the core dropped (ATTENTION_KEEP_DAYS) leave the file too.
-    const delivered = Object.fromEntries(Object.entries(this.state.delivered).filter(([id]) => present.has(id)))
+    const delivered = Object.fromEntries(Object.entries(this.state.delivered).filter(([id]) => present.has(id) || this.away(id)))
     for (const item of carried) delivered[item.id] = item.events
     const handed = new Set(carried.map((item) => item.id))
     // An urgent wake takes every open escalated item in sight; one out of sight stays, to wake when it is back.
@@ -239,7 +250,7 @@ export class WakePlanner {
       ...this.state,
       delivered,
       pendingSince: Object.fromEntries(Object.entries(this.state.pendingSince).filter(([id]) => !handed.has(id))),
-      escalated: this.state.escalated.filter((id) => escalates.has(id)),
+      escalated: this.state.escalated.filter((id) => escalates.has(id) || this.away(id)),
       lastWakeAt: now,
       morningDay: reason === 'morning' ? this.morningDayOf(now, hours) : this.state.morningDay,
     })

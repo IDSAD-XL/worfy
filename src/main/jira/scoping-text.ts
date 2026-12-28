@@ -57,7 +57,7 @@ const named = (name: string, text: string): string | null => (text === '' ? null
 function researchText(key: string, { quotes, suspicious, triage }: JiraScoping, research: Research, repeats: (text: string, flagged: boolean) => boolean): string {
   const { madeAt, outcome, epic, tests, questions, stories, similar, risks, contradictions, notRead, assumptions } = research
   const question = (each: ScopingQuestion): string => {
-    const { title, text, why, where, options, flagged } = each
+    const { title, text, why, where, options, flagged, taken } = each
     if (repeats(text, flagged === true)) return about(each.about[0] ?? null, REPEATS)
     const held = heldBy(each)
     // One that holds nothing is still about its story.
@@ -66,6 +66,7 @@ function researchText(key: string, { quotes, suspicious, triage }: JiraScoping, 
       named('Why', why),
       named('Where', where),
       held.length === 0 ? null : `Before: ${held.join(', ')}`,
+      named('Answer of the person, counted here', taken ?? ''),
       ...options.map((option) => `Option${option.proposed === true ? ' (proposed)' : ''}: ${[named('Answer', option.text), named('Then', option.consequence), named('Based on', option.basis)].filter((part) => part !== null).join(' | ')}`),
     ])}`
   }

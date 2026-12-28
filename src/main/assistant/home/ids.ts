@@ -1,0 +1,139 @@
+// How two Machines that share one Assistant name each other's Projects and items (worfy-assistant-home ticket 02;
+// ADR-0129). Each Machine names its own as always; one of the other Machine is `<machine id>/<its id there>`. An item goes
+// by the digest of its id, for the id may hold a source's text. turn() carries what a Machine keeps by those names over
+// to the point of view of the other one: the files that move with the Assistant (ticket 05) and what a screen shows (03).
+import { createHash } from 'node:crypto'
+import type { AttentionItem } from '../../../shared/assistant/attention'
+import { projectRuleDutyId } from '../../../shared/assistant/duties'
+import type { AssistantProposal } from '../../../shared/assistant/proposals'
+import type { OpenTarget } from '../../../shared/assistant/window'
+import type { AssistantMemory } from '../duties/memory'
+import type { WakeState } from '../wake/planner'
+import type { WindowState } from '../window/store'
+
+/** What stands for an item's id, or its revision, on another Machine. */
+export const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 24)
+
+/** How a Machine names `id` of Machine `machineId`. */
+export const idOn = (machineId: string, id: string): string => `${machineId}/${id}`
+
+/** Whether `id` names a Project or an item of another Machine. An own item's id may hold a `/` too, but after a `|`; an own Project's holds none. */
+export function isForeign(id: string): boolean {
+  const slash = id.indexOf('/')
+  return slash > 0 && !id.slice(0, slash).includes('|')
+}
+
+/** The id of a duty with the Project in it, if it is a rule of one, named by `project`. */
+export function dutyWith(id: string, project: (id: string) => string): string {
+  if (!id.startsWith('rule:')) return id
+  // The id of a rule holds no `/` (projectRuleSchema).
+  const slash = id.lastIndexOf('/')
+  return projectRuleDutyId(project(id.slice('rule:'.length, slash)), id.slice(slash + 1))
+}
+
+/** The names of one Machine as the other one says them; see turn(). */
+export interface Turned {
+  project(id: string): string
+  /** Null: an item of the Machine it is turned to, which has none like it. */
+  item(id: string): string | null
+  duty(id: string): string
+  /** Where Open leads: the Project in it. */
+  openTarget(target: OpenTarget): OpenTarget
+  memory(memory: AssistantMemory): AssistantMemory
+  window(state: WindowState): WindowState
+  wake(state: WakeState): WakeState
+}
+
+type Own = Pick<AttentionItem, 'id' | 'revision'>
+
+/**
+ * What Machine `from` names, as Machine `to` names it: an own `x` of `from` becomes `<from>/x`, and `<to>/x` becomes `x`.
+ * `items` are those of `to`: a digest is looked for among them, and what is kept of an item that is not there goes. Turned
+ * back with the items of `from`, everything is as it was.
+ */
+export function turn({ from, to, items }: { from: string; to: string; items: readonly Own[] }): Turned {
+  const own = new Map<string, Own>(items.map((item) => [digestOf(item.id), item]))
+  const [here, there] = [idOn(to, ''), idOn(from, '')]
+  const ownItem = (id: string): Own | undefined => (id.startsWith(here) ? own.get(id.slice(here.length)) : undefined)
+
+  const project = (id: string): string => (id.startsWith(here) ? id.slice(here.length) : isForeign(id) ? id : there + id)
+  const item = (id: string): string | null => {
+    if (id.startsWith(here)) return ownItem(id)?.id ?? null
+    // Named by its digest already, as on a screen; or of a third Machine, which neither has.
+    if (isForeign(id)) return id.startsWith(there) ? id : null
+    return there + digestOf(id)
+  }
+  const duty = (id: string): string => dutyWith(id, project)
+
+  const byItem = <T>(record: Readonly<Record<string, T>>, value: (kept: T) => T = (kept) => kept): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(record).flatMap(([id, kept]) => {
+        const turned = item(id)
+        return turned === null ? [] : [[turned, value(kept)]]
+      }),
+    )
+  const byDuty = <T>(record: Readonly<Record<string, T>>): Record<string, T> => Object.fromEntries(Object.entries(record).map(([id, kept]) => [duty(id), kept]))
+  const all = (ids: readonly string[]): string[] => ids.flatMap((id) => item(id) ?? [])
+
+  const proposal = (kept: AssistantProposal): AssistantProposal[] => {
+    const about = kept.item === null ? null : item(kept.item)
+    // A card of the settings or of a Schedule stands without its item too.
+    if (kept.item !== null && about === null && kept.change == null && kept.schedule == null) return []
+    const { prepare, change, schedule, applied } = kept
+    const next: AssistantProposal = { ...kept, item: about, prepare: prepare === null ? null : { ...prepare, projectId: project(prepare.projectId) } }
+    if (change?.duties !== undefined) next.change = { ...change, duties: byDuty(change.duties) }
+    if (applied?.before?.duties !== undefined) next.applied = { ...applied, before: { ...applied.before, duties: byDuty(applied.before.duties) } }
+    if (schedule?.kind === 'new') next.schedule = { ...schedule, fields: { ...schedule.fields, projectId: project(schedule.fields.projectId) } }
+    else if (schedule?.fields?.projectId !== undefined) next.schedule = { ...schedule, fields: { ...schedule.fields, projectId: project(schedule.fields.projectId) } }
+    return [next]
+  }
+
+  const snooze = (kept: WindowState['snoozes'][number]): WindowState['snoozes'] => {
+    const itemId = item(kept.itemId)
+    if (itemId === null) return []
+    const next = { ...kept, itemId, scope: kept.scope === null ? null : project(kept.scope) }
+    const mine = ownItem(kept.itemId)
+    if (mine === undefined) return [{ ...next, revision: isForeign(kept.itemId) ? kept.revision : digestOf(kept.revision) }]
+    if (digestOf(mine.revision) === kept.revision) return [{ ...next, revision: mine.revision }]
+    // The item is not as it was when it was snoozed: due, so that it is never lost behind a Snooze of something else.
+    return [{ ...next, until: 0 }]
+  }
+
+  /** `item:<id>`, or `journal:<at>|<action>|<by>|<id of the item>`; any other key names no item. */
+  const ratingKey = (key: string): string | null => {
+    const [, head, id] = /^(item:|journal:\d+\|.*?\|(?:main|assistant|user)\|)(.*)$/su.exec(key) ?? []
+    // The line of an Undo is about a card, not an item.
+    if (head === undefined || id === undefined || id.startsWith('proposal:')) return key
+    const turned = item(id)
+    return turned === null ? null : head + turned
+  }
+  const rating = (kept: WindowState['ratings'][number]): WindowState['ratings'] => {
+    const key = ratingKey(kept.key)
+    if (key === null) return []
+    const { counted, ...rest } = kept
+    const about = counted === undefined ? null : item(counted.item)
+    return [{ ...rest, key, ...(counted === undefined || about === null ? {} : { counted: { ...counted, duty: duty(counted.duty), item: about } }) }]
+  }
+
+  return {
+    project,
+    item,
+    duty,
+    openTarget: (target) => ('projectId' in target ? { ...target, projectId: project(target.projectId) } : target),
+    memory: (memory) => ({
+      ...memory,
+      duties: byDuty(Object.fromEntries(Object.entries(memory.duties).map(([id, state]) => [id, state.projects === undefined ? state : { ...state, projects: state.projects.map(project) }]))),
+      rules: memory.rules.map((rule) => ({ ...rule, duty: duty(rule.duty), projectId: rule.projectId === null ? null : project(rule.projectId), from: item(rule.from) ?? '' })),
+      items: byItem(memory.items, (counted) => ({ ...counted, duty: duty(counted.duty) })),
+      ...(memory.proposals === undefined ? {} : { proposals: memory.proposals.flatMap(proposal) }),
+    }),
+    window: (state) => ({
+      ...state,
+      snoozes: state.snoozes.flatMap(snooze),
+      ratings: state.ratings.flatMap(rating),
+      ...(state.card === undefined ? {} : { card: { told: byItem(state.card.told) } }),
+      ...(state.notices === undefined ? {} : { notices: { told: all(state.notices.told) } }),
+    }),
+    wake: (state) => ({ ...state, delivered: byItem(state.delivered), pendingSince: byItem(state.pendingSince), escalated: all(state.escalated) }),
+  }
+}

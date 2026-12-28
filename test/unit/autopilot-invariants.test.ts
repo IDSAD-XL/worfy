@@ -13,7 +13,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { MAX_RETRIES, retryText } from '../../src/shared/agent/continue-plan'
-import { checkRecovery, type RecoveryInput, type StatusWrite } from '../autopilot-invariants'
+import { journalEventSchema } from '../../src/shared/autopilot/journal'
+import { checkRecovery, statusOnce, type RecoveryInput, type StatusWrite } from '../autopilot-invariants'
 
 const root = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'fixtures', 'autopilot-faults')
 const BASE = 'api-500'
@@ -148,6 +149,29 @@ describe('checkRecovery, rule by rule', () => {
     input.journals = [input.journals[0]!.replace('"reason":"turn-error"', '"reason":"user-force-stop"'), ...input.journals.slice(1)]
     input.expect = { ...input.expect, stop: 'user-force-stop' }
     expect(checkRecovery(input)).toEqual([])
+  })
+
+  it('I3 lets a run say once more by which claim it has a Ticket, right after its start or a restart and before side-effects-checked, and nowhere else (worfy-polish ticket 511)', () => {
+    const status = (state: string, second: string) => `{"at":"2026-11-03T10:00:${second}.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"ticket-status","ticket":"01","state":"${state}"}`
+    const line = (kind: string, fields = '') => `{"at":"2026-11-03T10:00:03.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"${kind}"${fields}}`
+    const started = `{"at":"2026-11-03T10:00:00.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"run-started"}`
+    const violations = (events: readonly string[], ...writes: readonly (readonly [state: 'claimed' | 'done', at: string])[]): string[] =>
+      statusOnce(
+        { ...good(), statusWrites: writes.map(([state, at]) => ({ ticket: '01', state, at, file: '01-a.md' })) },
+        [{ number: 1, text: '', events: events.map((each) => journalEventSchema.parse(JSON.parse(each))) }],
+      )
+    const before: readonly ['claimed', string] = ['claimed', '2026-11-03T09:00:00.000Z']
+    const during: readonly ['claimed', string] = ['claimed', '2026-11-03T10:00:01.000Z']
+    const continued = line('run-continued', ',"after":"crash"')
+    const checked = line('side-effects-checked', ',"ticket":"01"')
+    expect(violations([started, status('claimed', '02')], before)).toEqual([])
+    expect(violations([started, status('claimed', '02'), continued, status('claimed', '04')], during)).toEqual([])
+    expect(violations([started, status('claimed', '02'), line('resumed'), status('claimed', '04'), checked], during)).toEqual([])
+    // Without a claim before, in the middle of the run, or before the press for another Ticket: a line too many.
+    expect(violations([started, status('claimed', '02')])).toHaveLength(1)
+    expect(violations([started, status('done', '02')], ['done', before[1]])).toHaveLength(1)
+    expect(violations([started, status('claimed', '02'), line('resumed'), status('claimed', '04'), line('resumed')], during)).toHaveLength(1)
+    expect(violations([started, status('claimed', '02'), line('resumed'), status('claimed', '04'), line('side-effects-checked', ',"ticket":"02"')], during)).toHaveLength(1)
   })
 
   it('I4 holds the error text to the scenario', () => {

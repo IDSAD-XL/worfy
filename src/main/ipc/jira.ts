@@ -1,4 +1,4 @@
-// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01, 05, 15 and 17): the Jira view, over the Jira
+// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01, 05, 09, 15 and 17): the Jira view, over the Jira
 // links of a Project (src/main/jira/link.ts), and Triage and Research (src/main/jira/triage.ts), which ask a model.
 //
 // Under WORFY_AGENT=fake the requests are played by the fake agent from test/fixtures/agent-scripts/: the Reader's from
@@ -12,6 +12,7 @@ import {
   jiraCancel,
   jiraChanged,
   jiraChooseStories,
+  jiraDecide,
   jiraField,
   jiraList,
   jiraNotNow,
@@ -19,6 +20,7 @@ import {
   jiraOpenEpics,
   jiraReadingChanged,
   jiraReadings,
+  jiraResearchAgain,
   jiraResearchStart,
   jiraShow,
   jiraStartWork,
@@ -80,6 +82,11 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.research(projectId, id)
       return triages.view(projectId, id)
     }),
+    defineHandler(jiraResearchAgain, ({ projectId, id }) => {
+      triages.researchAgain(projectId, id)
+      return triages.view(projectId, id)
+    }),
+    defineHandler(jiraDecide, async ({ projectId, id, seen, change }) => ({ kept: await triages.decide(projectId, id, seen, change), view: triages.view(projectId, id) })),
     defineHandler(jiraTriageContinue, ({ projectId, id }) => {
       triages.goOn(projectId, id)
       return triages.view(projectId, id)
@@ -167,6 +174,7 @@ export default jiraHandlers(
     off: claudeOff,
     runDir: () => join(assistDir(dataRoot()), 'jira'),
     onProjects: (listener) => void projectStore().onChange(listener),
+    reread: (projectId, id, signal) => appLinks.reread(projectId, id, signal),
     changed: (projectId, id) => toEveryWindow((client) => emit(client, jiraTriageChanged, { projectId, id })),
     now: () => new Date(),
   }),

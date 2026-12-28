@@ -78,6 +78,7 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
       'jira.cancel',
       'jira.changed',
       'jira.chooseStories',
+      'jira.decide',
       'jira.field',
       'jira.list',
       'jira.notNow',
@@ -85,6 +86,7 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
       'jira.openEpics',
       'jira.readingChanged',
       'jira.readings',
+      'jira.researchAgain',
       'jira.researchStart',
       'jira.show',
       'jira.startWork',
@@ -200,6 +202,16 @@ describe('the initial marks', () => {
     }
   })
 
+  // worfy-assistant-home ticket 02: with read-only access the pair's Assistant sees the items here and changes none.
+  it('one Assistant for two machines: the items and the event of their change are `project` and `read`, the mark `project` and `write`', () => {
+    const home = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('assistantHome.')).map((channel) => [channel.name, [channel.kind, channel.access, channel.use]]))
+    expect(home).toEqual({
+      'assistantHome.items': ['invoke', 'project', 'read'],
+      'assistantHome.itemsChanged': ['event', 'project', 'read'],
+      'assistantHome.mark': ['invoke', 'project', 'write'],
+    })
+  })
+
   // worfy-schedules ticket 03 (Q17 of the grilling, Q3 of the spec): a Linked machine reads the Schedules and pauses one
   // with full access; it makes, changes, accepts, resumes, deletes and runs none.
   it('the Schedules: list, history and the event of a change are `project` and `read`, pause `project` and `write`, every other schedules channel `local`', () => {
@@ -275,6 +287,9 @@ describe('the read-or-write mark of `project` channels', () => {
     // What waits in the Projects of this Machine, as its Assistant's section shows it (worfy-assistant ticket 18): the
     // Linked machine's Assistant shows it read-only; nothing in it acts.
     'assistant.waiting',
+    // The items of the Projects of this Machine for the Assistant of its pair (worfy-assistant-home ticket 02); the handler
+    // answers the other Machine of the pair alone.
+    'assistantHome.items',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',
@@ -484,6 +499,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'asks.answerSent',
     // The Dismiss of a failed Run's Resume Ask (worfy-project-panel ticket 08): a record of the hub, as «Sent».
     'asks.dismissRun',
+    // Dismiss, Snooze and Wake now of the pair's Assistant change an item here (worfy-assistant-home ticket 02).
+    'assistantHome.mark',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

@@ -10,6 +10,7 @@
 //   the reason. The state it failed for is noted: only another change, or the person's button, asks again.
 // - The Assistant is off: no requests, and one that is out is stopped.
 import type { SummaryProblem, SummaryText } from '../../../shared/assistant/window'
+import { cutMasked } from '../../agent/session/masking'
 import type { SummaryAsk, SummarySpend } from '../../vendors/claude/assistant-summary'
 import type { WakeVerdict } from '../budget/wake-gate'
 import { marksChanged, marksOf, type SummaryEntry, type SummaryMark } from './digest'
@@ -45,7 +46,8 @@ export interface SummaryTellerDeps {
   on(): boolean
   /** The records of the state now. */
   entries(): SummaryEntry[]
-  digest(entries: readonly SummaryEntry[]): SummaryDigest
+  /** A promise when it reads the files of Tickets first. */
+  digest(entries: readonly SummaryEntry[]): SummaryDigest | Promise<SummaryDigest>
   instructions(): string
   ask: SummaryAsk
   gate(byHand: boolean): WakeVerdict
@@ -63,10 +65,19 @@ export interface SummaryTellerDeps {
   log(message: string, error?: unknown): void
 }
 
-/** The text of an answer: its paragraphs, cut to SUMMARY_TEXT_MAX. */
+/**
+ * The text of an answer, cut to SUMMARY_TEXT_MAX: after its last whole line, so no mark of its form is torn (what the marks
+ * are: src/shared/assistant/summary-marks.ts). One line longer than that is cut in it, never inside a hidden value's
+ * name, and its last `**` without a pair goes.
+ */
 export function textOf(answer: string): string {
   const text = answer.replace(/\r/gu, '').replace(/[ \t]+\n/gu, '\n').replace(/\n{3,}/gu, '\n\n').trim()
-  return text.length > SUMMARY_TEXT_MAX ? `${text.slice(0, SUMMARY_TEXT_MAX - 1)}…` : text
+  if (text.length <= SUMMARY_TEXT_MAX) return text
+  const lines = text.slice(0, SUMMARY_TEXT_MAX - 2).lastIndexOf('\n')
+  if (lines !== -1) return `${text.slice(0, lines).trimEnd()}\n…`
+  const cut = cutMasked(text, SUMMARY_TEXT_MAX - 1).replace(/\*+$/u, '')
+  const open = cut.lastIndexOf('**')
+  return `${cut.split('**').length % 2 === 0 ? cut.slice(0, open) + cut.slice(open + 2) : cut}…`
 }
 
 const nameOf = (error: unknown): string => (error instanceof Error ? error.name : 'unknown error')
@@ -109,9 +120,12 @@ export class SummaryTeller {
     if (this.watchers.delete(watcher)) this.look()
   }
 
-  /** Something may have changed: one look after the work of this turn, however many times it is said. */
+  /**
+   * Something may have changed: one look after the work of this turn, however many times it is said. With no tab open only
+   * while a request is out, the one of the button: turning the Assistant off stops that too.
+   */
   signal(): void {
-    if (this.soon !== null || this.stopped || this.watchers.size === 0) return
+    if (this.soon !== null || this.stopped || (this.watchers.size === 0 && this.out === null)) return
     this.soon = setTimeout(() => {
       this.soon = null
       this.look()
@@ -231,7 +245,7 @@ export class SummaryTeller {
     if (this.isOff() || this.out !== null || (!byHand && this.watchers.size === 0)) return
     const at = this.deps.now()
     let marks: SummaryMark[]
-    let digest: SummaryDigest
+    let digest: SummaryDigest | Promise<SummaryDigest>
     let instructions: string
     try {
       const entries = this.deps.entries()
@@ -254,12 +268,20 @@ export class SummaryTeller {
       late = true
       abort.abort()
     }, SUMMARY_TIMEOUT_MS)
-    this.deps
-      .ask({ instructions, digest: digest.text }, abort.signal, (spend) => this.spent(spend))
-      .then(textOf)
-      .then((answer) => {
+    const send = async ({ text, open }: SummaryDigest): Promise<{ answer: string; open: SummaryDigest['open'] }> =>
+      ({ answer: textOf(await this.deps.ask({ instructions, digest: text }, abort.signal, (spend) => this.spent(spend))), open })
+    const sent = digest instanceof Promise
+      ? digest.then((read) => {
+          // Off, or the tab closed, while the Tickets were read: nothing went out, and nothing goes.
+          if (!this.deps.on() || (!byHand && this.watchers.size === 0)) abort.abort()
+          abort.signal.throwIfAborted()
+          return send(read)
+        })
+      : send(digest)
+    sent
+      .then(({ answer, open }) => {
         if (answer === '') throw new Error('the answer was empty')
-        this.text = { kept: { id: this.deps.newId(), at, text: answer, marks }, shown: digest.open(answer), lost: false }
+        this.text = { kept: { id: this.deps.newId(), at, text: answer, marks }, shown: open(answer), lost: false }
         this.failed = null
         this.problem = null
         this.keep(this.text.kept)
