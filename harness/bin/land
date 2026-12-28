@@ -487,14 +487,9 @@ function intoMain(st, v) {
     if (typeof base !== "string" || !base) throw unread(`gh does not name the base branch of #${v.number}`)
     if (v.state !== "MERGED") throw new Wait(`its base is ${base}, not ${st.branch}: merged now, its change would not be on ${st.branch} — merge ${base} first, then gh pr edit ${v.number} --base ${st.branch}`)
     const sha = v.mergeCommit && v.mergeCommit.oid
-    if (sha && onMain(st, sha)) return
+    // the main branch as this run fetched it: a commit it does not hold yet is found by a later run
+    if (sha && run([GIT, []], ["merge-base", "--is-ancestor", sha, `refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo).code === 0) return
     throw new Wait(`it is merged into ${base}, not into ${st.branch}, and its commit ${short(sha || "unknown")} is not on ${st.branch}: its ticket stays open — bring the change to ${st.branch} with a new PR`, "red")
-}
-// Whether the commit sha is on the main branch as the remote has it now.
-function onMain(st, sha) {
-    const remote = st.remote || "origin"
-    git(["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
-    return haveCommit(st, sha) && run([GIT, []], ["merge-base", "--is-ancestor", sha, `refs/remotes/${remote}/${st.branch}`], st.repo).code === 0
 }
 // The commit statuses of a commit, the latest per context: {context: {state, description}}.
 function statuses(st, sha) {

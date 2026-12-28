@@ -58,6 +58,14 @@ for views in 1 2; do
     [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: its base is e/00, not main' "$W/out" && not_closed \
         && ok "base changed after reading $views: not merged, the ticket stays open" || bad "base changed after reading $views: exit $rc merges $(merges): $(cat "$W/out")"
 done
+# merged into e/00 by someone else while land waits for the main-branch lock
+base_world waited 1
+state 1
+mkdir "$LAND_TEST_LOCK"; : >"$GHD/unlock-on-sleep"; mkdir "$GHD/on-sleep"
+echo "{\"baseRefName\":\"e/00\",\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$(git -C "$W/origin.git" commit-tree -m elsewhere "main^{tree}")\"}}" >"$GHD/on-sleep/pr-1.json"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: it is merged into e/00, not into main' "$W/out" && not_closed \
+    && ok "merged into e/00 while land waits for the lock: red, the ticket stays open" || bad "merged while waiting: exit $rc merges $(merges): $(cat "$W/out")"
 # in the moment of the merge itself: GitHub merges into e/00, and land does not take it for a merge into main
 base_world atmerge 1
 echo e/00 >"$GHD/base-at-merge-1"
