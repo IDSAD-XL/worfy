@@ -560,8 +560,8 @@ JSON), читаются как то, что они обозначают, при�
   написал его, чтобы отличать один от другого. В run Flight Recorder — id, ссылки и имена, которые worfy даёт сам: по ним
   окно находит шаги. Другого текста в списке run-ов нет. Canvas с его заметками и заголовками Node-ов и Card-ов, кроме
   имени Session на её Node, и настройки Project-а: их внёс туда человек, а Linked machine показывает и правит тот же
-  Canvas. То, что написал одноразовый запрос самого worfy, например Code story или черновик Profile: его не держит ни
-  одна Session. На Work track — заголовки run-ов, pull request-ов, gate-ов и Ticket-ов.
+  Canvas. Черновик Profile, который написал одноразовый запрос самого worfy: его не держит ни одна Session. Файл Code story
+  в Project-е, как и другие его файлы; story по кнопке и ответы о любой story показаны там с placeholder-ами. На Work track — заголовки run-ов, pull request-ов, gate-ов и Ticket-ов.
 - **Текст, обрезанный до сохранения.** Journal run-а хранит первую часть длинного текста, а пункт Assistant-а,
   сохранённый более ранней версией worfy, — одну строку. Половина значения на месте обреза больше не узнаётся как это
   значение.
@@ -578,13 +578,14 @@ JSON), читаются как то, что они обозначают, при�
   [Research](app-shell.md#research-jira-epic-а) тоже отправляет код, который читает, как есть, а заголовки последних
   изменений в git — после Masking; повторный Research отправляет и вопросы с ответами человека, тоже после Masking.
   Когда настройки не читаются, не отправляется ничего.
-- **Вопрос о строках Code story** ([Code stories](code-stories.md)) уходит модели своим запросом, без Session. Story,
-  diff, текст и вердикты pull request-а, Ticket, выделенные строки и вопрос маскируются по категориям и своим словам
-  Project-а; в ответ значения возвращаются, каждое в том написании, какое было, до того, как его увидит человек. То, что
-  агент читает в checkout, не маскируется. Когда настройки не читаются или значений в diff больше, чем берёт Masking,
-  вопрос отказывается с причиной. Слишком длинный текст обрезается в конце строки или слова: половины ключа не остаётся,
-  но первые слова значения с пробелами остаться могут, и Masking может их не узнать. Story, которую пишет сам worfy,
-  составляется по diff-у как есть, потому что цитирует код дословно.
+- **Code story и вопрос о её строках** ([Code stories](code-stories.md)) уходят модели своими запросами, без Session. Diff,
+  изменённые файлы с их именами, заголовок, текст и вердикты pull request-а, Ticket, spec Epic-а, story, выделенные строки и
+  вопрос маскируются по категориям и своим словам Project-а, а сама модель файлов не читает. В ответ значения возвращаются,
+  каждое в том написании, какое было, до того, как его увидит человек. Таблица placeholder-ов живёт в памяти, на один запрос;
+  рядом со story worfy хранит только те скрытые значения, которые есть в ней самой и в её ответах, — для Linked machine. Когда
+  настройки не читаются или значений больше, чем берёт Masking, ничего не отправляется, и показана причина. Слишком длинный
+  текст обрезается в конце строки или слова: половины ключа не остаётся, но первые слова значения с пробелами остаться
+  могут, и Masking может их не узнать.
 - **Повреждённый файл таблицы.** Файл, который не удалось разобрать, worfy откладывает и начинает новый: то, что Session
   до этого скрыла вручную, больше не известно, и на Linked machine это скрывают только категории и свои слова Project-а.
   Вместе с ним теряются и свои слова, и сообщения ждут их Save («Настройки, которые не читаются»).
@@ -689,7 +690,7 @@ JSON), читаются как то, что они обозначают, при�
 | Таблица, которую не принял диск | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, при выходе) |
 | Таблица fork-а | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | Таблица следующей Session на Node и какая Session была последней | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
-| Masking вопроса о строках Code story | `src/main/stories/ask-masking.ts`, `src/main/jira/masking.ts` |
+| Masking Code story и вопроса о её строках | `src/main/stories/build-masking.ts`, `src/main/stories/ask-masking.ts`, `src/main/stories/linked.ts`, `src/main/jira/masking.ts` |
 | Настройки Project-а и умолчание | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | Щит, меню скрытого куска, подсказки о границах | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | Выбор, который хранится с черновиком, и побочный вопрос, замаскированный по нему | `src/renderer/session/drafts.ts`, `src/renderer/session/side-questions.ts`, `src/main/agent/session.ts` |
@@ -702,7 +703,7 @@ JSON), читаются как то, что они обозначают, при�
 детекторы — в `test/unit/masking-engine.test.ts`; имена секретов на других языках и из двух слов — в
 `test/unit/masking-names.test.ts`; пароли в URL, телефоны, номера документов и даты рождения — в
 `test/unit/masking-url-phone.test.ts`; свои слова в каждой форме Unicode и любой длины — в
-`test/unit/masking-own-words.test.ts`; вопрос о Code story — в `test/contract/story-ask.test.ts`;
+`test/unit/masking-own-words.test.ts`; Code story — в `test/contract/story-masking.test.ts`, вопрос о ней — в `test/contract/story-ask.test.ts`;
 пары YAML, JSON и кода, которые скрываются и которые остаются, — в
 `test/unit/masking-pairs.test.ts`, с их таблицей в `test/masking-pairs.ts`; что `pairs.ts` только добавляет к тому, что
 `detectors.ts` скрывал до него, и что замаскированный текст остаётся как есть, — в `test/unit/masking-frozen.test.ts`;

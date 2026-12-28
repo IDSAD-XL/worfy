@@ -84,8 +84,8 @@ type CanUseTool = (name: string, input: Record<string, unknown>, extra: { signal
 
 /** Builds a story of `root` through the app's builder and answers the canUseTool its request got. */
 async function storyCanUseTool(): Promise<{ options: Record<string, unknown>; ask: (name: string, input: Record<string, unknown>) => Promise<Decision> }> {
-  const builder = new StoryBuilder({ oneShot: (vendor) => vendorDriver(vendor).oneShot, capabilities: (vendor) => vendorDriver(vendor).capabilities(), runDir: () => runDir })
-  const outcome = await builder.build({ storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+  const builder = new StoryBuilder({ oneShot: (vendor) => vendorDriver(vendor).oneShot, capabilities: (vendor) => vendorDriver(vendor).capabilities(), runDir: () => runDir, mask: () => Promise.resolve(null) })
+  const outcome = await builder.build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
   expect(outcome.status).toBe('story')
   expect(mocks.calls).toHaveLength(1)
   const options = mocks.calls[0]!.options

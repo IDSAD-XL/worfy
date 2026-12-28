@@ -45,9 +45,9 @@ const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, 'a full commit sha')
 const ticketNumberSchema = z.string().regex(/^\d{2,}$/, 'two digits at least')
 
 /** A Markdown link, `[text](target)`: what a Requirement holds when it is not "not recorded". */
-const MARKDOWN_LINK = /^\[[^\]\n]+\]\([^)\s]+\)$/
+export const MARKDOWN_LINK = /^\[[^\]\n]+\]\([^)\s]+\)$/
 /** A place in the code a Check yourself answer points to: `path:line` or `path:from-to`. */
-const CODE_PLACE = /^[^\s:]+:\d+(-\d+)?$/
+export const CODE_PLACE = /^[^\s:]+:\d+(-\d+)?$/
 
 /** A piece of the code: `<path>:<from>-<to>`, the lines themselves and the key lines worfy highlights. */
 export const storyFragmentSchema = z
