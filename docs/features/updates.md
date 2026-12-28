@@ -245,7 +245,9 @@ at work: the restart suspends it, and after the start it goes on with the same w
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.
 A move of a Project's workflow files between Full and Silent mode ([Projects](projects.md)) is work until it ends, for "Roll back" too.
-"Restart when idle" restarts by itself once all is quiet. A turn that starts meanwhile makes it wait longer, and
+"Restart when idle" restarts by itself once all is quiet. When worfy reads the state of its Harness from Claude Code and
+Codex at that moment, or installs the Harness, this restart and the one at a Wave boundary wait for that to end, 2 minutes
+at most: a worfy that has just been updated does so at its start. "Restart now" does not wait. A turn that starts meanwhile makes it wait longer, and
 quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). A refusal
 of the moment at the quiet keeps it waiting too: GitHub's comparison (below) could not be made, the next Update builds,
 or the dialog of a roll back is open. worfy tries again after a minute, then after 2, 4, 8 and from then on 15 minutes, once nothing works,
@@ -293,8 +295,18 @@ for example, is not replaced while it runs. It shows "worfy was not updated to <
 ended: press Restart now again. Nothing was changed." as soon as the separate process has ended, and the build stays ready. Until
 then, 10 minutes at most, "Restart now" and "Roll back" are refused with "the last restart has not ended yet: try again in a moment". On macOS
 the separate process ends at once when worfy is opened while the processes of the old copy still quit; on Windows it waits its two
-minutes, and the reason then says to quit the copy. For a process that did not quit the reason starts with what to do ("quit it, then try
-again") and names its pid and program. A process of the copy that worfy did not start, such as the bundled Codex
+minutes, and the reason then says to quit the copy. For a process that did not quit the reason starts with what to do ("quit it, then press Restart now
+again") and names its pid and program; the build stays ready.
+
+A command worfy ran from its copy, such as `codex plugin list`, does not hold the swap for long. worfy ends its commands
+when it quits. When one is left behind all the same, because worfy crashed for example, the separate process ends it: 20
+seconds after worfy quit it asks the command to end (SIGTERM), and 5 seconds later it stops it (SIGKILL; on Windows
+`taskkill` with what the command started, both times). `restart.log` names each command it ended. It ends only a program of
+the copy that worfy itself had started and whose parent is gone, and right before each signal it checks that the pid still belongs to
+that program with the same start time. What you or an agent started from a shell, a script of the Harness that still
+works, and a worfy opened by hand are never ended.
+
+A process of the copy that worfy did not start, such as the bundled Codex
 run in a terminal, is not waited for: the swap is refused at once with "Codex is open in a terminal (pid N): close
 it, then press Restart now again". worfy tells its own processes by their parents. On macOS a program that only has a path of the copy among its arguments, such as
 `tail -f`, does not count; node, python, perl, ruby or a shell that runs a script of the copy does.
@@ -427,6 +439,8 @@ updates its own Stable copy.
 | Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts`, for the Assistant's chat `src/main/assistant/session/chat-work.ts` |
 | The question of "Restart now" and of the roll back about a Canvas that is not saved, and about the Assistant's chat at work | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
+| Whether the Harness is read or installed now, which a restart by itself waits for | `src/main/harness/in-flight.ts` |
+| The commands that end with worfy | `endOnExit` in `src/main/workflow/profile.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |
 | The Harness at the first start after a restart | `src/main/update/harness-after-update.ts` |
@@ -456,7 +470,7 @@ GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDA
 Tests: the GitHub stub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`, `test/unit/update-idle.test.ts`,
 `test/contract/update-restart.test.ts`, `test/unit/update-restart-late.test.ts`, `test/unit/update-left-process.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
-`test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`; the interface in
+`test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`, `test/unit/install-stable-left-behind.test.ts`, `test/contract/commands-end-with-worfy.test.ts`; the interface in
 `test/unit/update-chip.test.tsx`, `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`,
 `test/unit/whats-new-view.test.tsx`, and the e2e tests `test/e2e/update-toolbar.spec.ts`, `test/e2e/footer.spec.ts`,
 `test/e2e/update-toasts.spec.ts` and `test/e2e/update-settings.spec.ts`.
