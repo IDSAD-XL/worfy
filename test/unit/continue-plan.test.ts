@@ -774,7 +774,7 @@ describe('externalActions: tools', () => {
     expect(externalActions([use('t1', 'Run this now', {})])[0]?.description).toBe('a tool')
   })
 
-  it.each(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'TodoWrite', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'AskUserQuestion', 'fileChange'])('%s is local', (tool) => {
+  it.each(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'TodoWrite', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'AskUserQuestion', 'fileChange', 'webSearch', 'imageView'])('%s is local', (tool) => {
     expect(externalActions([use('t1', tool, { command: 'git push' })])).toEqual([])
   })
 

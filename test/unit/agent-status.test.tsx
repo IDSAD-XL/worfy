@@ -89,6 +89,8 @@ describe('the line of each tool, Claude Code and Codex', () => {
     ['mcp__worfy-browser__browser_open', { url: 'x' }, 'Using browser_open'],
     // Codex: its items as the driver names them (src/main/vendors/codex/items.ts, toolUse).
     ['commandExecution', { command: 'pnpm lint', cwd: '/repo' }, 'Running pnpm lint'],
+    ['webSearch', { query: 'codex app-server' }, 'Searching the web for “codex app-server”'],
+    ['imageView', { path: '/repo/shots/open.png' }, 'Looking at open.png'],
     ['fileChange', { changes: [{ path: '/repo/src/renderer/session/format.ts', kind: { type: 'update' } }] }, 'Editing format.ts'],
     ['fileChange', { changes: [{ path: 'a.ts', kind: { type: 'add' } }, { path: 'b.ts', kind: { type: 'delete' } }] }, 'Editing files'],
     ['fileChange', {}, 'Editing files'],

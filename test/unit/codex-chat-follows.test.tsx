@@ -16,6 +16,7 @@ import { CODEX_LOADING_RETRY_MS, CODEX_SESSIONS_POLL_MS } from '../../src/shared
 
 vi.mock('@xterm/xterm/css/xterm.css?inline', () => ({ default: '' }))
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- recorded JSON and modules of main, which this program has no types of
 type Json = Record<string, any>
 type Listener = (event: unknown, input: unknown) => Promise<unknown>
 
@@ -31,7 +32,7 @@ const SESSION = RECORDED['id'] as string
 const INDEX_HTML = join(tmpdir(), 'worfy', 'index.html')
 /** The recorded answers of the first turn (two) and of the second. */
 const [FIRST, SECOND] = (RECORDED['turns'] as Json[]).slice(0, 2) as [Json, Json]
-const ANSWER = '`update_plan` was unavailable'
+const ANSWER = 'Capture project'
 const NEXT_ANSWER = 'Hello!'
 
 let root: string
@@ -210,6 +211,24 @@ describe('the open chat of a Codex Session', () => {
     expect(codexReads).toBe(1)
   })
 
+  it('what comes is not a transcript opened anew, which would move the reader to its end, and what was shown stands where it was', async () => {
+    const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const command = (FIRST['items'] as Json[]).find((item) => item['type'] === 'commandExecution') as Json
+    turns = [{ ...FIRST, status: 'inProgress', completedAt: null, items: (FIRST['items'] as Json[]).map((item) => (item === command ? { ...item, status: 'inProgress' } : item)) }]
+    const hook = renderHook(() => useSessionTranscript(root, SESSION))
+    await pass()
+    await polls(1)
+    const before = hook.result.current
+    expect(before.events.map(({ type }) => type)).toEqual(['notice', 'text', 'tool_use', 'text'])
+    turns = [FIRST, SECOND]
+    updatedAt = second()
+    await polls()
+    const after = hook.result.current
+    expect(after.opening).toBe(before.opening)
+    expect(after.events.slice(0, 4)).toEqual(before.events)
+    expect(after.events.slice(4).map(({ type }) => type)).toEqual(['tool_result', 'notice', 'text'])
+  })
+
   it('a thread longer than the window keeps shows its newest events', async () => {
     const { KEEP_EVENTS, useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
     const said = (n: number) => ({ type: 'agentMessage', id: `msg_${n}`, text: `answer ${n}`, startedAtMs: 1793682702912, completedAtMs: 1793682702912 })
@@ -250,18 +269,14 @@ describe('the open Sequence of a Codex Session', () => {
     expect(turnAsks).toBe(1)
   })
 
-  it('the last turn is read again when the thread changed; a turn with a later one is not', async () => {
-    for (const last of [true, false]) {
-      turns = [FIRST]
-      turnAsks = 0
-      const read = await openTurn(FIRST, last)
-      await polls(1)
-      const before = turnAsks
-      turns = [FIRST, SECOND]
-      updatedAt = second()
-      await polls(3)
-      expect({ last, more: turnAsks - before, read: read() }).toEqual({ last, more: last ? 1 : 0, read: { found: true, next: last ? at(SECOND) : null } })
-    }
+  it.each([true, false])('is read again when the thread changed, if no later turn is known (%s)', async (last) => {
+    const read = await openTurn(FIRST, last)
+    await polls(1)
+    const before = turnAsks
+    turns = [FIRST, SECOND]
+    updatedAt = second()
+    await polls(3)
+    expect({ more: turnAsks - before, read: read() }).toEqual({ more: last ? 1 : 0, read: { found: true, next: last ? at(SECOND) : null } })
   })
 })
 

@@ -324,12 +324,12 @@ describe('a turn of a Session read through claudeHome.agentTurn', () => {
     expect(asked).toContainEqual({ channel: 'claudeHome.unwatchAgentTurn', input: { projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000005', turn: { at: s(0) } } })
   })
 
-  it('asks a Codex Session’s turn once, with no subscription', async () => {
+  it('asks a Codex Session’s turn once while its thread rests, with no subscription to the turn', async () => {
     answers['claudeHome.agentTurn'] = () => ({ ...answer(), vendor: 'codex', subagents: [{ taskId: 'task-1', agentId: null, turns: null }] })
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
     render(<SequenceView events={[prompt('map the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'thr-1', codex: true }} onShowInTranscript={() => undefined} />)
     await screen.findByTestId('sequence-row-g1')
-    expect(asked.map((call) => call.channel)).toEqual(['claudeHome.agentTurn'])
+    expect(asked.map((call) => call.channel).filter((channel) => /AgentTurn$/iu.test(channel))).toEqual(['claudeHome.agentTurn'])
     // A Codex Subagent is one lane with no steps.
     expect(screen.getAllByTestId('sequence-lane').map((lane) => lane.textContent)).toEqual(['You', 'Agent', 'Explore', 'Grep'])
   })
