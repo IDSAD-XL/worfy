@@ -248,7 +248,9 @@ buttons still work on this Machine, and the sign-in opens here.
 - A tool of an Integration may take up to 10 minutes, in a Claude Code and a Codex Session alike; a service at an address
   that sends nothing at all for 5 minutes counts as a cut connection. When the connection to
   the service is cut before the answer, the agent hears of it at once: «<label>: the connection to the service was cut
-  before its answer. The service may have run the call all the same: check before you repeat it.»
+  before its answer. The service may have run the call all the same: check before you repeat it.» The second sentence
+  stands after every such failure, `fetch failed` and `terminated` too, but for a request that surely never went out:
+  the host was not found, refused the connection or took too long to open it.
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
@@ -317,7 +319,8 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 - **A cut answer ends its call.** A service may answer with a stream of events. When the stream is cut or closed before
   the answer, that call alone ends as failed, and so does a list of the tools. When the service marked its events with
   ids, worfy first asks it to go on from the last one; the call ends when the service does not resume streams or refuses
-  the sign-in, after two failed tries in a row, or when the resumed stream ends with nothing new.
+  the sign-in, after two failed tries in a row — an HTTP error, a redirect to another origin, no connection —, or when
+  the resumed stream ends with nothing new.
 - **Codex waits as long as worfy does.** Codex ends a tool call after 60 seconds unless told otherwise, so each
   Integration's server is given to it with a limit of 11 minutes, one more than worfy waits for the service. Codex's
   approvals of the calls stay as they are. A call the agent cancels while worfy still reads the list of the tools does
@@ -487,8 +490,8 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, an HTTP error to one call beside a call still running, a changed secret, a secret the service quotes back hidden. |
-| `test/contract/integrations-cut-answer.test.ts` | A stream of the service that ends before the answer: cut or closed, the call ends at once and alone and is not sent again, an opening and a list of the tools too; a stream with event ids is resumed, and ends the call only when it cannot be. |
-| `test/contract/mcp-http.test.ts` | worfy's endpoint for Codex: tokens, the edges of the transport, a cancel that comes while the tools are still listed. |
+| `test/contract/integrations-cut-answer.test.ts` | A stream of the service that ends before the answer: cut or closed, the call ends at once and alone and is not sent again, an opening and a list of the tools too; a stream with event ids is resumed, and ends the call only when it cannot be; which failures say that the service may have run the call. |
+| `test/contract/mcp-http.test.ts` | worfy's endpoint for Codex: tokens, the edges of the transport, a cancel that comes while the tools are still listed, and one of an id used twice. |
 | `test/contract/integrations-quit.test.ts` | The quit held until the stdio servers are gone: one that goes on after its stdin closed, with a process of its own, one still opening, one that ends by itself; no server started after the quit began. While worfy goes on: Remove of one Integration of two, also while its connection opens, a connection replaced after a failed call beside a running one, a server that failed `initialize`, a quit during a Remove; which processes are killed, a pid used again passed over. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, Codex's time limit of a tool, no token where Codex or a log sees it. |

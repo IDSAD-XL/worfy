@@ -73,10 +73,7 @@ export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch):
       request.failed = 0
       return toldAtEnd(response, id)
     }
-    if (!response.headers.has('location')) return response
-    // A redirect that leads nowhere the request may go: without its address the SDK does not follow it once more.
-    await response.body?.cancel()
-    return new Response(null, { status: response.status })
+    return response
   }
 
   return {

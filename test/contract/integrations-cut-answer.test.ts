@@ -225,11 +225,9 @@ describe('a stream the service can go on with', () => {
     expect(ran('cut')).toBe(1)
   }, ms(20_000))
 
-  it('a redirect for ever inside the origin is one failed try each time it is asked', async () => {
-    const from = await resumable('', (response) => void response.writeHead(302, { location: stub.url }).end())
+  it('a redirect for ever inside the origin ends the call too', async () => {
+    await resumable('', (response) => void response.writeHead(302, { location: stub.url }).end())
     expect(await soon((await tool('cut'))())).toEqual(refused(CUT_CALL))
-    // Two tries, each with the five redirects the MCP SDK follows.
-    expect(from).toHaveLength(12)
   }, ms(20_000))
 
   it('a redirect inside the origin is followed and costs no try: after it and one failed try the answer still comes', async () => {

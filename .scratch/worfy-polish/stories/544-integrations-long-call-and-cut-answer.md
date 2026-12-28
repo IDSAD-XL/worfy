@@ -29,12 +29,12 @@ Code: `src/main/vendors/codex/mcp.ts:516-519` · key lines: 517
 
 ## 3. Конец потока становится событием
 
-Code: `src/main/integrations/cut-answers.ts:144-157` · key lines: 145, 153, 155
+Code: `src/main/integrations/cut-answers.ts:150-163` · key lines: 151, 159, 161
 
 ```ts
     pull: async (stream) => {
-      const read = await reader.read().catch(() => null)
-      if (read !== null && !read.done) {
+      const read = await reader?.read().catch(() => null)
+      if (read && !read.done) {
         last = read.value.at(-1) ?? last
         stream.enqueue(read.value)
         return
@@ -56,7 +56,7 @@ Code: `src/main/integrations/cut-answers.ts:144-157` · key lines: 145, 153, 155
 
 ## 4. Завершается только этот запрос
 
-Code: `src/main/integrations/cut-answers.ts:90-95` · key lines: 93
+Code: `src/main/integrations/cut-answers.ts:97-102` · key lines: 100
 
 ```ts
       transport.onmessage = (message) => {
@@ -75,7 +75,7 @@ Code: `src/main/integrations/cut-answers.ts:90-95` · key lines: 93
 
 ## 5. Поток с event id, который продолжить нельзя
 
-Code: `src/main/integrations/cut-answers.ts:51-71` · key lines: 54, 64, 68
+Code: `src/main/integrations/cut-answers.ts:57-77` · key lines: 60, 70, 71, 74
 
 ```ts
   const resumed = async (id: RequestId, request: Waiting, ask: () => Promise<Response>): Promise<Response> => {
@@ -92,8 +92,8 @@ Code: `src/main/integrations/cut-answers.ts:51-71` · key lines: 54, 64, 68
     }
     // 405: the service resumes no streams. 401: the SDK signs in, then opens a stream that is not this request's.
     if (response.status === 405 || response.status === 401) end(id)
-    else if (response.status >= 400) failed()
-    else if (response.ok) {
+    else if (!response.ok) failed()
+    else {
       request.failed = 0
       return toldAtEnd(response, id)
     }
@@ -107,7 +107,26 @@ Code: `src/main/integrations/cut-answers.ts:51-71` · key lines: 54, 64, 68
 - Требование: [Что получает человек](../issues/544-integrations-long-call-and-cut-answer.md#что-получает-человек)
 - Риски и пробелы test-ов: число попыток передано SDK явно, иначе счёт разошёлся бы с его умолчанием после обновления.
 
-## 6. Отмена во время чтения списка
+## 6. Когда агенту говорят, что сервис мог выполнить вызов
+
+Code: `src/main/integrations/proxy.ts:268-273` · key lines: 271, 272
+
+```ts
+function neverSent(error: unknown): boolean {
+  const cause = error instanceof Error ? (error.cause as { code?: unknown; syscall?: unknown; errors?: unknown } | undefined) : undefined
+  if (cause === undefined || cause === null) return false
+  if (cause.code === 'UND_ERR_CONNECT_TIMEOUT' || cause.syscall === 'connect' || cause.syscall === 'getaddrinfo') return true
+  return Array.isArray(cause.errors) && cause.errors.length > 0 && cause.errors.every((each) => (each as { syscall?: unknown } | null)?.syscall === 'connect')
+}
+```
+
+- Что делает: узнаёт запрос, который точно не ушёл. Все прочие ошибки без ответа на открытом соединении получают слова «The service may have run the call all the same».
+- Почему здесь: `failureOf` видит ошибку любого запроса. Review показал, что при обрыве до заголовков агент читал только `fetch failed`.
+- Без него: агент повторял бы вызов, который сервис уже выполнил, и заводил бы вторую запись.
+- Требование: [Что делаем](../issues/544-integrations-long-call-and-cut-answer.md#что-делаем)
+- Риски и пробелы test-ов: закрытый port проверен настоящим запросом, остальные причины подставлены в test-е. В сомнении слова стоят.
+
+## 7. Отмена во время чтения списка
 
 Code: `src/main/mcp/http-server.ts:151-166` · key lines: 152, 163
 
@@ -136,27 +155,28 @@ Code: `src/main/mcp/http-server.ts:151-166` · key lines: 152, 163
 - Требование: [Что делаем](../issues/544-integrations-long-call-and-cut-answer.md#что-делаем)
 - Риски и пробелы test-ов: шлёт ли Codex отмену, не закрывая соединения, не проверено.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - Approvals Codex для tools Integration: `approval_mode` не задан.
 - Повторов вызова нет: сервис мог его выполнить, и текст ошибки говорит об этом агенту.
+- Тексты ошибок HTTP и вызова, который дошёл до предела в 10 минут, прежние.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- Новые test-ы красные без исправления и зелёные с ним; 23 test-файла затронутых модулей и правил репозитория, 522 test-а: exit 0.
-- 22 mutant-а, все красные. Type check и eslint изменённых файлов: exit 0.
+- Новые test-ы красные без исправления; каждый изменённый файл с `--repeats 9`: exit 0. Ещё 23 test-файла соседних модулей и правил репозитория: exit 0.
+- 27 mutant-ов нынешнего кода красные. Type check и lint: exit 0.
 - Не запускались настоящие Codex и Claude Code, e2e, окно приложения и Windows.
 
 ## Проверить себя
 
 ### 1. Почему worfy не повторяет вызов, если поток оборвался?
 Ответ: сервис мог его выполнить, и повтор записал бы второй раз. Агенту сказано проверить это прежде, чем повторять.
-Строки: `src/main/integrations/proxy.ts:475-478`
+Строки: `src/main/integrations/proxy.ts:492-493`
 
 ### 2. Зачем после обрыва дописываются пустой id и своё имя события?
 Ответ: в парсере могла остаться половина события сервиса. Пустой id не даёт SDK продолжить с события, которого он целиком не видел, а незнакомое имя заставляет его пропустить.
-Строки: `src/main/integrations/cut-answers.ts:151-155`
+Строки: `src/main/integrations/cut-answers.ts:157-161`
 
 ### 3. Почему при обрыве во время открытия соединения текст другой?
 Ответ: вызов ещё не уходил, поэтому сервис не мог его выполнить.
-Строки: `src/main/integrations/proxy.ts:699-700`
+Строки: `src/main/integrations/proxy.ts:714-717`
