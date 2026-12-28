@@ -1120,7 +1120,7 @@ if [ -f "$EPIC_WAVE" ]; then
     for p in '**Report, brief, stop.** A wave ends with its report, a saved brief and a stop: the orchestrator does not start the next wave on its own initiative. A wave that worfy Autopilot or the owner sends, into this session or a new one, runs as usual.' \
         'On the `land` path (section 4, "Merge with land"), the merges of the wave went only through `bin/land` in the background' \
         '`<state file>…` are the state files of `land` of this wave and every earlier state file whose PRs still wait' \
-        '(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…) >"<run folder>/wave-brief.txt"' \
+        '(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>… --save "<run folder>")' \
         'Then stop. The next wave comes from worfy Autopilot or the owner, and a new session starts with `wave-brief`' \
         'section that starts with `/worfy:epic-wave` or `no command:`, word for word, as `Next wave: <that line>`: the ready command of the next wave, with the numbers of the tickets that are open, not in work and have every blocker done'; do
         if printf '%s' "$s5" | grep -qF -- "$p"; then ok "epic-wave, section 5: '$p'"

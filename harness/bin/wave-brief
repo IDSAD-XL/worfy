@@ -1,15 +1,22 @@
 #!/usr/bin/env node
-// wave-brief <epic> [--land <state file>]… — a short summary of where an epic's waves stand: the first thing a
+// wave-brief <epic> [--land <state file>]… [--save <run folder>] — a short summary of where an epic's waves stand: the first thing a
 // new orchestrator session reads (skill epic-wave, "How to resume a wave"), and what the orchestrator saves
-// at the end of a wave before it stops (section 5, "report, brief, stop"). Read-only: it writes no file, moves
-// no ticket and calls gh only to read.
+// at the end of a wave before it stops (section 5, "report, brief, stop"). It moves no ticket, calls gh only to
+// read, and writes one file at most, the saved brief of --save.
+//
+// --save <run folder> writes the brief into <run folder>/wave-brief.txt and prints two lines for the wave's report
+// instead of it: `Wave brief: <file>` and `Next wave: <the command line of its section Next wave>`. The folder is a run
+// folder of this epic, <HARNESS_HOME>/runs/<project>/<epic>-wave-<time>/, and no other: the review marks of Silent mode
+// lie beside it (runs/<project>/marks/), so anything else, a symbolic link too, is refused (exit 2, nothing written). The
+// script writes it because a shell redirection into the Harness home is one the guard hook refuses. The file is
+// replaced whole, by a rename; the folder is created when the wave kept no decision log.
 //
 // Run in a checkout of the project (the tickets are read there, as epic-status reads them). The sections:
 //   Epic       the Stage line of `epic-status <epic>` and the checkout's branch and commit
 //   Land       per state file of bin/land: its last `LAND=` line, then one line per PR (`#N <epic>/<NN> merged
 //              <sha>` or `… waits: <reason>`) and per documents PR. The state files are the --land arguments;
 //              without them, the `Land state:` lines of the newest saved brief of the epic that is not empty
-//              (see Journal: the save command's redirect creates the file empty before this script runs).
+//              (see Journal; a redirection into the file created it empty before this script ran).
 //              None — "land has not run". A file that cannot be read — "not read"; one with the old field
 //              `scope`, which land refuses — "outdated".
 //   Waiting    the claimed and blocked tickets: state, `Waits:`, `Blocked reason:`, `PR:`; and the tickets
@@ -31,8 +38,8 @@
 // MAX_BYTES, every list gets fewer lines until it fits, and a brief that does not fit even then is cut at a
 // line, with a last line saying so.
 //
-// Exit codes: 0 — printed (a section it could not read says so in its own line); 1 — no such epic, or
-// epic-status failed; 2 — bad arguments.
+// Exit codes: 0 — printed, or saved with --save (a section it could not read says so in its own line); 1 — no such
+// epic, epic-status failed, or the brief could not be written; 2 — bad arguments, a folder --save does not take too.
 //
 // Environment (tests): WAVE_BRIEF_GH — an executable used instead of `gh` (a `.mjs` file runs with this node).
 "use strict"
@@ -62,10 +69,11 @@ const sibling = (name, args) => run(process.execPath, [path.join(BIN, name), ...
 const firstLine = (s) => String(s || "").trim().split("\n")[0]
 
 // --- arguments ---------------------------------------------------------------------------------
-const USAGE = "usage: wave-brief <epic> [--land <state file>]…"
+const USAGE = "usage: wave-brief <epic> [--land <state file>]… [--save <run folder>]"
 const argv = process.argv.slice(2)
 let epic = null
 const landArgs = []
+let saveArg = null
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === "--land") {
@@ -74,6 +82,12 @@ for (let i = 0; i < argv.length; i++) {
             process.exit(2)
         }
         landArgs.push(path.resolve(argv[++i]))
+    } else if (a === "--save") {
+        if (!argv[i + 1] || argv[i + 1].startsWith("-") || saveArg !== null) {
+            process.stderr.write(`${USAGE}\n`)
+            process.exit(2)
+        }
+        saveArg = path.resolve(argv[++i])
     } else if (a === "-h" || a === "--help") {
         process.stdout.write(`${USAGE}\n`)
         process.exit(0)
@@ -124,9 +138,9 @@ const name = sibling("profile", ["--name"])
 const project = name.code === 0 ? name.out.trim() : ""
 let runFolders = []
 let runsDir = null
+const re = new RegExp(`^${epic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-wave-\\d{8}T\\d{6}Z$`)
 if (project) {
     runsDir = path.join(harnessHome(process.cwd()), "runs", project)
-    const re = new RegExp(`^${epic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-wave-\\d{8}T\\d{6}Z$`)
     try {
         runFolders = fs
             .readdirSync(runsDir)
@@ -137,9 +151,42 @@ if (project) {
         runFolders = []
     }
 }
+// The file of --save, null without it. A folder that is not a run folder of this epic ends the script here, before gh is
+// asked; the folder is judged by real paths, and one that is a symbolic link itself is refused.
+const saveFile = saveArg === null ? null : saveFileIn(saveArg)
+function saveFileIn(folder) {
+    const refuse = (code, why) => {
+        process.stderr.write(`wave-brief: --save ${folder}: ${why}; nothing written\n`)
+        process.exit(code)
+    }
+    if (!runsDir) refuse(1, `no project name (profile --name exit ${name.code})`)
+    const wanted = `not a run folder of ${epic} (${path.join(runsDir, `${epic}-wave-<time>`)})`
+    if (!re.test(path.basename(folder))) refuse(2, wanted)
+    try {
+        fs.mkdirSync(runsDir, { recursive: true })
+    } catch (e) {
+        refuse(1, e.message)
+    }
+    const real = (p) => {
+        try {
+            return fs.realpathSync.native(p)
+        } catch {
+            return null
+        }
+    }
+    const parent = real(path.dirname(folder))
+    if (parent === null || parent !== real(runsDir)) refuse(2, wanted)
+    try {
+        fs.mkdirSync(folder)
+    } catch (e) {
+        if (e.code !== "EEXIST") refuse(1, e.message)
+    }
+    if (!fs.lstatSync(folder).isDirectory()) refuse(2, `${wanted}: it is a link or a file`)
+    return path.join(folder, "wave-brief.txt")
+}
 const newestRun = runFolders.length ? runFolders[runFolders.length - 1] : null
-// A brief with no bytes is skipped: `wave-brief … >"<run folder>/wave-brief.txt"` creates the file empty before
-// this script starts, and taking it would lose the state files the brief before it named.
+// A brief with no bytes is skipped: a redirection into the file creates it empty before this script starts, and taking
+// it would lose the state files the brief before it named.
 const nonEmpty = (f) => {
     try {
         return fs.statSync(f).size > 0
@@ -407,7 +454,7 @@ else {
     journal.push(`run folder: ${newestRun}`)
     journal.push(rows === null ? "decision log: none in it" : `decision log: ${log} (${rows} rows)`)
 }
-journal.push(savedBrief ? `saved brief: ${savedBrief}` : "saved brief: none")
+journal.push(`saved brief: ${saveFile ?? savedBrief ?? "none"}`)
 
 // --- the brief, with every list cut at `max` lines -------------------------------------------------------------
 function render(max) {
@@ -456,4 +503,21 @@ if (Buffer.byteLength(text) > MAX_BYTES) {
     }
     text = kept + `… the brief is cut at ${MAX_BYTES} bytes: give fewer --land files\n`
 }
-process.stdout.write(text)
+if (saveFile === null) process.stdout.write(text)
+else {
+    // Written beside the brief and renamed over it: a link of that name is replaced, never followed.
+    const tmp = `${saveFile}.${process.pid}.tmp`
+    try {
+        fs.writeFileSync(tmp, text, { flag: "wx" })
+        fs.renameSync(tmp, saveFile)
+    } catch (e) {
+        try {
+            fs.unlinkSync(tmp)
+        } catch {
+            // the temporary file may not exist
+        }
+        process.stderr.write(`wave-brief: cannot write ${saveFile}: ${e.message}\n`)
+        process.exit(1)
+    }
+    process.stdout.write(`Wave brief: ${saveFile}\nNext wave: ${nextLine()}\n`)
+}
