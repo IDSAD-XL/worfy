@@ -68,6 +68,9 @@ export function appJoinedItems(core: Pick<WindowCore, 'items'>): ReturnType<Wind
   return reads.all(core, [null, ...appJoinedProjects().map((project) => project.id)])
 }
 
+/** Whether the last appJoinedItems() left out a Project whose file could not be read. */
+export const appJoinedUnread = (): boolean => reads.leftOut().length > 0
+
 /** Whether an item may be old, or missing from appJoinedItems() though it is there. */
 export function appJoinedAway(core: Pick<Required<WindowCore>, 'away'>, id: string): boolean {
   return core.away(id) || reads.missed(id)

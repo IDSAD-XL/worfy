@@ -23,12 +23,17 @@
 // answered the wake that carried it (worfy-polish 519), a message of the user as an automatic wake:
 //
 // - Until then the wake is under way, in the file too: its items go with no other wake, and wait again after any other end
-//   (settle), as they do when worfy ended during it (the next planner finds it in the file).
-// - They wait for the reset of the Limits that refused, else BATCH_SPACING_MS, before an automatic wake takes them again; a
-//   message of the user takes them at once.
-// - WAKE_TRIES_MAX tries that broke on their own account, and an item is given up: it counts as told, with a line in the
-//   log, or one no Session can read would use up the daily limit. The Limits, the network, the service and the sign-in are
-//   on nobody's account: such a try is not counted. An item a Session broke on goes with no message of the user.
+//   (settle), as they do when worfy ended during it (the next planner finds it in the file), which is no failure.
+// - After a failure all that waits to be told again waits together: for the reset of the Limits that refused, else
+//   BATCH_SPACING_MS; an answer to any wake or message ends that. A new item does not wait with them.
+// - A Session that broke for no cause outside its items (WakeEnd) may have broken on any of them: they go one by one from
+//   then on, one Session at a time. Once one broke a Session alone, the others go together again.
+// - An item that broke WAKE_TRIES_MAX Sessions alone is given up: it counts as told, with a line in the log, or one no
+//   Session can read would use up the daily limit. Not while other items broke Sessions too and none answered since: what
+//   hits every item in a row is a cause outside them.
+// - The first wake after the pause of an outside cause is a try: the daily limit neither holds nor counts it, unless its
+//   Session answers or breaks. So a night without a network leaves the wakes of the day.
+// - A message of the user takes at once what a cause outside kept back, never an item a Session broke on.
 import { z } from 'zod'
 import type { LimitsState } from '../../../shared/agent/limits'
 import { isUrgentStop, OPEN_STATES, type AttentionItem } from '../../../shared/assistant/attention'
@@ -41,7 +46,7 @@ import { dayOf } from '../core/attention-core'
 export const BATCH_GATHER_MS = 15 * 60_000
 /** The least time between a batch and the wake before it. Decided without the owner (ticket 06, result). */
 export const BATCH_SPACING_MS = 60 * 60_000
-/** How many wakes may break on an item before it is given up. Decided without the owner (worfy-polish 519, result). */
+/** How many Sessions may break on an item alone before it is given up. Decided without the owner (worfy-polish 519, result). */
 export const WAKE_TRIES_MAX = 3
 
 export type WakeReason = 'urgent' | 'batch' | 'morning' | 'user'
@@ -73,8 +78,11 @@ export type WakeEnd =
       answered: false
       /** For the log: worfy's own words, none of a Session or of other people. */
       why: string
-      /** The cause is outside the items: the Limits, the network, the service, the sign-in. */
-      outside: boolean
+      /**
+       * `outside`: the Limits, the network, the service, the sign-in, a Claude Code that does not start; `item`: the Session
+       * broke, maybe on one of its items; `worfy`: worfy ended it, which says nothing of either.
+       */
+      cause: 'outside' | 'item' | 'worfy'
       /** When the Limits that refused reset, ms; null when they did not, or it is not known. */
       until: number | null
     }
@@ -82,15 +90,27 @@ export type WakeEnd =
 const wakeUnderWaySchema = z.object({
   /** AssistantWake.id. */
   id: z.string(),
-  at: z.number(),
+  reason: z.enum(['urgent', 'batch', 'morning', 'user']),
   /** Each item it carries: how many of its events, and since when it was pending (null: it was not, the closed list escalated it). */
   items: z.record(z.string(), z.object({ events: z.number().int().nonnegative(), since: z.number().nullable() })),
-  /** The escalated items it answers for. */
+  /** Those of them the closed list escalated. */
   escalated: z.array(z.string()),
   /** The day whose morning wake it is; null for any other. */
   morningDay: z.string().nullable(),
+  /** A try after an outside cause: the daily limit counts it once it ends otherwise than by such a cause. */
+  uncounted: z.boolean(),
 })
 type WakeUnderWay = z.infer<typeof wakeUnderWaySchema>
+
+const wakeTroubleSchema = z.object({
+  /** When the last failure was, and before when no automatic wake takes the items of `again`, by the planner's clock. */
+  at: z.number(),
+  until: z.number(),
+  /** The last failure was by an outside cause. */
+  outside: z.boolean(),
+  /** The items of the wakes that broke since a Session last answered. */
+  broke: z.array(z.string()),
+})
 
 export const wakeStateSchema = z.object({
   /** When the planner first ran: a stop older than that is not urgent, it goes with the morning. */
@@ -108,10 +128,12 @@ export const wakeStateSchema = z.object({
    * item's latest event, which moves with every event glued into it.
    */
   pendingSince: z.record(z.string(), z.number()),
-  /** The wakes no Session answered yet, oldest first. This field and the next are absent in a file written before worfy-polish 519. */
+  /** The wakes no Session answered yet, oldest first. This field and the next two are absent in a file written before worfy-polish 519. */
   underWay: z.array(wakeUnderWaySchema).optional(),
-  /** The items of a wake that got no answer: how many broke on their account, and before when no automatic wake takes them. */
-  again: z.record(z.string(), z.object({ tries: z.number().int().nonnegative(), notBefore: z.number() })).optional(),
+  /** The items that wait after a failure: how many Sessions each broke alone, and whether it goes alone now. */
+  again: z.record(z.string(), z.object({ tries: z.number().int().nonnegative(), alone: z.boolean() })).optional(),
+  /** The failures since a Session last answered; absent when it did. */
+  trouble: wakeTroubleSchema.optional(),
 })
 export type WakeState = z.infer<typeof wakeStateSchema>
 
@@ -165,7 +187,7 @@ export class WakePlanner {
     this.state = saved ?? { since: options.now(), delivered: {}, escalated: [], lastWakeAt: null, morningDay: null, pendingSince: {} }
     for (const wake of this.underWay) {
       this.unwritten = true
-      this.state = this.takenBack(wake, { answered: false, why: 'worfy ended during it', outside: false, until: null }, Math.min(wake.at, options.now()))
+      this.state = this.takenBack(wake, { why: 'worfy ended during it', cause: 'worfy', until: null }, options.now())
     }
   }
 
@@ -182,38 +204,82 @@ export class WakePlanner {
   /** Whether a wake is due now; if it is and the gate lets it go, it is noted and handed out. */
   evaluate(): WakeDecision | null {
     const now = this.options.now()
-    const hours = this.options.workHours()
+    this.rewind(now)
     const items = this.options.items()
-    const pending = this.pending(items)
-    this.track(pending, now)
-    const ready = pending.filter((item) => this.notBefore(item.id) <= now)
-    const escalated = this.visible(items.filter((item) => isOpen(item) && this.state.escalated.includes(item.id) && this.notBefore(item.id) <= now))
-    const urgent = escalated.length > 0 || ready.some((item) => isUrgentStop(item) && item.updatedAt >= this.state.since)
-    let reason: Exclude<WakeReason, 'user'> | null = null
-    if (urgent) reason = 'urgent'
-    else if (inWorkHours(now, hours)) {
-      if (this.morningDue(ready, now, hours)) reason = 'morning'
-      else if (ready.length > 0 && now >= this.batchDueAt(ready, now)) reason = 'batch'
-    }
-    if (reason === null) {
+    this.track(this.pending(items), now)
+    const due = this.due(items, now)
+    if (due === null) {
       this.held = null
       return null
     }
-    const verdict = assistantWakeGate({ limits: this.options.limits(), urgent, wakesToday: this.options.ledger.automaticWakesToday(), limit: this.options.dailyWakeLimit?.(), now })
+    const { reason, carried } = due
+    const urgent = reason === 'urgent'
+    const uncounted = this.state.trouble?.outside === true && !this.paused(now) && !this.underWay.some((wake) => wake.uncounted)
+    const verdict = assistantWakeGate({ limits: this.options.limits(), urgent, wakesToday: uncounted ? 0 : this.options.ledger.automaticWakesToday(), limit: this.options.dailyWakeLimit?.(), now })
     if (!verdict.ok) {
       this.held = { type: 'held', reason, verdict }
       return this.held
     }
     this.held = null
-    const { wake, next } = this.handOver(reason, now, items, [...escalated, ...ready.filter((item) => !escalated.includes(item))])
+    const { wake, next } = this.handOver(reason, now, items, carried, uncounted)
     this.save(next)
-    // The items are handed over already: a ledger that cannot write loses the count, not the wake.
+    if (!uncounted) this.note(wake.id, urgent)
+    return wake
+  }
+
+  /** Counts a wake. Its items are handed over already: a ledger that cannot write loses the count, not the wake. */
+  private note(id: string, urgent: boolean): void {
     try {
-      this.options.ledger.noteWake(wake.id, urgent)
+      this.options.ledger.noteWake(id, urgent)
     } catch (error) {
       this.log('[assistant] a wake was not noted in the usage ledger', error)
     }
-    return wake
+  }
+
+  /** The wake that is due now, by the items alone: those that go together before one that goes alone, of these the least tried first. */
+  private due(items: readonly AttentionItem[], now: number): { reason: Exclude<WakeReason, 'user'>; carried: AttentionItem[] } | null {
+    const hours = this.options.workHours()
+    const again = this.state.again ?? {}
+    const { ready, escalated } = this.ready(items, now)
+    const all = [...escalated, ...ready.filter((item) => !escalated.includes(item))]
+    // What the one before it ends with says whether it goes at all.
+    const alone = this.underWay.length > 0 ? [] : all.filter((item) => again[item.id]?.alone === true).sort((a, b) => again[a.id]!.tries - again[b.id]!.tries)
+    for (const carried of [all.filter((item) => again[item.id]?.alone !== true), ...alone.map((item) => [item])]) {
+      if (carried.length === 0) continue
+      if (carried.some((item) => escalated.includes(item) || (isUrgentStop(item) && item.updatedAt >= this.state.since))) return { reason: 'urgent', carried }
+      if (!inWorkHours(now, hours)) continue
+      if (this.morningDue(carried, now, hours)) return { reason: 'morning', carried }
+      // One that goes alone waited for its batch already.
+      if (alone.includes(carried[0]!) || now >= this.batchDueAt(carried, now)) return { reason: 'batch', carried }
+    }
+    return null
+  }
+
+  /** What an automatic wake may take now: the pending items, and the escalated ones, but for those that wait after a failure. */
+  private ready(items: readonly AttentionItem[], now: number): { ready: AttentionItem[]; escalated: AttentionItem[] } {
+    const waits = (item: AttentionItem): boolean => this.paused(now) && this.state.again?.[item.id] !== undefined
+    return {
+      ready: this.pending(items).filter((item) => !waits(item)),
+      escalated: this.visible(items.filter((item) => isOpen(item) && this.state.escalated.includes(item.id) && !waits(item))),
+    }
+  }
+
+  private paused(now: number): boolean {
+    return this.state.trouble !== undefined && now < this.state.trouble.until
+  }
+
+  /** The clock went back: a time noted ahead of it counts as `now` and is written so, or it would stay as far ahead at each look. */
+  private rewind(now: number): void {
+    const { since, lastWakeAt, pendingSince, trouble } = this.state
+    if (since <= now && (lastWakeAt ?? now) <= now && (trouble?.at ?? now) <= now && Object.values(pendingSince).every((at) => at <= now)) return
+    this.state = {
+      ...this.state,
+      since: Math.min(now, since),
+      lastWakeAt: lastWakeAt === null ? null : Math.min(now, lastWakeAt),
+      pendingSince: Object.fromEntries(Object.entries(pendingSince).map(([id, at]) => [id, Math.min(now, at)])),
+      trouble: trouble === undefined || trouble.at <= now ? trouble : { ...trouble, at: now, until: now + trouble.until - trouble.at },
+    }
+    this.unwritten = true
   }
 
   /** The closed list did not help with item `id` (work still stands): it wakes the model at once. */
@@ -234,11 +300,14 @@ export class WakePlanner {
     let carried: AttentionItem[] = []
     try {
       items = this.options.items()
-      carried = this.pending(items).filter((item) => (this.state.again?.[item.id]?.tries ?? 0) === 0)
+      carried = this.pending(items).filter((item) => {
+        const { tries = 0, alone = false } = this.state.again?.[item.id] ?? {}
+        return tries === 0 && !alone
+      })
     } catch (error) {
       this.log('[assistant] a message of the user goes without the items that wait: they could not be read', error)
     }
-    const { wake, next } = this.handOver('user', now, items, carried)
+    const { wake, next } = this.handOver('user', now, items, carried, false)
     this.keep(next)
     return wake
   }
@@ -246,21 +315,31 @@ export class WakePlanner {
   /** The Session of the wake `id` ended: its items are told, or wait again. Never throws. */
   settle(id: string, end: WakeEnd): void {
     const wake = this.underWay.find((each) => each.id === id)
-    if (wake !== undefined) this.keep(this.takenBack(wake, end, this.options.now()))
+    if (wake === undefined) {
+      // A message of the user that carried nothing: what kept the others back is over all the same.
+      if (end.answered && this.state.trouble !== undefined) this.keep({ ...this.state, trouble: undefined })
+      return
+    }
+    const next = end.answered ? this.told(wake) : this.takenBack(wake, end, this.options.now())
+    this.keep(next)
+    if (wake.uncounted && next.trouble?.outside !== true) this.note(wake.id, wake.reason === 'urgent')
   }
 
   /** When the next wake may be due by the clock alone; null when only a new item can make one due. */
   nextCheckAt(): number | null {
-    if (this.held !== null) return this.held.verdict.until
     const now = this.options.now()
+    const items = this.options.items()
+    const { trouble, again = {}, escalated } = this.state
+    const pending = this.pending(items)
+    const waiting = this.paused(now) && [...pending.map((item) => item.id), ...escalated].some((id) => again[id] !== undefined)
+    // Those that wait to be told again: an urgent one wakes outside work hours too, a try goes past the daily limit.
+    const retry = waiting ? trouble!.until : Number.POSITIVE_INFINITY
+    if (this.held !== null) return Math.min(this.held.verdict.until, retry)
+    if (this.due(items, now) !== null) return now
     const hours = this.options.workHours()
-    const pending = this.pending(this.options.items())
-    // Of those that wait to be told again an urgent one wakes outside work hours too.
-    const again = Math.min(...[...pending.map((item) => item.id), ...this.state.escalated].map((id) => this.notBefore(id)).filter((at) => at > now))
-    if (!inWorkHours(now, hours)) return Math.min(nextWorkHoursStart(now, hours), again)
-    const ready = pending.filter((item) => this.notBefore(item.id) <= now)
-    if (this.morningDue(ready, now, hours)) return now
-    const next = Math.min(ready.length > 0 ? this.batchDueAt(ready, now) : Number.POSITIVE_INFINITY, again)
+    if (!inWorkHours(now, hours)) return Math.min(nextWorkHoursStart(now, hours), retry)
+    const together = this.ready(items, now).ready.filter((item) => again[item.id]?.alone !== true)
+    const next = Math.min(together.length > 0 ? this.batchDueAt(together, now) : Number.POSITIVE_INFINITY, retry)
     return next === Number.POSITIVE_INFINITY ? null : next
   }
 
@@ -268,11 +347,6 @@ export class WakePlanner {
   private pending(items: readonly AttentionItem[]): AttentionItem[] {
     const known = (id: string): number => Math.max(this.state.delivered[id] ?? 0, ...this.underWay.map((wake) => wake.items[id]?.events ?? 0))
     return this.visible(items.filter((item) => item.state === 'new' && known(item.id) < item.events)).sort((a, b) => a.updatedAt - b.updatedAt)
-  }
-
-  /** Before when no automatic wake takes the item: one that carried it got no answer. */
-  private notBefore(id: string): number {
-    return this.state.again?.[id]?.notBefore ?? Number.NEGATIVE_INFINITY
   }
 
   /** Asked only of the items that would wake or go along: `delivered` is kept by every item of the core, in sight or not. */
@@ -295,9 +369,8 @@ export class WakePlanner {
   }
 
   private batchDueAt(pending: readonly AttentionItem[], now: number): number {
-    // A time past `now` (the clock went back) counts as `now`.
     const oldest = Math.min(now, ...pending.map((item) => this.state.pendingSince[item.id] ?? item.updatedAt))
-    const last = this.state.lastWakeAt === null ? Number.NEGATIVE_INFINITY : Math.min(now, this.state.lastWakeAt)
+    const last = this.state.lastWakeAt === null ? Number.NEGATIVE_INFINITY : this.state.lastWakeAt
     return Math.max(oldest + BATCH_GATHER_MS, last + BATCH_SPACING_MS)
   }
 
@@ -335,68 +408,89 @@ export class WakePlanner {
     }
   }
 
-  /** The state once `wake` ended: what it carried is told, or waits again from `now` on, or is given up. */
-  private takenBack(wake: WakeUnderWay, end: WakeEnd, now: number): WakeState {
+  /** The state once a Session answered `wake`: what it carried is told, and nothing waits for a failure any more. */
+  private told(wake: WakeUnderWay): WakeState {
     const { state } = this
     const delivered = { ...state.delivered }
-    const pendingSince = { ...state.pendingSince }
-    const again = { ...state.again }
-    const escalated = new Set(state.escalated)
-    // Refusals worfy knows of hold every wake by themselves (assistantWakeGate), and no longer than they last.
-    const held = !end.answered && end.until !== null && !limitsCheck(this.options.limits(), 'on-demand', now).ok
-    const notBefore = end.answered || held ? now : (end.until ?? now + BATCH_SPACING_MS)
-    let [back, givenUp] = [0, 0]
-    for (const [id, { events, since }] of Object.entries(wake.items)) {
-      const tries = (again[id]?.tries ?? 0) + (end.answered || end.outside ? 0 : 1)
-      delete again[id]
-      if (end.answered || tries >= WAKE_TRIES_MAX) {
-        delivered[id] = Math.max(delivered[id] ?? 0, events)
-        if (!end.answered) givenUp += 1
-        continue
-      }
-      back += 1
-      if (tries > 0 || notBefore > now) again[id] = { tries, notBefore }
-      if (since !== null) pendingSince[id] = Math.min(since, pendingSince[id] ?? since)
-      if (wake.escalated.includes(id)) escalated.add(id)
-    }
-    if (!end.answered) {
-      const when = held ? 'once the Limits let it go' : `not before ${new Date(notBefore).toISOString()}`
-      this.log(`[assistant] the wake ${wake.id} got no answer (${end.why}): ${back} of its items wait again, for an automatic wake ${when}${givenUp > 0 ? `; ${givenUp} given up after ${WAKE_TRIES_MAX} tries` : ''}`)
-    }
+    for (const [id, { events }] of Object.entries(wake.items)) delivered[id] = Math.max(delivered[id] ?? 0, events)
     return {
       ...state,
       delivered,
-      pendingSince,
-      again,
-      escalated: [...escalated],
-      morningDay: (end.answered ? wake.morningDay : null) ?? state.morningDay,
+      again: Object.fromEntries(Object.entries(state.again ?? {}).filter(([id]) => wake.items[id] === undefined)),
+      escalated: state.escalated.filter((id) => wake.items[id] === undefined),
+      morningDay: wake.morningDay ?? state.morningDay,
+      trouble: undefined,
       underWay: this.underWay.filter((each) => each !== wake),
     }
   }
 
+  /** The state once `wake` ended without an answer: what it carried waits again from `now` on, or is given up. */
+  private takenBack(wake: WakeUnderWay, end: Omit<Extract<WakeEnd, { answered: false }>, 'answered'>, now: number): WakeState {
+    const { state } = this
+    const ids = Object.keys(wake.items)
+    const pendingSince = { ...state.pendingSince }
+    for (const [id, { since }] of Object.entries(wake.items)) if (since !== null) pendingSince[id] = Math.min(since, pendingSince[id] ?? since)
+    const back: WakeState = { ...state, pendingSince, escalated: [...new Set([...state.escalated, ...wake.escalated])], underWay: this.underWay.filter((each) => each !== wake) }
+    const say = (rest: string): void => this.log(`[assistant] the wake ${wake.id} got no answer (${end.why}): ${rest}`)
+    if (end.cause === 'worfy') {
+      say(`${ids.length} of its items wait again`)
+      return back
+    }
+    const again = { ...state.again }
+    const broke = new Set(state.trouble?.broke)
+    let { cause } = end
+    if (cause === 'outside') for (const id of ids) again[id] ??= { tries: 0, alone: false }
+    else {
+      // The words of the user may have broken it as well: it charges no item.
+      const culprit = ids.length === 1 && wake.reason !== 'user' ? ids[0]! : null
+      if (culprit !== null) for (const [id, { tries }] of Object.entries(again)) if (tries === 0) again[id] = { tries, alone: false }
+      for (const id of ids) {
+        broke.add(id)
+        again[id] = { tries: (again[id]?.tries ?? 0) + (id === culprit ? 1 : 0), alone: true }
+      }
+      if (culprit !== null && again[culprit]!.tries >= WAKE_TRIES_MAX) {
+        if (![...broke].some((id) => id !== culprit && again[id] !== undefined)) {
+          say(`its item is given up after ${WAKE_TRIES_MAX} tries`)
+          const { [culprit]: gone, ...others } = again
+          const { [culprit]: since, ...waiting } = pendingSince
+          return { ...back, pendingSince: waiting, escalated: back.escalated.filter((id) => id !== culprit), again: others, delivered: { ...state.delivered, [culprit]: Math.max(state.delivered[culprit] ?? 0, wake.items[culprit]!.events) }, trouble: undefined }
+        }
+        cause = 'outside'
+      }
+    }
+    // Refusals worfy knows of hold every wake by themselves (assistantWakeGate), and no longer than they last.
+    const held = end.until !== null && !limitsCheck(this.options.limits(), 'on-demand', now).ok
+    const until = held ? now : (end.until ?? now + BATCH_SPACING_MS)
+    say(`${ids.length} of its items wait again, for an automatic wake ${held ? 'once the Limits let it go' : `not before ${new Date(until).toISOString()}`}`)
+    return { ...back, again, trouble: { at: now, until, outside: cause === 'outside', broke: [...broke] } }
+  }
+
   /** The wake with `carried`, and the state with it under way. `items`: null when they could not be read, so what is kept of them stays. */
-  private handOver(reason: WakeReason, now: number, items: readonly AttentionItem[] | null, carried: AttentionItem[]): { wake: AssistantWake; next: WakeState } {
+  private handOver(reason: WakeReason, now: number, items: readonly AttentionItem[] | null, carried: AttentionItem[], uncounted: boolean): { wake: AssistantWake; next: WakeState } {
     const { state } = this
     const present = items === null ? null : new Set(items.map((item) => item.id))
     // Items the core dropped (ATTENTION_KEEP_DAYS) leave the file too.
     const kept = <T>(record: Readonly<Record<string, T>> = {}): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => present === null || present.has(id) || this.away(id)))
     const handed = new Set(carried.map((item) => item.id))
-    // An urgent wake takes every open escalated item in sight; one out of sight stays, to wake when it is back.
-    const escalates = items === null ? null : new Set(items.filter((item) => reason !== 'urgent' || (isOpen(item) && !handed.has(item.id))).map((item) => item.id))
+    // An urgent wake leaves no closed one; one out of sight stays, to wake when it is back.
+    const escalates = items === null ? null : new Set(items.filter((item) => reason !== 'urgent' || isOpen(item)).map((item) => item.id))
+    // One the user put away since is no longer waiting.
+    const waits = items === null ? null : new Set(items.filter((item) => item.state === 'new' || state.escalated.includes(item.id)).map((item) => item.id))
     const wake: AssistantWake = { type: 'wake', id: `${reason}-${now}`, reason, at: now, items: carried.map((item) => structuredClone(item)) }
     const started: WakeUnderWay = {
       id: wake.id,
-      at: now,
+      reason,
       items: Object.fromEntries(carried.map((item) => [item.id, { events: item.events, since: state.pendingSince[item.id] ?? null }])),
-      escalated: reason === 'urgent' ? state.escalated.filter((id) => handed.has(id)) : [],
+      escalated: state.escalated.filter((id) => handed.has(id)),
       morningDay: reason === 'morning' ? this.morningDayOf(now, this.options.workHours()) : null,
+      uncounted,
     }
     const next: WakeState = {
       ...state,
       delivered: kept(state.delivered),
-      again: kept(state.again),
+      again: Object.fromEntries(Object.entries(state.again ?? {}).filter(([id]) => waits === null || waits.has(id) || this.away(id))),
       pendingSince: Object.fromEntries(Object.entries(state.pendingSince).filter(([id]) => !handed.has(id))),
-      escalated: state.escalated.filter((id) => escalates === null || escalates.has(id) || this.away(id)),
+      escalated: state.escalated.filter((id) => !handed.has(id) && (escalates === null || escalates.has(id) || this.away(id))),
       lastWakeAt: now,
       // A message that carried nothing has nothing to give back.
       underWay: carried.length === 0 ? [...this.underWay] : [...this.underWay, started],

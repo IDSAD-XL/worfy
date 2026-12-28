@@ -20,7 +20,7 @@ const OFFICE: WorkHours = { days: ['mon', 'tue', 'wed', 'thu', 'fri'], windows: 
 /** Wednesday 25 November 2026, an hour before the work hours. */
 const T0 = Date.UTC(2026, 10, 25, 8)
 
-type Act = 'answer' | 'offline' | 'signed-out' | 'limits' | 'crash' | 'no-result' | 'no-start' | 'hang'
+type Act = 'answer' | 'offline' | 'signed-out' | 'limits' | 'crash' | 'no-result' | 'no-start' | 'stuck-start' | 'hang'
 
 let dir: string
 let items: AttentionItem[]
@@ -91,11 +91,15 @@ function start(): Assistant {
     start: (_spec, prompt) => {
       prompts.push(prompt)
       const act = acts.shift() ?? 'answer'
+      if (act === 'stuck-start') return new Promise(() => undefined)
       return act === 'no-start' ? Promise.reject(new Error('no Claude Code')) : Promise.resolve(claude(act))
     },
     memory: () => memoryView(undefined, (id) => id),
     ledger,
-    itemRecord: (item) => ({ id: item.id }),
+    itemRecord: (item) => {
+      if (item.id.startsWith('UNWRITABLE')) throw new Error('no record of it')
+      return { id: item.id }
+    },
     chat: { store: memoryChatState(), mayCompact: () => false, limits: () => ({ windows: {} }), now: () => Date.now() },
     log,
   })
@@ -194,6 +198,33 @@ describe('the items of a wake that got no answer', () => {
     await pass(HOUR)
     expect(runs.at(-1)).toMatchObject({ outcome: 'answered' })
     expect(carried('GOOD-ITEM')).toEqual([WAKE_TRIES_MAX])
+  })
+
+  it.each(['no-start', 'stuck-start'] as const)('a Claude Code that does not start (%s) is on no item: after a day of it both are told, together, and once', async (act) => {
+    acts = Array<Act>(12).fill(act)
+    start()
+    await pass(HOUR)
+    arrive('RUN-ONE', { source: 'autopilot', kind: 'run-stopped' })
+    arrive('RUN-TWO', { source: 'autopilot', kind: 'run-stopped' })
+    await pass(24 * HOUR)
+    expect(carried('RUN-ONE')).toEqual(Array.from({ length: 13 }, (_, n) => n))
+    expect(carried('RUN-TWO')).toEqual(carried('RUN-ONE'))
+    expect(runs.at(-1)).toMatchObject({ outcome: 'answered' })
+    // The first that failed and the one that answered.
+    expect(wakes).toBe(2)
+    expect(logs.join()).not.toContain('given up')
+  })
+
+  it('an item the first message cannot be put together with is given up, and the one that came with it is told', async () => {
+    start()
+    await pass(HOUR)
+    arrive('UNWRITABLE', { source: 'autopilot', kind: 'run-stopped' })
+    arrive('RUN-GOOD', { source: 'autopilot', kind: 'run-stopped' })
+    await pass(24 * HOUR)
+    expect(carried('RUN-GOOD')).toEqual([0])
+    expect(logs.filter((line) => line.includes('given up'))).toHaveLength(1)
+    // The two together, the good one alone, the other one alone.
+    expect(runs).toHaveLength(2 + WAKE_TRIES_MAX)
   })
 
   it('a message of the user goes while wake.json cannot be written', async () => {

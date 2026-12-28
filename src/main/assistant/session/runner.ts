@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto'
 import type { LimitsState } from '../../../shared/agent/limits'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget'
-import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
+import type { AssistantQuery, AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { WakeLoop, WakeLoopOptions } from '../wake/loop'
 import type { AssistantWake, WakeEnd, WakeReason } from '../wake/planner'
 import { AssistantChat, type NewSessionListener } from './chat'
@@ -167,8 +167,13 @@ export class AssistantSessions {
     const sessionId = this.newId()
     const ended = (outcome: AssistantRun['outcome'], text: string | null = null): AssistantRun => ({ sessionId, wakeId: wake.id, reason: wake.reason, outcome, text })
     if (this.lane.stopped) return ended('stopped')
-    let began = false
-    const played = await this.lane.play(() => this.options.start({ sessionId, wakeId: wake.id }, wakePrompt(wake, this.options.memory(), this.options.itemRecord, this.options.openItems?.() ?? [])), {
+    let [written, began] = [false, false]
+    const start = (): Promise<AssistantQuery> => {
+      const prompt = wakePrompt(wake, this.options.memory(), this.options.itemRecord, this.options.openItems?.() ?? [])
+      written = true
+      return this.options.start({ sessionId, wakeId: wake.id }, prompt)
+    }
+    const played = await this.lane.play(start, {
       label: `the Session of wake ${wake.id}`,
       timeLimitMs: this.timeLimitMs,
       onMessage: (message) => {
@@ -177,7 +182,8 @@ export class AssistantSessions {
     })
     if (played.end !== 'not-started') this.note(wake, played)
     const { limits, now } = this.options.chat
-    const trouble = troubleOf(played, began, limits(), now())
+    // A first message that could not be put together may have broken on an item; a start that never ends has not.
+    const trouble = !written ? null : played.end === 'timed-out' && !began ? ({ kind: 'not-started' } as const) : troubleOf(played, began, limits(), now())
     const run = { ...ended(outcomeOf(played), played.result?.event.text ?? null), ...(trouble === null ? {} : { trouble }) }
     // Before the next message of the user takes its turn in the lane.
     if (run.outcome === 'answered' && run.text !== null && run.text.trim() !== '' && wake.reason !== 'user') this.chat.tell({ at: this.options.chat.now(), reason: wake.reason, text: run.text })
@@ -220,9 +226,8 @@ export interface AssistantParts {
 /** What the decision to wake learns of a run. An error of Claude Code is not quoted: it may hold anything. */
 function endOf({ outcome, trouble = null }: AssistantRun): WakeEnd {
   if (outcome === 'answered') return { answered: true }
-  // One that did not start may have broken on an item: its first message is put together then.
-  const outside = trouble !== null && trouble.kind !== 'not-started'
-  return { answered: false, why: trouble === null ? outcome : `${outcome}, ${trouble.kind}`, outside, until: trouble?.kind === 'limits' ? trouble.until : null }
+  const cause = outcome === 'stopped' ? 'worfy' : trouble !== null ? 'outside' : 'item'
+  return { answered: false, why: trouble === null ? outcome : `${outcome}, ${trouble.kind}`, cause, until: trouble?.kind === 'limits' ? trouble.until : null }
 }
 
 /** The decision to wake and the closed list wired to the Sessions; null (and nothing left running) when the decision cannot start. */
@@ -238,7 +243,7 @@ export function composeAssistant(parts: AssistantParts): Assistant | null {
     lastRun = parts.sessions.wake(wake, message?.text, message?.onNew)
     lastRun.then(
       (run) => ended(endOf(run)),
-      () => ended({ answered: false, why: 'its run broke', outside: false, until: null }),
+      () => ended({ answered: false, why: 'its run broke', cause: 'item', until: null }),
     )
     const onRun = parts.onRun
     if (onRun !== undefined) {

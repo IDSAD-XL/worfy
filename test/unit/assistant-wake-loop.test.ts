@@ -38,7 +38,7 @@ afterEach(() => {
   removeTestTree(dir)
 })
 
-function start(onWake: WakeLoopOptions['onWake'], log?: (message: string) => void): WakeLoop {
+function start(onWake: WakeLoopOptions['onWake'], log?: (message: string) => void, unread?: () => boolean): WakeLoop {
   const planner = new WakePlanner({
     now: () => Date.now(),
     items: () => items,
@@ -58,6 +58,7 @@ function start(onWake: WakeLoopOptions['onWake'], log?: (message: string) => voi
       },
     ],
     ...(log ? { log } : {}),
+    ...(unread ? { unread } : {}),
   })
   loops.push(loop)
   return loop
@@ -126,6 +127,20 @@ describe('runWakeLoop', () => {
     arrive({ source: 'autopilot', kind: 'run-stopped', subject: { kind: 'run', id: 'r1', label: 'Autopilot' } })
     await vi.advanceTimersByTimeAsync(0)
     expect(calls).toBe(2)
+  })
+
+  it('while some of the items cannot be read it looks again after LOOK_AFTER_ERROR_MS: no change tells of them once they can', async () => {
+    vi.setSystemTime(wed(10))
+    let unread = true
+    const wakes: AssistantWake[] = []
+    start((wake) => wakes.push(wake), undefined, () => unread)
+    const at = Date.now()
+    items.push({ id: 'p1|run|r1|run-stopped|1', source: 'autopilot', projectId: 'p1', subject: { kind: 'run', id: 'r1', label: 'r' }, kind: 'run-stopped', text: 't', startedAt: at, updatedAt: at, revision: 'r', state: 'new', duty: null, events: 1 })
+    unread = false
+    await vi.advanceTimersByTimeAsync(LOOK_AFTER_ERROR_MS - 1)
+    expect(wakes).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(wakes.map((wake) => wake.reason)).toEqual(['urgent'])
   })
 
   it('a look that fails (the file cannot be written) is logged and tried again after LOOK_AFTER_ERROR_MS, not at once', async () => {

@@ -593,6 +593,15 @@ describe('worfy-app: items_list in pages of short records, below the size Claude
     }
     expect(read).toEqual(ids)
   })
+
+  it('a Project whose items could not be read is named beside the items of the others (worfy-polish 519)', async () => {
+    const w = await world()
+    let leftOut: string[] = [PROJECT]
+    const rpc = await w.rpcWith({ leftOut: () => leftOut })
+    expect(json<{ notRead?: unknown }>(await rpc.call('items_list')).notRead).toEqual([{ projectId: PROJECT, problem: expect.stringContaining('could not be read') }])
+    leftOut = []
+    expect(json<object>(await rpc.call('items_list'))).not.toHaveProperty('notRead')
+  })
 })
 
 describe('worfy-app: the reads of the Assistant count nothing as shown (worfy-assistant ticket 14)', () => {

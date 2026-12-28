@@ -1002,12 +1002,16 @@ export class AssistantWindow {
     })
   }
 
-  /** The pending answer ends in any case: a file that cannot be written has it with the next save. */
+  /** The pending answer ends in any case. */
   private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state'>): void {
-    const edit = (state: WindowState): void => {
+    this.keep((state) => {
       const message = state.conversation.find((each) => each.id === id)
       if (message !== undefined) Object.assign(message, change, { at: this.deps.now() })
-    }
+    })
+  }
+
+  /** What the Assistant said shows in any case: a file that cannot be written has it with the next save. */
+  private keep(edit: (state: WindowState) => void): void {
     try {
       this.save(edit)
     } catch (error) {
@@ -1034,7 +1038,9 @@ export class AssistantWindow {
   noteAssistantMessage(reason: 'urgent' | 'batch' | 'morning' | 'intro', text: string, proposalId: string | null = null): void {
     if (text.trim() === '') return
     const message: ConversationMessage = { id: this.newId(), at: this.deps.now(), who: 'assistant', text, state: 'done', reason, rating: null, ...(proposalId === null ? {} : { proposalId }) }
-    this.save((state) => void state.conversation.push(message))
+    const post = (state: WindowState): void => void state.conversation.push(message)
+    if (reason === 'intro') this.save(post)
+    else this.keep(post)
     // A wake's own message reaches the conversation from its run (session/runner.ts).
     if (reason === 'intro') this.deps.assistant()?.tell({ at: message.at, reason, text })
   }

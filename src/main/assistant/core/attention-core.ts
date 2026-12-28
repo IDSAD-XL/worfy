@@ -89,6 +89,8 @@ export class AttentionCore {
   private readonly scopes = new Map<string | null, AttentionFile>()
   private readonly listeners = new Set<AttentionListener>()
   private readonly takers = new Set<(item: AttentionItem) => void>()
+  /** The scopes that failed at the last tick(), for one line in the log each. */
+  private readonly failing = new Set<string | null>()
   /** How many batch() calls are running; while above 0, a changed scope is only marked in `dirty`. */
   private batching = 0
   private readonly dirty = new Set<string | null>()
@@ -311,7 +313,10 @@ export class AttentionCore {
       // One scope whose file fails (no permission, a full disk) costs only its own conditions.
       try {
         this.raise(scope, now)
+        this.failing.delete(scope)
       } catch (error) {
+        if (this.failing.has(scope)) continue
+        this.failing.add(scope)
         ;(this.options.log ?? ((message, cause) => console.warn(message, cause)))(`[assistant] the attention core could not look at the conditions of ${scope ?? 'the Machine'}`, error)
       }
     }

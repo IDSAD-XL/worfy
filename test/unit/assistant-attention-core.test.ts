@@ -338,6 +338,8 @@ describe('keeping the items', () => {
     time.add(HOUR)
     expect(() => core.tick()).not.toThrow()
     expect(core.items(PROJECT).map((item) => item.kind)).toEqual(['waiting'])
+    // Each minute again, and one line in the log.
+    core.tick()
     expect(logs).toEqual([expect.stringContaining('p-broken')])
   })
 })

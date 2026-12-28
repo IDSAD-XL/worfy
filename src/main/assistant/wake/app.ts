@@ -14,7 +14,7 @@ import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
-import { appJoinedAway, appJoinedCore, appJoinedItems } from '../home/joined-app'
+import { appJoinedAway, appJoinedCore, appJoinedItems, appJoinedUnread } from '../home/joined-app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { fileWakeStore, onResume, onSettingsChange, runWakeLoop, WAKE_FILE, type WakeLoop, type WakeLoopOptions } from './loop'
 import { WakePlanner } from './planner'
@@ -39,5 +39,5 @@ export function startAssistantWake(onWake: WakeLoopOptions['onWake'], power: Pow
     store: fileWakeStore(join(dataRoot(), WAKE_FILE)),
     dailyWakeLimit: () => dailyWakeLimitOf(appSettingsStore().get()),
   })
-  return runWakeLoop({ planner, now: appNow, onWake, changes: [(listener) => core.subscribe(listener), (listener) => limits.subscribe(listener), (listener) => duties.onChange(listener), onResume(power), onSettingsChange(appSettingsStore())] })
+  return runWakeLoop({ planner, now: appNow, onWake, unread: appJoinedUnread, changes: [(listener) => core.subscribe(listener), (listener) => limits.subscribe(listener), (listener) => duties.onChange(listener), onResume(power), onSettingsChange(appSettingsStore())] })
 }

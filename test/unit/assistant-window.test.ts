@@ -423,8 +423,17 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'answered', text: 'Two wait.' }) }
     w.window.send('What waits?')
     full = true
-    await vi.waitFor(() => expect(w.window.view().conversation.map(({ text, state }) => [text, state])).toEqual([['What waits?', 'done'], ['Two wait.', 'done']]))
+    // The windows hear of it: they draw the view anew only then.
+    const drawn: unknown[] = []
+    w.window.subscribe(() => drawn.push(w.window.view().conversation.map(({ text, state }) => [text, state])))
+    await vi.waitFor(() => expect(drawn.at(-1)).toEqual([['What waits?', 'done'], ['Two wait.', 'done']]))
     expect(log).toHaveBeenCalledTimes(1)
+    // So does the text of a wake: its items count as told.
+    w.window.noteWakeRun({ reason: 'morning', outcome: 'answered', text: 'Good morning.' })
+    await vi.waitFor(() => expect(drawn.at(-1)).toContainEqual(['Good morning.', 'done']))
+    full = false
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'answered', text: 'A Run stopped.' })
+    expect(file.read().conversation.map((message) => message.text)).toEqual(['What waits?', 'Two wait.', 'Good morning.', 'A Run stopped.'])
   })
 
   it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {

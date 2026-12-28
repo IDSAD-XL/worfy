@@ -52,6 +52,8 @@ export interface WakeLoopOptions {
   onWake: (wake: AssistantWake, ended: (end: WakeEnd) => void) => void
   /** What makes a wake due besides the clock: a changed item, changed Limits, the Mac's wake. Each answers its unsubscribe. */
   changes: readonly ((listener: () => void) => () => void)[]
+  /** Whether the last look could not read some of the items, which no change tells of once it can: then the next look is LOOK_AFTER_ERROR_MS away at most. */
+  unread?: () => boolean
   log?: (message: string, error?: unknown) => void
   setTimer?: (run: () => void, ms: number) => unknown
   clearTimer?: (timer: unknown) => void
@@ -90,7 +92,7 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
         options.onWake(decision, ended)
       } catch (error) {
         log('[assistant] the Session of a wake did not start', error)
-        ended({ answered: false, why: 'its Session did not start', outside: false, until: null })
+        ended({ answered: false, why: 'its Session did not start', cause: 'item', until: null })
       }
     }
     return decision
@@ -99,7 +101,8 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
   const untilNext = (failed: boolean): number => {
     try {
       const next = options.planner.nextCheckAt()
-      return next === null ? MAX_TIMER_MS : Math.min(Math.max(next - options.now(), 0), MAX_TIMER_MS)
+      const most = options.unread?.() === true ? LOOK_AFTER_ERROR_MS : MAX_TIMER_MS
+      return next === null ? most : Math.min(Math.max(next - options.now(), 0), most)
     } catch (error) {
       // The look failed for the same cause as a rule, and said so.
       if (!failed) log('[assistant] when the next wake may be due could not be told', error)

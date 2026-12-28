@@ -25,9 +25,15 @@ export class ScopeReads {
     }
   }
 
-  /** The items of all `scopes` that can be read. */
+  /** The items of all `scopes` that can be read; a scope that is no longer among them is forgotten. */
   all(core: { items(scope: Scope): readonly AttentionItem[] }, scopes: readonly Scope[]): AttentionItem[] {
+    for (const scope of this.unreadable) if (!scopes.includes(scope)) this.unreadable.delete(scope)
     return scopes.flatMap((scope) => this.items(core, scope) ?? [])
+  }
+
+  /** The scopes the last read left out. */
+  leftOut(): Scope[] {
+    return [...this.unreadable]
   }
 
   /** Whether item `id` may be missing from the last read though it is there: its scope could not be read. */

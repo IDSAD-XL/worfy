@@ -51,7 +51,11 @@ const { claudeConnectorQuery } = await import('../../src/main/vendors/claude/con
 const { claudeHaikuQuery } = await import('../../src/main/vendors/claude/narrator')
 const { removeTestTree } = await import('../remove')
 
+// The app's parts live as long as the file: each pass begins with no item, no wake and no refusal of the one before it.
 beforeEach(() => {
+  app.items.length = 0
+  app.prompts.length = 0
+  removeTestTree(join(temp, 'assistant', 'wake.json'))
   app.resetsAt = Math.round(Date.now() / 1000) + 3 * 3600
 })
 afterAll(() => {
@@ -77,7 +81,7 @@ it.each([
 
 it('after a wake the Limits refused, the next urgent one waits for their reset: no request goes out, and the day counts one wake', async () => {
   app.window = 'five_hour'
-  app.prompts.length = 0
+  const before = appAssistantUsage().automaticWakesToday()
   const stopped = (n: number): void => {
     const at = Date.now()
     const item: AttentionItem = { id: `machine|run|run-${n}|run-stopped|${at}`, source: 'autopilot', projectId: null, subject: { kind: 'run', id: `run-${n}`, label: 'r' }, kind: 'run-stopped', text: 't', startedAt: at, updatedAt: at, revision: 'r', state: 'new', duty: null, events: 1 }
@@ -95,13 +99,16 @@ it('after a wake the Limits refused, the next urgent one waits for their reset: 
       // The look of the change, and what it might have started.
       await new Promise((done) => setTimeout(done, 50))
     }
-    expect({ asked: app.prompts.length, wakes: appAssistantUsage().automaticWakesToday() }).toEqual({ asked: 1, wakes: 1 })
+    expect({ asked: app.prompts.length, wakes: appAssistantUsage().automaticWakesToday() - before }).toEqual({ asked: 1, wakes: 1 })
     // The Limits allow work again before the reset: all three go with one wake.
     appLimits().recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: app.resetsAt } })
     await vi.waitFor(() => expect(app.prompts).toHaveLength(2))
     for (const n of [1, 2, 3]) expect(app.prompts[1]).toContain(`run-${n}`)
+    // Refused again, and allowed for the next pass once the app knows of it.
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledTimes(2))
   } finally {
     unfollow()
     stop()
+    appLimits().recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: app.resetsAt } })
   }
 })
