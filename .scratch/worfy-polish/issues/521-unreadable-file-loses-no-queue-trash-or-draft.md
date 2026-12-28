@@ -64,7 +64,8 @@ Source: поиск ошибок 2026-12-28, область «disk», head `17d05
 - Настоящий отказ Windows (файл держит антивирус), по-настоящему полный диск и отключённый том не проверялись: в test-ах отказ подставлен.
 - Потерю питания это не закрывает: файл не проталкивается на диск через fsync, как и раньше.
 - Если после отключения тома на его месте осталась пустая папка, а папка истории лежала прямо в ней, worfy примет историю за удалённую и таблицы Masking удалит.
-- Ссылка в никуда внутри `projects` или `sessions` (папка одного репозитория или одного года) по-прежнему читается как «истории нет».
+- Пока в папках истории Vendor-а лежит ссылка без цели, хотя бы и забытая, таблицы Masking его Session не удаляются.
+- Известно и не исправлено: запись Trash с файлами, сделанная до того, как `layout.json` отложен, остаётся в Trash навсегда, а tooltip обещает три дня. Restore для неё работает.
 - Изменения черновика, которые ждали записи, при отказе во время выхода теряются, хотя и не молча.
 
 Review, раунд 1 (REJECTED). Два замечания [med] и все пункты Consider исправлены, у каждого свой test:
@@ -77,4 +78,13 @@ Review, раунд 1 (REJECTED). Два замечания [med] и все пу�
 - Отказ Remove worktree после позднего чтения просит перезапустить worfy: Continue появится на Node только тогда.
 - Два выживших mutant-а красные: у `savedNodes` свои test-ы, а test старта Trash ждёт конца уборки прошлого старта.
 
-Файлов не было в «Где в коде»: `src/main/schedules/run.ts`, `src/main/schedules/run-queue.ts`, `src/main/schedules/app.ts`, `src/main/storage/json-file.ts` (`copyAside` отдаёт имя копии), `src/main/layout/store.ts` (`savedNodes`), `src/main/ipc/trash.ts`, `src/main/ipc/canvas-images.ts`, `src/main/masking/store.ts`, `src/main/layout/viewports.ts`, `tsconfig.test.node.json`. Разбор текста `live-sessions.json`, который звали только test-ы, переехал в `test/live-sessions.ts`.
+Review, раунд 2 (REJECTED). Замечание [med], оба пункта Consider и пункты Noted, кроме одного (выше), исправлены, у каждого свой test:
+
+- Первое удачное чтение `live-sessions.json` после отказа сразу пишет всё, что накопилось, кто бы его ни вызвал: `waitingNodes`, `messageWaits`, `notRead` или повтор по таймеру. Раньше сообщение, поставленное в очередь за это время, терялось при выходе, а законченный ход оставался в файле как прерванный.
+- Run, который оборвал рестарт, ждёт файл три секунды, все run-ы одного Project-а вместе, и только потом кончается как Interrupted. Если за это время worfy закрывают, run остаётся прерванным рестартом и решается при следующем старте.
+- Отказ Remove worktree называет путь файла, который система не отдаёт.
+- Restore записи без файла говорит, что остаток лежит в Trash до трёх дней после удаления.
+- Restore, оборванный crash-ем до возврата Node, больше не теряет запись через три дня: log называет её, а повторный Restore возвращает всё.
+- Ссылка без цели глубже `projects` и `sessions` тоже значит «не известно»: таблицы Masking остаются.
+
+Файлов не было в «Где в коде»: `src/main/work-track/transcripts.ts` (обход папок истории Claude Code), `src/main/schedules/run.ts`, `src/main/schedules/run-queue.ts`, `src/main/schedules/app.ts`, `src/main/storage/json-file.ts` (`copyAside` отдаёт имя копии), `src/main/layout/store.ts` (`savedNodes`), `src/main/ipc/trash.ts`, `src/main/ipc/canvas-images.ts`, `src/main/masking/store.ts`, `src/main/layout/viewports.ts`, `tsconfig.test.node.json`. Разбор текста `live-sessions.json`, который звали только test-ы, переехал в `test/live-sessions.ts`.
