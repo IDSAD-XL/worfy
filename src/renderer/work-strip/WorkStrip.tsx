@@ -12,8 +12,8 @@ import { StepIcon } from './step-icons'
 import { countText, firstShown, groupHint, groupName, groupSteps, groupWidth, moreWidth, stepsWord, stripName, workTime, type StepGroup, type StepKind, type WorkStep } from './steps'
 import './work-strip.css'
 
-/** What is open under the line: nothing, every step, or the icon that stands for the step `id`. */
-export type OpenSteps = null | 'all' | { id: string }
+/** What is open under the line: nothing, every step, the icon that stands for the step `id`, or that one step of it alone. */
+export type OpenSteps = null | 'all' | { id: string; only?: true }
 
 export interface WorkStripProps {
   steps: readonly WorkStep[]
@@ -104,7 +104,8 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
 
   const openedId = open !== null && open !== 'all' ? open.id : null
   const openGroup = openedId === null ? undefined : groups.find((group) => group.steps.some((step) => step.id === openedId))
-  const opened = open === 'all' ? steps : (openGroup?.steps ?? [])
+  const alone = open !== null && open !== 'all' && open.only === true
+  const opened = open === 'all' ? steps : (openGroup?.steps.filter((step) => !alone || step.id === openedId) ?? [])
   const errors = open === 'all' ? [] : steps.filter((step) => step.state === 'error' && !opened.includes(step))
   const lastErrors = errors.slice(-MOST_ERRORS)
   const detailsId = useId()

@@ -15,7 +15,7 @@ export interface WorkStep {
   name: string
   /** Its argument on one line: the command, the file; '' for none. */
   detail: string
-  /** `running` — of a line that is live alone; a step with no end known in any other is `done`. */
+  /** `running`: it goes on now, in a live line or after it (a command in the background); its time waits for its end. */
   state: 'done' | 'running' | 'error'
   /** How long it took, ms; null when it is not known. */
   ms: number | null

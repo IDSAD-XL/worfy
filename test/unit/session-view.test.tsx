@@ -463,6 +463,28 @@ describe('the event store: limits, queue and settings', () => {
     expect(store.useSessionLogs.getState().logs['sdk-1']?.modelPick).toBeNull()
   })
 
+  it('keeps a pick of the permission mode the Session has not named yet across `renamed`; a mode it names, under the new id already or later, ends it', async () => {
+    const store = await import('../../src/renderer/session/store')
+    const status: AgentEvent = { type: 'status', status: null, permissionMode: 'plan' }
+    const picked: AgentEvent = { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'acceptEdits' } }
+    const given = (id: string) => store.useSessionLogs.getState().logs[id]?.modeGiven === true
+    store.acceptAgentEvent({ sessionId: 'pending-1', event: { type: 'settings', settings: DEFAULTS } })
+    expect(given('pending-1')).toBe(false)
+    store.acceptAgentEvent({ sessionId: 'pending-1', event: picked })
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } })
+    expect(given('sdk-1')).toBe(true)
+    // An empty name is none.
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { ...status, permissionMode: '' } })
+    expect(given('sdk-1')).toBe(true)
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: status })
+    expect(given('sdk-1')).toBe(false)
+    store.acceptAgentEvent({ sessionId: 'pending-2', event: { type: 'settings', settings: DEFAULTS } })
+    store.acceptAgentEvent({ sessionId: 'pending-2', event: picked })
+    store.acceptAgentEvent({ sessionId: 'sdk-2', event: status })
+    store.acceptAgentEvent({ sessionId: 'sdk-2', event: { type: 'renamed', from: 'pending-2' } })
+    expect(given('sdk-2')).toBe(false)
+  })
+
   it('on `renamed`, an init already under the new id outranks a pick made under the old one', async () => {
     const store = await import('../../src/renderer/session/store')
     const init: AgentEvent = { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-sonnet-4-5', permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] }
@@ -842,6 +864,41 @@ describe('composer: pickers and queue (ticket 19)', () => {
     emit('s', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'plan' } })
     expect(value('picker-permissions')).toBe('plan')
     expect(picker('picker-permissions').title).toBe('Plan only')
+  })
+
+  // worfy-polish ticket 559: the header told the reported mode apart from the picked one; the picker shows the one in force.
+  it('shows the permission mode in force: the picked one until the Session reports another, which the tooltip tells from the pick', async () => {
+    await mountInput()
+    const shown = () => [value('picker-permissions'), picker('picker-permissions').title]
+    const left = ['plan', 'Plan only\nThe Session reports this mode; you picked Bypass permissions']
+    emit('s', { type: 'init', sdkSessionId: 's', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    expect(shown()).toEqual(['bypassPermissions', 'Bypass permissions'])
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    expect(shown()).toEqual(left)
+    // A status without a mode keeps the last one; so does a pick of another setting.
+    emit('s', { type: 'status', status: 'requesting', permissionMode: null })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, effort: 'low' } })
+    expect(shown()).toEqual(left)
+    // The mode picked before can be picked again: main gives it to the Session anew, and its settings say the same as before.
+    choose('picker-permissions', 'Bypass permissions')
+    expect(asked).toContainEqual({ channel: 'agent.configure', input: { sessionId: 's', change: { permissionMode: 'bypassPermissions' } } })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, effort: 'low' } })
+    expect(shown()).toEqual(['bypassPermissions', 'Bypass permissions'])
+    // A new pick stands over the report before it, and gives way to the next one.
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'acceptEdits' } })
+    expect(shown()).toEqual(['acceptEdits', 'Accept edits'])
+    emit('s', { type: 'status', status: null, permissionMode: 'default' })
+    expect(shown()).toEqual(['default', 'Ask before tools\nThe Session reports this mode; you picked Accept edits'])
+  })
+
+  it('shows a permission mode worfy does not offer under its own name, while the Session runs in it', async () => {
+    await mountInput()
+    emit('s', { type: 'status', status: null, permissionMode: 'dontAsk' })
+    expect(picker('picker-permissions').textContent).toBe('PermissionsdontAsk')
+    expect(options('picker-permissions')).toEqual(['Bypass permissions', 'Accept edits', 'Ask before tools', 'Plan only', 'dontAsk'])
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    expect(options('picker-permissions')).toEqual(['Bypass permissions', 'Accept edits', 'Ask before tools', 'Plan only'])
   })
 
   it('the pickers are not native select elements, and are disabled until main answers the settings', async () => {
@@ -1426,21 +1483,6 @@ describe('SessionPanel', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it("the permission picker's tooltip names the mode a later system/status reports, where it is not the picked one", async () => {
-    await mountPanel()
-    emit('pending-1', { type: 'settings', settings: DEFAULTS })
-    emit('pending-1', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
-    await vi.waitFor(() => expect(picker('picker-permissions').title).toBe('Bypass permissions'))
-    emit('pending-1', { type: 'status', status: null, permissionMode: 'plan' })
-    expect(picker('picker-permissions').title).toBe('Bypass permissions\nThe Session last reported: Plan only')
-    // A status without a mode keeps the last one.
-    emit('pending-1', { type: 'status', status: 'requesting', permissionMode: null })
-    expect(picker('picker-permissions').title).toBe('Bypass permissions\nThe Session last reported: Plan only')
-    // Picked too: nothing more to say.
-    emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'plan' } })
-    expect(picker('picker-permissions').title).toBe('Plan only')
   })
 
   it('a message that was not sent never enters the transcript or the history', async () => {

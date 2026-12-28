@@ -1050,10 +1050,13 @@ export class Session {
       const before = this.settingsValue
       const wanted = mergeSettings(before, change)
       const run = this.run
+      // The agent left the picked mode by itself: a pick of the same mode goes to it as well, and the window hears of it.
+      const left = change.permissionMode !== undefined && run?.reportedMode !== undefined && run.reportedMode !== run.applied.permissionMode
+      if (left) run.applied = { ...run.applied, permissionMode: run.reportedMode! }
       // Without a live process the settings go to the next one (begin() or the process being started).
       if (run?.handle) await pushSettings(run, run.handle, wanted)
       this.settingsValue = wanted
-      if (!sameSettings(before, wanted)) this.emit({ type: 'settings', settings: this.settings })
+      if (left || !sameSettings(before, wanted)) this.emit({ type: 'settings', settings: this.settings })
       return this.settings
     })
     this.configuring = task.catch(() => undefined)
@@ -1890,6 +1893,7 @@ export class Session {
       if (event.type === 'result' && this.run.report !== null) this.run.report.since = Date.now()
       this.run.given = []
     }
+    if ((event.type === 'init' || event.type === 'status') && event.permissionMode && this.run !== null) this.run.reportedMode = event.permissionMode
     if (event.type === 'init') this.masker?.turnBegan(this.maskingId(), this.sdkSessionId !== null && this.sdkSessionId !== event.sdkSessionId)
     // Without an `init` before it the agent refused the message (Codex, turn/start), and its model never saw it.
     if (event.type === 'result') this.masker?.turnNeverBegan()

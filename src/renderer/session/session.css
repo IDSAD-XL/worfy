@@ -342,7 +342,8 @@
 }
 
 /* The row of a call «Show in Transcript» of the Sequence view brought into view (agent-turn/session-mode.ts): lit for a moment. */
-[data-item][data-sequence-shown] {
+[data-item][data-sequence-shown],
+[data-step][data-sequence-shown] {
   border-radius: var(--radius-button);
   background: var(--selected);
   box-shadow: inset 3px 0 0 var(--accent);

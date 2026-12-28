@@ -567,8 +567,9 @@ describe('the switch Transcript | Sequence in a Subagent’s window', () => {
     expect(screen.queryByTestId('sequence-view')).toBeNull()
     expect(screen.getByTestId('transcript-text').closest('[hidden]')).toBeNull()
     expect(screen.getByRole('button', { name: 'Detailed' })).toBeTruthy()
-    // The row of the call is brought into view and lit.
-    expect(screen.getByTestId('tool-call').closest('[data-item]')?.hasAttribute('data-sequence-shown')).toBe(true)
+    // The step of the call is brought into view and lit, not the whole line it stands on.
+    expect(screen.getByTestId('tool-call').closest('[data-item]')?.hasAttribute('data-sequence-shown')).toBe(false)
+    expect(screen.getByTestId('tool-call').closest('[data-step]')?.hasAttribute('data-sequence-shown')).toBe(true)
     expect(screen.getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
   })
 })

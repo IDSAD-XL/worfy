@@ -100,6 +100,11 @@ describe('the rows of Compact', () => {
     expect(words(timed({ type: 'notice', kind: 'user', text: 'Go' }, thinking(), toolUse('t1', 'Bash'), request, toolResult('t1'), toolUse('t2', 'Read'), text('a'), text('b'), turnEnd))).toEqual(['prompt', 'work: thinking t1', 'extension', 'work: t2', 'text', 'text', 'result'])
   })
 
+  it('nothing goes past a message: a hook after it starts a line of its own, a card after it a row of its own', () => {
+    expect(words(timed(toolUse('t1', 'Bash'), text('a'), hook('SessionStart'), text('b')))).toEqual(['work: t1', 'text', 'work: SessionStart', 'text'])
+    expect(words(timed(...agent('a1'), text('a'), ...agent('a2')))).toEqual(['cards: a1', 'text', 'cards: a2'])
+  })
+
   it('cards of Subagents stand together: hooks that went well and texts of Claude Code between them go into the line before', () => {
     const started = hook('SubagentStart')
     expect(words(timed(text('a'), toolUse('t1', 'Bash'), ...agent('a1'), started, ...agent('a2'), started, added, ...agent('a3'), hook('SubagentStop'), text('b')))).toEqual(['text', 'work: t1 SubagentStart SubagentStart notice SubagentStop', 'cards: a1 a2 a3', 'text'])
@@ -159,6 +164,20 @@ describe('the Transcript in Compact', () => {
     expect(icons().map((icon) => icon.dataset['failed'])).toEqual(['true', undefined, 'true'])
   })
 
+  it('a hook that blocked or stopped the agent by its JSON answer, exit code 0, says so with its reason; another answer is quiet', () => {
+    const answer = (value: unknown): Parameters<typeof hook>[1] => ({ stdout: typeof value === 'string' ? value : `${JSON.stringify(value)}\n` })
+    const said = (events: AgentEvent[]) => {
+      render(<Transcript events={timed(...events)} compact />)
+      const lines = errors()
+      cleanup()
+      return lines
+    }
+    expect(said([hook('Stop', answer({ decision: 'block', reason: 'Lint fails:\nfold.ts' }))])).toEqual(['Stop hookblocked: Lint fails: · fold.ts'])
+    expect(said([hook('PostToolUse', answer({ continue: false, stopReason: 'Out of budget' }))])).toEqual(['PostToolUse hookblocked: Out of budget'])
+    expect(said([hook('Stop', answer({ continue: false }))])).toEqual(['Stop hookblocked'])
+    expect(said([hook('Stop', answer({ decision: 'approve' })), hook('SessionStart', answer({ continue: true })), hook('Stop', answer('{ not JSON')), hook('Stop', answer('null'))])).toEqual([])
+  })
+
   it('a click on an icon opens the step as Detailed draws it, with its content; the chevron opens every step', () => {
     render(<Transcript events={run} compact />)
     fireEvent.click(icons()[0]!)
@@ -209,7 +228,9 @@ describe('the Transcript in Compact', () => {
     expect(onJump).toHaveBeenCalledTimes(1)
     const [row, jump] = onJump.mock.calls[0] as [HTMLElement, unknown]
     expect(jump).toEqual({ seq: -1, toolUseId: 't2' })
-    expect(within(row).getByTestId('work-strip')).toBeTruthy()
+    // What the Session view lights: the step, not the whole line.
+    expect(row.dataset['step']).toBe('e2')
+    expect(within(row).getByTestId('tool-call').getAttribute('data-tool')).toBe('Read')
     expect(callNames()).toEqual(['Read'])
     fireEvent.click(icons()[1]!)
     rerender(<Transcript events={run} compact jump={{ seq: -1, toolUseId: 't2' }} onJump={onJump} />)
@@ -226,6 +247,30 @@ describe('the Transcript in Compact', () => {
     cleanup()
     render(<Transcript events={run} compact jump={{ seq: -4, toolUseId: 'gone' }} onJump={onJump} />)
     expect(onJump).toHaveBeenCalledTimes(before)
+  })
+
+  it('«Show in Transcript» of one of twenty commands under one icon opens that one with its content; a click on the icon closes it, one more opens all', () => {
+    const commands = timed(...Array.from({ length: 20 }, (_, at) => [toolUse(`t${at}`, 'Bash', { command: `echo ${at}` }), toolResult(`t${at}`, `said ${at}`)]).flat())
+    const onJump = vi.fn()
+    render(<Transcript events={commands} compact jump={{ seq: -1, toolUseId: 't7' }} onJump={onJump} />)
+    expect(icons()).toHaveLength(1)
+    expect(icons()[0]!.getAttribute('aria-expanded')).toBe('true')
+    expect(calls()).toHaveLength(1)
+    expect(calls()[0]!.textContent).toContain('said 7')
+    expect((onJump.mock.calls[0]![0] as HTMLElement).textContent).toContain('echo 7')
+    fireEvent.click(icons()[0]!)
+    expect(calls()).toEqual([])
+    fireEvent.click(icons()[0]!)
+    expect(calls()).toHaveLength(20)
+  })
+
+  it('«Show in Transcript» into a line with every step open keeps them and brings the one', () => {
+    const onJump = vi.fn()
+    const { rerender } = render(<Transcript events={run} compact onJump={onJump} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show every step' }))
+    rerender(<Transcript events={run} compact jump={{ seq: -1, toolUseId: 't2' }} onJump={onJump} />)
+    expect(callNames()).toEqual(['Bash', 'Read', 'Edit', 'Grep'])
+    expect((onJump.mock.calls[0]![0] as HTMLElement).dataset['step']).toBe('e2')
   })
 
   it('draws a row for each step in Detailed', () => {
@@ -285,6 +330,38 @@ describe('the line of a running turn', () => {
     expect(now()).toBeNull()
     expect(screen.queryByTestId('session-status-line')).toBeNull()
     expect(screen.getByTestId('work-meta').textContent).toBe('2 steps · 8 s')
+  })
+
+  it('a command in the background runs until its task ends, also in a line the turn left behind, and says no time before; then the time of the task', () => {
+    const task = (phase: 'started' | 'finished', status: string | null): AgentEvent => ({ type: 'subagent', phase, taskId: 'task-t1', toolUseId: 't1', description: 'pnpm dev', subagentType: null, status, summary: null, taskType: 'local_bash' })
+    const events = timed(toolUse('t1', 'Bash', { command: 'pnpm dev' }), task('started', null), toolResult('t1', 'Command running in background'), text('It serves.'), turnEnd)
+    const { rerender } = render(view(events, false))
+    expect(icons()[0]!.dataset['running']).toBe('true')
+    expect(icons()[0]!.getAttribute('data-kit-hint')).toBe('Bash: pnpm dev · running')
+    // The time of the line is the agent's own work.
+    expect(screen.getByTestId('work-meta').textContent).toBe('1 step · 2 s')
+    const ended: AgentEvent = { ...task('finished', 'completed'), at: T0 + 90_000 }
+    rerender(view([...events, ended], false))
+    expect(icons()[0]!.dataset['running']).toBeUndefined()
+    expect(icons()[0]!.getAttribute('data-kit-hint')).toBe('Bash: pnpm dev · 1 min 30 s')
+    rerender(view([...events, { ...ended, status: 'failed' } as AgentEvent], false))
+    expect(icons()[0]!.dataset['failed']).toBe('true')
+    expect(errors()).toEqual(['Bashfailed'])
+  })
+
+  it('a call without its answer runs while its turn does, in any line of that turn; after an Interrupt, and in an older turn, it does not', () => {
+    const interrupted: AgentEvent = { ...(turnEnd as Extract<AgentEvent, { type: 'result' }>), interrupted: true }
+    const events = timed(toolUse('t1', 'Bash'), text('meanwhile'), toolUse('t2', 'Read'))
+    const running = () => icons().map((icon) => icon.dataset['running'])
+    const { rerender } = render(view(events))
+    expect(running()).toEqual(['true', 'true'])
+    expect(icons()[0]!.getAttribute('data-kit-hint')).toBe('Bash · running')
+    rerender(view([...events, interrupted], false))
+    expect(running()).toEqual([undefined, undefined])
+    expect(icons()[0]!.getAttribute('data-kit-hint')).toBe('Bash')
+    // The next turn runs: what the one before left unanswered does not.
+    rerender(view([...events, interrupted, { type: 'prompt', text: 'Go on' }, toolUse('t3', 'Grep')]))
+    expect(running()).toEqual([undefined, undefined, 'true'])
   })
 
   it('has a row of its own while the last row is no line: a turn just started, an answer being written', () => {
@@ -398,7 +475,8 @@ describe('the choice, per Session', () => {
       throw new Error('quota')
     })
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    render(<Header storeKey={key('node-3', null)} />)
+    // What could not be written stays with the window for as long as it is open: a Node no other run of this test had.
+    render(<Header storeKey={key(`node-${crypto.randomUUID()}`, null)} />)
     expect(pressed()).toBe('false')
     fireEvent.click(button())
     expect(pressed()).toBe('true')

@@ -26,6 +26,8 @@ export interface SubagentRun {
   /** null while it runs. */
   status: string | null
   summary: string | null
+  /** When it ended; absent while it runs, and for an end with no time. */
+  endedAt?: number
   /** The calls of its own that Auto-approval All said "yes" to (worfy-polish ticket 497); absent without one. */
   approved?: SubagentApprovals
 }
@@ -243,6 +245,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           if (event.phase === 'finished') {
             known.status = event.status
             known.summary = event.summary
+            if (at !== null) known.endedAt = at
           }
           return
         }

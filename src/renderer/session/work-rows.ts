@@ -49,7 +49,35 @@ const HOOK_FAILURES: ReadonlySet<string> = new Set([
   'stopped',
 ])
 
-export const hookFailed = (event: ItemOf<'hook'>['event']): boolean => HOOK_FAILURES.has(event.outcome) || (event.exitCode !== null && event.exitCode !== 0)
+/** What `blockedBy` read of each hook. */
+const answered = new WeakMap<ItemOf<'hook'>['event'], { reason: string } | null>()
+
+/**
+ * The reason in a hook's JSON answer that blocks (`decision: block`) or stops the agent (`continue: false`): Claude Code
+ * obeys it with exit code 0 too. Read as the Harness's contract runner reads it (src/main/harness/contract/runner.ts, blockingHooks); null for any other answer.
+ * Read once for each event: a transcript is folded anew on every event of a turn.
+ */
+function blockedBy(event: ItemOf<'hook'>['event']): { reason: string } | null {
+  let read = answered.get(event)
+  if (read === undefined) {
+    read = null
+    if (event.stdout.trimStart().startsWith('{')) {
+      try {
+        const answer = JSON.parse(event.stdout) as Record<string, unknown>
+        if (answer.decision === 'block' || answer.continue === false) {
+          const reason = answer.decision === 'block' ? answer.reason : answer.stopReason
+          read = { reason: typeof reason === 'string' ? reason : '' }
+        }
+      } catch {
+        // Not JSON: a text the hook printed.
+      }
+    }
+    answered.set(event, read)
+  }
+  return read
+}
+
+export const hookFailed = (event: ItemOf<'hook'>['event']): boolean => HOOK_FAILURES.has(event.outcome) || (event.exitCode !== null && event.exitCode !== 0) || blockedBy(event) !== null
 
 /**
  * Whether a call keeps a row of its own: it started a Subagent. A command Claude Code runs as a task (`local_bash`, one
@@ -177,9 +205,25 @@ export function partFacts(part: WorkPart): PartFacts {
   if (item.kind === 'thinking') return { kind: 'thinking', name: 'Thinking', detail: '', failed: false, error: undefined, approved: false }
   if (item.kind === 'notice') return { kind: 'added', name: 'Added by Claude Code', detail: '', failed: false, error: undefined, approved: false }
   const failed = hookFailed(item.event)
-  const said = startOf(item.event.stderr) || startOf(hookOutput(item.event))
-  const ended = item.event.exitCode !== null && item.event.exitCode !== 0 ? `exit ${item.event.exitCode}` : item.event.outcome
+  const blocked = blockedBy(item.event)
+  const said = startOf(item.event.stderr) || startOf(blocked?.reason ?? hookOutput(item.event))
+  const ended = item.event.exitCode !== null && item.event.exitCode !== 0 ? `exit ${item.event.exitCode}` : blocked === null ? item.event.outcome : 'blocked'
   return { kind: 'hook', name: `${item.event.hookEvent} hook`, detail: item.event.hookName, failed, error: failed ? (said === '' ? ended : `${ended}: ${said}`) : undefined, approved: false }
+}
+
+/**
+ * Whether a call or a hook of a line goes on: a command whose task has no end yet, long after its call was answered
+ * (`run_in_background`, «Move to background»), and, while the turn it belongs to runs (`turn`), one with no answer yet.
+ */
+export function partRuns({ call, item }: WorkPart, turn: boolean): boolean {
+  if (call !== undefined) return call.subagent?.status === null || (turn && call.result === null)
+  return turn && item.kind === 'hook' && item.event.outcome === 'running'
+}
+
+/** How long a step took, ms: a command to the end of its task, not to the answer of its call; null when it is not known. */
+export function partTime({ start, end, call }: WorkPart): number | null {
+  const ended = call?.subagent?.endedAt ?? end
+  return start === null || ended === null ? null : ended - start
 }
 
 /** Whether two folds of a Session made the same line: a line that did not change is not drawn again on each event. */

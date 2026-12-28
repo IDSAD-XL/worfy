@@ -41,7 +41,7 @@ import { rowTypes } from './rows/index'
 import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
-import { compactRows, hookFailed, partFacts, sameWork, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
+import { compactRows, hookFailed, partFacts, partRuns, partTime, sameWork, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -819,13 +819,15 @@ function PartRow({ part, row, reveal, alone }: { part: WorkPart; row: string; re
 interface StepReveal {
   part: string
   by: string
+  /** That one step, not all its icon stands for. */
+  only?: true
 }
 
 /** The steps of `row` to open: the one `jump` goes to («Show in Transcript»), the one with find's current match. */
 function stepReveals(row: WorkRow, { jump, find }: TranscriptProps): StepReveal[] {
   const reveals: StepReveal[] = []
   const called = jump?.toolUseId === undefined ? undefined : row.parts.find((part) => part.call?.id === jump.toolUseId)
-  if (called !== undefined) reveals.push({ part: called.key, by: `jump#${jump!.seq}` })
+  if (called !== undefined) reveals.push({ part: called.key, by: `jump#${jump!.seq}`, only: true })
   const current = find?.current
   if (current?.row === row.key && current.reveal?.startsWith('step:') === true) reveals.push({ part: current.reveal.slice('step:'.length), by: `${current.part}#${current.occurrence}#${find!.seq}` })
   return reveals
@@ -833,25 +835,25 @@ function stepReveals(row: WorkRow, { jump, find }: TranscriptProps): StepReveal[
 
 /**
  * The agent's work between two messages as one line of icons (../work-strip/WorkStrip.tsx). `line`: what the agent does
- * now, when this is the last row of a running turn. Drawn again only when its steps or that line change: the transcript
- * is folded anew on each event of a turn.
+ * now, when this is the last row of a running turn; `turn`: whether it is of a turn that runs. Drawn again only when its
+ * steps or one of those change: the transcript is folded anew on each event of a turn.
  */
 const Work = memo(
-  function Work({ row, reveals, line }: { row: WorkRow; reveals: readonly StepReveal[]; line: AgentStatusLine | null }) {
-    const [open, setOpen] = useKept<OpenSteps>(`${row.key}:work`, null, reveals.map(({ part, by }) => ({ by, to: (now) => (now === 'all' ? now : { id: part }) })))
+  function Work({ row, reveals, line, turn }: { row: WorkRow; reveals: readonly StepReveal[]; line: AgentStatusLine | null; turn: boolean }) {
+    const [open, setOpen] = useKept<OpenSteps>(`${row.key}:work`, null, reveals.map(({ part, by, only }) => ({ by, to: (now) => (now === 'all' ? now : { id: part, ...(only && { only }) }) })))
     const last = row.parts.at(-1)
     // «Thinking…» of the line is the step of thinking when that came, and an icon of its own until it does.
     const thinks = line?.key.startsWith('thinking') === true
     const steps = row.parts.map((part): WorkStep => {
       const facts = partFacts(part)
-      const running = line !== null && !facts.failed && (part.call !== undefined ? part.call.result === null : part.item.kind === 'hook' ? part.item.event.outcome === 'running' : part === last && thinks && part.item.kind === 'thinking')
+      const running = partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking')
       return {
         id: part.key,
         kind: facts.kind,
         name: facts.name,
         detail: facts.detail,
         state: facts.failed ? 'error' : running ? 'running' : 'done',
-        ms: part.start === null || part.end === null ? null : part.end - part.start,
+        ms: running ? null : partTime(part),
         error: facts.error,
         note: facts.approved ? 'auto-approved' : undefined,
         draw: (alone) => <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />,
@@ -884,13 +886,14 @@ const Work = memo(
   (before, after) =>
     before.reveals.length === after.reveals.length &&
     before.reveals.every(({ by }, at) => by === after.reveals[at]!.by) &&
+    before.turn === after.turn &&
     before.line?.key === after.line?.key &&
     before.line?.text === after.line?.text &&
     before.line?.since === after.line?.since &&
     sameWork(before.row, after.row),
 )
 
-function Item({ item, props, product, number, asking = false, line = null }: { item: TranscriptRow; props: TranscriptProps; product: boolean; number?: number; asking?: boolean; line?: AgentStatusLine | null }) {
+function Item({ item, props, product, number, asking = false, line = null, turn = false }: { item: TranscriptRow; props: TranscriptProps; product: boolean; number?: number; asking?: boolean; line?: AgentStatusLine | null; turn?: boolean }) {
   const assistant = props.assistantLabel ?? 'claude'
   // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
   const { shown, rehypePlugins } = useContext(MaskingContext)
@@ -968,7 +971,7 @@ function Item({ item, props, product, number, asking = false, line = null }: { i
         </Row>
       )
     case 'work':
-      return <Work row={item} reveals={stepReveals(item, props)} line={line} />
+      return <Work row={item} reveals={stepReveals(item, props)} line={line} turn={turn} />
     case 'thinking':
       return <ThinkingRow item={item} find={find} reveal={reveal} />
     case 'tools':
@@ -1191,7 +1194,10 @@ export function Transcript(props: TranscriptProps) {
   // What the agent of a live Session does now, at the end of its transcript (worfy-agent-activity ticket 03): the main
   // thread's line while a turn runs, or while it waits for the user's answer to a request of that turn. A Product
   // Session keeps its own line (`status` above) and gets no second one.
-  const sessionLine = useMemo(() => (!inProduct && live && agentStatus !== null && turnRuns(working, agentStatus) ? advisorLine(agentStatus) : null), [inProduct, live, working, agentStatus])
+  const turn = !inProduct && live && agentStatus !== null && turnRuns(working, agentStatus)
+  const sessionLine = useMemo(() => (turn ? advisorLine(agentStatus) : null), [turn, agentStatus])
+  // The rows of the running turn stand after the end of the one before; null while none runs.
+  const turnAfter = useMemo(() => (turn ? items.findLastIndex((item) => item.kind === 'result' || item.kind === 'error') : null), [turn, items])
   const now = useToday()
   const [lines] = useState(() => new Map<string, Kept<unknown>>())
   const log = useRef<HTMLDivElement>(null)
@@ -1510,7 +1516,10 @@ export function Transcript(props: TranscriptProps) {
     }
     jumped.current = jump.seq
     stopJump()
-    onJump?.(row, jump)
+    // A call in a line of icons is the step opened under it, not the whole line.
+    const line = items.find((one) => one.key === key)
+    const step = line?.kind === 'work' ? line.parts.find((part) => part.call?.id === jump.toolUseId)?.key : undefined
+    onJump?.((step === undefined ? undefined : Array.from(row.querySelectorAll<HTMLElement>('[data-step]')).find((one) => one.dataset['step'] === step)) ?? row, jump)
     track()
   }, [jump, onJump, items, drawn, place, track, stopJump, setAtBottom])
 
@@ -1610,7 +1619,7 @@ export function Transcript(props: TranscriptProps) {
         onMouseLeave={refs === undefined ? undefined : () => lightNodes([])}
       >
         <RowKey.Provider value={item.key}>
-          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} asking={item.key === asking} line={item.key === liveRow ? sessionLine : null} />
+          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} asking={item.key === asking} line={item.key === liveRow ? sessionLine : null} turn={turnAfter !== null && row > turnAfter} />
         </RowKey.Provider>
         {product !== null && rowChips !== undefined ? <NodeChips projectId={product} chips={rowChips} /> : null}
       </div>,

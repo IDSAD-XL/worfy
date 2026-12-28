@@ -10,7 +10,7 @@ import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { codexDefaultEffort, effortTitle, reportedModel } from '../header-facts'
 import { useSessionNodeViews } from '../node-sessions'
-import { useSessionControls, useSessionLog, useSessionLogs } from '../store'
+import { namedMode, useSessionControls, useSessionLog, useSessionLogs } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
 
@@ -431,8 +431,9 @@ function lastReported(events: readonly AgentEvent[]): { model: string | null; pe
   let permissionMode: string | null = null
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
-    if (event?.type === 'status') permissionMode ??= event.permissionMode
-    if (event?.type === 'init') return { model: event.model, permissionMode: permissionMode ?? event.permissionMode }
+    if (event === undefined) continue
+    permissionMode ??= namedMode(event)
+    if (event.type === 'init') return { model: event.model, permissionMode }
   }
   return { model: null, permissionMode }
 }
@@ -455,7 +456,7 @@ function useReported(sessionId: string | null): { vendor: string | undefined; mo
 const lines = (...parts: readonly (string | null | undefined)[]): string => [...new Set(parts.filter((part) => typeof part === 'string' && part !== ''))].join('\n')
 
 export default function Pickers({ sessionId }: ComposerItemProps) {
-  const { settings, modelPick } = useSessionControls(sessionId)
+  const { settings, modelPick, modeGiven } = useSessionControls(sessionId)
   const reported = useReported(sessionId)
   // Until a system/init confirms a pick (store.ts, `modelPick`) the Session runs the model before it.
   const running = modelPick === null ? reported.model : null
@@ -477,11 +478,14 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   // field shows no pickers (worfy-product-session ticket 19), and main refuses another model for it.
   const modelReason = capabilities?.modelSwitchStable === false ? capabilities.unsupported.modelSwitchStable : undefined
   const presets = capabilities?.permissionPresets ?? []
+  const pickedMode = settings?.permissionMode ?? presets[0]?.id ?? ''
+  // The mode in force: Claude Code may leave the picked one by itself, as at the start and the end of a plan. A pick
+  // stands until the Session names its mode again.
+  const permissionMode = settings === null || modeGiven ? pickedMode : (reported.permissionMode ?? pickedMode)
+  const modeLabel = (mode: string): string => presets.find((each) => each.id === mode)?.label ?? mode
   const presetOptions: SelectOption[] = presets.map((preset) => ({ value: preset.id, label: preset.label, title: preset.description }))
-  const permissionMode = settings?.permissionMode ?? presets[0]?.id ?? ''
-  const preset = presets.find((each) => each.id === permissionMode)
-  // Claude Code may leave the picked mode by itself, as at the end of a plan. A mode no preset names says nothing here.
-  const otherPreset = preset === undefined || reported.permissionMode === permissionMode ? undefined : presets.find((each) => each.id === reported.permissionMode)
+  // A mode worfy does not offer stands under its own name while the Session runs in it.
+  if (permissionMode !== pickedMode && !presets.some((each) => each.id === permissionMode)) presetOptions.push({ value: permissionMode, label: permissionMode })
   const effortOrder = capabilities?.effortLevels ?? []
 
   const configure = (change: SettingsChange) => {
@@ -541,7 +545,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
         aria-label="Permission mode"
         data-testid="picker-permissions"
         prefix="Permissions"
-        title={lines(readOnly, preset?.label ?? permissionMode, otherPreset && `The Session last reported: ${otherPreset.label}`)}
+        title={lines(readOnly, modeLabel(permissionMode), permissionMode === pickedMode ? null : `The Session reports this mode; you picked ${modeLabel(pickedMode)}`)}
         disabled={disabled}
         value={permissionMode}
         options={presetOptions}
