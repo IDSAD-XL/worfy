@@ -183,12 +183,6 @@ describe('profile_propose over the real bin/profile-set', () => {
     expect(set[set.indexOf('--expect') + 1]).toBe(shown)
   })
 
-  it('the answer says that worfy uses a new Tickets root after a restart (worfy-polish ticket 546)', async () => {
-    const answer = await call(context({ profileChange: asker('accept').ask }), { field: 'tickets.root', value: 'work', reason: 'the Tickets moved' })
-    expect(textOf(answer)).toBe('Written: tickets.root = work; worfy uses it after a restart')
-    expect(profileField('tickets.root')).toBe('work')
-  })
-
   it('a null value removes the field on Accept', async () => {
     const owner = asker('accept')
     const answer = await call(context({ profileChange: owner.ask }), { field: 'workflow.ci_check', value: null, reason: 'the check was renamed; the merge waits on the default' })

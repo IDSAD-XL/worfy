@@ -585,10 +585,9 @@ export function ProjectSettings({ project, machine, initialTab = 'general', onCl
           machine={machine}
           readOnly={readOnly}
           onClose={closeProfile}
-          onSaved={(warning, restart) => {
+          onSaved={(warning) => {
             closeProfile()
-            const saved = warning === null ? 'Profile saved.' : `Profile saved; ${warning}.`
-            setProfileSaved(restart.length === 0 ? saved : `${saved} These count after a restart of worfy: ${restart.join(', ')}.`)
+            setProfileSaved(warning === null ? 'Profile saved.' : `Profile saved; ${warning}.`)
           }}
         />
       ) : null}

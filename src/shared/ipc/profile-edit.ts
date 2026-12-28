@@ -72,14 +72,6 @@ export type ProfileEditField = (typeof PROFILE_EDIT_FIELDS)[number]
 export const PROFILE_PROPOSABLE_FIELDS = ['workflow.ci_check', 'workflow.merge', 'workflow.ci', 'workflow.ci_batch_run', 'worktree.base', 'tickets.root'] as const satisfies readonly ProfileEditField[]
 export type ProfileProposableField = (typeof PROFILE_PROPOSABLE_FIELDS)[number]
 
-/**
- * The fields a running worfy keeps as it read them: the watch of a Project's Tickets reads where they are, which branch
- * they come from and what their sections are called once, as it starts (src/main/workflow/watch.ts; docs/features/workflow.md).
- */
-export const PROFILE_RESTART_FIELDS = ['tickets.root', 'tickets.trail_section', 'tickets.done_section', 'workflow.finish', 'worktree.base'] as const satisfies readonly ProfileEditField[]
-export type ProfileRestartField = (typeof PROFILE_RESTART_FIELDS)[number]
-export const needsRestart = (field: ProfileEditField): field is ProfileRestartField => (PROFILE_RESTART_FIELDS as readonly string[]).includes(field)
-
 /** The fields shown and never written here. */
 export const PROFILE_FIXED_FIELDS = ['mode', 'workflow.folder'] as const
 

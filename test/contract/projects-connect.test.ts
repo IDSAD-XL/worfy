@@ -378,6 +378,19 @@ describe('the kind of the folder (step 1)', () => {
     expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is not a git repository and holds only worktrees: choose the repository ${shop} itself.` })
   })
 
+  it('a folder with a bare repository in .git and its worktrees names a worktree to choose, not the folder itself', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    const above = join(scratch, 'bare')
+    mkdirSync(above)
+    git(shop, 'clone', '-q', '--bare', shop, join(above, '.git'))
+    git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'one', join(above, 'one'))
+    git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'two', join(above, 'two'))
+    const one = join(realpathSync.native(above), 'one')
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} holds a bare repository, which has no files of its own, and its worktrees: choose a worktree, such as ${one}.` })
+    // The advice leads on: the worktree is taken.
+    expect((await inspectFolder(one, runGit)).ok).toBe(true)
+  })
+
   it('a folder without repositories, or with only one, is refused with the reason', async () => {
     const plain = join(scratch, 'plain')
     mkdirSync(join(plain, 'docs'), { recursive: true })

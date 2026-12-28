@@ -42,12 +42,10 @@ import {
   PROFILE_CHANGED,
   PROFILE_COMMANDS,
   PROFILE_EDIT_FIELDS,
-  PROFILE_RESTART_FIELDS,
   type ProfileEditIssue,
   type ProfileEditRead,
   type ProfileEditValues,
   type ProfileMode,
-  type ProfileRestartField,
 } from '../../shared/ipc/profile-edit'
 import type { GithubChoice } from '../../shared/ipc/projects'
 import { CANVAS_SERVER_NAME } from '../../shared/canvas/tools'
@@ -69,11 +67,8 @@ export interface EditProfileProps {
   /** The Project is shared read-only by its Linked machine: the form shows, without Save; the reason. */
   readOnly: string | null
   onClose: () => void
-  /**
-   * Written: `warning` is why the change was not committed in the Harness home's git (the write stays); `restart`: the
-   * labels of the changed fields a running worfy does not read again (PROFILE_RESTART_FIELDS).
-   */
-  onSaved: (warning: string | null, restart: string[]) => void
+  /** Written: `warning` is why the change was not committed in the Harness home's git (the write stays). */
+  onSaved: (warning: string | null) => void
 }
 
 const styles = {
@@ -138,14 +133,6 @@ const LINKED_NOTE = 'This profile belongs to a Project of a Linked machine: edit
  */
 const TEXT_REQUIRED = new Set(['commands.verify', 'tickets.path'])
 const MCP_FIELD = 'mcp.allowed'
-/** What the line after Save calls the fields that count after a restart; no section stands above it, so Base says of what. */
-const RESTART_LABELS: Record<ProfileRestartField, string> = {
-  'tickets.root': 'Tickets root',
-  'tickets.trail_section': 'Files section',
-  'tickets.done_section': 'Done section',
-  'workflow.finish': 'Finish',
-  'worktree.base': 'Worktree base',
-}
 
 /** What a list without some of the default servers takes from new Sessions, or null when it has them all or is no list. */
 function missingServers(list: unknown): { names: string[]; text: string } | null {
@@ -276,10 +263,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     const answer = result.value
     switch (answer.status) {
       case 'saved':
-        onSaved(
-          answer.warning,
-          PROFILE_RESTART_FIELDS.filter((name) => (values[name] ?? null) !== (read.values[name] ?? null)).map((name) => RESTART_LABELS[name]),
-        )
+        onSaved(answer.warning)
         return
       case 'conflict':
         // The form shows the Profile as it is now; the edits made over the old one are dropped.

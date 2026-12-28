@@ -80,6 +80,12 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
     setAttributionOff(false)
   }
 
+  /** A choice the person took back with Cancel is not there when the confirmation opens again. */
+  const cancel = (): void => {
+    setOpen(false)
+    setAttributionOff(false)
+  }
+
   return (
     <div style={styles.box} data-testid="move-workflow">
       {open ? (
@@ -124,7 +130,7 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
             >
               {moving ? 'Moving…' : 'Move files'}
             </button>
-            <button type="button" className="w-action" disabled={locked} onClick={() => setOpen(false)}>
+            <button type="button" className="w-action" disabled={locked} onClick={cancel}>
               Cancel
             </button>
           </div>

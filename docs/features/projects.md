@@ -717,10 +717,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   finish are. Save writes the fields through `harness/bin/profile-set`,
   with a commit in the Harness home's git, and only while the Profile still has what the form read. If it changed in
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
-  Saved, the form closes and "Project settings…" says "Profile saved." A running worfy reads the Tickets root, the files and
-  done sections, the finish and the worktree base once, so when one of them changed the line goes on: "These count after a
-  restart of worfy: Tickets root." In a list, a comma inside brackets belongs to its item, and an item with a comma that
-  the Profile already had stays whole while another is typed beside it.
+  In a list, a comma inside brackets belongs to its item, and the items the Profile already had stay as they were while
+  another is typed beside them.
   While the Profile is read again, after such a Save and after every move of the workflow files, all fields and buttons that
   change it are closed until the answer. When that read fails, the form stays as it was, unsaved edits too, with the reason above it;
   the next Save or move finds out by itself that the Profile changed, and reads it again.

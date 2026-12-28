@@ -223,10 +223,13 @@ export async function inspectFolder(folder: string, git: GitRunner): Promise<Fol
   const repos = found.filter((repo) => repo.path === realpathOrSelf(join(root, repo.name)))
   if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null } }
   const only = repos[0] ?? found[0]
+  // A bare repository in `.git` of this very folder, its worktrees beside it: to choose the repository would lead back here.
+  const bareHere = only !== undefined && repos.length === 0 && only.path === root
   return {
     ok: false,
-    reason:
-      only !== undefined
+    reason: bareHere
+      ? `${folder} holds a bare repository, which has no files of its own, and its worktrees: choose a worktree, such as ${join(root, only.name)}.`
+      : only !== undefined
         ? `${folder} is not a git repository and holds only ${repos.length === 1 ? 'one' : 'worktrees'}: choose the repository ${only.path} itself.`
         : `${folder} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
   }

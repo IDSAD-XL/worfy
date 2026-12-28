@@ -279,6 +279,16 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
       expect((JSON.parse(profileText()) as { attribution?: string }).attribution).toBe(value)
     })
 
+    it('a move to Full mode says nothing of the lines and writes nothing, even asked to turn them off', async () => {
+      attribute('on')
+      const module = handlers()
+      expect(await toSilent(module, {})).toMatchObject({ status: 'moved' })
+      const answer = (await call(module, 'profileEdit.move', { root: repo, to: 'full', folder: null, expected: (await read(module)).fixedFingerprint, attribution: 'off' })) as object
+      expect(answer).toMatchObject({ status: 'moved', mode: 'full' })
+      expect(answer).not.toHaveProperty('attributionLines')
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['full', 'on'])
+    })
+
     it('a refused move turns nothing off', async () => {
       attribute('on')
       writeFileSync(join(repo, 'src', 'a.txt'), 'changed\n')

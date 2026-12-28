@@ -308,28 +308,6 @@ describe('Edit profile', () => {
     expect(screen.getByTestId('project-settings-profile-saved').textContent).toBe('Profile saved.')
   })
 
-  it.each([
-    [null, 'Profile saved.'],
-    ['the change was not committed', 'Profile saved; the change was not committed.'],
-  ])('names the changed fields that count after a restart (worfy-polish ticket 546; warning: %s)', async (warning, saved) => {
-    main.answers['profileEdit.write'] = { ok: true, value: { status: 'saved', fingerprint: FP2, warning } }
-    const form = await openForm()
-    // Beside them a field that counts at once, and one put back as it was.
-    for (const [label, value] of [
-      ['Title', 'Shop'],
-      ['Tickets root', 'work'],
-      ['Base', 'origin/trunk'],
-      ['Done section', 'Готово'],
-      ['Done section', 'tickets.done_section'],
-    ] as const)
-      fireEvent.change(input(form, label), { target: { value } })
-    await checked(form)
-    await act(async () => {
-      fireEvent.click(save(form))
-    })
-    expect(screen.getByTestId('project-settings-profile-saved').textContent).toBe(`${saved} These count after a restart of worfy: Tickets root, Worktree base.`)
-  })
-
   it('a lens with a comma stays one item when another is typed beside it (worfy-polish ticket 546)', async () => {
     const lenses = ['correctness (races, errors)', 'names, comments', 'tests']
     main.answers['profileEdit.read'] = { ok: true, value: { ...READ, values: { ...VALUES, 'review.lenses': lenses } } }
@@ -352,6 +330,18 @@ describe('Edit profile', () => {
     ['x, a, b , y', ['x', 'a, b', 'y']],
   ])('the items of %j, beside a known «a, b»', (typed, items) => {
     expect(commaItems(typed, ['a, b'])).toEqual(items)
+  })
+
+  it.each([
+    ['cut at a bracket', ['races (reads', 'writes)', 'tests']],
+    ['that together read as another one', ['names', 'comments', 'names, comments']],
+    ['with the longer one first', ['names, comments', 'names', 'comments']],
+    ['twice the same', ['tests', 'docs', 'tests']],
+  ])('items %s stay as they were while one is typed at either end', (_name, known) => {
+    const shown = known.join(', ')
+    expect(commaItems(shown, known)).toEqual(known)
+    expect(commaItems(`${shown}, new (a, b)`, known)).toEqual([...known, 'new (a, b)'])
+    expect(commaItems(`new, ${shown}`, known)).toEqual(['new', ...known])
   })
 
   it('a value the write refuses shows its reason under the field, and nothing closes', async () => {
@@ -871,6 +861,18 @@ describe('Edit profile', () => {
       const form = await open()
       await run(form)
       await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The Claude attribution lines could not be turned off (disk full): set Attribution to off in this form.'))
+    })
+
+    it('Cancel takes the choice back: the confirmation opens again with the lines left on', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      const form = await open()
+      const box = (): HTMLElement => within(form).getByRole('checkbox', { name: 'Turn the lines off' })
+      fireEvent.click(box())
+      expect(isTicked(box())).toBe(true)
+      fireEvent.click(within(within(form).getByTestId('move-workflow')).getByRole('button', { name: 'Cancel' }))
+      expect(within(form).queryByTestId('move-workflow-attribution')).toBeNull()
+      fireEvent.click(within(form).getByRole('button', { name: /^Move to/u }))
+      expect(isTicked(box())).toBe(false)
     })
 
     it.each([

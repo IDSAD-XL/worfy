@@ -61,14 +61,16 @@ export const words = (input: string, split: RegExp): string[] =>
     .filter((word) => word !== '')
 
 /**
- * The items of a list typed with commas. A comma inside brackets belongs to its item («correctness (races, errors)»), and
- * so does one of an item of `known`, the list as it was: an edit beside such an item must not cut it in two.
+ * The items of a list typed with commas. An item of `known`, the list as it was, is taken as it stood there, each once and
+ * the earlier one first: an edit beside it must neither cut it at its comma nor join it with the next one over a bracket.
+ * In what is new, a comma inside brackets belongs to its item («correctness (races, errors)»).
  */
 export function commaItems(input: string, known: readonly string[]): string[] {
-  const whole = known.filter((item) => item.includes(',')).sort((one, other) => other.length - one.length)
+  const left = known.filter((item) => item !== '')
   const items: string[] = []
   for (let rest = input.trimStart(); rest !== ''; rest = rest.trimStart()) {
-    const item = whole.find((each) => rest.startsWith(each) && /^\s*(?:,|$)/u.test(rest.slice(each.length))) ?? /^(?:\([^()]*\)|[^,])*/u.exec(rest)![0]
+    const at = left.findIndex((each) => rest.startsWith(each) && /^\s*(?:,|$)/u.test(rest.slice(each.length)))
+    const item = at === -1 ? /^(?:\([^()]*\)|[^,])*/u.exec(rest)![0] : left.splice(at, 1)[0]!
     if (item.trim() !== '') items.push(item.trim())
     rest = rest.slice(item.length).replace(/^\s*,/u, '')
   }
