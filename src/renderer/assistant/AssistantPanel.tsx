@@ -464,6 +464,9 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
   }, [rows, newest, onScreen])
+  // Accept and Dismiss of a card and the answer to a question take their buttons away. Not to the next one of the same
+  // name: a second Enter would accept or allow what the person has not read.
+  useKeptFocus({ in: '.w-asst-changes, .w-asst-changes__ready, .w-asst-question', or: () => document.querySelector<HTMLElement>('.w-asst-composer textarea') })
   return (
     // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
     <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
