@@ -21,9 +21,11 @@
 // errorTextForLinked (ticket 290).
 import { isAbsolute } from 'node:path'
 import { OWN_OPTION_LABELS, type AgentEvent, type OpenRequestEvent, type PermissionOption, type PermissionOptionKind } from '../../shared/agent/events'
+import { messageText } from '../../shared/agent/attachments'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
+import type { ReturnedMessage } from '../../shared/ipc/sessions'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
 import { isNotMasked, NOT_MASKED_THERE } from '../../shared/masking/unreadable'
 import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
@@ -72,7 +74,7 @@ const LIVE_SHAPES: Partial<Record<AgentEvent['type'], HistoryShape>> = {
   refused_dialog: live(['dialog']),
   auto_approval: live(['mode', 'outcome', 'rule', 'answer'], { productWrite: record([]) }),
   init: live(['sdkSessionId'], { plugins: record([]), pluginErrors: record([]) }),
-  renamed: live(['from']),
+  renamed: live(['from', 'after']),
   limits: live([], { windows: record(['vendor', 'provider', 'id', 'state']), status: record(['state', 'windowId']) }),
   limit_reached: live(['windowId', 'reason']),
 }
@@ -112,6 +114,25 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
 }
 
 export { NOT_SHOWN }
+
+/**
+ * The messages of a Session about to close, for the field of a Linked machine: masked as its queue is there. A file whose
+ * path Masking changes is named in the text, as in the queue: a chip of that path could not be sent again. Throws when
+ * the texts cannot be shown there: the field would get NOT_SHOWN in the place of what the person wrote.
+ */
+export function returnedForLinked(sessions: MaskedSessions, session: Session, messages: readonly ReturnedMessage[]): ReturnedMessage[] {
+  if (!masks(sessions) || messages.length === 0) return [...messages]
+  const { masker } = linkedMasking(sessions, session)
+  if (masker.showsNothing) throw new Error('The queued messages cannot be shown on this Machine: close the Session on its own, or remove them first')
+  const returned = messages.map(({ text, attachments }) => {
+    const all = attachments.map(({ attachment }) => attachment)
+    const told = all.filter((each) => each.kind === 'file' && masker.text(each.path) !== each.path)
+    const chips = all.filter((each) => !told.includes(each)).map((attachment) => ({ attachment: { ...attachment, name: masker.text(attachment.name) } }))
+    return { text: masker.text(messageText(text, told)), attachments: chips }
+  })
+  masker.save()
+  return returned
+}
 
 /** Whose text it is: the Session's id, null for a text of no Session, and its folder, which names the Project; null when not known. */
 export interface TextOwner {

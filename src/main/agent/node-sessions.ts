@@ -64,6 +64,7 @@ import {
   SESSION_NODE_KIND,
   sessionKindSchema,
   type ResumeVerdict,
+  type ReturnedMessage,
   type SessionKind,
   type SessionNodeView,
   type SessionVendors,
@@ -78,8 +79,8 @@ import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
 import { deliverRestart, NodeGoneError, queueAlone, type RestartDelivery, type RestartMark } from './continuity'
-import { interruptIn } from './queue'
-import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
+import { interruptIn, personsOf, type QueueEntry } from './queue'
+import { closeRefusal, queueRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
 import { ScheduledTurnRefused } from './session/process'
@@ -702,16 +703,31 @@ export class NodeSessions {
 
   /**
    * Closes the Session behind a Node; refused during a turn, and while more background tasks of it live than the
-   * `endTasks` the person agreed to end (closeRefusal).
+   * `endTasks` the person agreed to end (closeRefusal). `take` gets a person's messages that wait in its queue, in their
+   * order, and what it makes of them is the answer; when it throws, the queue stays and the Session does not close.
+   * Without `take` such messages refuse the close (queueRefusal).
    */
-  close(nodeId: string, endTasks = 0): void {
+  close(nodeId: string, endTasks = 0, take?: (session: Session, waiting: QueueEntry[]) => ReturnedMessage[]): ReturnedMessage[] {
     const run = this.runs.get(nodeId)
     const view = this.views.get(nodeId)
     if (!run || !view) throw new Error(`No live Session on ${nodeId}`)
-    const refusal = run.session === null ? null : closeRefusal(run.session, 'closing it', endTasks)
+    const { session } = run
+    const refusal = session === null ? null : (closeRefusal(session, 'closing it', endTasks) ?? (take === undefined ? queueRefusal(session) : null))
     if (refusal !== null) throw new Error(refusal)
-    run.session?.close()
+    const returned = session === null || take === undefined ? [] : this.takeWaiting(session, take)
+    session?.close()
     if (view.kind === 'product') this.productEnded(run.projectId, nodeId)
+    return returned
+  }
+
+  private takeWaiting(session: Session, take: (session: Session, waiting: QueueEntry[]) => ReturnedMessage[]): ReturnedMessage[] {
+    const queue = session.handOverQueue()
+    try {
+      return take(session, personsOf(queue.items))
+    } catch (error) {
+      session.adoptQueue(queue)
+      throw error
+    }
   }
 
   /** An archive that took a Product Session's Node off the Canvas: the save signal of the Node's Project, once per operation. */

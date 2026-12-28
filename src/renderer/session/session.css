@@ -1182,6 +1182,19 @@
   color: var(--text-secondary);
 }
 
+/* A Session that did not start: the reason, and Retry beside it (worfy-polish ticket 568). */
+.w-session__not-started {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.w-session__not-started > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A narrow chat (the agents list open in a small window, ticket 24): tighter padding and gaps, so the field
    keeps the width the prototype's has in the same column — the attach button and the icon Send stay. */
 .w-product .w-session__main {
@@ -2087,12 +2100,12 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
-/* On a Node: more of them than there is room for scroll, and the field stays. */
+/* On a Node: more of them than there is room for scroll, and the field stays. One, on its one line, is seen on the lowest Node too. */
 .w-aparts[data-compact] {
   flex: 0 1 auto;
   gap: var(--space-1);
-  min-height: 0;
-  margin: 0 var(--space-3) var(--space-2);
+  min-height: 24px;
+  margin: 0 var(--space-3) var(--space-1);
   overflow: auto;
 }
 .w-apart {
@@ -2107,7 +2120,9 @@
   font-size: var(--text-12);
 }
 .w-aparts[data-compact] .w-apart {
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 1px 0 var(--space-2);
   font-size: var(--text-11);
 }
 .w-apart__body {
@@ -2115,6 +2130,21 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.w-aparts[data-compact] .w-apart__body {
+  flex-direction: row;
+  gap: var(--space-2);
+}
+.w-aparts[data-compact] .w-apart__body > * {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-aparts[data-compact] .w-apart__body > .w-apart__why {
+  flex: none;
+  max-width: 50%;
 }
 .w-apart__why,
 .w-apart__files {

@@ -19,9 +19,9 @@
 // A Session that starts under a temporary id (a resume: `pending-…`) is `renamed` to its Vendor's id: its lines move
 // into the file of that id. Another conversation that begins in the Session (`/clear`) gets a file of its own: the one
 // before keeps its lines, its open waits end there, and it reads `closed`; the running total goes on, for the process
-// does (worfy-polish ticket 539). Files last written more than SESSION_STATES_KEEP_MS ago are removed at a start of worfy
-// (pruneSessionStates, src/main/index.ts). Main reads one Session's journal with readSessionStates; nothing else
-// reads the folder, and it is never sent to a window as is.
+// does (worfy-polish ticket 539), also when `/clear` was the first message after a resume (ticket 568). Files last written
+// more than SESSION_STATES_KEEP_MS ago are removed at a start of worfy (pruneSessionStates, src/main/index.ts). Main reads
+// one Session's journal with readSessionStates; nothing else reads the folder, and it is never sent to a window as is.
 //
 // The writes go one after another on a promise chain, off the main thread's own work: an observer of the registry is
 // called for every event of every Session, and only the few above are written.
@@ -349,12 +349,14 @@ export class SessionStatesJournal {
       case 'renamed': {
         const from = this.kept.get(event.from)
         this.kept.delete(event.from)
-        // A temporary id is no conversation of its own: its lines are of the process, and go to the one it begins.
+        // A temporary id is no conversation of its own: its lines are of the process, and go to the one it begins. The process
+        // restored the total of the one it was to resume, `after`, whose file has it (worfy-polish ticket 568).
         if (event.newConversation === true && !event.from.startsWith('pending-')) {
           this.begins(sessionId, event.from, from, at)
           return
         }
-        if (from !== undefined) this.kept.set(sessionId, from)
+        if (event.after !== undefined) this.kept.set(sessionId, { ...(from ?? this.keptOf(sessionId)), after: [event.after, ...(from?.after ?? [])] })
+        else if (from !== undefined) this.kept.set(sessionId, from)
         this.queue(() => this.move(event.from, sessionId))
         return
       }

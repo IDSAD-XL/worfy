@@ -269,7 +269,7 @@ describe('agent channels on the fake agent', () => {
 
     session.send('how is it going?')
     session.send('then push')
-    expect(session.unconfirmed()).toEqual(['how is it going?'])
+    expect(session.unconfirmed()).toEqual([{ text: 'how is it going?' }])
     await vi.waitFor(() => expect(session.queued().paused).toBe(true))
     expect(session.queued()).toMatchObject({ items: [{ text: 'how is it going?' }, { text: 'then push' }], paused: true })
     expect(ofType(events, 'notice')).toHaveLength(1)
@@ -481,15 +481,15 @@ describe('agent channels on the fake agent', () => {
     })
 
     it.each([
-      ['a message after a restart: the resumed one goes on', 'turn', 'sdk-x', false],
-      ['/clear first after a restart: another one', 'clear-first', 'cleared-1', true],
-    ])('%s', async (_name, script, real, newConversation) => {
+      ['a message after a restart: the resumed one goes on', 'turn', 'sdk-x', { newConversation: false }],
+      ['/clear first after a restart: another one', 'clear-first', 'cleared-1', { newConversation: true, after: 'sdk-x' }],
+    ])('%s', async (_name, script, real, said) => {
       const h = await harness(script)
       const { sessionId } = await h.ok<{ sessionId: string }>('agent.start', { cwd, resume: 'sdk-x' })
       await h.ok('agent.send', { sessionId, text: 'hello' })
       await vi.waitFor(() => expect(ofType(h.eventsOf([sessionId]), 'result')).toHaveLength(1))
       expect(sessionId).toMatch(/^pending-/)
-      expect(h.received.filter((each) => each.event.type === 'renamed')).toEqual([{ sessionId: real, event: { type: 'renamed', from: sessionId, newConversation } }])
+      expect(h.received.filter((each) => each.event.type === 'renamed')).toEqual([{ sessionId: real, event: { type: 'renamed', from: sessionId, ...said } }])
     })
   })
 

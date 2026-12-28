@@ -14,7 +14,8 @@ export const YES_FIELDS: Readonly<Record<string, Readonly<Record<string, unknown
   'agent.close': { endTasks: undefined },
   'agent.restart': { endTasks: undefined },
   'orchestrator.newConversation': { endTasks: undefined },
-  'sessions.close': { endTasks: undefined },
+  // The model has no field to put the queued messages back into.
+  'sessions.close': { endTasks: undefined, takeQueue: undefined },
   // «Start anyway», past a run of the Epic somewhere else.
   'autopilot.start': { override: undefined },
   // «Send again» of edits that were sent before.

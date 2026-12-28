@@ -3,19 +3,26 @@
 // Orchestrators on the fake agent: a turn that works beside the question of a Subagent in the background is a turn, live
 // background tasks end only when the person said how many, and the next process on a closed conversation waits for the
 // closed one's exit (ADR-0064), whoever closed it — with a real child process behind each query (claude-process-stub.ts).
+// Nor do they lose a person's messages that wait in the queue (ticket 568): the new Orchestrator Session has them, held, and
+// Close gives them back to its caller.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
+import { imageRef, recheck, storeImages } from '../../src/main/agent/attachments'
+import { queueEntries } from '../../src/main/agent/continuity'
 import { agentHandlers } from '../../src/main/ipc/agent'
+import { sessionsHandlers, type ReturnedQueue } from '../../src/main/ipc/sessions'
 import { LayoutStore } from '../../src/main/layout/store'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
+import { sessionsClose } from '../../src/shared/ipc/sessions'
+import type { Attachment } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { LiveSession } from '../../src/shared/ipc/claude-home'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
@@ -89,6 +96,8 @@ function app(lines: unknown[], { late = false, unread = false } = {}) {
   /** The registry of Claude Code's processes, as ~/.claude/sessions has it: each process of worfy with its conversation. */
   const processes: LiveSession[] = []
   const known = () => ({ live: [...processes], history: [...new Set(processes.map((each) => each.sessionId))].map((sessionId) => ({ sessionId, cwd: repo })) })
+  /** The queues the record of live Sessions was told of as the Orchestrator's, with no Session to hold them. */
+  const aside: string[][] = []
   const nodes = new NodeSessions({
     layout,
     projectPath: () => repo,
@@ -110,6 +119,7 @@ function app(lines: unknown[], { late = false, unread = false } = {}) {
     ...(unread ? { statusFacts: () => { throw new Error('unreadable') } } : {}),
     broadcast: (_id, event) => events.push(event),
     publish: (view) => void published.push(view),
+    setAside: ({ items }) => void aside.push(items.map((item) => item.text)),
   })
   const node = (): SessionNodeView => nodes.list(PROJECT)[0]!
   /** Notes the live process of `session` in the registry of Claude Code, as the process itself does. */
@@ -127,7 +137,11 @@ function app(lines: unknown[], { late = false, unread = false } = {}) {
     }
     return lists
   }
-  return { layout, nodes, orchestrators, node, events, published, requests, registered, agentClose, messages }
+  const close = (input: { nodeId: string; endTasks?: number; takeQueue?: boolean }, forLinked: ReturnedQueue['forLinked'] = (_session, messages) => [...messages], sender?: unknown) => {
+    const handler = sessionsHandlers(() => nodes, (view) => view, { forLinked, imagesDir: () => join(scratch, 'images') }).find((each) => each.channel.name === 'sessions.close')!
+    return (handler.handle as (input: unknown, context: unknown) => Promise<unknown>)(input, { event: { sender } })
+  }
+  return { layout, nodes, orchestrators, node, events, published, requests, registered, agentClose, messages, aside, close }
 }
 type App = ReturnType<typeof app>
 
@@ -258,5 +272,129 @@ describe('a message or Resume right after Close', () => {
     second.send('two')
     await vi.waitFor(() => expect(h.messages()).toEqual([['one'], ['two']]), { timeout: ms(10_000) })
     expect(stub!.maxAlive()).toBe(1)
+  })
+})
+
+describe('a person\'s messages in the queue (worfy-polish ticket 568)', () => {
+  const TURNS = [message, init, result, message, init, result, message, init, result]
+  const PNG = 'iVBORw0KGgo='
+  const image = (name: string, data = PNG): Attachment => ({ kind: 'image', name, mediaType: 'image/png', size: 8, data })
+  const texts = (session: Session) => session.queued().items.map((item) => item.text)
+
+  /** The turn of `session` waits for the person's answer, and its queue has two messages of theirs with one of worfy's own between. */
+  async function waiting(h: App, session: Session): Promise<void> {
+    await until(session, 'idle')
+    session.send('look at the red test')
+    await vi.waitFor(() => expect(h.requests).toHaveLength(1), { timeout: ms(5000) })
+    void h.requests[0]!.canUseTool('Bash', { command: 'make' }, { signal: new AbortController().signal, toolUseID: 'toolu_main' })
+    await until(session, 'needs_permission')
+    expect(session.send('then the docs', [image('a.png')])).toBe('queued')
+    session.send('Continue from where you stopped', [], { own: true })
+    session.send('then the tests')
+  }
+
+  it('«New Orchestrator Session»: they go to the new Session in their order with their attachments, held, and once each; worfy\'s own do not', async () => {
+    const h = app([message, init, release('turn'), result, ...TURNS])
+    const { session, end } = await PLACES['«New Orchestrator Session»'](h)
+    await waiting(h, session)
+    await end()
+    expect(session.state).toBe('closed')
+    const next = h.orchestrators.liveSession(PROJECT)!
+    expect(next).not.toBe(session)
+    expect(next.queued()).toMatchObject({ paused: true, items: [{ text: 'then the docs\n\nAttached images: a.png' }, { text: 'then the tests' }] })
+    // Kept aside while no Session had them, and no more once the new one does: a restart gives them back once.
+    expect(h.aside).toEqual([['then the docs', 'then the tests'], []])
+    await until(next, 'idle')
+    expect(h.messages()).toEqual([['look at the red test'], []])
+    // The script of the new Session waits for this release in its first turn.
+    releases.release('turn')
+    next.sendQueued()
+    await vi.waitFor(() => expect(h.messages().at(-1)).toHaveLength(2), { timeout: ms(5000) })
+    expect(h.messages()).toEqual([['look at the red test'], [expect.stringContaining('then the docs'), 'then the tests']])
+    expect(next.queued().items).toEqual([])
+  })
+
+  it('«New Orchestrator Session» that does not start keeps them for the next one, held', async () => {
+    const h = app([message, init, release('turn'), result])
+    const { session, end } = await PLACES['«New Orchestrator Session»'](h)
+    await waiting(h, session)
+    vi.spyOn(registry, 'start').mockImplementationOnce(() => {
+      throw new Error('no agent here')
+    })
+    await end()
+    expect(h.published.at(-1)).toMatchObject({ sessionId: null, state: 'error', error: 'no agent here' })
+    expect(h.aside).toEqual([['then the docs', 'then the tests']])
+    await h.orchestrators.open(PROJECT)
+    const next = h.orchestrators.liveSession(PROJECT)!
+    expect(next.queued().paused).toBe(true)
+    expect(texts(next)).toEqual([expect.stringContaining('then the docs'), 'then the tests'])
+    expect(h.aside.at(-1)).toEqual([])
+  })
+
+  it('Close gives them back in their order: an image main keeps a copy of by its hash, another one whole', async () => {
+    const h = app([message, init, release('turn'), result])
+    const { session } = await PLACES['Close of a Session Node'](h)
+    await waiting(h, session)
+    const other = Buffer.from('another image').toString('base64')
+    session.send('', [image('b.png', other)])
+    await storeImages([image('a.png')], join(scratch, 'images'))
+    const answer = await h.close({ nodeId: 'node-1', takeQueue: true })
+    expect(answer).toEqual({
+      messages: [
+        { text: 'then the docs', attachments: [{ attachment: image('a.png', ''), ref: imageRef(PNG) }] },
+        { text: 'then the tests', attachments: [] },
+        { text: '', attachments: [{ attachment: image('b.png', other) }] },
+      ],
+    })
+    expect(sessionsClose.output.safeParse(answer).success).toBe(true)
+    expect(session.state).toBe('closed')
+    // Nothing of it goes to the agent any more.
+    expect(h.messages()).toEqual([['look at the red test']])
+  })
+
+  it('a queue of before a restart: the files Close gives back can be sent again, one outside the Project too', async () => {
+    const attachmentsDir = join(scratch, 'data', PROJECT, 'attachments')
+    const maskedDir = join(scratch, 'data', 'attachments', 'masked')
+    const files = [attachmentsDir, maskedDir].map((dir) => join(dir, 'u1', 'notes.txt'))
+    for (const file of files) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, 'notes')
+    }
+    const h = app([message, init, result])
+    const { session } = await PLACES['Close of a Session Node'](h)
+    await until(session, 'idle')
+    session.adoptQueue(queueEntries({ items: [{ text: 'read the notes', files, images: [] }], held: true }))
+    const answer = (await h.close({ nodeId: 'node-1', takeQueue: true })) as { messages: { attachments: { attachment: Attachment }[] }[] }
+    const given = answer.messages.flatMap((each) => each.attachments.map(({ attachment }) => attachment))
+    const target = { projectRoot: repo, cwd: repo, attachmentsDir, maskedDir }
+    expect(await Promise.all(given.map((each) => recheck(each, target)))).toEqual(files.map((path) => ({ kind: 'file', name: 'notes.txt', path, size: 5, copied: true })))
+  })
+
+  it('Close whose caller does not take them, and agent.close, are refused with their number, and the queue stays', async () => {
+    const h = app([message, init, release('turn'), result])
+    const { session } = await PLACES['Close of a Session Node'](h)
+    await waiting(h, session)
+    const before = texts(session)
+    await expect(h.close({ nodeId: 'node-1' })).rejects.toThrow('2 messages wait in the queue: send or remove them before closing the Session')
+    await expect(async () => h.agentClose(session.id)).rejects.toThrow('2 messages wait in the queue')
+    session.removeQueued(session.queued().items[0]!.id)
+    await expect(h.close({ nodeId: 'node-1' })).rejects.toThrow('1 message waits in the queue: send or remove it before closing the Session')
+    expect([session.state, texts(session)]).toEqual(['needs_permission', before.slice(1)])
+    session.removeQueued(session.queued().items[1]!.id)
+    // worfy's own alone holds nothing.
+    await h.close({ nodeId: 'node-1' })
+    expect(session.state).toBe('closed')
+  })
+
+  it('a Linked machine that cannot be shown them does not close the Session, and the queue stays as it was', async () => {
+    const h = app([message, init, release('turn'), result])
+    const { session } = await PLACES['Close of a Session Node'](h)
+    await waiting(h, session)
+    const before = session.queued()
+    const refuse = () => {
+      throw new Error('cannot be shown')
+    }
+    await expect(h.close({ nodeId: 'node-1', takeQueue: true }, refuse, { id: 'link:machine-b/1' })).rejects.toThrow('cannot be shown')
+    expect([session.state, session.queued()]).toEqual(['needs_permission', before])
   })
 })

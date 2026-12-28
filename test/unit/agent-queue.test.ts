@@ -226,7 +226,7 @@ describe('Session queue', () => {
 
   it('worfy quits before a request to save docs/product reached the agent: the record keeps it as a message of a person (worfy-polish ticket 462)', async () => {
     for (const [marks, kept] of [
-      [{ beside: true }, ['save docs/product']],
+      [{ beside: true }, [{ text: 'save docs/product' }]],
       [{ own: true }, []],
     ] as const) {
       const h = harness('turn')

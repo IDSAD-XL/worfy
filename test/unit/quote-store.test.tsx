@@ -407,6 +407,20 @@ describe('comments on code and the Sessions of a Node', () => {
   })
 })
 
+// worfy-polish ticket 568: the queue goes to another Session of the Node, and the prompt of the round comes there.
+describe('«New Orchestrator Session» takes the queue along', () => {
+  it('the rounds whose message is in it go to the new Session; the others, and those of another Node, stay', async () => {
+    const quotes = await import('../../src/renderer/session/quote-store')
+    const [old, now, other] = [quotes.quoteKey('p1', 'n1', 's1'), quotes.quoteKey('p1', 'n1', 's2'), quotes.quoteKey('p1', 'n2', 's1')]
+    quotes.markPending(old, round('queued', [comment('a')], 'in the queue'))
+    quotes.markPending(old, round('gone', [comment('b')], 'gone already'))
+    quotes.markPending(other, round('elsewhere', [comment('c')], 'in the queue'))
+    for (let turn = 0; turn < 2; turn += 1) quotes.bringWaiting(now, ['in the queue', 'typed by hand'])
+    const waits = (key: string) => quotes.readQuotes(key).pending.map((each) => each.id)
+    expect([waits(old), waits(now), waits(other)]).toEqual([['gone'], ['queued'], ['elsewhere']])
+  })
+})
+
 // worfy-polish ticket 368: a removed message had its comments under the id of the conversation before it, and none came back.
 describe('/clear while a message with comments waits in the queue', () => {
   it('its round goes on with the queue under the new id; a round of another message, and what is not sent, stay', async () => {

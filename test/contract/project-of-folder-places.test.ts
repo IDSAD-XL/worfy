@@ -174,8 +174,9 @@ describe('the account and the Limits', () => {
 describe('the channels of a Session', () => {
   it("attachments go to the Project's data folder and the Project's files are attached in place; outside every Project to worfy's own", async () => {
     const { appAttachDeps } = await import('../../src/main/ipc/agent')
-    expect(appAttachDeps.target(beside)).toEqual({ projectRoot: project.path, cwd: beside, attachmentsDir: join(dataDir, 'attachments') })
-    for (const cwd of [plain, foreign]) expect(appAttachDeps.target(cwd)).toEqual({ projectRoot: null, cwd, attachmentsDir: join(root, 'data', 'attachments') })
+    const maskedDir = join(root, 'data', 'attachments', 'masked')
+    expect(appAttachDeps.target(beside)).toEqual({ projectRoot: project.path, cwd: beside, attachmentsDir: join(dataDir, 'attachments'), maskedDir })
+    for (const cwd of [plain, foreign]) expect(appAttachDeps.target(cwd)).toEqual({ projectRoot: null, cwd, attachmentsDir: join(root, 'data', 'attachments'), maskedDir })
   })
 
   it('an Autopilot command typed there is one of the Project', async () => {

@@ -105,7 +105,7 @@ import { placeNewNode } from '../layout/place'
 import type { HarnessHooksPart } from '../vendors/harness-hooks'
 import type { SetAside } from './live-sessions'
 import type { TranscriptFacts } from './orchestrator-transcript'
-import { interruptIn, type TakenQueue } from './queue'
+import { interruptIn, personsOf, type TakenQueue } from './queue'
 import { closeRefusal } from './resume'
 import { EXIT_WAIT_MS, HALT_TURN_MS, type EventSink, type Session, type SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -437,7 +437,8 @@ export class Orchestrators {
    * "New Orchestrator Session" (ticket 18): the current Session closes and stays in the history as its
    * transcript; a new Session becomes the Project's Orchestrator, with its cost from zero. Refused like closing any
    * Session (closeRefusal, resume.ts): during a turn, and while more background tasks live — the agents of a Wave — than
-   * the `endTasks` the person agreed to end.
+   * the `endTasks` the person agreed to end. A person's messages that wait in its queue go to the new Session in their
+   * order, held: they were written for the conversation before (worfy-polish ticket 568).
    */
   async newConversation(projectId: string, endTasks = 0): Promise<OrchestratorView> {
     await this.open(projectId)
@@ -449,6 +450,9 @@ export class Orchestrators {
     if (refusal !== null) throw new Error(refusal)
     const old = entry.run
     if (old) {
+      // Kept aside before the close, so a quit, or a new Session that does not start, loses none of it.
+      const queue = old.session?.handOverQueue() ?? { items: [], paused: false }
+      this.keep(entry, { ...queue, items: personsOf(queue.items) })
       old.current = false
       old.session?.close()
     }
@@ -459,6 +463,8 @@ export class Orchestrators {
       this.leaveSession(entry)
     } else this.forgetSession(entry)
     this.launch(entry, undefined, { model: null, statusBlock: null })
+    const next = entry.run?.session ?? null
+    if (next !== null) this.giveKept(entry, next)
     const view = this.views.get(entry.nodeId)
     if (view === undefined) throw new Error(`the Orchestrator of ${projectId} has no view`)
     return view

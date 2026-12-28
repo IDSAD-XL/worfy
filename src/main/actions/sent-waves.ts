@@ -13,6 +13,11 @@
 // asks for while tasks of the Wave live counts as the Wave's: the refusal names it. A task the gate queue starts in a
 // turn after its own, on the end of one of its tasks, is not known for its. The driver of Codex tells of no
 // background tasks, so there a Wave ends with its turn.
+//
+// A Wave that waited in the queue when worfy restarted, or whose turn had not begun, comes back with the mark of its Epic
+// alone (QueuedMessage.wave): nothing here remembers its click. The queue still refuses a second one, and its `prompt`
+// makes it a Wave under way again, whose conversation gets the Binding (worfy-polish ticket 568). The app makes the
+// launcher with Autopilot at its start (src/main/index.ts), before any queue goes back.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { SessionState, AgentEvent } from '../../shared/agent/events'
 import type { Session } from '../agent/session'
@@ -21,6 +26,8 @@ import type { Session } from '../agent/session'
 export interface WaveDeps {
   /** The live Session of the Project's Orchestrator now; null when there is none. */
   session(projectId: string): Pick<Session, 'id' | 'state' | 'queued' | 'backgroundTasks'> | null
+  /** The Project whose Orchestrator the live Session `sessionId` is; undefined for any other Session. */
+  projectOf(sessionId: string): string | undefined
   /** Every event of every Session (SessionRegistry.observe). */
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
 }
@@ -37,8 +44,8 @@ interface SentWave {
   before: ReadonlySet<string> | null
   /** Of a text that counts only the tasks begun in its own turn: their ids, and whether that turn runs. Null for a Wave. */
   own: { tasks: Set<string>; inTurn: boolean } | null
-  /** Told the conversation the Wave's turn begins in, once; null: told, or nobody asks. */
-  began: ((sdkSessionId: string) => void) | null
+  /** The conversation its turn begins in gets the Binding, once. */
+  binds: boolean
 }
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
@@ -51,33 +58,40 @@ const tasksOf = (session: Tasks, { own }: SentWave, before: ReadonlySet<string>)
 
 export class SentWaves {
   private readonly waves = new Map<string, SentWave>()
-  private stop: (() => void) | null = null
 
-  constructor(private readonly deps: WaveDeps) {}
-
-  /**
-   * The Wave of `epic` went to the Orchestrator: at once, or into its queue. `ownTurn`: only the tasks begun in the turn
-   * of this text count as its own. `began` is told the conversation its turn begins in, by the `init` after its `prompt`:
-   * what waits in the queue may go after a `/clear` (worfy-polish ticket 539).
-   */
-  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', { ownTurn = false, began = null }: { ownTurn?: boolean; began?: SentWave['began'] } = {}): void {
-    const wave: SentWave = { projectId, epic, text, before: null, own: ownTurn ? { tasks: new Set(), inTurn: false } : null, began }
-    if (delivery === 'sent') this.begins(wave, this.deps.session(projectId))
-    this.waves.set(JSON.stringify([projectId, epic]), wave)
-    this.stop ??= this.deps.observe((sessionId, event) => {
-      if (event.type === 'prompt') this.prompted(sessionId, event.text)
-      else if (event.type === 'init') this.begun(sessionId, event.sdkSessionId)
+  /** `bind`: writes the Binding of the Wave of an Epic to the conversation its turn begins in. */
+  constructor(
+    private readonly deps: WaveDeps,
+    private readonly bind: (projectId: string, epic: string, sdkSessionId: string) => void,
+  ) {
+    // From the start on: a queue of before a restart goes without a click.
+    deps.observe((sessionId, event) => {
+      if (event.type === 'prompt') {
+        this.prompted(sessionId, event.text)
+        if (event.wave !== undefined) this.returned(sessionId, event.text, event.wave)
+      } else if (event.type === 'init') this.begun(sessionId, event.sdkSessionId)
       else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
       else if (event.type === 'state' && !inTurn(event.state)) this.turnEnded(sessionId)
     })
+  }
+
+  /**
+   * The Wave of `epic` went to the Orchestrator: at once, or into its queue. `ownTurn`: only the tasks begun in the turn
+   * of this text count as its own. `binds`: the conversation its turn begins in gets the Binding, by the `init` after its
+   * `prompt`: what waits in the queue may go after a `/clear` (worfy-polish ticket 539).
+   */
+  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', { ownTurn = false, binds = false }: { ownTurn?: boolean; binds?: boolean } = {}): void {
+    const wave: SentWave = { projectId, epic, text, before: null, own: ownTurn ? { tasks: new Set(), inTurn: false } : null, binds }
+    if (delivery === 'sent') this.begins(wave, this.deps.session(projectId))
+    this.waves.set(JSON.stringify([projectId, epic]), wave)
   }
 
   /** What the Wave of `epic` does now; null when none is under way, and a Wave found over is forgotten. */
   underWay(projectId: string, epic: string): WaveNow | null {
     const key = JSON.stringify([projectId, epic])
     const wave = this.waves.get(key)
-    if (wave === undefined) return null
     const session = this.deps.session(projectId)
+    if (wave === undefined) return session?.queued().items.some((item) => item.wave === epic) === true ? 'queued' : null
     if (session !== null) {
       // Looked at first: a message whose turn never began goes back into the queue when the process dies.
       if (session.queued().items.some((item) => item.text === wave.text)) return 'queued'
@@ -88,7 +102,7 @@ export class SentWaves {
         if (tasks.length > 0) return { tasks }
       }
     }
-    this.forget(key)
+    this.waves.delete(key)
     return null
   }
 
@@ -106,8 +120,15 @@ export class SentWaves {
       // The same text typed by hand while tasks of the Wave live does not make them old.
       if (wave.before !== null && tasksOf(session, wave, wave.before).length > 0) continue
       if (wave.text === text) this.begins(wave, session)
-      else if (wave.before !== null) this.forget(key)
+      else if (wave.before !== null) this.waves.delete(key)
     }
+  }
+
+  /** The Session `sessionId` took a Wave of `epic` known by its mark alone: worfy restarted since the click. */
+  private returned(sessionId: string, text: string, epic: string): void {
+    const projectId = this.deps.projectOf(sessionId)
+    if (projectId === undefined || this.waves.has(JSON.stringify([projectId, epic]))) return
+    this.sent(projectId, epic, text, 'sent', { binds: true })
   }
 
   /** The turn of the Wave begins in `session`. */
@@ -123,10 +144,9 @@ export class SentWaves {
   /** The Session `sessionId` began a turn in the conversation `sdkSessionId`: the Wave whose `prompt` it took runs there. */
   private begun(sessionId: string, sdkSessionId: string): void {
     for (const wave of this.waves.values()) {
-      if (wave.before === null || wave.began === null || this.deps.session(wave.projectId)?.id !== sessionId) continue
-      const { began } = wave
-      wave.began = null
-      began(sdkSessionId)
+      if (wave.before === null || !wave.binds || this.deps.session(wave.projectId)?.id !== sessionId) continue
+      wave.binds = false
+      this.bind(wave.projectId, wave.epic, sdkSessionId)
     }
   }
 
@@ -139,12 +159,5 @@ export class SentWaves {
       wave.before = before
       if (wave.own?.inTurn === true) for (const id of live) if (!before.has(id)) wave.own.tasks.add(id)
     }
-  }
-
-  private forget(key: string): void {
-    this.waves.delete(key)
-    if (this.waves.size > 0) return
-    this.stop?.()
-    this.stop = null
   }
 }

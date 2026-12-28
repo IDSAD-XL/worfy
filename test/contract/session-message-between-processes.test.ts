@@ -155,7 +155,7 @@ describe('what a Session hands over of the messages its process took (worfy-poli
     const session = await unbegun('claude')
     expect(session.send('then the docs')).toBe('queued')
     await session.halt(20)
-    expect(session.unconfirmed()).toEqual(['look at the red test'])
+    expect(session.unconfirmed()).toEqual([{ text: 'look at the red test' }])
     // In the order they were sent.
     expect(session.handOverQueue()).toEqual({ items: [expect.objectContaining({ text: 'look at the red test' }), expect.objectContaining({ text: 'then the docs' })], paused: true })
     expect(session.unconfirmed()).toEqual([])
@@ -169,7 +169,7 @@ describe('what a Session hands over of the messages its process took (worfy-poli
   it('one whose process goes on (a scheduled run given back): nothing, as the process may begin that turn yet', async () => {
     const session = await unbegun('claude')
     expect(session.handOverQueue()).toEqual({ items: [], paused: false })
-    expect(session.unconfirmed()).toEqual(['look at the red test'])
+    expect(session.unconfirmed()).toEqual([{ text: 'look at the red test' }])
   })
 
   it('a halted one whose turn began and was interrupted: nothing, the conversation has the message', async () => {

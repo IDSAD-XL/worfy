@@ -7,8 +7,10 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { FILE_COPY_LIMIT_BYTES, fileTooLarge, imageTooLarge, tooManyAttachments, type Attachment, type AttachmentSource } from '../../src/shared/agent/attachments'
+import type { QueuedMessage } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { ms } from '../time-scale'
 import { installHeaderLayout, menuItems } from './session-header-layout'
 
 // Imported once while the file is collected, as its static imports are: the first import
@@ -43,6 +45,10 @@ let views: SessionNodeView[]
 let sendAnswer: () => Promise<unknown>
 /** What `sessions.start` (Resume) answers; a test may hold it back. */
 let startAnswer: () => Promise<unknown>
+/** What `sessions.close` answers; a test may hold it back. */
+let closeAnswer: () => Promise<unknown>
+/** The queue of the Session, as `agent.controls` answers it. */
+let queued: QueuedMessage[]
 
 /** What of the attachments of a draft is not on the disk any more, by name. */
 const gone = new Set<string>()
@@ -69,11 +75,15 @@ beforeEach(() => {
   views = [view('live-1')]
   sendAnswer = () => Promise.resolve({ ok: true, value: undefined })
   startAnswer = () => Promise.resolve({ ok: true, value: view('started-1', 2) })
+  closeAnswer = () => Promise.resolve({ ok: false, error: 'no sessions.close' })
+  queued = []
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       calls.push({ channel, input })
       if (channel === 'agent.send') return sendAnswer()
       if (channel === 'sessions.start') return startAnswer()
+      if (channel === 'sessions.close') return closeAnswer()
+      if (channel === 'agent.controls') return Promise.resolve({ ok: true, value: { queue: { items: queued, paused: false }, settings: { model: null, effort: null, permissionMode: 'default' } } })
       const value: unknown =
         channel === 'projects.list'
           ? { projects: [PROJECT], activeId: PROJECT.id, revision: 1 }
@@ -461,7 +471,7 @@ describe('Close of a Session with live background tasks', () => {
     expect(called('sessions.close')).toEqual([])
     await click(screen.getByTestId('session-node-close'))
     await click(screen.getByTestId('end-tasks-confirm'))
-    expect(called('sessions.close')).toEqual([{ nodeId: NODE, endTasks: 2 }])
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE, endTasks: 2, takeQueue: true }])
     expect(question()).toBeNull()
   })
 
@@ -473,7 +483,7 @@ describe('Close of a Session with live background tasks', () => {
     await change({ ...view('live-1', 2), backgroundTasks: 0 })
     expect(question()).toBeNull()
     await click(screen.getByTestId('session-node-close'))
-    expect(called('sessions.close')).toEqual([{ nodeId: NODE }])
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE, takeQueue: true }])
   })
 })
 
@@ -835,7 +845,7 @@ describe('a send while Resume is on its way', () => {
     await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
     fireEvent.change(input(), { target: { value: 'and the tests' } })
     await act(async () => refuse())
-    await vi.waitFor(() => expect(input().value).toBe('deploy it and the tests'))
+    await vi.waitFor(() => expect(input().value).toBe('deploy it\n\nand the tests'))
     expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is closed')
   })
 
@@ -862,7 +872,7 @@ describe('a send while Resume is on its way', () => {
       fireEvent.change(input(), { target: { value: 'typed' } })
       await answer(0, 'The Session is closed')
       await answer(1, 'The Session is closed')
-      expect(input().value).toBe('the first the second typed')
+      expect(input().value).toBe('the first\n\nthe second\n\ntyped')
     })
 
     it('files of a message that may have been sent are marked beside another text, also when the Node is made again', async () => {
@@ -903,7 +913,7 @@ describe('a send while Resume is on its way', () => {
       expect(sentNames(1)).toEqual([])
       fireEvent.change(input(), { target: { value: 'and the tests' } })
       fireEvent.click(screen.getByTestId('apart-message-back'))
-      expect(input().value).toBe('deploy it and the tests')
+      expect(input().value).toBe('deploy it\n\nand the tests')
       expect(chips()).toHaveLength(1)
       expect(screen.queryByTestId('apart-message')).toBeNull()
     })
@@ -1120,5 +1130,171 @@ describe('on the screen of a Linked machine that shares its Projects read-only (
       fireEvent.submit(field.closest('form')!)
     })
     await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
+  })
+})
+
+describe('Close of a Session with messages in its queue (worfy-polish ticket 568)', () => {
+  const click = (element: HTMLElement) => act(async () => void fireEvent.click(element))
+  const question = () => screen.queryByTestId('end-tasks-question')
+  /** `sessions.close` answers when the test says so, with `answer`. */
+  const holdClose = () => {
+    let settle: (answer: unknown) => void = () => undefined
+    closeAnswer = () => new Promise((resolve) => (settle = resolve))
+    return (answer: unknown) => act(async () => settle(answer))
+  }
+
+  it('the field gets their text and attachments, in their order, before what is typed there; the next message carries them', async () => {
+    closeAnswer = () =>
+      Promise.resolve({
+        ok: true,
+        value: {
+          messages: [
+            { text: 'then the docs\nand the tests', attachments: [{ attachment: { kind: 'image', name: 'a.png', mediaType: 'image/png', size: 4, data: '' }, ref: 'a'.repeat(64) }] },
+            { text: 'then the notes', attachments: [{ attachment: { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true } }] },
+          ],
+        },
+      })
+    await mountRunning()
+    fireEvent.change(input(), { target: { value: 'typed' } })
+    await click(screen.getByTestId('session-node-close'))
+    await vi.waitFor(() => expect(input().value).toBe('then the docs\nand the tests\n\nthen the notes\n\ntyped'))
+    expect(chips().map((chip) => chip.getAttribute('data-kind'))).toEqual(['image', 'file'])
+    // In the storage at once: main has them no more.
+    expect(localStorage.getItem(`worfy.draft:node:${PROJECT.id}/${NODE}`)).toBe('then the docs\nand the tests\n\nthen the notes\n\ntyped')
+    await submit()
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['then the docs\nand the tests\n\nthen the notes\n\ntyped']))
+    // The image's bytes are read back from main's copy first.
+    expect((called('agent.send')[0] as { attachments: Attachment[] }).attachments).toMatchObject([{ name: 'a.png', data: 'AAAA' }, { name: 'b.txt' }])
+  })
+
+  it('an older worfy on the Linked machine does not give them back: the field gets what this window knows of the queue', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 1 }]
+    queued = [{ id: 'q1', text: 'then the docs' }, { id: 'q2', text: 'worfy: continue', own: true }]
+    closeAnswer = () => Promise.resolve({ ok: true, value: undefined })
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    await click(screen.getByTestId('end-tasks-confirm'))
+    expect(input().value).toBe('then the docs')
+  })
+
+  it('the link lost the answer: the field gets them, and says they may have been sent; a second press puts in nothing more', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 1 }]
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'sessions.close: Mini did not answer in time' })
+    await mountRunning()
+    for (let press = 0; press < 2; press += 1) {
+      await click(screen.getByTestId('session-node-close'))
+      await click(screen.getByTestId('end-tasks-confirm'))
+      expect(input().value).toBe('then the docs')
+    }
+    expect(screen.getByTestId('session-node-error').textContent).toContain('May have been sent')
+  })
+
+  it.each([
+    ['an older worfy on the Linked machine', { ok: true, value: undefined }, null],
+    ['the link lost the answer', { ok: false, error: 'sessions.close: Mini did not answer in time' }, 'May have been sent'],
+  ])('no background task, and the queue filled before this window opened: the Node asks main for it (%s)', async (_case, answer, said) => {
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve(answer)
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe('then the docs')
+    if (said !== null) expect(screen.getByTestId('session-node-error').textContent).toContain(said)
+  })
+
+  it('the link lost the answer, and the next Close brings the messages: their files come, the text stands once', async () => {
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'sessions.close: Mini is unreachable' })
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [{ attachment: file }] }, { text: 'and the tests', attachments: [] }] } })
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value.split('\n\n').sort()).toEqual(['and the tests', 'then the docs'])
+    expect(chips()).toHaveLength(1)
+  })
+
+  // jsdom lays nothing out: the sizes were looked at in pictures of 300x120 and 240x140, and this keeps what they rest on.
+  it('on a low Node the field and the files give way to the message beside them; the wheel turns the field, the placeholder takes one line', async () => {
+    const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [{ attachment: file }] }, { text: '/compact', attachments: [] }] } })
+    await mountRunning()
+    expect([input().className, input().style.whiteSpace]).toEqual(['nowheel', 'nowrap'])
+    await click(screen.getByTestId('session-node-close'))
+    expect(screen.getByTestId('apart-message-text').textContent).toBe('/compact')
+    expect(input().style.whiteSpace).toBe('')
+    const row = chips()[0]!.closest<HTMLElement>('.nowheel')!
+    expect([input().form!.style, row.style].map((each) => [each.flexShrink, each.minHeight])).toEqual([['1', '24px'], ['1', '32px']])
+    const { readFileSync } = await import('node:fs')
+    const css = readFileSync('src/renderer/session/session.css', 'utf8')
+    expect(/^\.w-aparts\[data-compact\] \{[^}]*min-height: (\d+)px/mu.exec(css)?.[1]).toBe('24')
+  })
+
+  it('refused by main, nothing comes into the field: the queue still has them', async () => {
+    queued = [{ id: 'q1', text: 'then the docs' }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'The Session is in a turn: Interrupt it before closing' })
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe('')
+    expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is in a turn: Interrupt it before closing')
+  })
+
+  it('the question names the person\'s messages, and stands alone in the Node with both buttons', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 2 }]
+    queued = [{ id: 'q1', text: 'one' }, { id: 'q2', text: 'worfy: continue', own: true }, { id: 'q3', text: 'two' }, { id: 'q4', text: 'a Run', run: 'run-1' }]
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    await vi.waitFor(() => expect(screen.getByTestId('end-tasks-queue').textContent).toBe('2 queued messages go back to the field of this Node'))
+    expect(screen.getByTestId('end-tasks-text').textContent).toMatch(/^2 running background tasks would end\./)
+    // Nothing else shares the 112 px under the header of the smallest Node.
+    const node = screen.getByTestId('session-node')
+    expect([...node.children].slice([...node.children].findIndex((each) => each.getAttribute('data-testid') === 'session-node-header') + 1)).toEqual([question()])
+    expect(screen.getByTestId('end-tasks-text').style.overflow).toBe('auto')
+    expect((screen.getByTestId('end-tasks-confirm').parentElement as HTMLElement).style.flex).toBe('0 0 auto')
+    await click(screen.getByTestId('end-tasks-cancel'))
+    expect(input()).toBeDefined()
+  })
+
+  it('«Close anyway», and Close, take no second press while the close is on its way', async () => {
+    views = [{ ...view('live-1'), backgroundTasks: 1 }]
+    const answer = holdClose()
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    for (let press = 0; press < 2; press += 1) await click(screen.getByTestId('end-tasks-confirm'))
+    await click(screen.getByTestId('end-tasks-cancel'))
+    await click(screen.getByTestId('session-node-close'))
+    expect(called('sessions.close')).toHaveLength(1)
+    expect(question()?.getAttribute('aria-busy')).toBe('true')
+    await answer({ ok: false, error: 'not now' })
+    expect(question()).toBeNull()
+    expect(screen.getByTestId('session-node-error').textContent).toBe('not now')
+    // It may be pressed again.
+    await click(screen.getByTestId('session-node-close'))
+    await click(screen.getByTestId('end-tasks-confirm'))
+    expect(called('sessions.close')).toHaveLength(2)
+    await answer({ ok: true, value: { messages: [] } })
+  })
+
+  it('Close without a question takes no second press either: one that came late would name a Session that is gone', async () => {
+    const answer = holdClose()
+    await mountRunning()
+    for (let press = 0; press < 2; press += 1) await click(screen.getByTestId('session-node-close'))
+    expect(called('sessions.close')).toHaveLength(1)
+    await answer({ ok: true, value: { messages: [] } })
+  })
+
+  it('Enter sends from the field, Shift+Enter and a composition do not', async () => {
+    await mountRunning()
+    fireEvent.change(input(), { target: { value: 'go on' } })
+    // Taken by the field itself (a new line, the word composed), so no send follows.
+    const taken = async (init: KeyboardEventInit): Promise<boolean> => {
+      let kept = false
+      await act(async () => void (kept = fireEvent.keyDown(input(), { key: 'Enter', ...init })))
+      return kept
+    }
+    expect([await taken({ shiftKey: true }), await taken({ isComposing: true })]).toEqual([true, true])
+    expect(sentTexts()).toEqual([])
+    expect(await taken({})).toBe(false)
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['go on']), { timeout: ms(10_000) })
   })
 })

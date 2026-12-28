@@ -6,9 +6,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
+import type { QueuedMessage } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerView } from '../../src/shared/ipc/ledger'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, type OrchestratorView } from '../../src/shared/ipc/orchestrator'
+import { ms } from '../time-scale'
 import { ledgerRow, ledgerView, NO_ESTIMATE } from './ledger-view'
 
 const BLOCK_OLD = ['— Stage: волна 4', '— Now: старое', '— Next: старое', '— Waiting: ничего'].join('\n')
@@ -31,11 +33,15 @@ let answer: (value: { view: OrchestratorView | null }) => void
 let changed: ((payload: unknown) => void) | undefined
 const asked: { channel: string; input: unknown }[] = []
 
+/** The queue of the Session, as `agent.controls` answers it; empty: no answer. */
+let queued: QueuedMessage[] = []
+
 let ledger: LedgerView | null = null
 let ledgerAsked = 0
 
 beforeEach(() => {
   vi.resetModules()
+  queued = []
   ledger = null
   ledgerAsked = 0
   asked.length = 0
@@ -46,6 +52,9 @@ beforeEach(() => {
       if (channel === 'ledger.read') {
         ledgerAsked += 1
         return Promise.resolve(ledger === null ? { ok: false, error: 'no ledger' } : { ok: true, value: ledger })
+      }
+      if (channel === 'agent.controls' && queued.length > 0) {
+        return Promise.resolve({ ok: true, value: { queue: { items: queued, paused: false }, settings: { model: null, effort: null, permissionMode: 'default' } } })
       }
       asked.push({ channel, input })
       return new Promise((resolve) => (answer = (value) => resolve({ ok: true, value })))
@@ -240,7 +249,24 @@ describe('OrchestratorNode', () => {
     act(() => changed?.(view(2, { backgroundTasks: 2 })))
     expect(question()?.textContent).toContain('2 background tasks')
     fireEvent.click(screen.getByTestId('end-tasks-confirm'))
-    expect([question(), started()]).toEqual([null, [{ projectId: 'alpha-0000000a', endTasks: 2 }]])
+    // While main answers, a second press asks for no second Session: it would close the one just made.
+    fireEvent.click(screen.getByTestId('end-tasks-confirm'))
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    expect(started()).toEqual([{ projectId: 'alpha-0000000a', endTasks: 2 }])
+    await act(async () => answer({ view: null }))
+    expect(question()).toBeNull()
+    // Main has answered: the button asks again.
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    fireEvent.click(screen.getByTestId('end-tasks-confirm'))
+    expect(started()).toHaveLength(2)
+  })
+
+  it("the question says that the person's messages go to the new Session, held; worfy's own are not counted (worfy-polish ticket 568)", async () => {
+    queued = [{ id: 'q1', text: 'one' }, { id: 'q2', text: 'worfy: continue', own: true }]
+    await mount()
+    await act(async () => answer({ view: view(1, { backgroundTasks: 3 }) }))
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    await vi.waitFor(() => expect(screen.getByTestId('end-tasks-queue').textContent).toBe('1 queued message goes to the new Session, held'), { timeout: ms(10_000) })
   })
 
   it('the question goes when the last background task has ended, and the button then starts at once', async () => {

@@ -387,6 +387,26 @@ describe('the journal, event by event', () => {
       expect(existsSync(join(folder, 'pending-1.jsonl'))).toBe(false)
       expect(await readSessionStates('sess-b', folder)).toEqual([{ at: 1_000, kind: 'state', state: 'starting' }])
     })
+
+    // worfy-polish ticket 568: the first result after it was written with the whole cost of before the resume.
+    it.each([
+      ['nothing written of the process yet', false],
+      ['its start written under the temporary id', true],
+    ])('/clear first after a resume, %s: the running total goes on from the conversation resumed', async (_name, starts) => {
+      const folder = join(scratch(), 'session-states')
+      const first = journalAt(folder)
+      first.observe('sess-a', resultEvent(2))
+      await first.journal.flush()
+      const second = journalAt(folder)
+      if (starts) second.observe('pending-1', { type: 'state', state: 'starting', error: null })
+      second.observe('sess-b', { type: 'renamed', from: 'pending-1', newConversation: true, after: 'sess-a' })
+      second.observe('sess-b', resultEvent(2.25))
+      second.observe('sess-c', cleared('sess-b'))
+      second.observe('sess-c', resultEvent(3))
+      await second.journal.flush()
+      const total = async (id: string) => of(await readSessionStates(id, folder), 'result').map((each) => [each.totalUsd, each.costUsd])
+      expect([await total('sess-a'), await total('sess-b'), await total('sess-c')]).toEqual([[[2, 2]], [[2.25, 0.25]], [[3, 0.75]]])
+    })
   })
 
   it('a question waits for the person as a permission does; a status other than requesting or compacting, and a repeated one, are not written', async () => {

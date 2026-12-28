@@ -106,7 +106,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
     registry: { get: (id) => sessions.get(id) },
     bindings: { setLaunch: (_projectId, agent, target) => void bound.push([agent.sessionId, target.kind === 'epic' ? target.epic : target.kind]) },
     gateRole: () => Promise.resolve('serve'),
-    waves: { session: () => session, observe: (listener) => sessions.observe(listener) },
+    waves: { session: () => session, projectOf: (id) => (id === session.id ? PROJECT : undefined), observe: (listener) => sessions.observe(listener) },
     pollMs: 1,
     waitMs: 1000,
   }
@@ -486,5 +486,66 @@ describe('The launch Binding of a Wave that waited in the queue', () => {
     const w = await world()
     await w.run()
     await vi.waitFor(() => expect(w.bound).toEqual([[w.session().sdkId, 'alpha']]), { timeout: ms(5000) })
+  })
+})
+
+describe('A Wave that comes back with the queue of before a restart (worfy-polish ticket 568)', () => {
+  /** The queue a restart gives back: the launcher of this run of worfy never saw the click. */
+  const givenBack = async (w: Awaited<ReturnType<typeof world>>): Promise<void> => {
+    w.session().send('worfy: continue', [], { own: true })
+    await vi.waitFor(() => expect(w.session().sdkId).not.toBeNull(), { timeout: ms(5000) })
+    w.session().adoptQueue({ items: [{ id: 'kept', text: ALPHA, attachments: [], beside: true, wave: 'alpha' }], paused: false })
+  }
+
+  it('a second click is refused while it waits and while its turn runs, and its conversation gets the Binding', async () => {
+    const w = await world()
+    await givenBack(w)
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    expect(await w.run('beta')).toMatchObject({ delivery: 'queued' })
+    expect(w.bound).toEqual([])
+    w.endTurn()
+    await w.prompted(ALPHA)
+    await vi.waitFor(() => expect(w.bound).toEqual([[w.session().sdkId, 'alpha']]), { timeout: ms(5000) })
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'running'))
+    w.endTurn()
+    await w.prompted(BETA)
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.bound.filter(([, epic]) => epic === 'alpha')).toHaveLength(1)
+  })
+
+  it('a click that starts the Orchestrator, whose new Session gets the queue with the same Wave, is refused: it goes once', async () => {
+    const w = await world()
+    // As after «New Orchestrator Session» that did not start: the queue waits aside until the next open().
+    const { open } = w.deps.orchestrators
+    w.deps.orchestrators.open = async (projectId) => {
+      await givenBack(w)
+      return open(projectId)
+    }
+    await expect(w.run()).rejects.toThrow(waveUnderWayHint('alpha', 'queued'))
+    expect(w.queue()).toEqual([ALPHA])
+  })
+
+  it('the click puts the mark on the message that waits, so the next run of worfy knows it', async () => {
+    const w = await world()
+    await w.run()
+    await w.run('beta')
+    expect(w.session().queued().items).toMatchObject([{ text: BETA, wave: 'beta' }])
+  })
+
+  it('taken out of the queue it is never bound, and the next click sends', async () => {
+    const w = await world()
+    await givenBack(w)
+    w.session().removeQueued('kept')
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()).toEqual([ALPHA])
+  })
+
+  it('a Wave another Session than the Orchestrator takes is none of its', async () => {
+    const w = await world()
+    const other = await w.another()
+    other.send(ALPHA, [], { wave: 'alpha' })
+    await vi.waitFor(() => expect(other.sdkId).not.toBeNull(), { timeout: ms(5000) })
+    expect(w.bound).toEqual([])
+    expect(await w.run()).toMatchObject({ delivery: 'sent' })
   })
 })
