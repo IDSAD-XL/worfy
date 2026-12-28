@@ -451,9 +451,8 @@ export class WakePlanner {
       if (culprit !== null && again[culprit]!.tries >= WAKE_TRIES_MAX) {
         if (![...broke].some((id) => id !== culprit && again[id] !== undefined)) {
           say(`its item is given up after ${WAKE_TRIES_MAX} tries`)
-          const { [culprit]: gone, ...others } = again
-          const { [culprit]: since, ...waiting } = pendingSince
-          return { ...back, pendingSince: waiting, escalated: back.escalated.filter((id) => id !== culprit), again: others, delivered: { ...state.delivered, [culprit]: Math.max(state.delivered[culprit] ?? 0, wake.items[culprit]!.events) }, trouble: undefined }
+          // For the file it is told. The morning wake it may have been did not come: another item may still ask for it.
+          return { ...this.told(wake), morningDay: state.morningDay }
         }
         cause = 'outside'
       }
