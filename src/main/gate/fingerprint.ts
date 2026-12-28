@@ -16,10 +16,10 @@ import { readEnv } from '../changes/git'
 const GIT_LIMIT_MS = 10_000
 
 /** Hands the output of a git command to `take`, piece by piece; rejects when git failed, did not start or did not end in time. */
-function gitOutput(worktree: string, args: readonly string[], take: (chunk: Buffer) => void): Promise<void> {
+function gitOutput(worktree: string, env: NodeJS.ProcessEnv, args: readonly string[], take: (chunk: Buffer) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn('git', ['-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false', '-C', worktree, ...args], {
-      env: readEnv(),
+      env,
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: GIT_LIMIT_MS,
       windowsHide: true,
@@ -32,15 +32,18 @@ function gitOutput(worktree: string, args: readonly string[], take: (chunk: Buff
 
 /**
  * The fingerprint of the worktree whose HEAD is `head`, or null when it has none: git failed, or an untracked entry
- * cannot be read as a file (a nested repository). Two git processes run at once, and main waits for neither.
+ * cannot be read as a file (a nested repository). Two git processes run at once, and main waits for neither. `env` is
+ * the environment the Gate ran git in, the login shell's: `git diff` starts the clean filters of the repository (git-lfs)
+ * by their name, and a PATH without them fails it.
  */
-export async function treeFingerprint(worktree: string, head: string): Promise<string | null> {
+export async function treeFingerprint(worktree: string, head: string, env?: NodeJS.ProcessEnv): Promise<string | null> {
+  const gitEnv = readEnv(env)
   const hash = createHash('sha1').update(`${head}\n`)
   const names: Buffer[] = []
   try {
     await Promise.all([
-      gitOutput(worktree, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', 'HEAD', '--'], (chunk) => hash.update(chunk)),
-      gitOutput(worktree, ['ls-files', '--others', '--exclude-standard', '-z'], (chunk) => names.push(chunk)),
+      gitOutput(worktree, gitEnv, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', 'HEAD', '--'], (chunk) => hash.update(chunk)),
+      gitOutput(worktree, gitEnv, ['ls-files', '--others', '--exclude-standard', '-z'], (chunk) => names.push(chunk)),
     ])
     for (const file of Buffer.concat(names).toString('utf8').split('\0')) {
       if (file === '') continue

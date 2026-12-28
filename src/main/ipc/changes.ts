@@ -103,7 +103,7 @@ async function prSource(deps: ChangesDeps, projectId: string, pr: ChangesPrRef, 
     const slugs = await remotes(path).catch((): string[] => [])
     if (!slugs.some((slug) => slug.toLowerCase() === pr.repo.toLowerCase())) continue
     const probe = gitProbe(path, deps.git)
-    if ((await Promise.all(prCommits(pr, scope).map((sha) => probe.exists(sha)))).includes(false)) continue
+    if ((await Promise.all(prCommits(pr, scope).map((sha) => probe.exists(sha).catch(() => false)))).includes(false)) continue
     const subject: RepoSubject = { repo: pr.repo, checkout: path, cwd: path, kind: 'pr', branch: `#${pr.number}`, head: pr.headOid, headSha: pr.headOid }
     return { kind: 'git', context: { subject, git: deps.git, facts: {}, workflowPrefix: workflowPrefixOf(layout, path), base: pr.baseOid } }
   }
