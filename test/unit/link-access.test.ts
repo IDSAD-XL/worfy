@@ -257,6 +257,13 @@ describe('the initial marks', () => {
     for (const channel of snippet) expect([channel.access, channel.use], channel.name).toEqual(['local', null])
   })
 
+  // worfy-insights ticket 05: a window on a Project of a Linked machine speaks of the reports of its own Machine.
+  it('the daily Reports: every insights channel and event is `local`', () => {
+    const insights = channels.filter((channel) => channel.name.startsWith('insights.'))
+    expect(insights.map((channel) => channel.name).sort()).toEqual(['changed', 'lastReport', 'state', 'tell', 'told'].map((name) => `insights.${name}`))
+    for (const channel of insights) expect([channel.access, channel.use], channel.name).toEqual(['local', null])
+  })
+
   it('projects.browse is `project`: the folders of a Linked machine, only while access is on (worfy-link ticket 11)', () => {
     expect(marked('project')).toContain('projects.browse')
   })
