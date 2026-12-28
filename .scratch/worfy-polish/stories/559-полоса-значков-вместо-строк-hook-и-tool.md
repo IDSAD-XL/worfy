@@ -117,7 +117,7 @@ export function effortTitle(effort: string | null, vendor: string | undefined, d
 
 ## 7. Селект Permissions показывает режим, в котором Session работает
 
-Code: `src/renderer/session/composer/Pickers.tsx:480-487` · key lines: 483, 487
+Code: `src/renderer/session/composer/Pickers.tsx:485-492` · key lines: 488, 492
 
 ```tsx
   const pickedMode = settings?.permissionMode ?? presets[0]?.id ?? ''

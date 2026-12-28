@@ -50,7 +50,7 @@ export function withoutGone(tabs: readonly SessionTab[], nodes: readonly LayoutN
 
 ## 3. Ушедший Node: показывается сосед
 
-Code: `src/renderer/session/SessionTabs.tsx:200-211` · key lines: 203, 205, 206, 208
+Code: `src/renderer/session/SessionTabs.tsx:201-212` · key lines: 204, 206, 207, 209
 
 ```tsx
   // The Layout changed, or the row: tabs take the Nodes their Sessions have, and go with the ones that left the Canvas.
@@ -75,7 +75,7 @@ Code: `src/renderer/session/SessionTabs.tsx:200-211` · key lines: 203, 205, 206
 
 ## 4. Закрытие вкладки и клавиши
 
-Code: `src/renderer/session/SessionTabs.tsx:250-273` · key lines: 258, 259, 261, 270
+Code: `src/renderer/session/SessionTabs.tsx:251-274` · key lines: 259, 260, 262, 271
 
 ```tsx
   /** The tab after `key` once it is closed: the one right of it, else the one left of it. */
@@ -112,7 +112,7 @@ Code: `src/renderer/session/SessionTabs.tsx:250-273` · key lines: 258, 259, 261
 
 ## 5. Нажатие на выбранную вкладку
 
-Code: `src/renderer/session/SessionTabs.tsx:226-234` · key lines: 232, 233
+Code: `src/renderer/session/SessionTabs.tsx:227-235` · key lines: 233, 234
 
 ```tsx
   const show = (item: TabItem) => {
@@ -134,7 +134,7 @@ Code: `src/renderer/session/SessionTabs.tsx:226-234` · key lines: 232, 233
 
 ## 6. ⌃Tab из любого места вида
 
-Code: `src/renderer/session/SessionTabs.tsx:274-297` · key lines: 279, 283, 285, 293, 295
+Code: `src/renderer/session/SessionTabs.tsx:275-298` · key lines: 280, 284, 286, 294, 296
 
 ```tsx
   const step = useEffectEvent((event: KeyboardEvent) => {
@@ -230,7 +230,7 @@ Code: `src/renderer/session/session.css:177-204` · key lines: 181, 200, 202
    - Строки: `src/renderer/session/session-tabs.ts:173-199`
 2. Показанную Session архивировали на Canvas. Что покажет окно и что узнает main?
    - Ответ: окно останется на Canvas, а Session view перейдёт на соседнюю вкладку; main не получит `touch`, потому что человек её не открывал.
-   - Строки: `src/renderer/session/SessionTabs.tsx:200-211`
+   - Строки: `src/renderer/session/SessionTabs.tsx:201-212`
 3. Почему ⌃Tab слушают на `window` в capture, а не на ряду?
    - Ответ: он должен работать и из поля ввода, а slash-меню поля берёт Tab себе; слушатель стоит только при показанном Session view.
-   - Строки: `src/renderer/session/SessionTabs.tsx:274-297`
+   - Строки: `src/renderer/session/SessionTabs.tsx:275-298`
