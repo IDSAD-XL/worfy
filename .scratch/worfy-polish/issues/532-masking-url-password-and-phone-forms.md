@@ -23,8 +23,12 @@ Source: поиск ошибок 2026-12-28, область «docs2», head `17d0
 ## Готово, когда
 
 - [ ] Пункты 1–3: test, красный без исправления; для пункта 2 — набор строк из кода и diff, которые остаются видимыми.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-url-phone.test.ts` and `bash harness/bin/tests/evidence-check.test.sh` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
 - [ ] Время Masking на длинном тексте не выросло: счёт работы или размер входа, на котором выражение начинает ходить назад.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
 - [ ] CI PR-а зелёный.
+- [ ] Пункты 6–10: test, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-own-words.test.ts test/contract/masking-settings.test.ts test/contract/story-ask.test.ts test/contract/stories-handler.test.ts test/unit/terminal-ai-redact.test.ts` exit 0 · mac - · ecc9a30d12e0d1f92e06c61f3fc48951b409caf2
 
 ## Где в коде
 
@@ -38,8 +42,6 @@ Source: поиск ошибок 2026-12-28, область «docs2», head `17d0
 9. **[med] Вопрос о строках Code story без Masking** (`src/main/stories/ask.ts:341-346`, `src/main/ipc/stories.ts:311`): вопрос, diff, текст PR и Ticket-а идут через masker Project-а; настройки не читаются — отказ.
 10. **[med] Terminal AI** (`src/shared/terminal-ai/redact.ts:39-50`): `DB_PASS=`, `MYSQL_PWD=`, `X-Api-Key:`, `--db-password`, `--access-token`.
 11. Пункт 1 также: `/` и `'` в пароле; пункт 2 — номер без `+` только с кодом страны или `8`, не как номер карты.
-
-- [ ] Пункты 6–10: test, красный без исправления.
 
 ## Итог
 
