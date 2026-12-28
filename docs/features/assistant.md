@@ -531,7 +531,9 @@ journal), at most once a second, and keeps the last answer in
 `assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
 and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
 its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
-leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
+leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does. A
+Project whose items it cannot read costs only its own: the answer names it in `notRead`. The home then keeps the items last known of
+that Project, dimmed, treats them as those of a Machine it cannot ask, names the Project in `items_list`, and reads again once a minute.
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
   the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
@@ -576,7 +578,7 @@ works there and still has Full access.
   pair, and the Sessions that waited for the Limits then are not continued, as after a restart of worfy.
 - The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the
   home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
-  pair wake nobody.
+  pair wake nobody. A row of a Project the other Machine could not read waits while the home does not know its item.
 
 ### Implementation
 
@@ -851,19 +853,27 @@ carried it. A new event in it makes it wait again. After any other end its items
   start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
   counts unless such a cause ended it too. The next message of the user takes these items at once.
 - **The Session broke off or ran out of time.** One of its items may be the reason, so an hour later they go in groups of
-  half the size, one Session at a time, until the one that breaks them is alone. For 20 items with one bad among them that
-  takes 13 Sessions at most, for a break by chance two more. Each counts toward the daily limit. After more than three
-  breaks in a row without an answer the pause doubles each time, up to a day.
+  half the size, one Session at a time, until the one that breaks them is alone. Of groups of one size, the one with an
+  urgent item goes first. For 20 items with one bad among them that takes 13 Sessions at most, for a break by chance two
+  more. Each counts toward the daily limit. The groups go an hour apart. After more than six groups in a row broke without
+  an answer the pause of all grows, up to a day. One bad item among 64 is found in six; several bad ones may take more, and
+  the others wait longer then. Without this pause 20 bad urgent items would use up the wakes of the day.
+- **An item broke a Session alone.** It waits by itself: an hour after the first time, two hours after the second. The
+  others do not wait longer for it, and go before it. At night an urgent one of this kind goes only while the wakes left of
+  the day are more than the groups that wait for work hours.
 - **An item broke three Sessions alone.** It is not given up: it is tried once a day at most, also after a new event, and
-  only while less than half of the daily limit is used (with a limit of 1 not at all). The other items do not wait for it.
+  only while less than half of the daily limit is used (with a limit of 1 not at all).
 - **worfy was closed during the wake.** That is no failure: the items go once worfy runs again. A try past the daily limit
   counts then, for its Session may have run.
 
-An answer to any wake or message ends the wait at once, but for an item that goes once a day. An item that came after the
+An answer to any wake or message ends the wait at once, but for an item that broke a Session alone. An answer to a message
+of the user ends the wait of one such item too, the one tried longest ago; the rule of the half stays. An item that came after the
 failure does not wait with the others. An item a Session broke on goes with no message of the user.
 
-The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or
-says that several in a row broke whatever they carried.
+The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or,
+once the pause of all begins to grow, says that several in a row broke. It says what comes next as the daily
+limit allows it then: a try once a day at most, or sooner after an answer to a message; without the second part when today's
+wakes leave no room for it; and with a limit of 1 that it does not try the item by itself, and where the limit is set.
 
 Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
 Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
@@ -877,7 +887,8 @@ only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
 midnight. A wake counts once it goes, also when its Session gives no answer; the tries after an outside cause are the exception, and one stamped on
 a later day, by a clock that was ahead, does not count today. What a request of the
-Assistant, of Summary or of a check of a source is told of the Limits, a refusal above all, holds the next wake too.
+Assistant, of Summary, of a check of a source or a single request of worfy (the draft of a profile, a Code story, a
+decision about Jira) is told of the Limits, a refusal above all, holds the next wake too.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is

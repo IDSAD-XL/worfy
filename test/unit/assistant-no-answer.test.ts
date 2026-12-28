@@ -1,5 +1,5 @@
 // What the user reads in the Chat when no answer came (src/main/assistant/session/trouble.ts and window/no-answer.ts;
-// worfy-polish ticket 371): from the messages of Claude Code through the Session to the words. The reason comes in worfy's
+// worfy-polish tickets 371 and 566): from the messages of Claude Code through the Session to the words. The reason comes in worfy's
 // own words, never in those of the service, and New chat is named only where another conversation can help.
 //
 // The messages are the recorded ones where the repository has them (no-login, limits); the real Claude Code against a
@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { LimitsState } from '../../src/shared/agent/limits'
 import { memoryChatState } from '../../src/main/assistant/session/chat-store'
 import { AssistantSessions, type AssistantRun } from '../../src/main/assistant/session/runner'
-import { noAnswerText } from '../../src/main/assistant/window/no-answer'
+import { noAnswerText, stuckText } from '../../src/main/assistant/window/no-answer'
 
 const FIXTURES = resolve(import.meta.dirname, '..', 'fixtures')
 type Message = Record<string, unknown>
@@ -141,5 +141,16 @@ describe('no answer in the Chat: the reason worfy knows', () => {
   it('a refusal Claude Code answered past, as with a model it falls back to, is no trouble', async () => {
     const { run } = await answer({ starts: [[init, refusal({ rateLimitType: 'seven_day_opus', resetsAt: inHours(3) }), { ...failed('Yes.'), is_error: false }]] })
     expect(run).toMatchObject({ outcome: 'answered', text: 'Yes.', trouble: null })
+  })
+})
+
+describe('the wakes break one after another: the Chat promises only what the daily limit allows (worfy-polish 566)', () => {
+  it.each([null, 'item-1'])('item %s: sooner after an answer to a message only while the limit leaves room for it; no try by itself at a limit too low', (itemId) => {
+    const said = (next: 'sooner' | 'daily' | 'never'): string => stuckText({ itemId, next }, 'CI is red')
+    expect(said('sooner')).toMatch(/once a day .*, or sooner after I answer a message of yours, while the daily limit of wakes leaves room for it\.$/u)
+    expect(said('daily')).toMatch(/once a day( at most| in the end)\.$/u)
+    expect(said('never')).toMatch(/not .*by myself: the daily limit of automatic wakes leaves no room for it\. A higher one is in Settings → Assistant → Usage and limits\.$/u)
+    for (const next of ['daily', 'never'] as const) expect(said(next)).not.toContain('message of yours')
+    expect(stuckText({ itemId: 'item-1', next: 'never' }, 'CI is red')).not.toContain('once a day')
   })
 })

@@ -1,4 +1,4 @@
-// What the requests of the Assistant are told of the Limits reaches the app's Limits (worfy-polish ticket 519): a wake they
+// What the requests worfy makes by itself are told of the Limits reaches the app's Limits (worfy-polish tickets 519, 566): a wake they
 // refused is known as refused, so the next one waits for the reset instead of asking in vain. The wiring, the decision to
 // wake, the Limits and the usage ledger are the app's own over a temporary data folder; the Agent SDK is a stand-in, and so
 // are the attention core and the closed list. No Claude Code starts.
@@ -49,6 +49,7 @@ const { onAssistantRun, startAssistant } = await import('../../src/main/assistan
 const { claudeAssistantQuery } = await import('../../src/main/vendors/claude/assistant-session')
 const { claudeConnectorQuery } = await import('../../src/main/vendors/claude/connector-check')
 const { claudeHaikuQuery } = await import('../../src/main/vendors/claude/narrator')
+const { claudeOneShot } = await import('../../src/main/vendors/claude/one-shot')
 const { removeTestTree } = await import('../remove')
 
 // The app's parts live as long as the file: each pass begins with no item, no wake and no refusal of the one before it.
@@ -77,6 +78,13 @@ it.each([
   expect(seen).toHaveLength(3)
   expect(appLimits().snapshot().windows[window]).toMatchObject({ status: 'rejected', resetsAt: app.resetsAt })
   appLimits().recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: window, resetsAt: app.resetsAt } })
+})
+
+it('a single request (a draft, a Code story, a decision about Jira): a refusal is known to the app, and the request says it has no answer', async () => {
+  app.window = 'window_of_the_one_shot'
+  await expect(claudeOneShot('the prompt', { cwd: temp, outputSchema: { type: 'object' } })).rejects.toThrow(/gave no answer/u)
+  expect(appLimits().snapshot().windows[app.window]).toMatchObject({ status: 'rejected', resetsAt: app.resetsAt })
+  appLimits().recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: app.window, resetsAt: app.resetsAt } })
 })
 
 it('after a wake the Limits refused, the next urgent one waits for their reset: no request goes out, and the day counts one wake', async () => {

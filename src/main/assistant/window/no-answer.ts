@@ -42,12 +42,25 @@ function whyNoAnswer({ outcome, trouble }: Pick<AssistantRun, 'outcome' | 'troub
   return BY_OUTCOME[outcome === 'answered' ? 'no-answer' : outcome]
 }
 
+/** After an answer to the user worfy tries sooner (WakePlanner.bringForward), while the wakes of the day allow it. */
+const OR_SOONER = ', or sooner after I answer a message of yours, while the daily limit of wakes leaves room for it.'
+const NO_ROOM = 'the daily limit of automatic wakes leaves no room for it. A higher one is in Settings → Assistant → Usage and limits.'
+
+const NEXT_OF_ITEM: Record<WakeStuck['next'], string> = {
+  sooner: `I try it again once a day at most${OR_SOONER}`,
+  daily: 'I try it again once a day at most.',
+  never: `I do not try it again by myself: ${NO_ROOM}`,
+}
+const NEXT_OF_ALL: Record<WakeStuck['next'], string> = {
+  sooner: `I try again less and less often, once a day in the end${OR_SOONER}`,
+  daily: 'I try again less and less often, once a day in the end.',
+  never: `I try again once a day at most, and in the end not by myself: ${NO_ROOM}`,
+}
+
 /** What the Chat says, once, when the wakes of the Assistant break one after another; `text`: of the item, null when it is gone. */
-export function stuckText({ itemId }: WakeStuck, text: string | null): string {
+export function stuckText({ itemId, next }: WakeStuck, text: string | null): string {
+  if (itemId === null) return `I broke off several times in a row before I could tell you what waits. It is still in your list. ${NEXT_OF_ALL[next]}`
   // Whole, for Masking acts on it later, and in a code span: the words are other people's, and this message is Markdown.
   const fence = '`'.repeat(Math.max(0, ...[...(text ?? '').matchAll(/`+/g)].map(([run]) => run.length)) + 1)
-  const which = itemId === null ? null : text === null ? 'one item' : `${fence} ${text} ${fence}`
-  return which === null
-    ? 'I broke off several times in a row before I could tell you what waits. It is still in your list. I try again less and less often, once a day in the end, and at once when you write to me.'
-    : `I broke off each time I tried to tell you of ${which}. It is still in your list. I try it again once a day.`
+  return `I broke off each time I tried to tell you of ${text === null ? 'one item' : `${fence} ${text} ${fence}`}. It is still in your list. ${NEXT_OF_ITEM[next]}`
 }

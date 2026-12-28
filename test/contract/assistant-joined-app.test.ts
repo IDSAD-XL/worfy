@@ -194,6 +194,14 @@ it('the pair over: the items of the PC and their file go, and it is a Linked mac
   expect((await mac.waits.refresh()).map((machine) => machine.name)).toEqual(['PC', 'Laptop'])
 })
 
+it('a Project the PC could not read is named to the model beside those of this Machine', async () => {
+  put('partner-items.json', { partner: PC, snapshot: { ...snapshot([item('d1')]), notRead: [DOCS] } })
+  await start()
+  const { appWorfyAppDeps } = await import('../../src/main/mcp/app-server')
+  const deps = await appWorfyAppDeps()
+  expect([deps.items().map((each) => each.id), deps.leftOut?.()]).toEqual([[`${PC}/d1`], [FAR]])
+})
+
 it('while the record of the pair cannot be read, a snoozed item stays so and the items of the PC count as not known', async () => {
   const mac = await start()
   const [{ appAssistantHome }, { appPartnerItems }] = await Promise.all([import('../../src/main/assistant/home/app'), import('../../src/main/assistant/home/joined-app')])

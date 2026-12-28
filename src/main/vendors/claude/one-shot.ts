@@ -63,13 +63,15 @@ export interface ClaudeOneShotRequest extends QueryRequest {
  * Harness plugin `request.harnessPlugin` when it names one, so the skills of the Harness
  * (/worfy:connect-project) come with it, as in every Session. Without it, the plugin the user installed
  * is turned off too: the request reads the user's settings (`settingSources: ['user']`), which enable
- * it, and flag settings (`settings`, the `--settings` flag) rank above them.
+ * it, and flag settings (`settings`, the `--settings` flag) rank above them. What it is told of the Limits, a refusal
+ * above all, reaches the app's Limits (observedByLimits).
  */
 export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise<QueryHandle> {
-  const [{ query }, { app }, { agentEnv }, { draftSessionOptions, toolUseHooks }, { HARNESS_PLUGIN_ID }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { draftSessionOptions, toolUseHooks }, { HARNESS_PLUGIN_ID }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
+    import('../../agent/limits'),
     import('./options'),
     import('../../harness/install'),
   ])
@@ -94,7 +96,7 @@ export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise
     const flag = options.settings !== undefined && typeof options.settings !== 'string' ? options.settings : {}
     options.settings = { ...flag, enabledPlugins: { ...flag.enabledPlugins, [HARNESS_PLUGIN_ID]: false } }
   }
-  return query({ prompt: request.prompt, options }) as QueryHandle
+  return observedByLimits(query({ prompt: request.prompt, options })) as QueryHandle
 }
 
 /**

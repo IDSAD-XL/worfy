@@ -13,6 +13,7 @@ import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions } from '../agent/client-events'
 import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS, onActionJournalLine } from '../assistant/actions/journal'
 import { appAttentionCore } from '../assistant/core/app'
+import { ScopeReads } from '../assistant/core/scope-reads'
 import { appAssistantHome } from '../assistant/home/app'
 import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf } from '../assistant/home/ids'
@@ -45,6 +46,9 @@ export interface AssistantHomeDeps {
   followJournal(listener: () => void): () => void
   sessions(): MaskedSessions
 }
+
+/** Why a mark was not made: the item may be of a Project whose items cannot be read now. */
+export const NOT_READ_THERE = 'The items of a Project there cannot be read now: try again in a minute'
 
 type OwnProject = ReturnType<AssistantHomeDeps['projects']>[number]
 
@@ -122,6 +126,8 @@ function journalLineOf(line: ActionJournalLine, item: AttentionItem | undefined,
 
 export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
   const subscribed = new WeakSet<LinkSender>()
+  // One Project that cannot be read costs its own items alone, and one line in the log.
+  const reads = new ScopeReads()
 
   /** The Projects a Linked machine may see. */
   const shared = (): OwnProject[] => deps.projects().filter((project) => project.localOnly !== true)
@@ -177,13 +183,16 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       const text = textsOf({ id: sessionId, cwd: project.path })
       return (words) => redactSecrets(text((mask) => maskedQuote(mask, words)))
     }
-    const items = new Map(projects.flatMap((project) => core.items(project.id).map((item) => [item.id, { item, project }] as const)))
+    const read = projects.map((project) => ({ project, items: reads.items(core, project.id) }))
+    const items = new Map(read.flatMap(({ project, items }) => (items ?? []).map((item) => [item.id, { item, project }] as const)))
+    const notRead = read.flatMap(({ project, items }) => (items === null ? [project.id] : []))
     const byId = new Map(projects.map((project) => [project.id, project]))
     const oldest = deps.now() - JOURNAL_KEEP_MS
     return {
       readAt: deps.now(),
       projects: projects.map(({ id, name }) => ({ id, name })),
       items: [...items.values()].map(({ item, project }) => itemOf(item, hideOf(sessionOfItem(item), project))),
+      ...(notRead.length === 0 ? {} : { notRead }),
       rules: projects.flatMap((project) => {
         const rules = rulesOf(project)
         return rules === null ? [] : [{ projectId: project.id, rules: rules.map((rule) => ruleOf(rule, hideOf(null, project))) }]
@@ -208,9 +217,14 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       // The person marks an item whether the Assistant is on or not; to close one is the Assistant's own act.
       if (why !== undefined && !deps.servesPair()) throw new Error(NOT_SERVED)
       const core = running()
-      const find = (): AttentionItem | undefined => shared().flatMap((project) => core.items(project.id)).find((item) => digestOf(item.id) === itemId)
+      let unread = false
+      const find = (): AttentionItem | undefined => {
+        const read = shared().map((project) => reads.items(core, project.id))
+        unread = read.includes(null)
+        return read.flatMap((items) => items ?? []).find((item) => digestOf(item.id) === itemId)
+      }
       const item = find()
-      if (item === undefined) throw new Error(ITEM_GONE)
+      if (item === undefined) throw new Error(unread ? NOT_READ_THERE : ITEM_GONE)
       if (why !== undefined) {
         if (!ASSISTANT_RECHECKED_SOURCES.includes(item.source)) throw new Error(`worfy closes an item of ${item.source} itself, when its cause goes`)
         if (item.state === from) core.close(item.projectId, item.id, { by: 'assistant', why })
