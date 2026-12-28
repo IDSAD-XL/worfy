@@ -67,6 +67,48 @@ describe('a text in such a field', () => {
   })
 })
 
+describe('a field whose name is in another language or of two words', () => {
+  const field = async (name: string, text: string): Promise<string | undefined> => (await masked([{ name, text }]))[0]?.text
+  const NAMES = [
+    ['Пароль тестовой учётки', 'PASSWORD'],
+    ['Тестовый пароль', 'PASSWORD'],
+    ['Ключ доступа', 'SECRET'],
+    ['Пароль користувача', 'PASSWORD'],
+    ['Облікові дані', 'SECRET'],
+    ['API key', 'SECRET'],
+    ['Staging credentials', 'SECRET'],
+    ['Access token (prod)', 'TOKEN'],
+    ['Passwort', 'PASSWORD'],
+    ['Datenbankpasswort', 'PASSWORD'],
+    ['Zugangsdaten', 'SECRET'],
+    ['Mot de passe', 'PASSWORD'],
+    ["Jeton d'accès", 'TOKEN'],
+    ['Contraseña', 'PASSWORD'],
+    ['Contraseña'.normalize('NFD'), 'PASSWORD'],
+    ['Clave de acceso', 'SECRET'],
+    ['Hasło do bazy', 'PASSWORD'],
+    ['Klucz API', 'SECRET'],
+  ] as const
+  it.each(NAMES)('%s: a value is hidden whole, and so is the same one where it stands bare; prose stays', async (name, type) => {
+    expect(await field(name, PASSWORD)).toBe(`‹${type}_1›`)
+    expect(await field(name, WORD)).toBe(`‹${type}_1›`)
+    expect(await field(name, 'correct horse battery staple')).toBe(`‹${type}_1›`)
+    expect((await masked([{ name: 'Comment', text: `It was ${PASSWORD} before.` }, { name, text: PASSWORD }]))[0]?.text).toBe(`It was ‹${type}_1› before.`)
+    for (const prose of ['It has to end after an hour.', 'One per person\nNo reuse', 'It has 16 bytes, sha256 is not asked for.']) expect(await field(name, prose)).toBe(prose)
+  })
+
+  it.each(['Ключ', 'Schlüssel', 'Длина пароля', 'Clave', 'Summary'])('%s is no such name: the text is read as any other', async (name) => {
+    expect(await field(name, WORD)).toBe(WORD)
+  })
+
+  it('two words joined by a full stop are hidden under the name of a password, a path of code is not', async () => {
+    const words = ['horse', 'battery'].join('.')
+    expect(await field('Test account password', words)).toBe('‹PASSWORD_1›')
+    expect(await field('Пароль', words)).toBe('‹PASSWORD_1›')
+    expect(await field('Test account password', 'config.password')).toBe('config.password')
+  })
+})
+
 describe('many values', () => {
   it('other work gets its turn while they are looked for', async () => {
     let turns = 0

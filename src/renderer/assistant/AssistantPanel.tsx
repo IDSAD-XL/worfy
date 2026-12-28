@@ -11,7 +11,11 @@ import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturn
 import { useGrowingField } from '../session/growing-field'
 import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
+import { openSettings } from '../settings/settings-window'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
+import { Button } from '../theme/Button'
+import { GearIcon } from '../theme/GearIcon'
+import { Tooltip } from '../theme/kit/Tooltip'
 import { shortTime } from './format'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
@@ -520,7 +524,7 @@ function Composer({ on }: { on: boolean }): ReactElement {
   )
 }
 
-/** The status under the header: what the Assistant watches, and whether it runs. */
+/** The status under the header: what the Assistant watches, whether it runs, and the way to its settings. */
 function Status({ view }: { view: AssistantView }): ReactElement {
   return (
     <div className="w-asst-status">
@@ -536,6 +540,9 @@ function Status({ view }: { view: AssistantView }): ReactElement {
           <span>{view.on ? 'It tells you of what waits, here and next to its icon.' : 'The list still shows what waits.'}</span>
         </div>
       </div>
+      <Tooltip label="Assistant settings">
+        <Button variant="icon" className="w-asst-status__settings" icon={<GearIcon size={16} />} aria-label="Assistant settings" onClick={() => openSettings('AssistantSection')} />
+      </Tooltip>
     </div>
   )
 }

@@ -122,26 +122,39 @@ export function mainCiCheck(options: MainCiCheckOptions): MainCiCheck {
   }
 }
 
-/** Whether the check of kind `main-ci` may read (the Assistant on and the check turned on), and the changes of the settings. */
+/** Whether the check of kind `main-ci` may read (the Assistant on and the check turned on), and the changes of what says so. */
 export interface MainCiSwitch {
   enabled(): boolean
   onChange(listener: () => void): () => void
 }
 
+/** Whether the Assistant works on the other Machine of the pair and this one serves it (src/main/assistant/home/agreement.ts), and the changes of that. */
+export interface PairSwitch {
+  servesPair(): boolean
+  onChange(listener: () => void): () => void
+}
+
 /**
- * The switch of the check over the app settings: on while the Assistant is on (ticket 15) and the check of kind `main-ci`
- * is turned on. Turning either off disarms what the check armed (followMainCiDuty), so a red branch that turns green
+ * The switch of the check over the app settings: on while the Assistant works here (ticket 15), or on the other Machine of
+ * the `pair` that has Full access here, and the check of kind `main-ci` is turned on. Turning either off disarms what the check armed (followMainCiDuty), so a red branch that turns green
  * while the Assistant is off raises nothing.
  */
-export function mainCiSwitchOf(settings: { get(): AppSettings; on(event: 'changed', listener: () => void): unknown; off(event: 'changed', listener: () => void): unknown }): MainCiSwitch {
+export function mainCiSwitchOf(
+  settings: { get(): AppSettings; on(event: 'changed', listener: () => void): unknown; off(event: 'changed', listener: () => void): unknown },
+  pair?: PairSwitch,
+): MainCiSwitch {
   return {
     enabled: () => {
       const now = settings.get()
-      return assistantOn(now) && checkSettingsOf(now, MAIN_CI_KIND).enabled
+      return (assistantOn(now) || (pair?.servesPair() ?? false)) && checkSettingsOf(now, MAIN_CI_KIND).enabled
     },
     onChange: (listener) => {
       settings.on('changed', listener)
-      return () => void settings.off('changed', listener)
+      const stopPair = pair?.onChange(listener)
+      return () => {
+        settings.off('changed', listener)
+        stopPair?.()
+      }
     },
   }
 }

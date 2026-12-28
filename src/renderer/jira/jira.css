@@ -48,6 +48,11 @@
   font-weight: 600;
   color: var(--text-secondary);
 }
+/* The parts of an epic: their headings stand above those of the lists in them. */
+h3.w-jira__label {
+  font-size: var(--text-13);
+  color: var(--text);
+}
 .w-jira__rows {
   display: flex;
   flex-direction: column;
@@ -412,6 +417,70 @@
   font-size: var(--text-13);
   line-height: 18px;
   overflow-wrap: anywhere;
+}
+
+/* ── Research (ScopingPart.tsx), under Triage ── */
+/* Triage and Research are sections of the epic; what is around both only keeps the focus. */
+.w-jira-scoping {
+  display: contents;
+}
+.w-jira-scoping__outcome {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.w-jira-scoping__more {
+  display: block;
+}
+.w-jira-scoping__name {
+  margin-top: var(--space-1);
+}
+.w-jira-scoping__items {
+  gap: var(--space-2);
+}
+.w-jira-scoping__item,
+.w-jira-scoping__options > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-jira-scoping__item {
+  padding: 9px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+}
+.w-jira-scoping__item p {
+  margin: 0;
+}
+.w-jira-scoping__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  font-weight: 600;
+}
+.w-jira-scoping__head > .w-chip {
+  flex: none;
+  font-weight: 400;
+}
+.w-jira-scoping__head > span {
+  min-width: 0;
+}
+.w-jira-scoping__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--border-strong);
+  list-style: none;
 }
 
 /* ── What the agents will get (ContextList.tsx) and the choice of stories (StoryChoice.tsx) ── */

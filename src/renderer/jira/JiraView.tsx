@@ -245,9 +245,9 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             row={(issue, onOpen) => <Row key={issue.id} issue={issue} current={issue.id === epic?.id} now={now} onOpen={onOpen} />}
             onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
             onSettings={toSettings}
-            onAnswered={() => {
-              // That answer may have ended the pause.
-              if (paused.current) void refresh()
+            onEnded={(state) => {
+              // That read may have ended the pause, and a failure with a cause may have started one. The others are about the list alone.
+              if (paused.current || state.kind === 'no-integration' || (state.kind === 'failed' && state.cause !== undefined)) void refresh()
             }}
           />
         )}

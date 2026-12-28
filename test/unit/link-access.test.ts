@@ -85,6 +85,7 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
       'jira.openEpics',
       'jira.readingChanged',
       'jira.readings',
+      'jira.researchStart',
       'jira.show',
       'jira.startWork',
       'jira.triage',

@@ -83,7 +83,12 @@
   background: linear-gradient(120deg, var(--assistant-tint), color-mix(in srgb, var(--assistant-tint) 30%, var(--surface)) 75%);
 }
 .w-asst-status__text {
+  flex: 1;
   min-width: 0;
+}
+.w-asst-status__settings {
+  --button-height: var(--button-height-m);
+  flex: none;
 }
 .w-asst-status__first {
   font-weight: 600;

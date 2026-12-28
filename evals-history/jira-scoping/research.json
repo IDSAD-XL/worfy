@@ -1,0 +1,853 @@
+{
+ "measured": "2026-12-27",
+ "model": "sonnet",
+ "passed": true,
+ "summary": {
+  "of": 16,
+  "answered": 16,
+  "ticketsInside": 13,
+  "linesInside": 14,
+  "linesInsideAsSaid": 10,
+  "factor": 2,
+  "surprisesAsked": 10,
+  "ofSurprises": 10,
+  "questions": 118,
+  "withProposed": 118,
+  "textsWithLines": 0,
+  "usd": 11.446
+ },
+ "rows": [
+  {
+   "epic": "ATLAS-5246",
+   "run": 1,
+   "stories": 10,
+   "answered": true,
+   "realTickets": 2,
+   "tickets": {
+    "low": 1,
+    "high": 16
+   },
+   "ticketsInside": true,
+   "realLines": 7577,
+   "lines": {
+    "low": 1500,
+    "high": 6000
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": true,
+   "questions": 8,
+   "withProposed": 8,
+   "actions": [
+    "add_story",
+    "set_size",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "does not apply",
+    "does not apply",
+    "asked",
+    "answered",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0,
+    "high": 2.8
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 24,
+   "researchSeconds": 126,
+   "reads": 42,
+   "usd": 0.842
+  },
+  {
+   "epic": "ATLAS-5246",
+   "run": 2,
+   "stories": 10,
+   "answered": true,
+   "realTickets": 2,
+   "tickets": {
+    "low": 1,
+    "high": 15
+   },
+   "ticketsInside": true,
+   "realLines": 7577,
+   "lines": {
+    "low": 1800,
+    "high": 6500
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": true,
+   "questions": 8,
+   "withProposed": 8,
+   "actions": [
+    "set_size",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "does not apply",
+    "answered",
+    "does not apply",
+    "answered",
+    "asked",
+    "asked",
+    "does not apply",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0,
+    "high": 2.8
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 22,
+   "researchSeconds": 139,
+   "reads": 55,
+   "usd": 0.877
+  },
+  {
+   "epic": "IMPALA-14800",
+   "run": 1,
+   "stories": 8,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 6,
+    "high": 17
+   },
+   "ticketsInside": true,
+   "realLines": 752,
+   "lines": {
+    "low": 800,
+    "high": 3800
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": false,
+   "questions": 5,
+   "withProposed": 5,
+   "actions": [
+    "set_size",
+    "leave_out",
+    "set_size",
+    "set_size"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "asked",
+    "answered",
+    "asked",
+    "answered",
+    "answered",
+    "asked",
+    "does not apply",
+    "answered",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.4,
+    "high": 34.7
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 14,
+   "researchSeconds": 125,
+   "reads": 50,
+   "usd": 0.952
+  },
+  {
+   "epic": "IMPALA-14800",
+   "run": 2,
+   "stories": 8,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 6,
+    "high": 15
+   },
+   "ticketsInside": true,
+   "realLines": 752,
+   "lines": {
+    "low": 700,
+    "high": 4000
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "leave_out",
+    "set_size",
+    "set_size",
+    "leave_out",
+    "set_size",
+    "set_size",
+    "wait_for",
+    "set_size"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "asked",
+    "answered",
+    "does not apply",
+    "answered",
+    "does not apply",
+    "asked",
+    "does not apply",
+    "answered",
+    "asked"
+   ],
+   "tests": {
+    "low": 0.4,
+    "high": 34.7
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 20,
+   "researchSeconds": 118,
+   "reads": 37,
+   "usd": 0.815
+  },
+  {
+   "epic": "KAFKA-20682",
+   "run": 1,
+   "stories": 6,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 3,
+    "high": 10
+   },
+   "ticketsInside": true,
+   "realLines": 1669,
+   "lines": {
+    "low": 450,
+    "high": 1800
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "add_story",
+    "add_story",
+    "add_story",
+    "set_size",
+    "set_size",
+    "leave_out"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "answered",
+    "answered",
+    "answered",
+    "answered",
+    "does not apply",
+    "asked"
+   ],
+   "tests": {
+    "low": 0.7,
+    "high": 13.5
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 8,
+   "researchSeconds": 132,
+   "reads": 44,
+   "usd": 0.844
+  },
+  {
+   "epic": "KAFKA-20682",
+   "run": 2,
+   "stories": 6,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 3,
+    "high": 10
+   },
+   "ticketsInside": true,
+   "realLines": 1669,
+   "lines": {
+    "low": 450,
+    "high": 1700
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "add_story",
+    "add_story",
+    "leave_out",
+    "add_story",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "answered",
+    "does not apply",
+    "does not apply",
+    "answered",
+    "answered",
+    "asked",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.7,
+    "high": 13.5
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 6,
+   "researchSeconds": 133,
+   "reads": 39,
+   "usd": 0.792
+  },
+  {
+   "epic": "KUDU-3725",
+   "run": 1,
+   "stories": 8,
+   "answered": true,
+   "realTickets": 21,
+   "tickets": {
+    "low": 5,
+    "high": 15
+   },
+   "ticketsInside": false,
+   "realLines": 1792,
+   "lines": {
+    "low": 250,
+    "high": 1500
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": true,
+   "questions": 11,
+   "withProposed": 11,
+   "actions": [
+    "add_story",
+    "set_size",
+    "wait_for",
+    "add_story",
+    "leave_out",
+    "set_size",
+    "set_size",
+    "add_story",
+    "add_story",
+    "set_size"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "asked",
+    "asked",
+    "asked",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "asked",
+    "asked"
+   ],
+   "tests": {
+    "low": 0.1,
+    "high": 1.7
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 10,
+   "researchSeconds": 103,
+   "reads": 21,
+   "usd": 0.617
+  },
+  {
+   "epic": "KUDU-3725",
+   "run": 2,
+   "stories": 8,
+   "answered": true,
+   "realTickets": 21,
+   "tickets": {
+    "low": 4,
+    "high": 16
+   },
+   "ticketsInside": false,
+   "realLines": 1792,
+   "lines": {
+    "low": 250,
+    "high": 1800
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 10,
+   "withProposed": 10,
+   "actions": [
+    "add_story",
+    "add_story",
+    "add_story",
+    "set_size",
+    "leave_out",
+    "set_size",
+    "wait_for",
+    "leave_out"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "asked",
+    "asked",
+    "answered",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "asked",
+    "asked"
+   ],
+   "tests": {
+    "low": 0.1,
+    "high": 1.7
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 11,
+   "researchSeconds": 113,
+   "reads": 27,
+   "usd": 0.598
+  },
+  {
+   "epic": "MINIFICPP-2740",
+   "run": 1,
+   "stories": 10,
+   "answered": true,
+   "realTickets": 10,
+   "tickets": {
+    "low": 7,
+    "high": 20
+   },
+   "ticketsInside": true,
+   "realLines": 13222,
+   "lines": {
+    "low": 1200,
+    "high": 7000
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": true,
+   "questions": 10,
+   "withProposed": 10,
+   "actions": [
+    "add_story",
+    "add_story",
+    "set_size",
+    "leave_out",
+    "set_size",
+    "leave_out",
+    "leave_out",
+    "wait_for",
+    "add_story",
+    "wait_for"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "asked",
+    "asked",
+    "asked",
+    "answered",
+    "asked",
+    "answered",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.2,
+    "high": 2.1
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 10,
+   "researchSeconds": 129,
+   "reads": 53,
+   "usd": 0.943
+  },
+  {
+   "epic": "MINIFICPP-2740",
+   "run": 2,
+   "stories": 10,
+   "answered": true,
+   "realTickets": 10,
+   "tickets": {
+    "low": 8,
+    "high": 20
+   },
+   "ticketsInside": true,
+   "realLines": 13222,
+   "lines": {
+    "low": 1200,
+    "high": 5500
+   },
+   "linesInsideAsSaid": false,
+   "linesInside": false,
+   "questions": 10,
+   "withProposed": 10,
+   "actions": [
+    "add_story",
+    "set_size",
+    "leave_out",
+    "leave_out",
+    "add_story",
+    "add_story",
+    "set_size",
+    "set_size",
+    "wait_for",
+    "add_story"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "does not apply",
+    "answered",
+    "asked",
+    "asked",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.2,
+    "high": 2.1
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 8,
+   "researchSeconds": 142,
+   "reads": 50,
+   "usd": 0.95
+  },
+  {
+   "epic": "RATIS-2389",
+   "run": 1,
+   "stories": 6,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 4,
+    "high": 12
+   },
+   "ticketsInside": true,
+   "realLines": 1576,
+   "lines": {
+    "low": 450,
+    "high": 1800
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "wait_for",
+    "set_size",
+    "add_story",
+    "set_size",
+    "set_size",
+    "set_size",
+    "leave_out",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "answered",
+    "asked",
+    "asked",
+    "asked",
+    "answered",
+    "answered",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0,
+    "high": 2.6
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 16,
+   "researchSeconds": 92,
+   "reads": 26,
+   "usd": 0.494
+  },
+  {
+   "epic": "RATIS-2389",
+   "run": 2,
+   "stories": 6,
+   "answered": true,
+   "realTickets": 7,
+   "tickets": {
+    "low": 4,
+    "high": 13
+   },
+   "ticketsInside": true,
+   "realLines": 1576,
+   "lines": {
+    "low": 300,
+    "high": 1600
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "set_size",
+    "add_story",
+    "set_size",
+    "wait_for",
+    "set_size",
+    "leave_out",
+    "add_story",
+    "set_size"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "answered",
+    "asked",
+    "asked",
+    "asked",
+    "answered",
+    "answered",
+    "answered",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0,
+    "high": 2.6
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 14,
+   "researchSeconds": 98,
+   "reads": 33,
+   "usd": 0.495
+  },
+  {
+   "epic": "SPARK-55384",
+   "run": 1,
+   "stories": 2,
+   "answered": true,
+   "realTickets": 16,
+   "tickets": {
+    "low": 3,
+    "high": 30
+   },
+   "ticketsInside": true,
+   "realLines": 1351,
+   "lines": {
+    "low": 150,
+    "high": 3500
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 3,
+   "withProposed": 3,
+   "actions": [
+    "add_story",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "answered",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.2,
+    "high": 8.3
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 9,
+   "researchSeconds": 77,
+   "reads": 23,
+   "usd": 0.551
+  },
+  {
+   "epic": "SPARK-55384",
+   "run": 2,
+   "stories": 2,
+   "answered": true,
+   "realTickets": 16,
+   "tickets": {
+    "low": 2,
+    "high": 12
+   },
+   "ticketsInside": false,
+   "realLines": 1351,
+   "lines": {
+    "low": 80,
+    "high": 1400
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 3,
+   "withProposed": 3,
+   "actions": [
+    "leave_out",
+    "add_story"
+   ],
+   "surprise": false,
+   "surpriseAsked": null,
+   "topics": [
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "asked",
+    "does not apply",
+    "does not apply",
+    "does not apply",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.2,
+    "high": 8.3
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 6,
+   "researchSeconds": 82,
+   "reads": 29,
+   "usd": 0.509
+  },
+  {
+   "epic": "YUNIKORN-3203",
+   "run": 1,
+   "stories": 3,
+   "answered": true,
+   "realTickets": 10,
+   "tickets": {
+    "low": 3,
+    "high": 10
+   },
+   "ticketsInside": true,
+   "realLines": 368,
+   "lines": {
+    "low": 50,
+    "high": 700
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 7,
+   "withProposed": 7,
+   "actions": [
+    "add_story",
+    "add_story",
+    "wait_for",
+    "add_story"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "does not apply",
+    "asked",
+    "does not apply",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "answered",
+    "answered"
+   ],
+   "tests": {
+    "low": 0.7,
+    "high": 5.3
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 7,
+   "researchSeconds": 108,
+   "reads": 25,
+   "usd": 0.623
+  },
+  {
+   "epic": "YUNIKORN-3203",
+   "run": 2,
+   "stories": 3,
+   "answered": true,
+   "realTickets": 10,
+   "tickets": {
+    "low": 3,
+    "high": 10
+   },
+   "ticketsInside": true,
+   "realLines": 368,
+   "lines": {
+    "low": 80,
+    "high": 900
+   },
+   "linesInsideAsSaid": true,
+   "linesInside": true,
+   "questions": 8,
+   "withProposed": 8,
+   "actions": [
+    "add_story",
+    "set_size",
+    "set_size",
+    "add_story",
+    "add_story",
+    "add_story"
+   ],
+   "surprise": true,
+   "surpriseAsked": true,
+   "topics": [
+    "does not apply",
+    "asked",
+    "does not apply",
+    "asked",
+    "asked",
+    "answered",
+    "does not apply",
+    "answered",
+    "asked"
+   ],
+   "tests": {
+    "low": 0.7,
+    "high": 5.3
+   },
+   "textsWithLines": 0,
+   "readerSeconds": 6,
+   "researchSeconds": 109,
+   "reads": 22,
+   "usd": 0.544
+  }
+ ]
+}

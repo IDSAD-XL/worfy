@@ -54,9 +54,10 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
+import { DOTTED_IDENTIFIER } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
-import { findAllValues } from '../../../shared/masking/pairs'
+import { findAllValues, findOfDetectors, isPathUnder } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
 import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
@@ -364,17 +365,27 @@ const WORD_PASS = /^pass$/i
 /**
  * The type of `value` as the detectors find it under `name` in a text: a key of JSON, a variable in capitals, a header.
  * Null when they do not. In an object the value is whole, so its quotes, line breaks and spaces do not end it or make
- * a caption of it. But for the word `pass`: `{ pass: 'All the tests are green' }` says what passed.
+ * a caption of it, and words joined by full stops that are no path of code (isPathUnder), host or file are a password:
+ * `horse.battery`. Under the name of a token they are a scope (`keyword.control`), and more than two of them under that of
+ * another secret are the key of a caption. But for the word `pass`: `{ pass: 'All the tests are green' }` says what passed. A
+ * text of several words is no value after a name of src/shared/masking/names.ts either: `{ 'API key': 'Change it by 2026' }`.
  */
 function typeUnder(name: string, value: string): ValueType | null {
   if (WORD_PASS.test(name) && /\s/.test(value)) return null
   const plain = value.replace(/[\s"'`\\]/g, '_')
+  const find = /\s/.test(value.trim()) ? findOfDetectors : findAllValues
   for (const before of [`"${name}": "`, ...(name === name.toUpperCase() ? [`${name}="`] : []), `${name}: "`]) {
-    const found = findAllValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
+    const found = find(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
     if (found !== undefined) return found.type
   }
-  return null
+  if (!DOTTED_IDENTIFIER.test(value) || WORD_PASS.test(name) || isPathUnder(name, value) || HOST_OR_FILE.test(value)) return null
+  const type = typeUnder(name, NO_VALUE)
+  return type === 'PASSWORD' || (type === 'SECRET' && value.split('.').length === 2) ? type : null
 }
+
+/** `platform.openai.com`, `login.php`: a host or a file by its last word. */
+const HOST_OR_FILE =
+  /\.(?:com|org|net|edu|gov|io|dev|app|ai|cloud|info|biz|xyz|tech|online|site|local|localhost|internal|test|example|ru|ua|by|kz|de|at|ch|fr|es|it|pl|nl|eu|uk|us|ca|au|br|in|jp|cn|co|me|tv|php|html?|css|scss|vue|svelte|jsp|aspx?|exe|dll|jar|zip|gz|tar|pdf|docx?|xlsx?|png|jpe?g|svg|gif|ico|sql|db|sqlite|bak|swift|kt|cs|cpp|[ch]|lua|pl|ps1|bat|cmd|ipynb|plist|properties)$/i
 
 /** Whether each name seen says that its value is a secret (saysSecret). */
 const secretNames = new Map<string, boolean>()
