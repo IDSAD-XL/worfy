@@ -203,7 +203,7 @@ export function liveSignals(events: readonly AgentEvent[], now = Date.now()): Su
 
 ## 10. Как проверено
 
-- Test-ы затронутых модулей, изменённые с `--repeats 9`; проверка типов; eslint; `check-feature-docs`, `check-cyrillic`, `check-personal`: exit 0.
+- 221 test-файл затронутых модулей и проверок всего репозитория; новые test-ы с `--repeats 9`; проверка типов; eslint; `check-feature-docs`, `check-cyrillic`, `check-personal`: exit 0.
 - 26 mutant-ов: в конце все красные. Для четырёх, которые выжили сначала, усилены или дописаны test-ы.
 - Не запускались e2e с бюджетом кадров, окно приложения, Windows и gate fast.
 
