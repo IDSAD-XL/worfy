@@ -75,7 +75,8 @@ export function linkedItemOf(item: WindowItem, mask: (text: string) => string = 
     kind: item.kind,
     projectId: item.projectId,
     projectName: item.projectName === null ? null : cut(item.projectName, 500),
-    duty: item.duty === null ? null : cut(item.duty.title, 500),
+    // Of a rule of the Project, the person's own words (worfy-polish ticket 523).
+    duty: item.duty === null ? null : cut(mask(item.duty.title), 500),
     urgent: item.urgent,
     startedAt: item.startedAt,
     lastAt: item.lastAt,
