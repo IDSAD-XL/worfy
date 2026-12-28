@@ -290,7 +290,7 @@ import { GuardLogTail } from '../agent/guard-log'
 import { QUIET_LOOK_MS, SLEEP_GAP_MS, sleptBetween, type QuietWatch } from '../agent/session/quiet-signs'
 import { bindingWorkflowOf } from '../../shared/binding/resolve'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
-import { readyWave } from '../../shared/workflow/waves'
+import { isDone, readyWave } from '../../shared/workflow/waves'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { BASE_INTERVAL_MS } from '../github/prs'
 import type { RunStart } from './journal'
@@ -930,6 +930,7 @@ const statusOf = (ticket: WorkflowModel['tickets'][number]): TicketStatusRead =>
   ...(ticket.statusAt ? { statusAt: ticket.statusAt } : {}),
   ...(ticket.blockedReason ? { reason: ticket.blockedReason } : {}),
   ...(ticket.waits ? { waits: ticket.waits } : {}),
+  ...(ticket.state === 'done' && !isDone(ticket) ? { inBranch: true } : {}),
 })
 
 /** The status of Ticket `num` of `epic` in `tickets`, and whether its worktree branch could not be read; null without such a Ticket. */
@@ -939,17 +940,17 @@ function statusIn(tickets: WorkflowModel['tickets'], epic: string, num: number):
 }
 
 /** The line of `status`, read of Ticket `num`; none when it could not be read. A claim is marked `unread` when its worktree branch could not be read, and may hold a newer one. */
-const statusLine = (num: number, { state, statusAt, reason, waits }: TicketStatusRead, unread: boolean): JournalEventFields[] =>
+const statusLine = (num: number, { state, statusAt, reason, waits, inBranch }: TicketStatusRead, unread: boolean): JournalEventFields[] =>
   state === null
     ? []
-    : [{ kind: 'ticket-status', ticket: ticketNumber(num), state, ...(statusAt ? { statusAt } : {}), ...(reason ? { reason } : {}), ...(waits ? { waits } : {}), ...(unread && state === 'claimed' ? { unread } : {}) }]
+    : [{ kind: 'ticket-status', ticket: ticketNumber(num), state, ...(statusAt ? { statusAt } : {}), ...(reason ? { reason } : {}), ...(waits ? { waits } : {}), ...(unread && state === 'claimed' ? { unread } : {}), ...(inBranch ? { inBranch } : {}) }]
 
 /**
  * The `ticket-status` lines for the Tickets of the run's Epic whose status differs from the last
  * read (Run.statuses), in the model's order; the read becomes the last one. A status is the state
  * with the header facts beside it (time, blocked reason, who it waits for), so a claim again with
- * a new time is a change too. The mark of Unknown side effects of a Ticket that is done goes, as checkpoint.ts reads that line;
- * where the lines are dropped, closeMarks writes it first. A Ticket whose Status cannot be read (`none`) writes no line. A
+ * a new time is a change too. The mark of Unknown side effects of a Ticket that is closed (closedIn) goes, as checkpoint.ts reads that
+ * line; where there is none, or it is dropped, closeMarks writes it. A Ticket whose Status cannot be read (`none`) writes no line. A
  * Ticket whose file appeared during the run writes the status it is first seen with, `open` too
  * (ADR-0092); the start's read, whose lines are dropped, is what keeps those before the run out.
  */
@@ -963,7 +964,7 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
     const before = run.statuses.get(ticket.num)
     run.statuses.set(ticket.num, key)
     if (before !== key) lines.push(...statusLine(ticket.num, status, ticket.unreadBranch !== undefined))
-    if (status.state === 'done') run.marks = run.marks.filter((mark) => mark.epic !== run.epic || mark.ticket !== ticket.num)
+    if (before !== key && closedIn(tickets, run.epic, ticket.num)) run.marks = run.marks.filter((mark) => mark.epic !== run.epic || mark.ticket !== ticket.num)
     run.claims.read(ticket.num, status, ticket.unreadBranch !== undefined)
     const unread = ticket.state === 'open' && ticket.unreadBranch !== undefined
     if (unread) run.unread.add(ticket.num)
@@ -1023,9 +1024,13 @@ function readLeft(left: LeftOver, tickets: WorkflowModel['tickets']): { left: Le
 /** The marks of `left`, as the state names them. */
 const marksLeft = (left: LeftOver): SideEffectsMark[] => (left.marks ?? []).map((mark) => ({ epic: left.epic, ticket: Number(mark.ticket), actions: [...mark.actions] }))
 
-/** Those of `marks` whose Ticket is done in `tickets`: what its calls did is no question any more (worfy-polish ticket 567). */
+/** Whether the Status of Ticket `num` of `epic` is `done`, not only in a branch that is not merged (waves.ts, isDone): that branch may be left. */
+const closedIn = (tickets: WorkflowModel['tickets'], epic: string, num: number): boolean =>
+  tickets.some((ticket) => ticket.epic === epic && ticket.num === num && ticket.state === 'done' && isDone(ticket))
+
+/** Those of `marks` whose Ticket is closed in `tickets`: what its calls did is no question any more (worfy-polish ticket 567). */
 const closedMarks = (marks: readonly SideEffectsMark[], tickets: WorkflowModel['tickets']): SideEffectsMark[] =>
-  marks.filter((mark) => statusIn(tickets, mark.epic, mark.ticket)?.read.state === 'done')
+  marks.filter((mark) => closedIn(tickets, mark.epic, mark.ticket))
 
 /** The `done` line of a Ticket whose mark goes: checkpoint.ts drops the mark by it. */
 const closedLines = (mark: SideEffectsMark, tickets: WorkflowModel['tickets']): JournalEventFields[] => {
@@ -2060,34 +2065,41 @@ export class Autopilot {
       return
     }
     const { model } = checked
-    const deactivate = this.activateApproval(run)
     const approval = this.runLaunchApproval(run.projectId)
     let view: OrchestratorView | null
     if (now) {
-      const cancelled = (): boolean => run.stopRequested || run.forceRequested
+      const cancelled = (): boolean => run.stopRequested || run.forceRequested || this.quitting
+      let halts = false as boolean
+      let taken: { view: OrchestratorView; killed: BackgroundTask[] } | null | undefined = null
       try {
-        const taken = await this.deps.orchestrators.takeNow?.(run.projectId, approval, this.deps.haltTurnMs, () => {
+        taken = await this.deps.orchestrators.takeNow?.(run.projectId, approval, this.deps.haltTurnMs, () => {
           // The Vendor was asked once more meanwhile (worfy-polish ticket 567).
           if (cancelled()) return false
+          halts = true
+          this.activateApproval(run)
           // A stopped run that still waited for this Session's tasks: its wait ends here, with no line of
           // its own, before the Session's process closes.
           this.takeOvers.get(run.projectId)?.()
           return true
         })
         if (taken === undefined) throw new Error('Start now is not available in this build')
-        if (taken === null) {
-          await this.feed(run, { type: 'stop', reason: 'start-cancelled' })
+      } catch (error) {
+        // Refused after a Cancel, the Orchestrator untouched: cancelled. Once it was halted, the person is to know why.
+        if (halts || !cancelled()) {
+          await this.refuse(run, error)
           return
         }
-        if (taken.killed.length > 0) await this.write(run, { kind: 'tasks-killed', reason: 'start-now', tasks: journalTasks(taken.killed) })
-        view = taken.view
-      } catch (error) {
-        if (cancelled()) await this.feed(run, { type: 'stop', reason: 'start-cancelled' })
-        else await this.refuse(run, error)
+      }
+      if (!taken) {
+        // The quit ends the run in its order (stopAll), behind this step.
+        if (!this.quitting) await this.feed(run, { type: 'stop', reason: 'start-cancelled' })
         return
       }
+      if (taken.killed.length > 0) await this.write(run, { kind: 'tasks-killed', reason: 'start-now', tasks: journalTasks(taken.killed) })
+      view = taken.view
       await this.write(run, { kind: 'orchestrator-free' })
     } else {
+      const deactivate = this.activateApproval(run)
       try {
         view = await this.deps.orchestrators.setUnattended(run.projectId, true, approval)
       } catch (error) {
@@ -3183,7 +3195,7 @@ export class Autopilot {
     ])
     const home = homedir()
     return (await this.heldOf(projectId, root, cut, model))
-      .filter((held) => !skip.has(held.ticket) && statusIn(model.tickets, checkpoint.epic, held.ticket)?.read.state !== 'done')
+      .filter((held) => !skip.has(held.ticket) && !closedIn(model.tickets, checkpoint.epic, held.ticket))
       .map((held) => ({ epic: checkpoint.epic, ticket: held.ticket, actions: held.actions.map((action) => journalCommand(action, home)) }))
   }
 

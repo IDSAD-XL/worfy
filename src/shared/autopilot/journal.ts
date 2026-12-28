@@ -170,7 +170,10 @@
 //                                    or a date); reason: its `Blocked reason:` line; waits: its
 //                                    `Waits:` line; each absent without that line. unread: true on
 //                                    a claim shown while the worktree branch could not be read: it
-//                                    may hold a newer one (worfy-polish ticket 511). `at` is when
+//                                    may hold a newer one (worfy-polish ticket 511). inBranch: true
+//                                    on a `done` that only a branch not merged yet has: the mark of
+//                                    Unknown side effects stays, and goes by a second `done` line,
+//                                    without it, after the merge (ticket 567). `at` is when
 //                                    worfy saw the change, which may be later than it was made: a
 //                                    reader takes the time of the change from statusAt. Two changes
 //                                    between two reads write only the later one. Journals written
@@ -765,7 +768,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     window: z.object({ from: hour, to: hour }).optional().catch(undefined),
   }),
   event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined), held: z.array(text).optional().catch(undefined), ...accountFields }),
-  event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional(), unread: z.literal(true).optional().catch(undefined) }),
+  event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional(), unread: z.literal(true).optional().catch(undefined), inBranch: z.literal(true).optional().catch(undefined) }),
   event('narrow-round', { ticket: text, outcome: z.enum(NARROW_OUTCOMES), text: text.max(LAST_TEXT_MAX) }),
   event('ticket-continued', { ticket: text, attempt: z.number().int().positive(), of: z.number().int().positive(), cause: z.enum(CONTINUATION_CAUSES) }).refine((line) => line.attempt <= line.of),
   event('ticket-set-aside', { ticket: text, cause: z.enum(CONTINUATION_CAUSES), attempts: z.number().int().positive() }),

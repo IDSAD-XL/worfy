@@ -208,6 +208,11 @@ describe('checkRecovery, rule by rule', () => {
         { ...good(), statusWrites: [{ ticket: '01', state: 'done', at: '2026-11-03T11:30:00.000Z', file: '01-a.md' }] },
         [[line(1, 'run-started'), ...first, line(1, 'run-stopped', ',"reason":"user-stop"')], [line(2, 'run-started'), ...second]].map((run, index) => ({ number: index + 1, text: '', events: run.map((each) => journalEventSchema.parse(JSON.parse(each))) })),
       )
+    /** I3 over run 1 with the Status changed to done during it. */
+    const checkFirst = (lines: readonly string[]): string[] =>
+      statusOnce({ ...good(), statusWrites: [{ ticket: '01', state: 'done', at: '2026-11-03T11:00:00.000Z', file: '01-a.md' }] }, [
+        { number: 1, text: '', events: [line(1, 'run-started'), ...lines].map((each) => journalEventSchema.parse(JSON.parse(each))) },
+      ])
     expect(check(statusOnce, [mark], [done])).toEqual([])
     const extra = (lines: string) => [`I3: ticket 01 in run 2: extra ticket-status (journaled: ${lines}; Status changes: none)`]
     // Twice, later in the run, or with no mark: a line too many.
@@ -215,6 +220,15 @@ describe('checkRecovery, rule by rule', () => {
     expect(check(statusOnce, [mark], [line(2, 'resumed'), done])).toEqual(extra('done'))
     expect(check(statusOnce, [], [done])).toEqual(extra('done'))
     const wave = line(2, 'wave-started', ',"wave":1,"tickets":["01"]')
+    // Done in a branch only: the mark stays, and goes by one more line once the branch is merged.
+    const inBranch = line(1, 'ticket-status', ',"ticket":"01","state":"done","inBranch":true')
+    const merged = line(1, 'ticket-status', ',"ticket":"01","state":"done"')
+    const twice = ['I3: ticket 01 in run 1: extra ticket-status (journaled: done, done; Status changes: done)']
+    expect(checkFirst([mark, inBranch, merged])).toEqual([])
+    expect(checkFirst([inBranch, merged])).toEqual(twice)
+    expect(checkFirst([mark, inBranch, inBranch])).toEqual(twice)
+    expect(checkFirst([mark, inBranch, merged, merged])).toEqual(twice)
+    expect(check(markedStaysOut, [mark, inBranch], [wave])).toHaveLength(1)
     expect(check(markedStaysOut, [mark], [done, wave])).toEqual([])
     expect(check(markedStaysOut, [mark], [wave])).toHaveLength(1)
     expect(check(markedStaysOut, [mark], [line(2, 'ticket-status', ',"ticket":"01","state":"claimed"'), wave])).toHaveLength(1)

@@ -26,6 +26,8 @@ export interface TicketStatusRead {
   statusAt?: string | undefined
   reason?: string | undefined
   waits?: string | undefined
+  /** `done` only in a branch that is not merged (waves.ts, isDone); no part of statusKey, as the Status line is the same. */
+  inBranch?: true | undefined
 }
 
 /** A status as one text to compare: the state with the header facts beside it. */

@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { z } from 'zod'
 import type { AutopilotWaveResult } from '../../src/main/actions/launch'
-import type { RunApproval } from '../../src/main/agent/auto-approve/run-approval'
+import type { LaunchApproval, RunApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 import { harnessDriftWatch } from '../../src/main/autopilot/harness-drift'
@@ -3802,6 +3802,109 @@ describe("a run that lingers in the Session, and a Cancel after the next run's S
   })
 })
 
+describe('Start now, asked once more right before it halts the Orchestrator (worfy-polish ticket 567)', () => {
+  const REFUSAL = 'the new process did not start'
+
+  /** A run that waits for the Orchestrator; its Start now asks `goOn` once `vendor` lets it, then the new process comes or fails. */
+  async function rushedStart(overrides: Partial<AutopilotDeps> = {}, before: (s: StandIn) => Promise<void> = () => Promise.resolve()) {
+    const s = standIn(overrides)
+    await before(s)
+    const answers: boolean[] = []
+    let letAsk: () => void = () => undefined
+    let end: (error?: Error) => void = () => undefined
+    let approval: LaunchApproval | undefined
+    const vendor = new Promise<void>((resolve) => (letAsk = resolve))
+    const relaunch = new Promise<void>((resolve, reject) => (end = (error) => (error === undefined ? resolve() : reject(error))))
+    Object.assign(s.deps.orchestrators, {
+      busy: () => ({ turn: true, queued: 0, tasks: [] }),
+      takeNow: async (_projectId: string, launch: LaunchApproval | undefined, _haltMs: unknown, goOn: () => boolean) => {
+        approval = launch
+        await vendor
+        answers.push(goOn())
+        if (answers.at(-1) !== true) return null
+        await relaunch
+        return { view: { sessionId: SESSION }, killed: [] }
+      },
+    })
+    const refusals: string[] = []
+    await s.autopilot.start(PROJECT, EPIC, { onLateRefusal: (message) => refusals.push(message) })
+    const started = s.autopilot.startNow(PROJECT)
+    await settle()
+    return { s, answers, refusals, started, letAsk, end, approval: () => approval }
+  }
+
+  it('Cancel after the halt, and the new process does not start: start-refused with the reason, for the turn is cut off', async () => {
+    const { s, answers, refusals, started, letAsk, end } = await rushedStart()
+    letAsk()
+    await settle()
+    expect(answers).toEqual([true])
+    const stopped = s.autopilot.stop(PROJECT)
+    end(new Error(REFUSAL))
+    await started
+    expect(await stopped).toMatchObject({ status: 'stopped', reason: 'start-refused', message: REFUSAL })
+    expect(refusals).toEqual([REFUSAL])
+  })
+
+  it('a quit of worfy while the Vendor is asked: the Orchestrator is left alone, and the quit ends the run', async () => {
+    const { s, answers, started, letAsk } = await rushedStart()
+    s.autopilot.suspendAll()
+    letAsk()
+    await started
+    await s.autopilot.recordQuit('quit')
+    expect(answers).toEqual([false])
+    expect(s.journal.at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'quit' })
+    expect(s.journal.map((line) => line.kind)).not.toContain('run-stopped')
+  })
+
+  it('the end of all runs while the Vendor is asked: the run ends with its reason, not as cancelled', async () => {
+    const { s, answers, letAsk } = await rushedStart()
+    const ended = s.autopilot.stopAll()
+    letAsk()
+    await ended
+    expect(answers).toEqual([false])
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'app-quit' })
+  })
+
+  for (const cancel of [true, false])
+    it(`the policy of the run before judges its turn ${cancel ? 'on after a Cancel' : 'until the halt, then that of the new run'}`, async () => {
+      let opened = 0
+      const judged: string[] = []
+      const approvalOf = (run: string): RunApproval => ({
+        run,
+        runTemp: `/tmp/run-temp/${run}`,
+        environment: {},
+        facts: { hooksPath: null, hooksActive: false, rebaseUpdateRefs: false, remotes: [], defaultBranch: 'main', configFiles: [], checkoutConfig: false, commonDir: null },
+        setWave: () => undefined,
+        judge: () => {
+          judged.push(run)
+          return Promise.resolve({ outcome: 'allow', rule: 'files-inside-roots', hint: null, targets: [] })
+        },
+        close: () => Promise.resolve(),
+      })
+      const { s, answers, started, letAsk, end, approval } = await rushedStart({ approval: { mode: () => 'on', open: () => Promise.resolve(approvalOf(`policy-${(opened += 1)}`)) } }, async (stand) => {
+        await stand.autopilot.start(PROJECT, EPIC)
+        await settle()
+        stand.tasks = [{ taskId: 'task-1', type: 'local_agent', description: 'Ticket 01' } as unknown as BackgroundTask]
+        stand.emit(result(true))
+        await settle()
+        expect(stand.autopilot.state(PROJECT).status).toBe('stopped')
+      })
+      const judge = async (): Promise<string> => `${(await approval()!.judge({} as never, {} as never)).outcome} by ${judged.at(-1)}`
+      expect(await judge()).toBe('allow by policy-1')
+      const stopped = cancel ? s.autopilot.stop(PROJECT) : null
+      letAsk()
+      await settle()
+      expect(answers).toEqual([!cancel])
+      if (!cancel) {
+        expect(await judge()).toBe('allow by policy-2')
+        end()
+      }
+      await started
+      await stopped
+      expect(await judge()).toBe(cancel ? 'allow by policy-1' : 'allow by policy-2')
+    })
+})
+
 describe('Force stop while the checks of the start run (worfy-polish ticket 567)', () => {
   it('start-cancelled, and the Orchestrator is left alone', async () => {
     let busy: unknown = { turn: true, queued: 0, tasks: [] }
@@ -3918,6 +4021,30 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
       expect(statusLines()).toEqual(['demo/01 done'])
     })
 
+  for (const epic of [EPIC, OTHER])
+    for (const when of ['before', 'during'] as const)
+      it(`the Ticket is done only in a branch ${when} a run of ${epic}: the mark stays until the branch is merged`, async () => {
+        const { s, journals, marksRead } = world([markedRun()])
+        const inBranch = () => (s.tickets = s.tickets.map((each) => (each.num === 1 ? { ...each, state: 'done' as const, fromBranch: 'demo/01' } : each)))
+        if (when === 'before') inBranch()
+        await s.autopilot.start(PROJECT, epic)
+        await settle()
+        inBranch()
+        s.workflowChanged()
+        await settle()
+        expect(marksShown(s)).toEqual(MARK)
+        expect(marksRead()).toEqual(['demo/01'])
+        s.tickets = s.tickets.map((each) => (each.num === 1 ? { ...each, fromBranch: null } : each))
+        for (let read = 0; read < 2; read++) {
+          s.workflowChanged()
+          await settle()
+        }
+        expect(marksShown(s)).toEqual([])
+        expect(marksRead()).toEqual([])
+        const closing = journals.at(-1)!.events.filter((event) => event.kind === 'ticket-status' && event.ticket === '01' && event.state === 'done' && event.inBranch === undefined)
+        expect(closing).toHaveLength(1)
+      })
+
   it('the Ticket is done, untold, as a Wave of its Epic ends: the mark goes, by the one line of the watch', async () => {
     const { s, statusLines, marksRead } = world([markedRun()])
     await s.autopilot.start(PROJECT, EPIC)
@@ -3964,6 +4091,16 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
   /** A run of demo that a restart cut off with 01 and 02 in work, each with an external call without a result. */
   const cutOff: JournalEventFields[] = [{ kind: 'run-started' }, { kind: 'wave-started', wave: 1, tickets: ['01', '02'] }, { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null }]
   const heldTickets = () => Promise.resolve([1, 2].map((ticket) => ({ ticket, actions: ACTIONS })))
+  it('Discard of a cut-off run: a Ticket of its Wave that is done only in a branch gets its mark', async () => {
+    const { s } = world([cutOff], { heldTickets, paused: () => true })
+    done(s, 1, 2)
+    s.tickets = s.tickets.map((each) => (each.num === 2 ? { ...each, fromBranch: 'demo/02' } : each))
+    await s.autopilot.continueCutOff(PROJECT)
+    await s.autopilot.discardCutOff(PROJECT)
+    await settle()
+    expect(marksShown(s)).toEqual([{ epic: EPIC, ticket: 2, actions: ACTIONS }])
+  })
+
   for (const how of ['Resume', 'Discard'] as const)
     it(`${how} of a cut-off run: a Ticket of its Wave that is done by now gets no mark`, async () => {
       const { s, journals } = world([cutOff], { heldTickets, paused: () => true })

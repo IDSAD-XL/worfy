@@ -415,8 +415,9 @@ as a resumed Ticket, even when no other Ticket is ready. A run that has stopped 
 next run of the Epic takes it along. When the next run is starting at that moment, from another machine say, it gets the
 answer too: it has no mark and takes the Ticket in its next Wave. worfy does not check git or GitHub by itself to include a Ticket: it is always the
 person's call (Q4 (a) of the continuity spec). The mark also goes when the Ticket is closed: the `ticket-status` line
-with `done` ends it, whoever closed the Ticket, and a Ticket opened again has none. A Ticket closed while no run went on
-gets that line at the start of the next run. The marks are in the journal, so they outlive a restart of the app: after
+with `done` ends it, whoever closed the Ticket. A Ticket done only in a branch that is not merged keeps its mark: its line
+says `inBranch`, and one more `done` line follows the merge. A Ticket closed while no run goes on gets the line at the start
+of the next run; until then only the Ticket's `Status:` tells it is closed, and "Needs you" asks nothing about it. The marks are in the journal, so they outlive a restart of the app: after
 the restart the last run's state carries them again. While a cut-off run waits for Resume or Discard it shows no mark.
 
 On a Linked machine, Checked, include needs full access: `autopilot.include` is a write call.
@@ -624,7 +625,8 @@ returns one line per violation, and every scenario expects none. The rules:
 - **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. A line that
   repeats a `claimed` says by which claim the run has the Ticket: right before the `side-effects-checked` of that Ticket, and
   otherwise right after `run-started` or `run-continued`, or with `unread`, once per Ticket until the next `run-continued` or
-  `wave-started`. After a Force stop,
+  `wave-started`. A `done` that takes the mark of unknown side effects off may be one line more: right after `run-started`, or
+  after a `done` with `inBranch`. After a Force stop,
   a quit, a Discard, or in a run without `run-stopped` (as after a killed app) the latest changes may be missing, never earlier ones.
 - **I4.** The scenario's run has one `run-stopped` with the expected reason, after the line that reason needs (for example `session-error`
   before `turn-error`). A killed app leaves no `run-stopped`. A run that outlived the fault has a `resumed` line. A quit suspends a run:

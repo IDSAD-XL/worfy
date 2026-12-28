@@ -648,6 +648,12 @@ describe('the mark of Unknown side effects of a Ticket that is done (worfy-polis
     }
   })
 
+  it('stays over a done that only a branch has, and goes by the one after the merge', () => {
+    const inBranch = line('demo', { kind: 'ticket-status', ticket: '01', state: 'done', inBranch: true })
+    expect(marked([first(inBranch)])).toEqual(['demo/01'])
+    expect(marked([first(inBranch, status('demo', 'done'))])).toEqual([])
+  })
+
   it('stays over any other status, and over the Ticket of that number of another Epic', () => {
     for (const state of ['open', 'claimed', 'blocked'] as const) expect(marked([first(status('demo', state))])).toEqual(['demo/01'])
     expect(marked([first(status('other', 'done'))])).toEqual(['demo/01'])

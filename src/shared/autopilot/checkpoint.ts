@@ -71,7 +71,7 @@
 //   Ticket whose Wave was cut off with no read after it (a crash, a Force stop): the Wave may have claimed it anew.
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket or a
-//   ticket-status that says it is done (worfy-polish ticket 567) — and
+//   ticket-status that says it is done, not only in a branch (`inBranch`, worfy-polish ticket 567) — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
 //   resumable, whatever run-stopped names; an included one is, once the Run is no longer cut off. `unheld`: the
 //   included ones, those of the Run before too while this one still has them to take or to carry, that no background task
@@ -350,7 +350,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         // An `open` line does not tell a Ticket opened again from one whose worktree branch could not be read: it says nothing of its
         // claim. Of an Epic the Run is not on, only a branch that was read has one.
         partOf(event.epic).read(event, event.epic === epic)
-        if (event.state === 'done') marks.delete(keyOf(event.epic, event.ticket))
+        if (event.state === 'done' && event.inBranch !== true) marks.delete(keyOf(event.epic, event.ticket))
         if (open === null || event.epic !== epic) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)
         else open.out.delete(event.ticket)
