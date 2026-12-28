@@ -8,10 +8,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ASK_MAX_VERDICTS, ASK_PROMPT_MAX_CHARS, askFolder, askPrompt, gatherMaterial, StoryAsker, storyHeadOf, type AskMaterial, type AskRequest, type AskSources, type StoryAskerDeps } from '../../src/main/stories/ask'
+import { maskQuestion } from '../../src/main/stories/ask-masking'
 import { storyDigest } from '../../src/main/stories/store'
 import { STORY_TOOLS } from '../../src/main/stories/one-shot'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
 import type { StoryAnswer } from '../../src/shared/ipc/stories'
+import type { ReadMaskingSettings } from '../../src/shared/masking/unreadable'
+import { DEFAULT_MASKING } from '../../src/shared/projects/action-templates'
 import type { PrStoryAnswer, StoryFile } from '../../src/shared/stories/schema'
 import type { Capabilities } from '../../src/shared/vendors/capabilities'
 import { removeTestTree } from '../remove'
@@ -83,6 +86,7 @@ function asker(
   material: (request: AskRequest) => Promise<AskMaterial>,
   capabilities: Capabilities = claudeCan,
   commit: string | null = HEAD,
+  masking: () => ReadMaskingSettings = () => ({ ...DEFAULT_MASKING, ownWords: [] }),
 ): StoryAsker {
   const deps: StoryAskerDeps = {
     oneShot: () => (prompt, options) => {
@@ -93,6 +97,7 @@ function asker(
     capabilities: () => Promise.resolve(capabilities),
     runDir: () => join(dir, 'terminal-ai'),
     material,
+    mask: (_request, texts, check) => maskQuestion(join(dir, 'checkout'), masking, texts, check),
     commit: () => Promise.resolve(commit),
     save: (dataDir, key, kept) => {
       expect(dataDir).toBe(join(dir, 'data'))
@@ -107,6 +112,7 @@ const request = (overrides: Partial<AskRequest> = {}): AskRequest => ({
   questionId: 'q-1',
   folder: join(dir, 'checkout'),
   dataDir: join(dir, 'data'),
+  projectId: 'p1',
   key: 'demo-cart/stories/04-cart-total.md',
   vendor: 'claude',
   story: STORY,
@@ -244,6 +250,84 @@ describe('a question about lines of a Code story', () => {
     const answer = { answer: 'The loop skips it.', source: 'code', lines: [{ path: 'src/cart.ts', from: 13, to: 13 }] }
     const outcome = await asker(answer, saved, [], (req) => gatherMaterial(join(dir, 'checkout'), req.story, req.about, sources()), claudeCan, null).ask(request(), () => undefined)
     expect(outcome.status === 'answer' && outcome.answer).toMatchObject({ source: 'code', lines: [] })
+  })
+})
+
+// worfy-polish ticket 532: a question is a request of worfy's own, so no Session masks it.
+describe('the Masking of a question', () => {
+  const EMAIL = 'anna@example.com'
+  const PASSWORD = ['Kq9x', '7Wz2pLm'].join('@')
+  const TOKEN = ['ghp', 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5'].join('_')
+  const WORD = 'Halcyon'
+  /** One value in each place the request is made of. */
+  const material = (): Promise<AskMaterial> =>
+    Promise.resolve({
+      diff: `diff --git a/.env b/.env\n+DATABASE_URL=postgres://app:${PASSWORD}@db.example.com/shop\n`,
+      prText: `Cart for ${WORD}\n\nAsk ${EMAIL}`,
+      ticket: { file: '04-cart-total.md', text: `The key was ${TOKEN}` },
+      verdicts: [`REJECTED: ${EMAIL} is in the log`],
+      missing: [`The diff could not be read: ${EMAIL}`],
+    })
+  const asked = (): AskRequest => request({ code: `const owner = '${EMAIL}'`, question: `Why ${PASSWORD} here, ${WORD}?`, story: { ...STORY, header: { ...STORY.header, title: `Cart of ${WORD}` } } as StoryFile })
+  const all: ReadMaskingSettings = { ...DEFAULT_MASKING, level: 'allPersonal', mode: 'mask', ownWords: [WORD] }
+
+  it('hides every value in the story, the diff, the PR text, the Ticket, the verdicts, the lines and the question', async () => {
+    const recorded: Recorded[] = []
+    const saved: { key: string; answer: StoryAnswer }[] = []
+    const heard: string[] = []
+    // The agent repeats what it got; EMAIL_1 is the rest of the URL behind its password.
+    const answering = asker({ answer: 'Because ‹EMAIL_2› asked ‹WORD_1›; ‹EMAIL_99› is nobody.', source: 'pr', lines: [] }, saved, recorded, material, claudeCan, HEAD, () => all)
+    const outcome = await answering.ask(asked(), (text) => heard.push(text))
+    const prompt = recorded[0]!.prompt
+    for (const value of [EMAIL, PASSWORD, '7Wz2pLm', TOKEN, WORD]) expect(prompt).not.toContain(value)
+    expect(prompt).toContain("const owner = '‹EMAIL_2›'")
+    expect(prompt).toContain('postgres://app:‹PASSWORD_1›')
+    // The model is told what a placeholder is.
+    expect(prompt).toContain('Values written as ‹TYPE_N› were hidden by the person on purpose')
+    // The person reads the values, and the question is kept as it was asked; a name of nobody's stays.
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `Because ${EMAIL} asked ${WORD}; ‹EMAIL_99› is nobody.`, question: `Why ${PASSWORD} here, ${WORD}?` } })
+    expect(saved).toHaveLength(1)
+    expect(heard).toEqual(['Read src/cart.ts'])
+  })
+
+  it('sends nothing and says why when the Masking settings cannot be read', async () => {
+    const recorded: Recorded[] = []
+    const saved: { key: string; answer: StoryAnswer }[] = []
+    const outcome = await asker({ answer: 'x', source: 'none', lines: [] }, saved, recorded, material, claudeCan, HEAD, () => {
+      throw new Error('settings.json was damaged')
+    }).ask(asked(), () => undefined)
+    expect(outcome).toMatchObject({ status: 'failed' })
+    expect(outcome.status === 'failed' && outcome.reason).toContain('settings.json was damaged')
+    expect(recorded).toEqual([])
+    expect(saved).toEqual([])
+  })
+
+  it('sends the texts as they are with Masking off and on «Detect only», without the line about placeholders', async () => {
+    for (const settings of [{ ...all, level: 'off' as const }, { ...all, mode: 'detect' as const }]) {
+      const recorded: Recorded[] = []
+      await asker({ answer: 'x', source: 'none', lines: [] }, [], recorded, material, claudeCan, HEAD, () => settings).ask(asked(), () => undefined)
+      for (const value of [EMAIL, PASSWORD, TOKEN, WORD]) expect(recorded[0]!.prompt).toContain(value)
+      expect(recorded[0]!.prompt).not.toContain('‹TYPE_N›')
+    }
+  })
+
+  it('refuses a diff with more values than Masking takes, by its name, and does not hold the app for it', async () => {
+    const recorded: Recorded[] = []
+    const many = Array.from({ length: 9_000 }, (_, at) => `+user${String(at)}@example.com`).join('\n')
+    const outcome = await asker({ answer: 'x', source: 'none', lines: [] }, [], recorded, async () => ({ ...(await material()), diff: many.slice(0, 190_000) }), claudeCan, HEAD, () => all).ask(asked(), () => undefined)
+    expect(outcome.status === 'failed' && outcome.reason).toContain('the diff of the PR')
+    expect(outcome.status === 'failed' && outcome.reason).not.toContain('epic')
+    expect(recorded).toEqual([])
+  })
+
+  it('cuts a long part after a whole line, so no half of a value goes', async () => {
+    const line = `+KEY=${TOKEN}\n`
+    const long = { ...sources(), prDiff: () => Promise.resolve(line.repeat(Math.ceil(210_000 / line.length))) }
+    const { diff } = await gatherMaterial(join(dir, 'checkout'), STORY, { ticket: '04', step: 2 }, long)
+    const lines = diff!.split('\n')
+    expect(lines.at(-1)).toContain('(cut: longer than 200000 characters)')
+    expect(new Set(lines.slice(0, -1))).toEqual(new Set([line.trimEnd()]))
+    expect(diff!.length).toBeGreaterThan(199_000)
   })
 })
 
