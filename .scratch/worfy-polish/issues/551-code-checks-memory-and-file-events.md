@@ -27,6 +27,7 @@ Source: нехватка памяти у владельца 2026-12-28 в 05:56 
 ## Готово, когда
 
 - [x] Числа до и после: память, время, созданные файлы на один worktree.
+  - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, both compilers alike on 18 deliberate mistakes · mac - · 642687ee6aff794fb3b5559e0f539a1085a489fc
 - [ ] CI зелёный на трёх системах; внесённая ошибка типа красит CI.
 
 ## Где в коде
