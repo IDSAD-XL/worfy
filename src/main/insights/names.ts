@@ -7,7 +7,7 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { PrivateNames } from './clean'
+import { NAME_KINDS, type NameKind, type PrivateNames } from './clean'
 
 export interface NamedProject {
   id: string
@@ -19,8 +19,10 @@ export interface NameSources {
   projects: () => readonly NamedProject[]
   /** The own words of Masking of a Project; throws when they are lost. */
   ownWords: (projectId: string) => readonly string[]
-  /** The names of the Epics worfy knows of now. */
+  /** The names of the Epics worfy has read. */
   epics: () => readonly string[]
+  /** The Linked machines, with where they answer. */
+  machines: () => readonly { name: string; address: string }[]
   home: string
   user: string
   host: string
@@ -65,13 +67,20 @@ export function remoteNames(url: string): { repository: string; owners: string[]
   return { repository: parts.at(-1) ?? '', owners: host === null ? [] : parts.slice(0, -1), host }
 }
 
-/** Reads the names, asking git by the way: the app asks it in the background, the quit waits for each answer. */
-function* gather(sources: NameSources): Generator<Question, PrivateNames, GitAnswer> {
+/** Reads the names, asking git by the way: the app asks it in the background, the quit waits for each answer. `inTime` throws when there is no time left. */
+function* gather(sources: NameSources, inTime: () => void = () => undefined): Generator<Question, PrivateNames, GitAnswer> {
   const projects = sources.projects()
   const names = { project: new Set<string>(), branch: new Set<string>(sources.epics()), user: new Set<string>(), machine: new Set<string>() }
   const folders = new Set<string>([sources.home, ...sources.folders])
-  names.user.add(sources.user).add(basename(sources.home))
+  const person = (name: string): void => {
+    names.user.add(name)
+    // A name alone, `Ann` of `Ann Lee`; not a word of worfy's own lines, `Will`.
+    for (const part of name.split(/\s+/)) if (part.length > 2 && !/^(?:will|may|can|mark|art)$/i.test(part)) names.user.add(part)
+  }
+  person(sources.user)
+  person(basename(sources.home))
   names.machine.add(sources.host).add(sources.host.split('.')[0] ?? '')
+  for (const { name, address } of sources.machines()) names.machine.add(name).add(address)
 
   function* repository(folder: string): Generator<Question, boolean, GitAnswer> {
     const refs = yield { folder, args: ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'] }
@@ -88,9 +97,7 @@ function* gather(sources: NameSources): Generator<Question, PrivateNames, GitAns
     for (const line of settings.stdout.split(/\r?\n/)) {
       const [, key = '', value = ''] = /^(\S+) (.*)$/.exec(line) ?? []
       if (key === 'user.name') {
-        names.user.add(value)
-        // A name alone, `Ann` of `Ann Lee`; not a word of worfy's own lines, `Will`.
-        for (const part of value.split(/\s+/)) if (part.length > 2 && !/^(?:will|may|can|mark|art)$/i.test(part)) names.user.add(part)
+        person(value)
       } else if (value !== '') {
         const { repository: own, owners, host } = remoteNames(value)
         names.project.add(own)
@@ -104,10 +111,13 @@ function* gather(sources: NameSources): Generator<Question, PrivateNames, GitAns
   for (const { id, name, path } of projects) {
     names.project.add(id).add(name).add(basename(path))
     folders.add(path)
+    inTime()
+    for (const epic of epicFolders(path)) names.branch.add(epic)
     if (!existsSync(path) || (yield* repository(path))) continue
     // A folder above several repositories (ADR-0045).
     const inside = readdirSync(path, { withFileTypes: true }).filter((entry) => existsSync(join(path, entry.name, '.git')))
     for (const { name: folder } of inside.slice(0, REPOSITORIES_MAX)) {
+      inTime()
       names.project.add(folder)
       folders.add(join(path, folder))
       yield* repository(join(path, folder))
@@ -122,6 +132,40 @@ function* gather(sources: NameSources): Generator<Question, PrivateNames, GitAns
   }
 }
 
+/** The Epics of a Project by the names of their folders: worfy may not have read its workflow yet, or could not. */
+function epicFolders(root: string): string[] {
+  try {
+    return readdirSync(join(root, '.scratch'), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? [entry.name] : []))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Every name read since worfy started. A Project taken off the list, a branch deleted or a machine no longer linked is
+ * still in the lines before that, and in what worfy says of taking it off.
+ */
+export class KnownNames {
+  private readonly folders = new Set<string>()
+  private readonly names: Record<NameKind, Set<string>> = { project: new Set(), branch: new Set(), user: new Set(), machine: new Set() }
+  private readonly ownWords = new Set<string>()
+
+  /** A Project as it came into the list, before git was asked of it. */
+  addProject({ id, name, path }: NamedProject): void {
+    this.folders.add(path)
+    this.names.project.add(id).add(name).add(basename(path))
+  }
+
+  /** Adds what was read now; answers all that is known. */
+  add({ folders, names, ownWords }: PrivateNames): PrivateNames {
+    for (const folder of folders) this.folders.add(folder)
+    for (const kind of NAME_KINDS) for (const name of names[kind]) this.names[kind].add(name)
+    for (const word of ownWords) this.ownWords.add(word)
+    const { project, branch, user, machine } = this.names
+    return { folders: [...this.folders], names: { project: [...project], branch: [...branch], user: [...user], machine: [...machine] }, ownWords: [...this.ownWords] }
+  }
+}
+
 /** Without the GIT_* variables of the caller, which would point each call at one repository; English, for the one answer read. */
 function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:GIT_|LC_ALL$|LANGUAGE$)/i.test(key)))
@@ -131,7 +175,7 @@ const gitArgs = ({ folder, args }: Question): string[] => ['-C', folder, '-c', '
 
 const askGit = (question: Question): Promise<GitAnswer> =>
   new Promise((resolve) => {
-    execFile('git', gitArgs(question), { env: gitEnv(), timeout: GIT_MS, maxBuffer: BYTES_MAX, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) =>
+    execFile('git', gitArgs(question), { env: gitEnv(), timeout: GIT_MS, killSignal: 'SIGKILL', maxBuffer: BYTES_MAX, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) =>
       resolve({ code: error === null ? 0 : typeof error.code === 'number' ? error.code : null, stdout, stderr }),
     )
   })
@@ -144,14 +188,17 @@ export async function readNames(sources: NameSources, ask: (question: Question) 
 }
 
 /** The names at once, for the quit; throws when git takes longer than the quit may wait. */
-export function readNamesNow(sources: NameSources): PrivateNames {
-  const until = performance.now() + GIT_AT_QUIT_MS
-  const reading = gather(sources)
+export function readNamesNow(sources: NameSources, within = GIT_AT_QUIT_MS): PrivateNames {
+  const until = performance.now() + within
+  const left = (): number => {
+    const ms = until - performance.now()
+    if (ms < 1) throw new Error('git did not name the branches in time')
+    return Math.ceil(ms)
+  }
+  const reading = gather(sources, () => void left())
   let step = reading.next()
   while (!step.done) {
-    const left = until - performance.now()
-    if (left < 1) throw new Error('git did not name the branches in time')
-    const { status, stdout, stderr } = spawnSync('git', gitArgs(step.value), { env: gitEnv(), timeout: Math.ceil(left), maxBuffer: BYTES_MAX, encoding: 'utf8', windowsHide: true })
+    const { status, stdout, stderr } = spawnSync('git', gitArgs(step.value), { env: gitEnv(), timeout: left(), killSignal: 'SIGKILL', maxBuffer: BYTES_MAX, encoding: 'utf8', windowsHide: true })
     step = reading.next({ code: status, stdout: stdout ?? '', stderr: stderr ?? '' })
   }
   return step.value

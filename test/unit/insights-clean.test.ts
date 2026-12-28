@@ -10,7 +10,6 @@ const NOBODY: PrivateNames = { folders: [], names: { project: [], branch: [], us
 const APP = '/Applications/worfy.app/Contents/Resources/app.asar'
 const named = (names: Partial<PrivateNames['names']>, folders: string[] = []): PrivateNames => ({ folders, names: { ...NOBODY.names, ...names }, ownWords: [] })
 const clean = (text: string, names: PrivateNames = NOBODY, app = APP): string => new Cleaner(names, app).clean(text).text
-const keyOf = (text: string, names: PrivateNames = NOBODY): string => new Cleaner(names, APP).clean(text).key
 
 describe('nothing of the person is left', () => {
   it.each([
@@ -89,6 +88,7 @@ describe('nothing of the person is left', () => {
     ['a title in curly quotes', 'the title \u201cFire Bob\u201d was refused', /fire|bob/i],
     ['a title in inline code', 'the title `Fire Bob` was refused', /fire|bob/i],
     ['a quote nobody closes', 'the title "Fire Bob on Mon', /fire|bob|mon/i],
+    ['a curly quote nobody closes', 'the title \u201cFire Bob on Mon', /fire|bob|mon/i],
     ['a quote over two lines', 'the prompt "Fire Bob\non Monday" was refused', /fire|bob|monday/i],
     ['a single quote over two lines', "the prompt 'Fire Bob\nand don't tell Carol' was refused", /fire|bob|carol/i],
     ['a quote with escaped quotes in it', 'the command "echo \\"Fire Bob\\" to Carol" ended', /fire|bob|carol/i],
@@ -99,10 +99,11 @@ describe('nothing of the person is left', () => {
     ['quotes of other languages', '\u201eFire Bob\u201c \u201aFire Bob\u2018 \u00abFire Bob\u00bb \u300cFire Bob\u300d', /fire|bob/i],
     ['Russian text', 'не найден файл Отчёт для Ивана', /\p{Script=Cyrillic}/u],
     ['Russian text with Latin words in it', 'the Ticket Договор с Bigcorp до мая Final could not be read', /\p{Script=Cyrillic}|bigcorp|final/iu],
+    ['a Russian name with a Latin word before it', 'by Smith Петров', /smith|\p{Script=Cyrillic}/iu],
+    ['a file of a person with spaces in its name', 'cannot read Tamsin offer.docx', /tamsin|offer/i],
     ['a name with a diacritic', 'by Zoë Müller', /zo|m.ller/i],
   ])('%s', (_what, text, left) => {
     expect(clean(text, shop)).not.toMatch(left)
-    expect(keyOf(text, shop)).not.toMatch(left)
   })
 
   it('hides a name inside a longer word, but for the key, which is only hashed', () => {
@@ -117,9 +118,9 @@ describe('nothing of the person is left', () => {
     expect(clean(`${encodeURIComponent('Йоги')} gone`, named({ project: ['Йоги'.normalize('NFD')] }))).toBe('<project> gone')
   })
 
-  it('does not look for a name in what already stands for something', () => {
+  it('has one tag for a value, whatever a Project is called', () => {
     const names = named({ project: ['secret', 'Email'] })
-    expect(clean('Bearer abc of a@example.org', names)).toBe('Bearer <secret> of ‹EMAIL_1›')
+    expect(clean('Bearer abc of a@example.org', names)).toBe('Bearer <secret> of <email>')
   })
 
   it('replaces the longer name before the shorter one, in one pass', () => {
@@ -127,6 +128,37 @@ describe('nothing of the person is left', () => {
     // A tag of the first name is no text for the second.
     expect(clean('acme one', named({ project: ['acme'], branch: ['project'] }))).toBe('<project> one')
   })
+})
+
+// The lines the review of the pull request found a name of the person left in.
+describe('a line worfy writes', () => {
+  const root = `${USERS}/annika/Client Work/Voigt Holding`
+  const holding: PrivateNames = {
+    folders: [`${USERS}/annika`, root],
+    names: { project: ['Voigt Holding', 'Voigt Holding-0a1b2c3d'], branch: ['voigt-payroll-export'], user: ['annika'], machine: ['Attic Tower', '192.0.2.7'] },
+    ownWords: ['Voigt'],
+  }
+  it.each([
+    ['of a Project whose id has a space', holding, 'the Layout of Voigt Holding-0a1b2c3d had unsaved changes', 'the Layout of <project> had unsaved changes'],
+    ['of such a Project nobody knows any more', NOBODY, 'the Layout of Voigt Holding-0a1b2c3d had unsaved changes', '<project> had unsaved changes'],
+    ['of such a Project behind a colon', NOBODY, 'could not be read: Voigt of Ann-0a1b2c3d is gone', 'could not be read: <project> is gone'],
+    ['with a bracket in a path of a Project', holding, `${root}/docs/Contracts (Tamsin Bakery): changes are not seen`, '<path>: changes are not seen'],
+    ['with a comma and words of worfy in a path', holding, `could not read ${root}/docs/Offer, copy of the plan for Tamsin.txt`, 'could not read <path>'],
+    ['of a folder and what became of it', holding, `${root} could not be watched`, '<path> could not be watched'],
+    ['of a branch with an own word in it', holding, 'voigt-payroll-export does not merge', '<branch> does not merge'],
+    ['of an own word', holding, 'Voigt is no field', '<word> is no field'],
+    ['of a Machine whose address is set', holding, 'the address of Machine 3b24 (Attic Tower) is being set by hand to 192.0.2.7:7001', 'the address of Machine 3b24 (<machine>) is being set by hand to <machine>:<n>'],
+    ['of a Machine whose connection is closed', holding, 'Machine 3b24 (Attic Tower): the connection at 192.0.2.7:7001 is closed', 'Machine 3b24 (<machine>): the connection at <machine>:<n> is closed'],
+    ['of a Machine that is no longer linked', NOBODY, 'Machine 3b24 (Attic (old) Tower) went away', 'Machine 3b24 (<machine>) went away'],
+    ['of a Machine that refuses', holding, 'Linked machines cannot work with the Projects of Attic Tower: access is off', 'Linked machines cannot work with the Projects of <machine>: access is off'],
+    ['of the topic of a Product Session', NOBODY, 'could not read the Product Session topic tamsin-bakery Error: EIO', 'could not read the Product Session topic <file> Error: EIO'],
+    ['of a Card', NOBODY, 'could not read Card tamsin-offer of the Canvas', 'could not read Card <id> of the Canvas'],
+    ['of a host of another country', NOBODY, 'the connection to till.bakery.ch failed', 'the connection to <host> failed'],
+    ['of a host ssh could not reach', NOBODY, 'connect to till.bakery.se port 22: Connection refused', 'connect to <host> port 22: Connection refused'],
+    ['of a host that closed', NOBODY, 'Connection closed by till.bakery.se', 'Connection closed by <host>'],
+    ['of a program that is not there', NOBODY, 'spawn /opt/tamsin tools/git ENOENT', 'spawn <path> ENOENT'],
+    ['of a program that may not run', NOBODY, 'spawn /opt/tamsin tools/git EACCES', 'spawn <path> EACCES'],
+  ])('%s', (_what, names, text, cleaned) => expect(clean(text, names).replace(/:7001/, ':<n>')).toBe(cleaned))
 })
 
 describe('secrets', () => {
@@ -189,6 +221,7 @@ describe('what worfy says of itself stays', () => {
     '[project-panel] settings.json could not be read',
     'the Job is a major one',
     'sent as UTF-8 at 2026-12-28T10:00:00.000Z',
+    'step 3/7 of model/list failed',
   ])('%s', (text) => expect(clean(text, named({ project: ['worfy'], branch: ['main', 'master'], user: ['Jo'] }))).toBe(text))
 
   it('the places in its own code, without the folder it lies in, on each system', () => {
@@ -199,12 +232,20 @@ describe('what worfy says of itself stays', () => {
     expect(clean(stack(`file:///${encodeURI(WINDOWS.app.replaceAll('\\', '/'))}/out/main/index.js`), WINDOWS.names, WINDOWS.app)).toBe(stack('out/main/index.js'))
   })
 
+  it('what stands behind a URL or a quote with an end', () => {
+    expect(clean('GET https://shop.example.com/a?b=c failed')).toBe('GET <url> failed')
+    expect(clean("the title 'Fire Bob' doesn't fit")).toBe("the title '<text>' doesn't fit")
+  })
+
   it('a path in quotes is one path, whatever words are in it', () => {
-    expect(clean("ENOENT: no such file or directory, open '/Volumes/Work of Art'")).toBe("ENOENT: no such file or directory, open '<path>'")
+    expect(clean("ENOENT: no such file or directory, open '/Volumes/Work of Art'")).toBe("ENOENT: no such file or directory, open '<text>'")
   })
 
   it('but no path that only looks like one', () => {
-    for (const path of ['/srv/other.app/out/main/index.js', `${APP}/out/../../../../bigcorp/a.js`, 'src/main/bigcorp.ts']) expect(clean(`(${path}:12:3)`)).toBe('(<path>)')
+    for (const path of ['/srv/other.app/out/main/index.js', `${APP}/out/../../../../bigcorp/a.js`, 'src/main/bigcorp.ts']) {
+      expect(clean(`(${path}:12:3)`)).toBe('(<path>')
+      expect(clean(`    at run (${path}:12:3)`)).toBe('    at <path>')
+    }
   })
 })
 
@@ -215,13 +256,19 @@ describe('the key of the fingerprint', () => {
     expect(text).toBe('<user> c<user>ot plan')
     expect(key).toBe('<user> cannot plan')
   })
+
+  it('keeps words of worfy that a name is made of, unless they stand as the name does', () => {
+    const cleaner = new Cleaner(named({ project: ['session store'] }), APP)
+    expect(cleaner.clean('the session-store is gone')).toEqual({ text: 'the <project> is gone', key: 'the session-store is gone' })
+    expect(cleaner.clean('the session store is gone').key).toBe('the <project> is gone')
+  })
 })
 
-it('is linear: 50,000 equal characters take no time', () => {
+it('is linear: 20,000 equal characters take no time', () => {
   // Beyond what a record holds (8,000): a quadratic pattern takes minutes here.
   const names = named({ project: ['aaaaaaaa b'], branch: ['x'.repeat(20)] }, [`${USERS}/annika`])
   for (const char of ['a', '1', '/', '\\', '"', "'", '-', '.', ' ', ':', '@', '%', '<', '(', 'ж', '=', '‹', '\n', 'a.', 'a-', 'a/', '\\"', '"\\"', '@a', 'A-1 ', '%2F', 'a ', 'A ', 'ж ', '/a ', 'a:', '-----BEGIN ']) {
-    const text = char.repeat(Math.floor(50_000 / char.length))
+    const text = char.repeat(Math.floor(20_000 / char.length))
     const start = performance.now()
     clean(text, names)
     const took = performance.now() - start

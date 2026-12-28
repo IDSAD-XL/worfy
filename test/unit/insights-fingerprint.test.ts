@@ -6,12 +6,16 @@ import { resolveConfig } from 'electron-vite'
 import { describe, expect, it } from 'vitest'
 import { Cleaner } from '../../src/main/insights/clean'
 import { AUTOPILOT_STOP_REASONS } from '../../src/shared/autopilot/cycle'
-import { autopilotStop, fingerprintOf, isErrorStop, logError, mainThreadBlocks, processGone, STOP_IS_ERROR, templateOf, worfyFunctions } from '../../src/shared/insights/fingerprint'
+import { autopilotStop, fingerprintOf, isErrorStop, keyWords, logError, mainThreadBlocks, processGone, STOP_IS_ERROR, templateOf, worfyFunctions } from '../../src/shared/insights/fingerprint'
 import { linesOf, LINUX, MAC, WINDOWS, type Person } from '../insights-people'
 
 const sha256 = (text: string): string => hash('sha256', text, 'hex')
 const labelOf = (line: string): string => /^\[([^\]]+)\]/.exec(line)![1]!
-const errorOf = (line: string, person: Person): ReturnType<typeof logError> => logError(labelOf(line), new Cleaner(person.names, person.app).clean(line).key)
+const said = (line: string): string => line.slice(labelOf(line).length + 3)
+function errorOf(line: string, person: Person): ReturnType<typeof logError> {
+  const { text, key } = new Cleaner(person.names, person.app).clean(said(line))
+  return logError(labelOf(line), text, key)
+}
 const printOf = (line: string, person = MAC): string => fingerprintOf(errorOf(line, person), sha256)
 
 describe('one error on several computers', () => {
@@ -32,25 +36,80 @@ describe('one error on several computers', () => {
   })
 })
 
+// What differs from computer to computer: the names, and which of them are words worfy itself uses; and the build.
+describe('one error under other names and in another build', () => {
+  const people: readonly Person[] = [
+    MAC,
+    WINDOWS,
+    {
+      ...LINUX,
+      project: 'session',
+      projectId: 'session-55aa66bb',
+      branch: 'update',
+      epic: 'store',
+      owner: 'Window',
+      repository: 'docs',
+      title: 'the "best" of June',
+      names: {
+        ...LINUX.names,
+        names: { ...LINUX.names.names, project: ['session', 'session-55aa66bb', 'docs', 'Layout'], branch: ['update', 'store', 'window', 'error', 'docs/Session/store'], user: ['tove', 'Will', 'read', 'Window'] },
+        ownWords: ['Saltmarsh', 'failed', 'Autopilot'],
+      },
+    },
+  ]
+  const lines = ({ root, projectId, repository, owner, title, epic, branch, app, otherComputer }: Person, build: number): string[] => {
+    const frame = (name: string): string => `    at ${name} (${app}${app.includes('\\') ? '\\out\\main\\' : '/out/main/'}index.js:${build}:7)`
+    return [
+      `[docs] could not read the documents of the store TypeError: x is null\n${frame(`readDocs$${build}`)}\n${frame(`Session.update$${build}`)}\n${frame('async Store.window')}`,
+      `[agent] the session could not keep the store of ${projectId}: it failed to read the update`,
+      `[docs] ${root} could not be watched`,
+      `[docs] changes of ${root}/docs/Contracts (${title}).md: the Layout failed to read them`,
+      `[update] the session of ${owner}/${repository} failed: read error`,
+      `[link] Machine 3b241101-e2bb-4255-8caf-962a962a962a (${otherComputer}): the connection is closed`,
+      `[stories] the update of "${title}" could not be read`,
+      `[agent] ${projectId}: the window failed`,
+      `[continuity] the session of ${epic}/02 failed`,
+      `[update] the update of ${epic === 'store' ? 'docs/Session/store' : branch} failed`,
+      `[terminal] spawn /opt/${owner} tools/git ENOENT`,
+      `[terminal] spawn /opt/${owner} tools/git EACCES`,
+    ]
+  }
+
+  it.each(lines(MAC, 1).map((line, index) => [line.split('\n', 1)[0]!.slice(0, 40), index] as const))('%s', (_line, index) => {
+    const keys = people.flatMap((person) => [3500, 3522].map((build) => errorOf(lines(person, build)[index]!, person).key))
+    for (const key of keys) expect(key).toEqual(keys[0])
+  })
+
+  it('and each line stays an error of its own', () => {
+    expect(new Set(lines(MAC, 1).map((line) => printOf(line))).size).toBe(lines(MAC, 1).length)
+  })
+})
+
 describe('a line of the log', () => {
   it('has another fingerprint with another label', () => expect(printOf('[update] it failed')).not.toBe(printOf('[link] it failed')))
 
   it.each([
     ['numbers', 'took 12 ms after 3.5 s', 'took <n> ms after <n> s'],
-    ['ids', 'run 2026-12-28T09-15-02-113Z-a1b2c3 of terminal-12ab34 at 71e3506', 'run <time> of <id> at <id>'],
     ['times', 'until 2026-12-28T09:15:02.113Z', 'until <time>'],
-    ['quoted texts', 'a "b c" d \'e\' or `f`', 'a <text> d <text> or <text>'],
-    ['a quote that was cut', 'a "b c', 'a <text>'],
-    ['the values Masking hid', 'of ‹EMAIL_12›, ‹API_KEY_1› and ‹UUID_3›', 'of <email>, <secret> and <id>'],
-    ['a list', 'of <project>, <project> and <project>', 'of <project>'],
-    ['only the first line', 'it failed\n  of someone', 'it failed'],
+    ['any line but the first', 'it failed\n  of someone', 'it failed'],
   ])('the template is without %s', (_what, text, template) => expect(templateOf(text)).toBe(template))
 
-  it('keeps an apostrophe', () => expect(templateOf("it doesn't fit")).toBe("it doesn't fit"))
+  it.each([
+    ['the kind of a value', ['of <project> failed', 'of <branch> failed', 'of <text> failed'], 'of * failed'],
+    ['what is written beside it', ['at (<path>): failed', 'at "<text>" failed', "at '<text>', failed", 'at x=<id> failed'], 'at * failed'],
+    ['how many there are', ['of <project> failed', 'of <project>, <project> and <branch> failed', 'of <text> 12 <id> failed'], 'of * failed'],
+    ['the numbers', ['took 12 ms', 'took 3.5 ms', 'took 1,000 ms'], 'took * ms'],
+    ['the case of the letters and the marks', ['It failed: ENOENT.', 'it failed (enoent)'], 'it failed enoent'],
+    ['any line but the first', ['it failed', 'it failed\n  of someone'], 'it failed'],
+  ])('the key is without %s', (_what, texts, words) => {
+    for (const text of texts) expect(keyWords(text)).toBe(words)
+  })
+
+  it('the key keeps the words of worfy', () => expect(keyWords("it doesn't fit the read-only window")).toBe("it doesn't fit the read-only window"))
 })
 
 describe('an exception', () => {
-  const stack = (frames: string[], message = '[agent] it failed TypeError: x is null'): string => [message, ...frames.map((frame) => `    at ${frame}`)].join('\n')
+  const stack = (frames: string[], message = 'it failed TypeError: x is null'): string => [message, ...frames.map((frame) => `    at ${frame}`)].join('\n')
   const own = (name: string, line = 1): string => `${name} (out/main/index.js:${line}:2)`
 
   it('is its type and the first five functions of worfy, without the places in them', () => {
@@ -58,8 +117,14 @@ describe('an exception', () => {
     const error = logError('agent', stack(names.map((name) => own(name))))
     expect(error).toMatchObject({ kind: 'exception', functions: ['a', 'B.c', 'D.e', 'F', 'g'] })
     expect(error.key).toEqual(['agent', 'TypeError', 'a', 'B.c', 'D.e', 'F', 'g'])
-    expect(logError('agent', stack(names.map((name, index) => own(name, 100 + index)), '[agent] later TypeError: y is null')).key).toEqual(error.key)
-    expect(logError('agent', stack([own('a')], '[agent] x RangeError: y')).key).not.toEqual(logError('agent', stack([own('a')])).key)
+    expect(logError('agent', stack(names.map((name, index) => own(name, 100 + index)), 'later TypeError: y is null')).key).toEqual(error.key)
+    expect(logError('agent', stack([own('a')], 'x RangeError: y')).key).not.toEqual(logError('agent', stack([own('a')])).key)
+  })
+
+  it('is the same in another build, whose bundler numbers the names in another way', () => {
+    const of = (names: string[]): readonly string[] => logError('agent', stack(names.map((name) => own(name)))).key
+    expect(of(['git$2', 'Store$1.read', 'Store.of$12', 'async Hub$3.open', '$a.b$c'])).toEqual(['agent', 'TypeError', 'git', 'Store.read', 'Store.of', 'Hub.open', '$a.b$c'])
+    expect(of(['git', 'Store$4.read'])).toEqual(of(['git$2', 'Store.read']))
   })
 
   it('does not take the functions of others', () => {

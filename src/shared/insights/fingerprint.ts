@@ -3,16 +3,14 @@
 //
 //   an Autopilot stop, a process that ended   the kind and the code of the reason, the type of the process
 //   an exception with a stack                 the label, the type of the error and the first functions of worfy
-//   a labelled line of the log                the label and the template of its text: what differs from case to case
-//                                             (numbers, paths, ids, quoted text, names) is replaced with its kind
+//   a labelled line of the log                the label and worfy's own words in its text: what differs from case to case
+//                                             (numbers, paths, ids, quoted text, names) is left out
 //   blocks of the main thread                 the label of the task, from BLOCKS_A_DAY of them or one of LONG_BLOCK_MS
 //
 // The texts come here already cleaned (src/main/insights/clean.ts): the names, paths and values of a person are tags like
-// <project> or placeholders of Masking. No DOM, no Node API; the hash comes in, for SHA-256 of the Web Crypto API answers
+// <project>. No DOM, no Node API; the hash comes in, for SHA-256 of the Web Crypto API answers
 // only later and that of Node is not here.
 import type { AutopilotStopReason } from '../autopilot/cycle'
-import { VALUE_TYPES } from '../masking/categories'
-import { parsePlaceholder, PLACEHOLDER } from '../masking/placeholders'
 import { FUNCTION_MAX, FUNCTIONS_MAX, TEXT_MAX, type ErrorGroup, type ErrorKind } from './schema'
 
 /** The number of this set of rules: a change of any of them that changes a fingerprint raises it. */
@@ -93,8 +91,10 @@ export const mainThreadBlocks = (label: string, lengths: readonly number[]): Err
 
 /** `at fn (out/main/index.js:12:3)`: a frame in the code of worfy, whose folder the cleaning has taken off. */
 const FRAME = /^\s{0,16}at (?:async )?(?:new )?([^\s()]{1,200})(?: \[as [^\]\n]{1,200}\])? \((?:out|src)\/[^()\n]{1,400}\)$/
-/** The name of a function: words of code with dots between; a name of a person's in it is a tag by now. */
+/** The name of a function: words of code with dots between, `Object.<anonymous>`. */
 const FUNCTION = /^(?:[\w$#]|<[a-z]+>)+(?:\.(?:[\w$#]|<[a-z]+>)+)*$/
+/** What the bundler puts behind a name two files have, `git$2`: another build gives another number. */
+const SUFFIX_OF_BUILD = /\$\d+(?=\.|$)/g
 /** An `at …` line of a stack, of worfy or not. */
 const ANY_FRAME = /^\s{0,16}at \S/
 const ERROR_TYPE = /(?:^|[\s([])([A-Z][A-Za-z0-9_$]{0,60}(?:Error|Exception))(?=[:\s[]|$)/
@@ -104,48 +104,42 @@ export function worfyFunctions(text: string): string[] {
   const functions: string[] = []
   for (const line of text.split('\n')) {
     const name = FRAME.exec(line)?.[1]
-    if (name !== undefined && FUNCTION.test(name)) functions.push(name.slice(0, FUNCTION_MAX))
+    if (name !== undefined && FUNCTION.test(name)) functions.push(name.replace(SUFFIX_OF_BUILD, '').slice(0, FUNCTION_MAX))
     if (functions.length === FUNCTIONS_MAX) break
   }
   return functions
 }
 
-const QUOTED = [/"[^"\n]*(?:"|$)/g, /`[^`\n]*(?:`|$)/g, /(?<![\p{L}\p{N}])'[^'\n]*(?:'(?![\p{L}\p{N}])|$)/gu, /\u201c[^\u201d\n]*(?:\u201d|$)/g, /\u00ab[^\u00bb\n]*(?:\u00bb|$)/g]
-/** A run of letters and digits of six characters or more with both: an id, the short hash of a commit. */
-const ID = /(?<![A-Za-z0-9_<-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[A-Za-z0-9_-]{6,}/g
-/** Two or more of the same tag in a row: how many there were differs from case to case. */
-const REPEATED = /(<[a-z]+>)(?:(?:, | and |, and | |,)\1)+/g
-
-/** The tag of a value Masking hid: which detector found a key first differs with what stands around it. */
-function tagOf(placeholder: string): string {
-  const type = parsePlaceholder(placeholder)?.type
-  if (type === undefined) return '<text>'
-  const category = VALUE_TYPES[type]
-  return category === 'secrets' ? '<secret>' : category === 'identifiers' ? '<id>' : `<${type.replaceAll('_', '').toLowerCase()}>`
-}
-
 /** A cleaned text with what differs from case to case replaced by its kind; the first line only. */
-export function templateOf(text: string): string {
-  let template = text.split('\n', 1)[0] ?? ''
-  for (const pattern of QUOTED) template = template.replace(pattern, '<text>')
-  return template
-    .replace(PLACEHOLDER, tagOf)
+export const templateOf = (text: string): string =>
+  (text.split('\n', 1)[0] ?? '')
     .replace(/\d{4}-\d\d-\d\dT[\dA-Za-z:.-]*/g, '<time>')
-    .replace(ID, '<id>')
     .replace(/\d+(?:[.,:]\d+)*/g, '<n>')
-    .replace(REPEATED, '$1')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, TEXT_MAX)
+
+/**
+ * The words of the first line of a cleaned text that are worfy's own, with one `*` for whatever stands between them. What
+ * a value is, how many there are and how they are written differs from computer to computer, so none of that is left.
+ */
+export function keyWords(text: string): string {
+  const words = (text.split('\n', 1)[0] ?? '').split(/\s+/).map((word) => (/<[a-z]+>|\d/.test(word) ? '*' : word.replace(/^[^\p{L}*]+|[^\p{L}*]+$/gu, '').toLowerCase()))
+  return words
+    .filter((word) => word !== '')
+    .join(' ')
+    .replace(/\*(?: (?:and |or )?\*)+/g, '*')
 }
 
-/** The error of one record of the log: an exception when its stack names a function of worfy, else a line. */
-export function logError(label: string, text: string): ErrorIdentity {
-  const said = text.startsWith(`[${label}]`) ? text.slice(label.length + 2).trimStart() : text
-  const template = templateOf(said)
-  const functions = worfyFunctions(said)
-  if (functions.length === 0) return { kind: 'log', label, template, functions, key: [label, template] }
-  const lines = said.split('\n')
+/**
+ * The error of one record of the log, by its label and what it says behind that: an exception when its stack names a function
+ * of worfy, else a line. `text` is what the Report shows; `key`, the same text for the fingerprint (clean.ts says how they differ).
+ */
+export function logError(label: string, text: string, key = text): ErrorIdentity {
+  const template = templateOf(text)
+  const functions = worfyFunctions(key)
+  if (functions.length === 0) return { kind: 'log', label, template, functions, key: [label, keyWords(key)] }
+  const lines = key.split('\n')
   const head = lines.slice(0, lines.findIndex((line) => ANY_FRAME.test(line))).join('\n')
   return { kind: 'exception', label, template, functions, key: [label, ERROR_TYPE.exec(head)?.[1] ?? 'Error', ...functions] }
 }

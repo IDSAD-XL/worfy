@@ -345,14 +345,18 @@ times a day or once for more than 2 seconds. The 50 most frequent stay, and the 
 
 Two computers give the same error the same fingerprint, 16 hex digits made of what is the same everywhere: the reason, the
 functions of worfy in the stack, or the text without what differs. For that, and before anything is written, each text is
-cleaned: first by [Masking](masking.md) with every category and your own words, then worfy replaces
+cleaned: [Masking](masking.md) with every category looks at it, and worfy replaces
 
-- the names of Projects and their ids, repositories, branches, Epics, your user name and the name in git, the computers;
-- every path but the places in worfy's own code, every URL, host, email and long id;
+- the names of Projects and their ids, repositories, branches, Epics, your user name and the name in git, this computer and
+  the Linked machines, and your own words of Masking; a name read once is hidden until worfy quits, also when the Project
+  is taken off the list;
+- every path but the places in worfy's own code, with all that stands behind it up to a colon or the end of the line;
+- every URL, host, email and long id;
 - quoted texts, words in another script than Latin, the names of documents.
 
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
-words can still pass: English words that worfy printed without quotes and that are none of the names above.
+words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
+different texts of one label are counted in a minute.
 
 #### A failed start
 
@@ -576,7 +580,7 @@ neither write a line nor record a profile.
 | `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
 | `src/main/insights/index.ts` | `startInsights`: whether the errors are counted, and from where. |
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
-| `src/main/insights/clean.ts`, `src/main/insights/names.ts` | What is taken out of a text, and where the names come from. |
+| `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | What is taken out of a text, where the names come from, and the words that are worfy's own. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
@@ -615,7 +619,8 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: nothing of an invented person is left in a text or in
   the bytes of a file; the count over a restart and the end of a day; what could not be cleaned.
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
-- `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on two computers; the limits.
+- `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on several computers, under names that are
+  words of worfy's own, and in two builds; the limits.
 - `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
 - `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
   before the first window.

@@ -12,7 +12,7 @@ export const OUTBOX_FILES = 30
 export const OUTBOX_DAYS = 14
 /** What the sending adds: `"install":"<uuid>",`. */
 const INSTALL_BYTES = 64
-const DAY_MS = 24 * 60 * 60_000
+export const DAY_MS = 24 * 60 * 60_000
 
 /** The day of a moment by UTC. */
 export const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10)

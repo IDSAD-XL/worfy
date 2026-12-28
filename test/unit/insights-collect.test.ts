@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appLogLines, type AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
-import { Collector, type CollectorOptions } from '../../src/main/insights/collect'
+import { Collector, WAITING_OF_LABEL_MAX, type CollectorOptions } from '../../src/main/insights/collect'
 import { fitted, OUTBOX_FILES, outboxFiles, pruneOutbox, writeReport } from '../../src/main/insights/outbox'
 import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxReportSchema, REPORT_BYTES_MAX, type ErrorGroup, type OutboxReport } from '../../src/shared/insights/schema'
@@ -137,6 +137,14 @@ describe('the Report of a day', () => {
     expect(await report(made)).toMatchObject({ unlabelled: 12, errors: [] })
   })
 
+  it('has the lines without a label that came since the last round, after a restart too', async () => {
+    const made = collector()
+    await round(() => existsSync(insights('day.json')))
+    made.take(record('[app-log] unlabelled: 7'))
+    made.stop()
+    expect(await report(collector())).toMatchObject({ unlabelled: 7 })
+  })
+
   it('has the 50 most frequent errors', async () => {
     const made = collector()
     for (let error = 0; error < 60; error += 1) for (let time = 0; time <= error; time += 1) made.take(record(`[update] ${'x'.repeat(error + 1)} failed`))
@@ -220,6 +228,116 @@ describe('what cannot be cleaned', () => {
     await round(() => warned.length > 0)
     expect(warned).toEqual(['the report was not written: app.version'])
     expect(outboxFiles(insights('outbox'))).toEqual([])
+  })
+})
+
+describe('many errors at once', () => {
+  it('one with another number each time leaves room for the others', async () => {
+    const made = collector()
+    for (let number = 0; number < 600; number += 1) made.take(record(`[update] step ${number} failed`))
+    made.take(record('[link] it failed'))
+    await round(() => countOf() > 0)
+    expect(counted()[0]?.groups.map(({ label, count }) => [label, count])).toEqual([
+      ['update', WAITING_OF_LABEL_MAX],
+      ['link', 1],
+    ])
+    expect(warned).toEqual(['too many different errors in a minute: some are not in the report'])
+  })
+
+  it('those of many labels have an end too', async () => {
+    const made = collector()
+    for (let label = 0; label < 8; label += 1) for (let number = 0; number < 90; number += 1) made.take(record(`[label-${label}] step ${number} failed`))
+    // One more of an error that waits already is counted.
+    made.take(record('[label-0] step 0 failed'))
+    await round(() => countOf() > 0)
+    expect(countOf()).toBe(501)
+  })
+})
+
+describe('the names', () => {
+  it('are read soon after the start with nothing to clean, once', async () => {
+    const names = vi.fn(() => Promise.resolve(MAC.names))
+    const made = collector(MAC, { names })
+    await round(() => names.mock.calls.length === 1)
+    made.look()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(names).toHaveBeenCalledOnce()
+    // The next start finds the count of today, and nothing in it changes.
+    made.stop()
+    const again = vi.fn(() => Promise.resolve(MAC.names))
+    collector(MAC, { names: again })
+    await round(() => again.mock.calls.length === 1)
+  })
+})
+
+describe('the clock set back', () => {
+  it('over midnight after the Report was written: that day gets no second one, the next has the errors', async () => {
+    const made = collector()
+    made.take(record('[update] it failed'))
+    await report(made)
+    await vi.waitFor(() => expect(counted().map(({ day }) => day)).toEqual(['2026-12-29']))
+    vi.setSystemTime(NOON + 60_000)
+    made.take(record('[link] it failed'))
+    await round(() => countOf() === 1)
+    made.stop()
+    const next = collector()
+    next.take(record('[link] it failed'))
+    await round(() => countOf() === 2)
+    expect(counted().map(({ day }) => day)).toEqual(['2026-12-29'])
+    expect(outboxFiles(insights('outbox'))).toHaveLength(1)
+    vi.setSystemTime(NOON + 2 * DAY)
+    next.look()
+    await round(() => outboxFiles(insights('outbox')).length === 2)
+    expect(outboxFiles(insights('outbox')).map((name) => name.slice(0, 10)).sort()).toEqual(['2026-12-28', '2026-12-29'])
+  })
+
+  it('by a day: the next round comes in a minute, not in a day', async () => {
+    const made = collector()
+    made.take(record('[update] it failed'))
+    await round(() => countOf() === 1)
+    vi.setSystemTime(NOON - DAY)
+    made.take(record('[update] it failed'))
+    await round(() => countOf() === 2)
+  })
+})
+
+describe('the quit', () => {
+  /** performance.now(), which the test alone moves. */
+  const slowly = (): { by: (took: number) => void } => {
+    let now = 1_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    return { by: (took) => void (now += took) }
+  }
+
+  it('writes what is counted before git is asked, and counts the last minute however long git took', async () => {
+    const time = slowly()
+    let before = -1
+    const made = collector(MAC, {
+      namesNow: () => {
+        before = countOf()
+        time.by(1_400)
+        return MAC.names
+      },
+    })
+    made.takeStop('turn-hung', NOON)
+    made.take(record('[update] it failed'))
+    made.stop()
+    expect([before, countOf()]).toEqual([1, 2])
+    expect(warned).toEqual([])
+  })
+
+  it('has one second for the cleaning; what is left out is said', async () => {
+    const time = slowly()
+    const clean = Cleaner.prototype.clean
+    vi.spyOn(Cleaner.prototype, 'clean').mockImplementation(function (this: Cleaner, text: string) {
+      time.by(600)
+      return clean.call(this, text)
+    })
+    const made = collector()
+    for (const label of ['update', 'link', 'canvas', 'docs']) made.take(record(`[${label}] it failed`))
+    made.stop()
+    expect(countOf()).toBe(2)
+    expect(warned).toEqual(['some errors of the last minute are not in the report: there was no time to clean them'])
   })
 })
 

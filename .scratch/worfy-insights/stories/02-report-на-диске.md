@@ -11,7 +11,7 @@ worfy пишет свои ошибки в `app.log` (Ticket 01), но собра
 
 ## 2. Когда сбор вообще включён
 
-Code: `src/main/insights/index.ts:36-40` · key lines: 38, 39
+Code: `src/main/insights/index.ts:37-41` · key lines: 39, 40
 
 ```ts
 export function insightsEnabled({ packaged, version }: InsightsBuild, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
@@ -29,24 +29,23 @@ export function insightsEnabled({ packaged, version }: InsightsBuild, env: Reado
 
 ## 3. Одна запись log-а: сначала очистка, потом счёт
 
-Code: `src/main/insights/collect.ts:229-243` · key lines: 234, 236, 238, 242
+Code: `src/main/insights/collect.ts:250-263` · key lines: 254, 255, 257, 261
 
 ```ts
-  private count({ record, count, firstBuild }: Waiting, names: PrivateNames, cleaner = this.cleaner(names, dayOf(record.at))): void {
-    let shown: ErrorIdentity
-    let keyed: ErrorIdentity
+  private count({ record, count, firstBuild }: Waiting, cleaner: Cleaner): void {
+    let error: ErrorIdentity
     let example: string
     try {
-      const { text, key } = cleaner.clean(record.text)
-      shown = logError(record.label, text)
-      keyed = key === text ? shown : logError(record.label, key)
-      example = text.split('\n', 1)[0] ?? ''
+      const { text, key } = cleaner.clean(behindLabel(record))
+      error = logError(record.label, text, key)
+      example = `[${record.label}] ${text.split('\n', 1)[0] ?? ''}`
     } catch {
       this.sayOnce('an error was left out of the report: its text could not be cleaned')
       return
     }
-    this.add(this.today(record.at), shown, { count, firstBuild, lastBuild: numberOfBuild(record.build), at: record.at, example }, fingerprintOf(keyed, sha256))
+    this.add(this.today(record.at), error, { count, firstBuild, lastBuild: numberOfBuild(record.build), at: record.at, example })
   }
+
 ```
 
 - Что делает: чистит запись и считает её; то, что очистить не удалось, пропускает и говорит об этом в log без текста.
@@ -57,51 +56,28 @@ Code: `src/main/insights/collect.ts:229-243` · key lines: 234, 236, 238, 242
 
 ## 4. Что убирает очистка
 
-Code: `src/main/insights/clean.ts:375-405` · key lines: 381, 386, 390, 396, 403, 404
+Code: `src/main/insights/clean.ts:386-393` · key lines: 387, 389, 390, 391, 392
 
 ```ts
-  clean(text: string): Cleaned {
-    const places: string[] = []
-    const visible = text
-      .normalize('NFC')
-      .replace(ESCAPE_CODES, '')
-      .replace(INVISIBLE, '')
-      .replace(this.ownCode, (whole, place: string) => {
-        if (place.includes('..') || places.length === PLACES_MAX) return whole
-        return String.fromCharCode(PLACE + places.push(place.replaceAll('\\', '/')) - 1)
-      })
-      .replace(LINKED_MACHINE, '$1(<machine>)')
-    const masked = maskText(hideEscapedQuotes(visible), { ...exactlyCategories(CATEGORIES), ownWords: this.known.ownWords }, this.table).text
-    let own = masked
-      .replace(PEM, '<secret>')
-      .replace(CREDENTIAL, '$1 <secret>')
-      .replace(NAMED_SECRET, '$1<secret>')
-      .replace(KEY_START, '<secret>')
-      .replace(URL_, '<url>')
-      .replace(EMAIL, '<email>')
-      .replace(IP_OF_COLONS, '<ip>')
-    // One word in place of a folder with spaces in it: the rest of the path is found from there.
-    if (this.folders !== null) own = own.replace(this.folders, '/_')
-    // Thousands of branches: only the names that stand in the text at all make a pattern.
-    const plain = plainName(own)
-    const found = this.names.filter((name) => plain.includes(name.plain))
-    const inside = this.hideNames(own, found, true)
-    const whole = this.hideNames(own, found, false)
-    const back = (cleaned: string): string => cleaned.replace(PLACES, (place) => places[place.charCodeAt(0) - PLACE] ?? '')
-    const cleaned = back(hideRest(inside))
-    return { text: cleaned, key: whole === inside ? cleaned : back(hideRest(whole)) }
+  private hidden(text: string, job: Job): string {
+    const quotes = quoted(text, job)
+    const rest = without(text, quotes)
+    const names = byName(rest, this.names, job)
+    const hiding = job === 'text' ? names : names.filter(({ start, end }) => !WORFY_WORDS.has(rest.slice(start, end).toLowerCase()))
+    const values = [...quotes, ...hiding, ...byMasking(rest), ...byPattern(rest), ...byPath(rest, this.folder, names), ...byHash(rest, names)]
+    return replaced(text, united(values), ({ tag }) => tag)
   }
 ```
 
-- Что делает: по порядку: оставляет места в коде worfy, закрывает известное Masking, затем обрезанные секреты и адреса, папки человека, имена, пути, цитаты и слова не латиницей. Возвращает два текста: для Report-а и для fingerprint-а.
-- Почему здесь: файл и порядок названы в Ticket-е. Свои места в коде вынуты до Masking, потому что после замены папки путь уже не узнать.
+- Что делает: собирает места, которые нашли цитаты, имена, Masking, образцы секретов и адресов и пути, и заменяет их одним разом. Вызывается дважды: `text` — то, что увидит разработчик, `key` — то, из чего считается fingerprint; в `key` имя из слов самого worfy остаётся.
+- Почему здесь: файл назван в Ticket-е. Каждое правило смотрит в исходный текст, поэтому одно не режет значение другого: своё слово «Voigt» не отрезает начало ветки `voigt-payroll-export`.
 - Без него: в Report ушли бы имя клиента, ветка или начало ключа, который обрезал предел записи.
 - Требование: [4. Очистка](../issues/02-report-на-диске.md#4-очистка)
 - Риски и пробелы test-ов: английские слова человека без кавычек, не совпавшие ни с одним именем, останутся; это сказано в «Итог» и в ADR-0130.
 
 ## 5. Имена, которые не удалось узнать
 
-Code: `src/main/insights/names.ts:77-80` · key lines: 78, 80
+Code: `src/main/insights/names.ts:86-89` · key lines: 87, 89
 
 ```ts
     const refs = yield { folder, args: ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'] }
@@ -118,21 +94,20 @@ Code: `src/main/insights/names.ts:77-80` · key lines: 78, 80
 
 ## 6. Одна ошибка на двух компьютерах
 
-Code: `src/shared/insights/fingerprint.ts:143-151` · key lines: 147, 150
+Code: `src/shared/insights/fingerprint.ts:138-145` · key lines: 140, 141, 144
 
 ```ts
-export function logError(label: string, text: string): ErrorIdentity {
-  const said = text.startsWith(`[${label}]`) ? text.slice(label.length + 2).trimStart() : text
-  const template = templateOf(said)
-  const functions = worfyFunctions(said)
-  if (functions.length === 0) return { kind: 'log', label, template, functions, key: [label, template] }
-  const lines = said.split('\n')
+export function logError(label: string, text: string, key = text): ErrorIdentity {
+  const template = templateOf(text)
+  const functions = worfyFunctions(key)
+  if (functions.length === 0) return { kind: 'log', label, template, functions, key: [label, keyWords(key)] }
+  const lines = key.split('\n')
   const head = lines.slice(0, lines.findIndex((line) => ANY_FRAME.test(line))).join('\n')
   return { kind: 'exception', label, template, functions, key: [label, ERROR_TYPE.exec(head)?.[1] ?? 'Error', ...functions] }
 }
 ```
 
-- Что делает: для исключения берёт метку, тип и функции worfy, для строки — метку и шаблон.
+- Что делает: для исключения берёт метку, тип и функции worfy без номера, который дописал bundler, для строки — метку и слова самого worfy; любое чужое значение — один знак `*`.
 - Почему здесь: правила перечислены в Ticket-е таблицей; файл общий с сервером, поэтому без `node:crypto`.
 - Без него: одна ошибка у двух людей выглядела бы как две, и сервер не увидел бы, что она общая.
 - Требование: [2. Fingerprint](../issues/02-report-на-диске.md#2-fingerprint)
@@ -140,17 +115,17 @@ export function logError(label: string, text: string): ErrorIdentity {
 
 ## 7. Конец дня
 
-Code: `src/main/insights/collect.ts:281-290` · key lines: 286, 287, 288
+Code: `src/main/insights/collect.ts:302-311` · key lines: 307, 308, 309
 
 ```ts
-    const yesterday = dayOf(this.now() - 24 * 60 * WRITE_EVERY_MS)
+    const yesterday = dayOf(this.now() - DAY_MS)
     for (const day of over) {
       if (this.stopped) return
       // Errors of that day still wait for the names: it stays open for one more day at most.
       const wait = [...this.waiting].filter(([, { record }]) => dayOf(record.at) === day.day)
       if (wait.length > 0 && day.day >= yesterday) continue
       for (const [key] of wait) this.waiting.delete(key)
-      await this.close(day, names, wanted)
+      await this.close(day, cleaner, wanted)
     }
     if (!this.stopped) this.save()
 ```
@@ -159,9 +134,43 @@ Code: `src/main/insights/collect.ts:281-290` · key lines: 286, 287, 288
 - Почему здесь: закрытие при первой проверке после полуночи UTC или при старте требует Ticket.
 - Без него: или записи терялись бы при первом сбое git, или Report ждал бы их без срока.
 - Требование: [3. Сборщик](../issues/02-report-на-диске.md#3-сборщик)
-- Риски и пробелы test-ов: смена часов назад в test-ах не проверена.
+- Риски и пробелы test-ов: часы, ушедшие назад больше чем на день, проверены только до следующей записи.
 
-## 8. Report больше 64 KB
+## 8. Выход из worfy
+
+Code: `src/main/insights/collect.ts:174-194` · key lines: 179, 182, 183, 186, 194
+
+```ts
+  stop(): void {
+    if (this.stopped) return
+    this.stopped = true
+    clearTimeout(this.timer)
+    // What is counted already, before git is asked: the system may end worfy while it answers.
+    this.save()
+    if (this.waiting.size === 0) return
+    try {
+      const cleaner = this.cleaner(this.options.namesNow())
+      const until = performance.now() + CLEAN_AT_QUIT_MS
+      for (const waits of this.waiting.values()) {
+        if (performance.now() > until) {
+          this.sayOnce('some errors of the last minute are not in the report: there was no time to clean them')
+          break
+        }
+        this.count(waits, cleaner)
+      }
+    } catch (error) {
+      this.sayOnce(`errors of the last minute are not in the report: ${reasonOf(error)}`)
+    }
+    this.save()
+```
+
+- Что делает: пишет то, что уже посчитано, спрашивает у git имена, даёт очистке секунду и пишет ещё раз. Что не успело, не попадает в счёт, и об этом есть строка в log-е.
+- Почему здесь: запись при `will-quit` требует Ticket; секунда идёт после ответа git, иначе медленный git съедал бы её целиком.
+- Без него: последняя минута терялась бы молча, а если система убила worfy раньше ответа git — и весь счёт с последней записи.
+- Требование: [3. Сборщик](../issues/02-report-на-диске.md#3-сборщик)
+- Риски и пробелы test-ов: время в test-е двигает сам test; настоящий выход приложения не запускали.
+
+## 9. Report больше 64 KB
 
 Code: `src/main/insights/outbox.ts:37-48` · key lines: 42, 45, 46
 
@@ -186,25 +195,26 @@ export function fitted(report: OutboxReport, max = REPORT_BYTES_MAX): OutboxRepo
 - Требование: [5. outbox/](../issues/02-report-на-диске.md#5-outbox)
 - Риски и пробелы test-ов: место под `install` — 64 байта с запасом; саму отправку пишет Ticket 05.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - `src/main/autopilot/journal.ts`: подписка на его строки уже была.
 - `usage` и `code` в Report-е пустые: их наполняет Ticket 03.
-- Имя Machine и сертификат Link не читаются; имя Linked machine скрывается по месту в строке.
+- Имя этой Machine в Link и его сертификат не читаются; имена и адреса Linked machines берутся как имена, которые надо скрыть.
+- Не прочитанный workflow не считается отказом: worfy читает его только у открытых Project-ов. Вместо него берутся имена папок `.scratch/`.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- 197 test-ов пяти новых файлов — exit 0; проверка типов и eslint изменённых файлов — exit 0; 102 mutant-а, все красные, из них 50 в очистке.
+- 250 test-ов пяти новых файлов — exit 0, и ещё раз с `--repeats 9`; проверка типов и `pnpm lint` — exit 0; 152 mutant-а, из них 66 в очистке: красные все, кроме одного равнозначного.
 - Не запускались: полный `pnpm test`, e2e, Windows и настоящее приложение с адресом.
 
 ## Проверить себя
 
 1. Почему очистка возвращает два текста, а не один?
-   - Ответ: в Report имя заменяется и внутри слова, а для fingerprint-а — только целиком; иначе короткое имя человека меняло бы обычные слова, и та же ошибка получала бы у него другой fingerprint.
-   - Строки: `src/main/insights/clean.ts:375-405`
+   - Ответ: в тексте при сомнении скрывается больше, имя — и внутри слова; ключ должен совпасть у всех, поэтому Project с именем `session` не меняет в нём слов самого worfy. Один текст не может и то и другое.
+   - Строки: `src/main/insights/clean.ts:386-393`
 2. Что будет со строками log-а, если git не назвал ветки одного Project-а?
    - Ответ: они ждут в памяти имён, но не дольше следующего дня, и потом отбрасываются; на диск их текст не попадает.
-   - Строки: `src/main/insights/collect.ts:281-290`
+   - Строки: `src/main/insights/collect.ts:302-311`
 3. Почему при сбое очистки запись пропускается, а не записывается с пометкой?
    - Ответ: если очистка упала, неизвестно, что в тексте осталось чужого; сырой текст на диске показали бы и отправили бы вместе с Report-ом.
-   - Строки: `src/main/insights/collect.ts:229-243`
+   - Строки: `src/main/insights/collect.ts:250-263`

@@ -16,12 +16,13 @@ import { onAppLogRecord } from '../diagnostics/app-log'
 import { processGoneLogPath } from '../diagnostics/process-gone'
 import { bundledHarnessVersion } from '../harness/bundled'
 import { workflowHub } from '../ipc/workflow'
+import { appLinkService } from '../link/service'
 import { appMaskingStore } from '../masking/store'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot, diagnosticsDir } from '../storage/paths'
 import { codexHomeOf } from '../vendors/codex/account'
 import { Collector, type CollectorOptions } from './collect'
-import { readNames, readNamesNow, type NameSources } from './names'
+import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
 
 /** How often the clock is looked at for the end of the day. */
@@ -82,30 +83,41 @@ export function startInsights(): () => void {
   const version = bundledHarnessVersion() ?? app.getVersion()
   if (!insightsEnabled({ packaged: app.isPackaged, version })) return () => undefined
 
+  const known = new KnownNames()
   let epics: readonly string[] = []
   const projects = (): readonly { id: string; name: string; path: string }[] => projectStore().list()
   const sources: NameSources = {
     projects,
     ownWords: (projectId) => appMaskingStore().words(projectId),
     epics: () => epics,
+    machines: () => appLinkService()?.linkedMachines() ?? [],
     home: homedir(),
     user: userInfo().username,
     host: hostname(),
     folders: [dataRoot()],
   }
   const about = appOfReport(version)
-  return collectInsights({
+  const learn = (): void => {
+    for (const project of projects()) known.addProject(project)
+  }
+  learn()
+  const forget = projectStore().onChange(learn)
+  const stop = collectInsights({
     folder: join(dataRoot(), 'insights'),
     diagnostics: diagnosticsDir(),
     processGone: processGoneLogPath(),
     appFolder: app.getAppPath(),
     app: () => about,
     names: async () => {
-      // Only of the Projects worfy watches now: their Epics are in memory already.
+      // Only of the Projects worfy watches now: of the others it writes no Epic, and names.ts looks at their folders.
       const models = await Promise.all(projects().map(({ path }) => workflowHub.model(path)))
       epics = models.flatMap((model) => model?.epics.map((each) => each.epic) ?? [])
-      return readNames(sources)
+      return known.add(await readNames(sources))
     },
-    namesNow: () => readNamesNow(sources),
+    namesNow: () => known.add(readNamesNow(sources)),
   })
+  return () => {
+    forget()
+    stop()
+  }
 }

@@ -38,7 +38,7 @@ const of = (person: Omit<Person, 'names'>): Person => ({
       project: [person.project, person.projectId, person.repository],
       branch: [person.branch, person.epic],
       user: [person.user, person.fullName, person.owner],
-      machine: [`${person.computer}.local`, person.computer],
+      machine: [`${person.computer}.local`, person.computer, person.otherComputer],
     },
     ownWords: [person.ownWord],
   },

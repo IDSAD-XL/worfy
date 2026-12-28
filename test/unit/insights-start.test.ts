@@ -1,23 +1,29 @@
 // The start of the daily Report (src/main/insights/index.ts) and the names it hides (names.ts), worfy-insights ticket 02:
 // nothing without the address of a server, nothing over the network, and a name that could not be read stops the texts.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
+import { Cleaner } from '../../src/main/insights/clean'
 import { collectInsights, insightsEnabled, startInsights } from '../../src/main/insights'
-import { readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
+import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
+import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
-const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0 }))
+const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined }))
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined } }))
 vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), dataRoot: () => heard.root, diagnosticsDir: () => join(heard.root, 'diagnostics') }))
+vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
 vi.mock('../../src/main/harness/bundled', async (original) => ({ ...(await original<object>()), bundledHarnessVersion: () => '0.4.0+2f35685' }))
 vi.mock('../../src/main/diagnostics/app-log', async (original) => ({
   ...(await original<object>()),
-  onAppLogRecord: () => {
+  onAppLogRecord: (listener: (record: AppLogRecord) => void) => {
     heard.log += 1
+    heard.say = listener
     return () => undefined
   },
 }))
@@ -32,7 +38,7 @@ vi.mock('../../src/main/autopilot/journal', async (original) => ({
 let root: string
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-start-')))
-  Object.assign(heard, { root, log: 0, journal: 0 })
+  Object.assign(heard, { root, log: 0, journal: 0, projects: new ProjectStore(root, runGit, () => Promise.resolve(null)) })
   // Electron's own; these tests run in its node, which has none.
   Object.assign(process, { getSystemVersion: () => '26.1' })
 })
@@ -59,6 +65,23 @@ describe('without the address of a server', () => {
     expect(heard).toMatchObject({ log: 1, journal: 1 })
     stop()
     expect(JSON.parse(readFileSync(join(root, 'insights', 'day.json'), 'utf8'))).toMatchObject({ v: 1, days: [{ groups: [] }] })
+  })
+
+  it('and the name of a Project that was added and removed meanwhile is hidden', async () => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    const stop = startInsights()
+    const folder = join(root, 'Voigt Holding')
+    execFileSync('git', ['init', '-q', folder], { stdio: 'pipe' })
+    const projects = heard.projects!
+    await projects.add(folder, { localOnly: true })
+    const { id } = projects.list()[0]!
+    projects.remove(id)
+    expect(projects.list()).toEqual([])
+    heard.say!({ at: Date.now(), build: '1', level: 'warn', label: 'layout', text: `[layout] the Layout of ${id} had unsaved changes` })
+    stop()
+    const written = readFileSync(join(root, 'insights', 'day.json'), 'utf8')
+    expect(written).toContain('the Layout of <project> had unsaved changes')
+    expect(written).not.toMatch(/voigt|holding/i)
   })
 
   it.each([
@@ -129,6 +152,7 @@ describe('the names', () => {
     projects: () => paths.map((path, index) => ({ id: `Shown ${index}-1a2b3c4d`, name: `Shown ${index}`, path })),
     ownWords: (id) => [`word of ${id}`],
     epics: () => ['loyalty-cards'],
+    machines: () => [{ name: 'Attic Tower', address: '192.0.2.7' }],
     home: join(root, 'user'),
     user: 'user',
     host: 'studio.example.com',
@@ -155,7 +179,8 @@ describe('the names', () => {
     expect(names.names.machine).toEqual(expect.arrayContaining(['studio.example.com', 'studio', 'git.example.com']))
     expect(names.ownWords).toContain('word of Shown 3-1a2b3c4d')
     expect(names.folders).toEqual(expect.arrayContaining([root, shop, inside]))
-    expect(readNamesNow(from)).toEqual(names)
+    // As long as this computer needs: six calls of git.
+    expect(readNamesNow(from, 60_000)).toEqual(names)
   })
 
   it('that could not be read are an error, which names no Project', async () => {
@@ -170,7 +195,44 @@ describe('the names', () => {
       throw new Error('the own words are lost')
     }
     await expect(readNames(sources([shop], { ownWords: lost }))).rejects.toThrow('lost')
-    expect(() => readNamesNow(sources([shop], { ownWords: lost }))).toThrow('lost')
+    expect(() => readNamesNow(sources([shop], { ownWords: lost }), 60_000)).toThrow('lost')
+  })
+
+  it('are those of the Epics too whose workflow was not read, by their folders, and of the Linked machines', async () => {
+    mkdirSync(join(root, 'plain', '.scratch', 'tamsin-bakery'), { recursive: true })
+    const { names } = await readNames(sources([join(root, 'plain')], { user: 'Will Storm' }))
+    expect(names.user).toEqual(expect.arrayContaining(['Will Storm', 'Storm']))
+    expect(names.user).not.toContain('Will')
+    expect(names.branch).toContain('tamsin-bakery')
+    expect(names.machine).toEqual(expect.arrayContaining(['Attic Tower', '192.0.2.7']))
+  })
+
+  it('at the quit have a time: no folder is looked at after it', () => {
+    expect(() => readNamesNow(sources([join(root, 'gone')]), 0)).toThrow(/^git did not name the branches in time$/)
+  })
+
+  it.skipIf(process.platform === 'win32')('at the quit do not wait for a git that does not listen', () => {
+    const shop = repository('shop')
+    mkdirSync(join(root, 'bin'))
+    writeFileSync(join(root, 'bin', 'git'), "#!/bin/sh\ntrap '' TERM\nexec sleep 20\n", { mode: 0o755 })
+    vi.stubEnv('PATH', `${join(root, 'bin')}:${process.env.PATH}`)
+    const start = performance.now()
+    expect(() => readNamesNow(sources([shop]), 300)).toThrow('git did not name the branches')
+    expect(performance.now() - start).toBeLessThan(ms(5_000))
+  })
+
+  it('once read are known until worfy quits: of a Project taken off, a deleted branch, a machine no longer linked', () => {
+    const known = new KnownNames()
+    known.addProject({ id: 'Tamsin Bakery-9f8e7d6c', name: 'Tamsin Bakery', path: '/work/bakery' })
+    known.add(MAC.names)
+    const none = { folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }
+    const now = known.add(none)
+    expect(now).toEqual({
+      folders: ['/work/bakery', ...MAC.names.folders],
+      names: { ...MAC.names.names, project: ['Tamsin Bakery-9f8e7d6c', 'Tamsin Bakery', 'bakery', ...MAC.names.names.project] },
+      ownWords: MAC.names.ownWords,
+    })
+    expect(new Cleaner(now, '/app').clean(`${MAC.branch} of Tamsin Bakery is gone from ${MAC.otherComputer}`).text).toBe('<branch> of <project> is gone from <machine>')
   })
 
   it.each([

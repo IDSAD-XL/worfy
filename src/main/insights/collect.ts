@@ -8,7 +8,8 @@
 //   neither a restart nor a rotation of app.log changes it. The id of the Report is given with the day: a close that was
 //   cut off and is done again writes the same file.
 // - A record is cleaned before it is counted, so day.json holds no more of a text than the Report will. Until then it is
-//   in memory only, for a minute at most: the cleaning asks git for the names of the branches as they are now.
+//   in memory only, for a minute at most: the cleaning asks git for the names of the branches as they are now. The first
+//   round asks for the names even with nothing to clean: a Project may leave the list before its name is in the log.
 // - What cannot be cleaned is left out: its text goes nowhere, and app.log says so without quoting it. An Autopilot stop,
 //   a process that ended and a block of the main thread carry only words of worfy's own and need no cleaning.
 import { hash as nodeHash, randomUUID } from 'node:crypto'
@@ -18,13 +19,12 @@ import { setImmediate as turn } from 'node:timers/promises'
 import { z } from 'zod'
 import { autopilotStop, fingerprintOf, FINGERPRINT_RULES, isErrorStop, logError, mainThreadBlocks, processGone, type ErrorIdentity } from '../../shared/insights/fingerprint'
 import { CONTEXT_LINES_MAX, errorGroupSchema, ERRORS_MAX, EXAMPLES_MAX, LABEL_MAX, outboxReportSchema, TEXT_MAX, type ErrorGroup, type OutboxReport } from '../../shared/insights/schema'
-import { PlaceholderTable } from '../../shared/masking/placeholders'
 import { APP_LOG_FILE, parseAppLog, type AppLogRecord } from '../diagnostics/app-log'
 import { parseProcessGoneLine } from '../diagnostics/process-gone'
 import { blockLogFiles, parseBlockLine } from '../perf/watchdog'
 import { readJsonFile } from '../storage/json-file'
 import { Cleaner, type PrivateNames } from './clean'
-import { dayOf, OUTBOX_DAYS, writePrivate, writeReport } from './outbox'
+import { DAY_MS, dayOf, OUTBOX_DAYS, writePrivate, writeReport } from './outbox'
 
 export const DAY_FILE = 'day.json'
 /** The least time between two writes of the count, and between two rounds of cleaning. */
@@ -33,6 +33,8 @@ export const WRITE_EVERY_MS = 60_000
 const GATHER_MS = 1_000
 /** The most different records that wait to be cleaned; more in one minute are left out. */
 const WAITING_MAX = 500
+/** The most of them with one label: an error with a number in it is another text each time. */
+export const WAITING_OF_LABEL_MAX = 100
 /** The most different errors of a day that are kept; the Report takes ERRORS_MAX of them. */
 const GROUPS_MAX = 500
 /** How long the cleaning goes on before other work of main gets its turn, and how long the quit waits for it. */
@@ -50,7 +52,12 @@ const countedDaySchema = z.strictObject({
   unlabelled: z.int().nonnegative(),
   groups: z.array(countedGroupSchema),
 })
-const dayFileSchema = z.strictObject({ v: z.literal(1), days: z.array(countedDaySchema) })
+const dayFileSchema = z.strictObject({
+  v: z.literal(1),
+  days: z.array(countedDaySchema),
+  /** The last day whose Report was written: it gets no second one when the clock is set back over midnight. */
+  closed: z.iso.date().nullable(),
+})
 type CountedDay = z.infer<typeof countedDaySchema>
 
 export interface CollectorOptions {
@@ -75,6 +82,8 @@ export interface CollectorOptions {
 const sha256 = (text: string): string => nodeHash('sha256', text, 'hex')
 const numberOfBuild = (build: unknown): number | null => (/^[1-9]\d{0,8}$/.test(String(build)) ? Number(build) : null)
 const cut = (text: string): string => text.slice(0, TEXT_MAX)
+/** What a record says behind its label, which is worfy's own whatever a Project is called. */
+const behindLabel = ({ label, text }: AppLogRecord): string => text.slice(label.length + 2).trimStart()
 
 /** One record that waits to be cleaned, and how often it came. */
 interface Waiting {
@@ -97,12 +106,13 @@ export class Collector {
   private readonly now: () => number
   private readonly warn: (message: string) => void
   private readonly days: CountedDay[]
+  private closed: string | null
   private readonly waiting = new Map<string, Waiting>()
-  /** The placeholders of each day's Report; in memory only. */
-  private readonly tables = new Map<string, PlaceholderTable>()
   /** What the log was told already, by day: each once. */
   private readonly said = new Set<string>()
   private changed = false
+  /** Whether the names were read once. */
+  private asked = false
   private lastRound = -Infinity
   private timer: NodeJS.Timeout | undefined
   private round: Promise<void> | undefined
@@ -111,14 +121,16 @@ export class Collector {
   constructor(private readonly options: CollectorOptions) {
     this.now = options.now ?? Date.now
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
-    this.days = readJsonFile(join(options.folder, DAY_FILE), dayFileSchema)?.days ?? []
+    const written = readJsonFile(join(options.folder, DAY_FILE), dayFileSchema)
+    this.days = written?.days ?? []
+    this.closed = written?.closed ?? null
   }
 
   /** The start of worfy and each look at the clock: today has its count, and the days before it are to be closed. */
   look(): void {
     if (this.stopped) return
     this.today(this.now())
-    if (this.changed || this.over().length > 0) this.plan()
+    if (this.changed || !this.asked || this.over().length > 0) this.plan()
   }
 
   private over(): CountedDay[] {
@@ -133,14 +145,21 @@ export class Collector {
     const unlabelled = record.label === 'app-log' ? /^\[app-log\] unlabelled: (\d{1,9})$/.exec(record.text)?.[1] : undefined
     if (unlabelled !== undefined) {
       this.today(record.at).unlabelled += Number(unlabelled)
+      this.changed = true
     } else {
       const key = JSON.stringify([dayOf(record.at), record.label, record.text])
       const waits = this.waiting.get(key)
       if (waits !== undefined) this.waiting.set(key, { ...waits, record, count: waits.count + 1 })
-      else if (this.waiting.size < WAITING_MAX) this.waiting.set(key, { record, count: 1, firstBuild: numberOfBuild(record.build) })
+      else if (this.waiting.size < WAITING_MAX && this.waitingOf(record.label) < WAITING_OF_LABEL_MAX) this.waiting.set(key, { record, count: 1, firstBuild: numberOfBuild(record.build) })
       else this.sayOnce('too many different errors in a minute: some are not in the report')
     }
     this.plan()
+  }
+
+  private waitingOf(label: string): number {
+    let count = 0
+    for (const { record } of this.waiting.values()) if (record.label === label) count += 1
+    return count
   }
 
   /** The end of an Autopilot run, by the reason of its journal line. */
@@ -156,15 +175,18 @@ export class Collector {
     if (this.stopped) return
     this.stopped = true
     clearTimeout(this.timer)
+    // What is counted already, before git is asked: the system may end worfy while it answers.
+    this.save()
+    if (this.waiting.size === 0) return
     try {
-      if (this.waiting.size > 0) {
-        const until = performance.now() + CLEAN_AT_QUIT_MS
-        const names = this.options.namesNow()
-        for (const [key, waits] of this.waiting) {
-          if (performance.now() > until) break
-          this.waiting.delete(key)
-          this.count(waits, names)
+      const cleaner = this.cleaner(this.options.namesNow())
+      const until = performance.now() + CLEAN_AT_QUIT_MS
+      for (const waits of this.waiting.values()) {
+        if (performance.now() > until) {
+          this.sayOnce('some errors of the last minute are not in the report: there was no time to clean them')
+          break
         }
+        this.count(waits, cleaner)
       }
     } catch (error) {
       this.sayOnce(`errors of the last minute are not in the report: ${reasonOf(error)}`)
@@ -176,7 +198,7 @@ export class Collector {
 
   /** The count of the day of `at`; a new one begins with it. */
   private today(at: number): CountedDay {
-    const day = dayOf(at)
+    const day = dayOf(at) === this.closed ? dayOf(at + DAY_MS) : dayOf(at)
     const { build } = this.options.app()
     let counted = this.days.find((each) => each.day === day)
     if (counted === undefined) {
@@ -191,8 +213,9 @@ export class Collector {
     return counted
   }
 
-  private add(day: CountedDay, identity: ErrorIdentity, seen: { count: number; firstBuild: number | null; lastBuild: number | null; at: number; example: string }, fingerprint = fingerprintOf(identity, sha256)): void {
+  private add(day: CountedDay, identity: ErrorIdentity, seen: { count: number; firstBuild: number | null; lastBuild: number | null; at: number; example: string }): void {
     this.changed = true
+    const fingerprint = fingerprintOf(identity, sha256)
     const example = cut(seen.example)
     const group = day.groups.find((each) => each.fingerprint === fingerprint)
     if (group === undefined) {
@@ -219,27 +242,23 @@ export class Collector {
     if (group.examples.length < EXAMPLES_MAX && !group.examples.includes(example)) group.examples.push(example)
   }
 
-  private cleaner(names: PrivateNames, day: string): Cleaner {
-    let table = this.tables.get(day)
-    if (table === undefined) this.tables.set(day, (table = new PlaceholderTable()))
-    return new Cleaner(names, this.options.appFolder, table)
+  private cleaner(names: PrivateNames): Cleaner {
+    return new Cleaner(names, this.options.appFolder)
   }
 
   /** Cleans and counts one record; one that cannot be cleaned is left out. */
-  private count({ record, count, firstBuild }: Waiting, names: PrivateNames, cleaner = this.cleaner(names, dayOf(record.at))): void {
-    let shown: ErrorIdentity
-    let keyed: ErrorIdentity
+  private count({ record, count, firstBuild }: Waiting, cleaner: Cleaner): void {
+    let error: ErrorIdentity
     let example: string
     try {
-      const { text, key } = cleaner.clean(record.text)
-      shown = logError(record.label, text)
-      keyed = key === text ? shown : logError(record.label, key)
-      example = text.split('\n', 1)[0] ?? ''
+      const { text, key } = cleaner.clean(behindLabel(record))
+      error = logError(record.label, text, key)
+      example = `[${record.label}] ${text.split('\n', 1)[0] ?? ''}`
     } catch {
       this.sayOnce('an error was left out of the report: its text could not be cleaned')
       return
     }
-    this.add(this.today(record.at), shown, { count, firstBuild, lastBuild: numberOfBuild(record.build), at: record.at, example }, fingerprintOf(keyed, sha256))
+    this.add(this.today(record.at), error, { count, firstBuild, lastBuild: numberOfBuild(record.build), at: record.at, example })
   }
 
   // ---- the rounds ----
@@ -270,35 +289,33 @@ export class Collector {
     const over = this.over()
     const wanted = over.length > 0 ? (this.options.wantContext?.() ?? []) : []
     let names: PrivateNames | null = null
-    if (this.waiting.size > 0 || wanted.length > 0) {
+    if (this.waiting.size > 0 || wanted.length > 0 || !this.asked) {
       try {
         names = await this.options.names()
+        this.asked = true
       } catch (error) {
         this.sayOnce(`errors wait to be counted: ${reasonOf(error)}`)
       }
     }
-    if (names !== null && !this.stopped) await this.countWaiting(names)
-    const yesterday = dayOf(this.now() - 24 * 60 * WRITE_EVERY_MS)
+    const cleaner = names === null ? null : this.cleaner(names)
+    if (cleaner !== null && !this.stopped) await this.countWaiting(cleaner)
+    const yesterday = dayOf(this.now() - DAY_MS)
     for (const day of over) {
       if (this.stopped) return
       // Errors of that day still wait for the names: it stays open for one more day at most.
       const wait = [...this.waiting].filter(([, { record }]) => dayOf(record.at) === day.day)
       if (wait.length > 0 && day.day >= yesterday) continue
       for (const [key] of wait) this.waiting.delete(key)
-      await this.close(day, names, wanted)
+      await this.close(day, cleaner, wanted)
     }
     if (!this.stopped) this.save()
   }
 
-  private async countWaiting(names: PrivateNames): Promise<void> {
-    const cleaners = new Map<string, Cleaner>()
+  private async countWaiting(cleaner: Cleaner): Promise<void> {
     let since = performance.now()
     for (const [key, waits] of this.waiting) {
-      const day = dayOf(waits.record.at)
-      let cleaner = cleaners.get(day)
-      if (cleaner === undefined) cleaners.set(day, (cleaner = this.cleaner(names, day)))
       this.waiting.delete(key)
-      this.count(waits, names, cleaner)
+      this.count(waits, cleaner)
       if (performance.now() - since < TURN_MS) continue
       await turn()
       if (this.stopped) return
@@ -309,7 +326,7 @@ export class Collector {
   private save(): void {
     if (!this.changed) return
     try {
-      writePrivate(this.options.folder, DAY_FILE, dayFileSchema, { v: 1, days: this.days.slice(-OUTBOX_DAYS) })
+      writePrivate(this.options.folder, DAY_FILE, dayFileSchema, { v: 1, days: this.days.slice(-OUTBOX_DAYS), closed: this.closed })
       this.changed = false
     } catch (error) {
       this.sayOnce(`the count of errors could not be written: ${reasonOf(error)}`)
@@ -327,8 +344,8 @@ export class Collector {
   // ---- the end of a day ----
 
   /** Writes the Report of `day` and forgets the day; one the disk refuses is tried again. */
-  private async close(day: CountedDay, names: PrivateNames | null, wanted: readonly string[]): Promise<void> {
-    const report = await this.reportOf(day, names, wanted)
+  private async close(day: CountedDay, cleaner: Cleaner | null, wanted: readonly string[]): Promise<void> {
+    const report = await this.reportOf(day, cleaner, wanted)
     // The quit wrote the count meanwhile: the next start closes the day.
     if (this.stopped) return
     const checked = outboxReportSchema.safeParse(report)
@@ -343,11 +360,11 @@ export class Collector {
       this.warn(`the report was not written: ${checked.error.issues[0]?.path.join('.') ?? ''}`)
     }
     this.days.splice(this.days.indexOf(day), 1)
-    this.tables.delete(day.day)
+    this.closed = day.day
     this.changed = true
   }
 
-  private async reportOf(counted: CountedDay, names: PrivateNames | null, wanted: readonly string[]): Promise<OutboxReport> {
+  private async reportOf(counted: CountedDay, cleaner: Cleaner | null, wanted: readonly string[]): Promise<OutboxReport> {
     // A copy: a Report that could not be written is made anew, and nothing is counted twice.
     const day = structuredClone(counted)
     this.addProcessGone(day, await textOf(this.options.processGone))
@@ -355,7 +372,7 @@ export class Collector {
     const groups = day.groups.sort((a, b) => b.count - a.count).slice(0, ERRORS_MAX)
     const errors: ErrorGroup[] = []
     for (const { lastAt, ...group } of groups) {
-      const context = names !== null && wanted.includes(group.fingerprint) ? await this.contextOf(lastAt, group.label, this.cleaner(names, day.day)) : []
+      const context = cleaner !== null && wanted.includes(group.fingerprint) ? await this.contextOf(lastAt, group.label, cleaner) : []
       errors.push(context.length === 0 ? group : { ...group, context })
     }
     const none = { code: 0, tests: 0, docs: 0 }
@@ -416,8 +433,8 @@ export class Collector {
       if (record === undefined || record.label === 'insights') return []
       try {
         // The record whole: a key in it may go over several lines.
-        const [first = '', ...more] = cleaner.clean(record.text).text.split('\n')
-        return [`${new Date(record.at).toISOString()} ${record.build} ${record.level} ${first}`, ...more.map((line) => `  ${line}`)].map(cut)
+        const [first = '', ...more] = cleaner.clean(behindLabel(record)).text.split('\n')
+        return [`${new Date(record.at).toISOString()} ${record.build} ${record.level} [${record.label}] ${first}`, ...more.map((line) => `  ${line}`)].map(cut)
       } catch {
         return []
       }
