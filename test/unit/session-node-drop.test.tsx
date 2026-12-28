@@ -1180,6 +1180,7 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     await mountRunning()
     await click(screen.getByTestId('session-node-close'))
     await vi.waitFor(() => expect(screen.getByTestId('end-tasks-queue').textContent).toBe('2 queued messages go back to the field of this Node'))
+    expect(screen.getByTestId('end-tasks-text').textContent).toMatch(/^2 running background tasks would end\./)
     // Nothing else shares the 112 px under the header of the smallest Node.
     const node = screen.getByTestId('session-node')
     expect([...node.children].slice([...node.children].findIndex((each) => each.getAttribute('data-testid') === 'session-node-header') + 1)).toEqual([question()])

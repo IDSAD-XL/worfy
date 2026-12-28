@@ -7,9 +7,10 @@ import { useSessionControls } from './store'
 // Node and "New Orchestrator Session" of the Orchestrator's (worfy-polish ticket 539). It says how many would end; the
 // second button ends them, so a task that hangs never keeps a Session from closing. Main asks the same (closeRefusal,
 // src/main/agent/resume.ts) and refuses when more live by then than the number said here. It also says how many messages of
-// the person wait in the queue and what becomes of them (ticket 568).
+// the person wait in the queue and what becomes of them (ticket 568); the first sentence is shorter then, so that both are
+// read without scrolling on the smallest Node (240x140, the Orchestrator's 240x120).
 //
-// It stands alone in the Node's body and fits the smallest Node, 240x140: the text scrolls, the buttons are always in view.
+// It stands alone in the Node's body: the text scrolls, the buttons are always in view.
 // While the answer is on its way (`busy`) neither button takes another press.
 
 const styles = {
@@ -38,7 +39,7 @@ export function EndTasksQuestion({ sessionId, count, what, queued, confirm, busy
   return (
     <div className="nodrag nowheel" style={{ ...styles.root, ...style }} role="alertdialog" aria-label={confirm} aria-busy={busy || undefined} data-testid="end-tasks-question">
       <div style={styles.text} data-testid="end-tasks-text">
-        {tasksWouldEnd(count, what)}
+        {waiting === 0 ? tasksWouldEnd(count, what) : `${count === 1 ? '1 running background task' : `${count} running background tasks`} would end.`}
         {waiting === 0 ? null : <div data-testid="end-tasks-queue">{`${waiting === 1 ? '1 queued message' : `${waiting} queued messages`} ${queued(waiting)}`}</div>}
       </div>
       <div style={styles.buttons}>

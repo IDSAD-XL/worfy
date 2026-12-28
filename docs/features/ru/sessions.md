@@ -379,8 +379,8 @@ Subagent-а в фоне ждёт ответа; turn, который только
 Node есть в обоих состояниях. Живые background task-и кончаются вместе с процессом агента, поэтому Close сначала
 спрашивает: «2 background tasks of this Session are still running, and closing it would end them.» **Close anyway**
 закрывает, так что зависший task не держит Session открытой; если живых task-ов к этому времени больше, чем назвал
-вопрос, закрытие отклоняется с новым числом. «New Orchestrator Session» следует тому же правилу. Вопрос говорит и о том, что
-станет с сообщениями в очереди: «2 queued messages go back to the field of this Node» или «… go to the new Session, held». Он
+вопрос, закрытие отклоняется с новым числом. «New Orchestrator Session» следует тому же правилу. Если в очереди ждут ваши
+сообщения, вопрос говорит и о них: «2 running background tasks would end. 2 queued messages go back to the field of this Node» или «… go to the new Session, held». Он
 занимает весь Node, его текст прокручивается, а обе кнопки видны и на самом маленьком Node; пока Session закрывается, ни одна
 не принимает второго нажатия. Закрытие, которое потеряло бы сообщения, потому что вызвавший их не забирает, отклоняется: «2
 messages wait in the queue: send or remove them before closing the Session». Когда закрывает сам

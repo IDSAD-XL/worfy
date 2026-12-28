@@ -356,8 +356,8 @@ is a Session in `busy`, and one in `needs_permission` whose turn works on beside
 turn that only waits for the user's answer ends with the Session. The Node has Interrupt in both states. Live background
 tasks end with the agent's process, so Close asks first: "2 background tasks of this Session are still running, and closing
 it would end them." **Close anyway** closes, so a task that hangs keeps no Session open; when more tasks live by then than the
-question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. The question also says what
-becomes of the messages in the queue: "2 queued messages go back to the field of this Node", or "… go to the new Session, held".
+question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. With your messages in the
+queue the question says what becomes of them too: "2 running background tasks would end. 2 queued messages go back to the field of this Node", or "… go to the new Session, held".
 It fills the Node, its text scrolls and its two buttons stay in view on the smallest Node too; while the Session
 closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
 in the queue: send or remove them before closing the Session". worfy's own closes
