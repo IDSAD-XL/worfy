@@ -27,6 +27,7 @@ Source: поиск ошибок 2026-12-28, область «start», head `17d0
 
 - [ ] Пункты 1–5: test, красный без исправления; диски — с подставленной платформой без настоящих путей.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <the new and changed tests of 525>` exit 0; with the code of main 53 of them are red · mac - · e08fb08e0b6ff7b58360f5e8a70d7a73ed5418e8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <the tests changed after the review>` exit 0 · mac - · 1722f3e3057442a341655d735c86947081cc3f22
 - [ ] Ручной пункт (вручную): на Windows-машине выбрать папку на втором диске с Mac.
 - [ ] CI PR-а зелёный.
 
