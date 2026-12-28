@@ -23,12 +23,16 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
 
 - [ ] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
 - [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
 - [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
 - [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts --repeats 9` exit 0 after the review · mac - · d01c3d780787e5781386234dd060bf689cc81ca6
 - [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
   - evidence: commit pass · the table of the git calls over the network in the ticket · - - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
 - [ ] CI green.
