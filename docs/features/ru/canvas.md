@@ -270,7 +270,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | Модуль | Что в нём |
 | --- | --- |
 | `src/shared/layout/types.ts` | Node, Layout и схема операций с ограничениями |
-| `src/shared/layout/free-place.ts` | Правило неперекрытия: `NODE_GAP`, ближайший свободный сдвиг, как останавливается resize |
+| `src/shared/layout/free-place.ts` | Правило неперекрытия: `NODE_GAP`, ближайший свободный сдвиг, как останавливается resize; ближайший сдвиг дерева Subagent-ов вправо и вниз |
 | `src/shared/layout/derived.ts` | Какие Node-ы на плоскости, и id Derived Node-ов |
 | `src/main/layout/store.ts` | `LayoutStore`: применяет операции, отказывает, расставляет Node-ы, сохраняет `layout.json` |
 | `src/main/layout/save-retry.ts` | Следующая попытка неудавшейся записи, для Layout-а и камеры, и текст причины |
@@ -328,6 +328,7 @@ localStorage окна вместе с текстами, поверх котор�
   который нельзя записать, а `test/unit/canvas-not-saved-toast.test.tsx` — toast о нём. Вопрос перед выходом проверяют
   `test/unit/quit-grace.test.ts` и `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: правило неперекрытия.
+- `test/unit/subagent-tree-places.test.tsx`: места деревьев Subagent-ов и работа, за которую они находятся.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: прилипание.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: колёсико.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.

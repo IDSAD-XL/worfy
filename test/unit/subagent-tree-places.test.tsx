@@ -133,7 +133,7 @@ describe('the places of every tree', () => {
       let nodes: LayoutNode[] = Array.from({ length: 8 + whole(20) }, (_, n) =>
         node({ id: `n${n}`, x: whole(2400), y: whole(1800), w: 200 + whole(200), h: 80 + whole(200), ...(n % 3 === 0 ? { kind: 'session', data: { sessionId: `s${n}` } } : { kind: 'card' }) }),
       )
-      const trees = new Map(nodes.flatMap((each) => (each.kind === 'session' ? [[each.data.sessionId as string, [agent(`${each.id}-0`)]] as const] : [])))
+      const trees = new Map<string, SubagentInfo[]>(nodes.flatMap((each) => (each.kind === 'session' ? [[each.data.sessionId as string, [agent(`${each.id}-0`)]] as const] : [])))
       for (let change = 0; change < 30; change += 1) {
         changes += 1
         const at = whole(nodes.length - 1)
@@ -195,7 +195,7 @@ describe('the work for 30 Sessions and 90 Cards', () => {
     const first = buildSubagentNodes(project, layoutOf(nodes(90_000)), trees, FOLDED)
     let second: unknown
     const count = distances(() => {
-      second = buildSubagentNodes(project,layoutOf(nodes(90_010)), trees, FOLDED)
+      second = buildSubagentNodes(project, layoutOf(nodes(90_010)), trees, FOLDED)
     })
     expect(second).toBe(first)
     // One distance per tree: how far its own shift reaches.
@@ -207,7 +207,7 @@ describe('the work for 30 Sessions and 90 Cards', () => {
     buildSubagentNodes(project, layoutOf(nodes(90_000)), trees, FOLDED)
     const [id, tree] = [...trees][0]!
     const more = new Map(trees).set(id, [...tree, agent('one-more')])
-    const count = distances(() => void buildSubagentNodes(project,layoutOf(nodes(90_000)), more, FOLDED))
+    const count = distances(() => void buildSubagentNodes(project, layoutOf(nodes(90_000)), more, FOLDED))
     expect(count * 20).toBeLessThanOrEqual(previousWork().distances)
   })
 })

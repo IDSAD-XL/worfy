@@ -1375,8 +1375,9 @@ about for 15 minutes is let go, and the next question reads it whole. `SubagentR
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/unit/subagent-tree-places.test.ts` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
-`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+`test/unit/subagent-tree-places.test.tsx` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status
+line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
 (its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
 `test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

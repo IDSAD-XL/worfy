@@ -355,7 +355,7 @@ const cornerOf = (moving: readonly Rect[]): { left: number; top: number } => ({ 
  * edge of `moving` right of an obstacle, its top edge under one, or both. `onChecks` as in freeShift.
  *
  * A Subagent tree goes by it (src/renderer/canvas/sources/subagents.ts). Its answer is the one of a list of every pair
- * of candidates sorted by distance, to the bit (test/unit/subagent-tree-places.test.ts), so `gap` has no EPSILON here.
+ * of candidates sorted by distance, to the bit (test/unit/subagent-tree-places.test.tsx), so `gap` has no EPSILON here.
  * That list is not made (worfy-polish ticket 520: 120 Nodes gave 14 000 pairs per tree, and a moved Node placed almost
  * every tree again): for one shift to the right the first clear shift down is the nearest, each further shift to the
  * right looks only at pairs nearer than the best one so far, and an obstacle in the way is passed at once.

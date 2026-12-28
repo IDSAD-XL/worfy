@@ -332,7 +332,7 @@ else's change.
   covers a Layout that cannot be written, and `test/unit/canvas-not-saved-toast.test.tsx` its toast. The question before a
   quit is in `test/unit/quit-grace.test.ts` and `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
-- `test/unit/subagent-tree-places.test.ts`: the places of the Subagent trees, and the work to find them.
+- `test/unit/subagent-tree-places.test.tsx`: the places of the Subagent trees, and the work to find them.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
 - `test/unit/arrow-nudge.test.tsx`: the arrow keys.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
