@@ -161,11 +161,30 @@ for CI, not after. With `F workflow.ci` `batch` there is no CI to wait for: chec
 (`CONFLICTING` — rebase) before the rework round and before the merge.
 
 **Cleanup after the merge.** Once a ticket's PR (and the wave's documents PR) is merged — at once
-`git worktree remove <worktree>` and `git branch -D <branch>`; the verifiers' worktrees too. A
+`git worktree remove <worktree>` and `git branch -D <branch>`; the verifiers' worktrees too. At once
+means before the next dispatch, not at the end of the wave: a tree with its installed packages is
+often tens of thousands of files, and the system's indexing and file-event services go on
+following every one of them. The block removes a tree only when nothing in it would be lost: no
+changed or untracked file, and no commit that did not reach the PR. A PR that went in through
+another one (a batch) counts as merged once that one is.
+
+```bash
+W=<worktree>; B=<branch>        # a verifier's tree is on no branch: B=
+if ! ST=$(git -C "$W" status --porcelain) || ! H=$(git -C "$W" rev-parse HEAD) || ! P=$(gh pr view <N> --json headRefOid --jq .headRefOid)
+then echo "KEEP: $W could not be checked"
+elif [ -n "$ST" ]; then echo "KEEP: $W has files that are not committed:"; echo "$ST"
+elif ! git -C <repo> merge-base --is-ancestor "$H" "$P"; then echo "KEEP: $W has commits that are not in PR #<N>"
+elif ! git -C <repo> worktree remove "$W"; then echo "KEEP: git did not remove $W"
+elif [ -n "$B" ]; then git -C <repo> branch -D "$B"; fi
+```
+
+`KEEP` — look at what is there and save it first: commit it to a branch of its own, or put it into the
+ticket's result section; never `--force`. A tree that stays has its reason in the wave report.
+Files git ignores (packages, build output) go with the tree. A
 rework round's tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the
 agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a
 first round's tree (section 2) the same. With
-`local-green` the same after `MERGED=0` (`git branch -d <branch>` — the branch, with its documents
+`local-green` the same after `MERGED=0`, with the main branch as `P` (`git branch -d <branch>` — the branch, with its documents
 commit, is in the main branch by then). A
 worktree stays only for a ticket removed from the wave with an open PR. An old ticket branch in a
 live worktree is not litter but a false signal: worfy reads ticket status from worktree branches
