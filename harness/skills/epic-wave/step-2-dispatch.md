@@ -2,6 +2,11 @@
 
 Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/epic-wave/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
 
+**Memory short: no new agent.** While the computer is short of memory a hook adds the line `Memory of this computer is
+short: …` to the prompt and to each start of an agent. Then start no implementer and no reviewer until one that works has
+ended, and name it in the report as the reason the wave runs narrower. Heavy checks of agents wait for each other by
+themselves (`bin/heavy`, the gate): an agent that waits there is not stuck.
+
 **Questions for the owner do not stop the wave.** A fork the owner decides, in the middle of a
 wave: pick the recommended option and record it in the ticket's result section and in the state
 file's list of what waits for the owner as "decided without the owner,

@@ -18,6 +18,10 @@
 // And Codex: WORFY_CODEX=fake and a new empty CODEX_HOME for every test file (isolateCodex), so no
 // contract test starts the real Codex or reads the developer's ~/.codex.
 //
+// And the memory of the computer the Harness hooks read (WORFY_MEMORY_GB, harness/lib/computer-memory.cjs): much of it
+// free. The guard refuses a check outside the queue while memory is short, and a test of the guard must not go red on a
+// busy machine.
+//
 // The folders lie in the folder of the run that test/global-setup-contract.ts makes and removes at
 // the end: a file whose tests are all skipped runs no afterAll, and its folders go with that one.
 //
@@ -29,6 +33,8 @@ import { afterAll, afterEach, inject, vi } from 'vitest'
 import { removeTestTree } from './remove'
 
 type Env = Record<string, string | undefined>
+
+process.env.WORFY_MEMORY_GB ??= '48:40'
 
 /** Prefix of the Claude home of a test file, inside the folder of the run. */
 export const CLAUDE_HOME_PREFIX = 'claude-home-'

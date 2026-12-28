@@ -12,7 +12,8 @@
 // statuses the merge condition reads (review, check/*, deploy) are refused. Section 7 refuses EnterWorktree to a
 // subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
 // implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks); section 9 refuses the main
-// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Section 10, the
+// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep); section 11 refuses
+// a heavy check outside the queue of bin/heavy while the computer is short of memory. Section 10, the
 // first a shell command meets, refuses a scheduled run on Codex whatever writes to GitHub. Every other section reads
 // a command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
@@ -34,7 +35,7 @@
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
 // merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
-// ci-poll-implementer; section 9: foreground-wait; section 10: scheduled-push, scheduled-write.
+// ci-poll-implementer; section 9: foreground-wait; section 11: heavy-queue; section 10: scheduled-push, scheduled-write.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -80,6 +81,8 @@ const require = createRequire(import.meta.url)
 const { protectedAreas, withRealPaths, openPlaces, inWorkflowFolder, projectFolders, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 // The main branch a profile names (section 6): one reading with bin/land.
 const { baseBranch } = require("../lib/tickets-place.cjs")
+// The memory of this computer (section 11).
+const { memoryIsLow, readMemory, sayMemory } = require("../lib/computer-memory.cjs")
 
 let raw = ""
 process.stdin.setEncoding("utf8")
@@ -830,6 +833,53 @@ if (
                 "Instead, run the same command with run_in_background: true and end the turn; its end arrives as a notification. A background " +
                 "command gets 30 minutes: for a longer wait pass timeout: 7200000 (2 hours, the most).",
             "foreground-wait"
+        )
+}
+
+// --- 11. A heavy check takes its turn while memory is short -------------------------------------------------------------
+// The rules name the queue (bin/heavy) for a type check, lint, a build and a whole test run, so that many agents do not
+// take all the memory of the computer. An agent that forgets it is refused only while the memory is short already
+// (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with the line to run instead: `tsc`,
+// `vue-tsc`, `eslint`, also through npx or `pnpm exec`, and the scripts lint, typecheck, build, check, verify and test of
+// a package manager, `test` only without the name of a file. The memory is read only for a command that names one of them.
+// Not refused: a check in a script of the project, `--help` and `--version`, the gate (it takes its places itself).
+// A failure inside lets the call through.
+const HEAVY_PROGRAMS = /^(tsc|vue-tsc|eslint)(\.cmd|\.exe)?$/
+const HEAVY_SCRIPTS = /^(lint|type-?check|types|build|check|verify|test)(:[\w:-]+)?$/
+function heavyCheck(w) {
+    let words = w
+    const prog = () => programName(words[0] ?? "").replace(/\.cmd$/, "")
+    if (words.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return null
+    if (/^(npx|pnpx|bunx)$/.test(prog())) words = words.slice(1).filter((a) => !a.startsWith("-"))
+    else if (/^(pnpm|npm|yarn|bun)$/.test(prog())) {
+        const rest = words.slice(1).filter((a) => !a.startsWith("-"))
+        const at = rest.findIndex((a) => HEAVY_SCRIPTS.test(a))
+        const run = rest.findIndex((a) => HEAVY_PROGRAMS.test(programName(a)))
+        if (run >= 0 && (run === 0 || rest[run - 1] === "exec" || rest[run - 1] === "dlx")) return programName(rest[run])
+        // `pnpm add check` runs no script. A value of an option (`-C dir`, `--filter web`) may stand before one.
+        if (at < 0 || rest.slice(0, at).some((a) => /^(add|install|i|remove|rm|why|view|info|exec|dlx|publish|config|link|ls|list)$/.test(a))) return null
+        if (/^test/.test(rest[at]) && rest.length > at + 1) return null
+        return `${prog()} ${rest[at]}`
+    }
+    return HEAVY_PROGRAMS.test(prog()) ? prog() : null
+}
+if (tool === "Bash" && /tsc|eslint|lint|type|build|check|verify|test/.test(cmd)) {
+    let heavy = null
+    let memory = null
+    try {
+        heavy = firstOf(cmd, heavyCheck, false)
+        if (heavy) memory = readMemory()
+        if (!memoryIsLow(memory)) heavy = null
+    } catch {
+        heavy = null
+    }
+    if (heavy)
+        deny(
+            `This computer is short of memory (${sayMemory(memory)}), so \`${heavy}\` takes its turn in the queue of heavy checks. Run the same command through it, ` +
+                "with a timeout of 600000:\n" +
+                `  node "${path.join(BIN, "heavy")}" ${heavy} ...\n` +
+                "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
+            "heavy-queue"
         )
 }
 

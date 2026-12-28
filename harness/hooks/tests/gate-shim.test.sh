@@ -159,7 +159,8 @@ fi
 # place, and nothing else in it differs.
 PLUGIN="$T/plugin"
 LAUNCHER="$PLUGIN/hooks/gate.sh"
-mkdir -p "$PLUGIN/hooks"
+mkdir -p "$PLUGIN/hooks" "$PLUGIN/lib"
+cp "$HOOKS/../lib/heavy-queue.cjs" "$HOOKS/../lib/computer-memory.cjs" "$HOOKS/../lib/write-lock.cjs" "$PLUGIN/lib/"
 cp "$GATE" "$HOOKS/gate-log.mjs" "$HOOKS/gate-paths.mjs" "$HOOKS/gate-resolve.mjs" "$HOOKS/eval-env.cjs" "$PLUGIN/hooks/"
 if [ -x /opt/homebrew/bin/node ] || [ -x /usr/local/bin/node ]; then
     echo "note: node is in /opt/homebrew/bin or /usr/local/bin: the checks below run a copy of gate.sh that does not look there"
