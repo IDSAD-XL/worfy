@@ -80,7 +80,7 @@ Code: `src/main/agent/node-sessions.ts:759-764` · key lines: 760, 762, 763
 
 ## 6. Binding пишется там, где идёт Wave
 
-Code: `src/main/actions/sent-waves.ts:102-109` · key lines: 104, 107
+Code: `src/main/actions/sent-waves.ts:124-131` · key lines: 126, 129
 
 ```ts
   private begun(sessionId: string, sdkSessionId: string): void {
@@ -123,7 +123,7 @@ Code: `src/main/agent/session-states.ts:270-278` · key lines: 272, 274, 275, 27
 
 ## 8. Сообщение закрытой Session сначала открывает её
 
-Code: `src/renderer/session/SessionView.tsx:367-372` · key lines: 369, 370
+Code: `src/renderer/session/SessionView.tsx:366-371` · key lines: 368, 369
 
 ```tsx
   const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {
@@ -160,4 +160,4 @@ Autopilot, Schedules, Remove project, смена аккаунта и выход 
    - Строки: `src/main/agent/session/registry.ts:180-183`
 3. Почему Binding Wave не пишется в момент постановки в очередь?
    - Ответ: перед ней может уйти `/clear`, и ход пойдёт в другом разговоре.
-   - Строки: `src/main/actions/sent-waves.ts:102-109`
+   - Строки: `src/main/actions/sent-waves.ts:124-131`

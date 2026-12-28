@@ -98,7 +98,7 @@ Code: `src/main/assistant/wake/planner.ts:343-356` · key lines: 354
 
 ## 6. Отказ Limits доходит до worfy
 
-Code: `src/main/agent/limits.ts:536-538` · key lines: 537
+Code: `src/main/agent/limits.ts:539-541` · key lines: 540
 
 ```ts
 export function observedByLimits<T extends object>(query: T): T {

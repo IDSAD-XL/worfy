@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 535 · PR: - · Language: ru
 
 ## 2. Своё сообщение ушло из очереди
 
-Code: `src/main/autopilot/run.ts:4822-4833` · key lines: 4831
+Code: `src/main/autopilot/run.ts:4825-4836` · key lines: 4834
 
 ```ts
   private queueChanged(run: Run, items: QueueSnapshot['items']): void {
@@ -35,7 +35,7 @@ Code: `src/main/autopilot/run.ts:4822-4833` · key lines: 4831
 
 ## 3. Чем заканчивается run без своего сообщения
 
-Code: `src/main/autopilot/run.ts:4843-4859` · key lines: 4847, 4852
+Code: `src/main/autopilot/run.ts:4846-4862` · key lines: 4850, 4855
 
 ```ts
   private async messageRemoved(run: Run, session: RunSession | null, texts: readonly string[]): Promise<void> {
@@ -126,7 +126,7 @@ Code: `src/renderer/canvas/actions/AutopilotAction.tsx:699-700` · key lines: 69
 
 ## 7. Ошибка API между двумя Waves
 
-Code: `src/main/autopilot/run.ts:4502-4504` · key lines: 4504
+Code: `src/main/autopilot/run.ts:4505-4507` · key lines: 4507
 
 ```ts
     // Between two Waves a turn is a person's, as for a refusal by the Limits (limitsHit): there is nothing of the run to try again,
@@ -160,7 +160,7 @@ Code: `src/main/autopilot/run.ts:2030-2034` · key lines: 2031
 
 ## 9. Очередь, которую держит сам Session
 
-Code: `src/main/autopilot/run.ts:4798-4800` · key lines: 4800
+Code: `src/main/autopilot/run.ts:4801-4803` · key lines: 4803
 
 ```ts
       const queue = run.session.queued()
@@ -189,7 +189,7 @@ Code: `src/main/autopilot/run.ts:4798-4800` · key lines: 4800
 
 ### 1. «Run wave» ушла агенту, а не была убрана. Почему run не останавливается?
 Ответ: Session шлёт `queue` и `prompt` в одном вызове. К microtask-у счётчик ходов уже вырос, и сообщение не считается убранным.
-Строки: `src/main/autopilot/run.ts:4829-4832`
+Строки: `src/main/autopilot/run.ts:4832-4835`
 
 ### 2. После Force stop на Epic A работал run B, и в это время человек взял Ticket 01 из A. Возьмёт ли его следующий run A?
 Ответ: Нет. Старт B записал прежний claim, поэтому новый claim — чужой.
@@ -197,4 +197,4 @@ Code: `src/main/autopilot/run.ts:4798-4800` · key lines: 4800
 
 ### 3. Человек убрал из очереди текст Stop-а. Что изменится?
 Ответ: Ничего. Run уже останавливается и закончится с текущим ходом.
-Строки: `src/main/autopilot/run.ts:4847`
+Строки: `src/main/autopilot/run.ts:4850`

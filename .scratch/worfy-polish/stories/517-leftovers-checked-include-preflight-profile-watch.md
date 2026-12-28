@@ -85,7 +85,7 @@ Code: `src/main/autopilot/run.ts:1279-1287` · key lines: 1286
 
 ## 5. Конец задачи меняет только число задач
 
-Code: `src/main/autopilot/run.ts:5278-5279` · key lines: 5279
+Code: `src/main/autopilot/run.ts:5281-5282` · key lines: 5282
 
 ```ts
       // The count alone: a Ticket given back since the stop by Checked, include is not in `run` (worfy-polish ticket 517).
