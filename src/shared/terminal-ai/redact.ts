@@ -36,7 +36,7 @@ import {
   MYSQL_QUOTED_PASSWORD,
   URL_PASSWORD,
 } from '../masking/command-forms'
-import { CODE_WITH_DIGIT, COUNT, DOTTED_IDENTIFIER, HAS_OWN_END, isLiteral, isNameOrFolder, isWordPass, plausibleSecret, SEPARATORS, trimEnd } from '../masking/detectors'
+import { CODE_WITH_DIGIT, COUNT, DOTTED_IDENTIFIER, isLiteral, isNameOrFolder, isWordPass, plausibleSecret, SEPARATORS, trimEnd } from '../masking/detectors'
 import { FILE_OR_VERSION_OR_TIME } from '../masking/words'
 
 export const REDACTED = '[redacted]'
@@ -65,8 +65,7 @@ const MAYBE_SECRET_NAME = /(?:^|_)PASS$|_PWD$|PASSPHRASE/i
  */
 function isKeyLikeCode(value: string, brackets: boolean): boolean {
   const bare = trimEnd(value, SEPARATORS)
-  if (bare.length < 4 || !/\d/.test(bare) || /\s/.test(bare) || !isLiteral(bare)) return false
-  if (HAS_OWN_END.test(value) || CODE_WITH_DIGIT.test(value)) return false
+  if (bare.length < 4 || !/\d/.test(bare) || /\s/.test(bare) || !isLiteral(bare) || CODE_WITH_DIGIT.test(value)) return false
   return DOTTED_IDENTIFIER.test(bare) || (brackets && /^[^$<{`].*[()[\]]/.test(value))
 }
 

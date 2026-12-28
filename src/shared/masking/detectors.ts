@@ -884,8 +884,7 @@ const PLUS_BEFORE = /\+[1-9][0-9 .()\u00a0\u202f\u2011-]{0,40}$/
 function isBehindPhone(text: string, start: number): boolean {
   const run = PLUS_BEFORE.exec(text.slice(Math.max(0, start - 42), start))?.[0]
   if (run === undefined) return false
-  const end = phoneEnd(text, start - run.length, run, start)
-  return end > start - run.length && !hasDigit(text.slice(end, start))
+  return !hasDigit(text.slice(phoneEnd(text, start - run.length, run, start), start))
 }
 
 /**

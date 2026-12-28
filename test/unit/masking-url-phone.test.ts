@@ -238,6 +238,8 @@ describe('a phone', () => {
     const card = `4111 ${'1111 1111 1111'}`
     // As before phones were found: a row of numbers has the sum of a card at one of its places too often.
     for (const text of [`2024 ${card}`, `7700 900123 ${card}`, `+1 2024 ${card}`, `+34 612 345 678, 2024 ${card}`]) expect(shown(text, CONTACTS).slice(-19)).toBe(card)
+    // The phone ends before the group `1234`.
+    expect(shown(`+380 501 234 567 1234 ${card}`, SECRETS).slice(-19)).toBe(card)
     expect(shown(`+44 7700 900123 ${card}`, CONTACTS)).toBe('\u2039\u203a \u2039\u203a')
     expect(shown(`2024 1234 1234 1234 ${card}`, SECRETS)).toBe('2024 1234 1234 1234 \u2039\u203a')
   })

@@ -134,6 +134,8 @@ describe('redactSecrets', () => {
     'DB_PASS=password',
     'DB_PASS=getPass()',
     'DB_PASS=tokens[0]',
+    'DB_PASS=$USER1.$HOST1',
+    'DB_PASS="see make(x1) there"',
     'DB_PASS=process.env.DB1_PASS',
     'X-Api-Key: config.auth.v2',
     'tool --access-token process.env.TOKEN2',
