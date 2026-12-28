@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocsWatcher, docsTreeOf, readDoc, readDocs, versionOf } from '../../src/main/docs/watch'
 import { committedDocs } from '../../src/main/ipc/docs'
 import { readTicketFile } from '../../src/main/ipc/tickets'
-import { gitFetch, isLocalRemote, setFetchGuard } from '../../src/main/workflow/fetch'
+import { gitFetch, isLocalRemote, NoRemoteBranch, setFetchGuard } from '../../src/main/workflow/fetch'
 import { fullLayout, type ProjectLayout } from '../../src/main/workflow/folder'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { WorkflowHub, WorkflowWatcher, type WatchOptions, type WorkflowSubscriber } from '../../src/main/workflow/watch'
@@ -389,9 +389,9 @@ describe('fetch keeps the main branch current', () => {
   })
 
   /** The real fetch, and what became of each: `<branch>`, or `<branch> failed`. */
-  const recorded = (): { calls: string[]; fetch: NonNullable<WatchOptions['fetch']> } => {
+  const recorded = (more: NodeJS.ProcessEnv = {}): { calls: string[]; fetch: NonNullable<WatchOptions['fetch']> } => {
     const calls: string[] = []
-    const real = gitFetch(() => Promise.resolve(env))
+    const real = gitFetch(() => Promise.resolve({ ...env, ...more }))
     return {
       calls,
       fetch: (root, branch, signal) =>
@@ -438,6 +438,90 @@ describe('fetch keeps the main branch current', () => {
     expect(notices.filter((notice) => notice !== null)).toEqual([])
     git(project, 'remote', 'set-url', 'origin', join(dir, 'missing.git'))
     await until(watcher, (model) => expect(model.source?.notice).toMatch(/^git fetch origin has failed/))
+  })
+
+  it('the fetch of the branch read fails: the one the Profile names is not asked, and the notice comes at once (worfy-polish ticket 511)', async () => {
+    const { project } = fixture()
+    const calls: string[] = []
+    const fetch = vi.fn((_root: string, branch: string, signal: AbortSignal) => {
+      calls.push(branch)
+      // The branch the Profile names would hold the notice back until its own timeout.
+      return branch === 'main' ? Promise.reject(new Error('fatal: unable to access the server')) : new Promise<void>((done) => signal.addEventListener('abort', () => done()))
+    })
+    const watcher = await start(project, { fetch, fetchStaleAfterMs: 0, layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/develop' }) })
+    await until(watcher, (model) => expect(model.source?.notice).toMatch(/unable to access the server/))
+    expect(calls).toEqual(['main'])
+  })
+
+  it.each([
+    ['', {}],
+    // A line of git's trace stands for a banner of the server or a warning of ssh.
+    [', also when something else is written before git says so', { GIT_TRACE: '1' }],
+  ])('the default branch was renamed on the server, to the one the Profile names: that one is fetched though the branch read is gone%s (worfy-polish ticket 511)', async (_what, more) => {
+    const { seed, project } = fixture()
+    git(seed, 'checkout', '-q', '-b', 'develop')
+    const sha = advanceOrigin(seed)
+    git(seed, 'push', '-q', 'origin', 'develop')
+    git(join(dir, 'origin.git'), 'symbolic-ref', 'HEAD', 'refs/heads/develop')
+    git(seed, 'push', '-q', 'origin', ':main')
+    const { calls, fetch } = recorded(more)
+    const watcher = await start(project, { fetch, layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/develop' }) })
+    await until(watcher, (model) => expect(model.source).toMatchObject({ ref: 'refs/remotes/origin/develop', sha, notice: null }))
+    expect(calls.slice(0, 2)).toEqual(['main failed', 'develop'])
+  })
+
+  it('a fetch says apart a server without the branch and one that does not answer, by all git wrote; the reason is its first line (worfy-polish ticket 511)', async () => {
+    const { project } = fixture()
+    const failure = (more: NodeJS.ProcessEnv): Promise<unknown> => gitFetch(() => Promise.resolve({ ...env, ...more }))(project, 'gone', new AbortController().signal).catch((error: unknown) => error)
+    const plain = await failure({})
+    expect(plain).toBeInstanceOf(NoRemoteBranch)
+    expect((plain as Error).message).toBe("fatal: couldn't find remote ref gone")
+    const traced = await failure({ GIT_TRACE: '1' })
+    expect(traced).toBeInstanceOf(NoRemoteBranch)
+    expect((traced as Error).message).toMatch(/trace: /)
+    git(project, 'remote', 'set-url', 'origin', join(dir, 'missing.git'))
+    const missing = await failure({})
+    expect(missing).toBeInstanceOf(Error)
+    expect(missing).not.toBeInstanceOf(NoRemoteBranch)
+  })
+
+  it('the watch closes during the fetch of the branch read: the one the Profile names is not asked (worfy-polish ticket 511)', async () => {
+    const { project } = fixture()
+    const calls: string[] = []
+    let end = (): void => undefined
+    const fetch = vi.fn((_root: string, branch: string) => {
+      calls.push(branch)
+      return new Promise<void>((done) => {
+        end = done
+      })
+    })
+    const watcher = await start(project, { fetch, layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/develop' }) })
+    await vi.waitFor(() => expect(calls).toEqual(['main']), { timeout: ms(5_000), interval: 20 })
+    const closed = watcher.close()
+    // It worked all the same: git had ended before the signal came.
+    end()
+    await closed
+    expect(calls).toEqual(['main'])
+  })
+
+  it('the branch the Profile names has come while the one read keeps its name: it is asked once a round from then on (worfy-polish ticket 511)', async () => {
+    const { seed, project } = fixture()
+    // The HEAD of origin is a commit here and names no branch, so the branch read goes by the name of the Profile.
+    const head = git(project, 'rev-parse', 'refs/remotes/origin/HEAD')
+    git(project, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+    git(project, 'update-ref', '--no-deref', 'refs/remotes/origin/HEAD', head)
+    git(seed, 'push', '-q', 'origin', 'main:develop')
+    const rounds = new Map<AbortSignal, number>()
+    const real = gitFetch(() => Promise.resolve(env))
+    const fetch = vi.fn((root: string, branch: string, signal: AbortSignal) => {
+      expect(branch).toBe('develop')
+      rounds.set(signal, (rounds.get(signal) ?? 0) + 1)
+      return real(root, branch, signal)
+    })
+    const watcher = await start(project, { fetch, layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/develop' }) })
+    await until(watcher, (model) => expect(model.source).toMatchObject({ ref: 'refs/remotes/origin/develop', notice: null }))
+    // The next round is 2 minutes away: the second schedule made one of its own, of one fetch.
+    await vi.waitFor(() => expect([...rounds.values()].slice(1)).toEqual([1]), { timeout: ms(5_000), interval: 20 })
   })
 
   it('a fetch that times out changes nothing in the list; failing past the limit shows the notice', async () => {

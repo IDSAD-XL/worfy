@@ -12,6 +12,7 @@ import { RATE_LIMITED_WORDS } from '../autopilot/resume-at'
 import { RUN_MODES, WINDOW_WAIT_REASONS } from '../autopilot/run-mode'
 import { DURATION_WAVES } from '../autopilot/wave-duration'
 import { epicNameSchema, ticketNumSchema } from '../binding/resolve'
+import { visible } from '../visible'
 import { eventChannel, invokeChannel } from './channels'
 import { runIdSchema } from './runs'
 
@@ -132,6 +133,18 @@ export const autopilotStateSchema = z.object({
    * states of builds before the ticket.
    */
   continuing: z.object({ tickets: z.array(ticketNumSchema), attempt: z.number().int().positive(), of: z.number().int().positive() }).optional(),
+  /**
+   * While the run goes on and holds Tickets back: their numbers, and the live background tasks of the Orchestrator's
+   * Session they wait for ({id, type, description}, as the journal names them). One of the tasks may work on such a
+   * Ticket, so a Wave goes without it and the next one takes it once none is left (worfy-polish tickets 503, 508, 511).
+   * A run that stops over them says it in `message`. Absent otherwise, and in states of builds before ticket 511.
+   */
+  held: z
+    .object({
+      tickets: z.array(ticketNumSchema).min(1),
+      tasks: z.array(z.object({ id: z.string().min(1), type: z.string().nullable(), description: z.string().nullable() })).min(1),
+    })
+    .optional(),
   /**
    * A graceful Stop came (worfy-week ticket 18): the run takes no new Ticket and ends once the
    * Orchestrator's turn and background tasks are over. A flag over `running` and `waiting`; false
@@ -535,6 +548,43 @@ export function queueAction(state: QueueView | undefined, epic: string, edits: Q
   const entry = (state.queue ?? []).find((each) => each.epic === epic)
   if (entry === undefined) return state.epic === epic ? null : 'add'
   return entry.status === 'next' ? 'remove' : null
+}
+
+/** What held Tickets wait for: the background tasks, each with its type and its description. */
+type HeldTasks = readonly Pick<NonNullable<AutopilotState['held']>['tasks'][number], 'type' | 'description'>[]
+
+/** The name of a background task on one line: its description, else its type, at most `max` characters; null without either. */
+function taskName(task: HeldTasks[number], max: number): string | null {
+  const name = task.description ?? task.type
+  return name === null || name.length <= max ? name : `${name.slice(0, max - 1)}…`
+}
+
+/**
+ * Which Tickets a run holds for a live background task, in a sentence: the tooltip of the chip (heldLine), and the
+ * `message` of a run that stops because it finds no Wave to send without them.
+ */
+export function heldText(nums: readonly number[], tasks: HeldTasks): string {
+  const names = tasks.flatMap((task) => taskName(task, 80) ?? []).map((name) => `"${name}"`)
+  const which = `${nums.length === 1 ? 'Ticket' : 'Tickets'} ${nums.map(ticketNumber).join(', ')} ${nums.length === 1 ? 'is' : 'are'} held`
+  return `${which}: a background task of the Orchestrator's Session still runs and may work on ${nums.length === 1 ? 'it' : 'them'}${names.length === 0 ? '' : ` (${names.join(', ')})`}`
+}
+
+/** The most Tickets the chip of the held ones names by number. */
+const HELD_NAMED = 3
+
+/**
+ * The chip under the Autopilot button while the run holds Tickets back (AutopilotState.held, worfy-polish ticket 511), and
+ * its tooltip: `Ticket 01 waits for "Run the e2e suite"`, `Tickets 01, 04 wait for 2 background tasks`. The names come from
+ * the agent: a hidden character in them is spelled out here, after the Masking of a Linked machine. Null when nothing is held.
+ */
+export function heldLine(state: Pick<AutopilotState, 'held'>): { label: string; title: string } | null {
+  if (state.held === undefined) return null
+  const { tickets, tasks } = state.held
+  const one = tickets.length === 1
+  const which = tickets.length > HELD_NAMED ? `${tickets.length} Tickets` : `${one ? 'Ticket' : 'Tickets'} ${tickets.map(ticketNumber).join(', ')}`
+  const name = tasks.length === 1 ? taskName(tasks[0]!, 80) : null
+  const what = name !== null ? `"${name}"` : tasks.length === 1 ? 'a background task' : `${tasks.length} background tasks`
+  return { label: visible(`${which} ${one ? 'waits' : 'wait'} for ${what}`), title: visible(heldText(tickets, tasks)) }
 }
 
 /** The chip of the Autopilot action while the Harness in main is newer than this build's (worfy-harness ticket 21). */

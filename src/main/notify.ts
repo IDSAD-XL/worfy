@@ -89,6 +89,7 @@ import type { AgentEvent } from '../shared/agent/events'
 import { readProjectMatchKey } from './autopilot/origin'
 import type { LiveSession } from '../shared/ipc/claude-home'
 import type { PrInboxRow, PrInboxSnapshot } from '../shared/ipc/pr-inbox'
+import { visible, visibleLines } from '../shared/visible'
 import type { GateQueueRead } from './github/gate-queue'
 import { same } from './github/inbox-groups'
 import { notifyOpen } from '../shared/ipc/notify'
@@ -252,9 +253,16 @@ function unlessFocused(focused: boolean | Promise<boolean>, then: () => void): v
     .catch((error: unknown) => console.warn(`[notify] a notification was not shown: ${error instanceof Error ? error.message : String(error)}`))
 }
 
+/** `start`, the beginning of `line`, without a hidden character spelled out (visible, `\u202E`) that the cut went through. */
+const wholeSpelled = (line: string, start: string): string => {
+  const at = start.lastIndexOf('\\')
+  const spelled = at === -1 ? undefined : /^\\u[0-9A-F]{4,6}/u.exec(line.slice(at))?.[0]
+  return spelled !== undefined && at + spelled.length > start.length ? start.slice(0, at) : start
+}
+
 const clip = (text: string, cut = (line: string, max: number): string => line.slice(0, max)): string => {
   const line = text.trim().replace(/\s+/g, ' ')
-  return line.length > BODY_LIMIT ? `${cut(line, BODY_LIMIT - 1)}…` : line
+  return line.length > BODY_LIMIT ? `${wholeSpelled(line, cut(line, BODY_LIMIT - 1))}…` : line
 }
 
 /**
@@ -412,8 +420,8 @@ export class Notifier {
         const said = codexRequestWords(toolName, input)
         tell(
           parked === undefined
-            ? (mask) => `Needs permission: ${said === null ? `${mask(toolName)} ${inputLine(toolName, input, mask)}` : said.words(mask)}`
-            : (mask) => `Parked: ${said === null ? mask(toolName) : said.name(mask)} in ${this.titleOf(sessionId)}`,
+            ? (mask) => `Needs permission: ${said === null ? `${visible(mask(toolName))} ${visibleLines(inputLine(toolName, input, mask))}` : said.words(mask)}`
+            : (mask) => `Parked: ${said === null ? visible(mask(toolName)) : said.name(mask)} in ${this.titleOf(sessionId)}`,
         )
         return
       }

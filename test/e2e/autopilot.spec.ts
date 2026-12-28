@@ -1010,6 +1010,24 @@ test('Autopilot waits for the background tasks of the Wave; Force stop kills the
     expect(again).toMatchObject({ ok: true, value: { status: 'running' } })
     await expect(status).toHaveText(/^Wave 1/)
 
+    // The chip of a Ticket the run holds back for a background task (worfy-polish ticket 511), at the end of the test: the
+    // state is made here, with a revision past main's (when main says it: test/contract/autopilot-boundary-wait.test.ts).
+    const now = (await bridgeCall(window, 'autopilot.state', { projectId: PROJECT })).value as { revision: number }
+    const name = 'Run the e2e suite and write what it says about the checkout page'
+    await app.evaluate(
+      ({ BrowserWindow }, payload) => {
+        for (const each of BrowserWindow.getAllWindows()) each.webContents.send('worfy:autopilot.changed', payload)
+      },
+      { ...now, revision: now.revision + 1_000, held: { tickets: [1], tasks: [{ id: 't1', type: 'shell', description: name }] } },
+    )
+    const held = frame.getByTestId('autopilot-held')
+    await expect(held).toHaveText(`Ticket 01 waits for "${name}"`)
+    await expect(held).toHaveAttribute('title', /^Ticket 01 is held: /u)
+    await snapshots(window, header, 'autopilot-held-1400')
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(900, 600))
+    await expect(held).toBeVisible()
+    await snapshots(window, header, 'autopilot-held-900')
+
     expect(git(repo, 'status', '--porcelain')).toBe(statusBefore)
     expect(files(claudeHome)).toEqual(claudeHomeBefore)
   } finally {

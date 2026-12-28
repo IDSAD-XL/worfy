@@ -9,7 +9,9 @@
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
 import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
+import { shownNotice } from '../../shared/agent/quoting-notices'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { visibleLines } from '../../shared/visible'
 import { stepText } from './agent-status'
 import { NO_APPROVALS, type ApprovedCalls, type SubagentApprovals } from './approved-calls'
 import { INTERRUPT_NOTICE } from './history'
@@ -158,7 +160,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
             key,
             at,
             noticeKind: event.kind,
-            text: event.text,
+            text: shownNotice(event),
             ...(event.action === undefined ? {} : { action: event.action }),
             ...(event.title === undefined ? {} : { title: event.title }),
             ...(event.details === undefined ? {} : { details: event.details }),
@@ -218,7 +220,8 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       }
       case 'tool_result': {
         const call = calls.get(event.toolUseId)
-        if (call) call.result = { content: event.content, isError: event.isError }
+        // The paths of a file change are the Vendor's as they came (src/main/vendors/codex/items.ts, changeLine).
+        if (call) call.result = { content: call.name === 'fileChange' ? visibleLines(event.content) : event.content, isError: event.isError }
         return
       }
       case 'subagent': {

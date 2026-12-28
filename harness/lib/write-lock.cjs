@@ -1,5 +1,5 @@
 // write-lock — one writer at a time of a file of the Harness home: bin/profile-set takes it for one profile,
-// bin/project-connect for the gate registry.
+// bin/project-connect for the gate registry; and both take the one of project-connect for a commit in the Harness home.
 //
 //   takeWriteLock(folder, { staleMs, waitMs, deadOwner, sync })
 //       makes the lock `folder` and returns { owner, release() }: `owner` the path of the file with this writer's

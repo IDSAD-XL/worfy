@@ -1,7 +1,7 @@
 // Two machines press on one Project's Autopilot at once (worfy-polish ticket 495): a start or a Resume waits for the
 // Orchestrator to open, and meanwhile the other machine presses «Checked, include» or starts another Epic. The answer
 // reaches the Run that starts, and a refusal names the Epic that starts. On faultRun() (autopilot-faults-setup.ts).
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { Autopilot, AutopilotDeps } from '../../src/main/autopilot/run'
@@ -90,11 +90,19 @@ function addEpic(h: FaultRun, epic: string): void {
 const wavesStarted = (h: FaultRun, n: number): JournalEvent[] => h.journal(n).filter((event) => event.kind === 'wave-started')
 
 describe('«Checked, include» while a start of another machine is under way (worfy-polish ticket 495)', () => {
-  it('the Orchestrator is opening: the new Run has no mark and takes the Ticket in its Wave', async () => {
+  it.each([
+    ['', false],
+    // The new Run has read the claim before (worfy-polish ticket 511).
+    [', also when the person claimed it anew right before', true],
+  ])('the Orchestrator is opening: the new Run has no mark and takes the Ticket in its Wave%s', async (_what, anew) => {
     const h = await stoppedWithMark()
     const slow = slowOrchestrator(h)
     const starting = h.autopilot.start(PROJECT, EPIC)
     await until(slow.asked, 'the Orchestrator to be asked for')
+    if (anew) {
+      const file = join(h.repo, '.scratch', EPIC, 'issues', '01-ticket-1.md')
+      writeFileSync(file, readFileSync(file, 'utf8').replace(/^Status: .*$/mu, 'Status: claimed 2026-11-05T10:30Z'))
+    }
     const included = await h.autopilot.includeChecked(PROJECT, EPIC, 1)
     expect(included.unknownSideEffects).toBeUndefined()
     slow.open()

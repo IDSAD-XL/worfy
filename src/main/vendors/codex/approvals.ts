@@ -20,7 +20,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { isMcpCallTitle, mcpCallTitle } from '../../../shared/agent/codex-request'
 import type { PermissionOption } from '../../../shared/agent/events'
-import { visible } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
 import { NOT_STARTED, type PermissionAsk, type PermissionPick } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
@@ -304,9 +303,6 @@ export type McpCall = Extract<ThreadItem, { type: 'mcpToolCall' }>
 
 /** What an MCP server that asked for input gets. */
 export const MCP_INPUT_DECLINED: McpServerElicitationRequestResponse = { action: 'decline', content: null, _meta: null }
-
-/** The line of the Session about it. */
-export const mcpInputNotice = (server: string): string => `The MCP server ${visible(server)} asked for input, which worfy does not show here: the request was declined.`
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 

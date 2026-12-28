@@ -384,12 +384,14 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
       ...sharedAutopilot().state(PROJECT),
       message: `The Session failed: password,id\n${password},1`,
       busy: { turn: true, queued: 0, tasks: [{ id: 't1', type: 'shell', description: ERROR }, { id: 't2', type: null, description: null }] },
+      held: { tickets: [1], tasks: [{ id: 't1', type: 'shell', description: ERROR }] },
       unknownSideEffects: [{ epic: 'demo', ticket: 4, actions: [`push ${TOKEN}`, 'ls'] }],
     }
     const masked = {
       ...state,
       message: 'The Session failed: password,id\n‹PASSWORD_1›,1',
       busy: { turn: true, queued: 0, tasks: [{ id: 't1', type: 'shell', description: MASKED }, { id: 't2', type: null, description: null }] },
+      held: { tickets: [1], tasks: [{ id: 't1', type: 'shell', description: MASKED }] },
       unknownSideEffects: [{ epic: 'demo', ticket: 4, actions: ['push ‹API_KEY_1›', 'ls'] }],
     }
     const changes = (heard: Heard) => heard.flatMap(({ channel, payload }) => (channel === `${IPC_CHANNEL_PREFIX}autopilot.changed` ? [payload] : []))

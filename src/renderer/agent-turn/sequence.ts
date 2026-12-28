@@ -24,6 +24,7 @@
 import { waitedIn } from '../../shared/agent-turn/time'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
+import { visible } from '../../shared/visible'
 
 type SectionRead = AgentTurnRead['sections'][number]
 type CallRead = SectionRead['calls'][number]
@@ -175,7 +176,8 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
     start: call.start,
     end: call.end,
     isError: call.isError,
-    resultLine: call.resultLine,
+    // The paths of a file change are the Vendor's as they came (src/main/vendors/codex/items.ts, changeLine).
+    resultLine: call.name === 'fileChange' && call.resultLine !== null ? visible(call.resultLine) : call.resultLine,
     waited: waitedIn(call, waits),
     by,
     to: byCall.get(call.id) ?? toolLane(call.name),

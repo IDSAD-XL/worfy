@@ -256,6 +256,76 @@ for at in copy to-commit from-commit profile; do
     unchanged "failure at $at"
 done
 
+# A project-connect that holds the Harness home: the files moved, the profile cannot be written, the files go back.
+mkdir "$HH/.project-connect.lock"
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$R" --expect "$FP" --move silent >"$T/out" 2>"$T/err"
+check "held home lock: the move is exit 1" [ $? -eq 1 ]
+check "held home lock: says who holds it, rolled back" grep -q "another project-connect is writing the Harness home .*try again; .*rolled back" "$T/err"
+check "held home lock: the refusal is JSON" [ "$(json_get ok <"$T/out")" = false ]
+check "held home lock: the repository is clean" clean "$R"
+check "held home lock: the other writer's lock is left alone" [ -d "$HH/.project-connect.lock" ]
+unchanged "held home lock"
+rmdir "$HH/.project-connect.lock"
+
+# The lock of the Harness home is taken for the write and the commit, not for the move: while the files of one project
+# move, a profile of another one is written. A git before the real one stops the move at its first `git add`.
+if node -e 'process.exit(process.platform==="win32"?1:0)'; then
+    REAL_GIT="$(command -v git)"
+    mkdir "$T/slow"
+    cat >"$T/slow/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+    if [ "\$a" = add ] && [ ! -e "$T/slow/ready" ]; then
+        : >"$T/slow/ready"
+        i=0
+        while [ ! -e "$T/slow/go" ] && [ \$i -lt 300 ]; do sleep 0.1; i=\$((i + 1)); done
+    fi
+done
+exec "$REAL_GIT" "\$@"
+EOF
+    chmod +x "$T/slow/git"
+    PATH="$T/slow:$PATH" PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$R" --expect "$FP" --move silent >"$T/out" 2>"$T/err" &
+    MOVE=$!
+    i=0
+    while [ ! -e "$T/slow/ready" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+    check "a write beside a move: the move is in its git add" [ -e "$T/slow/ready" ]
+    check "a write beside a move: the move does not hold the Harness home" [ ! -e "$HH/.project-connect.lock" ]
+    nest_fp="$(run "$SET" -C "$T/r/nest" --field commands.test --read | json_get fingerprint)"
+    PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/nest" --field commands.test --expect "$nest_fp" --set '{"commands.test":"make nest"}' >/dev/null 2>"$T/err2"
+    check "a write beside a move: the profile of another project is written, exit 0" [ $? -eq 0 ]
+    check "a write beside a move: and committed" [ "$(hh_commits)" -eq $((hh_before + 1)) ]
+    g -C "$HH" reset -q --hard HEAD~1
+    # Something else writes the moved project's profile before the move does (qmd-collections takes no lock).
+    cp "$PJ" "$T/pj-mine"
+    node -e 'const fs=require("fs"),f=process.argv[1],p=JSON.parse(fs.readFileSync(f,"utf8")); p.qmd={collections:["demo-docs"]}; fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$PJ"
+    cp "$PJ" "$T/pj-theirs"
+    : >"$T/slow/go"
+    wait "$MOVE"
+    check "the profile changed during a move: exit 1" [ $? -eq 1 ]
+    check "the profile changed during a move: said, rolled back" grep -q "changed since it was read.*rolled back" "$T/err"
+    check "the profile changed during a move: the other writer's text stays" cmp -s "$PJ" "$T/pj-theirs"
+    check "the profile changed during a move: no lock left" absent "$HH/.project-connect.lock" "$HH/projects/demo/.profile-set.lock"
+    check "the profile changed during a move: the repository is clean" clean "$R"
+    cp "$T/pj-mine" "$PJ"
+    unchanged "the profile changed during a move"
+    # The move takes longer than the wait for a lock: a busy Harness home is waited for all the same, not refused at once.
+    rm -f "$T/slow/ready" "$T/slow/go"
+    mkdir "$HH/.project-connect.lock"
+    PATH="$T/slow:$PATH" PROFILE_SET_LOCK_WAIT_MS=2000 run "$SET" -C "$R" --expect "$FP" --move silent >"$T/out" 2>"$T/err" &
+    MOVE=$!
+    i=0
+    while [ ! -e "$T/slow/ready" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 2.2
+    from="$(node -p 'Date.now()')"
+    : >"$T/slow/go"
+    wait "$MOVE"
+    check "held home lock after a long move: exit 1" [ $? -eq 1 ]
+    check "held home lock after a long move: the lock is waited for" [ $(($(node -p 'Date.now()') - from)) -ge 2000 ]
+    check "held home lock after a long move: rolled back" grep -q "another project-connect is writing the Harness home .*rolled back" "$T/err"
+    rmdir "$HH/.project-connect.lock"
+    unchanged "held home lock after a long move"
+fi
+
 # --- Full -> Silent ------------------------------------------------------------------------------------------------
 out="$(run "$SET" -C "$R" --expect "$FP" --move silent 2>"$T/err")"
 rc=$?
