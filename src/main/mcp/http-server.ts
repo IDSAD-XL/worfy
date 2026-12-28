@@ -197,7 +197,7 @@ export async function startMcpHttpEndpoint(): Promise<McpHttpEndpoint> {
   /** The servers of each live token, by the token's digest. */
   const grants = new Map<string, ReadonlyMap<string, McpServer>>()
   /** The cancels of the tools/call requests running now, by the token's digest, the server and the JSON-RPC id. */
-  const running = new Map<string, AbortController>()
+  const running = new Map<string, Set<AbortController>>()
   const runningKey = (grant: string, server: string, id: string | number): string => JSON.stringify([grant, server, id])
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -245,15 +245,19 @@ export async function startMcpHttpEndpoint(): Promise<McpHttpEndpoint> {
     const calls: RunningCalls = {
       start: (id) => {
         const cancel = new AbortController()
-        running.set(key(id), cancel)
+        // JSON-RPC forbids an id used twice at a time; a client that does so all the same has each such call cancelled.
+        const same = running.get(key(id)) ?? new Set()
+        running.set(key(id), same.add(cancel))
         return {
           signal: AbortSignal.any([cancel.signal, abandoned.signal]),
-          // shortcut: a reused id leaves only the newer call cancellable, redo when a client reuses ids (JSON-RPC forbids it).
-          end: () => void running.delete(key(id)),
+          end: () => {
+            same.delete(cancel)
+            if (same.size === 0) running.delete(key(id))
+          },
         }
       },
       cancel: (id) => {
-        if (typeof id === 'string' || typeof id === 'number') running.get(key(id))?.abort()
+        if (typeof id === 'string' || typeof id === 'number') running.get(key(id))?.forEach((each) => each.abort())
       },
     }
     const answers = (await Promise.all(messages.map((message) => reply(server, message, calls)))).filter((each) => each !== null)

@@ -65,6 +65,12 @@ const stream = (response: ServerResponse, text = ''): ServerResponse => {
 const result = (of: number | string | undefined, text: string): string => JSON.stringify({ jsonrpc: '2.0', id: of, result: { content: [{ type: 'text', text }] } })
 /** Cuts the connection once what was written is on its way. */
 const cut = (response: ServerResponse): void => void setTimeout(() => response.socket?.destroy(), ms(50))
+/** A request to a port of this computer that was just let go. */
+async function nobodyListens(): Promise<Response> {
+  const gone = await startServiceStub({ bearer: {} })
+  await gone.close()
+  return fetch(gone.url, { method: 'POST', body: '{}' })
+}
 const ran = (name: string): number => stub.log.filter((entry) => entry.tool === name).length
 
 describe('a stream that ends before the answer', () => {
@@ -136,7 +142,7 @@ describe('a stream that ends before the answer', () => {
       stream(response).end()
       return true
     })
-    expect(await proxy.request(id, 'cut', {}, ms(4_000))).toEqual({ ok: false, failure: { kind: 'connection', message: CUT } })
+    expect(await proxy.request(id, 'cut', {}, ms(4_000))).toEqual({ ok: false, failure: { kind: 'connection', message: CUT, unanswered: true } })
   }, ms(20_000))
 
   it('an answer that came whole stands, however the stream was cut in pieces and whenever it ended', async () => {
@@ -208,10 +214,96 @@ describe('a stream the service can go on with', () => {
     ['every try is refused', 2, (response) => void response.writeHead(503).end()],
     ['every try fails to connect', 2, (response) => void response.socket?.destroy()],
     ['the resumed stream ends with nothing new', 1, (response) => void stream(response).end()],
+    ['an answer with no stream (204)', 1, (response) => void response.writeHead(204).end()],
+    ['every try gets 304', 2, (response) => void response.writeHead(304).end()],
+    ['every try is sent to a sign-in page of another origin', 2, (response) => void response.writeHead(302, { location: 'http://sign-in.example.com/sso' }).end()],
+    ['every try is redirected to nowhere', 2, (response) => void response.writeHead(302).end()],
   ])('%s: the call ends with the reason', async (_how, tries, resumed) => {
     const from = await resumable('', resumed)
     expect(await soon((await tool('cut'))())).toEqual(refused(CUT_CALL))
     expect(from).toHaveLength(tries)
     expect(ran('cut')).toBe(1)
+  }, ms(20_000))
+
+  it('a redirect for ever inside the origin is one failed try each time it is asked', async () => {
+    const from = await resumable('', (response) => void response.writeHead(302, { location: stub.url }).end())
+    expect(await soon((await tool('cut'))())).toEqual(refused(CUT_CALL))
+    // Two tries, each with the five redirects the MCP SDK follows.
+    expect(from).toHaveLength(12)
+  }, ms(20_000))
+
+  it('a redirect inside the origin is followed and costs no try: after it and one failed try the answer still comes', async () => {
+    const from = await resumable('', (response, of, turn) => {
+      if (turn === 1 || turn === 3 || turn === 4) response.writeHead(307, { location: stub.url }).end()
+      else if (turn === 2) response.writeHead(503).end()
+      else stream(response).end(`data: ${result(of, 'in the end')}\n\n`)
+    })
+    expect(await soon((await tool('cut'))())).toEqual({ content: [{ type: 'text', text: 'in the end' }] })
+    expect(from).toHaveLength(5)
+  }, ms(20_000))
+
+  it('only tries that fail in a row end it: one before a resumed stream and one after are two single ones', async () => {
+    const from = await resumable('', (response, of, turn) => {
+      if (turn === 1 || turn === 3) response.writeHead(503).end()
+      else if (turn === 2) cut(stream(response, 'id: 2\ndata:\n\n'))
+      else stream(response).end(`data: ${result(of, 'in the end')}\n\n`)
+    })
+    expect(await soon((await tool('cut'))())).toEqual({ content: [{ type: 'text', text: 'in the end' }] })
+    expect(from).toEqual(['1', '1', '2', '2'])
+  }, ms(20_000))
+})
+
+describe('a call that got no answer for another reason', () => {
+  const MAY_HAVE_RUN = '. The service may have run the call all the same: check before you repeat it.'
+  /** What a call answers when `answer` writes the service's side of it. */
+  async function answered(answer: (response: ServerResponse) => void): Promise<McpToolResult | 'waiting'> {
+    await service(({ tool: name }, response) => {
+      if (name !== 'cut') return false
+      answer(response)
+      return true
+    })
+    return soon((await tool('cut'))())
+  }
+
+  it('cut before the headers: the text says the service may have run it', async () => {
+    expect(await answered((response) => cut(response))).toEqual(refused(`Acme: fetch failed${MAY_HAVE_RUN}`))
+    expect(ran('cut')).toBe(1)
+  }, ms(20_000))
+
+  it('cut in the middle of a JSON answer: the same', async () => {
+    const got = await answered((response) => {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '500' })
+      response.write('{"jsonrpc":')
+      cut(response)
+    })
+    expect(got).toEqual(refused(`Acme: terminated${MAY_HAVE_RUN}`))
+  }, ms(20_000))
+
+  const because = (cause: object) => (): Promise<Response> => Promise.reject(new TypeError('fetch failed', { cause }))
+  const connect = { code: 'ECONNREFUSED', syscall: 'connect' }
+  it.each<[string, boolean, () => Promise<Response>]>([
+    ['nobody listens at the address', false, nobodyListens],
+    ['no address of the host answers', false, because({ code: 'ECONNREFUSED', errors: [connect, connect] })],
+    ['the name of the host is not found', false, because({ code: 'ENOTFOUND', syscall: 'getaddrinfo' })],
+    ['the connection took too long to open', false, because({ code: 'UND_ERR_CONNECT_TIMEOUT' })],
+    ['the network went away with the request out', true, because({ code: 'ECONNRESET', syscall: 'read' })],
+    ['the service was silent for too long', true, because({ code: 'UND_ERR_HEADERS_TIMEOUT' })],
+  ])('%s: the text says it may have run — %s', async (_how, mayHaveRun, failing) => {
+    await service(() => false)
+    const signed: typeof fetch = (input, init) => {
+      if (typeof init?.body === 'string' && init.body.includes('"tools/call"')) return failing()
+      const headers = new Headers(init?.headers)
+      headers.set('authorization', `Bearer ${TOKEN}`)
+      return fetch(input, { ...init, headers })
+    }
+    const store = new IntegrationStore(join(root, 'signed'))
+    id = store.add({ service: 'custom', label: 'Acme', auth: 'oauth', transport: { kind: 'http', url: stub.url } }).id
+    proxy = new IntegrationProxy({ store, oauth: () => ({ fetch: signed }) })
+    expect(await soon((await tool('whoami'))())).toEqual(refused(`Acme: fetch failed${mayHaveRun ? MAY_HAVE_RUN : ''}`))
+  }, ms(20_000))
+
+  it('an HTTP error whose body has the type of a stream keeps its own text', async () => {
+    const got = await answered((response) => void response.writeHead(400, { 'content-type': 'text/event-stream' }).end('data: {"error":"bad arguments"}\n\n'))
+    expect(got).toEqual(refused('Acme: Streamable HTTP error: Error POSTing to endpoint: data: {"error":"bad arguments"}'))
   }, ms(20_000))
 })

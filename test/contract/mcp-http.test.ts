@@ -279,6 +279,48 @@ describe('the MCP endpoint over HTTP', () => {
     expect(ran.mock.calls).toEqual([[{ by: 'kept' }, expect.anything()]])
   })
 
+  it('a cancel finds each running call of its id and no call that ended; an unknown tool with that id takes nothing away (worfy-polish ticket 544)', async () => {
+    const at = await endpoint()
+    const signals: AbortSignal[] = []
+    let finish = (): void => undefined
+    const holding: McpServer = {
+      name: 'holding',
+      version: '1.0.0',
+      tools: [
+        {
+          name: 'hold',
+          description: 'Waits for its end or its cancel',
+          shape: {},
+          call: (_args, extra) =>
+            new Promise((resolve) => {
+              const done = (text: string) => (): void => resolve({ content: [{ type: 'text', text }] })
+              signals.push(extra!.signal!)
+              extra!.signal!.addEventListener('abort', done('cancelled'))
+              finish = done('finished')
+            }),
+        },
+      ],
+    }
+    const grant = at.grant([holding])
+    const url = grant.urls.holding!
+    const call = (name: string): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', id: 'same', method: 'tools/call', params: { name, arguments: {} } })
+    const cancel = (): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'same' } })
+
+    const first = call('hold')
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    finish()
+    expect(toolText(await first)).toBe('finished')
+    await cancel()
+    expect(signals[0]?.aborted).toBe(false)
+
+    const second = call('hold')
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    expect((await call('nothing')).body?.error?.message).toBe('Unknown tool: nothing')
+    await cancel()
+    expect(signals[1]?.aborted).toBe(true)
+    expect(toolText(await second)).toBe('cancelled')
+  })
+
   it('close() ends every token and stops listening', async () => {
     const at = await endpoint()
     const grant = at.grant([canvasServer(context())])

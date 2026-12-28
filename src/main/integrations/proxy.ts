@@ -180,13 +180,14 @@ const MAX_PAGES = 50
 
 /** The MCP SDK's parts the proxy uses, loaded on first use: a Session start loads them, not the app's start. */
 async function mcpSdk() {
-  const [client, http, stdio, types, auth, oauthErrors] = await Promise.all([
+  const [client, http, stdio, types, auth, oauthErrors, transport] = await Promise.all([
     import('@modelcontextprotocol/sdk/client/index.js'),
     import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
     import('@modelcontextprotocol/sdk/client/stdio.js'),
     import('@modelcontextprotocol/sdk/types.js'),
     import('@modelcontextprotocol/sdk/client/auth.js'),
     import('@modelcontextprotocol/sdk/server/auth/errors.js'),
+    import('@modelcontextprotocol/sdk/shared/transport.js'),
   ])
   return {
     Client: client.Client,
@@ -197,6 +198,7 @@ async function mcpSdk() {
     McpError: types.McpError,
     UnauthorizedError: auth.UnauthorizedError,
     TemporarilyUnavailableError: oauthErrors.TemporarilyUnavailableError,
+    fetchWithinOrigin: transport.fetchWithinOrigin,
   }
 }
 type McpSdk = Awaited<ReturnType<typeof mcpSdk>>
@@ -242,9 +244,10 @@ export type Failure =
    * another (a service that lost the session may answer 400 for ever). With `refresh` it is the refresh of the sign-in the
    * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
    * `status` — the HTTP status, when the service answered with one; `retryAfterMs` — how long it asked to wait then
-   * (`Retry-After`; worfy-jira ticket 04). Neither changes the text a Session sees.
+   * (`Retry-After`; worfy-jira ticket 04). Neither changes the text a Session sees. `unanswered` — no answer came to a
+   * request that may have reached the service, which may have run it (worfy-polish ticket 544).
    */
-  | { kind: 'connection'; message: string; refresh?: true; status?: number; retryAfterMs?: number }
+  | { kind: 'connection'; message: string; refresh?: true; status?: number; retryAfterMs?: number; unanswered?: true }
 
 /** What request answers: the service's answer, its secrets hidden, or why there is none. */
 export type IntegrationAnswer = { ok: true; result: McpToolResult } | { ok: false; failure: Failure | { kind: 'timeout' } }
@@ -256,6 +259,17 @@ export function retryAfterMs(header: string | null, now = Date.now()): number | 
   // A date of HTTP starts with the day of the week: Date.parse alone takes «-5» for a year.
   const at = /^[A-Z][a-z]{2}/u.test(text) ? Date.parse(text) : Number.NaN
   return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+}
+
+/**
+ * Whether `error` of `fetch` says the request never went out: no connection to the service was made. Its cause names the
+ * step of the system that failed; for a host of several addresses it holds the error of each.
+ */
+function neverSent(error: unknown): boolean {
+  const cause = error instanceof Error ? (error.cause as { code?: unknown; syscall?: unknown; errors?: unknown } | undefined) : undefined
+  if (cause === undefined || cause === null) return false
+  if (cause.code === 'UND_ERR_CONNECT_TIMEOUT' || cause.syscall === 'connect' || cause.syscall === 'getaddrinfo') return true
+  return Array.isArray(cause.errors) && cause.errors.length > 0 && cause.errors.every((each) => (each as { syscall?: unknown } | null)?.syscall === 'connect')
 }
 
 /** An Integration that is no longer on the Machine. */
@@ -474,8 +488,9 @@ export class IntegrationProxy {
         return refusal(`${label}: the service ended the session twice in a row; try again.`)
       case 'service':
       case 'call':
+        return refusal(`${label}: ${failure.message}`)
       case 'connection':
-        return refusal(`${label}: ${failure.message}${failure.message === CUT_MESSAGE ? '. The service may have run the call all the same: check before you repeat it.' : ''}`)
+        return refusal(`${label}: ${failure.message}${failure.unanswered === true ? '. The service may have run the call all the same: check before you repeat it.' : ''}`)
     }
   }
 
@@ -628,7 +643,7 @@ export class IntegrationProxy {
         const headers = connectionHeaders(this.store, id)
         const oauth = this.oauth(integration)
         const url = new URL(integration.transport.url)
-        const cut = cutAnswers(this.notingWaits(id, url, oauth?.fetch))
+        const cut = cutAnswers(this.notingWaits(id, url, oauth?.fetch), sdk.fetchWithinOrigin)
         const transport = new sdk.StreamableHTTPClientTransport(url, { requestInit: { headers }, ...oauth, fetch: cut.fetch, reconnectionOptions: RECONNECTION })
         cut.follow(transport)
         await client.connect(transport)
@@ -697,7 +712,9 @@ export class IntegrationProxy {
       if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration', status: 404 }
     }
     // Without the «MCP error -32000: » the MCP SDK puts before it. Cut while it opened, no call went out on it.
-    if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) return { kind: 'connection', message: opened ? CUT_MESSAGE : 'the connection to the service was cut while it opened' }
+    if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) {
+      return opened ? { kind: 'connection', message: CUT_MESSAGE, unanswered: true } : { kind: 'connection', message: 'the connection to the service was cut while it opened' }
+    }
     const message = scrubServiceText(error instanceof Error ? error.message : String(error), secrets)
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
@@ -706,7 +723,7 @@ export class IntegrationProxy {
     if (error instanceof sdk.McpError && error.code !== -32000 && error.code !== -32001) return { kind: 'service', message }
     const failure: Failure = { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
     // The MCP SDK gives -1 for an answer it could not take: that is no status.
-    if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return failure
+    if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return opened && !neverSent(error) ? { ...failure, unanswered: true } : failure
     const wait = this.waits.get(id)
     return { ...failure, status: error.code, ...(wait === undefined ? {} : { retryAfterMs: wait }) }
   }

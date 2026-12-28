@@ -5,7 +5,8 @@
 //
 // - A stream the service gave an event id on is not over: the SDK asks the service to go on from that event (a GET with
 //   Last-Event-ID). The request ends only when that cannot bring the answer: the service does not resume streams or
-//   refuses the sign-in, the SDK gave up, or a stream ended with no new id, after which the SDK asks for no event.
+//   refuses the sign-in, the SDK gave up (any answer that is not ok is a failed try, a redirect out of the origin too),
+//   or a stream ended with no new id, after which the SDK asks for no event.
 // - Whether a stream had an id is the SDK's word (`onresumptiontoken`), not a second reading of the events here. So that
 //   its word is out by then, the end of a stream is told by an event of worfy's own put after the last one (ENDED).
 // - Nothing is sent again: the service may have run the call.
@@ -42,8 +43,13 @@ export interface CutAnswers {
   follow(transport: StreamableHTTPClientTransport): void
 }
 
-/** What ends each request of one connection whose stream ended before its answer. */
-export function cutAnswers(inner: Fetch): CutAnswers {
+/**
+ * What ends each request of one connection whose stream ended before its answer. `withinOrigin` is fetchWithinOrigin of
+ * the MCP SDK (shared/transport.js): a fetch that follows a redirect only inside the origin.
+ */
+export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch): CutAnswers {
+  // The redirects of a try are followed here, by the SDK's own rule, so that one try is one call of `resumed`.
+  const followed = withinOrigin(inner)
   const waiting = new Map<RequestId, Waiting>()
   let deliver: (message: JSONRPCMessage) => void = () => undefined
   const end = (id: RequestId): void => deliver({ jsonrpc: '2.0', id, error: { code: CUT_CODE, message: CUT_MESSAGE } })
@@ -62,19 +68,23 @@ export function cutAnswers(inner: Fetch): CutAnswers {
     }
     // 405: the service resumes no streams. 401: the SDK signs in, then opens a stream that is not this request's.
     if (response.status === 405 || response.status === 401) end(id)
-    else if (response.status >= 400) failed()
-    else if (response.ok) {
+    else if (!response.ok) failed()
+    else {
       request.failed = 0
       return toldAtEnd(response, id)
     }
-    return response
+    if (!response.headers.has('location')) return response
+    // A redirect that leads nowhere the request may go: without its address the SDK does not follow it once more.
+    await response.body?.cancel()
+    return new Response(null, { status: response.status })
   }
 
   return {
     fetch: async (url, init) => {
       if (init?.method === 'POST') {
         const response = await inner(url, init)
-        if (!/^text\/event-stream\b/iu.test(response.headers.get('content-type') ?? '')) return response
+        // The body of an HTTP error is the text the agent reads: nothing is put after it.
+        if (!response.ok || !/^text\/event-stream\b/iu.test(response.headers.get('content-type') ?? '')) return response
         const id = requestId(init.body)
         return id === null ? response : toldAtEnd(response, id)
       }
@@ -82,7 +92,7 @@ export function cutAnswers(inner: Fetch): CutAnswers {
       const found = token === null ? undefined : [...waiting].find(([, request]) => request.token === token)
       if (found === undefined) return inner(url, init)
       found[1].resumable = false
-      return resumed(...found, () => inner(url, init))
+      return resumed(...found, () => followed(url, { ...init, redirect: undefined }))
     },
     follow: (transport) => {
       deliver = (message) => transport.onmessage?.(message)
@@ -135,15 +145,14 @@ function requestId(body: RequestInit['body']): RequestId | null {
 const LF = 10
 const CR = 13
 
-/** `response` whose stream, closed or cut, ends with the event ENDED of the request `id`. */
+/** `response` whose stream, closed or cut, ends with the event ENDED of the request `id`; one with no body is a stream that has only that event. */
 function toldAtEnd(response: Response, id: RequestId): Response {
-  if (response.body === null) return response
-  const reader = response.body.getReader()
+  const reader = response.body?.getReader()
   let last: number | undefined
   const body = new ReadableStream<Uint8Array>({
     pull: async (stream) => {
-      const read = await reader.read().catch(() => null)
-      if (read !== null && !read.done) {
+      const read = await reader?.read().catch(() => null)
+      if (read && !read.done) {
         last = read.value.at(-1) ?? last
         stream.enqueue(read.value)
         return
@@ -155,7 +164,8 @@ function toldAtEnd(response: Response, id: RequestId): Response {
       stream.enqueue(new TextEncoder().encode(`${line}id:\nevent: cut\n\ndata: ${ended}\n\n`))
       stream.close()
     },
-    cancel: (reason) => reader.cancel(reason),
+    cancel: (reason) => reader?.cancel(reason),
   })
-  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+  // 204 may have no body, and this one has: 200 then.
+  return new Response(body, { status: response.body === null ? 200 : response.status, headers: response.headers })
 }

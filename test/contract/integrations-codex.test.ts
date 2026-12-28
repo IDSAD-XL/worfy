@@ -252,9 +252,12 @@ describe('a Codex Session of the Project', () => {
     expect(session.token).not.toBe('')
   })
 
-  it('Codex waits for a tool of an Integration longer than the proxy does, and asks about its calls as before', async () => {
-    const session = await startSession(resolver())
-    for (const name of ['jira-client-a', 'jira-client-b', 'linear']) {
+  it.each([
+    ['a Session with a person', false, ['jira-client-a', 'jira-client-b', 'linear']],
+    ['an unattended Session', true, ['jira-client-b']],
+  ])('%s: Codex waits for a tool of an Integration longer than the proxy does, and asks about its calls as before', async (_who, unattended, names) => {
+    const session = await startSession(resolver(), unattended)
+    for (const name of names) {
       const { tool_timeout_sec: wait, ...rest } = session.servers[name] as unknown as Record<string, unknown>
       expect(wait).toBeGreaterThan(CALL_TIMEOUT_MS / 1000)
       expect(Object.keys(rest).sort()).toEqual(['bearer_token_env_var', 'url'])
