@@ -32,7 +32,7 @@ export const assistantHomeAct = invokeChannel(
 
 ## 3. Кто звонит и можно ли ему сейчас
 
-Code: `src/main/ipc/assistant-home-acts.ts:64-74` · key lines: 66, 67, 72
+Code: `src/main/ipc/assistant-home-acts.ts:63-73` · key lines: 65, 66, 71
 
 ```ts
   const servedHome = (event: { readonly sender?: unknown }, version: number): string => {
@@ -56,7 +56,7 @@ Code: `src/main/ipc/assistant-home-acts.ts:64-74` · key lines: 66, 67, 72
 
 ## 4. Приём настроек и само действие
 
-Code: `src/main/ipc/assistant-home-acts.ts:83-99` · key lines: 87, 94, 98
+Code: `src/main/ipc/assistant-home-acts.ts:82-98` · key lines: 86, 93, 97
 
 ```ts
     defineHandler(assistantHomeServe, ({ version, duties, assistantSchedule }, { event }) => {
@@ -240,11 +240,13 @@ Code: `src/main/mcp/app-server.ts:842-857` · key lines: 844, 845, 849, 856
 
 ## 11. Пункт, который уже сделан
 
-Code: `src/main/ipc/assistant-home.ts:204-215` · key lines: 211, 212
+Code: `src/main/ipc/assistant-home.ts:206-219` · key lines: 209, 215, 216
 
 ```ts
     defineHandler(assistantHomeMark, ({ itemId, from, to, why }, { event }) => {
       pairCaller(event, deps.record())
+      // The person marks an item whether the Assistant is on or not; to close one is the Assistant's own act.
+      if (why !== undefined && !deps.servesPair()) throw new Error(NOT_SERVED)
       const core = running()
       const find = (): AttentionItem | undefined => shared().flatMap((project) => core.items(project.id)).find((item) => digestOf(item.id) === itemId)
       const item = find()
@@ -257,7 +259,7 @@ Code: `src/main/ipc/assistant-home.ts:204-215` · key lines: 211, 212
     }),
 ```
 
-- Что делает: отметка `closed` с причиной закрывает пункт второй Machine так же, как `item_close` закрывает свой. Для источника, который worfy проверяет само, — отказ.
+- Что делает: отметка `closed` с причиной закрывает пункт второй Machine так же, как `item_close` закрывает свой. Отказ — для источника, который worfy проверяет само, и пока Assistant не работает на `home` с Full access.
 - Почему здесь: это тот же вызов, что Snooze и Dismiss: с прежним состоянием `from` повтор ничего не портит. Добавлено после review.
 - Без него: пункт получал бы `dismissed`: новое событие его не открыло бы, а отказ засчитался бы человеку.
 - Требование: [5. `worfy-app`: чем пользуется модель](../issues/04-действия-на-второй-machine.md#5-worfy-app-чем-пользуется-модель)
@@ -271,16 +273,16 @@ Code: `src/main/ipc/assistant-home.ts:204-215` · key lines: 211, 212
 
 ## 13. Как проверено
 
-- Изменённые test-ы с `--repeats 9` и 69 файлов с test-ами Assistant-а, связи и `worfy-app` — exit 0.
+- Изменённые test-ы с `--repeats 9` и 71 файл с test-ами Assistant-а, связи и `worfy-app` — exit 0.
 - Порядок записи и `serve` проверен на двух настоящих службах связи в одном процессе: `test/contract/assistant-home-serve-link.test.ts`.
 - `pnpm lint` и проверка типов — exit 0. Полный `pnpm test`, e2e и Windows — за CI.
-- 42 mutant-а в первом раунде, красные все. После review 26: 25 красные, один выжил — его увидит только вторая пара подряд (Ticket 05).
+- 42 mutant-а в первом раунде, красные все. После первого review 26, один выжил; после второго 10, красные все, и он тоже: test создаёт две пары подряд.
 
 ## Проверить себя
 
 1. Доступ снизили до Read only, пока вызов `act` уже был в пути. Что остановит действие?
    - Ответ: Адаптер связи не пропускает `write` без Full access, а handler второй Machine ещё раз спрашивает `servesPair()` до закрытого списка.
-   - Строки: `src/main/ipc/assistant-home-acts.ts:64-74`
+   - Строки: `src/main/ipc/assistant-home-acts.ts:63-73`
 2. worfy на второй Machine перезапустился, а `home` спит. Почему закрытый список всё равно начнёт и по каким Duties?
    - Ответ: Файл `served.json` говорит, что настройки этой `home` приняты с `version` той записи, что в силе, а сами Duties лежат в `memory.json` второй Machine. `home` не спрашивается.
    - Строки: `src/main/assistant/home/serve.ts:216-229`
