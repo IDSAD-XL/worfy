@@ -620,7 +620,8 @@ A window on a Linked machine shows that Machine's Schedules of the Projects it s
 while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With Full
 access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
 Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its Machine
-only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History show placeholders in place of the values Masking hides
+only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History, also why a
+run went without the Project's skills, show placeholders in place of the values Masking hides
 ([Masking](masking.md)); the name of a Schedule goes as it is. A notification of a run that has a Session goes to the
 Linked machines as a note of that Session ([Link](link.md)).
 

@@ -304,7 +304,9 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   Session's token. The service's token never reaches the agent's process: not its arguments, not its environment, not
   the files of Claude Code or Codex. A secret of the Integration that the service quotes back reads `[redacted]` in the
   answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
-  connection too. Two accounts on one address are two servers with two names, so the limit of one
+  connection too. So does, in an error alone, a key that stands in the address, the arguments or the environment of a
+  custom server: a password, the value of `api_key=…`, `--token …` or the like, and a long mix of letters and digits. An
+  argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
 - **A call that fails fails alone.** An HTTP error of the service — 403, 429, 500 — ends the call it answers, and the next
   call opens a new connection. The calls of other Sessions still running on the old one get their answers, and it closes
@@ -415,7 +417,10 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   does not touch them, and no entry of the list becomes an Integration by itself
   ([ADR-0111](../adr/0111-integrations-mcp-servers-worfy-runs.md), the amendment of 2026-11-20 of
   [ADR-0021](../adr/0021-mcp-servers-allowlist-in-profile.md#amendments)).
-- **A Linked machine never gets a secret.** The channels that read the list and the status are read channels; those
+- **A Linked machine never gets a secret.** Nor a key kept in the address or the command of a server: of an address it
+  gets the scheme, the host and the port, of a command the program and the names of its environment variables, with
+  `‹hidden›` in place of the arguments and the values. No change made there sends an address or a command, so the real
+  ones stay as they are. The channels that read the list and the status are read channels; those
   that change the Project's use of an Integration are write channels; adding, a token and removing are local only.
 
 ### Implementation
@@ -430,6 +435,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | The Machine's list and secret store; the Project's field `integrations` | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, the listener and the page of the browser, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
+| The keys in an address, the arguments and the environment: hidden from a Linked machine and in errors | `src/main/integrations/private-parts.ts` |
 | The proxy, the filter, the price | `src/main/integrations/proxy.ts` |
 | The server names; the names Claude Code's files give its own servers; the answers of «Always allow» with their server | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
 | Which Integrations a Session gets: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
@@ -486,5 +492,6 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
-| `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine. |
+| `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine; no key of an address, an argument, a variable or a header in any answer there, the own window's records whole, the real key kept after a change made there; no other channel or event with an Integration's record. |
+| `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | A key of the address or the arguments that a service quotes back: hidden in the errors of a call, a token check and an OAuth sign-in; which parts are taken for a key. |
 | `test/e2e/integrations.spec.ts` | Add integration on a stub server in the built app, two Projects on one address each with its own data, Sign in with OAuth in a stand-in of the default browser and in worfy's window, Restart giving a running Session the Integration, a refused refresh as «Sign-in needed» in the row and Settings → Health and «Sign in to use it here» in the chip; the search finding a row from Claude plugins, whose form asks a stand-in address on this computer; Add to claude.ai naming the Project's Claude account, and no such button in a Project on Codex. |
