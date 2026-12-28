@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { followHomeLink, HomeAgreement } from '../../src/main/assistant/home/agreement'
 import { homeRecordFile, homeRecordPath } from '../../src/main/assistant/home/app'
+import type { HomeRecord } from '../../src/main/assistant/home/record'
 import { accessOfMachine, PairServing, PartnerServe } from '../../src/main/assistant/home/serve'
 import { servedFile, servedPath } from '../../src/main/assistant/home/serve-app'
 import { assistantHomeActsHandlers, OTHER_VERSION } from '../../src/main/ipc/assistant-home-acts'
@@ -132,7 +133,27 @@ it('the Assistant turned off, a mode changed, and on again: the other Machine st
   expect([world.started, world.early()]).toEqual([[3, 7, 9], []])
 })
 
-it('the same while the two are not connected: the new duties come right after the record, once they are', async () => {
+it('a new pair over the same connection, which the other Machine writes first (ticket 05): the duties go once this one has it too', async () => {
+  const world = await pair()
+  const [mac, pc] = [world.mac.agreement, world.pc.agreement]
+  const [macHears, pcHears] = [vi.spyOn(mac, 'receive'), vi.spyOn(pc, 'receive')]
+  const write = (agreement: HomeAgreement, record: HomeRecord | null): void => {
+    agreement['keep'](record)
+    agreement['settle']()
+  }
+  const [ofMac, ofPc] = [mac.record()!, pc.record()!]
+  write(pc, null)
+  await until(() => expect(pcHears).toHaveBeenCalledWith(ofPc.partner, null))
+  expect([mac.record(), world.runs()]).toEqual([null, false])
+  write(pc, ofPc)
+  await until(() => expect(macHears).toHaveBeenCalledWith(ofMac.partner, ofPc))
+  world.chosen.pauseAfter = 7
+  write(mac, ofMac)
+  await until(() => expect(world.runs()).toBe(true))
+  expect([world.started, world.early()]).toEqual([[3, 7], []])
+})
+
+it('turned off, a mode changed, and on again while the two are not connected: the new duties come right after the record, once they are', async () => {
   const world = await pair()
   world.cut()
   await until(() => expect(world.connected()).toEqual([false, false]))

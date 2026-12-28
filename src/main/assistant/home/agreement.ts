@@ -268,6 +268,7 @@ export class HomeAgreement {
 
   private takeNull(from: string): void {
     if (this.answer(from, null).do === 'end') this.end()
+    if (this.heard?.partner === from) this.heard = null
     this.waiting.delete(from)
   }
 
@@ -300,9 +301,11 @@ export class HomeAgreement {
   private async deal(from: string, came: HomeRecord): Promise<void> {
     // A turn of the switch that is not in the record yet counts before what came.
     this.settle()
-    // Only the other Machine of the pair is heard, on this pair. The same said twice is no news.
-    const agreed = this.agreed()
-    if (this.known()?.partner === from && came.partner === this.link?.self && (this.heard === null || came.version >= this.heard.version)) this.heard = { ...came, partner: from }
+    // Only the other Machine of the pair is heard, on this pair. Without one the last word counts: the other Machine may
+    // write the record of a new pair, and say so, before this one does. The same said twice is no news.
+    const [own, agreed] = [this.known(), this.agreed()]
+    const counts = own === null || (own.partner === from && (this.heard === null || came.version >= this.heard.version))
+    if (counts && came.partner === this.link?.self) this.heard = { ...came, partner: from }
     if (!agreed && this.agreed()) this.changed()
     const answer = this.answer(from, came)
     if (answer.do === 'reply') this.untold.add(from)
@@ -349,8 +352,8 @@ export class HomeAgreement {
   private keep(record: HomeRecord | null): void {
     const partner = (record ?? this.own)?.partner
     this.deps.store.write(record)
-    // A pair begins or ends: its versions start anew, so what was heard before says nothing of it.
-    if (record?.partner !== this.own?.partner) this.heard = null
+    // A pair begins or ends: its versions start anew, so what was heard before says nothing of it, unless it is its record.
+    if (record?.partner !== this.own?.partner && (this.heard?.partner !== record?.partner || this.heard?.version !== record?.version)) this.heard = null
     this.own = record
     this.unheard = true
     if (partner !== undefined) this.untold.add(partner)

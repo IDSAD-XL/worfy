@@ -716,6 +716,22 @@ describe('the agreement of one Machine', () => {
     expect(agreement.agreed()).toBe(true)
   })
 
+  it.each([
+    ['its word alone', [1], true],
+    ['an old word of the former pair, then its word', [5, 1], true],
+    ['its word, then that it has no pair after all', [1, null], false],
+  ])('the other Machine writes the record of a new pair first (ticket 05), before this one does: %s', async (_what, words, agreed) => {
+    const { agreement, link } = machine(null, true)
+    link()
+    for (const version of words) await agreement.receive('pc', version === null ? null : { ...here, partner: 'mac', version })
+    const heard: boolean[] = []
+    agreement.onChange(() => void heard.push(agreement.agreed()))
+    agreement['keep']({ ...here, version: 1 })
+    agreement['settle']()
+    // The other Machine has the same record, so it says nothing more.
+    expect([agreement.agreed(), heard]).toEqual([agreed, [agreed]])
+  })
+
   it('hears what the other Machine holds also when the own record could be read only later', async () => {
     const { agreement, link, refuse, pass } = machine(here, true, { unread: true })
     link()
