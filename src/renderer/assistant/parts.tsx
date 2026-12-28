@@ -75,6 +75,8 @@ function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): React
   )
   // Inactive, it is the same button with its reason, and its menu does not open: the focus a choice gave back to it stays.
   const held = acts['aria-disabled'] !== undefined
+  // Closed for good: it does not open by itself once the button works again.
+  if (open && held) setOpen(false)
   return (
     <Menu
       open={open && !held}

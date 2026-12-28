@@ -10,7 +10,7 @@ import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
-import { canvasOf, HomeContext } from './home'
+import { canvasOf, HomeContext, machineNameOf } from './home'
 import { Icon, Spark } from './icons'
 import { startPrepared, useAssistant, type PrepareRequest } from './useAssistant'
 
@@ -30,7 +30,9 @@ export function PrepareDialog(): ReactElement | null {
 }
 
 function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
-  const canvas = canvasOf(request.projectId, useContext(HomeContext))
+  const home = useContext(HomeContext)
+  // As the window opened: a pair that ends meanwhile leaves no name of the other Machine.
+  const [{ canvas, machine }] = useState(() => ({ canvas: canvasOf(request.projectId, home), machine: machineNameOf(request.projectId, home) }))
   const [text, setText] = useState(request.text)
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -50,7 +52,7 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
   const start = () => {
     if (text.trim() === '' || starting || made) return
     setStarting(true)
-    void startPrepared(request, text).then((outcome) => {
+    void startPrepared(request, text, machine).then((outcome) => {
       if (outcome === 'started') return done()
       setStarting(false)
       setMade(outcome === 'textless')

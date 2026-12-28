@@ -139,6 +139,17 @@ class Link {
     this.tell()
   }
 
+  /** The connection breaks, and goes on within its time: neither Machine forgets what the other asked of it. */
+  pause(): void {
+    this.online = false
+    this.tell()
+  }
+
+  goOn(): void {
+    this.online = true
+    this.tell()
+  }
+
   setLevel(side: Side, level: AccessLevel): void {
     this.level[side] = level
     this.peers[side]?.setAccess(level)
@@ -691,6 +702,27 @@ describe('the same screen on both Machines', () => {
     expect(again.pc.summary.open).not.toHaveBeenCalled()
     expect(link.done('summary')).toBe(2)
   })
+
+  it('the tab Summary closed while the connection paused: the home is told once it goes on, and only once', async () => {
+    const { link, mac, pc, until } = await pair()
+    const { window } = pc
+    await window.ask('assistant.summary', { op: 'open' })
+    await vi.waitFor(() => expect(mac.summary.open).toHaveBeenCalledTimes(1))
+    const [watcher] = mac.summary.open.mock.calls[0] as [unknown]
+    link.pause()
+    await window.ask('assistant.summary', { op: 'close' })
+    expect(mac.summary.close).not.toHaveBeenCalledWith(watcher)
+    link.goOn()
+    await vi.waitFor(() => expect(mac.summary.close).toHaveBeenCalledWith(watcher))
+    // It knows now: another pause tells it nothing.
+    const asked = () => link.calls.filter((call) => call.channel === 'assistantHome.open').length
+    const [told, before] = [link.done('summary'), asked()]
+    link.pause()
+    link.goOn()
+    mac.core.ingest(question('after the pause', SHOP))
+    await until(() => expect([asked(), window.view().items.length]).toEqual([before + 1, 3]))
+    expect([told, link.done('summary')]).toEqual([2, 2])
+  })
 })
 
 describe('who may, and what is refused', () => {
@@ -910,17 +942,21 @@ describe('Masking on the way', () => {
     propose('Pause of demo', { schedule: { kind: 'change', scheduleId: ofDemo, action: 'pause' } })
     propose('Shop to demo', { schedule: { kind: 'change', scheduleId: ofShop, action: 'edit', fields: { projectId: DEMO } } })
     propose('Pause of a gone one', { schedule: { kind: 'change', scheduleId: gone, action: 'pause' } })
+    const ruleOff = (projectId: string): object => ({ change: { duties: { 'work-stalled': { enabled: false }, [`rule:${projectId}/release`]: { enabled: false } } } })
+    propose('A rule of shop off', ruleOff(SHOP))
+    propose('A rule of demo off', ruleOff(DEMO))
     mac.section.changed()
-    await until(() => expect(pc.window.view().proposals).toHaveLength(3))
+    await until(() => expect(pc.window.view().proposals).toHaveLength(4))
     expect(pc.window.view().proposals.map((each) => [each.title, each.scheduleThere, each.schedule])).toEqual([
       ['Prepare in shop', undefined, undefined],
       ['New schedule in shop', true, undefined],
       // By the Masking of the Project of its Schedule.
       [expect.stringMatching(/^Pause of shop ‹[A-Z_]+_\d+›$/u), true, undefined],
+      ['A rule of shop off', undefined, undefined],
     ])
     expect(pc.window.view().journal.map((row) => row.cause.text)).toEqual(['A line of shop'])
     // The home itself shows them all.
-    expect([mac.window.view().proposals.length, mac.window.view().journal.length]).toEqual([9, 3])
+    expect([mac.window.view().proposals.length, mac.window.view().journal.length]).toEqual([11, 3])
     expect(JSON.stringify([await link.call('mac', 'assistantHome.open'), link.heard.pc])).not.toMatch(/demo|gone one|nobody/iu)
   })
 })
@@ -1013,6 +1049,34 @@ describe('Start of a prepared Session', () => {
     expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining(MAY_HAVE_BEEN_STARTED) as unknown })
     for (const again of [await start(), await mac.window.ask('assistant.start', { projectId: SHOP, text: TEXT, itemId: null, proposalId: 'p-2' })]) expect(again).toMatchObject({ ok: false, error: expect.stringContaining(PROPOSAL_GONE) as unknown })
     expect(mac.started).toHaveLength(1)
+  })
+
+  it.each([
+    ['the PC', 'pc', DOCS, START_ON_ITS_WAY],
+    ['the home', 'mac', SHOP, START_MADE],
+  ] as const)('what worfy itself prepared for an item of %s starts one Session: clicked on both Machines at once, and again; the next red run starts its own', async (_name, side, project, refusal) => {
+    const world = await pair()
+    const { mac, pc, until } = world
+    const red = (commit: string): AttentionItem =>
+      world[side].core.ingest({ source: 'ci', id: 'ci:acme/shop@main', revision: commit, projectId: project, at: T0 - HOUR, subject: { kind: 'check', id: 'ci:acme/shop@main', label: 'CI of main' }, kind: 'main-red', text: `Red since ${commit}`, duty: 'main-ci-red' })!
+    const { id } = red('aaa')
+    const there = idOn(world[side].id, digestOf(id))
+    const [onMac, onPc] = side === 'mac' ? [id, there] : [there, id]
+    await until(() => {
+      expect(itemIn(mac.window.view(), onMac)?.prepare).toMatchObject({ by: 'worfy' })
+      expect(itemIn(pc.window.view(), onPc)?.prepare).toMatchObject({ by: 'worfy' })
+    })
+    const start = (on: 'mac' | 'pc') =>
+      world[on].window.ask('assistant.start', { projectId: on === side ? project : idOn(world[side].id, project), text: TEXT, itemId: on === 'mac' ? onMac : onPc, proposalId: null })
+    const made = () => mac.started.length + pc.sessions.made.length
+    const refused = (why: string) => ({ ok: false, error: expect.stringContaining(why) as unknown })
+    expect(await Promise.all([start('mac'), start('pc')])).toMatchObject([{ ok: true }, refused(refusal)])
+    for (const on of ['mac', 'pc'] as const) expect(await start(on), on).toMatchObject(refused(START_MADE))
+    expect(made()).toBe(1)
+    red('bbb')
+    await until(() => expect(itemIn(mac.window.view(), onMac)?.title).toBe('Red since bbb'))
+    expect(await start('mac')).toMatchObject({ ok: true })
+    expect(made()).toBe(2)
   })
 
   it('a Start that was refused before a Session lets the proposal be started again', async () => {

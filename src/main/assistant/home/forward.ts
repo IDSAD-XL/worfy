@@ -113,6 +113,8 @@ export class HomeForward {
   private asked: { home: string; epoch: number } | null = null
   private cancelRetry: (() => void) | null = null
   private readonly watchers = new Set<unknown>()
+  /** The epoch in which the home was told that the tab Summary is shown here, until it took that none is; null: it counts nobody. */
+  private counted: number | null = null
   private readonly listeners = new Set<() => void>()
   private readonly log: (message: string) => void
 
@@ -266,15 +268,24 @@ export class HomeForward {
 
   /**
    * Whether a window shows the tab. That none does any more is told while its screen does not come too, or the home would go
-   * on writing the text for nobody; without a connection the home counts nobody by itself.
+   * on writing the text for nobody. Without a connection nothing is told: the home counts nobody once the connection is over,
+   * and one that goes on after a short break (the same `epoch`) is told with the next screen (open).
    */
   private tellSummary(): void {
     const home = this.home()
     const closed = this.watchers.size === 0
     const trouble = this.trouble()?.kind
-    if (home === null || this.deps.link(home.id).access !== 'all') return
+    if (home === null) return
+    const { access, epoch } = this.deps.link(home.id)
+    if (access !== 'all') return
     if (trouble !== undefined && (!closed || trouble === 'offline' || trouble === 'moving')) return
-    this.do('summary', { op: closed ? 'close' : 'open' }).catch((error: unknown) => this.log(`the tab Summary was not told of: ${error instanceof Error ? error.message : String(error)}`))
+    if (!closed) this.counted = epoch
+    this.do('summary', { op: closed ? 'close' : 'open' }).then(
+      () => {
+        if (closed && this.watchers.size === 0) this.counted = null
+      },
+      (error: unknown) => this.log(`the tab Summary was not told of: ${error instanceof Error ? error.message : String(error)}`),
+    )
   }
 
   private async open(home: string, epoch: number): Promise<void> {
@@ -290,8 +301,8 @@ export class HomeForward {
       const sent = assistantHomeOpen.output.safeParse(result.value)
       if (sent.success) this.take(sent.data)
       else this.unknown(home)
-      // The home forgot who looks with the connection before.
-      if (this.watchers.size > 0) this.tellSummary()
+      // The home forgot who looks with the connection before, or still counts a window that closed the tab during a short break.
+      if (this.watchers.size > 0 || this.counted === epoch) this.tellSummary()
     } else if (NOT_OPEN.test(result.error) || OUTSIDE.test(result.error)) this.unknown(home)
     else {
       this.problem = { kind: 'failed', reason: shownReason(assistantHomeOpen.name, result.error) }

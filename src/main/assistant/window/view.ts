@@ -67,13 +67,13 @@ import {
 import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked, NOT_SHOWN } from '../../agent/session/masking'
 import { ScopeReads } from '../core/scope-reads'
-import { digestOf } from '../home/ids'
+import { digestOf, projectOfDuty } from '../home/ids'
 import type { MessageFollower } from '../session/chat'
 import type { StepEvent } from '../session/chat-steps'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText, stuckText } from './no-answer'
 import { AnswerSteps, memoryChatSteps, type StepsStore } from './steps'
-import { CONVERSATION_KEEP, type Snooze, type WindowState, type WindowStateStore } from './store'
+import { CONVERSATION_KEEP, type Snooze, type StartedOf, type WindowState, type WindowStateStore } from './store'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -325,8 +325,8 @@ export class AssistantWindow {
   private state: WindowState | null = null
   /** The items whose mark has no answer yet. */
   private readonly marking = new Set<string>()
-  /** The proposals whose Start is under way, or made a Session that may lack its text. */
-  private readonly starts = new Map<string, typeof START_ON_ITS_WAY | typeof START_MADE>()
+  /** The suggestions whose Start is under way; those whose Session is there are in the file (WindowState.starts). */
+  private readonly starting = new Set<string>()
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
   private readonly reads: ScopeReads
@@ -428,13 +428,15 @@ export class AssistantWindow {
     const ids = new Set(projects.map((project) => project.id))
     const seen = (projectId: string | null | undefined): boolean => !shared || projectId == null || ids.has(projectId)
     const scheduleSeen = (schedule: AssistantProposal['schedule']): boolean => !shared || schedule == null || (seen(schedule.fields?.projectId) && ids.has(this.projectOfSchedule(schedule) ?? ''))
+    // A card of a rule names the Project of that rule in its rows.
+    const rulesSeen = (change: AssistantProposal['change']): boolean => Object.keys(change?.duties ?? {}).every((duty) => seen(projectOfDuty(duty)))
     const items = this.allItems(projects)
     const left = shared ? new Set(this.allItems(all.filter((project) => project.localOnly === true)).map((item) => item.id)) : new Set<string>()
     return {
       projects,
       items,
       lines: this.deps.journal().filter((line) => seen(line.projectId)),
-      proposals: this.deps.proposals.list().filter((proposal) => seen(proposal.prepare?.projectId) && scheduleSeen(proposal.schedule) && !(proposal.item !== null && left.has(proposal.item))),
+      proposals: this.deps.proposals.list().filter((proposal) => seen(proposal.prepare?.projectId) && scheduleSeen(proposal.schedule) && rulesSeen(proposal.change) && !(proposal.item !== null && left.has(proposal.item))),
     }
   }
 
@@ -1030,13 +1032,15 @@ export class AssistantWindow {
     if (moved.length > 0) throw new Error(`Changed since Apply, so Undo would overwrite it: ${moved.join(', ')}. Change it in Settings → Assistant`)
     settings.apply(proposal.applied.before)
     this.deps.proposals.update(proposalId, { applied: null })
+    const ofRules = new Set(Object.keys(proposal.change.duties ?? {}).map(projectOfDuty))
     this.deps.record?.({
       at: this.deps.now(),
       action: SETTINGS_UNDO_ACTION,
       by: 'user',
       item: `proposal:${proposal.id}`,
       duty: null,
-      projectId: null,
+      // Of a Project local to this Machine when the card is: its line then stays here too (sources).
+      projectId: this.deps.projects().find((project) => project.localOnly === true && ofRules.has(project.id))?.id ?? null,
       itemKind: null,
       itemText: `Before → after card: ${proposal.title}`,
       mode: null,
@@ -1051,50 +1055,76 @@ export class AssistantWindow {
    * Start of a prepared Session, on the user's click, with exactly the text they read. A Promise for a Project of the other
    * Machine of the pair; one whose text may not have reached the Session comes with `problem`, and its proposal stays.
    *
-   * A proposal starts one Session, whoever clicks: one no longer in the book is refused, as one whose Start is under way
-   * on either Machine is, or made its Session already. After a Start that made none, or whose answer the link lost ("May
-   * have been started: check the Canvas"), the person may press it again.
+   * A suggestion starts one Session, whoever clicks: a proposal no longer in the book is refused, as a suggestion whose
+   * Start is under way on either Machine is, or made its Session already. After a Start that made none, or whose answer the
+   * link lost ("May have been started: check the Canvas"), the person may press it again.
    */
   start(request: StartRequest): StartedSession | Promise<StartedSession> {
-    const { projectId, text, proposalId } = request
+    const { projectId, text } = request
     const project = this.deps.projects().find((each) => each.id === projectId)
     const startThere = this.deps.startThere?.bind(this.deps)
     if (project === undefined || (project.machine !== undefined && startThere === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${projectId} is not one`)
-    if (proposalId !== null) {
-      if (!this.deps.proposals.list().some((each) => each.id === proposalId)) throw new Error(PROPOSAL_GONE)
-      const held = this.starts.get(proposalId)
-      if (held !== undefined) throw new Error(held)
-    }
-    if (project.machine === undefined || startThere === undefined) return this.started(request, this.deps.start(projectId, text))
-    const hold = (state: typeof START_ON_ITS_WAY | typeof START_MADE | null): void => {
-      if (proposalId === null) return
-      if (state === null) this.starts.delete(proposalId)
-      else this.starts.set(proposalId, state)
-    }
-    hold(START_ON_ITS_WAY)
-    return startThere(projectId, text).then(
-      (started) => {
-        hold(started.problem === undefined ? null : START_MADE)
-        return started.problem === undefined ? this.started(request, started) : { projectId, ...started }
-      },
-      (error: unknown) => {
-        hold(null)
-        throw error
-      },
-    )
+    const of = this.suggestionOf(request)
+    const key = of === null ? null : `${of.kind}:${of.id}`
+    if (key !== null && this.starting.has(key)) throw new Error(START_ON_ITS_WAY)
+    if (of !== null && this.load().starts?.some((made) => made.kind === of.kind && made.id === of.id && made.version === of.version) === true) throw new Error(START_MADE)
+    if (project.machine === undefined || startThere === undefined) return this.started(request, of, this.deps.start(projectId, text))
+    if (key !== null) this.starting.add(key)
+    return startThere(projectId, text)
+      .then((started) => this.started(request, of, started))
+      .finally(() => {
+        if (key !== null) this.starting.delete(key)
+      })
   }
 
-  private started(request: StartRequest, started: { nodeId: string; sessionId: string }): StartedSession {
-    if (request.itemId !== null) {
-      const item = this.allItems().find((each) => each.id === request.itemId)
-      if (item !== undefined) {
-        this.seen(item)
-        this.react(item, 'accepted')
+  /**
+   * The suggestion a Start is of, as it stands now: the Assistant's proposal, or the item worfy itself prepared the text
+   * for; null: of none. Throws for a proposal that is gone.
+   */
+  private suggestionOf({ itemId, proposalId }: StartRequest): StartedOf | null {
+    const proposal = proposalId === null ? undefined : this.deps.proposals.list().find((each) => each.id === proposalId)
+    if (proposalId !== null && proposal === undefined) throw new Error(PROPOSAL_GONE)
+    // A proposal without a text of its own stands on an item beside worfy's text.
+    if (proposal !== undefined && (proposal.prepare !== null || itemId === null)) return { kind: 'proposal', id: proposal.id, version: digestOf(proposal.prepare?.text ?? '') }
+    if (itemId === null) return null
+    return { kind: 'item', id: itemId, version: this.allItems().find((each) => each.id === itemId)?.revision ?? '' }
+  }
+
+  /** The Session is there: whatever cannot be written after it, the answer says so, and no second one starts. */
+  private started(request: StartRequest, of: StartedOf | null, started: StartedThere): StartedSession {
+    const { projectId, itemId, proposalId } = request
+    const quietly = (run: () => void): boolean => {
+      try {
+        run()
+        return true
+      } catch (error) {
+        this.deps.log?.('[assistant] what a started Session changes was not kept', error)
+        return false
       }
     }
-    if (request.proposalId !== null && this.deps.proposals.list().some((proposal) => proposal.id === request.proposalId)) this.deps.proposals.remove(request.proposalId)
+    let gone = false
+    if (started.problem === undefined) {
+      quietly(() => {
+        const item = itemId === null ? undefined : this.allItems().find((each) => each.id === itemId)
+        if (item === undefined) return
+        this.seen(item)
+        this.react(item, 'accepted')
+      })
+      gone = quietly(() => {
+        if (proposalId !== null && this.deps.proposals.list().some((proposal) => proposal.id === proposalId)) this.deps.proposals.remove(proposalId)
+      })
+    }
+    if (of !== null && (of.kind === 'item' || !gone)) this.made(of)
     this.changed()
-    return { projectId: request.projectId, ...started }
+    return { projectId, ...started }
+  }
+
+  /** Notes that the Session of a suggestion that still stands is there; the notes of suggestions that are gone go. */
+  private made(of: StartedOf): void {
+    const proposals = new Set(this.deps.proposals.list().map((proposal) => proposal.id))
+    const items = new Set(this.allItems().map((item) => item.id))
+    const stands = ({ kind, id }: StartedOf): boolean => (kind === 'proposal' ? proposals.has(id) : items.has(id) || this.mayBeThere(id))
+    this.keep((state) => void (state.starts = [...(state.starts ?? []).filter((each) => stands(each) && !(each.kind === of.kind && each.id === of.id)), of]), 'the note of a started Session')
   }
 
   private newId(): string {
@@ -1241,12 +1271,12 @@ export class AssistantWindow {
     })
   }
 
-  /** What the Assistant said shows in any case: a file that cannot be written has it with the next save. */
-  private keep(edit: (state: WindowState) => void): void {
+  /** The edit shows in any case: a file that cannot be written has it with the next save. `what` it is, for the log. */
+  private keep(edit: (state: WindowState) => void, what = 'an answer in the chat'): void {
     try {
       this.save(edit)
     } catch (error) {
-      this.deps.log?.('[assistant] an answer in the chat was not kept in the file of the section', error)
+      this.deps.log?.(`[assistant] ${what} was not kept in the file of the section`, error)
       edit(this.load())
       this.changed()
     }

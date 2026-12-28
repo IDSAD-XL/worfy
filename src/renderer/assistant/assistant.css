@@ -35,6 +35,13 @@
   font-size: var(--text-13);
   color: var(--text);
 }
+/* The Assistant's screen, over the box to write. */
+.w-asst-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .w-asst-icon,
 .w-asst-spark {
   flex: none;
@@ -1375,6 +1382,13 @@
   align-items: center;
   gap: 10px;
   padding: 14px 16px 10px;
+}
+/* A name of a Machine or a Project may be one long word: it breaks rather than push Start out of the window. */
+.w-asst-prepare__title,
+.w-asst-prepare__facts b,
+.w-asst-prepare__hint {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .w-asst-prepare__title h3 {
   margin: 0;

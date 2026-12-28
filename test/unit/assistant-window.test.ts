@@ -28,7 +28,7 @@ import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { AssistantReveal, type RevealClient } from '../../src/main/assistant/window/reveal'
 import { chatStepsFolder, chatStepsPath, memoryChatSteps } from '../../src/main/assistant/window/steps'
 import { memoryWindowState, windowStateFile, windowStatePath, type WindowStateStore } from '../../src/main/assistant/window/store'
-import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
+import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, START_MADE, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { removeTree } from '../../src/main/storage/remove'
 import { BY_HAND, callsOf, leaks, maskedSessions, TABLE, TOKEN, type Calls } from '../masked-sessions'
@@ -532,6 +532,61 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(w.started).toEqual([{ projectId: MOBILE, text: 'Decide the SDK version.\nKeep v3 for this release.' }])
     expect(w.book.list()).toEqual([])
     expect(w.duties.look([]).duties.find((duty) => duty.id === 'waits-for-user')?.counters.accepted).toBe(1)
+  })
+
+  // worfy-polish 573.
+  it('a Session that is there is answered as made whatever cannot be written after it; its proposal starts no second one, after a restart too, until the Assistant gave it another text', () => {
+    const saved: AssistantProposal[] = []
+    const disk = { full: false }
+    const book = new ProposalBook({
+      now: () => T0,
+      id: () => 'p-1',
+      store: {
+        read: () => structuredClone(saved),
+        write: (next) => {
+          if (disk.full) throw new Error('no space left')
+          saved.splice(0, saved.length, ...structuredClone(next))
+        },
+      },
+    })
+    const store = memoryWindowState()
+    const { window, started } = world({}, { proposals: book, store })
+    book.create({ title: 'Answer checkout 04', why: 'It blocks the Wave.', item: null, prepare: { projectId: MOBILE, text: 'Decide the SDK version.' } })
+    const request = { projectId: MOBILE, text: 'My own words.', itemId: null, proposalId: 'p-1' }
+    disk.full = true
+    expect(window.start(request)).toEqual({ projectId: MOBILE, nodeId: 'node-new', sessionId: 'sess-new' })
+    disk.full = false
+    expect(book.list()).toHaveLength(1)
+    expect(() => window.start(request)).toThrow(START_MADE)
+
+    const again = world({}, { proposals: book, store })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+    book.update('p-1', { why: 'It still blocks the Wave.' })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+    book.update('p-1', { prepare: { projectId: MOBILE, text: 'Keep v3.' } })
+    again.window.start(request)
+    expect([started.length, again.started.length, book.list()]).toEqual([1, 1, []])
+  })
+
+  it('a note of a started Session that cannot be written holds all the same, and is written with the next change', () => {
+    const kept = memoryWindowState()
+    const disk = { full: true }
+    const store: typeof kept = {
+      read: kept.read,
+      write: (state) => {
+        if (disk.full) throw new Error('no space left')
+        kept.write(state)
+      },
+    }
+    const w = world({}, { store })
+    w.core.ingest(ciRed())
+    const { id, prepare } = w.window.view().items[0]!
+    const request = { projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null }
+    expect(w.window.start(request)).toMatchObject({ sessionId: 'sess-new' })
+    expect(() => w.window.start(request)).toThrow(START_MADE)
+    disk.full = false
+    w.window.snooze(id, 'hour')
+    expect(kept.read().starts).toEqual([{ kind: 'item', id, version: '1' }])
   })
 
   it('refuses an item that is not there', () => {
@@ -1696,6 +1751,20 @@ describe('a card «before → after» with Apply (worfy-assistant ticket 15; sto
     w.window.undo(proposal.id)
     expect(duty('waits-for-user')).toMatchObject({ enabled: true, modes: { open: 'hand-over', 'pr-follow': 'ask' } })
     expect(duty('source:slack').thresholdMinutes).toBeNull()
+  })
+
+  it('Undo of a rule of a Project local to this Machine: neither its card nor its line goes to the other Machine of a pair (worfy-polish 573)', () => {
+    const w: World = world({ demo: true }, { settings: { now: () => ({ settings: {}, duties: [DEMO, SHOP].map((projectId) => ({ id: `rule:${projectId}/release`, title: 'Release', projectId, modes: {}, thresholdMinutes: null, enabled: true })) }), apply: () => undefined } })
+    // Nothing changed since the Apply: the settings here say the same always.
+    for (const projectId of [DEMO, SHOP]) {
+      const { id } = w.book.create({ title: `Release of ${projectId}`, why: 'You asked', item: null, prepare: null, change: { duties: { [`rule:${projectId}/release`]: { enabled: true } } } })
+      w.window.apply(id)
+      w.window.undo(id)
+    }
+    expect(w.journal.map((line) => line.projectId)).toEqual([DEMO, null])
+    const shared = w.window.sources({ shared: true })
+    expect([shared.proposals.map((each) => each.title), shared.lines.map((line) => line.itemText)]).toEqual([[`Release of ${SHOP}`], [`Before → after card: Release of ${SHOP}`]])
+    expect([w.window.sources().proposals.length, w.window.sources().lines.length]).toEqual([2, 2])
   })
 
   it('a card applied before Undo existed keeps no Undo: it is refused, and the card says to change it in Settings', () => {
