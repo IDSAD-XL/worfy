@@ -549,7 +549,10 @@ this version, the table counts as an old one.
   value. Until worfy quits, the Session that comes next to the Node takes the table over as it does a written one; after a
   restart it does so only when the table was written.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
-  Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
+  Session's transcript; a table saved within the last hour is kept whatever its history says, and so is each table while a
+  folder its history may lie in is on a disk that is not there (an unmounted volume, a link that leads nowhere). That is the
+  folder of Claude Code or `projects` in it, and the folder of Codex or `sessions` and `archived_sessions` in it. A link
+  that leads nowhere counts in any folder below these too, so while one is there, the tables of that Vendor stay. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
   Node stays without a transcript as well, while the Node is on the Canvas: a draft there may need it. As each new Session
   takes the table over, a value masked on the Orchestrator's Node stays on this Machine as long as the Project does. Once

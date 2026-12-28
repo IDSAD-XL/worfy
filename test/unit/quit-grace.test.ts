@@ -13,9 +13,10 @@ import { SessionRegistry } from '../../src/main/agent/session/registry'
 import { followShutdown, GRACE_MS, OpenCalls, QuitGrace, quitSteps, SUBAGENT_LOOK_MS, subagentOpenCalls, type OpenCall, type QuitClock, type QuitGraceDeps } from '../../src/main/quit-grace'
 import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 import type { QuitGraceView, QuitQuestion } from '../../src/shared/ipc/quit-grace'
+import { parseLiveSessions } from '../live-sessions'
 import { removeTestTree } from '../remove'
 
 /** The test's clock: time moves and timers fire only when the test says so. */

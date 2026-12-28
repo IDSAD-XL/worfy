@@ -124,7 +124,7 @@ describe('purge and an entry that cannot be removed', () => {
       if (posixed(path) === `${TRASH}/${MOUNTED}`) throw held
       removeTree(path, { fs: m.fs, platform: 'darwin', wait: m.wait })
     })
-    expect(store.purge(PROJECT)).toEqual({ removed: [FIRST, LAST], refused: [{ label: MOUNTED, error: held }] })
+    expect(store.purge(PROJECT)).toEqual({ removed: [FIRST, LAST], putBack: [], refused: [{ label: MOUNTED, error: held }] })
     expect(asked).toEqual([`${TRASH}/${FIRST}`, `${TRASH}/${MOUNTED}`, `${TRASH}/${LAST}`])
     expect(under(m, LAST)).toEqual([])
   })
@@ -140,7 +140,7 @@ describe('purge and an entry that cannot be removed', () => {
       },
     }
     const store = new TrashStore({ dataDirOf: () => '/data/p', cardPaths: () => ({ folder: '', data: '' }), layout, now: () => NOW, fs })
-    expect(store.purge(PROJECT)).toEqual({ removed: [], refused: [] })
+    expect(store.purge(PROJECT)).toEqual({ removed: [], putBack: [], refused: [] })
     expect(m.calls).toEqual([])
   })
 })

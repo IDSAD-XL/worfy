@@ -112,7 +112,8 @@ Session Node they keep from going on then gets its queue alone, held. So does an
 Autopilot run, began another session meanwhile; with a run, once the run is over. An Orchestrator that does not go on is
 only logged, and gets its queue back, held. One that did not open and had no queue is tried again at the next start of
 worfy. While it cannot (it does not open, another program runs its session, an Autopilot run has it) the queue waits in
-`live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. One whose agent had not
+`live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. What happens when that file cannot be
+read: [Storage and diagnostics](storage-and-diagnostics.md#behaviour). One whose agent had not
 named its session yet gets its queue back, held, and no message. The same holds for an Orchestrator that opens on a new session because its
 Project names another Vendor or [account](projects.md) than before the restart: the message and the queue belong to the
 session before it, also when the pause of the Project is lifted.
