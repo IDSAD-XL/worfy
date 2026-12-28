@@ -18,7 +18,7 @@ import { MessageRegistry, type LinkMessage, type MessageHandler } from '../../sr
 import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../src/shared/agent/events'
 import type { LimitsState } from '../../src/shared/agent/limits'
-import { resumableAfter } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers } from '../../src/shared/autopilot/checkpoint'
 import { journalEventSchema, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { autopilotStateSchema, type AutopilotState, type HarnessBehind } from '../../src/shared/ipc/autopilot'
 import type { PullRequest } from '../../src/shared/ipc/checks'
@@ -76,8 +76,8 @@ interface StandIn {
   emit(event: AgentEvent): void
   /** What the Session's queue holds, as the queue snapshot shows it. */
   queue: { id: string; text: string; run?: string }[]
-  /** Whether the Session's queue is held (after an Interrupt). */
-  paused: boolean
+  /** Whether the Session's queue is held, and by what: an Interrupt, or Masking settings that do not read. */
+  paused: false | 'interrupt' | 'masking'
   /** How the next "Run wave" goes: at once, or into the queue (a person's turn runs). */
   deliveries: ('sent' | 'queued')[]
   journal: JournalEventFields[]
@@ -109,6 +109,12 @@ interface StandIn {
   /** The Session's file of the guard's refusals (RunSession.guardLog); null: none. */
   guardLog: string | null
 }
+
+const queueOf = (s: Pick<StandIn, 'queue' | 'paused'>): QueueSnapshot => ({
+  items: s.queue.map((item) => ({ ...item })),
+  paused: s.paused !== false,
+  ...(s.paused === 'interrupt' ? { interrupted: true as const } : {}),
+})
 
 function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
   const sinks = new Set<(sessionId: string, event: AgentEvent) => void>()
@@ -146,7 +152,7 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
     get state() {
       return out.state
     },
-    queued: (): QueueSnapshot => ({ items: out.queue.map((item) => ({ ...item })), paused: out.paused }),
+    queued: (): QueueSnapshot => queueOf(out),
     backgroundTasks: () => out.tasks.map((task) => ({ ...task })),
     halt: (timeoutMs) => {
       out.halts += 1
@@ -351,7 +357,7 @@ describe('the Wave a result ends', () => {
     await settle()
     expect(s.queue.map((item) => item.text)).toEqual(['/epic-wave 3'])
     // Interrupt holds the queue, but the person's turn still ends with success (not interrupted).
-    s.paused = true
+    s.paused = 'interrupt'
     s.emit(result())
     await settle()
     expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'interrupted', wave: 2 })
@@ -368,7 +374,7 @@ describe('the Wave a result ends', () => {
     s.emit(result())
     s.emit({ type: 'prompt', text: 'how is it going?' })
     await settle()
-    s.paused = true
+    s.paused = 'interrupt'
     s.emit(result())
     // The person resumes the queue at once: the Wave starts before the run looks at the queue.
     s.paused = false
@@ -2466,7 +2472,7 @@ describe('a run over named Tickets after a Force stop', () => {
     const journals = kept()
     const s = listStandIn(journals.deps)
     /** The checkpoint's resumable over the journals so far, as the memory's numbers. */
-    const fromJournals = (): number[] => (resumableAfter(journals.runs)?.resumable ?? []).map(Number)
+    const fromJournals = (): number[] => (leftOvers(journals.runs)[0]?.resumable ?? []).map(Number)
     await s.autopilot.start(PROJECT, EPIC)
     await settle()
     claim(s, 1, 2, 3)

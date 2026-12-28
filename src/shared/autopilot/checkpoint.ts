@@ -88,9 +88,10 @@ import type { VendorId } from '../vendors/vendor'
  * The stops whose run-stopped names Tickets the next Run takes along: their implementers died, the Run was discarded, or
  * main was red when they were due for a continuation (worfy-polish ticket 484). The last may end with `user-stop` too, when
  * the Stop was clicked while main was read (worfy-polish ticket 493). A `user-stop` names only Tickets nobody works on
- * (run.ts, cutOffWave); that of a Stop once the turn of a Wave has begun names none.
+ * (run.ts, cutOffWave); that of a Stop once the turn of a Wave has begun names none. An `interrupted` and a `send-failed` name
+ * those of a Wave that never left the Session's queue (leavesQueuedWave); a line of a build before worfy-polish ticket 535 has none.
  */
-const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded', 'main-red', 'user-stop'])
+const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded', 'main-red', 'user-stop', 'interrupted', 'send-failed'])
 
 /** The stops whose run-stopped names the Tickets the Run stopped on: none of its given ones is in work then. */
 const STOPPED_ON: ReadonlySet<string> = new Set(['blocked-tickets', 'waits-owner'])
@@ -101,6 +102,9 @@ const STOPPED_ON: ReadonlySet<string> = new Set(['blocked-tickets', 'waits-owner
  * the Tickets to continue (worfy-polish ticket 444): its run-stopped names them, and `resumable` reads them there.
  */
 export const leavesCutOffWave = (reason: string): boolean => !STOPPED_ON.has(reason)
+
+/** Whether a stop with `reason` leaves the Tickets of a Wave that still waited in the Session's queue: nobody works on them (worfy-polish tickets 503, 535). */
+export const leavesQueuedWave = (reason: string): boolean => reason === 'user-stop' || reason === 'interrupted' || reason === 'send-failed'
 
 /** A Ticket a person gave back by Checked, include, and its status then as the journal last had it; null: not known, and it is held as any other (run.ts, checkIn). */
 export interface UnheldTicket {

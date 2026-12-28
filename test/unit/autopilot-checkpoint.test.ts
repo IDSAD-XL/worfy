@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { readCheckpoint, resumableAfter as leftOver, runCheckpoint, type RunCheckpoint } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers, readCheckpoint, runCheckpoint, type RunCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'autopilot-faults')
@@ -19,12 +19,10 @@ const read = (name: string, file?: string): RunCheckpoint => {
   return checkpoint
 }
 
-/** What the Runs leave, without the claims they know: those are of autopilot-claims.test.ts. */
-const resumableAfter = (runs: Parameters<typeof leftOver>[0]) => {
-  const left = leftOver(runs)
-  if (left !== null) delete left.claims
-  return left
-}
+/** What the Runs leave on each Epic, that of the last one first, without the claims they know: those are of autopilot-claims.test.ts. */
+const allLeft = (runs: Parameters<typeof leftOvers>[0]) => leftOvers(runs).map(({ claims: _claims, ...left }) => left)
+/** What they leave on the Epic of the last one. */
+const resumableAfter = (runs: Parameters<typeof leftOvers>[0]) => allLeft(runs)[0] ?? null
 
 /** The checkpoint of every fixture of Wave 1 (01, 02): the same start, the same Wave. */
 const WAVE_1 = {
@@ -40,6 +38,7 @@ const WAVE_1 = {
   wave: 1,
   retry: null,
   ladder: [],
+  others: [],
 } as const
 
 describe('runCheckpoint over the fixtures', () => {
@@ -204,6 +203,7 @@ describe('runCheckpoint, line by line', () => {
       carried: [],
       held: [],
       resumable: [],
+      others: [],
       claims: [],
       skipped: 0,
     })
@@ -487,7 +487,7 @@ describe('resumableAfter: what a Project’s journals leave, oldest first', () =
   })
 
   it('a cut-off Run that sent no Wave still has what it was given, for its continuation and for the Run after its Stop or Discard (worfy-polish 333)', () => {
-    const before = resumableAfter([events(forceStop)])
+    const before = leftOvers([events(forceStop)])
     second = 0
     const cutOff = [line('demo', { kind: 'run-started' }), line('demo', { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null })]
     const again = [...cutOff, line('demo', { kind: 'run-continued', after: 'quit' })]
@@ -503,13 +503,13 @@ describe('resumableAfter: what a Project’s journals leave, oldest first', () =
   it('what a Run was given is of its first Epic: none on the next one, though its numbers are the same (worfy-polish 333)', () => {
     second = 0
     const next = [line('demo', { kind: 'run-started', epics: ['demo', 'other'] }), line('demo', { kind: 'epic-finished', outcome: 'done' }), line('other', { kind: 'epic-started', index: 2, of: 2 })]
-    expect(runCheckpoint(events(next.join('')), { before: resumableAfter([events(forceStop)]) })).toMatchObject({ epic: 'other', wave: 0, given: [] })
+    expect(runCheckpoint(events(next.join('')), { before: leftOvers([events(forceStop)]) })).toMatchObject({ epic: 'other', wave: 0, given: [] })
     const stopped = [...next, line('other', { kind: 'run-stopped', reason: 'user-stop' })]
     expect(resumableAfter([events(forceStop), events(stopped.join(''))])).toEqual({ epic: 'other', resumable: [] })
   })
 
   it('of what a Run over named Tickets was given, the ones it does not name are carried, also after its Wave (worfy-polish 333)', () => {
-    const before = resumableAfter([events(forceStop)])
+    const before = leftOvers([events(forceStop)])
     second = 0
     const named = [line('demo', { kind: 'run-started', tickets: ['01'] })]
     expect(runCheckpoint(events(named.join('')), { before })).toMatchObject({ given: ['01', '02'], carried: ['02'] })
@@ -584,12 +584,12 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     expect(resumableAfter([first])).toEqual({ epic: 'demo', resumable: [], marks: [{ ticket: '01', actions: MERGE }] })
     second = 100
     const next = events([line('demo', { kind: 'run-started' }), checked('01'), line('demo', { kind: 'run-stopped', reason: 'start-cancelled' })].join(''))
-    expect(runCheckpoint(next, { before: resumableAfter([first]) })).toMatchObject({ unknownSideEffects: [], included: [{ epic: 'demo', ticket: '01' }], resumable: ['01'] })
+    expect(runCheckpoint(next, { before: leftOvers([first]) })).toMatchObject({ unknownSideEffects: [], included: [{ epic: 'demo', ticket: '01' }], resumable: ['01'] })
     // The next Run is told that a person gave it back.
     expect(resumableAfter([first, next])).toEqual({ epic: 'demo', resumable: ['01'], unheld: [{ ticket: '01', status: null }] })
     // And so is the one after, until a Wave takes the Ticket or its status changes; a Run that does not name it carries it.
     second = 300
-    const given = { before: resumableAfter([first, next]) }
+    const given = { before: leftOvers([first, next]) }
     const started = line('demo', { kind: 'run-started' })
     expect(runCheckpoint(events(started), given)).toMatchObject({ given: ['01'], unheld: [{ ticket: '01', status: null }] })
     expect(runCheckpoint(events(started + line('demo', { kind: 'ticket-status', ticket: '01', state: 'claimed' })), given)).toMatchObject({ given: ['01'], unheld: [] })
@@ -613,9 +613,74 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     expect(resumableAfter([events([...head, over].join(''))])).toMatchObject({ resumable: ['01'], unheld: [word] })
     const reclaimed = resumableAfter([events([...head, claim('2026-11-03T11:00Z'), over].join(''))])
     expect(reclaimed).toEqual({ epic: 'demo', resumable: [] })
-    // A Run of another Epic was given no mark.
+    // A Run of another Epic keeps the mark for the next Run of this one (worfy-polish 535).
     second = 200
     const other = events([line('other', { kind: 'run-started' }), line('other', { kind: 'run-stopped', reason: 'start-cancelled' })].join(''))
-    expect(runCheckpoint(other, { before: resumableAfter([first]) })).toMatchObject({ unknownSideEffects: [] })
+    const kept = { epic: 'demo', resumable: [], marks: [{ ticket: '01', actions: MERGE }] }
+    expect(runCheckpoint(other, { before: leftOvers([first]) })).toMatchObject({ epic: 'other', resumable: [], unknownSideEffects: [{ epic: 'demo', ticket: '01', actions: MERGE }], others: [kept] })
+    expect(allLeft([first, other])).toEqual([{ epic: 'other', resumable: [] }, kept])
+  })
+})
+
+describe('what the Runs leave on each Epic (worfy-polish 535)', () => {
+  const left = (epic: string, resumable: string[]) => ({ epic, resumable })
+  const OURS = '2026-11-04T07:00Z'
+  /** A Run of `demo` discarded after a restart with 01 and 02 in work, claimed for its Wave. */
+  const a = (): JournalEvent[] => {
+    second = 0
+    return events(
+      [
+        line('demo', { kind: 'run-started' }),
+        line('demo', { kind: 'wave-started', wave: 1, tickets: ['01', '02'] }),
+        line('demo', { kind: 'ticket-status', ticket: '01', state: 'claimed', statusAt: OURS }),
+        line('demo', { kind: 'ticket-status', ticket: '02', state: 'claimed', statusAt: OURS }),
+        line('demo', { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null, read: true }),
+        line('demo', { kind: 'run-stopped', reason: 'discarded', tickets: ['01', '02'] }),
+      ].join(''),
+    )
+  }
+  const b = (...lines: string[]): JournalEvent[] => {
+    second = 100
+    return events([line('other', { kind: 'run-started' }), ...lines].join(''))
+  }
+  const wave = (): string => line('other', { kind: 'wave-started', wave: 1, tickets: ['07'] })
+  const forced = (): string => line('other', { kind: 'run-stopped', reason: 'user-force-stop', tickets: ['07'] })
+
+  it('a Run of another Epic, also one that ended before it began, takes none of them and leaves them as they were', () => {
+    const whole = b(wave(), forced())
+    expect(runCheckpoint(whole, { before: leftOvers([a()]) })).toMatchObject({ epic: 'other', given: [], resumable: ['07'] })
+    expect(allLeft([a(), whole])).toEqual([left('other', ['07']), left('demo', ['01', '02'])])
+    expect(allLeft([a(), b(line('other', { kind: 'run-stopped', reason: 'start-cancelled' }))])).toEqual([left('other', []), left('demo', ['01', '02'])])
+    // Cut off by a restart, it leaves its own none yet.
+    expect(allLeft([a(), b(wave())])).toEqual([left('other', []), left('demo', ['01', '02'])])
+  })
+
+  it('the next Run of the Epic gets them, and what it leaves takes their place', () => {
+    const runs = [a(), b(wave(), forced())]
+    second = 200
+    const again = events([line('demo', { kind: 'run-started' }), line('demo', { kind: 'wave-started', wave: 1, tickets: ['01', '02'] })].join(''))
+    expect(runCheckpoint(again.slice(0, 1), { before: leftOvers(runs) })).toMatchObject({ given: ['01', '02'], others: [{ epic: 'other', resumable: ['07'] }] })
+    const done = events([line('demo', { kind: 'wave-finished', wave: 1, tickets: ['01', '02'] }), line('demo', { kind: 'run-stopped', reason: 'done' })].join(''))
+    expect(allLeft([...runs, [...again, ...done]])).toEqual([left('demo', []), left('other', ['07'])])
+  })
+
+  it.each<[string, Pick<Extract<JournalEvent, { kind: 'ticket-status' }>, 'state' | 'statusAt'>, string[]]>([
+    ['the claim of the Run', { state: 'claimed', statusAt: OURS }, ['01', '02']],
+    ['another claim', { state: 'claimed', statusAt: '2026-11-04T09:00Z' }, ['02']],
+    ['done', { state: 'done' }, ['02']],
+    ['blocked', { state: 'blocked' }, ['02']],
+    ['open again, by a branch that was read', { state: 'open' }, ['02']],
+  ])('a line of the Epic in the journal of a Run of another one says whose the Ticket is: %s', (_what, status, tickets) => {
+    const first = a()
+    const second = b(line('demo', { kind: 'ticket-status', ticket: '01', ...status }), wave(), forced())
+    expect(allLeft([first, second])).toEqual([left('other', ['07']), left('demo', tickets)])
+  })
+
+  it('a queue that reaches the Epic takes them along, and leaves there only what it did not finish', () => {
+    second = 100
+    const queue = [line('other', { kind: 'run-started', epics: ['other', 'demo'] }), wave(), line('other', { kind: 'epic-finished', outcome: 'done' }), line('demo', { kind: 'epic-started', index: 2, of: 2 })]
+    const before = leftOvers([a()])
+    expect(runCheckpoint(events(queue.join('')), { before })).toMatchObject({ epic: 'demo', wave: 0, given: ['01', '02'], others: [] })
+    expect(allLeft([a(), events([...queue, line('demo', { kind: 'run-stopped', reason: 'user-stop' })].join(''))])).toEqual([left('demo', ['01', '02'])])
   })
 })
