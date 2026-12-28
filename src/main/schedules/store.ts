@@ -204,7 +204,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
       if (fingerprintOf(saved) !== fingerprintOf(schedule)) saved.consent = null
       if (JSON.stringify(saved.rule) === JSON.stringify(schedule.rule)) return saved
       refuseNoDates(saved.rule)
-      return { ...saved, handledUntil: this.now() }
+      return { ...saved, handledUntil: this.now(), takenBack: null }
     })
   }
 
@@ -216,7 +216,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     const accepted = scheduleFieldsSchema.parse(fields)
     refuseNoDates(accepted.rule)
     const now = this.now()
-    return this.change(id, (schedule) => ({ ...schedule, ...accepted, handledUntil: now, consent: { fingerprint: fingerprintOf(accepted), acceptedAt: now, from } }))
+    return this.change(id, (schedule) => ({ ...schedule, ...accepted, handledUntil: now, takenBack: null, consent: { fingerprint: fingerprintOf(accepted), acceptedAt: now, from } }))
   }
 
   /** The consent is gone, for good: an alias leads to another model now. */
@@ -232,7 +232,7 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
   /** Ends a pause; the dates that passed in it are not caught up, and the failed runs before it no longer count. */
   resume(id: string): Schedule {
     const now = this.now()
-    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, resumedAt: now }))
+    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, takenBack: null, resumedAt: now }))
   }
 
   /** The dates up to `until` are dealt with. Never moves back: takeBack does. */
@@ -240,9 +240,36 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     return this.change(id, (schedule) => ({ ...schedule, handledUntil: Math.max(schedule.handledUntil, until) }))
   }
 
-  /** The Machine's clock was set back (worfy-polish ticket 528): the dates after `until` are still to come. Never moves forward. */
+  /**
+   * The Machine's clock was set back (worfy-polish ticket 528): the dates after `until` are still to come, and a Resume
+   * after it was at `until`. The former marks stay in `takenBack`, for giveBack. Never moves forward.
+   */
   takeBack(id: string, until: number): Schedule {
-    return this.change(id, (schedule) => ({ ...schedule, handledUntil: Math.min(schedule.handledUntil, until) }))
+    return this.change(id, (schedule) => {
+      const { handledUntil, resumedAt, takenBack } = schedule
+      if (handledUntil <= until) return schedule
+      const resumed = [resumedAt, takenBack?.resumedAt].filter((at) => at !== undefined)
+      return {
+        ...schedule,
+        handledUntil: until,
+        ...(resumedAt === undefined ? {} : { resumedAt: Math.min(resumedAt, until) }),
+        takenBack: { handledUntil: Math.max(handledUntil, takenBack?.handledUntil ?? handledUntil), ...(resumed.length === 0 ? {} : { resumedAt: Math.max(...resumed) }) },
+      }
+    })
+  }
+
+  /** The clock was only behind for a while: the marks takeBack moved hold again. Never moves back. */
+  giveBack(id: string): Schedule {
+    return this.change(id, (schedule) => {
+      const { handledUntil, resumedAt, takenBack } = schedule
+      if (takenBack == null) return schedule
+      return {
+        ...schedule,
+        handledUntil: Math.max(handledUntil, takenBack.handledUntil),
+        ...(takenBack.resumedAt === undefined ? {} : { resumedAt: Math.max(resumedAt ?? takenBack.resumedAt, takenBack.resumedAt) }),
+        takenBack: null,
+      }
+    })
   }
 
   /** Deletes the Schedule, with every record that has its id, and its history; worktrees and branches stay. */

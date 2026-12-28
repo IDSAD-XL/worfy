@@ -3195,7 +3195,10 @@ export class Autopilot {
   private async limitsRestored(run: Run, wait: LimitsWait, until: number, was: NonNullable<RunCheckpoint['waiting']>): Promise<void> {
     // A journal of before the ticket has the window only as the refusal named it. A passing 429 has none.
     if (was.rateLimited === true) wait.restore(null, false, true)
-    else wait.restore(was.window ?? run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, was.far === true)
+    else {
+      const hit = run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')
+      wait.restore(was.window ?? hit?.window ?? null, was.far === true, false, null, hit === undefined ? null : Date.parse(hit.at))
+    }
     this.sleepUntil(run, wait, until)
     await this.farWaitDropped(run)
   }

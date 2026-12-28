@@ -14,10 +14,15 @@
 //   moves past it before its run starts, and only once nothing can fail between that and its place in the queue, or its
 //   «Missed» line is written: a failure before leaves the date due, and it is tried again. On `suspend` the timer stands
 //   until `resume`. Dates tried again keep the reason first found for them («worfy closed», «Mac asleep»).
-// - A clock that was ahead and is set back (worfy-polish ticket 528) leaves handledUntil in the future: at the next look,
-//   within the hour, it goes back to the last look before (clockBack), and the dates from then on go by the rules above. A
-//   date with a run in the history, or one waiting its turn, gets no second one, whatever clock it ran by. After a start
-//   or the system's `resume` nothing tells how long ago the clock was set right: handledUntil goes back to now.
+// - The clock of the Machine set anew (worfy-polish ticket 528; settle): each look, and each change of the store before it
+//   plans, compares the wall clock with one nobody sets (`steady`). The difference is how far the clock was moved, for
+//   every Schedule at once. A handledUntil that lies in the future then goes back to the last look, by the clock as it is
+//   now, and the dates from then on go by the rules above; the Schedule keeps the former mark (Schedule.takenBack). When
+//   the clock jumps ahead and has that mark behind it, the clock was only behind for a while: the mark is given back, so
+//   no date runs that the Schedule was made after, was paused at or skipped. A date with a run in the history, or one
+//   waiting its turn, gets no second one, whatever clock it ran by. At a start nothing tells how far the clock was moved:
+//   a mark in the future goes back to now, and a former one that has passed counts again. The scheduler looks at least
+//   once an hour while any Schedule is not paused, a Finished one too: only a look finds its mark in the future.
 // - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
 //   (worfy quits), starts nothing; at the quit such a date gets its line «Missed (1)», worfy closed. A run whose checks
 //   go on past the quit writes its own line in the place of that one: a date has one line. A Project that is paused
@@ -52,6 +57,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
 import { scheduleOfRun, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { CLOCK_SLACK_MS } from '../../shared/agent/limits'
 import type { RunNotice, RunResume, RunStarted } from './run'
 import type { ScheduleStore } from './store'
 
@@ -108,7 +114,7 @@ export interface RunKeepAwake {
 }
 
 export interface ScheduleSchedulerDeps {
-  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'takeBack' | 'putRun' | 'pause' | 'history'>
+  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'takeBack' | 'giveBack' | 'putRun' | 'pause' | 'history'>
   runs: SchedulerRuns
   /** Whether the Project is paused (readPaused); never throws. */
   projectPaused(projectId: string): boolean
@@ -118,6 +124,8 @@ export interface ScheduleSchedulerDeps {
   departing?(): boolean
   /** main's clock, ms. */
   now(): number
+  /** A clock nobody sets, ms from any moment (default: performance.now, which goes on while the Mac and Windows sleep). */
+  steady?(): number
   /**
    * The checks of ADR-0108 for the Session of a run a restart cut off, at `startedAt` (the start of main): the
    * continuation of its Session when they let it go on, null when not. Without it, no run goes on after a restart.
@@ -213,15 +221,14 @@ const ran = (line: ScheduledRun): boolean => ![null, 'skipped', 'missed', 'serve
 
 /**
  * How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first); those that ended
- * by `resumedAt`, the last Resume, do not count. Nor does one that ended after `now`: the clock was ahead then, and a
- * Resume stamped by that clock says nothing of the runs since it was set right (worfy-polish ticket 528).
+ * by `resumedAt`, the last Resume, do not count. Nor does one that ended after `now`: the clock was ahead then
+ * (worfy-polish ticket 528).
  */
 export function failuresInRow(history: readonly ScheduledRun[], resumedAt = -Infinity, now = Infinity): number {
-  const from = resumedAt > now ? -Infinity : resumedAt
   let count = 0
   for (const line of history) {
     const { at } = endOf(line)
-    if (!ran(line) || (at !== null && (at <= from || at > now))) continue
+    if (!ran(line) || (at !== null && (at <= resumedAt || at > now))) continue
     if (!failed(line)) return count
     count += 1
   }
@@ -236,8 +243,13 @@ interface Deadline {
 
 export class ScheduleScheduler {
   private timer: unknown = null
-  /** When the timer was last set, by the clock of then, and for how long: what a look learns of a clock set back (clockBack). */
-  private planned = { at: 0, wait: 0 }
+  /** The last look at the clocks, by the wall clock and by the steady one; null before the first (settle). */
+  private look: { at: number; steady: number } | null = null
+  /** Since when, by the wall clock, it was not moved: the start of main, or the last jump. */
+  private since = 0
+  private settling = false
+  /** The Schedules whose mark could not be moved as the clock was: their dates wait for the next try. */
+  private readonly unsettled = new Set<string>()
   private started = false
   private asleep = false
   /** The runs under way, by Schedule. */
@@ -271,6 +283,8 @@ export class ScheduleScheduler {
     if (this.started) return
     this.started = true
     this.unsubscribe = this.deps.onChange?.(() => this.plan()) ?? null
+    this.look = null
+    this.settle()
     const startedAt = this.deps.now()
     for (const schedule of this.list()) {
       let history: ScheduledRun[]
@@ -444,11 +458,14 @@ export class ScheduleScheduler {
   plan(): void {
     this.clear()
     if (!this.started || this.asleep) return
+    if (this.settling) return
+    this.settle()
     if (this.departing()) return this.tickIn(QUIT_LOOK_MS)
     const now = this.deps.now()
-    let next = Infinity
+    let next = this.unsettled.size > 0 ? now + RETRY_MS : Infinity
     for (const schedule of this.list()) {
-      if (!this.mayRun(schedule)) continue
+      if (schedule.paused === null) next = Math.min(next, now + MAX_TIMER_MS)
+      if (!this.mayRun(schedule) || this.unsettled.has(schedule.id)) continue
       const date = nextOccurrences(schedule.rule, schedule.handledUntil, 1)[0]
       if (date !== undefined) next = Math.min(next, date)
     }
@@ -459,7 +476,6 @@ export class ScheduleScheduler {
   }
 
   private tickIn(wait: number): void {
-    this.planned = { at: this.deps.now(), wait }
     this.timer = (this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms)))(() => {
       this.timer = null
       this.tick('timer')
@@ -493,6 +509,7 @@ export class ScheduleScheduler {
    */
   private tick(from: TickSource): void {
     if (!this.started || this.asleep) return
+    this.settle(from === 'resume')
     const now = this.deps.now()
     for (const [scheduleId, deadline] of this.deadlines) {
       // Its 2 hours were counted by a clock that was ahead: they count from now at the latest.
@@ -507,8 +524,9 @@ export class ScheduleScheduler {
     this.letGo()
     this.failedAt = null
     for (const schedule of this.list()) {
+      if (this.unsettled.has(schedule.id)) continue
       try {
-        this.due(this.clockBack(schedule, now, from), now, from)
+        this.due(schedule, now, from)
         this.failing.delete(schedule.id)
       } catch (error) {
         this.failedAt = now
@@ -522,18 +540,61 @@ export class ScheduleScheduler {
   }
 
   /**
-   * The Schedule, with its handledUntil back from the future when the clock was set back: to the last look before, by the
-   * clock as it is now, so a date that came between the two is still due. A timer set by a clock that was ahead tells that
-   * moment by how long it waited; a start and the system's `resume` tell nothing of it, and it is now.
+   * Learns how far the wall clock was moved since the last look, and moves the marks of the Schedules with it, before
+   * anything is planned or run by them. A jump is one of more than CLOCK_SLACK_MS. `woke`: the system slept meanwhile, and a
+   * steady clock that stood in the sleep would show it as a jump ahead.
    */
-  private clockBack(schedule: Schedule, now: number, from: TickSource): Schedule {
-    if (schedule.handledUntil <= now) return schedule
-    const { at, wait } = this.planned
-    const looked = from !== 'timer' ? now : at <= now ? at : now - wait
+  private settle(woke = false): void {
+    if (this.settling) return
+    this.settling = true
+    try {
+      const now = this.deps.now()
+      const steady = (this.deps.steady ?? (() => performance.now()))()
+      // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
+      const moved = this.look === null ? null : now - this.look.at - (steady - this.look.steady)
+      const jumped = moved === null || Math.abs(moved) > CLOCK_SLACK_MS
+      const looked = this.look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? this.look.at + moved : now
+      const ahead = moved === null || moved > CLOCK_SLACK_MS
+      this.unsettled.clear()
+      for (const schedule of this.list()) {
+        try {
+          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, looked)
+          else if (ahead) this.wentAhead(schedule, now, woke ? null : moved)
+        } catch (error) {
+          this.unsettled.add(schedule.id)
+          this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
+        }
+      }
+      // A mark not moved yet is moved from this same look at the next try.
+      if (this.unsettled.size > 0) return
+      if (jumped) this.since = now
+      this.look = { at: now, steady }
+    } finally {
+      this.settling = false
+    }
+  }
+
+  /** The clock was set back, or was ahead when worfy ran last: the dates after `looked` are still to come, but for those that had their run. */
+  private takeBack(schedule: Schedule, looked: number): void {
     const until = this.pastRuns(schedule, looked, this.ranDates(schedule.id))
-    if (until >= schedule.handledUntil) return schedule
+    if (until >= schedule.handledUntil) return
     this.log(`[schedules] ${schedule.id}: the clock was set back: its dates count from ${new Date(until).toISOString()} again`)
-    return this.deps.store.takeBack(schedule.id, until)
+    this.deps.store.takeBack(schedule.id, until)
+  }
+
+  /**
+   * The clock jumped ahead by `moved` (null: not known). A mark taken back that has passed by the new clock holds again: the
+   * clock was behind for a while. One the person made by the clock that was behind (a new Schedule, a Resume, another
+   * rule) moves along with it: the dates in between were before their click.
+   */
+  private wentAhead(schedule: Schedule, now: number, moved: number | null): void {
+    const { takenBack, handledUntil, rule } = schedule
+    if (takenBack != null) {
+      if (takenBack.handledUntil <= now + CLOCK_SLACK_MS) this.deps.store.giveBack(schedule.id)
+      return
+    }
+    if (moved === null || handledUntil < this.since || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
+    this.deps.store.markHandled(schedule.id, handledUntil + moved)
   }
 
   /** The dates of the Schedule that had their run, or wait for its turn. */

@@ -33,7 +33,7 @@
 // wake after it (the wall-clock timer).
 import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import { MAX_WAIT_MS, RECHECK_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
+import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { SessionLimitsStatus } from '../agent/limits'
 import { limitsCheck } from '../agent/limits-gate'
 import { refusalOf, type TurnEnd } from '../agent/limits-refusal'
@@ -124,6 +124,8 @@ export class LimitsWait {
   private rateLimitedValue = false
   /** Whether the last plan is a try again after RECHECK_MS, with no reset time known. */
   private recheck = false
+  /** When the refusal of a restored wait came (restore), in ms; null for a wait of this run of the app, or when not known. */
+  private restoredRefusal: number | null = null
   /** What refused since `since`: the Limits, a passing 429 of the API, or both; the continuation and the reason of a stop name it. */
   private refusedBy = { limits: false, api: false }
   private readonly now: () => number
@@ -205,19 +207,21 @@ export class LimitsWait {
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     this.recheck = plan.kind === 'recheck'
+    this.restoredRefusal = null
     return plan
   }
 
   /**
    * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window,
    * whether it is far, and whether it is for a passing 429. wait() goes on with it. Its clock goes on from `since`; without
-   * it, it starts at the next refusal.
+   * it, it starts at the next refusal. `refusedAt`: when the refusal came, so that newer data tell of its end (sooner).
    */
-  restore(window: string | null, far: boolean, rateLimited = false, since: number | null = null): void {
+  restore(window: string | null, far: boolean, rateLimited = false, since: number | null = null, refusedAt = since): void {
     this.windowValue = window
     this.farValue = far
     this.rateLimitedValue = rateLimited
     this.recheck = false
+    this.restoredRefusal = refusedAt
     if (since === null) return
     this.since = since
     this.refusedBy = { limits: !rateLimited, api: rateLimited }
@@ -253,23 +257,26 @@ export class LimitsWait {
 
   /**
    * What tells, at each look at the clock, that the wait until `at` is over before its time (worfy-polish ticket 528):
-   * - the window it waits for was refused when it began, and by newer data neither it nor another window refuses, while its
-   *   reset is still ahead: the Limits were reset early, or the plan was raised (mergeLimits lifts a refusal). A
-   *   window the store never knew as refused ends no wait early: nothing there says that the refusal is over;
+   * - the window it waits for was refused when it began, by the store or by the record of a wait a restart cut off, and by
+   *   newer data no window refuses now, while its reset is still ahead: the Limits were reset early, or the plan was
+   *   raised (mergeLimits lifts a refusal; a plan without the window makes it absent). A window the store never knew as
+   *   refused ends no wait of this run of the app early: nothing there says that the refusal is over;
    * - a try again that is more than RECHECK_MS away: the clock was set back meanwhile.
    */
   private sooner(at: number): () => boolean {
     const { windowValue: window, recheck } = this
     if (recheck) return () => at - this.now() > RECHECK_MS
-    const refused = window === null || this.rateLimitedValue ? undefined : this.deps.state(this.projectId).windows[window]
-    if (window === null || refused?.status !== 'rejected' || refused.resetsAt === null) return () => false
-    const resetsAt = refused.resetsAt * 1000
+    if (window === null || this.rateLimitedValue) return () => false
+    const known = this.deps.state(this.projectId).windows[window]
+    const refusedAt = known?.status === 'rejected' ? known.receivedAt : this.restoredRefusal
+    if (refusedAt === null) return () => false
     return () => {
       const now = this.now()
-      if (now >= resetsAt) return false
+      if (now >= at - RESUME_MARGIN_MS) return false
       const state = this.deps.state(this.projectId)
-      const known = state.windows[window]
-      return known !== undefined && known.receivedAt > refused.receivedAt && limitsCheck(state, 'on-demand', now).ok
+      const told = state.windows[window]?.receivedAt ?? state.absent?.[window]
+      // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
+      return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
     }
   }
 

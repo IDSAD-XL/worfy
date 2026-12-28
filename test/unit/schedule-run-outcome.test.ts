@@ -305,6 +305,14 @@ describe('RunWatch: the events of the Session make the outcome', () => {
       later.take(tasks())
       later.take(at({ type: 'state', state: 'busy', error: null }))
       expect(later.take(result({ isError: true, error: 'crashed' }))).toEqual(crashed)
+      // Told between two turns: it is not of the next one.
+      const between = new RunWatch('Claude Code')
+      between.take(tasks('t1'))
+      between.take(result())
+      told(between, { status: 'rejected' })
+      between.take(tasks())
+      between.take(at({ type: 'state', state: 'busy', error: null }))
+      expect(between.take(result({ isError: true, error: 'crashed' }))).toEqual(crashed)
     })
 
     it('a Session that closes after its turn went through on extra usage was not refused', () => {

@@ -254,6 +254,9 @@ describe('mergeLimits', () => {
     expect(back).toEqual({ windows: { five_hour: window(0.9, AT), seven_day: window(0.3, AT - 1000) }, absent: { other: AT } })
     expect(mergeLimits(back, [{ window: 'five_hour', state: window(0.1, AT) }]).windows.five_hour?.utilization).toBe(0.1)
     expect(limitsStampedBy(back, AT)).toBe(back)
+    // Asked at AT - 2000, answered at AT: the answer still counts.
+    const asked = limitsStampedBy(stamped, AT, AT - 2000)
+    expect(mergeLimits(asked, [{ window: 'five_hour', state: window(0.1, AT - 2000) }, { window: 'other', state: window(0.2, AT - 2000) }]).windows).toMatchObject({ five_hour: { utilization: 0.1 }, other: { utilization: 0.2 } })
   })
 
   it('returns the same state when nothing changed', () => {

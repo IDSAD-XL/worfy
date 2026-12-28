@@ -204,7 +204,7 @@ export function limitUpdatesFromSdk(message: unknown, receivedAt: number): Limit
     windows.set(primary, {
       utilization: reported?.utilization ?? orNull(info.utilization),
       resetsAt: reported?.resetsAt ?? orNull(info.resetsAt),
-      status: info.status,
+      status: orNull(optStatus.parse(info.status)),
       receivedAt,
       source: 'sdk',
     })
@@ -376,16 +376,17 @@ export const CLOCK_SLACK_MS = 60_000
 
 /**
  * `state` with no stamp after `now` (ms): one was made while the Machine's clock was ahead, and every update after the
- * clock was set right would lose to it until that time comes. Returns `state` itself when there is none.
+ * clock was set right would lose to it until that time comes. It becomes `to`, no later than the updates about to be
+ * merged. Returns `state` itself when there is none.
  */
-export function limitsStampedBy(state: LimitsState, now: number): LimitsState {
+export function limitsStampedBy(state: LimitsState, now: number, to = now): LimitsState {
   const ahead = (at: number): boolean => at > now + CLOCK_SLACK_MS
   const absent = state.absent ?? {}
   if (!Object.values(state.windows).some((window) => ahead(window.receivedAt)) && !Object.values(absent).some(ahead)) return state
   return {
     ...state,
-    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? { ...window, receivedAt: now } : window])),
-    ...(state.absent === undefined ? {} : { absent: Object.fromEntries(Object.entries(absent).map(([id, at]) => [id, ahead(at) ? now : at])) }),
+    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? { ...window, receivedAt: to } : window])),
+    ...(state.absent === undefined ? {} : { absent: Object.fromEntries(Object.entries(absent).map(([id, at]) => [id, ahead(at) ? to : at])) }),
   }
 }
 

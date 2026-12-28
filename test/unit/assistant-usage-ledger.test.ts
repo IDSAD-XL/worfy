@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LimitWindowState, LimitsState } from '../../src/shared/agent/limits'
-import { withLedgerShare, type UsageCallInput } from '../../src/shared/assistant/budget'
+import { USAGE_KEEP_WAKES, withLedgerShare, type UsageCallInput } from '../../src/shared/assistant/budget'
+import { DAILY_WAKE_LIMIT_BOUNDS } from '../../src/shared/assistant/settings'
 import { removeTestTree } from '../remove'
 import { AssistantUsageLedger, USAGE_FILE } from '../../src/main/assistant/budget/ledger'
 
@@ -127,9 +128,11 @@ describe('the token summary', () => {
     expect(restarted.summary().day.sources.slack).toMatchObject({ calls: 1, inputTokens: 100 })
   })
 
-  it('drops what is older than the week from the file', () => {
+  it('drops what is older than the week from the file, but for what the highest daily limit counts', () => {
     let clock = NOW - 10 * DAY
     const ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
+    ledger.noteWake('oldest', false)
+    for (let n = 1; n < USAGE_KEEP_WAKES; n += 1) ledger.noteWake(`w${n}`, false)
     ledger.noteWake('old', false)
     ledger.noteCall(call({ kind: 'wake', wakeId: 'old' }, 100))
     ledger.noteOtherTurn(1)
@@ -138,7 +141,9 @@ describe('the token summary', () => {
     ledger.noteCall(call({ kind: 'conversation' }, 100))
 
     const stored = ledger.snapshot()
-    expect(stored.wakes).toEqual([])
+    expect(USAGE_KEEP_WAKES).toBe(DAILY_WAKE_LIMIT_BOUNDS.max)
+    expect(stored.wakes).toHaveLength(USAGE_KEEP_WAKES)
+    expect(stored.wakes.map((wake) => wake.id)).not.toContain('oldest')
     expect(stored.calls).toHaveLength(1)
     expect(stored.otherCost).toEqual({})
     expect(stored.otherTotals).toEqual({})
@@ -309,5 +314,16 @@ describe('the days of a wake', () => {
     expect([ledger.automaticWakesToday(), ledger.summaryRequestsToday()]).toEqual([1, 1])
     clock = NOW
     expect([ledger.automaticWakesToday(), ledger.summaryRequestsToday()]).toEqual([0, 0])
+  })
+
+  it('a write by a clock nine days ahead does not let the limit of today be spent twice (worfy-polish ticket 528)', () => {
+    let clock = NOW
+    const ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
+    for (let n = 0; n < 20; n += 1) ledger.noteWake(`w${n}`, false)
+    ledger.noteCall(call({ kind: 'summary' }, 500))
+    clock = NOW + 9 * DAY
+    ledger.noteOtherTurn(0.01)
+    clock = NOW
+    expect([ledger.automaticWakesToday(), ledger.summaryRequestsToday()]).toEqual([20, 1])
   })
 })

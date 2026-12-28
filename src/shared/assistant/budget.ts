@@ -271,12 +271,20 @@ export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibrat
   })
 }
 
-/** The ledger without what is older than USAGE_KEEP_MS at `now`. */
+/** How many of the newest wakes and requests of Summary stay whatever their age: as many as the highest daily limit counts. */
+export const USAGE_KEEP_WAKES = 200
+const USAGE_KEEP_SUMMARIES = USAGE_KEEP_WAKES * SUMMARY_REQUESTS_PER_WAKE
+
+/**
+ * The ledger without what is older than USAGE_KEEP_MS at `now`. What the daily limit counts stays by number too: with a
+ * clock that is ahead by more than that, today's would go, and the limit could be spent twice (worfy-polish ticket 528).
+ */
 export function pruneUsage(ledger: UsageLedger, now: number): UsageLedger {
   const from = now - USAGE_KEEP_MS
+  const summaries = new Set(ledger.calls.filter((call) => call.kind === 'summary').slice(-USAGE_KEEP_SUMMARIES))
   return {
-    wakes: ledger.wakes.filter((wake) => wake.at >= from),
-    calls: ledger.calls.filter((call) => call.at >= from),
+    wakes: ledger.wakes.filter((wake, index) => wake.at >= from || index >= ledger.wakes.length - USAGE_KEEP_WAKES),
+    calls: ledger.calls.filter((call) => call.at >= from || summaries.has(call)),
     otherCost: Object.fromEntries(Object.entries(ledger.otherCost).filter(([hour]) => Number(hour) >= from - HOUR_MS)),
     otherTotals: Object.fromEntries(Object.entries(ledger.otherTotals).filter(([, last]) => last.at >= from)),
   }

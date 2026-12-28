@@ -143,7 +143,9 @@ export class LimitsTracker {
 
   /** Applies updates; a state that changed is saved and sent to the subscribers. */
   record(updates: readonly LimitUpdate[]): void {
-    const next = mergeLimits(limitsStampedBy(this.state, this.now()), updates)
+    const now = this.now()
+    const earliest = Math.min(now, ...updates.map((update) => ('absentAt' in update ? update.absentAt : update.state.receivedAt)))
+    const next = mergeLimits(limitsStampedBy(this.state, now, earliest), updates)
     if (next === this.state) return
     this.state = next
     try {
