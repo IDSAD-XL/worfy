@@ -93,7 +93,7 @@ Code: `src/main/schedules/store.ts:252-254` · key lines: 253
 
 ## 6. Отмена удаления из очереди
 
-Code: `src/main/autopilot/run.ts:2173-2183` · key lines: 2174, 2175
+Code: `src/main/autopilot/run.ts:2219-2229` · key lines: 2220, 2221
 
 ```ts
     // An Epic whose removal waits for the end of the Wave is still in the queue: it keeps its place (worfy-polish ticket 570).
@@ -140,4 +140,4 @@ Code: `src/main/autopilot/run.ts:2173-2183` · key lines: 2174, 2175
 
 ### 3. Почему отмена удаления работает и при полной очереди?
 Ответ: Epic очередь ещё не покинул, поэтому проверка на место для нового Epic-а к нему не относится.
-Строки: `src/main/autopilot/run.ts:2173-2183`
+Строки: `src/main/autopilot/run.ts:2219-2229`

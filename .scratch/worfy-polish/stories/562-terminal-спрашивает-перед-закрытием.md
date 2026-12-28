@@ -116,7 +116,7 @@ Code: `src/renderer/canvas/history.ts:236-244` · key lines: 237, 238, 242
 
 ## 7. Assistant не завершает чужую команду
 
-Code: `src/main/assistant/calls/present.ts:811-815` · key lines: 813, 815
+Code: `src/main/assistant/calls/present.ts:835-839` · key lines: 837, 839
 
 ```ts
   if (typeof nodeId !== 'string' || (await nodesOf(deps, projectId)).get(nodeId)?.kind !== TERMINAL_NODE_KIND) return
