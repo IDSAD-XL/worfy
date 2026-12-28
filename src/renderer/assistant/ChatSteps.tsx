@@ -78,7 +78,8 @@ export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: 
   const starts = parts.flatMap(({ start }) => (start === null ? [] : [start]))
   const ends = parts.flatMap(({ end, call }) => call?.subagent?.endedAt ?? end ?? [])
   return (
-    <div className="w-asst-steps" data-testid="assistant-steps">
+    // Not read out: the chat around it is a log, and each step would be told over the person's own reading.
+    <div className="w-asst-steps" aria-live="off" data-testid="assistant-steps">
       <WorkStrip
         steps={steps}
         ms={starts.length === 0 || ends.length === 0 ? null : Math.max(...ends) - Math.min(...starts)}

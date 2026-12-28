@@ -35,6 +35,7 @@ import type { AppSettingsPatch } from '../../shared/settings/app-settings'
 import { tokensFine } from '../../shared/usage/tokens-text'
 import { forgetRule } from '../assistant/useAssistant'
 import { useNow } from '../limits/useLimits'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select, type SelectOption } from '../theme/Select'
@@ -488,6 +489,8 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
 }
 
 function Memory({ view }: { view: AssistantSettingsView }): ReactElement {
+  // Delete takes its rule away, and nothing brings it back: the next rule, not its Delete, has the focus, or without one the tab.
+  useKeptFocus({ in: '.w-asst-set__rule', rows: '.w-asst-set__rule', or: () => document.querySelector<HTMLElement>('.w-asst-set__tabs [aria-selected="true"]') })
   if (view.rules.length === 0) return <p className="w-asst-set__note" data-setting={MEMORY.label}>No rules yet. A dislike on an item writes one here.</p>
   return (
     <>

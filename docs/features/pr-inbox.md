@@ -179,8 +179,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   results: then it asks GitHub again. A search after that minute, Refresh too, shows CI, conflicts and mergeability as they are now for a PR whose
   CI ran or whose mergeability GitHub had not computed yet, and for any other once worfy's read of it is 30 minutes old,
   as in the inbox. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
-  next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field and gives
-  the groups back. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
+  next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field, gives
+  the groups back and, pressed from the keyboard, gives the focus to the field. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
 - **The selected result** opens in the same pane as a PR of the inbox. A PR of the inbox keeps its group's strip, and
   selecting it is a look, as in the inbox. A PR the inbox lacks is read in full when selected (main keeps it in memory
   while it does not move on GitHub; Refresh, and the window's focus once the read is over a minute old, read it
@@ -291,10 +291,10 @@ stop it").
   Start a new review begin with nothing kept;
 - **Comment**, **Approve** or **Request changes**: it always starts on Comment. After an Agent review a line says "The
   agent suggests: Request changes — you choose". Approve and Request changes are inactive on your own PR; Comment and
-  Request changes need a summary or a comment;
+  Request changes need a summary or a comment. The three are one Tab stop, and the arrows choose among those that are active;
 - "2 comments will be posted on 3f2a9c1, exactly as below": each comment with its file and lines and its text. A
   comment the agent wrote and the person did not edit says "by the agent". **Remove** keeps a comment out of this
-  Submit;
+  Submit; from the keyboard the focus goes to the next comment itself, and after the last to the summary;
 - the check of the texts by `review-draft-lint` (workflow traces, AI signature, personal data, length): "Checked: no
   workflow traces, no AI signature, no personal data", or what it found — then Submit is inactive.
 

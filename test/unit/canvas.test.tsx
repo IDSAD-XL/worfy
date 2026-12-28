@@ -1222,6 +1222,54 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
     }
   })
 
+  // worfy-polish ticket 530.
+  it('Esc of another view, over the Canvas kept hidden under it, and Esc of an input method leave the active Node active; its own ends it', async () => {
+    const canvas = await renderCanvas('esc-hidden-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
+    const active = () => flowNode('n')?.classList.contains('w-node--active')
+    const view = document.querySelector<HTMLElement>('.react-flow')!.parentElement!
+    const esc = (init = {}) => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape', ...init }))
+    try {
+      await clickNode('n')
+      await waitFor(() => expect(active()).toBe(true))
+      view.setAttribute('hidden', '')
+      await esc()
+      view.removeAttribute('hidden')
+      view.setAttribute('data-unshown', 'true')
+      await esc()
+      view.removeAttribute('data-unshown')
+      await esc({ isComposing: true })
+      expect(active()).toBe(true)
+      await esc()
+      expect(active()).toBe(false)
+    } finally {
+      canvas.cleanup()
+    }
+  })
+
+  it('Esc of an input method leaves the tag being typed and the find bar (worfy-polish ticket 530)', async () => {
+    const restore = onScreen()
+    const canvas = await renderCanvas('esc-compose-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
+    await activate('esc-compose-0000')
+    try {
+      await clickNode('n')
+      fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }))
+      const tag = screen.getByRole<HTMLInputElement>('textbox', { name: 'New tag' })
+      fireEvent.change(tag, { target: { value: 'late' } })
+      fireEvent.keyDown(tag, { key: 'Escape', isComposing: true })
+      expect(tag.isConnected && tag.value === 'late').toBe(true)
+      fireEvent.keyDown(window, { key: 'f', metaKey: true })
+      const find = await screen.findByTestId('find-input')
+      fireEvent.keyDown(find, { key: 'Escape', isComposing: true })
+      expect(find.isConnected).toBe(true)
+      fireEvent.keyDown(find, { key: 'Escape' })
+      expect(find.isConnected).toBe(false)
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+      restore()
+    }
+  })
+
   it('a Pin main refuses is told in the toolbar, with the title of the Node in place of its id', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const canvas = await renderCanvas('pin-refused-0000', [node('n', 'note', 0, { text: 'Buy milk' })])

@@ -8,7 +8,7 @@
 // Two machines may share one Assistant (worfy-assistant-home ticket 03; ADR-0129): the same section then stands on both. On
 // the one where it does not work, `home` of the view says so: while its screen is there, the section names the Machine; when
 // it is not, one card says why, over the items of this Machine, each with Open alone.
-import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
@@ -23,6 +23,8 @@ import { ErrorBoundary } from '../shell/ErrorBoundary'
 import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
+import { useKeptFocus } from '../theme/kept-focus'
+import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { ChangeCards } from './ChangeCards'
 import { AskedThere, ChatQuestions } from './ChatQuestion'
@@ -45,6 +47,16 @@ const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'journal', label: 'Journal' },
   { tab: 'chat', label: 'Chat' },
 ]
+
+/**
+ * Where the focus goes from a card that asked for a decision, of whatever kind, and from the last row of a list: one more
+ * Enter decides nothing there. The message field, while it takes the focus and holds no draft that Enter would send; else
+ * the tab. Only what is marked `data-next-row` hands the focus to its next row, so a new kind of card comes here by itself.
+ */
+function neutralPlace(): HTMLElement | null {
+  const field = document.querySelector<HTMLTextAreaElement>('.w-asst-composer textarea')
+  return field !== null && !field.disabled && field.value === '' ? field : document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]')
+}
 
 /**
  * The card «before → after» of a change of the settings (ticket 15; story 26): each setting as it is and as it would be.
@@ -71,7 +83,8 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
           <span className="w-asst-change__after">{row.after}</span>
         </div>
       ))}
-      <div className="w-asst-change__foot">
+      {/* The key: Dismiss is not the button Apply was, or the focus would stay on it and a second Enter drop the card with its Undo. */}
+      <div key={String(applied)} className="w-asst-change__foot">
         {applied ? (
           <>
             <Icon name="check" />
@@ -186,7 +199,7 @@ function Group({ title, items, openOnly }: { title: string; items: readonly Wind
 function HiddenItem({ item, rule }: AssistantView['hidden'][number]): ReactElement {
   const acts = useActs(rule.id)
   return (
-    <div className="w-asst-hidden">
+    <div className="w-asst-hidden" data-next-row="">
       <s>{item.title}</s>
       <span className="w-mono">{rule.text}</span>
       <button type="button" className="w-asst-button" {...acts(() => void forgetRule(rule.id))}>
@@ -437,13 +450,11 @@ function Pending({ compacting }: { compacting: boolean }): ReactElement {
   )
 }
 
-/** The field of the message: a button that goes with its click leaves the focus there. */
-type MessageField = RefObject<HTMLTextAreaElement | null>
-
 /** Under the person's message that waits for the answer before it: it says so, and × takes it back. */
-function Waiting({ id, field }: { id: string; field: MessageField }): ReactElement {
+function Waiting({ id }: { id: string }): ReactElement {
+  // The button goes with its click.
   const remove = () => {
-    field.current?.focus()
+    neutralPlace()?.focus()
     void unsendMessage(id)
   }
   const acts = useActs(id)
@@ -458,10 +469,10 @@ function Waiting({ id, field }: { id: string; field: MessageField }): ReactEleme
 }
 
 /** Ends the answer `id`, which is under way. */
-function StopButton({ id, field }: { id: string; field: MessageField }): ReactElement {
+function StopButton({ id }: { id: string }): ReactElement {
   const acts = useActs(id)
   const stop = () => {
-    field.current?.focus()
+    neutralPlace()?.focus()
     void stopAnswer(id)
   }
   return (
@@ -473,7 +484,7 @@ function StopButton({ id, field }: { id: string; field: MessageField }): ReactEl
 
 const NO_QUESTIONS: readonly ChatQuestion[] = []
 
-function Chat({ view, field }: { view: AssistantView; field: MessageField }): ReactElement {
+function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const stripOf = useChatStrips(view)
@@ -500,8 +511,11 @@ function Chat({ view, field }: { view: AssistantView; field: MessageField }): Re
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
   }, [rows, newest, onScreen])
+  // The cards of changes come by a store of their own, which draws the chat anew and not the panel (`Panel` below).
+  useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
-    <div data-testid="assistant-chat">
+    // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
+    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
         if (message.line !== undefined) {
@@ -523,7 +537,7 @@ function Chat({ view, field }: { view: AssistantView; field: MessageField }): Re
             <div key={message.id} className="w-asst-message w-asst-message--you" data-testid="assistant-your-message" data-waiting={message.waiting}>
               <div className="w-asst-said">
                 <div className="w-asst-bubble">{message.text}</div>
-                {message.waiting === true ? <Waiting id={message.id} field={field} /> : <MessageTime at={message.at} now={now} />}
+                {message.waiting === true ? <Waiting id={message.id} /> : <MessageTime at={message.at} now={now} />}
               </div>
             </div>
           )
@@ -625,7 +639,8 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * is written there by then. While an answer is under way, `answering` is its id: Stop ends it, and a message sent goes
  * after it (worfy-polish ticket 558).
  */
-function Composer({ on, answering, field }: { on: boolean; answering: string | null; field: MessageField }): ReactElement {
+function Composer({ on, answering }: { on: boolean; answering: string | null }): ReactElement {
+  const field = useRef<HTMLTextAreaElement>(null)
   const home = useContext(HomeContext)
   const hint = heldHint(home)
   const [sending, setSending] = useState(false)
@@ -649,7 +664,8 @@ function Composer({ on, answering, field }: { on: boolean; answering: string | n
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      send()
+      // A held Enter sends once.
+      if (!event.repeat) send()
     }
   }
   return (
@@ -665,7 +681,7 @@ function Composer({ on, answering, field }: { on: boolean; answering: string | n
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      {answering === null ? null : <StopButton id={answering} field={field} />}
+      {answering === null ? null : <StopButton id={answering} />}
       <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, answering === null ? 'Send (Enter)' : 'Send after this answer (Enter)')}>
         <Icon name="send" />
       </button>
@@ -734,33 +750,34 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
   const tab = useAssistant((state) => state.tab)
   const focus = useAssistant((state) => state.focus)
   const body = useRef<HTMLDivElement>(null)
-  const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focus === null) return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
+  // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.
+  useKeptFocus({ in: '.w-asst-body, .w-asst-chatbar', rows: '[data-next-row]', or: neutralPlace })
   return (
-    <div className="w-asst">
+    <Tabs className="w-asst" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
       <Status view={view} />
-      <div className="w-asst-tabs" role="tablist" aria-label="Assistant">
+      <TabList className="w-asst-tabs" aria-label="Assistant">
         {TABS.map((each) => (
-          <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
+          <Tab key={each.tab} value={each.tab} data-tab={each.tab}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
             {each.tab === 'chat' && openQuestions(view) > 0 ? <span className="w-asst-tabs__count w-asst-tabs__count--asks" title="Waits for your answer" aria-label="waits for your answer" data-testid="assistant-chat-asks">{openQuestions(view)}</span> : null}
-          </button>
+          </Tab>
         ))}
-      </div>
+      </TabList>
       {tab === 'chat' && view.conversation.length > 0 ? <ChatBar view={view} /> : null}
-      <div ref={body} className="w-asst-body" role="tabpanel">
+      <TabPanel ref={body} value={tab} className="w-asst-body">
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
-          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} field={field} />}
+          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
         </ErrorBoundary>
-      </div>
+      </TabPanel>
       <UsageLine view={view} />
-      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} field={field} />
-    </div>
+      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} />
+    </Tabs>
   )
 }

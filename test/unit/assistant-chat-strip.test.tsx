@@ -185,6 +185,22 @@ describe('Stop, and a message written meanwhile', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Message to Assistant'))
   })
 
+  it.each([
+    ['Stop', () => screen.getByRole('button', { name: 'Stop' })],
+    ['×', () => screen.getByRole('button', { name: 'Remove queued message' })],
+  ])('%s goes to the tab while a draft stands in the field: one more Enter would send it', async (_name, button) => {
+    render(<AssistantPanel view={view([...PENDING, message('q2', 'you', { waiting: true })])} />)
+    fireEvent.change(screen.getByLabelText('Message to Assistant'), { target: { value: 'Not finis' } })
+    await act(async () => fireEvent.click(button()))
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /Chat/u }))
+    expect(calls('assistant.send')).toEqual([])
+  })
+
+  it('the steps are not read out one by one by a screen reader: the chat around them is a log', async () => {
+    await act(async () => void render(<AssistantPanel view={view(PENDING, { work: strip('a', [use('t-1', 'Bash', { command: 'ls' }, 0)]) })} />))
+    expect(screen.getByTestId('assistant-steps').getAttribute('aria-live')).toBe('off')
+  })
+
   it('on the other Machine of a pair with Read only both are seen, and neither does anything', async () => {
     render(<AssistantPanel view={view([...PENDING, message('q2', 'you', { waiting: true })], { home: { here: false, machine: { id: 'mac', name: 'Mac' }, online: true, access: 'read' }, work: strip('a', [use('t-1', 'Bash', { command: 'ls' }, 0)]) })} />)
     expect(screen.getAllByTestId('work-step')).toHaveLength(1)

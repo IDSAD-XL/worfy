@@ -220,10 +220,23 @@ async function search(text: string): Promise<void> {
 }
 
 describe('the search field', () => {
+  it('Clear turns inactive with its press: the focus goes to the field it emptied (worfy-polish ticket 530)', async () => {
+    await view()
+    fireEvent.change(field(), { target: { value: 'author:dev-bo' } })
+    const clear = screen.getByTestId<HTMLButtonElement>('pr-search-clear')
+    act(() => clear.focus())
+    fireEvent.click(clear)
+    expect(clear.disabled).toBe(true)
+    expect(document.activeElement).toBe(field())
+  })
+
   it('`/` puts the focus in the field from anywhere in the view, but not from a text field or with a modifier; Escape takes it off', async () => {
     await view()
     expect(field().getAttribute('placeholder')).toBe('Search pull requests… text and GitHub qualifiers')
     fireEvent.keyDown(document.body, { key: '/' })
+    expect(document.activeElement).toBe(field())
+    // Not the Escape that drops what an input method was writing (worfy-polish ticket 530).
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true })
     expect(document.activeElement).toBe(field())
     fireEvent.keyDown(field(), { key: 'Escape' })
     expect(document.activeElement).not.toBe(field())

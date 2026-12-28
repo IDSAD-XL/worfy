@@ -97,7 +97,7 @@ export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftK
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       event.stopPropagation()
       close()

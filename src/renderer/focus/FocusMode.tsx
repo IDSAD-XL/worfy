@@ -164,7 +164,7 @@ interface EscapePress {
  * is out of the page, and the focus it held is on <body>, by the time the press has bubbled up.
  */
 function escapePress(event: KeyboardEvent, layer: HTMLElement | null): EscapePress | undefined {
-  if (event.key !== 'Escape' || layer === null || focusIsElsewhere(layer)) return undefined
+  if (event.key !== 'Escape' || event.isComposing || layer === null || focusIsElsewhere(layer)) return undefined
   return { event, layer, popups: popupsOutside(layer) }
 }
 

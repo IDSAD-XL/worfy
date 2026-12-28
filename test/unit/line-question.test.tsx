@@ -253,7 +253,11 @@ describe('a question about lines of a Code story', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.activeElement).toBe(askButton)
     fireEvent.click(askButton)
-    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Вопрос о строках 10–15' }), { key: 'Escape' })
+    const field = await screen.findByRole('textbox', { name: 'Вопрос о строках 10–15' })
+    // Not the Esc that drops what an input method was writing (worfy-polish ticket 530).
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    expect(field.isConnected).toBe(true)
+    fireEvent.keyDown(field, { key: 'Escape' })
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.activeElement).toBe(askButton)
   })

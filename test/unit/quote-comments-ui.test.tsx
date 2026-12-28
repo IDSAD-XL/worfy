@@ -179,6 +179,27 @@ describe('the button next to a selection', () => {
     expect(button.textContent).toContain('⇧⌘M')
   })
 
+  // worfy-polish ticket 530: one press, one action — what lies behind (Focus mode, the ADR panel) leaves a taken Esc alone.
+  it('Esc takes the button away and is spent; one somebody took, or one that drops the words of an input method, leaves the button', async () => {
+    render(<Harness />)
+    vi.spyOn(screen.getByTestId('log'), 'clientHeight', 'get').mockReturnValue(400)
+    select('m1#0', 'the lint step')
+    await screen.findByTestId('quote-button')
+    const esc = (init: KeyboardEventInit = {}): KeyboardEvent => new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init })
+    const taken = esc()
+    taken.preventDefault()
+    act(() => void document.body.dispatchEvent(taken))
+    act(() => void document.body.dispatchEvent(esc({ isComposing: true })))
+    expect(screen.queryByTestId('quote-button')).not.toBeNull()
+    const own = esc()
+    act(() => void document.body.dispatchEvent(own))
+    expect(screen.queryByTestId('quote-button')).toBeNull()
+    expect(own.defaultPrevented).toBe(true)
+    const free = esc()
+    act(() => void document.body.dispatchEvent(free))
+    expect(free.defaultPrevented).toBe(false)
+  })
+
   it('says to select inside one message when the selection spans two', async () => {
     render(<Harness />)
     select('m1#0', 'fast.', 'm2#0', 'The test')

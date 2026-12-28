@@ -104,7 +104,8 @@ check waits for you"; the Acceptance section of the sidebar names it in place of
   to the Project's Orchestrator, into its queue while a turn runs. The item's text as the view shows it goes too: main
   refuses a decision on an item whose text has changed since ("… has changed since you looked at it: reload the
   Acceptance view"). While main has not answered, both buttons are inactive with the tooltip "Sending…". Once it has,
-  the row reads **Sent · waits for the line (pass)** (or `fail`) and the next row is selected. While the item is Sent,
+  the row reads **Sent · waits for the line (pass)** (or `fail`) and the next row is selected; after a press from the keyboard that row has the focus, so ↓ goes on
+  from it and a second Enter decides nothing. While the item is Sent,
   its Pass and Fail stay inactive ("Sent: the decision waits for its line in the Ticket"), so a second decision is never
   sent by mistake. After 24 hours without the line, the row reads **Not recorded yet (pass)**, with **Send again**, and
   Pass and Fail are active again. When the item gets another number while its decision waits for the line, its row

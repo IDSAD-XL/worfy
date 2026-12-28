@@ -73,6 +73,7 @@ export function Tab({ value, ...rest }: TabProps) {
 export interface TabPanelProps extends HTMLAttributes<HTMLDivElement> {
   value: string
   children: ReactNode
+  ref?: Ref<HTMLDivElement>
 }
 
 /** The panel of the tab with the same value, named by that tab (`aria-labelledby`). */

@@ -329,6 +329,23 @@ describe('Review mode', () => {
     expect(calls('prReview.discard')).toEqual([])
   })
 
+  // docs/features/pr-inbox.md: an open menu closes first. Its own Esc comes from wherever the focus is.
+  it('Escape with a menu open elsewhere on the page is the menu\'s; the next one closes Review mode (worfy-polish ticket 530)', async () => {
+    preload()
+    const { mode } = await mountReview()
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    document.body.append(menu)
+    try {
+      act(() => void key('Escape'))
+      expect(mode.useReviewMode.getState().open).not.toBeNull()
+    } finally {
+      menu.remove()
+    }
+    act(() => void key('Escape'))
+    expect(mode.useReviewMode.getState().open).toBeNull()
+  })
+
   it('the head moved past the draft: «2 new commits since you started»; Show new commits reads the diff since the draft\'s commit', async () => {
     preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [NEW_HEAD, MIDDLE, HEAD] })
     await mountReview({ row: row({ headRefOid: NEW_HEAD }) })

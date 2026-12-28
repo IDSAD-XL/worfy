@@ -127,7 +127,7 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       void ask()
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       onClose()
     }

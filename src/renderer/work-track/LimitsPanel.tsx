@@ -12,13 +12,13 @@
 // weight (shareOf of share-estimate.mjs). A period before the window is counted at this window's `k`, which the title
 // says (the spec's risk «past weeks at the current k»). The helpers that write shares and tokens are in store.ts,
 // shared with the summary row and the Span panel.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LedgerCalibration, LedgerView } from '../../shared/ipc/ledger'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
 import { OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { openOrchestratorModes } from '../autopilot/start-modal'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
-import { openLayers } from '../theme/open-layers'
+import { isShown, openLayers } from '../theme/open-layers'
 import { cachedText, NO_WEIGHT, notEnoughText, percentText, periodLabel, shareOfWeight, spreadText, tokensText, unweighed } from './store'
 
 /**
@@ -117,6 +117,7 @@ function LossTable({ view }: { view: LedgerView }) {
 
 export function LimitsPanel({ view, onClose }: { view: LedgerView; onClose: () => void }) {
   const [tab, setTab] = useState<TabId>('tickets')
+  const panel = useRef<HTMLElement>(null)
   const { calibration } = view
 
   // Esc closes the panel, unless another layer — a dialog, a menu, a Select's list — is open, or the press is in a
@@ -124,6 +125,8 @@ export function LimitsPanel({ view, onClose }: { view: LedgerView; onClose: () =
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      // The views of the shell stay mounted and hidden: a panel left open in a hidden one takes no key of the one shown.
+      if (panel.current === null || !isShown(panel.current)) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
       const others = openLayers().filter((layer) => !layer.matches('[data-testid="work-track-limits-panel"], [data-testid="work-track-panel"]'))
@@ -138,7 +141,7 @@ export function LimitsPanel({ view, onClose }: { view: LedgerView; onClose: () =
   const period = view.scope.kind === 'period' || view.scope.kind === 'ticket' || view.scope.kind === 'session' ? periodLabel(view.scope.period) : null
   const rate = calibration.estimate ? `estimate from tokens at this window's rate (week at ${Math.round(calibration.utilization * 100)}%)` : 'tokens only'
   return (
-    <section className="w-wt-limits" role="dialog" aria-label={TITLE} data-testid="work-track-limits-panel">
+    <section ref={panel} className="w-wt-limits" role="dialog" aria-label={TITLE} data-testid="work-track-limits-panel">
       <button type="button" className="w-wt-panel__close" aria-label={`Close ${TITLE}`} title="Close (Esc)" onClick={onClose}>
         ✕
       </button>

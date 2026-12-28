@@ -62,7 +62,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   useEffect(() => {
     if (pressed.current === null || document.activeElement !== document.body) return
     pressed.current.querySelector('h3')?.focus()
-  }, [view, asking])
+  }, [view, asking, problem])
 
   const loadNow = useEffectEvent(() => void load())
   useEffect(() => {
@@ -499,7 +499,7 @@ function NotNow({ onSave, onCancel }: { onSave: (reason: string) => Promise<stri
           autoComplete="off"
           onChange={(event) => setReason(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') onCancel()
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) onCancel()
           }}
         />
         <Button onClick={save}>Save</Button>

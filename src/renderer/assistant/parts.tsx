@@ -242,7 +242,7 @@ export function ItemSource({ item }: { item: WindowItem }): ReactElement {
 export function ItemCard({ item, focus, openOnly }: { item: WindowItem; focus: boolean; openOnly?: boolean }): ReactElement {
   const note = itemNote(item, useContext(HomeContext))
   return (
-    <article className="w-asst-item" data-testid="assistant-item" data-item-id={item.id} data-urgent={item.urgent ? '' : undefined} data-focus={focus ? '' : undefined} data-unavailable={item.unavailable === true ? '' : undefined}>
+    <article className="w-asst-item" aria-label={item.title} data-testid="assistant-item" data-next-row="" data-item-id={item.id} data-urgent={item.urgent ? '' : undefined} data-focus={focus ? '' : undefined} data-unavailable={item.unavailable === true ? '' : undefined}>
       <ItemHead item={item} />
       <ItemMeta item={item} />
       <ItemSource item={item} />
@@ -271,7 +271,7 @@ export function ItemCard({ item, focus, openOnly }: { item: WindowItem; focus: b
 export function GoneCard({ gone }: { gone: GoneItem }): ReactElement {
   const acts = useActs(gone.item.id)
   return (
-    <div className="w-asst-gone" data-testid="assistant-gone" data-item-id={gone.item.id}>
+    <div className="w-asst-gone" data-testid="assistant-gone" data-next-row="" data-item-id={gone.item.id}>
       <span className="w-asst-avatar w-asst-avatar--small">
         <Spark size={11} />
       </span>

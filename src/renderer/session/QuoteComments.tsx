@@ -609,11 +609,11 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
         showToast({ kind: 'info', key: 'quote-hint', text: chosen === null ? 'Select text in an agent message first' : 'Select text inside one agent message' })
         return
       }
-      if (event.key === 'Escape') {
-        if (menu !== null) {
-          event.preventDefault()
-          setMenu(null)
-        } else if (card !== null) setCard(null)
+      // One press, one action: an Esc somebody took is spent, and the one that closes something here goes no further.
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+        if (menu !== null || card !== null || selection !== null) event.preventDefault()
+        if (menu !== null) setMenu(null)
+        else if (card !== null) setCard(null)
         else if (selection !== null) {
           setSelection(null)
           globalThis.getSelection?.()?.removeAllRanges()

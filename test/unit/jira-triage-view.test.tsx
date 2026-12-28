@@ -444,4 +444,23 @@ describe('«Not now»', () => {
     expect(buttons()).toEqual(['Not now'])
     expect(sent('jira.notNow')).toEqual([])
   })
+  // worfy-polish ticket 530.
+  it('Escape that drops what an input method was writing leaves the form and its text', async () => {
+    now = triage({ result: RESULT })
+    await view()
+    await press('Not now')
+    const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Why not now?' })
+    fireEvent.change(field(), { target: { value: 'A long reason' } })
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true })
+    expect(field().value).toBe('A long reason')
+  })
+
+  it('«Try again» of a run that failed, refused by main: the focus stays in the section', async () => {
+    now = triage({ run: { kind: 'failed', message: 'The model gave no answer in five minutes.' } })
+    await view()
+    now = new Error('no answer')
+    await press('Try again')
+    expect(within(part()).getByRole('alert').textContent).toContain('no answer')
+    await focused(() => within(part()).getByRole('heading', { name: 'Triage' }))
+  })
 })
