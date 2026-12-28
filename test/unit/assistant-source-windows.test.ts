@@ -153,7 +153,8 @@ describe.each([
     }
     for (let at = T0; at < T0 + 6 * step; at += between(1, step / 4)) {
       // Now and then a burst: up to 80 within four minutes, a few of them of one time.
-      const burst = random() < 0.2 ? between(20, 80) : 1
+      // Not in every row: with a backlog a check starts from its newest entry, without one from the clock.
+      const burst = random() < [0, 0.05, 0.2][seed % 3]! ? between(20, 80) : 1
       for (let n = 0; n < burst; n++) make(burst === 1 ? at : at + Math.floor(n / between(1, 3)) * between(1, 4 * MIN / 80))
     }
     let sourceNow = T0
@@ -195,6 +196,7 @@ describe('a message read again', () => {
     core.mark(first!.projectId, first!.id, 'dismissed')
     await run(T0 + HOUR)
     expect(all().map(({ state, events }) => ({ state, events }))).toEqual([{ state: 'dismissed', events: 1 }])
+    expect(all()[0]?.revision).toBe(new Date(times[0] ?? '').toISOString())
   })
 
   it('stays dismissed when a build before this one recorded it with the time as the call wrote it', async () => {
