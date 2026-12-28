@@ -34,6 +34,7 @@ import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/wo
 import type { Period } from '../../src/shared/work-track/facts'
 import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
 import { maskedSessions } from '../masked-sessions'
+import { ms } from '../time-scale'
 import { inZone } from '../zone'
 import { assistantSessionDir } from '../../src/main/storage/own-sessions'
 import { removeTestTree } from '../remove'
@@ -450,6 +451,32 @@ describe('the Work track of a Project', () => {
     // Session C worked from 09:30Z to 10:00Z, inside the Wave sent by hand from 09:00Z to 11:00Z.
     expect(view.summary.workMs).toBe(2 * 3_600_000)
     expect(asked.some((args) => args.includes('merged:2026-03-04T22:00:00Z..2026-03-05T21:59:59Z'))).toBe(true)
+  })
+
+  it('keeps the answers for a Day of one zone apart from those for a Day that starts with it and ends at another midnight', async () => {
+    const start = '2026-03-04T22:00:00.000Z'
+    const asked: string[] = []
+    let answer = (): void => {}
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve
+    })
+    const asking: WorkTrackOptions['gh'] = async (root, args) => {
+      asked.push(args.join(' '))
+      await answered
+      return gh(root, args)
+    }
+    const ranges = (): string[] => asked.flatMap((args) => /merged:(\S+)/u.exec(args)?.[1] ?? []).sort()
+    await inZone('America/Los_Angeles', async () => {
+      const work = service({ gh: asking })
+      // GitHub has not answered the first window yet when the second one asks.
+      await work.read(PROJECT, { kind: 'day', start, timeZone: 'Europe/Kyiv' })
+      // A window of an older build: the Day ends at the midnight of this Machine.
+      await work.read(PROJECT, { kind: 'day', start })
+      await vi.waitFor(() => expect(ranges()).toHaveLength(2), { timeout: ms(10_000) })
+      answer()
+      expect((await work.read(PROJECT, { kind: 'day', start }, { wait: true })).loading).toEqual([])
+    })
+    expect(ranges()).toEqual(['2026-03-04T22:00:00Z..2026-03-05T07:59:59Z', '2026-03-04T22:00:00Z..2026-03-05T21:59:59Z'])
   })
 
   it('refuses a Project that is not in the list', async () => {
@@ -954,6 +981,18 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
       work.dispose()
       await work.idle()
     })
+  })
+
+  it('follows one Day for two windows in two zones apart: each gets the period it asked for', async () => {
+    const { work, signal, subscriber } = live()
+    const start = '2026-03-05T22:00:00.000Z'
+    for (const timeZone of ['Europe/Kyiv', 'Africa/Johannesburg']) {
+      const { view, live: followed } = await work.watch(PROJECT, { kind: 'day', start, timeZone }, subscriber(timeZone))
+      expect([view.period, followed]).toEqual([{ kind: 'day', start, timeZone }, true])
+    }
+    expect(signal.listening()).toBe(8)
+    work.dispose()
+    await work.idle()
   })
 
   it('over the link: workTrack.watch answers the view and pushes workTrack.changed until workTrack.unwatch, and access off drops it', async () => {

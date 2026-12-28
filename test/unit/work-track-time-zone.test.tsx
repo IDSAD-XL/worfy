@@ -91,7 +91,7 @@ describe('a period of a window, counted on a Machine of another time zone', () =
 
 describe('a build older than the zone of the period, or a zone it does not know', () => {
   const { period } = sent(KYIV, 'day', 2026, 12, 28)
-  const { timeZone: _, ...old } = period
+  const old: Period = { kind: period.kind, start: period.start }
   /** What the end of the period was before the zone: the Machine's own next midnight. */
   const own = Date.parse('2026-12-28T08:00:00.000Z')
 
