@@ -214,6 +214,12 @@ test('a run over two Epics: "Epic 1/2" in the line, "Add to queue" on a third ap
     await expect(window.getByTestId('autopilot-queue')).toHaveText('Removed checkout from the queue · applies after this Wave')
     await expect(checkout.getByTestId('autopilot-queue-chip')).toHaveText('Leaves after this Wave')
     await captureScreenshot(await headerInView(window, 'checkout'), 'queue-chip-leaves')
+    // "Keep in queue" takes the removal back; then it is asked again.
+    await choose(checkout, 'Keep in queue')
+    await expect(window.getByTestId('autopilot-queue')).toHaveText('checkout stays in the queue')
+    await expect(checkout.getByTestId('autopilot-queue-chip')).toHaveText('In queue 2/3')
+    await choose(checkout, 'Remove from queue')
+    await expect(checkout.getByTestId('autopilot-queue-chip')).toHaveText('Leaves after this Wave')
 
     // 03 is merged and the turn ends: checkout leaves the queue unstarted, demo is done, the run goes on to search.
     setStatus(world, 3, 'done')

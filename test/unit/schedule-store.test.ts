@@ -300,6 +300,36 @@ describe('states', () => {
     expect(store.get(id).handledUntil).toBe(Date.parse('2026-11-30T06:40:00Z'))
   })
 
+  it('a mark replaced by a clock that may be wrong stays in the file, the ten newest, and one of them that has passed holds again with its Resume (worfy-polish tickets 528, 570)', () => {
+    const { id } = store.create(fields(), FORM)
+    store.markHandled(id, NOW + DAY)
+    expect(store.get(id).takenBack ?? []).toEqual([])
+    store.markHandled(id, NOW + 2 * DAY, true)
+    // Nothing new is dealt with: nothing is kept either.
+    store.markHandled(id, NOW + 2 * DAY, true)
+    expect(newStore().get(id)).toMatchObject({ clickedAt: NOW, handledUntil: NOW + 2 * DAY, takenBack: [{ handledUntil: NOW + DAY }] })
+    clock = NOW + 3 * DAY
+    store.pause(id, BY_YOU)
+    store.resume(id)
+    expect(store.get(id)).toMatchObject({ clickedAt: clock, handledUntil: clock, resumedAt: clock, takenBack: [] })
+    store.takeBack(id, NOW)
+    expect(store.get(id)).toMatchObject({ handledUntil: NOW, resumedAt: NOW, takenBack: [{ handledUntil: clock, resumedAt: clock }] })
+    store.moveOn(id, clock - HOUR)
+    expect(store.get(id)).toMatchObject({ handledUntil: clock - HOUR, resumedAt: NOW })
+    store.moveOn(id, clock)
+    expect(store.get(id)).toMatchObject({ handledUntil: clock, resumedAt: clock })
+    store.moveOn(id, NOW)
+    expect(store.get(id).handledUntil).toBe(clock)
+    // The same mark, taken back and given back again, is kept once.
+    for (let time = 0; time < 12; time += 1) {
+      store.takeBack(id, NOW)
+      store.moveOn(id, clock)
+    }
+    expect(store.get(id).takenBack?.map((mark) => mark.handledUntil).sort()).toEqual([NOW, clock - HOUR, clock])
+    for (let day = 1; day <= 12; day += 1) store.markHandled(id, clock + day * DAY, true)
+    expect(store.get(id).takenBack?.map((mark) => mark.handledUntil)).toEqual(Array.from({ length: 10 }, (_, at) => clock + (at + 2) * DAY))
+  })
+
   it('the next date is one still to come, and only of an Active Schedule', () => {
     const { id } = store.create(fields(), FORM)
     clock = NOW + 2 * DAY

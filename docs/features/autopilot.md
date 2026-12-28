@@ -170,7 +170,8 @@ queue puts it at the end, **Remove from queue** on an Epic not started yet takes
 Between Waves — while the run waits for its Orchestrator, for the budget or for the Start window — the change is made at
 once. During a Wave it is made at the end of the Wave: the toast says `Added search to the queue · applies after this
 Wave`, and until then the frame has the chip `Joins after this Wave` or `Leaves after this Wave`. **Remove from queue** on
-an Epic that waits to join takes it back. A change made writes `queue-changed` to the journal, and each Epic removed
+an Epic that waits to join takes it back, and **Keep in queue** on an Epic that waits to leave does too: it keeps its place.
+A change made writes `queue-changed` to the journal, and each Epic removed
 `epic-finished` with `removed`; it never starts. A change not yet made when the run stops is dropped. A change that
 still waits when worfy quits or crashes is not: the journal has it from the click on (`queue-edited`), and it is made as
 the run [goes on after the restart](autopilot-faults.md#after-a-restart-of-the-app). During the turn of "Process gate
@@ -553,7 +554,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/unit/epic-queue.test.ts` | The rule of the queue: every case of next Epic, Epic passed for the owner or without Tickets, and stop; a Ticket counts as done exactly when it does for the ready Wave and a run over named Tickets. |
 | `test/unit/accepted-epics.test.ts` | Which Epics are accepted, and in what order. |
 | `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), the whole tickets folder gone (the run stops), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. An add and a remove during the gate queue's turn are refused. |
-| `test/unit/autopilot-queue-line.test.ts` | The line of a run over a queue (`Epic 2/3: …`), the chip of each status of an Epic of the queue, the queue in the tooltip, and which of Add to queue and Remove from queue "⋯" offers. |
+| `test/unit/autopilot-queue-line.test.ts` | The line of a run over a queue (`Epic 2/3: …`), the chip of each status of an Epic of the queue, the queue in the tooltip, and which of Add to queue, Remove from queue and Keep in queue "⋯" offers. |
 | `test/e2e/autopilot-queue.spec.ts` | The built app: Run all accepted from "⋯", a run over two Epics (`Epic 1/2`), Add to queue during a Wave made at its end (`Epic 1/3`), Remove from queue leaving the Epic unstarted with `queue-changed` in the journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Two linked apps: the refusal, Start anyway, Stop pressed on two screens. |
 | `test/e2e/browser-autopilot.spec.ts` | What the Session of a run may do with a Browser. |

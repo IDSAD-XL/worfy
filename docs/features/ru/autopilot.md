@@ -176,7 +176,8 @@ Epic-а под строкой остаётся `Waits for owner`.
 run ждёт свой Orchestrator, бюджет или Start window — изменение вносится сразу. Во время Wave оно вносится в конце Wave:
 toast говорит `Added search to the queue · applies after this
 Wave`, а до тех пор на рамке стоит chip `Joins after this Wave` или `Leaves after this Wave`. **Remove from queue** на
-Epic-е, который ждёт входа в очередь, отменяет его добавление. Внесённое изменение пишет в journal `queue-changed`, а
+Epic-е, который ждёт входа в очередь, отменяет его добавление, а **Keep in queue** на Epic-е, который ждёт выхода из неё,
+отменяет удаление: Epic остаётся на своём месте. Внесённое изменение пишет в journal `queue-changed`, а
 каждый убранный Epic — `epic-finished` с `removed`; такой Epic никогда не стартует. Изменение, которое ещё не внесено,
 когда run останавливается, отбрасывается. Изменение, которое ещё ждёт, когда worfy закрылся или упал, не теряется: оно
 в journal-е с момента клика (`queue-edited`) и вносится, когда run
@@ -566,7 +567,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/unit/epic-queue.test.ts` | Правило очереди: каждый случай следующего Epic-а, Epic-а, пропущенного ради владельца или без Ticket-ов, и остановки; Ticket считается выполненным ровно тогда, когда и для готовой Wave, и для run-а по названным Ticket-ам. |
 | `test/unit/accepted-epics.test.ts` | Какие Epic-и приняты и в каком порядке. |
 | `test/contract/autopilot-queue.test.ts` | Run над очередью на fake agent: следующий Epic, пропуски, Epic, переименованный или удалённый во время run-а (`no-tickets`), пропавшая папка Ticket-ов (run останавливается), влитые Ticket-ы с отметкой done в docs queue, остановки (`waits-owner` на последнем Epic-е), `epic-started` и `epic-finished`, изменения между Wave-ами, Start anyway очереди. Add to queue и Remove from queue во время turn-а gate queue получают отказ. |
-| `test/unit/autopilot-queue-line.test.ts` | Строка run-а над очередью (`Epic 2/3: …`), chip каждого статуса Epic-а очереди, очередь в tooltip и какие из Add to queue и Remove from queue предлагает «⋯». |
+| `test/unit/autopilot-queue-line.test.ts` | Строка run-а над очередью (`Epic 2/3: …`), chip каждого статуса Epic-а очереди, очередь в tooltip и какие из Add to queue, Remove from queue и Keep in queue предлагает «⋯». |
 | `test/e2e/autopilot-queue.spec.ts` | Собранное приложение: Run all accepted из «⋯», run над двумя Epic-ами (`Epic 1/2`), Add to queue во время Wave, внесённое в её конце (`Epic 1/3`), Remove from queue, который оставляет Epic не начатым, с `queue-changed` в journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Два связанных приложения: отказ, Start anyway, Stop на двух экранах. |
 | `test/e2e/browser-autopilot.spec.ts` | Что Session run-а может делать с Browser. |
