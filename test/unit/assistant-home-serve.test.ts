@@ -310,7 +310,7 @@ describe('what the closed list of the other Machine did not help with', () => {
 })
 
 it('a journal file tells of each line once it holds it, whichever object wrote it', () => {
-  const path = join(temp, 'journal.json')
+  const path = join(mkdtempSync(join(temp, 'journal-')), 'journal.json')
   const heard: number[] = []
   const stop = onActionJournalLine(() => void heard.push((JSON.parse(readFileSync(path, 'utf8')) as { lines: unknown[] }).lines.length))
   const entry: ActionJournalLine = { at: 1_000, action: 'wake-orchestrator', by: 'main', item: 'i', duty: null, projectId: null, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'escalated' }
