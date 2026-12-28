@@ -1814,6 +1814,8 @@ export interface KeptRunDeps {
   sessionLiveIn(path: string): boolean
   /** Whether a message a person wrote to the run, or to its Session once it was theirs, waits at its Node since a restart (LiveSessions.messageWaits): Continue needs the folder. */
   messageWaits(projectId: string, nodeId: string): MessageWaits
+  /** The file that says so, for the refusal while the system keeps worfy out of it. */
+  waitsFile(projectId: string): string
 }
 
 /** Whether `path` is a folder a run makes: `<root>/.claude/worktrees/schedule-…`, directly in it. */
@@ -1842,10 +1844,11 @@ export function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, runId:
 }
 
 /** Why the worktree stays while a message waits for the Session of the run, or may wait, and what to do. */
-const WAITS_REFUSAL: Readonly<Record<Exclude<MessageWaits, false>, string>> = {
-  continue: 'A message you wrote still waits for the Session of this run: open it with Continue on its Node first',
-  'next start': 'A message you wrote still waits for the Session of this run, and its Node has no Continue yet: restart worfy, then open it with Continue on its Node first',
-  'not read': 'worfy cannot read now whether a message you wrote waits for the Session of this run: try again later, or restart worfy',
+const WAITS_REFUSAL: Readonly<Record<Exclude<MessageWaits, false>, (file: string) => string>> = {
+  continue: () => 'A message you wrote still waits for the Session of this run: open it with Continue on its Node first',
+  'next start': () => 'A message you wrote still waits for the Session of this run, and its Node has no Continue yet: restart worfy, then open it with Continue on its Node first',
+  'not read': (file) =>
+    `worfy cannot read now whether a message you wrote waits for the Session of this run: the system refuses it the file ${file}. Try again later; if it stays so, look whether another program holds the file or its permissions keep worfy out`,
 }
 
 /** The removals under way, by the run (removeKeptWorktree). */
@@ -1869,7 +1872,7 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   if (foldersOf(line).some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
   // The Session is resumed in this folder; without it nobody could read the message any more.
   const waits = line.nodeId !== null && deps.messageWaits(projectOfRun(schedule, line), line.nodeId)
-  if (waits !== false) throw new Error(WAITS_REFUSAL[waits])
+  if (waits !== false) throw new Error(WAITS_REFUSAL[waits](deps.waitsFile(projectOfRun(schedule, line))))
   if (repositories !== undefined) {
     const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
     const kept: ScheduledRun = { ...line, ...places }

@@ -86,6 +86,8 @@ export const CONTINUED_WINDOW_MS = 60 * 60_000
  */
 export const YES_PAUSES_MS = [100, 200, 400, 800, 1_500, 3_000, 4_000] as const
 const REMOVE_FROM = 1
+/** How many of these pauses readSoon waits for a file: three seconds. */
+const READ_SOON_TRIES = 5
 
 /** Waits `ms`, or until `over` aborts. */
 function pause(ms: number, over: AbortSignal): Promise<void> {
@@ -292,6 +294,8 @@ export class LiveSessions {
   private readonly unread = new Map<string, string>()
   /** Those whose file was read only after a refusal: what waits there may have missed the start, which gives it to its Node. */
   private readonly late = new Set<string>()
+  /** The one wait of each Project for a file the system refuses (readSoon). */
+  private readonly readWaits = new Map<string, Promise<void>>()
   private readonly slots = new Map<string, Slot>()
   /** The tries under way of what a Project's disk refused, one row of them a Project (tryAgain). */
   private readonly trying = new Map<string, symbol>()
@@ -394,17 +398,40 @@ export class LiveSessions {
     }
     this.left.set(projectId, found.sessions)
     this.leftRuns.set(projectId, found.runs)
-    if (this.unread.delete(projectId)) this.late.add(projectId)
-    if (found.aside === null) return
-    console.warn(`[agent] ${found.refused.length} of the records in ${LIVE_SESSIONS_FILE} of ${projectId} could not be read and are left out; the file with them is kept as ${found.aside}: ${found.refused.join('; ')}`)
-    // Written without them now: the next start would make one more copy.
-    this.schedule(projectId, true)
+    const late = this.unread.delete(projectId)
+    if (late) this.late.add(projectId)
+    if (found.aside !== null)
+      console.warn(`[agent] ${found.refused.length} of the records in ${LIVE_SESSIONS_FILE} of ${projectId} could not be read and are left out; the file with them is kept as ${found.aside}: ${found.refused.join('; ')}`)
+    // Written without them now: the next start would make one more copy. After a refusal, what this run recorded meanwhile
+    // waits for the first read that goes through, also one a question made: nothing else may write it before the quit.
+    if (late || found.aside !== null) this.schedule(projectId, found.aside !== null)
   }
 
   /** Whether the system refuses the Project's file, so what the run before left there is not known. */
   notRead(projectId: string): boolean {
     this.read(projectId)
     return this.unread.has(projectId)
+  }
+
+  /**
+   * notRead for a decision that can wait: asks again for three seconds in all, once a Project, so that several runs of one
+   * wait together. `quit` once this watcher is stopped, whose last read is no reason to begin anything.
+   */
+  async readSoon(projectId: string): Promise<'read' | 'not read' | 'quit'> {
+    if (this.stopped) return 'quit'
+    if (!this.notRead(projectId)) return 'read'
+    const waited = this.readWaits.get(projectId) ?? this.waitForRead(projectId)
+    this.readWaits.set(projectId, waited)
+    await waited
+    if (this.stopped) return 'quit'
+    return this.notRead(projectId) ? 'not read' : 'read'
+  }
+
+  private async waitForRead(projectId: string): Promise<void> {
+    for (const ms of YES_PAUSES_MS.slice(0, READ_SOON_TRIES)) {
+      await pause(ms, this.stopping.signal)
+      if (this.stopped || !this.notRead(projectId)) return
+    }
   }
 
   /** Throws while the file cannot be read: "nothing waits" would let a worktree or a Node go that a message needs. */

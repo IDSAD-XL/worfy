@@ -164,7 +164,9 @@ it.each([
 })
 
 // worfy-polish ticket 480: the checks and the continuation by the Project and the Vendor of the run (restartRun).
-it('a run cut off by the restart is continued on its own Node, in its Project and on its Vendor, its Schedule having others by now', async () => {
+// A mode keeps nobody out on Windows, nor root anywhere.
+const REFUSED = process.platform === 'win32' || process.getuid?.() === 0 ? [] : ['; another program holds live-sessions.json as worfy starts, for less than some seconds (worfy-polish ticket 521)']
+it.each(['', ...REFUSED])('a run cut off by the restart is continued on its own Node, in its Project and on its Vendor, its Schedule having others by now%s', async (held) => {
   const OTHER = 'other-00000480'
   const repo = join(scratch, 'repo')
   const other = join(scratch, 'other')
@@ -190,6 +192,13 @@ it('a run cut off by the restart is continued on its own Node, in its Project an
   const resumed = vi.spyOn(sharedNodeSessions(), 'resumeScheduled').mockImplementation(() => {
     throw new Error('seen enough')
   })
+  if (held !== '') {
+    writeFileSync(file(), JSON.stringify({ version: 1, sessions: [] }))
+    chmodSync(file(), 0o000)
+    // Read and refused before the wait: the first question waits 0.15 seconds by itself.
+    expect(sharedLiveSessions().notRead(PROJECT)).toBe(true)
+    setTimeout(() => chmodSync(file(), 0o600), 500)
+  }
   const stop = startSchedules({ on: () => undefined })
   try {
     await vi.waitFor(() => expect(scheduleStore().history(id)[0]?.outcome).toEqual({ kind: 'interrupted' }), { timeout: ms(10_000) })
@@ -248,7 +257,7 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('while live-
     for (const each of [timedOut, underWay]) {
       expect(each.line()?.worktree).toBe(each.worktree)
       expect(existsSync(each.worktree)).toBe(true)
-      await expect(removeScheduleWorktree(each.id, each.run)).rejects.toThrow('worfy cannot read now whether a message you wrote waits')
+      await expect(removeScheduleWorktree(each.id, each.run)).rejects.toThrow(`worfy cannot read now whether a message you wrote waits for the Session of this run: the system refuses it the file ${file()}`)
     }
     chmodSync(file(), 0o600)
     await vi.waitFor(() => expect(sharedLiveSessions().notRead(PROJECT)).toBe(false), { timeout: ms(10_000) })

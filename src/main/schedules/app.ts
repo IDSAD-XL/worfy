@@ -24,6 +24,7 @@ import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
 import type { MessageWaits } from '../agent/live-sessions'
 import { clockText } from '../agent/orchestrator-continue'
+import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
@@ -159,7 +160,11 @@ async function restartRun(schedule: Schedule, line: ScheduledRun, startedAt: num
   if (project === undefined || record === null || line.worktree === null || line.sessionId === null) return null
   const where = { id: project.id, root: project.path, dataDir: projects.dataDir(project.id) }
   // What a person wrote to it is not known: it would go on, and end, as if nobody had. Interrupted, its worktree stays too.
-  if (sharedLiveSessions().notRead(project.id)) {
+  // Another program may hold the file just as worfy starts, so it gets some seconds first.
+  const read = await sharedLiveSessions().readSoon(project.id)
+  // Nothing ends the line while worfy goes: it stays cut off for the next start.
+  if (read === 'quit') return new Promise<never>(() => undefined)
+  if (read === 'not read') {
     console.warn(`[schedules] ${schedule.id}: run ${line.id} is not continued after the restart: whether a message waits for its Session cannot be read`)
     return null
   }
@@ -219,7 +224,7 @@ function messageWaits(projectId: string, nodeId: string): MessageWaits {
  * goes on (removeKeptWorktree).
  */
 export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
-  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn, messageWaits }, scheduleId, runId)
+  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn, messageWaits, waitsFile: (projectId) => join(projectStore().dataDir(projectId), LIVE_SESSIONS_FILE) }, scheduleId, runId)
 }
 
 /** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */

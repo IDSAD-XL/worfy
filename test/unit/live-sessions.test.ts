@@ -593,6 +593,67 @@ describe('a file of the run before this build cannot read (worfy-polish ticket 5
       await vi.waitFor(() => expect(nodesIn()).toEqual(['node-1']), { timeout: ms(5_000) })
     })
 
+    // The first read that goes through may be that of a question, before the watcher's own next try.
+    const QUESTIONS: readonly [string, (live: LiveSessions) => unknown][] = [
+      ['waitingNodes, of the archive', (live) => live.waitingNodes('p1')],
+      ['messageWaits, of Remove worktree', (live) => live.messageWaits('p1', 'node-1')],
+      ['notRead, of the start of a run', (live) => live.notRead('p1')],
+    ]
+    it.each(QUESTIONS)('what was queued meanwhile is in the file once a question reads it, before the quit and after it: %s', async (_what, ask) => {
+      writeFileSync(fileOf(), JSON.stringify(good))
+      refuse()
+      const made = watcher()
+      works(made, 'idle')
+      made.registry.emit('s9', { type: 'queue', items: [{ id: 'a', text: 'typed meanwhile' }], paused: true })
+      allow()
+      ask(made.live)
+      await made.live.settled()
+      const texts = (): string[] => recordsOf().flatMap((each) => each.queue.items.map((item) => item.text))
+      expect(texts()).toEqual([QUEUED, 'typed meanwhile'])
+      made.live.stop()
+      await made.live.settled()
+      expect(texts()).toEqual([QUEUED, 'typed meanwhile'])
+    })
+
+    it.each(QUESTIONS)('the old record of a turn made and ended meanwhile goes, too, once a question reads the file: %s', async (_what, ask) => {
+      writeFileSync(fileOf(), JSON.stringify({ ...good, sessions: [{ ...record, nodeId: 'node-9', queue: { items: [], held: false } }, queued] }))
+      refuse()
+      const made = watcher()
+      works(made)
+      made.registry.state('s9', 'idle')
+      allow()
+      ask(made.live)
+      await made.live.settled()
+      expect(nodesIn()).toEqual(['node-1'])
+      made.live.stop()
+    })
+
+    it('readSoon waits some seconds for the file, once a Project; a quit meanwhile ends the wait and is no answer', async () => {
+      writeFileSync(fileOf(), JSON.stringify(good))
+      expect(await watcher().live.readSoon('p1')).toBe('read')
+      refuse()
+      const held = watcher().live
+      setTimeout(allow, 300)
+      expect(await held.readSoon('p1')).toBe('read')
+      expect(held.before('p1')).toEqual([queued])
+
+      refuse()
+      const { live } = watcher()
+      const from = performance.now()
+      expect(await live.readSoon('p1')).toBe('not read')
+      expect(performance.now() - from).toBeGreaterThan(2_500)
+      const again = performance.now()
+      expect(await live.readSoon('p1')).toBe('not read')
+      expect(performance.now() - again).toBeLessThan(ms(1_000))
+
+      const quits = watcher().live
+      const waited = quits.readSoon('p1')
+      allow()
+      // Its last chance reads the file, which is no reason to begin anything.
+      quits.stop()
+      expect(await waited).toBe('quit')
+    }, ms(20_000))
+
     it('a refusal of a moment is waited out: the records are there at the first question', () => {
       writeFileSync(fileOf(), JSON.stringify(good))
       refuse()
