@@ -685,6 +685,13 @@ describe('the history', () => {
     expect(useNavigation.getState().opened[SHOP]).toEqual({ nodeId: 'session:session-2', projectId: SHOP, external: { sessionId: 'session-2' } })
   })
 
+  it('a run that ended before its Session says that none was started, and not that one is missing (worfy-polish ticket 578)', async () => {
+    await opened([run(1, { sessionId: null, worktree: null, branch: null, outcome: { kind: 'error', reason: 'The worktree could not be made: GitHub did not show acme/shop to alice-work' } })])
+    expect(rowText(0, 'no-session')).toBe('No Session was started')
+    expect(rowText(0, 'outcome')).toBe('Error: The worktree could not be made: GitHub did not show acme/shop to alice-work')
+    expect(within(card('schedule 1')).queryByRole('button', { name: 'Open Session' })).toBeNull()
+  })
+
   it('a missing Session is said so: a run that has none, and one whose Project is gone; a date without a run says nothing', async () => {
     await opened([
       run(1, { sessionId: null, nodeId: 'node-1', outcome: { kind: 'error', reason: 'no worktree' } }),

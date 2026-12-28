@@ -29,6 +29,7 @@ import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
 import { appNow } from '../clock'
+import { projectGitAccess } from '../ipc/git-access'
 import { appPrInboxSource, projectRemotes } from '../ipc/pr-inbox'
 import { projectGithub, sharedPrReviewAgent } from '../ipc/pr-review'
 import { remoteRepos } from '../github/inbox'
@@ -65,8 +66,8 @@ import { RunReviews } from './reviews'
 import { projectSkills, type ProjectSkills } from './skills'
 import { consentHolds, scheduleStore } from './store'
 
-/** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs. */
-const shellGit: GitRun = async (cwd, args, limitMs) => gitRun((await agentEnv()).env)(cwd, args, limitMs)
+/** git in the login shell's environment, as the Sessions get it: the ssh agent and the keys a fetch needs; on GitHub under the Project's account. */
+const shellGit: GitRun = async (cwd, args, limitMs, remote) => gitRun((await agentEnv()).env, projectGitAccess)(cwd, args, limitMs, remote)
 
 let runs: ScheduledRuns | null = null
 

@@ -22,6 +22,7 @@ import { HARNESS_SCRIPT_TIMEOUT_MS, HarnessScriptStartError, readPipelineProfile
 import { ReleaseReader } from '../workflow/release'
 import { StageHub, type StageSources, type StageSubscriber } from '../workflow/stages'
 import { sharedPrTracker } from './checks'
+import { projectGitAccess } from './git-access'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { OpenedRoots, workflowHub } from './workflow'
 
@@ -41,7 +42,7 @@ export const stageHub = new StageHub({
   deployments: new DeploymentReader({ gh: (root, args) => sharedPrTracker().gh(root, args) }),
   harnessHome: harnessHomes(claudeHome()).harnessHome,
   // git ls-remote and npm view with the login shell's environment, as the Harness scripts get it: its PATH and npm settings.
-  release: new ReleaseReader({ env: () => harnessScriptEnv() }),
+  release: new ReleaseReader({ env: () => harnessScriptEnv(), access: projectGitAccess }),
 })
 
 /**
