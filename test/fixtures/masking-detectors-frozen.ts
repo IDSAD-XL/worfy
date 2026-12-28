@@ -23,10 +23,12 @@ import {
   ESCAPED_VALUES,
   JSON_VALUES,
   MYSQL_QUOTED_PASSWORD,
-  URL_WITHOUT_USER,
 } from '../../src/shared/masking/command-forms'
 import { findDumpValues } from '../../src/shared/masking/dumps'
 import { PLACEHOLDER } from '../../src/shared/masking/placeholders'
+
+/** Of command-forms.ts, which has one pattern for every URL since worfy-polish ticket 532. */
+const URL_WITHOUT_USER = /(?<=[A-Za-z0-9]):\/\/:(?<value>[^\s/@'"]{1,512})(?=@)/dg
 
 /** A value found in a text: `text.slice(start, end)`. */
 export interface Found {

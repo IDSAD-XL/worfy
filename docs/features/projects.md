@@ -689,7 +689,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   field is written only once the person changes Masking, and a saved choice, Off included, stays. After a choice was
   lost with a damaged settings file, or with a field this version cannot read, messages of the Project wait for a Save here,
   which writes the field, changed or not. The word list
-  is trimmed, without empty lines and repeats, and is never written to the settings file: Save sends it on its own
+  is trimmed, without empty lines and repeats, and a word added here has at most 200 characters, the list 1,000 words. A longer
+  word that «Always mask» put there is shown on one line, and stays until the person removes it. The list is never written to the settings file: Save sends it on its own
   channels `projects.masking.words.get` and `projects.masking.words.set` to the Masking store on this Machine, the file
   `masking/store.json` of worfy's data folder (0600). Both
   channels are `local`, so a Linked machine never reads the list; its screen says the list is edited on the Machine of the

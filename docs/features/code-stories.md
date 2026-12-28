@@ -325,6 +325,7 @@ question**, open a field after them: "Question about line N" or "Question about 
   `path:line`, with the commit in the tooltip.
 - The agent gets the story, the PR's diff, its text and verdicts, the Ticket's file, the selected lines and the
   question, at most 2,000 characters. What cannot be read is left out, and the question goes on without it.
+  All of it goes through the [Masking](masking.md) of the Project first; when its settings cannot be read, nothing is sent.
 - Answers are kept in `stories.json` with the story and show again when it is opened. One asked about an earlier text
   of the story is marked "Asked about an earlier text of the story". A stopped or failed question keeps nothing. On a
   Codex Project a question does not start either.
@@ -386,7 +387,7 @@ when <Machine> is back."
 | `stories.json` | `src/main/stories/store.ts` |
 | The invisible agent | `src/main/stories/one-shot.ts`, on `src/main/vendors/one-shot.ts` and the Claude driver's `src/main/vendors/claude/one-shot.ts`; the Codex refusal reason in `src/main/vendors/codex/capabilities.ts` |
 | The story by the button | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
-| A question about lines | `src/main/stories/ask.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
+| A question about lines | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | The channels | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
 | The view, its screens and the Seams diagram | `src/renderer/shell/AppShell.tsx` (mounts the view), `src/renderer/stories/StoryView.tsx`, `src/renderer/stories/JunctionsDiagram.tsx`, `src/renderer/stories/stories.css`, `src/renderer/stories/open.ts` |
 | The code block | `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/markdown.css` |

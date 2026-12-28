@@ -19,11 +19,11 @@ import {
   ESCAPED_VALUES,
   JSON_VALUES,
   MYSQL_QUOTED_PASSWORD,
-  URL_WITHOUT_USER,
+  URL_PASSWORD,
 } from './command-forms'
 import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
-import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, withoutClosingMarks } from './words'
+import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
 export interface Found {
@@ -71,9 +71,10 @@ function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: str
  * One reference to a value: `$VAR`, `$1`, `${…}` (`${VAR:-x}`, `${var.db_password}`, `${process.env.X}`), `$env:VAR`,
  * `$(command)`, `{{ … }}`, `${{ … }}`, Ruby's `#{…}`, a format field (`{}`, `{0}`, `{password}`, `{settings.X}`),
  * `%VAR%`, a printf conversion (`%s`, `%v`, `%-5d`, `%(name)s`), `%{name}`, `<password>`, a template string, and a
- * placeholder in brackets (`[REDACTED]`, `(none)`).
+ * placeholder in brackets (`[REDACTED]`, `(none)`). A character is read in one way only (the `0` of `%0d` is a flag, never a
+ * width): one that is read in two doubles the time of the search with each reference in a value.
  */
-const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]{0,8}\d{0,8}(?:\.\d{1,8})?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
+const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]{0,8}(?:[1-9]\d{0,7})?(?:\.\d{1,8})?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
 /**
  * The same, cut where a value ends: a bare value ends before a space, `)` or `}`, a quoted one before a quote inside it,
  * so `${VAR:-x}`, `$(cat file)`, `${{secrets.X}}`, `<your secret>` and `${System.getenv("X")}` may come here cut.
@@ -300,7 +301,7 @@ function isIban(value: string): boolean {
   return rest === 1
 }
 
-/** A phone has 10 to 15 digits and is not a date (`2026-11-30 08…`). */
+/** A phone in groups of digits, with a `+` or without, has 10 to 15 digits and is not a date (`2026-11-30 08…`). */
 function isPhone(value: string): boolean {
   const digits = value.replace(/\D/g, '').length
   return digits >= 10 && digits <= 15 && !/^\d{4}-\d\d-\d\d/.test(value)
@@ -391,7 +392,7 @@ export function isNameOrFolder(name: string, value: string): boolean {
 }
 
 /** `12`, `1024/1024`, `98.5%`, `1m20s`, `2026-12-25`: how many passed, how long it took, when. A longer number may be a password. */
-const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
+export const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
 /** What else a check says of itself: `{ pass: 'green', fail: 'failed' }`. */
 const OUTCOME = /^(?:pass(?:ed)?|fail(?:ed|ure)?|skip(?:ped)?|succe(?:ss|eded)|error|warn(?:ing)?|green)$/i
 
@@ -603,13 +604,51 @@ const USER_COMMAND = new RegExp(String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0
  */
 const USER_ARGUMENT = /"[^"\n]*"|'[^'\n]*'|([^\S\n](?:-u|--user|-a|--auth)(?:=|[^\S\n]+)(["']?)([^\s:'"]+):([^\s'"]+)\2)|[^\s;&|"']+|[^\S\n]/dy
 
-/** `@` and one more before the host of a URL: the password had the first one in it (`token@2024`). */
-const GOES_ON_IN_URL = /@[^\s/@'"]{0,256}@/y
-
-/** Whether the password of a command or a URL from `start` to `end` is a word secrets are called by; a `bare` one takes in the marks after it. */
+/** Whether the password of a command from `start` to `end` is a word secrets are called by; a `bare` one takes in the marks after it. */
 function isNameAt(text: string, start: number, end: number, bare: boolean): boolean {
   const value = text.slice(start, end)
-  return isNameOfSecret(bare ? withoutClosingMarks(value) : value) && !matchesAt(text, GOES_ON_IN_URL, end)
+  return isNameOfSecret(bare ? withoutClosingMarks(value) : value)
+}
+
+/** The password of a URL from `start` to `end`. `first`: where the part of it ends that is a value by itself. */
+interface UrlPassword {
+  start: number
+  first: number
+  end: number
+  hasUser: boolean
+}
+
+/**
+ * The passwords of the URLs of `text` that are no reference. The part before its first `@` is a value by itself, for a later
+ * text may have it alone; a password with a `/` or a `'` in it, or with no value before the `@` (`@Kq9`, `$PW@2024`), has none.
+ * One with a placeholder in that part, or anywhere when it has none, is left out: a masked text gives nothing more to hide.
+ */
+function urlPasswords(text: string): UrlPassword[] {
+  return [...text.matchAll(URL_PASSWORD)].flatMap(({ 0: url, indices }) => {
+    const [start, end] = indices?.groups?.value ?? [0, 0]
+    const value = text.slice(start, end)
+    if (value === '' || !isLiteral(value)) return []
+    const before = /[/']/.test(value) ? '' : (value.split('@', 1)[0] ?? '')
+    const first = before !== '' && isLiteral(before) ? before.length : 0
+    if ((first > 0 ? before : value).match(PLACEHOLDER) !== null) return []
+    return [{ start, first: start + first, end, hasUser: !url.startsWith('://:') }]
+  })
+}
+
+/** The passwords of the URLs with a user, or of those without: of each the part that is a value by itself. */
+function findUrlPasswords(text: string, hasUser: boolean): Found[] {
+  return urlPasswords(text).flatMap((url) => {
+    // `token` is a password when more of one follows it: `token@2024`.
+    const isName = url.first === url.end && isNameOfSecret(text.slice(url.start, url.end))
+    return url.first === url.start || url.hasUser !== hasUser || isName ? [] : [{ start: url.start, end: url.first, type: 'PASSWORD' }]
+  })
+}
+
+/** What the passwords of the URLs have behind that part, as what goes on past a mark in a line `NAME=value`, or the whole of one without it. */
+function findUrlRests(text: string): Found[] {
+  return urlPasswords(text).flatMap(({ start, first, end }): Found[] =>
+    first === end ? [] : [{ start: first, end, type: 'PASSWORD', ...(first > start && { rest: true }) }],
+  )
 }
 
 /** The passwords of the user options of curl, wget and httpie. Each argument is read once, so the search is linear. */
@@ -835,6 +874,193 @@ function findIbans(text: string): Found[] {
   return found
 }
 
+const CARD_NUMBER =
+  /(?<![0-9A-Za-z])(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,7}|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9A-Za-z])/g
+
+/** A number with a `+` up to the place where a card starts: at most 15 digits with their separators. */
+const PLUS_BEFORE = /\+[1-9][0-9 .()\u00a0\u202f\u2011-]{0,40}$/
+
+/** Whether a phone with a country code ends right before `start`. */
+function isBehindPhone(text: string, start: number): boolean {
+  const run = PLUS_BEFORE.exec(text.slice(Math.max(0, start - 42), start))?.[0]
+  if (run === undefined) return false
+  return !hasDigit(text.slice(phoneEnd(text, start - run.length, run, start), start))
+}
+
+/**
+ * Card numbers. Digits that make none are passed over whole, but for a card right behind a phone, whose last groups they may
+ * be (`+44 7700 900123 4111 1111 …`): in a row of any numbers some four groups have the sum of a card too often.
+ */
+function findCards(text: string): Found[] {
+  const found: Found[] = []
+  const pattern = new RegExp(CARD_NUMBER.source, 'g')
+  let passed = 0
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const inPassed = match.index < passed
+    if (isCard(match[0]) && (!inPassed || isBehindPhone(text, match.index))) found.push({ start: match.index, end: pattern.lastIndex, type: 'CARD' })
+    else {
+      if (!inPassed) passed = pattern.lastIndex
+      pattern.lastIndex = match.index + 1
+    }
+  }
+  return found
+}
+
+// ---- Contacts ----
+
+/** A phone in groups of 2 to 4 digits after the first one, with a country code or without. */
+const PHONE_IN_GROUPS = byPattern(
+  'PHONE',
+  /(?<![A-Za-z0-9+_.-])(?:\+[0-9]{1,3}[ .-]?)?(?:\([0-9]{2,5}\)[ .-]?)?[0-9]{2,5}(?:[ .-][0-9]{2,4}){1,4}(?![0-9]|[.-][0-9])/dg,
+  0,
+  isPhone,
+)
+/** What may stand between two groups of a phone: a space, one that does not break, a full stop, a hyphen. */
+const PHONE_SPACE = String.raw`[ .\u00a0\u202f\u2011-]`
+/**
+ * `+` and groups of digits, a group in brackets among them: `+14155550132`, `+33 6 12 34 56 78`, `+44 (0)20 7946 0958`. Not
+ * after a letter, a digit or a bracket, as in the sum `f(x)+1234567890`, but after the mark of a line of a diff. Nothing has to
+ * follow it, so each character is read once; phoneEnd says how much of it is a phone.
+ */
+const INTERNATIONAL = new RegExp(
+  String.raw`(?:(?<![\w+)\]$\u20ac\u00a3])|(?<=(?:^|\n)[+-]))\+[1-9][0-9]*(?:${PHONE_SPACE}?\([0-9]{1,5}\)${PHONE_SPACE}?[0-9]+|${PHONE_SPACE}[0-9]+)*`,
+  'g',
+)
+/** A group that starts a date or a time: `+79123456789 2026-12-28 05:30`. */
+const DATE_OR_TIME = /^(?:\d{4}-\d\d-\d\d(?!\d)|\d{1,2}:\d)/
+/** What stands after a number that is no phone: a name goes on (not an extension, `x12`), or a unit or a currency follows. */
+const AFTER_NO_PHONE = /^(?:(?!x\d|ext)[a-z_]|[ \u00a0]?(?:[%$\u20ac\u00a3\u20bd]|(?:usd|eur|rub|gbp|ms|bytes|tokens)\b))/i
+/** The country codes in use. The number `4294967295` starts with none of them. */
+const COUNTRY =
+  /^(?:1|7|2(?:0|7|1[12368]|[2-46]\d|5[0-8]|9[01789])|3(?:[0-469]|[57]\d|8[0-35-79])|4(?:[013-9]|2[013])|5(?:[1-8]|[09]\d)|6(?:[0-6]|7[02-9]|8[0-35-9]|9[0-2])|8(?:[1246]|5[02356]|7[08]|8[0-368])|9(?:[0-58]|6[0-8]|7[0-79]|9[2-68]))/
+/** The offset of a time zone after a time: `05:30 +1200 1234567`. */
+const ZONE = /^\+1[0-4](?:00|15|30|45)(?!\d)/
+const TIME_BEFORE_ZONE = /(?:\d|GMT|UTC) ?$/
+/** One full stop and nothing else between the digits is a decimal number: `+3.1415926535`. */
+const DECIMAL = /^\+\d+\.\d+$/
+/** As many digits at once are the end of a phone: what stands behind them is another number. */
+const LONG_GROUP = 7
+
+/** Whether `digits`, with their country code, may be a phone: 10 to 15 of them, a code in use, and 11 with the code 1 or 7, so no time in seconds or milliseconds. */
+const isInternational = (digits: string): boolean =>
+  digits.length >= 10 && digits.length <= 15 && COUNTRY.test(digits) && (digits.startsWith('1') ? /^1[2-9]\d{9}$/.test(digits) : !digits.startsWith('7') || digits.length === 11)
+
+/** The end of the phone that `run`, a match of INTERNATIONAL at `start`, begins with, at most `limit`; `start` when it is none. */
+function phoneEnd(text: string, start: number, run: string, limit: number): number {
+  if (ZONE.test(run) && TIME_BEFORE_ZONE.test(text.slice(Math.max(0, start - 4), start))) return start
+  let digits = ''
+  let end = start
+  for (const { 0: read, 1: group = '', index } of run.matchAll(/[^0-9]+([0-9]+)/g)) {
+    const at = start + index + read.length
+    if (at > limit) break
+    if (digits !== '' && DATE_OR_TIME.test(text.slice(at - group.length, at + 7))) break
+    digits += group
+    if (digits.length > 15) break
+    const isDecimal = group.length >= LONG_GROUP && /^\.\d/.test(text.slice(at, at + 2))
+    if (isInternational(digits) && !isDecimal && !AFTER_NO_PHONE.test(text.slice(at, at + 8))) end = at
+    if (group.length >= LONG_GROUP && digits.length >= 10) break
+  }
+  return DECIMAL.test(text.slice(start, end)) ? start : end
+}
+
+const CARD: Detector = { type: 'CARD', find: findCards }
+// The local part has at most 64 characters (RFC 5321), a label at most 63: the bounds keep the search linear.
+const EMAIL = byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}(?![A-Za-z0-9-])/dg)
+const IP = byPattern(
+  'IP',
+  /(?<![0-9.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9]|\.[0-9])/dg,
+  0,
+  (value) => !value.startsWith('127.') && value !== '0.0.0.0',
+)
+
+/**
+ * The cards, emails and addresses of `text` for the phones, which are found before them and take nothing of theirs:
+ * `+34 612 345 678 4111 1111 1111 1111`, `89123456789@example.com`. Asked for places in the order of the text.
+ */
+function otherValues(text: string, bareEnd: BareEnd): (start: number, end: number) => Found[] {
+  const all = [CARD, EMAIL, IP].flatMap((detector) => detector.find(text, bareEnd)).sort((a, b) => a.start - b.start)
+  let next = 0
+  return (start, end) => {
+    while (next < all.length && (all[next]?.end ?? 0) <= start) next++
+    const over: Found[] = []
+    for (let at = next; at < all.length && (all[at]?.start ?? end) < end; at++) {
+      const one = all[at]
+      if (one !== undefined && one.end > start) over.push(one)
+    }
+    return over
+  }
+}
+
+/**
+ * The starts of the lines `+123…` of `text` that are lines of a diff, so their `+` belongs to no number: in a hunk (from its
+ * `@@ -1,2 +1,3 @@` on), or beside other changed lines, one of which is an added line of no number or a removed number.
+ */
+function changedNumbers(text: string): Set<number> {
+  const changed = new Set<number>()
+  let inHunk = false
+  let numbers: number[] = []
+  let isDiff = false
+  for (let at = 0; at <= text.length; ) {
+    const next = text.indexOf('\n', at)
+    const end = next === -1 ? text.length : next
+    const mark = text[at] ?? ''
+    if (text.startsWith('@@ -', at)) inHunk = true
+    else if (end > at && !' +-\\\r'.includes(mark)) inHunk = false
+    if (end > at && (mark === '+' || mark === '-')) {
+      const isNumber = hasDigit(text[at + 1] ?? '')
+      if (inHunk || isNumber === (mark === '-')) isDiff = true
+      if (isNumber && mark === '+') numbers.push(at)
+    } else {
+      if (isDiff) for (const each of numbers) changed.add(each)
+      numbers = []
+      isDiff = false
+    }
+    at = end + 1
+  }
+  if (isDiff) for (const each of numbers) changed.add(each)
+  return changed
+}
+
+/**
+ * A phone with no `+`: with the 8 or 7 of Russia before its ten digits (`89123456789`, `8(912)345-67-89`), or with the code of
+ * Ukraine or Belarus. Of no other country: a number of bytes or an id looks the same (17179869184).
+ */
+const NO_PLUS = new RegExp(
+  String.raw`(?<![\w.+-]|\d,)(?:[78]${PHONE_SPACE}?(?:\([3489][0-9]{2}\)|[3489][0-9]{2})${PHONE_SPACE}?[0-9]{3}${PHONE_SPACE}?[0-9]{2}${PHONE_SPACE}?[0-9]{2}|380[3-9][0-9]{8}|375[1-4][0-9]{8})(?![\w-]|\.\d)`,
+  'g',
+)
+
+/**
+ * Phones with a country code, in any form (worfy-polish ticket 532), each with what PHONE_IN_GROUPS reads of it. They stand
+ * before the card numbers: some of these digits have the sum of one too. A phone ends before another value that starts in it
+ * (otherValues), and an email or an address that starts with it, or a longer card, is no phone.
+ */
+function findCodedPhones(text: string, bareEnd: BareEnd): Found[] {
+  const found: Found[] = []
+  let changed: Set<number> | null = null
+  let others: ReturnType<typeof otherValues> | null = null
+  for (const { 0: run, index: start } of text.matchAll(INTERNATIONAL)) {
+    if (phoneEnd(text, start, run, text.length) === start) continue
+    const over = (others ??= otherValues(text, bareEnd))(start, start + run.length)
+    // The `+` is a part of an email, and stands right before the digits of a card or an address.
+    const inside = over.find((other) => other.start > start + 1)
+    const end = phoneEnd(text, start, run, inside?.start ?? text.length)
+    if (end === start || over.some((other) => other.start <= start + 1 && (other.type !== 'CARD' || other.end > end))) continue
+    if ((start === 0 || text[start - 1] === '\n') && (changed ??= changedNumbers(text)).has(start)) continue
+    found.push({ start, end, type: 'PHONE' })
+  }
+  others = null
+  for (const { 0: phone, index: start } of text.matchAll(NO_PLUS)) {
+    const end = start + phone.length
+    if ((others ??= otherValues(text, bareEnd))(start, end).length === 0) found.push({ start, end, type: 'PHONE' })
+  }
+  if (found.length === 0) return []
+  const free = otherValues(text, bareEnd)
+  const inGroups = PHONE_IN_GROUPS.find(text, bareEnd).filter(({ start, end }) => free(start, end).length === 0)
+  const known = new Map(inGroups.map(({ start, end }) => [start, end]))
+  return joinFinds(inGroups, found).filter(({ start, end }) => known.get(start) !== end)
+}
+
 // ---- People: keywords in English and in Russian (written as escapes: code is ASCII) ----
 
 const RU_UPPER = '[\\u0410-\\u042f\\u0401]'
@@ -850,7 +1076,24 @@ const RU_DOCUMENT = '\\u043f\\u0430\\u0441\\u043f\\u043e\\u0440\\u0442|\\u0418\\
 const RU_BIRTH = '\\u0434\\u0430\\u0442\\u0430 \\u0440\\u043e\\u0436\\u0434\\u0435\\u043d\\u0438\\u044f|\\u0434\\.\\u0440\\.|\\u0440\\u043e\\u0434\\u0438\\u043b(?:\\u0441\\u044f|\\u0430\\u0441\\u044c)'
 const NOT_A_LETTER_BEFORE = '(?<![A-Za-z\\u0400-\\u04ff])'
 
-const DATE = '[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}'
+/** A month in words, in English and in Russian (yanvarya … dekabrya). */
+const MONTH =
+  '(?:(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]{0,6}\\.?|(?:\\u044f\\u043d\\u0432|\\u0444\\u0435\\u0432|\\u043c\\u0430|\\u0430\\u043f\\u0440|\\u0438\\u044e|\\u0430\\u0432\\u0433|\\u0441\\u0435\\u043d|\\u043e\\u043a\\u0442|\\u043d\\u043e\\u044f|\\u0434\\u0435\\u043a)[\\u0430-\\u044f]{1,6})'
+const DAY = '[0-9]{1,2}(?:st|nd|rd|th)?'
+const DATE = `[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}|${DAY}(?: of)? ${MONTH},? [0-9]{4}|${MONTH} ${DAY},? [0-9]{4}`
+
+const DOCUMENT = `${NOT_A_LETTER_BEFORE}(?i:passport|SSN|tax id|${RU_DOCUMENT})`
+const DOCUMENT_OF_DIGITS = byPattern('DOCUMENT', new RegExp(`${DOCUMENT}[^0-9\\n]{0,30}([0-9][0-9 -]{5,16}[0-9])`, 'dg'), 1)
+/** `AB1234567`, `AB 123456`, `C01X00T47`: capital letters before the digits, or among at least five of them. */
+const DOCUMENT_WITH_LETTERS = byPattern(
+  'DOCUMENT',
+  new RegExp(
+    `${DOCUMENT}[^0-9\\n]{0,30}?(?<![A-Za-z0-9\\u0400-\\u04ff])((?:[A-Z]{1,3}|[\\u0410-\\u042f]{1,3}) ?[0-9]{6,9}|(?=(?:[A-Z]{0,9}[0-9]){5})[A-Z0-9]{6,14})(?![A-Za-z0-9])`,
+    'dg',
+  ),
+  1,
+)
+const findDocuments = (text: string, bareEnd: BareEnd): Found[] => joinFinds(DOCUMENT_OF_DIGITS.find(text, bareEnd), DOCUMENT_WITH_LETTERS.find(text, bareEnd))
 
 /** The detectors in order of priority: when two finds overlap, the earlier one wins. */
 const DETECTORS: readonly Detector[] = [
@@ -869,8 +1112,8 @@ const DETECTORS: readonly Detector[] = [
     (value) => plausibleSecret(value) && hasDigit(value),
     true,
   ),
-  // `scheme://user:password@`. The scheme starts a word and is short, so the search is linear on a long line of letters.
-  byPattern('PASSWORD', /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[^\s/:@'"]{1,256}:([^\s/@'"]{1,256})@/dg, 1, (value, text, end) => isLiteral(value) && !isNameAt(text, end - value.length, end, false)),
+  // The passwords of the URLs with no user come after all these (findCommandForms).
+  { type: 'PASSWORD', find: (text) => findUrlPasswords(text, true) },
   { type: 'PASSWORD', find: findUserPasswords },
   { type: 'PASSWORD', find: findMysqlPasswords },
   optionValues('PASSWORD', 'password|passwd'),
@@ -879,31 +1122,16 @@ const DETECTORS: readonly Detector[] = [
   optionValues('SECRET', 'secret|api-key|apikey'),
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
-  byPattern(
-    'CARD',
-    /(?<![0-9A-Za-z])(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,7}|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9A-Za-z])/dg,
-    0,
-    isCard,
-  ),
-  // The local part has at most 64 characters (RFC 5321), a label at most 63: the bounds keep the search linear.
-  byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}(?![A-Za-z0-9-])/dg),
-  byPattern(
-    'IP',
-    /(?<![0-9.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9]|\.[0-9])/dg,
-    0,
-    (value) => !value.startsWith('127.') && value !== '0.0.0.0',
-  ),
+  { type: 'PHONE', find: findCodedPhones },
+  CARD,
+  EMAIL,
+  IP,
   byPattern(
     'HOST',
     /(?<![A-Za-z0-9.-])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)(?![A-Za-z0-9-]|\.[A-Za-z0-9])/dgi,
   ),
-  byPattern(
-    'PHONE',
-    /(?<![A-Za-z0-9+_.-])(?:\+[0-9]{1,3}[ .-]?)?(?:\([0-9]{2,5}\)[ .-]?)?[0-9]{2,5}(?:[ .-][0-9]{2,4}){1,4}(?![0-9]|[.-][0-9])/dg,
-    0,
-    isPhone,
-  ),
-  byPattern('DOCUMENT', new RegExp(`${NOT_A_LETTER_BEFORE}(?:passport|SSN|tax id|${RU_DOCUMENT})[^0-9\\n]{0,30}([0-9][0-9 -]{5,16}[0-9])`, 'dgi'), 1),
+  PHONE_IN_GROUPS,
+  { type: 'DOCUMENT', find: findDocuments },
   byPattern(
     'BIRTH_DATE',
     new RegExp(`${NOT_A_LETTER_BEFORE}(?:date of birth|DOB|born(?: on)?|birthday|${RU_BIRTH})[^0-9\\n]{0,6}(${DATE})`, 'dgi'),
@@ -929,6 +1157,7 @@ const ADDING_DETECTORS: readonly Detector[] = [
   { type: 'SECRET', find: findLineAssignments },
   { type: 'SECRET', find: findDeclarations },
   { type: 'SECRET', find: findDefines },
+  { type: 'PASSWORD', find: findUrlRests },
   optionValues('PASSWORD', 'db-password', true),
   optionValues('TOKEN', '(?:access|api|auth)-token', true),
   optionValues('SECRET', 'client-secret', true),
@@ -936,7 +1165,7 @@ const ADDING_DETECTORS: readonly Detector[] = [
 
 /** The values of command-forms.ts. They only widen or add to the finds of DETECTORS (findValues). */
 function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
-  const found: Found[] = []
+  const found = findUrlPasswords(text, false)
   /** `mayBeBare`: the value of the pattern is cut where it ends, unless a quote opens it or its user before it. */
   const add = (pattern: RegExp, typeOf: (value: string, name: string, before: string, end: number) => ValueType | null, mayBeBare = false): void => {
     for (const { indices, groups, index } of text.matchAll(pattern)) {
@@ -949,7 +1178,7 @@ function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
     }
   }
   const password = (value: string): ValueType | null => (isLiteral(value) ? 'PASSWORD' : null)
-  for (const pattern of [URL_WITHOUT_USER, MYSQL_QUOTED_PASSWORD]) add(pattern, password)
+  add(MYSQL_QUOTED_PASSWORD, password)
   for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD]) add(pattern, password, true)
   add(AUTHORIZATION_SCHEME, (value) => (value.length >= 8 && plausibleSecret(value) && hasDigit(value) ? 'TOKEN' : null), true)
   // A quoted text with spaces is a caption, as in findAssignments.
@@ -989,27 +1218,45 @@ const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
 /** The parts of `more` that no flag of `taken` covers, each a find, a `rest` when it is not the whole; their flags are set. */
 export function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
   const parts: Found[] = []
-  for (const { start, end, type } of more) {
+  for (const { start, end, type, rest } of more) {
     for (let at = start; at < end; at++) {
       const from = at
       while (at < end && taken[at] === 0) at++
       if (MARKS_ONLY.test(text.slice(from, at))) continue
-      parts.push(from === start && at === end ? { start, end, type } : { start: from, end: at, type, rest: true })
+      parts.push(from === start && at === end ? { start, end, type, ...(rest && { rest }) } : { start: from, end: at, type, rest: true })
       taken.fill(1, from, at)
     }
   }
   return parts
 }
 
-/** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
+/** So many characters of an own word go into one pattern: RegExp refuses one of tens of thousands, with the word in its error. */
+const PATTERN_LENGTH = 1000
+const WORD_BEFORE = String.raw`(?<![\p{L}\p{N}_])`
+const WORD_AFTER = String.raw`(?![\p{L}\p{N}_])`
+
+/**
+ * The Project's own words, each as a whole word in any case and any Unicode form; spaces inside an entry match any spaces. A
+ * very long one is looked for by its start, and the rest of it is read on from there.
+ */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
   for (const word of words) {
-    const parts = word.trim().split(/\s+/).filter(Boolean)
-    if (parts.length === 0) continue
-    const body = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
-    for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])`, 'giu'))) {
-      found.push({ start: match.index, end: match.index + match[0].length, type: 'WORD' })
+    const pieces = spellingPattern(word)
+    if (pieces.length === 0) continue
+    const isLast = (from: number): boolean => from + PATTERN_LENGTH >= pieces.length
+    const source = (from: number): string => pieces.slice(from, from + PATTERN_LENGTH).join('') + (isLast(from) ? WORD_AFTER : '')
+    const rests: RegExp[] = []
+    const head = new RegExp(WORD_BEFORE + source(0), 'giu')
+    for (let match = head.exec(text); match; match = head.exec(text)) {
+      let end: number | null = head.lastIndex
+      for (let from = PATTERN_LENGTH, at = 0; end !== null && from < pieces.length; from += PATTERN_LENGTH, at++) {
+        const rest = (rests[at] ??= new RegExp(source(from), 'iuy'))
+        end = matchesAt(text, rest, end) ? rest.lastIndex : null
+      }
+      if (end !== null) found.push({ start: match.index, end, type: 'WORD' })
+      // The start of a long word may stand inside another start of it.
+      head.lastIndex = end ?? match.index + 1
     }
   }
   return found
@@ -1028,11 +1275,17 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   const columns = findDumpValues(text)
     .filter(({ start, end, type }) => categories.has(VALUE_TYPES[type]) && !(VALUE_TYPES[type] === 'secrets' && isNameOfSecret(text.slice(start, end))))
     .map((found) => ({ ...found, rank: -1 }))
-  const candidates = columns.concat(
+  const candidates: (Found & { rank: number })[] = columns.concat(
     detectors.flatMap((detector, rank) =>
       categories.has(VALUE_TYPES[detector.type]) ? detector.find(text, bareEnd).map((found) => ({ ...found, rank })) : [],
     ),
   )
+  // `Kq9x@7Wz2@db.example.com` of a URL has no email in it: of `7Wz2@db.example.com` the part from the `@` on is left, a rest.
+  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end ? [end] : [])) : [])
+  for (const email of closing.size > 0 ? candidates.filter(({ type }) => type === 'EMAIL') : []) {
+    const at = text.indexOf('@', email.start)
+    if (closing.has(at)) Object.assign(email, { start: at, rest: true })
+  }
   candidates.sort((a, b) => a.rank - b.rank || b.end - b.start - (a.end - a.start) || a.start - b.start)
 
   // One flag per character of the text: taken by a placeholder or a kept find. A list of spans would be compared with
@@ -1041,10 +1294,10 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
   const forms = categories.has('secrets') ? findCommandForms(text, bareEnd).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
-  for (const { start, end, type } of candidates) {
+  for (const { start, end, type, rest } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
     taken.fill(1, start, end)
-    found.push({ start, end, type })
+    found.push({ start, end, type, ...(rest && { rest }) })
   }
   const joined = joinFinds(found, forms)
   if (!categories.has('secrets')) return joined

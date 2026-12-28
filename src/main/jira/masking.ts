@@ -63,9 +63,17 @@ export type TextPath = readonly (string | number)[]
 
 const count = (number: number): string => number.toLocaleString('en-US')
 const LEVEL = 'or choose another level of Masking in the settings of the Project.'
+/** What one table is for, in the refusals: an epic, or the question of a Code story (src/main/stories/ask-masking.ts). */
+export interface MaskedWhole {
+  name: string
+  /** What can be done when the table is full. */
+  full: string
+  /** Each spelling of a value has a placeholder of its own, for a text that comes back as it stood (HistoryMasker). */
+  spelled?: true
+}
+const EPIC: MaskedWhole = { name: 'this epic', full: 'Unlink the epic and start work on it again: Masking then begins anew.' }
 /** The values of texts that are gone are looked for too, as long as the Jira link stands. */
-const fullTable = (values: number): Error =>
-  new Error(`Masking keeps ${count(values)} values of this epic, also those of earlier texts, and looks for all of them. Unlink the epic and start work on it again: Masking then begins anew.`)
+const fullTable = (values: number, { name, full }: MaskedWhole): Error => new Error(`Masking keeps ${count(values)} values of ${name}, also those of earlier texts, and looks for all of them. ${full}`)
 const tooMuchIn = ({ what, way }: TextPlace, length: number, { different, times }: Hits): Error =>
   new Error(
     different === 0
@@ -130,11 +138,15 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   return mine
 }
 
+/** Where the table is kept: the store of the Jira links, or the memory of one request. */
+export type MaskedStore = Pick<JiraStore, 'table' | 'saveTable'>
+
 export class JiraMasker {
   /** `folder`: the Project's, the key its settings are read under; `read` throws when they cannot be read. */
   constructor(
     private readonly folder: string,
     private readonly read: () => ReadMaskingSettings,
+    private readonly whole: MaskedWhole = EPIC,
   ) {}
 
   /** The settings; throws when they, or the own words they hide, cannot be read. */
@@ -166,16 +178,16 @@ export class JiraMasker {
    * `placeOf` says where a text of Jira stands, and then the bounds hold; without it `value` is a short one of the models.
    * Two at once for one link go one after the other.
    */
-  masked<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
+  masked<T>(store: MaskedStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
     return inTurn(`${this.folder}\n${id}`, () => this.maskedAlone(store, id, value, keep, check, placeOf))
   }
 
-  private async maskedAlone<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
+  private async maskedAlone<T>(store: MaskedStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
     const settings = this.settings()
     if (settings.mode === 'detect' || enabledCategories(settings.level, settings.categories).size === 0) return value
     const table = store.table(id)
     const before = JSON.stringify(table.snapshot())
-    const over = (): HistoryMasker => new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id }, '', { ...settings, mode: 'mask' })
+    const over = (): HistoryMasker => new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id }, '', { ...settings, mode: 'mask' }, this.whole.spelled)
     const kept = new Set(keep)
     const texts: { text: string; name?: string; path: TextPath }[] = []
     mapTexts(value, kept, (text, path, name) => {
@@ -217,7 +229,7 @@ export class JiraMasker {
       for (const [at, { text, path }] of texts.entries()) {
         const mine = hits[at] ?? NO_HITS
         if (!tooMuch(text.length, mine, values)) continue
-        throw tooMuch(text.length, mine, now) ? tooMuchIn(placeOf(path), text.length, mine) : fullTable(values)
+        throw tooMuch(text.length, mine, now) ? tooMuchIn(placeOf(path), text.length, mine) : fullTable(values, this.whole)
       }
     }
     const known = valuesOf()
@@ -233,10 +245,10 @@ export class JiraMasker {
     const values = valuesOf()
     bound(hits, values, present.size)
     if (placeOf !== undefined && values > MAX_VALUES) {
-      if (present.size <= MAX_VALUES) throw fullTable(values)
+      if (present.size <= MAX_VALUES) throw fullTable(values, this.whole)
       const most = hits.reduce((best, { different }, at) => (different > (hits[best]?.different ?? 0) ? at : best), 0)
       const { what, way } = placeOf(texts[most]?.path ?? [])
-      throw new Error(`Masking found ${count(present.size)} different values to hide in this epic, and takes ${count(MAX_VALUES)}. The most of one text, ${count(hits[most]?.different ?? 0)}, stand in ${what}. ${way}, ${LEVEL}`)
+      throw new Error(`Masking found ${count(present.size)} different values to hide in ${this.whole.name}, and takes ${count(MAX_VALUES)}. The most of one text, ${count(hits[most]?.different ?? 0)}, stand in ${what}. ${way}, ${LEVEL}`)
     }
     // Made anew: it looks for the values the first reading found.
     const second = await ready(present)

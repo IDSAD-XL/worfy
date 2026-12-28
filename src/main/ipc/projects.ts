@@ -69,7 +69,7 @@ import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../pr
 import { projectHolds } from '../projects/holds'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
-import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
+import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, wordsRefusal, writeProjectWords, type ProjectWordStore } from '../projects/settings'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
@@ -631,6 +631,8 @@ export default [
   }),
 
   defineHandler(projectsMaskingWordsSet, ({ id, words }) => {
+    const refusal = wordsRefusal(projectWords(), store.get(id).id, words)
+    if (refusal !== null) throw new Error(refusal)
     const saved = writeProjectWords(projectWords(), store.get(id).id, words)
     // «Save» writes the settings first and tells them, and the words after that: who asks what Masking hides has to ask
     // again now (the shield of a message, Triage of a Jira epic). The list itself is not told.
