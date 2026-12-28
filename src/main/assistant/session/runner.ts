@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import type { LimitsState } from '../../../shared/agent/limits'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget'
+import { withoutGithubTokens } from '../../../shared/terminal-ai/redact'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { WakeLoop } from '../wake/loop'
 import type { AssistantWake, WakeReason } from '../wake/planner'
@@ -143,7 +144,9 @@ export class AssistantSessions {
     const run = { sessionId, wakeId: wake.id, reason: wake.reason }
     if (played === null) return { ...run, outcome: 'stopped', text: null }
     const { limits, now } = this.options.chat
-    return { ...run, outcome: outcomeOf(played), text: played.result?.event.text ?? null, trouble: troubleOf(played, began, limits(), now()) }
+    const text = played.result?.event.text ?? null
+    // The Chat may run gh (worfy-polish ticket 556): a token of GitHub it reads does not go on into the window and its file.
+    return { ...run, outcome: outcomeOf(played), text: text === null ? null : withoutGithubTokens(text), trouble: troubleOf(played, began, limits(), now()) }
   }
 
   /** The user's next message starts a new conversation. */

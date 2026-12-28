@@ -108,6 +108,7 @@ describe('the Chat that may do everything', () => {
       HOME: '/home/someone',
       WORFY_SESSION_KIND: 'assistant-chat',
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1',
+      CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
       CLAUDE_CODE_DISABLE_CRON: '1',
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',
@@ -122,7 +123,7 @@ describe('the Chat that may do everything', () => {
 
   it("closes worfy's own keys and tokens to its file tools, by path", () => {
     expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Bash(gh auth token:*)']) } })
-    expect(secretFileRules(['C:\\Users\\me\\AppData\\worfy (dev)'], 'win32')).toContain('Read(//c/Users/me/AppData/worfy ?dev?/link/secrets.json*)')
+    expect(secretFileRules(['C:\\Users\\someone\\AppData\\worfy (dev)'], 'win32')).toContain('Read(//c/Users/someone/AppData/worfy ?dev?/link/secrets.json*)')
   })
 })
 

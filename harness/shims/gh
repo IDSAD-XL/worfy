@@ -1,0 +1,15 @@
+#!/bin/sh
+# gh of the Chat of worfy's Assistant: the real gh, under the GitHub account of the Project whose folder it runs in
+# (account.sh). What only looks at gh itself runs as it is: `gh auth`, by which the user puts a login right and through
+# which git asks for a password, the help and the version.
+shims=${0%/*}
+. "$shims/account.sh"
+worfy_program gh "$shims" || {
+    echo 'worfy: gh is not installed, or is not in PATH.' >&2
+    exit 127
+}
+case ${1-} in
+    '' | auth | help | version | completion | config | -*) ;;
+    *) worfy_use_account "$PWD" "$program" ;;
+esac
+exec "$program" "$@"

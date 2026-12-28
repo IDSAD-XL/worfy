@@ -46,8 +46,13 @@ export const CHAT_QUESTION_UNANSWERED =
 /** The tools of a screen the chat does not have (questions with options, plans to approve), and those that work on after the answer. */
 export const CHAT_DISALLOWED_TOOLS: readonly string[] = Object.freeze(['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'ScheduleWakeup', 'Monitor', 'Workflow'])
 
-/** The variables of a Claude Code that ends with its answer and takes `@path` of its prompt as text. */
+/**
+ * The variables of a Claude Code that ends with its answer and takes `@path` of its prompt as text. Its shell returns to
+ * the Assistant's folder after each command: the hooks of the Harness go by the folder it stands in, and a chat left in a
+ * Project's folder would be held by the gate of another Session's work there (harness/hooks/stop.mjs).
+ */
 export const CHAT_ENV: Readonly<Record<string, string>> = Object.freeze({
+  CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1',
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
   CLAUDE_CODE_DISABLE_CRON: '1',
   CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1',

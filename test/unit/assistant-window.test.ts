@@ -14,7 +14,7 @@ import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent } from '../../src/shared/assistant/attention'
 import type { LinkedMachineWaits, LinkedWaits } from '../../src/shared/assistant/linked'
 import type { AssistantProposal } from '../../src/shared/assistant/proposals'
-import { ASSISTANT_NOTE_TITLE, isUrgentItem, SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
+import { ASSISTANT_NOTE_TITLE, CHAT_DOES_MORE, isUrgentItem, SUMMARY_HOURS, type AssistantView, type ChatQuestion } from '../../src/shared/assistant/window'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { sessionAttention } from '../../src/main/assistant/core/sources'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
@@ -57,7 +57,7 @@ interface World {
   book: ProposalBook
   journal: ActionJournalLine[]
   started: { projectId: string; text: string }[]
-  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
+  assistant: { said: string[]; answer: (text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void) => Promise<AssistantRunLike> | null; compacting?: boolean } | null
   /** How many new conversations the window asked for, and what it told the user's conversation (worfy-polish 371). */
   newChats: number
   told: { reason: string; text: string }[]
@@ -873,6 +873,43 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     w.assistant = answering('Hello.', false)
     await say(w, 'Second')
     expect(w.window.view().conversation.filter((message) => message.line !== undefined)).toEqual([])
+  })
+
+  // worfy-polish ticket 556.
+  it('a conversation from before the chat could do everything gets one note of worfy above the message, and no line', async () => {
+    const file = windowStatePath(mkdtempSync(join(temp, 'note-')))
+    const w = world({}, { store: windowStateFile(file) })
+    w.assistant = answering()
+    await say(w, 'First')
+    w.assistant = {
+      said: [],
+      answer: (_text, onNew) => {
+        onNew({ lost: false, doesMore: true })
+        return Promise.resolve({ outcome: 'answered', text: 'Yes.' })
+      },
+    }
+    await say(w, 'Second')
+    const { conversation } = w.window.view()
+    expect(conversation.map((message) => (message.note === true ? 'note' : message.text))).toEqual(['First', 'Yes.', 'note', 'Second', 'Yes.'])
+    expect(conversation[2]).toMatchObject({ text: CHAT_DOES_MORE, who: 'assistant', state: 'done' })
+    expect(conversation.some((message) => message.line !== undefined)).toBe(false)
+    // Kept, and a worfy that does not know the note reads the rest of the file: every other key is a message's.
+    const [, , note] = windowStateFile(file).read().conversation
+    expect(Object.keys(note!).sort()).toEqual(['at', 'id', 'note', 'rating', 'reason', 'state', 'text', 'who'])
+  })
+
+  it('the view has what Claude Code asks in the chat while it is open, and the answer goes to it (worfy-polish 556)', () => {
+    const asked: ChatQuestion[] = [
+      { type: 'permission_request', requestId: 'r-1', toolUseId: 'toolu_1', suggestions: [], toolName: 'Bash', subject: 'rm -rf *', title: 'Claude wants to run rm -rf *', description: null, input: { command: 'rm -rf *' }, options: [{ id: 'o-1', kind: 'deny', label: 'Deny' }], blockedPath: null },
+    ]
+    const answer = vi.fn((requestId: string) => requestId === 'r-1')
+    const w = world({}, { questions: { open: () => asked, answer } })
+    expect(w.window.view().questions).toEqual(asked)
+    expect(w.window.answerQuestion('r-1', 'o-1')).toBe(true)
+    expect(answer).toHaveBeenCalledWith('r-1', 'o-1')
+    asked.splice(0)
+    expect(w.window.view()).not.toHaveProperty('questions')
+    expect(world().window.answerQuestion('r-1', 'o-1')).toBe(false)
   })
 
   it('an older worfy reads the line as a message, and this one reads a file with no lines', () => {
