@@ -463,6 +463,18 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
     expect((await asks(makeWindow(2), ALPHA)).asks.map((ask) => ask.sent?.state)).toEqual(['sent', 'sent'])
   })
 
+  it('keeps «Sent» of Ticket 0 through a restart of the hub too (worfy-polish ticket 543)', async () => {
+    change(ALPHA, (sources) => {
+      sources.tickets = [ticket(0)]
+    })
+    const window = makeWindow(1)
+    expect((await asks(window, ALPHA)).asks.map((ask) => ask.target)).toEqual([{ kind: 'ticket', epic: 'worfy-memory', num: 0 }])
+    expect(await call('asks.answerSent', window, { projectId: ALPHA, epic: 'worfy-memory', num: 0 })).toEqual({ ok: true, value: undefined })
+    hub.close()
+    hub = new Hub(sources())
+    expect((await asks(makeWindow(2), ALPHA)).asks.map((ask) => ask.sent?.state)).toEqual(['sent'])
+  })
+
   it('asks.answerSent from a window keeps «Sent» (worfy-project-panel ticket 07); a Project kept on this Machine does not exist for a Linked machine', async () => {
     localOnly = new Set([BETA])
     state.set(ALPHA, { ...empty(), tickets: [ticket(4)] })
