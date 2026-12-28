@@ -921,17 +921,9 @@ const silentCheck = () => {
     const read = (src, start, earlier, depth, outer) => {
         const { flat, bodies: own } = flattenHeredocs(src)
         const bodies = [...outer, ...own]
-        // a `cd` inside `( … )` ends with it: the folder of each level of nesting
-        const depths = depthsOf(maskQuotes(flat))
-        const levels = [start]
-        let last = 0
+        const folders = foldersIn(flat, start)
         for (const words of lex(flat)) {
-            const level = depths[words.at]
-            let low = level
-            for (; last <= words.at; last++) low = Math.min(low, depths[last])
-            levels.length = Math.min(levels.length, low + 1)
-            while (levels.length < level + 1) levels.push(levels[levels.length - 1])
-            const at = levels[level]
+            const at = folders.of(words)
             const dir = at.dir
             const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named), mayWrite: (file) => mayWriteText(seen, file) }
             const piped = /(^|[^|])\|&?\s*$/.test(flat.slice(0, words.at))
@@ -941,7 +933,7 @@ const silentCheck = () => {
             else if (words[0] === "export") words.slice(1).forEach(setVar)
             const w = pastWrappers(words)
             const prog = programName(w[0] ?? "")
-            if (CHANGES_FOLDER.test(prog)) levels[level] = changeFolder(at, prog, w.slice(1))
+            if (CHANGES_FOLDER.test(prog)) folders.move(changeFolder(at, prog, w.slice(1)))
             else if (prog === "git") gitCommand(w.slice(1), at, checks, bodies, index, before)
             else if (prog === "gh") ghCommand(w.slice(1), at, checks, bodies, before)
             else if (depth < 4 && AREA_SHELLS.test(prog)) {
@@ -1115,6 +1107,26 @@ function intoFolder(at, word) {
     if (/[$`*?[{]|^~/.test(p) && !fs.existsSync(dir)) return { ...at, sure: false }
     return { ...at, dir, sure: at.sure || path.isAbsolute(p) }
 }
+// The folder of each command of `flat`, asked in order: of(words) — where it runs; move(at) — where that command leaves
+// the shell. A `cd` inside `( … )` ends with it.
+function foldersIn(flat, start) {
+    const depths = depthsOf(maskQuotes(flat))
+    const levels = [start]
+    let last = 0
+    return {
+        of(words) {
+            const level = depths[words.at]
+            let low = level
+            for (; last <= words.at; last++) low = Math.min(low, depths[last])
+            levels.length = Math.min(levels.length, low + 1)
+            while (levels.length < level + 1) levels.push(levels[levels.length - 1])
+            return levels[level]
+        },
+        move(at) {
+            levels[levels.length - 1] = at
+        },
+    }
+}
 function changeFolder(at, prog, args) {
     const back = { dir: at.dir, sure: at.sure }
     if (prog === "popd") return at.stack.length ? { ...at, ...at.stack[at.stack.length - 1], stack: at.stack.slice(0, -1), prev: back } : at
@@ -1256,9 +1268,9 @@ function lex(src, aside = []) {
         pushWord()
         dropNext = false
         words = pastKeywords(words)
-        const last = cases.length - 1
         if (words.length === 1 && words[0] === "esac") cases.pop()
-        else if (cases[last] === true) {
+        const last = cases.length - 1
+        if (cases[last] === true) {
             if (words.length) words.unshift("case")
             // the first `)` ends the patterns
             if (src[i] === ")") cases[last] = false
@@ -2521,8 +2533,9 @@ function substitutionsOf(word) {
 function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
     const flat = flattenHeredocs(src)
     const all = depth === 0 ? flat.bodies : bodies
-    let at = startAt(dir)
+    const folders = foldersIn(flat.flat, startAt(dir))
     for (const words of lex(flat.flat)) {
+        dir = folders.of(words).dir
         const before = new Set(named)
         for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
         const piped = /(^|[^|])\|&?\s*$/.test(flat.flat.slice(0, words.at))
@@ -2537,8 +2550,7 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
         if (!w.length) continue
         const prog = baseName(w[0]).toLowerCase()
         if (CHANGES_FOLDER.test(prog)) {
-            at = changeFolder(at, prog, w.slice(1))
-            dir = at.dir
+            folders.move(changeFolder(folders.of(words), prog, w.slice(1)))
             continue
         }
         if (depth < 4 && AREA_SHELLS.test(prog)) {
@@ -2635,6 +2647,7 @@ function ghMerge(c, moved, asks) {
     }
     if (pos[0] === "api") return ghApiMerge(c, args.slice(args.indexOf("api") + 1))
     if (pos[0] !== "pr" || pos[1] !== "merge") return
+    repo &&= repo.replace(SHELL_VARIABLE, (m, braced, bare) => (typeof c.vars[braced ?? bare] === "string" ? c.vars[braced ?? bare] : m))
     const target = pos[2]
     const url = typeof target === "string" ? target.match(/\/pull\/(\d+)(\/|$)/) : null
     const found = mergeProject(c.dir, repoOf(repo) || (url ? repoOf(target) : null))
@@ -2681,10 +2694,10 @@ function ghMerge(c, moved, asks) {
         )
     // land judges the PR of that number in a registered checkout: for a repository none has, it would judge the PR of the
     // same number of this project
-    const other = repoOf(repo) || (url ? repoOf(target) : null)
+    const other = repo ? repoOf(repo) || repo : url ? repoOf(target) : null
     if (other && !endpointCheckouts(`repos/${other}/`, c.dir).length)
         deny(
-            `${said} merges in ${other}, which no registered checkout has as a remote: the guard cannot ask land about a PR there, and for a merge it fails closed. ` +
+            `${said} merges in ${other}, which is no remote of a registered checkout: the guard cannot ask land about a PR there, and for a merge it fails closed. ` +
                 `Name the PR and the repository in your report. ${LAND_STEP}.`,
             "merge-outside-land"
         )
@@ -2909,13 +2922,14 @@ function gitPush(c) {
 
 // The branches a push lands on or removes, as written with what the command set expanded; a branch of the current one
 // ($(git branch --show-current), HEAD, no refspec) is read from git. A name behind a variable it cannot read is left out.
+const SHELL_VARIABLE = /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g
 function pushTargets(push, vars) {
     let current
     const currentBranch = () => (current ??= gitOut(push.dir, ["symbolic-ref", "--short", "-q", "HEAD"]))
     const expand = (s) =>
         s
             .replace(/\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(-q\s+)?--short\s+(-q\s+)?HEAD)\s*\)/g, () => currentBranch())
-            .replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (m, braced, bare) => (typeof vars[braced ?? bare] === "string" ? vars[braced ?? bare] : m))
+            .replace(SHELL_VARIABLE, (m, braced, bare) => (typeof vars[braced ?? bare] === "string" ? vars[braced ?? bare] : m))
     const out = []
     const add = (ref) => {
         const r = expand(ref)

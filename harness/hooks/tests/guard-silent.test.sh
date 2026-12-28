@@ -144,6 +144,186 @@ git -C "$R" add -f .scratch
 expect "silent: a staged .scratch file under a clean message -> deny" deny "$R" 'git commit -m "Fix it"' 'index file names .scratch/checkout-flow/n.md'
 git -C "$R" rm -rq --cached .scratch && rm -rf "$R/.scratch"
 
+# --- the repository a command writes into ------------------------------------------------------------
+# The folder is read as the shell of the command reads it: `~`, $HOME, $PWD, a variable of the command, pushd and popd.
+# S and F: the Silent and the Full repository, both under a home folder the shell can name.
+S="$HOME/s"; F="$HOME/f"
+cp "$HARNESS_HOME/gate/config.json" "$T/config.folders"
+for r in "$S" "$F"; do git init -q -b main "$r" && echo 'export const d = 4' >"$r/d.ts" && git -C "$r" add -A && git -C "$r" commit -q -m init; done
+node -e 'const fs = require("fs"), [f, s, full] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f, "utf8"))
+c.repos.push({ key: "s1", match: s, profile: "sp", pm: "npm", root: {}, workspace: {} }, { key: "f1", match: full, profile: "fp", pm: "npm", root: {}, workspace: {} })
+fs.writeFileSync(f, JSON.stringify(c))' "$HARNESS_HOME/gate/config.json" "$S" "$F"
+mkdir -p "$S/sub" "$T/none"
+while IFS='|' read -r from c; do
+    dir="$T/none"; [ "$from" = full ] && dir="$F"; [ "$from" = silent ] && dir="$S"
+    expect "folder: from $from: $c -> deny" deny "$dir" "$c -m 'Ticket 05'" 'Ticket 05'
+done <<CASES
+none|cd "\$HOME/s" && git commit
+none|cd "\${HOME}/s" && git commit
+none|cd ~/s && git commit
+none|git -C ~/s commit
+none|git -C "\$HOME/s" commit
+none|W=$S; git -C "\$W" commit
+none|W=$S; cd "\$W/sub" && git commit
+none|W=~/s && cd \$W && git commit
+none|pushd ~/s && git commit
+none|pushd ~/s >/dev/null; pushd ~/f; popd; git commit
+none|cd ~/s && cd ~/f && cd - && git commit
+none|cd ~ && cd s && git commit
+none|cd ~/s && cd "\$PWD/sub" && git commit
+none|cd -- ~/s && git commit
+none|cd -P ~/s && git commit
+none|git -C ~ -C s commit
+silent|(cd ~/f && git status); git commit
+silent|(cd ~/f; ls); git commit --amend
+silent|cd "\$UNKNOWN_DIR" && git commit
+silent|cd "\$(git rev-parse --show-toplevel)" && git commit
+silent|git -C "\$UNKNOWN_DIR" commit
+silent|cd ~nobody-here/x && git commit
+silent|cd sub* && git commit
+silent|cd ../made-by-this-command && git commit
+silent|pushd +1; git commit
+silent|cd -; git commit
+silent|cd "\$UNKNOWN_DIR"; cd x; git commit
+CASES
+while IFS='|' read -r from c; do
+    dir="$T/none"; [ "$from" = full ] && dir="$F"; [ "$from" = silent ] && dir="$S"
+    expect "folder: from $from: $c -> allow" allow "$dir" "$c -m 'Ticket 05'"
+done <<CASES
+silent|cd ~/f && git commit
+silent|cd "\$HOME/f" && git commit
+silent|git -C ~/f commit
+silent|W=$F; git -C "\$W" commit
+silent|pushd ~/f; git commit
+silent|cd "\$UNKNOWN_DIR"; cd ~/f && git commit
+full|cd "\$UNKNOWN_DIR" && git commit
+full|git -C "\$UNKNOWN_DIR" commit
+full|(cd ~/s && git status); git commit
+none|cd "\$UNKNOWN_DIR" && git commit
+CASES
+expect "folder: a clean commit in a folder that cannot be told -> allow" allow "$S" 'cd "$UNKNOWN_DIR" && git commit -m "Fix the button"'
+# The merge rules read the folder by the same steps; Git Bash names a drive /c/….
+if command -v cygpath >/dev/null 2>&1; then
+    expect "folder: cd /c/… in Git Bash -> deny" deny "$T/none" "cd $(cygpath -u "$S") && git commit -m 'Ticket 05'" 'Ticket 05'
+    expect "folder: git -C /c/… in Git Bash -> deny" deny "$T/none" "git -C $(cygpath -u "$S") commit -m 'Ticket 05'" 'Ticket 05'
+fi
+# From the folder above the repositories of a project, a folder that cannot be told counts as each of them.
+mkdir -p "$T/above"; for r in one two; do git init -q -b main "$T/above/$r"; done
+mkdir -p "$HARNESS_HOME/projects/sa"
+printf '{"schema":2,"name":"sa","mode":"silent","attribution":"off","workflow":{"folder":"%s"},"tickets":{"root":".scratch/"}}\n' "$WF" >"$HARNESS_HOME/projects/sa/profile.json"
+node -e 'const fs = require("fs"), [f, w] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f, "utf8"))
+for (const r of ["one", "two"]) c.repos.push({ key: "sa-" + r, match: w + "/" + r, profile: "sa", pm: "npm", root: {}, workspace: {} })
+fs.writeFileSync(f, JSON.stringify(c))' "$HARNESS_HOME/gate/config.json" "$T/above"
+expect "folder: from above a project's repositories, a folder that cannot be told -> deny" deny "$T/above" "cd \"\$UNKNOWN_DIR\" && git commit -m 'Ticket 05'" 'Ticket 05'
+
+# --- every spelling of a branch name and of a PR text ------------------------------------------------
+while IFS= read -r c; do
+    expect "spelling: $c -> deny" deny "$S" "$c" 'carries traces'
+done <<'CASES'
+gh -R o/r pr create --title Fix --body 'Ticket 05'
+gh --repo o/r pr create --title Fix --body 'Ticket 05'
+gh --repo=o/r pr create --title Fix --body 'Ticket 05'
+gh pr -R o/r create --title Fix --body 'Ticket 05'
+gh pr -Ro/r create --title Fix --body 'Ticket 05'
+gh pr create -R o/r --title Fix --body 'Ticket 05'
+gh pr new --title Fix --body 'Ticket 05'
+gh pr create -t'Ticket 05' -b x
+gh pr create -t='Ticket 05' -b x
+gh pr create -b'Ticket 05' -t x
+gh pr create -dt 'Ticket 05' -b x
+gh pr create -db'Ticket 05' -t x
+gh pr comment 5 -b'Ticket 05'
+gh pr review 5 -cb 'Ticket 05'
+gh pr review 5 --comment --body 'Ticket 05'
+gh pr review 5 -ab'Ticket 05'
+gh pr merge 5 -st 'Ticket 05'
+gh pr merge 5 --subject 'Ticket 05'
+gh pr close 5 -c 'Ticket 05'
+gh pr close 5 --comment 'Ticket 05'
+gh pr reopen 5 -c'Ticket 05'
+gh pr edit 5 -t'Ticket 05'
+git checkout -qb checkout-flow/05
+git checkout -bcheckout-flow/05
+git checkout -qB checkout-flow/05
+git checkout --orphan=checkout-flow/05
+git switch -qc checkout-flow/05
+git switch -ccheckout-flow/05
+git switch --create=checkout-flow/05
+git switch --force-create checkout-flow/05
+git worktree add -fb checkout-flow/05 ../w
+CASES
+while IFS= read -r c; do
+    expect "spelling: $c -> allow" allow "$S" "$c"
+done <<'CASES'
+gh -R o/r pr create --title Fix --body 'The state is kept now'
+gh -R o/r pr list --search 'Ticket 05'
+gh pr view 5 --json title
+gh pr create -t'Fix the button' -b'Keep the state' -l 'Ticket 05'
+gh pr create -a 'Ticket 05' -t Fix -b Body
+gh pr review 5 -a
+git checkout -q main
+git checkout -qb fix/button
+git checkout -- checkout-flow/05
+git switch -q main
+git switch -qc fix/button
+git log -b checkout-flow/05
+CASES
+# The repository the PR is in decides, as for gh api: by -R, by --repo and by the address of the PR.
+git -C "$S" remote add origin git@github.com:acme/shop.git; git -C "$F" remote add origin https://github.com/acme/full.git
+expect "spelling: from outside, -R names a Silent project -> deny" deny "$T/none" "gh -R acme/shop pr comment 3 --body 'Ticket 05'" 'Ticket 05'
+expect "spelling: from outside, -R with a host -> deny" deny "$T/none" "gh pr comment 3 -R github.com/acme/shop --body 'Ticket 05'" 'Ticket 05'
+expect "spelling: from outside, the address of the PR -> deny" deny "$T/none" "gh pr comment https://github.com/acme/shop/pull/3 --body 'Ticket 05'" 'Ticket 05'
+expect "spelling: from the Silent project, -R names the Full one -> allow" allow "$S" "gh pr comment 3 -R acme/full --body 'Ticket 05'"
+git -C "$S" remote remove origin; git -C "$F" remote remove origin
+
+# --- a text file the same command writes ------------------------------------------------------------
+# As for gh api: the guard reads the file before any part of the command runs.
+SPLIT='Write the file in one command, then send it in the next one'
+echo 'Fix the button' >"$T/old.md"
+while IFS= read -r c; do
+    c="${c//@N/$T/new.md}"; c="${c//@O/$T/old.md}"
+    expect "written by the command: $c -> deny" deny "$S" "$c" "$SPLIT"
+    expect "written by the command, a Full project: $c -> allow" allow "$F" "$c"
+done <<'CASES'
+echo 'Ticket 05' > @N; gh pr create --title x --body-file @N
+echo 'Ticket 05' > @N && git commit -F @N
+echo 'Ticket 05' > @O && git commit -F @O
+printf 'Ticket %s' 05 > @O; git commit --file=@O
+sed s/x/y/ d.ts > @N && gh pr edit 3 -F @N
+sed s/x/y/ d.ts | tee @O; gh pr comment 3 --body-file @O
+cp d.ts @O && git commit -F @O
+node -e "require('fs').writeFileSync('@O', 'Ticket 05')"; git commit -F @O
+python3 make.py --out=@O && git commit -F @O
+cat d.ts > @O && gh pr review 3 -c -F @O
+CASES
+expect "written by the command: a relative name after a cd -> deny" deny "$S" 'cd sub && echo "Ticket 05" > m.md && git commit -F m.md' "$SPLIT"
+expect "written by the command: git commit -F <(…) -> deny" deny "$S" 'git commit -F <(echo "Ticket 05")' 'could not be read'
+expect "written by the command: a missing file no part of it writes -> deny, check the path" deny "$S" "git commit -F $T/no-such.md" 'Check the path'
+# The usual way of an agent stays: a heredoc into the file, which the guard reads, then the commit.
+CAT_HD="cat > $T/new.md <<'EOF'"
+expect "written by the command: a clean heredoc into the file, then git commit -F -> allow" allow "$S" "$CAT_HD"$'\nFix the button\nEOF\n'"git commit -F $T/new.md"
+expect "written by the command: a clean heredoc by tee, then gh pr create -> allow" allow "$S" "tee $T/old.md <<'EOF'"$'\nFix the button\nEOF\n'"gh pr create --title x --body-file $T/old.md"
+expect "written by the command: a heredoc with a trace -> deny" deny "$S" "$CAT_HD"$'\nTicket 05\nEOF\n'"git commit -F $T/new.md" 'Ticket 05'
+expect "written by the command: a heredoc, then another write of the file -> deny" deny "$S" "$CAT_HD"$'\nFix\nEOF\n'"echo 'Ticket 05' >> $T/new.md; git commit -F $T/new.md" "$SPLIT"
+expect "written by the command: a heredoc through sed -> deny" deny "$S" "sed s/x/y/ > $T/old.md <<'EOF'"$'\nFix\nEOF\n'"git commit -F $T/old.md" "$SPLIT"
+echo 'see HANDOFF' >"$T/traced.md"
+expect "written by the command: a heredoc appended to a file with a trace -> deny" deny "$S" "cat >> $T/traced.md <<'EOF'"$'\nFix\nEOF\n'"git commit -F $T/traced.md" 'HANDOFF'
+while IFS= read -r c; do
+    expect "only read by the command: $c -> allow" allow "$S" "${c//@O/$T/old.md}"
+done <<'CASES'
+cat @O && git commit -F @O
+wc -l @O; test -s @O && git commit -F @O
+[ -f @O ] && git commit -F @O
+git add d.ts && git commit -F @O
+git diff --stat; git commit -F @O; rm -f @O
+grep -c x @O; gh pr create --title Fix --body-file @O
+CASES
+
+# --- the patterns of a case ---------------------------------------------------------------------------
+expect "case: a commit in a pattern's commands is read -> deny" deny "$S" 'case "$1" in go) git commit -m "Ticket 05" ;; esac' 'Ticket 05'
+expect "case: a pattern named git runs nothing -> allow" allow "$S" 'case "$1" in git) ls ;; esac'
+cp "$T/config.folders" "$HARNESS_HOME/gate/config.json"
+
 # --- gh api: writes into PRs and issues, GraphQL mutations ----------------------------------------
 # A reply, a review or a comment sent through `gh api` publishes text the same way `gh pr comment` does. The hook
 # only reads the command: no gh runs here, and nothing is sent anywhere.

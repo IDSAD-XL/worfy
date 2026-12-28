@@ -427,6 +427,47 @@ for cmd in 'ln -s ../node_modules build/nm' "ln -s ../.ssh $T/elsewhere/s2" 'ln 
     expect "a link to no area: $cmd -> allow" allow "$(bash_ "$cmd")"
 done
 
+# --- the patterns of a case run nothing, the commands after them do ------------------------------------------------
+while IFS= read -r cmd; do
+    expect "case: $cmd -> allow" allow "$(bash_ "$cmd")"
+done <<'CASES'
+case "$x" in security) echo a;; esac
+case "$x" in (security) echo a;; esac
+case $x in a|sudo) echo a;; crontab|b) echo b;; esac
+case x in a) echo a;& security) echo b;;& sudo) echo c;; esac
+case x in a) case y in sudo) ls;; esac;; security) ls;; esac
+for l in a b; do case $l in security) echo 1;; *) echo 2;; esac; done
+grep -n case docs/security
+echo case in security
+git commit -m "case x in security) y"
+CASES
+rule "case: a sudo in a case of several lines -> deny by os-settings" os-settings "$(bash_ 'case $x in
+  security)
+    sudo true
+    ;;
+esac')"
+expect "case: a multi-line case with a pattern security -> allow" allow "$(bash_ 'case $x in
+  security)
+    echo a
+    ;;
+  sudo | launchctl) echo b ;;
+esac')"
+while IFS= read -r cmd; do
+    rule "case: $cmd -> deny by os-settings" os-settings "$(bash_ "$cmd")"
+done <<'CASES'
+case x in x) sudo true;; esac
+case x in (x) sudo true;; esac
+case x in a) echo a;; x) sudo true;; esac
+case x in a|b) echo a; sudo true;; esac
+case x in a) echo a;; esac; sudo true
+case x in a) echo a;; esac && sudo true
+case x in esac; sudo true
+case x in a) case y in b) echo;; esac; sudo true;; esac
+case x in a) case y in b) echo;; esac;; x) sudo true;; esac
+case x in a) (sudo true);; esac
+\case x in sudo true; sudo true
+echo case x in; sudo true
+CASES
 # --- the writes behind a wrapper, of a download, of tar --------------------------------------------------------------
 rule "timeout 5 tee ~/.zshrc -> deny" shell-rc "$(bash_ 'echo x | timeout 5 tee ~/.zshrc')"
 rule "xargs rm -rf ~/.ssh -> deny" ssh "$(bash_ 'echo | xargs rm -rf ~/.ssh')"
