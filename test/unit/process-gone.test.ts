@@ -1,11 +1,11 @@
 // The record of a process that ended (src/main/diagnostics/process-gone.ts): Electron's
 // `render-process-gone` and `child-process-gone` events each become one JSON line in
 // <data root>/logs/process-gone.jsonl. Before it a crashed renderer left an empty window and nothing
-// else. The line holds the time, the kind of process, the reason and the exit code — never a path,
+// else. The line holds the time, the build, the kind of process, the reason and the exit code — never a path,
 // a URL or any text of a Session.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProcessGoneDeps } from '../../src/main/diagnostics/process-gone'
 import { dataRoot } from '../../src/main/storage/paths'
@@ -63,7 +63,7 @@ vi.mock('../../src/main/link/service', () => ({
   stopLinkOnQuit: vi.fn(),
 }))
 
-const { installProcessGone, processGoneLogPath } = await import('../../src/main/diagnostics/process-gone')
+const { installProcessGone, parseProcessGoneLine, PROCESS_GONE_MAX_BYTES, processGoneLogPath } = await import('../../src/main/diagnostics/process-gone')
 
 const scratch = mkdtempSync(join(tmpdir(), 'worfy-process-gone-'))
 afterAll(() => removeTestTree(scratch))
@@ -105,7 +105,7 @@ describe('installProcessGone', () => {
   it('writes one line when the process of a window ends: the time, the kind, the reason and the exit code', () => {
     const { emit, lines } = setup()
     emit('render-process-gone', window('file:///Applications/worfy.app/Contents/Resources/app.asar/out/renderer/index.html'), { reason: 'crashed', exitCode: 11 })
-    expect(lines()).toEqual([{ time: '2026-10-10T12:00:00.000Z', process: 'renderer', reason: 'crashed', exitCode: 11 }])
+    expect(lines()).toEqual([{ time: '2026-10-10T12:00:00.000Z', build: '-', process: 'renderer', reason: 'crashed', exitCode: 11 }])
   })
 
   it('writes one line when a child process ends: its type, its service, the reason and the exit code', () => {
@@ -113,8 +113,8 @@ describe('installProcessGone', () => {
     emit('child-process-gone', { type: 'GPU', reason: 'killed', exitCode: 9 })
     emit('child-process-gone', { type: 'Utility', reason: 'oom', exitCode: -1, serviceName: 'network.mojom.NetworkService', name: 'Network Service' })
     expect(lines()).toEqual([
-      { time: '2026-10-10T12:00:00.000Z', process: 'GPU', reason: 'killed', exitCode: 9 },
-      { time: '2026-10-10T12:00:01.000Z', process: 'Utility', reason: 'oom', exitCode: -1, service: 'network.mojom.NetworkService' },
+      { time: '2026-10-10T12:00:00.000Z', build: '-', process: 'GPU', reason: 'killed', exitCode: 9 },
+      { time: '2026-10-10T12:00:01.000Z', build: '-', process: 'Utility', reason: 'oom', exitCode: -1, service: 'network.mojom.NetworkService' },
     ])
   })
 
@@ -124,9 +124,9 @@ describe('installProcessGone', () => {
     emit('child-process-gone', { type: 'GPU', reason: 'crashed', exitCode: 5 })
     emit('render-process-gone', window('http://localhost:5173/'), { reason: 'killed', exitCode: 15 })
     expect(lines()).toEqual([
-      { time: '2026-10-10T12:00:00.000Z', process: 'renderer', reason: 'oom', exitCode: 137 },
-      { time: '2026-10-10T12:00:01.000Z', process: 'GPU', reason: 'crashed', exitCode: 5 },
-      { time: '2026-10-10T12:00:02.000Z', process: 'renderer', reason: 'killed', exitCode: 15 },
+      { time: '2026-10-10T12:00:00.000Z', build: '-', process: 'renderer', reason: 'oom', exitCode: 137 },
+      { time: '2026-10-10T12:00:01.000Z', build: '-', process: 'GPU', reason: 'crashed', exitCode: 5 },
+      { time: '2026-10-10T12:00:02.000Z', build: '-', process: 'renderer', reason: 'killed', exitCode: 15 },
     ])
     expect(readFileSync(log, 'utf8').endsWith('\n')).toBe(true)
   })
@@ -151,8 +151,8 @@ describe('installProcessGone', () => {
       .filter((line) => line !== '')
       .map((line) => Object.keys(JSON.parse(line) as object))
     expect(keys).toEqual([
-      ['time', 'process', 'reason', 'exitCode'],
-      ['time', 'process', 'reason', 'exitCode', 'service'],
+      ['time', 'build', 'process', 'reason', 'exitCode'],
+      ['time', 'build', 'process', 'reason', 'exitCode', 'service'],
     ])
   })
 
@@ -161,8 +161,8 @@ describe('installProcessGone', () => {
     emit('child-process-gone', { type: { toString: () => 'object' }, reason: undefined, exitCode: 'seven', serviceName: 42 })
     emit('child-process-gone', { type: 'x'.repeat(500), reason: '/Users/someone/Secret Project\nsecond line', exitCode: 1.5, serviceName: 'C:\\Users\\someone' })
     expect(lines()).toEqual([
-      { time: '2026-10-10T12:00:00.000Z', process: 'unknown', reason: 'unknown', exitCode: null },
-      { time: '2026-10-10T12:00:01.000Z', process: 'x'.repeat(80), reason: '?Users?someone?Secret Project?second line', exitCode: null, service: 'C??Users?someone' },
+      { time: '2026-10-10T12:00:00.000Z', build: '-', process: 'unknown', reason: 'unknown', exitCode: null },
+      { time: '2026-10-10T12:00:01.000Z', build: '-', process: 'x'.repeat(80), reason: '?Users?someone?Secret Project?second line', exitCode: null, service: 'C??Users?someone' },
     ])
   })
 
@@ -186,14 +186,63 @@ describe('installProcessGone', () => {
     expect(() => emit('render-process-gone', undefined, undefined)).not.toThrow()
     expect(() => emit('child-process-gone', null)).not.toThrow()
     expect(lines()).toEqual([
-      { time: '2026-10-10T12:00:00.000Z', process: 'renderer', reason: 'unknown', exitCode: null },
-      { time: '2026-10-10T12:00:01.000Z', process: 'unknown', reason: 'unknown', exitCode: null },
+      { time: '2026-10-10T12:00:00.000Z', build: '-', process: 'renderer', reason: 'unknown', exitCode: null },
+      { time: '2026-10-10T12:00:01.000Z', build: '-', process: 'unknown', reason: 'unknown', exitCode: null },
     ])
   })
 
   it('creates nothing until a process ends: installing it only subscribes', () => {
     const { log } = setup()
     expect(existsSync(join(log, '..'))).toBe(false)
+  })
+})
+
+describe('the size of the file', () => {
+  /** A file of `count` lines of the old form, without a build, numbered by their exit code. */
+  function filled(count: number, name: string): string {
+    const file = join(scratch, name, 'process-gone.jsonl')
+    mkdirSync(dirname(file), { recursive: true })
+    const line = (n: number): string => JSON.stringify({ time: '2026-10-10T12:00:00.000Z', process: 'renderer', reason: 'crashed', exitCode: n })
+    writeFileSync(file, Array.from({ length: count }, (_, n) => `${line(n)}\n`).join(''))
+    return file
+  }
+  const read = (file: string): ReturnType<typeof parseProcessGoneLine>[] => readFileSync(file, 'utf8').split('\n').filter((line) => line !== '').map(parseProcessGoneLine)
+
+  it('over 256 KB it is cut at the start to its last 500 lines, through a file that is gone after; new lines follow with their build', () => {
+    const file = filled(4_000, 'over')
+    expect(readFileSync(file).length).toBeGreaterThan(PROCESS_GONE_MAX_BYTES)
+    const { emit } = setup(file)
+    const kept = read(file)
+    expect(kept.map((line) => line?.exitCode)).toEqual(Array.from({ length: 500 }, (_, n) => 3_500 + n))
+    // The old lines read as before, without a build.
+    expect(kept[0]).toEqual({ time: '2026-10-10T12:00:00.000Z', process: 'renderer', reason: 'crashed', exitCode: 3_500 })
+    expect(readdirSync(dirname(file))).toEqual(['process-gone.jsonl'])
+    emit('child-process-gone', { type: 'GPU', reason: 'killed', exitCode: 9 })
+    expect(read(file).at(-1)).toMatchObject({ build: '-', process: 'GPU' })
+    expect(read(file)).toHaveLength(501)
+  })
+
+  it('a file under the limit stays byte for byte, however many lines it has', () => {
+    const file = filled(2_000, 'under')
+    const before = readFileSync(file, 'utf8')
+    expect(before.length).toBeLessThan(PROCESS_GONE_MAX_BYTES)
+    setup(file)
+    expect(readFileSync(file, 'utf8')).toBe(before)
+  })
+
+  it('a file that cannot be cut stays, said on the console, and the events are still written', () => {
+    const file = filled(4_000, 'blocked')
+    mkdirSync(`${file}.part`)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { emit } = setup(file)
+    expect(error).toHaveBeenCalledTimes(1)
+    emit('child-process-gone', { type: 'GPU', reason: 'killed', exitCode: 9 })
+    expect(read(file)).toHaveLength(4_001)
+  })
+
+  it('a line a crash cut off is no record', () => {
+    expect(parseProcessGoneLine('{"time":"2026-10-10T12:00')).toBeNull()
+    expect(parseProcessGoneLine('{"time":"2026-10-10T12:00:00.000Z"}')).toBeNull()
   })
 })
 

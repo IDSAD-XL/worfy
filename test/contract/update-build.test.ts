@@ -367,6 +367,76 @@ describe('UpdateBuilder', () => {
     expect(readFileSync(join(stable, 'Contents', 'Info.plist'), 'utf8')).toBe('the copy that runs\n')
   })
 
+  describe('the record of a failed build in worfy\'s log (worfy-insights ticket 01)', () => {
+    /** The `[update] build failed` lines printed while `run` runs, each split into its lines. */
+    async function failures(run: () => Promise<void>): Promise<string[][]> {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        await run()
+        return error.mock.calls.map(([text]) => String(text)).filter((text) => text.startsWith('[update] build failed')).map((text) => text.split('\n'))
+      } finally {
+        error.mockRestore()
+      }
+    }
+
+    it('names the step and its exit code, with the last 20 lines of its output and none of the step before', async () => {
+      const script = join(root, 'fails-long.mjs')
+      writeFileSync(script, "import process from 'node:process'\nfor (let n = 1; n <= 40; n += 1) process.stdout.write(`output ${n} ${'x'.repeat(n === 40 ? 900 : 0)}\\n`)\nprocess.exitCode = 7\n")
+      const builds = builder({ build: script })
+      const [record, ...more] = await failures(async () => {
+        builds.install(available(commit('A')))
+        await builds.settled()
+      })
+      expect(more).toEqual([])
+      expect(record![0]).toBe('[update] build failed: package, exit 7')
+      expect(record).toHaveLength(21)
+      expect(record!.slice(1, 3)).toEqual(['output 22 ', 'output 23 '])
+      expect(record!.at(-2)).toHaveLength(300)
+      expect(record!.at(-1)).toBe('node exited with 7')
+      const short = builder({ build: join(FIXTURES, 'build-fail.mjs') })
+      const [second] = await failures(async () => {
+        short.install(available(commit('B')))
+        await short.settled()
+      })
+      expect(second).toEqual(['[update] build failed: package, exit 1', expect.stringMatching(/^\$ node /) as string, 'build: tokens=none', 'fake build failed: electron-builder said no', 'node exited with 1'])
+    })
+
+    it('a build that fails before its first command, or after one that ended well, says so', async () => {
+      const bare = builder({ env: () => ({ ...processEnv(), PATH: join(root, 'nothing-here'), Path: join(root, 'nothing-here') }) })
+      const [none] = await failures(async () => {
+        bare.install(available(commit('A')))
+        await bare.settled()
+      })
+      expect(none![0]).toBe('[update] build failed: start, exit none')
+      expect(none!.at(-1)).toContain('not found on the PATH')
+      const script = join(root, 'builds-nothing.mjs')
+      writeFileSync(script, '')
+      const empty = builder({ build: script })
+      const [noApp] = await failures(async () => {
+        empty.install(available(commit('B')))
+        await empty.settled()
+      })
+      expect(noApp![0]).toBe('[update] build failed: package, exit 0')
+      expect(noApp!.at(-1)).toContain('after the build')
+    })
+
+    it('a build the quit stopped is no failure, and neither is one that is ready', async () => {
+      const builds = builder({ build: join(FIXTURES, 'build-hang.mjs') })
+      expect(
+        await failures(async () => {
+          builds.install(available(commit('A')))
+          await vi.waitFor(() => expect(traceLines()).toContain('build A'), { timeout: ms(10_000), interval: 50 })
+          builds.stop()
+          await builds.settled()
+          const ok = builder()
+          ok.install(available(commit('B')))
+          await ok.settled()
+          expect(readUpdateState(stateFile()).build.phase).toBe('ready')
+        }),
+      ).toEqual([])
+    })
+  })
+
   it('without pnpm on the PATH it is `failed` with `missing: [pnpm]`, and starts nothing', async () => {
     const only = join(root, 'only-git-and-node')
     const calls = join(root, 'calls.log')

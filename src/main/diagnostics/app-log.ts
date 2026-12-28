@@ -131,8 +131,11 @@ function plain(value: unknown): unknown {
   return typeof value === 'object' && value !== null ? (Array.isArray(value) ? '(array)' : '(object)') : value
 }
 
-/** Far more than a record keeps: a text of megabytes is not searched for secrets to its end. */
-const READ_CHARS = 64_000
+/**
+ * How much of a text is searched for secrets: twice what a record keeps, so a secret the record's limit cuts is still seen
+ * whole. No more: redactSecrets takes a second of main for 64,000 letters without a space, under 100 ms for these.
+ */
+const READ_CHARS = 2 * APP_LOG_TEXT_CHARS
 
 /** `text` as a record holds it: no control characters, no secret, no text of others the known messages quote, cut to size. */
 function cleaned(text: string, label: string): string {
@@ -182,7 +185,6 @@ export class AppLog {
 
   /** A call of console.warn or console.error: a labelled one is written, any other counted. */
   print(level: 'warn' | 'error', args: unknown[]): void {
-    if (this.writing) return
     const label = typeof args[0] === 'string' ? labelOf(args[0]) : null
     if (label === null) this.unlabelled += 1
     else this.write(level, label, () => format(...args.map(plain)))
