@@ -35,34 +35,49 @@ const LOOKS_MIN = 12
 
 const looksLikeKey = (value: string): boolean => value.length >= LOOKS_MIN && /^[\w.~+=-]+$/u.test(value) && /\d/u.test(value) && /[A-Za-z]/u.test(value)
 
-/** `value` as it stands and percent-decoded: a service may quote either. */
+/** How deep a value is looked into: `--header=X-Key: …` is two pairs, an address in the query of an address one more. */
+const DEPTH = 3
+/** What may be a name before `=` or `:`. */
+const NAME = /^-{0,2}[A-Za-z_][\w.-]*$/u
+/** The `=` a key of base64 ends with. */
+const PADDING = /^=*$/u
+
+/** `value` as it stands and percent-decoded, when that is another text: a service may quote either. */
 function forms(value: string): string[] {
   try {
-    return [value, decodeURIComponent(value)]
+    return [...new Set([value, decodeURIComponent(value)])]
   } catch {
     return [value]
   }
 }
 
-/** The keys in `value`, which stands under `name`; an address and `name=value` are looked into. */
-function keysIn(value: string, name: string): string[] {
-  const bare = value.replace(/^["']|["']$/gu, '')
-  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(bare) && URL.canParse(bare)) return keysOfAddress(new URL(bare))
-  const pair = /^([^=]+)=(.+)$/u.exec(bare)
-  if (pair !== null && /^-{0,2}[A-Za-z_][\w.-]*$/u.test(pair[1]!)) return keysIn(pair[2]!, pair[1]!)
-  return (KEY_NAME.test(name) && bare.length >= NAMED_MIN) || looksLikeKey(bare) ? [bare] : []
+/** The keys in `value`, which stands under `name`; an address, `name=value` and `name: value` are looked into. */
+function keysIn(value: string, name: string, depth = 0): string[] {
+  const bare = value.trim().replace(/^["']|["']$/gu, '')
+  if (depth < DEPTH && /^[a-z][a-z0-9+.-]*:\/\//iu.test(bare) && URL.canParse(bare)) return keysOfAddress(new URL(bare), depth + 1)
+  // The value of a name that says so, and what stands after a first word: `Bearer <key>`.
+  const named = KEY_NAME.test(name) && bare.length >= NAMED_MIN ? [bare, ...bare.split(/\s+/u).slice(1).filter((word) => word.length >= NAMED_MIN)] : []
+  const at = bare.search(/[=:]/u)
+  const pair = depth < DEPTH && at > 0 && NAME.test(bare.slice(0, at))
+  const found = [...named, ...(pair ? keysIn(bare.slice(at + 1), bare.slice(0, at), depth + 1) : [])]
+  if (found.length > 0) return found
+  // `<key>==` reads as a pair too. A pair of anything else is an ordinary option: `--transport=http2`.
+  return !pair || (bare[at] === '=' && PADDING.test(bare.slice(at))) ? bare.split(':').filter(looksLikeKey) : []
 }
 
-function keysOfAddress(url: URL): string[] {
+function keysOfAddress(url: URL, depth = 0): string[] {
   const query = [...url.search.slice(1).split('&'), ...url.hash.slice(1).split('&')].flatMap((part) => {
     const at = part.indexOf('=')
-    // `?<key>` with no name: the whole part.
-    return at === -1 ? (part.length >= LOOKS_MIN ? forms(part) : []) : forms(part.slice(at + 1)).flatMap((value) => keysIn(value, part.slice(0, at)))
+    // `?<key>` with no name, and `?<key>==`: the whole part.
+    if (at === -1) return part.length >= LOOKS_MIN ? forms(part) : []
+    if (PADDING.test(part.slice(at))) return forms(part).filter(looksLikeKey)
+    return forms(part.slice(at + 1)).flatMap((value) => keysIn(value, part.slice(0, at), depth))
   })
   // `https://<key>@host` has no password: the name is the key then.
   const user = url.password === '' ? url.username : looksLikeKey(url.username) ? url.username : ''
   const signIn = [url.password, user].filter((part) => part.length >= NAMED_MIN).flatMap(forms)
-  return [...signIn, ...query, ...url.pathname.split('/').flatMap(forms).filter(looksLikeKey)]
+  const path = url.pathname.split('/').flatMap(forms).flatMap((part) => part.split(':'))
+  return [...signIn, ...query, ...path.filter(looksLikeKey)]
 }
 
 /**

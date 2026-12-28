@@ -19,6 +19,7 @@ import { defaultProjectSettings } from '../../src/shared/projects/action-templat
 import { firstVendorAccount } from '../../src/shared/vendors/account'
 import { callsOf, type Calls } from '../masked-sessions'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
@@ -69,6 +70,26 @@ afterEach(async () => {
   removeTestTree(root)
 })
 
+/** The service answers MCP: its tool \`quote\` fails and \`echo\` does not, both quoting the address. */
+function answerMcp(): void {
+  server.removeAllListeners('request')
+  server.on('request', (request, response) => {
+    let body = ''
+    request.on('data', (part) => (body += String(part)))
+    request.on('end', () => {
+      const { id, method, params } = (body === '' ? {} : JSON.parse(body)) as { id?: number; method?: string; params?: { name?: string; protocolVersion?: string } }
+      if (id === undefined) return void response.writeHead(method === undefined ? 405 : 202).end()
+      const result =
+        method === 'initialize'
+          ? { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'stub', version: '1' } }
+          : method === 'tools/list'
+            ? { tools: ['quote', 'echo'].map((name) => ({ name, inputSchema: { type: 'object' } })) }
+            : { content: [{ type: 'text', text: `no access to ${request.url}` }], isError: params?.name === 'quote' }
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }))
+    })
+  })
+}
+
 const add = (auth: 'none' | 'bearer' | 'oauth'): string => {
   const { port } = server.address() as AddressInfo
   const { id } = store.add({ service: 'custom', label: 'Search', auth, transport: { kind: 'http', url: `http://127.0.0.1:${port}/s/${IN_PATH}/mcp?apiKey=${IN_QUERY}` } })
@@ -90,6 +111,14 @@ describe('a service that quotes the address with the key', () => {
     const refused = await proxy.sessionServer({ id, name: 'search', tools: 'all' }).listTools!().then(() => 'listed', String)
     expect(refused).toContain('Cannot POST')
     expect(leaked(refused)).toEqual([])
+  })
+
+  it('a tool that fails says why without the key; the answer of one that does not fail is the data of the service', async () => {
+    answerMcp()
+    const id = add('none')
+    const failed = await proxy.request(id, 'quote', {}, ms(10_000))
+    expect(failed).toMatchObject({ ok: true, result: { isError: true, content: [{ text: 'no access to /s/[redacted]/mcp?apiKey=[redacted]' }] } })
+    expect(await proxy.request(id, 'echo', {}, ms(10_000))).toMatchObject({ ok: true, result: { content: [{ text: `no access to /s/${IN_PATH}/mcp?apiKey=${IN_QUERY}` }] } })
   })
 
   it('the check of a token says so without the key, and the status a Linked machine reads after it', async () => {
