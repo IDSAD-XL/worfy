@@ -111,7 +111,7 @@ The buttons of an item:
 |---|---|
 | **Open** | Goes to the subject: a Session to its Node, a PR to the Pull requests view, a red main branch to the PR whose merge turned it red, a Ticket or a Run to the Pipeline board, a message to its page in Slack or Jira, a Health check row to Health check, anything else to its Project |
 | **Prepare** | Shows the Session the Assistant (or worfy) wrote for it, before anything starts |
-| **Snooze** | Hides it until a time: "In 1 hour", "In 3 hours", "Next work hours", or "Until something changes" — the next event on its subject |
+| **Snooze** | Hides it until a time: "In 1 hour", "In 3 hours", "Next work hours", or "Until something changes" — the next event on its subject; for a message of Slack or Jira also another message of its thread or issue |
 | **Dismiss** | Closes it; its duty counts it as declined |
 | Like, dislike | Below |
 
@@ -491,7 +491,8 @@ is off checks nothing.
   issues where the user is the assignee, the reporter or a watcher, and comments that mention the user. One item per
   change: a new issue, a comment, a change of status, assignee, priority, due date or another field. The user's own
   changes are not reported. Urgent: the issue blocks others or has the highest priority, or the change asks the user for
-  something today. Open goes to the issue.
+  something today. Open goes to the issue. Every Jira site the connector reaches is searched; the same issue key on two
+  sites is two issues. With two such connectors the check reads the first one Claude Code lists as connected.
 
   The checks of Slack and Jira cost tokens, so each runs only while its switch and its duty ("Slack", "Jira") are both
   on.
@@ -506,7 +507,10 @@ is off checks nothing.
   does not count at all, and of one check in both the later one counts: a failure that passed when it was run again is
   not red. In both cases the newer run must have started no earlier than the cancelled or failed check ended; a run that
   went beside it changes nothing. A later check that was skipped or cancelled changes nothing. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
-  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green.
+  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green. A
+  branch red at every one of the last 20 commits that says something, with older commits not read, does not show since
+  when it is red. The item worfy has stays as it is then, also a dismissed one, until a check reads the branch green; when
+  worfy has none, the new item names no PR.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen
@@ -518,9 +522,17 @@ off its interval. While the Mac sleeps or worfy is closed nothing runs; afterwar
 the last success. The first check of Slack or Jira looks one day back. One run may take 10 minutes; a run still going
 then counts as failed.
 
+**What a check of Slack or Jira reads twice.** Each check looks 5 minutes further back than the last success: a source may
+show a message late, and this computer's clock may be up to 5 minutes ahead of the source's. When the last success lies
+in the future, because the clock was set back, the check looks one day back. A message read again gives nothing new,
+whatever Project the check names for it this time, and stays dismissed or closed; one changed since stays in the Project
+it is in. An answer holds up to 30 entries; when more came, the next check goes on from the newest of them. When 30 or
+more are of one moment, it goes on after that moment: more of that moment may be missed, and the log says so.
+
 **Failures.** A check of Slack or Jira fails when the connector is not there or waits for a sign-in to claude.ai, the
-call is refused or has no answer, the answer is out of form, every entry of it fails the form, or it takes too long. The
-next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
+call is refused or has no answer, the answer is out of form, every entry of it fails the form, a found message could not
+be written to the disk, or it takes too long. With several connectors for the source it fails while one of them is not
+connected, and names that one; one turned off in Claude Code does not count. The next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
 next check at 14:20", with "Check now", and under it "Last failure: " with the reason of the last failed run. The reason
 holds nothing Slack or Jira wrote and names no other connector. When the connector is not connected, it says where to
 connect it: claude.ai → Settings → Connectors; when Claude Code lists none for the source, it names the network too. An error on the way is told by its stage — listing the claude.ai
@@ -567,7 +579,7 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 | A check that runs only while its duty is on | `src/main/assistant/duties/while-enabled.ts` |
 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
-`test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
+`test/unit/assistant-source-check.test.ts`, `test/unit/assistant-source-windows.test.ts`, `test/unit/connector-check-options.test.ts`,
 `test/unit/assistant-slack-recipe.test.ts`, `test/unit/assistant-jira-recipe.test.ts`,
 `test/unit/assistant-main-ci-check.test.ts`, `test/contract/assistant-connector-isolation.test.ts`.
 
