@@ -10,38 +10,34 @@ Kind: pr · Epic: worfy-polish · Ticket: 511 · PR: - · Language: ru
 
 ## 2. Чей Ticket: одно правило
 
-Code: `src/shared/autopilot/claims.ts:59-80` · key lines: 70
+Code: `src/shared/autopilot/claims.ts:64-81` · key lines: 72
 
 ```ts
   read(num: number, status: TicketStatusRead, unread: boolean): void {
     const entry = this.entry(num)
-    if (unread || status.state === null) {
-      if (entry.before) entry.claim = undefined
-      return
-    }
+    entry.blind = unread || status.state === null
+    if (entry.blind) return
     if (status.state === 'claimed') {
       const claim = statusKey(status)
       entry.last = claim
-      entry.before = false
       if (entry.working || entry.claim === undefined) entry.claim = claim
-      else if (entry.claim !== claim) entry.out = 'gone'
+      if (entry.claim !== claim) entry.out = 'gone'
       else if (entry.out === 'blocked') entry.out = null
       return
     }
     if (status.state === 'open') entry.claim = null
     if (status.state === 'open' || entry.working) return
-    // Read, and with no claim: one that comes now is not the run's.
-    entry.claim ??= null
     if (status.state === 'done') entry.out = 'gone'
     else entry.out ??= 'blocked'
   }
+
 ```
 
-- Что делает: записывает, что показал read статуса. Claim, который Run знает, ничего не меняет; другой claim отдаёт Ticket чужому навсегда; непрочитанная ветка не говорит ничего; `blocked` выводит Ticket, пока не вернётся его же claim; `done` убирает его.
+- Что делает: записывает, что показал read статуса. Claim, который Run знает, ничего не меняет; первый прочитанный claim, если свой не известен, становится claim-ом Run-а; другой claim отдаёт Ticket чужому навсегда; непрочитанная ветка не говорит ничего; `blocked` выводит Ticket, пока не вернётся его же claim; `done` убирает его.
 - Почему здесь: ticket требует одного правила для списка после Stop, checkpoint-а и следующей Wave. Класс без побочных эффектов вызывают и живой Run, и checkpoint по строкам журнала.
 - Без него: следующая Wave брала бы Ticket, который закрыли и заняли заново, а новый claim, сделанный при непрочитанной ветке, считался бы старым.
 - Требование: [Что происходит и что делаем](../issues/511-leftovers-hidden-characters-held-reason-preflight-main.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: журнал пишет непрочитанную ветку и открытый Ticket одинаково, `open`, поэтому после падения такой Ticket остаётся в списке до первого живого read-а. Claim, сделанный в секунды, пока стартует новый Session, заново не читается.
+- Риски и пробелы test-ов: сомнение решается в пользу Run-а: если работа над Ticket-ом оборвалась без read-а после неё (падение, shutdown, Force stop), его claim считается неизвестным. Поэтому claim, который человек поставил между Force stop посреди Wave и следующим Run-ом, Run примет за свой. Claim, сделанный в секунды, пока стартует новый Session, заново не читается.
 
 ## 3. Почему Ticket ждёт: текст chip-а
 
@@ -67,22 +63,22 @@ export function heldLine(state: Pick<AutopilotState, 'held'>): { label: string; 
 
 ## 4. Уведомление показывает скрытые знаки после Masking
 
-Code: `src/shared/agent/quoting-notices.ts:17-18` · key lines: 18
+Code: `src/shared/agent/quoting-notices.ts:21-22` · key lines: 22
 
 ```ts
-/** The text of a `notification` notice as a window shows it: one of the above on one line with nothing hidden, any other as it is. */
-export const shownNotice = (text: string): string => (text.startsWith(MCP_INPUT) || text.startsWith(NOT_STARTED) ? visible(text) : text)
+/** The text of a notice as a window shows it: one that quotes on one line with nothing hidden, any other as it is. */
+export const shownNotice = ({ text, quotes }: Pick<Notice, 'text' | 'quotes'>): string => (quotes === true ? visible(text) : text)
 ```
 
 - Что делает: разворачивает скрытые знаки в тех уведомлениях worfy, которые цитируют чужой текст, в момент показа. В event текст идёт как пришёл.
-- Почему здесь: ticket требует того же, что сделано в 509: в event исходный текст, знаки разворачивает тот, кто показывает. Уведомление узнаётся по своему началу, чтобы остальные остались как есть.
+- Почему здесь: ticket требует того же, что сделано в 509: в event исходный текст, знаки разворачивает тот, кто показывает. Уведомление говорит о цитате полем `quotes`: Masking меняет любое слово текста, и по тексту его было бы не узнать.
 - Без него: слово из Own words рядом со знаком нулевой ширины не узнавалось бы и уходило на Linked machine открытым.
 - Требование: [Что происходит и что делаем](../issues/511-leftovers-hidden-characters-held-reason-preflight-main.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: новое уведомление с чужим текстом надо добавить в этот же файл, иначе его знаки не развернутся. Перевод строки в пути изменённого файла в event записан как `\u{A}`: путь остаётся одной строкой.
+- Риски и пробелы test-ов: новое уведомление с чужим текстом надо создавать через `quotingNotice`, иначе его знаки не развернутся. Перевод строки в пути изменённого файла в event записан как `\u{A}`: путь остаётся одной строкой.
 
 ## 5. Локальная main-ветка в preflight
 
-Code: `harness/bin/preflight:485-497` · key lines: 493
+Code: `harness/bin/preflight:486-498` · key lines: 494
 
 ```js
     const order = []
@@ -108,29 +104,31 @@ Code: `harness/bin/preflight:485-497` · key lines: 493
 
 ## 6. Commit в Harness home под lock-ом подключения
 
-Code: `harness/bin/profile-set:452-460` · key lines: 455
+Code: `harness/bin/profile-set:608-618` · key lines: 613
 
 ```js
     const HOME_LOCK = path.join(place.home, ".project-connect.lock")
+    // A move has passed that deadline long ago, and its caller waits for minutes: it gets a wait of its own.
+    const waitMs = moved === null ? Math.max(0, lockDeadline - Date.now()) : LOCK_WAIT_MS
     let homeLock
     try {
-        homeLock = takeWriteLock(HOME_LOCK, { waitMs: LOCK_WAIT_MS, deadOwner: true })
+        homeLock = takeWriteLock(HOME_LOCK, { waitMs, deadOwner: true })
     } catch (e) {
-        die(1, `${e.message} — not written`)
+        notWritten(1, e.message)
     }
-    if (homeLock === null) die(6, `another project-connect is writing the Harness home (lock ${HOME_LOCK}) — not written; try again`)
-    OWNERS.push(homeLock.owner)
+    if (homeLock === null) notWritten(6, `another project-connect is writing the Harness home (lock ${HOME_LOCK})`, "; try again")
+}
 ```
 
-- Что делает: берёт lock `project-connect` до чтения и записи Profile-а, если Harness home — git-репозиторий. Занятый lock — отказ с exit code 6, ничего не записано.
-- Почему здесь: ticket требует того же lock-а и того же отказа.
+- Что делает: берёт lock `project-connect` прямо перед записью Profile-а и держит до конца commit-а, если Harness home — git-репозиторий. Занятый lock — отказ с exit code 6, ничего не записано; после переноса файлов файлы возвращаются на место.
+- Почему здесь: ticket требует того же lock-а на время commit-а и того же отказа. На два lock-а один срок, 10 с: worfy ждёт скрипт 15 с.
 - Без него: commit `profile-set` мог бы попасть между чтением HEAD и `--amend` подключения.
 - Требование: [Что происходит и что делаем](../issues/511-leftovers-hidden-characters-held-reason-preflight-main.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: перенос файлов между Full и Silent mode держит lock всё своё время, и подключение другого Project-а в это время получает отказ.
+- Риски и пробелы test-ов: перенос файлов между Full и Silent mode узнаёт о занятом lock-е только после переноса и откатывает его. `qmd-collections` пишет Profile без lock-а: его правку ловит повторное чтение перед записью.
 
 ## 7. Второй fetch только после ответа сервера
 
-Code: `src/main/workflow/watch.ts:555-561` · key lines: 560
+Code: `src/main/workflow/watch.ts:552-558` · key lines: 557
 
 ```ts
         const failed = await run(root, target.branch, signal).then(() => null, (error: unknown) => ({ error }))
@@ -138,7 +136,7 @@ Code: `src/main/workflow/watch.ts:555-561` · key lines: 560
         // the fetch: the status is that of the branch read. After a failure of that one no second is asked, which would hold the
         // notice back up to its own timeout, but where the server did answer that the branch read is gone: its default
         // branch may have been renamed to the one the Profile names.
-        if (target.too !== undefined && !signal.aborted && (failed === null || NO_REMOTE_BRANCH.test(messageOf(failed.error)))) await run(root, target.too, signal).catch(() => undefined)
+        if (target.too !== undefined && !signal.aborted && (failed === null || failed.error instanceof NoRemoteBranch)) await run(root, target.too, signal).catch(() => undefined)
         if (failed !== null) throw failed.error
 ```
 
@@ -146,7 +144,7 @@ Code: `src/main/workflow/watch.ts:555-561` · key lines: 560
 - Почему здесь: ticket требует не начинать второй fetch после неудачного первого. Исключение добавлено здесь: когда ветку по умолчанию переименовали на сервере, первый fetch падает всегда, и без второго список остался бы на старом commit-е.
 - Без него: при недоступном сервере notice об ошибке ждал бы ещё до 60 с.
 - Требование: [Что происходит и что делаем](../issues/511-leftovers-hidden-characters-held-reason-preflight-main.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: ответ узнаётся по английскому тексту git; с git на другом языке после переименования нужен fetch из терминала.
+- Риски и пробелы test-ов: ответ узнаётся по тексту git, поэтому fetch просит у git сообщения без перевода (`LC_ALL=C`). Если git сменит этот текст, второго fetch после переименования не будет.
 
 ## 8. Что сознательно не меняли
 
@@ -157,8 +155,8 @@ Profile читается один раз, при старте watch-а Project-�
 ## Проверить себя
 
 ### 1. Ticket закрыли и заняли заново, пока ветка его worktree не читалась. Возьмёт ли его следующая Wave?
-Ответ: Нет. Непрочитанная ветка ничего не меняет, а первый прочитанный claim, отличный от известного Run-у, отдаёт Ticket чужому навсегда.
-Строки: `src/shared/autopilot/claims.ts:70-70`
+Ответ: Нет, если claim Run-а был известен к концу его работы: другой claim отдаёт Ticket чужому навсегда. Если не был (worfy упал посреди Wave), первый прочитанный claim считается своим.
+Строки: `src/shared/autopilot/claims.ts:72-72`
 
 ### 2. Почему скрытые знаки в названии задачи разворачиваются в `heldLine`, а не там, где main собирает состояние?
 Ответ: До Linked machine состояние проходит Masking. Развёрнутый раньше знак приклеился бы к слову буквами, и Masking его не узнал бы.
@@ -166,5 +164,5 @@ Profile читается один раз, при старте watch-а Project-�
 
 ### 3. Когда второй fetch идёт, хотя первый упал?
 Ответ: Когда сервер ответил, что читаемой ветки у него нет: её могли переименовать в ту, что назвал Profile.
-Строки: `src/main/workflow/watch.ts:560-560`
+Строки: `src/main/workflow/watch.ts:557-557`
 

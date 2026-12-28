@@ -1625,9 +1625,10 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
         h.setStatus(1, 'open')
         await h.untilRun(1, () => statusLines(h.journal(1), '01').at(-1) === 'open', '01 unread')
       }
-      setQuietly(h, '01-ticket-1.md', ANEW)
+      if (how === 'blind') setQuietly(h, '01-ticket-1.md', ANEW)
       await quits(h)
       expect(ofKind(h.journal(1), 'run-suspended')).toMatchObject([{ read: true }])
+      if (how === 'stale') setQuietly(h, '01-ticket-1.md', ANEW)
       unread.length = 0
       await next()
     } else {
@@ -1732,6 +1733,33 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.start()
     await h.untilRun(2, () => waves(h, 2).length === 1 || h.kinds(2).includes('run-stopped'), 'the Wave of the next run, or its end')
     expect(waves(h, 2)[0]?.tickets ?? []).toEqual(['01', '02'])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a person claims the marked Ticket and presses Checked, include while the next run waits for its Orchestrator, which has read the claim before: that run takes it after its wait (worfy-polish 511)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(1)
+    let asked = false
+    let open = (): void => undefined
+    const gate = new Promise<void>((done) => (open = done))
+    const real = h.orchestrators.setUnattended.bind(h.orchestrators)
+    vi.spyOn(h.orchestrators, 'setUnattended').mockImplementationOnce(async (...args: Parameters<typeof real>) => {
+      asked = true
+      await gate
+      return real(...args)
+    })
+    const starting = h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await until(() => asked, 'the Orchestrator to be asked for')
+    setQuietly(h, '02-ticket-2.md', ANEW)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    open()
+    await starting
+    await h.untilRun(2, () => h.state().status === 'waiting', 'the wait for the window')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(2, () => waves(h, 2).length === 1 || h.kinds(2).includes('run-stopped'), 'its Wave, or its end')
+    expect(waves(h, 2)[0]?.tickets).toEqual(['01', '02'])
     await h.autopilot.forceStop(PROJECT)
   })
 
