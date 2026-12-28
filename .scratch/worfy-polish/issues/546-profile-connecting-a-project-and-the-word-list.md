@@ -1,7 +1,8 @@
 # 546: Profile, подключение Project-а и личный список слов
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, чтение кода, head `17d054100`
 
@@ -28,9 +29,11 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
   - evidence: test-run pass · `bash harness/bin/tests/<16 tests of the changed scripts>.test.sh` exit 0 · mac - · 16d788f11a54c2c7160fc3214b2b9c557df3410a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <each of the 15 test files of the branch, alone> --repeats 9` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
   - evidence: test-run pass · `bash harness/bin/tests/<13 tests of the changed scripts>.test.sh` and `gate-failures.test.sh` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
+  - evidence: review pass · PR #3588 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [x] Страницы docs/features говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 16d788f11a54c2c7160fc3214b2b9c557df3410a
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
+  - evidence: review pass · PR #3588 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Итог

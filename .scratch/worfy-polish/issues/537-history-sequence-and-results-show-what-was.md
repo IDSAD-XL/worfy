@@ -1,7 +1,8 @@
 # 537: Run history, Sequence и Results показывают то, что было
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «product», head `17d054100`
 
@@ -27,8 +28,10 @@ Ticket, который открыли снова, не стоит в Run history
 - [ ] Пункты 1–7: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-spans.test.ts test/unit/wave-plan.test.ts test/unit/results.test.ts test/unit/agent-turn-model.test.ts test/unit/sequence-view.test.tsx test/unit/sequence-live.test.tsx test/contract/agent-turn-read.test.ts test/contract/session-states.test.ts test/contract/flight-recorder-service.test.ts` exit 0 · mac - · cdf7e40710b469583881dfe468c72d006aa16402
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts test/unit/sequence-view.test.tsx test/contract/agent-turn-live.test.ts test/contract/evidence-rules-agree.test.ts test/unit/first-heading.test.ts test/unit/wave-plan.test.ts --repeats 9 exit 0 (rework after the first review) · mac - · e7010aecb5a7c918f3dc0e4db9bede0f89396c19
+  - evidence: review pass · PR #3607 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-topic.test.ts` exit 0; the live Codex turn is in the result section · mac - · cdf7e40710b469583881dfe468c72d006aa16402
+  - evidence: review pass · PR #3607 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный, части бюджета кадров не стали медленнее.
 
 ## Где в коде

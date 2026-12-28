@@ -1,7 +1,8 @@
 # 529: Чат Codex виден после перезапуска, обновляется сам и заканчивает прерванные вызовы
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «codex», head `17d054100`
 
@@ -26,11 +27,14 @@ Codex Session открывается с текстом и сразу после 
 - [ ] Пункты 1–4: test, красный без исправления, на записанных событиях Codex.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-chat-follows.test.tsx test/unit/codex-items.test.ts test/unit/codex-history.test.ts test/unit/session-history-tail.test.tsx` exit 0 · mac - · cd66e5ed229e56fddc3530b2d4fabaa23bdfe02f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-chat-follows.test.tsx test/unit/codex-items.test.ts test/unit/codex-history.test.ts test/unit/session-history-tail.test.tsx test/unit/session-prompt-after-restart.test.tsx` exit 0 · mac - · d3c6196ef9ad2f0287fec44614e9974766da593a
+  - evidence: review pass · PR #3599 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Число чтений transcript-а в минуту для открытой и неподвижной Session не выросло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-chat-follows.test.tsx` exit 0 · mac - · cd66e5ed229e56fddc3530b2d4fabaa23bdfe02f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-chat-follows.test.tsx` exit 0 · mac - · d3c6196ef9ad2f0287fec44614e9974766da593a
+  - evidence: review pass · PR #3599 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение проверено и записано.
   - evidence: commit pass · worfy-polish/529: the feature pages, and an icon for Codex's web search and its look at an image · - - · cd66e5ed229e56fddc3530b2d4fabaa23bdfe02f
+  - evidence: review pass · PR #3599 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

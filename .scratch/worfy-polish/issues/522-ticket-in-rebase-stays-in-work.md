@@ -1,7 +1,8 @@
 # 522: Ticket во время rebase остаётся в работе, Resolve conflicts и Changes не отказывают зря
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «git», head `17d054100`
 
@@ -29,8 +30,10 @@ Source: поиск ошибок 2026-12-28, область «git», head `17d054
 
 - [ ] Пункты 1–4: test, красный без исправления; rebase и `git am` с конфликтом, на временном репозитории.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts test/contract/workflow-read-from-main.test.ts test/contract/pr-inbox.test.ts test/contract/actions.test.ts test/contract/git-login-env.test.ts test/unit/pr-follow.test.ts test/unit/git-branch-name.test.ts test/unit/acceptance-stable-line.test.ts test/unit/auto-approve-run.test.ts test/unit/gate-state.test.ts` exit 0 · mac - · d806ee729ab1c311e2710c42ab62d63383bc8ab4
+  - evidence: review pass · PR #3596 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-base.test.ts test/contract/changes-read.test.ts test/contract/pr-review-submit.test.ts test/contract/pr-inbox.test.ts test/contract/actions.test.ts` and, alone, `test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · d806ee729ab1c311e2710c42ab62d63383bc8ab4
+  - evidence: review pass · PR #3596 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

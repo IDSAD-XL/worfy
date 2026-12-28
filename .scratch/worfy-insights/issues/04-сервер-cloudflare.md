@@ -1,7 +1,8 @@
 # 04: Сервер принимает Report: Cloudflare Worker и D1
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: 02
 Source: [spec.md](../spec.md), «Сервер (Ticket 04)»; «Схема»; «Решения Orchestrator-а», 1 и 2; «Waves», Wave 3
 
@@ -101,29 +102,38 @@ Invocation logs включены по умолчанию и хранят заг�
 - [ ] Contract test: register → report → повтор того же report: числа в базе не выросли, ответ тот же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Contract test: нет token-а, чужой token, чужой `install`, лишнее поле, 65 KB, 51-й запрос, 21-я регистрация — свой код, в базе ничего, кроме счётчика.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Contract test: `Content-Length` врёт, тело больше — 413.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Contract test: самый большой разрешённый Report принят; число записанных строк — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Contract test: уборка удаляет запись на 91-й день и оставляет на 90-й.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Unit test: изменение только в `insights-server/` не считается новым Update.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-check.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-check.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Test: в ответах, в базе и в `console` нет IP, token-а и тела запроса.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts` exit 0 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `cf deploy --dry-run` — exit 0; в `cf dev` пройден путь register → report, вывод без token-а — в PR.
   - evidence: test-run pass · `cf deploy --dry-run` exit 0; register, report, the same report and diagnosis in `cf dev` over a local D1 · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
   - evidence: test-run pass · `cf deploy --dry-run` exit 0; register, report, the same report and diagnosis in `cf dev` over a local D1 · mac - · 3951623803f0d1cc3f1989f73e72428e56461b41
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] README проверен: каждый шаг, кроме входа в аккаунт, выполнен агентом на локальной базе (`--local`).
   - evidence: test-run pass · `npm ci`, `npm run check`, `cf d1 migrations apply <id> --local`, `cf deploy --dry-run` exit 0 in a clean copy; `cf d1 create` only with `--dry-run` · mac - · bbcfb9cace207b21c37884ffa4b529ea07c83df2
+  - evidence: review pass · PR #3591 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] (вручную) Сделай: шесть шагов владельца из начала Ticket-а → Должно быть: `<адрес>/v1/health` отвечает `ok`; в dashboard у Worker-а в Metrics CPU ниже 10 ms.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.

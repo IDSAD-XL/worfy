@@ -1,7 +1,8 @@
 # 534: Дни и числа верны: Work track по часам окна, Limits после сброса, местная дата
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «numbers», head `17d054100`
 
@@ -26,10 +27,13 @@ Work track проекта на машине в другом часовом по�
 
 - [ ] Пункт 1: test на пары поясов, на день перевода часов, на месяц (31 день из 31) и на старую сборку с каждой стороны; красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-track-time-zone.test.tsx test/contract/work-track-service.test.ts test/unit/work-track-panel.test.tsx` exit 0 · mac - · d2eb28c7af91e3b33460508b96d0655522af5004
+  - evidence: review pass · PR #3609 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Пункты 2–4: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits.test.ts test/unit/epic-overview-tickets.test.tsx test/unit/numbers-at-the-edge.test.tsx test/unit/trash-popover.test.tsx test/unit/assistant-panel.test.tsx` exit 0 · mac - · d2eb28c7af91e3b33460508b96d0655522af5004
+  - evidence: review pass · PR #3609 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · d2eb28c7af91e3b33460508b96d0655522af5004
+  - evidence: review pass · PR #3609 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

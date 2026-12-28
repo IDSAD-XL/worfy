@@ -1,7 +1,8 @@
 # 527: Terminal сохраняет размер, режимы программы и честное состояние
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «term», head `17d054100`
 
@@ -24,8 +25,10 @@ Restart в focus mode даёт shell размер плитки. vim и подо�
 
 - [ ] Пункты 1–4: test, красный без исправления; пункт 2 — сверка состояния терминала с полным выводом и с отрезанным на случайных последовательностях с постоянным seed.
   - evidence: test-run pass · `vitest terminal-modes terminal-node-shell snippet-terminal terminal` exit 0; 19 mutants, each red · mac - · 58ba4ef92aa7f932e8441ce813b8bccffb679d8e
+  - evidence: review pass · PR #3594 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `vitest sign-in-terminal terminal-node-shell` exit 0; the rest is in the result section · mac - · 58ba4ef92aa7f932e8441ce813b8bccffb679d8e
+  - evidence: review pass · PR #3594 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

@@ -1,7 +1,8 @@
 # 518: Needs you и Allow card: список не пропадает из-за чужого файла, кнопки подписаны, ранний запрос виден
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «perm», head `17d054100`
 
@@ -33,9 +34,11 @@ Needs you показывает всё, что ждёт ответа, даже е
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/contract/autopilot-journal.test.ts test/contract/linked-texts.test.ts test/unit/project-panel-needs-you.test.tsx test/unit/question-card.test.tsx test/unit/waiting-requests.test.tsx --repeats 9` exit 0 (each file alone) · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/question-card.test.tsx` exit 0 · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub-journal.test.ts test/contract/autopilot-wiring.test.ts --repeats 9` exit 0 (each file alone) · mac - · 7b35d4210210c334d7fb0fe48ceff18dcf927ac8
+  - evidence: review pass · PR #3600 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [x] `docs/features/` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7b35d4210210c334d7fb0fe48ceff18dcf927ac8
+  - evidence: review pass · PR #3600 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

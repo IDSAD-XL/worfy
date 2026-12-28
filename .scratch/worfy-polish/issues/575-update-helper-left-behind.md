@@ -1,7 +1,8 @@
 # 575: Update не срывается из-за вспомогательной команды, которая осталась от закрытого worfy
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: неудачный Update на Mac владельца, 2026-12-28 10:20Z, worfy 0.4.0+26bbada51 → 0.4.0+41e0de0
 
@@ -31,16 +32,21 @@ Update доходит до конца, даже когда от worfy остал
 - [ ] Пункт 1: test с настоящим дочерним процессом, который не отвечает; после выхода родителя его нет. Красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/commands-end-with-worfy.test.ts --repeats 9` exit 0; red without endOnExit · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/commands-end-with-worfy.test.ts --repeats 9` exit 0 after the review · mac - · 0a6714f8d1d9d0b4310db245b3c9e9fe4ee8777d
+  - evidence: review pass · PR #3601 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Пункт 2: test-ы на сироту, на сироту, которая не слушает SIGTERM, на процесс человека, на занятый заново pid; на Windows — на строках списка процессов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/install-stable-left-behind.test.ts --repeats 9` exit 0 · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/install-stable-left-behind.test.ts --repeats 9` exit 0 after the review · mac - · 788fc6efe57067c773a570fe3d68aff7cc3b4b72
+  - evidence: review pass · PR #3601 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Пункт 3: test: чтение состояния идёт — перезапуск ждёт; чтение зависло — перезапуск идёт после предела.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts -t "ticket 575" --repeats 9` exit 0 · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts --repeats 9` exit 0 after the review · mac - · 788fc6efe57067c773a570fe3d68aff7cc3b4b72
+  - evidence: review pass · PR #3601 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Пункт 4: test или строка в «Итог», где это уже держит существующий test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-restart-late.test.ts` exit 0; the build stays ready · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
+  - evidence: review pass · PR #3601 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `docs/features/updates.md` и русская страница говорят новое поведение.
   - evidence: commit pass · worfy-polish/575: the Updates page tells what happens to commands left behind · - - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
+  - evidence: review pass · PR #3601 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде

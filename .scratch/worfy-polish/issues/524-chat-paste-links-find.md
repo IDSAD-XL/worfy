@@ -1,7 +1,8 @@
 # 524: Вставка из Windows, ссылки на строку файла и поиск по скрытым значениям в чате
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «chat», head `17d054100`
 
@@ -27,9 +28,11 @@ Source: поиск ошибок 2026-12-28, область «chat», head `17d05
 - [ ] Пункты 1, 2, 3, 5, 6: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-paste.test.tsx test/unit/markdown.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-find.test.ts test/unit/masking-session-views.test.tsx test/unit/session-view.test.tsx test/contract/masking-link.test.ts` exit 0 · mac - · 29d03672ddb35b3dc9d44f6906c368fd7c3510cc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-paste.test.tsx test/unit/markdown.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-find.test.ts test/unit/masking-session-views.test.tsx test/unit/session-view.test.tsx test/contract/masking-link.test.ts test/contract/masking-store.test.ts test/contract/transcript-parse.test.ts` exit 0 · mac - · 10dc6f1817f79544af3d6d6e26fe5b8f87ff8d92
+  - evidence: review pass · PR #3606 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Набор запрещённых схем адреса проверен test-ом после правки пункта 2.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown.test.tsx` exit 0 · mac - · 29d03672ddb35b3dc9d44f6906c368fd7c3510cc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/markdown.test.tsx` exit 0 · mac - · 10dc6f1817f79544af3d6d6e26fe5b8f87ff8d92
+  - evidence: review pass · PR #3606 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Ручной пункт (вручную): ⌘Z в окне отменяет вставку.
 - [ ] CI PR-а зелёный.
 

@@ -1,7 +1,8 @@
 # 558: Чат Assistant-а показывает, что делает, останавливается и не держит остальное
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: 556, 559
 Source: слова владельца 2026-12-28: «давай дадим конкретно чату ассистента полную свободу действий»; следствие Ticket-а 556
 
@@ -23,19 +24,25 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 - [ ] Шаги приходят по ходу работы и остаются после ответа и после перезапуска worfy; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat-steps.test.ts test/unit/assistant-chat-strip.test.tsx test/unit/assistant-window.test.ts test/contract/assistant-home-view.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat-steps.test.ts test/unit/assistant-chat-strip.test.tsx test/contract/assistant-home-view.test.ts` exit 0 · mac - · 1ede12c45310eb2a70dc49a1ac2c302ad08c15b0
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Stop останавливает, беседа идёт дальше со следующим сообщением; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-window.test.ts test/unit/assistant-chat-strip.test.tsx` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-query.test.ts test/unit/session-process-exit.test.ts test/unit/assistant-chat-strip.test.tsx` exit 0 · mac - · 1ede12c45310eb2a70dc49a1ac2c302ad08c15b0
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Пробуждение во время длинного ответа чата проходит, память цела; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-wake-answer.test.ts test/unit/assistant-session.test.ts` exit 0 · mac - · 1ede12c45310eb2a70dc49a1ac2c302ad08c15b0
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Предел тишины; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-chat-app.test.ts` exit 0 · mac - · 1ede12c45310eb2a70dc49a1ac2c302ad08c15b0
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Снимки в обеих темах: работа идёт, список шагов открыт, ответ с полосой над ним, сообщение ждёт.
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `docs/features/assistant.md` и русская страница.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 56e50ed592e94891d002773333a720166c95c6a4
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1ede12c45310eb2a70dc49a1ac2c302ad08c15b0
+  - evidence: review pass · PR #3602 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

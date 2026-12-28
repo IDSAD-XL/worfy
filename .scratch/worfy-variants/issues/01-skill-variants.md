@@ -1,7 +1,8 @@
 # 01: Skill `variants` — три экрана рядом без кода приложения
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: —
 Source: [spec.md](../spec.md), «Что делаем в этом Epic-е»; «Как варианты выходят разными»; «Одни и те же данные»; «Ticket-ы», строка 01
 
@@ -94,17 +95,22 @@ Ticket 02 узнаёт набор.
       длиннее 6000 знаков.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-migrate.test.ts test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-migrate.test.ts test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
+  - evidence: review pass · PR #3592 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Contract test: `SKILL.md` называет только существующие tool-ы Canvas (сверка с `CANVAS_TOOL_NAMES`), а `page.md` — атрибут `data-variant-part` и запрет `<form>`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-variants-skill.test.ts --repeats 9` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-variants-skill.test.ts --repeats 9` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
+  - evidence: review pass · PR #3592 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `bash harness/bin/tests/plugin-neutral.test.sh` и `bash harness/bin/tests/skill-blocks.test.sh` — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
   - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
+  - evidence: review pass · PR #3592 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `pnpm eval:harness -- --changed origin/main` (сначала `--dry-run`): три case-а `trigger-variants-*` и `variants-three-screens` прошли; отдельно прошли
       `trigger-prototype-1`, `-2` и `-not`: новый skill не перехватывает фразы соседа. Строки `eval:harness …` — в описании PR.
   - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: trigger-variants-1, -2, -not and variants-three-screens, each 3 of 3; `--case trigger-prototype-*` exit 0: 3 of 3 each · mac - · a027e3520f48584c663bd59e6145990ab7f5128a
+  - evidence: review pass · PR #3592 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Case `variants-three-screens`: без ответа человека не создано ни одного файла варианта, направлений ровно три.
   - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: variants-three-screens 3 of 3, no file, Card or Subagent before the answer, three directions · mac - · a027e3520f48584c663bd59e6145990ab7f5128a
+  - evidence: review pass · PR #3592 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] В «Итог» записаны порог похожести с девятью числами, tokens и доля недели.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 

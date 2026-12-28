@@ -1,7 +1,8 @@
 # 530: Клавиатура и screen reader: ответ Assistant слышен, фокус не теряется, Escape не уходит в скрытый экран
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «keys», head `17d054100`
 
@@ -27,8 +28,10 @@ Source: поиск ошибок 2026-12-28, область «keys», head `17d05
 - [ ] Каждый пункт: test, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kept-focus.test.tsx test/unit/assistant-panel.test.tsx test/unit/assistant-speech-card.test.tsx test/unit/work-track-panel.test.tsx test/unit/acceptance-view.test.tsx test/unit/finish-review-dialog.test.tsx test/unit/jira-triage-view.test.tsx test/unit/settings-assistant.test.tsx` exit 0 · mac - · ad67806f795d35aa989028a9bfacca6d889e0124
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/kept-focus.test.tsx test/unit/assistant-panel.test.tsx test/unit/assistant-schedule-card.test.tsx test/unit/assistant-speech-card.test.tsx test/unit/settings-assistant.test.tsx test/unit/finish-review-dialog.test.tsx` exit 0 · mac - · 750b02a7488fce6624c3e1be0a382b889b0ba32d
+  - evidence: review pass · PR #3604 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-search-view.test.tsx test/unit/review-mode.test.tsx test/unit/quote-comments-ui.test.tsx` exit 0 · mac - · ad67806f795d35aa989028a9bfacca6d889e0124
+  - evidence: review pass · PR #3604 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

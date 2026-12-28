@@ -1,7 +1,8 @@
 # 525: Подключение проекта и Health check говорят настоящую причину
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: поиск ошибок 2026-12-28, область «start», head `17d054100`
 
@@ -28,6 +29,7 @@ Source: поиск ошибок 2026-12-28, область «start», head `17d0
 - [ ] Пункты 1–5: test, красный без исправления; диски — с подставленной платформой без настоящих путей.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <the new and changed tests of 525>` exit 0; with the code of main 53 of them are red · mac - · e08fb08e0b6ff7b58360f5e8a70d7a73ed5418e8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <the tests changed after the review>` exit 0 · mac - · 1722f3e3057442a341655d735c86947081cc3f22
+  - evidence: review pass · PR #3597 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Ручной пункт (вручную): на Windows-машине выбрать папку на втором диске с Mac.
 - [ ] CI PR-а зелёный.
 

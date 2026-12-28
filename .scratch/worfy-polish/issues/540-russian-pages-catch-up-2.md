@@ -1,7 +1,8 @@
 # 540: Русские страницы документации догоняют английские, второй раз
 
 Type: task
-Status: open
+Status: done 2026-12-28T13:16Z
+PR: #3610
 Blocked by: None — can start immediately
 Source: чтение русских страниц 2026-12-28, head `17d054100`: 36 мест
 
@@ -24,10 +25,13 @@ Source: чтение русских страниц 2026-12-28, head `17d054100`:
 
 - [ ] Каждая русская страница говорит то, что английская в главной ветке: `node scripts/feature-docs-lag.mjs` не называет ни одной.
   - evidence: test-run pass · `node scripts/feature-docs-lag.mjs` exit 0, 0 behind, on the squash of this branch over main · mac - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
+  - evidence: review pass · PR #3605 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] `node scripts/check-feature-docs.mjs`, `node scripts/check-personal.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs`, `node scripts/check-personal.mjs` exit 0 · mac - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
+  - evidence: review pass · PR #3605 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] Семь страниц пункта 4 прочитаны от первой строки до последней.
   - evidence: commit pass · docs: carry over what the English pages gained up to batch 60, and read seven pages whole · - - · b03f2b823555f9ba3fbc0d5e660ea571101b1470
+  - evidence: review pass · PR #3605 · - - · 214914e8c7fbfedc6a7900a5d38de938c2ffbf01
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
