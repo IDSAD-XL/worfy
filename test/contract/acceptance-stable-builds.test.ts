@@ -84,6 +84,13 @@ describe('the days of a build', () => {
     expect(readStableBuilds(dir)).toEqual([{ commit: B, days: ['2026-11-27', '2026-12-28', '2026-12-29'] }])
   })
 
+  it('a day later than today is no sign that worfy was used lately: old days stay', () => {
+    recordUse(dir, A, at('2026-09-01'))
+    recordUse(dir, A, at('2031-03-01'))
+    recordUse(dir, A, at('2026-12-28'))
+    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-09-01', '2031-03-01', '2026-12-28'] }])
+  })
+
   it('a day of a wrong clock drops nothing, counts for nothing once the clock is right, and does not stop the count', () => {
     recordUse(dir, A, at('2026-12-26'))
     recordUse(dir, A, at('2026-12-27'))
@@ -105,6 +112,7 @@ describe('the days of a build', () => {
   it('a day a little behind stays in the file and does not make the build look older', () => {
     recordUse(dir, A, at('2026-12-27'))
     recordUse(dir, A, at('2026-11-20'))
+    expect(recordUse(dir, A, at('2026-12-27'))).toBe(false)
     recordUse(dir, A, at('2026-12-28'))
     const builds = readStableBuilds(dir)
     expect(builds).toEqual([{ commit: A, days: ['2026-12-27', '2026-11-20', '2026-12-28'] }])
