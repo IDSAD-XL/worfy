@@ -20,7 +20,7 @@ import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { CallUsage, UsageCallInput } from '../../../shared/assistant/budget'
 import type { AssistantQuery, AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { WakeLoop, WakeLoopOptions } from '../wake/loop'
-import type { AssistantWake, WakeEnd, WakeReason } from '../wake/planner'
+import type { AssistantWake, WakeEnd, WakeReason, WakeStuck } from '../wake/planner'
 import { AssistantChat, type NewSessionListener } from './chat'
 import type { ChatNews, ChatStore } from './chat-store'
 import { SessionLane, type Played } from './lane'
@@ -44,6 +44,8 @@ export interface AssistantRun {
   text: string | null
   /** Why there is no answer, where worfy can tell; absent or null when it cannot. */
   trouble?: Trouble | null
+  /** What the user is to be told of it once: Sessions break one after another (wake/planner.ts). */
+  stuck?: WakeStuck | null
 }
 
 export interface AssistantSessionsOptions {
@@ -241,14 +243,12 @@ export function composeAssistant(parts: AssistantParts): Assistant | null {
     const message = wake.reason === 'user' ? said : undefined
     said = undefined
     lastRun = parts.sessions.wake(wake, message?.text, message?.onNew)
-    lastRun.then(
-      (run) => ended(endOf(run)),
-      () => ended({ answered: false, why: 'its run broke', cause: 'item', until: null }),
-    )
-    const onRun = parts.onRun
-    if (onRun !== undefined) {
-      lastRun.then(onRun).catch((error: unknown) => console.warn('[assistant] the text of a run was not passed on', error))
-    }
+    lastRun
+      .then(
+        (run) => parts.onRun?.({ ...run, stuck: ended(endOf(run)) ?? null }),
+        () => void ended({ answered: false, why: 'its run broke', cause: 'item', until: null }),
+      )
+      .catch((error: unknown) => console.warn('[assistant] the text of a run was not passed on', error))
   })
   if (loop === null) {
     stopList?.()

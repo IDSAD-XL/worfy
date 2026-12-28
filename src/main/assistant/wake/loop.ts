@@ -5,7 +5,7 @@
 import { join } from 'node:path'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { MAX_TIMER_MS, type PowerEvents } from '../schedule/scheduler'
-import { wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakePlanner, type WakeStore } from './planner'
+import { wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakePlanner, type WakeStore, type WakeStuck } from './planner'
 
 /** How long the loop waits after a look that failed (the planner's file could not be written, a source could not be read) before the next one. */
 export const LOOK_AFTER_ERROR_MS = 60_000
@@ -47,9 +47,9 @@ export interface WakeLoopOptions {
   now: () => number
   /**
    * Starts the Session of a wake and tells `ended` how it ended: until then its items count as neither told nor waiting. A
-   * throw is logged and is such an end; the wake stays counted.
+   * throw is logged and is such an end; the wake stays counted. `ended` answers what the user is to be told of it.
    */
-  onWake: (wake: AssistantWake, ended: (end: WakeEnd) => void) => void
+  onWake: (wake: AssistantWake, ended: (end: WakeEnd) => WakeStuck | null | undefined) => void
   /** What makes a wake due besides the clock: a changed item, changed Limits, the Mac's wake. Each answers its unsubscribe. */
   changes: readonly ((listener: () => void) => () => void)[]
   /** Whether the last look could not read some of the items, which no change tells of once it can: then the next look is LOOK_AFTER_ERROR_MS away at most. */
@@ -82,11 +82,12 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
 
   const hand = (decision: WakeDecision | null): WakeDecision | null => {
     if (decision?.type === 'wake') {
-      const ended = (end: WakeEnd): void => {
+      const ended = (end: WakeEnd): WakeStuck | null => {
         // Another start of the Assistant may hold the file by then; it finds the wake there, under way.
-        if (stopped) return
-        options.planner.settle(decision.id, end)
+        if (stopped) return null
+        const stuck = options.planner.settle(decision.id, end)
         lookSoon()
+        return stuck
       }
       try {
         options.onWake(decision, ended)

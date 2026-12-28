@@ -193,11 +193,15 @@ describe('the items of a wake that got no answer', () => {
     arrive('BAD-ITEM', { source: 'autopilot', kind: 'run-stopped' })
     await pass(24 * HOUR)
     expect([wakes, carried('BAD-ITEM').length]).toEqual([WAKE_TRIES_MAX, WAKE_TRIES_MAX])
-    expect(logs.at(-1)).toContain('given up')
+    // The user hears of it with the run that broke last, once.
+    expect(runs.map((run) => run.stuck)).toEqual([null, null, { itemId: 'BAD-ITEM' }])
     arrive('GOOD-ITEM')
     await pass(HOUR)
     expect(runs.at(-1)).toMatchObject({ outcome: 'answered' })
     expect(carried('GOOD-ITEM')).toEqual([WAKE_TRIES_MAX])
+    // A day after its last try it goes once more, and this Session answers.
+    await pass(2 * HOUR)
+    expect(carried('BAD-ITEM')).toHaveLength(WAKE_TRIES_MAX + 1)
   })
 
   it.each(['no-start', 'stuck-start'] as const)('a Claude Code that does not start (%s) is on no item: after a day of it both are told, together, and once', async (act) => {
@@ -212,17 +216,17 @@ describe('the items of a wake that got no answer', () => {
     expect(runs.at(-1)).toMatchObject({ outcome: 'answered' })
     // The first that failed and the one that answered.
     expect(wakes).toBe(2)
-    expect(logs.join()).not.toContain('given up')
+    expect(runs.every((run) => run.stuck === null)).toBe(true)
   })
 
-  it('an item the first message cannot be put together with is given up, and the one that came with it is told', async () => {
+  it('an item the first message cannot be put together with is on no other: the one that came with it is told, and the user hears of the item', async () => {
     start()
     await pass(HOUR)
     arrive('UNWRITABLE', { source: 'autopilot', kind: 'run-stopped' })
     arrive('RUN-GOOD', { source: 'autopilot', kind: 'run-stopped' })
     await pass(24 * HOUR)
     expect(carried('RUN-GOOD')).toEqual([0])
-    expect(logs.filter((line) => line.includes('given up'))).toHaveLength(1)
+    expect(runs.flatMap((run) => run.stuck ?? [])).toEqual([{ itemId: 'UNWRITABLE' }])
     // The two together, the good one alone, the other one alone.
     expect(runs).toHaveLength(2 + WAKE_TRIES_MAX)
   })

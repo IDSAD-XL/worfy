@@ -13,7 +13,7 @@ import type { AttentionItem } from '../../src/shared/assistant/attention'
 import { ASSISTANT_DAILY_WAKE_LIMIT } from '../../src/shared/assistant/budget'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 import { AssistantUsageLedger } from '../../src/main/assistant/budget/ledger'
-import { BATCH_GATHER_MS, BATCH_SPACING_MS, memoryWakeStore, WAKE_TRIES_MAX, WakePlanner, wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakeStore } from '../../src/main/assistant/wake/planner'
+import { BATCH_GATHER_MS, BATCH_SPACING_MS, memoryWakeStore, WAKE_TRIES_MAX, WakePlanner, wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakeStore, type WakeStuck } from '../../src/main/assistant/wake/planner'
 import { removeTestTree } from '../remove'
 
 const MINUTE = 60_000
@@ -62,8 +62,8 @@ beforeEach(() => {
 })
 afterEach(() => removeTestTree(dir))
 
-function planner(): WakePlanner {
-  return new WakePlanner({ now: () => clock, items: () => items, visible: (all) => all.filter((item) => !hidden.has(item.id)), workHours: () => hours, limits: () => limits, ledger, store })
+function planner(dailyWakeLimit = ASSISTANT_DAILY_WAKE_LIMIT): WakePlanner {
+  return new WakePlanner({ dailyWakeLimit: () => dailyWakeLimit, now: () => clock, items: () => items, visible: (all) => all.filter((item) => !hidden.has(item.id)), workHours: () => hours, limits: () => limits, ledger, store })
 }
 
 /** The Session of `decision` answered. */
@@ -788,31 +788,12 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     expect(planner().evaluate()).toBeNull()
   })
 
-  it(`an item the Session breaks on each time is given up after ${WAKE_TRIES_MAX} wakes, with a line in the log; a new event in it wakes again`, () => {
-    const logged: string[] = []
-    const wake = new WakePlanner({ now: () => clock, items: () => items, workHours: () => hours, limits: () => limits, ledger, store, log: (message) => logged.push(message) })
-    wake.evaluate()
-    clock = wed(9)
-    const bad = arrive()
-    for (let hour = 10; hour < 18; hour++) {
-      clock = wed(hour)
-      const decision = wake.evaluate()
-      if (decision?.type === 'wake') wake.settle(decision.id, NO_ANSWER)
-    }
-    expect(wakesNoted()).toHaveLength(WAKE_TRIES_MAX)
-    expect(logged).toHaveLength(WAKE_TRIES_MAX)
-    expect(logged.at(-1)).toContain('given up after')
-    clock = thu(10)
-    Object.assign(bad, { events: 2, updatedAt: clock })
-    expect(wake.evaluate()).toBeNull()
-    clock = thu(10) + BATCH_GATHER_MS
-    expect(idsOf(wake.evaluate())).toEqual([bad.id])
-  })
-
   /**
    * Lets the clock run to `until` as the loop does (nextCheckAt), and `play` ends each wake a minute after it went. Answers
    * the wakes: when, why, which items and how it ended.
    */
+  let said: WakeStuck[] = []
+  beforeEach(() => void (said = []))
   function run(wake: WakePlanner, until: number, play: (wake: AssistantWake) => WakeEnd): { at: number; reason: string; ids: string[]; answered: boolean }[] {
     const went: ReturnType<typeof run> = []
     for (let looks = 0; clock < until; looks++) {
@@ -823,7 +804,8 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
         clock += MINUTE
         const end = play(decision)
         went.push({ at, reason: decision.reason, ids: decision.items.map((item) => item.id), answered: end.answered })
-        wake.settle(decision.id, end)
+        const stuck = wake.settle(decision.id, end)
+        if (stuck !== null) said.push(stuck)
         continue
       }
       clock = Math.max(clock, Math.min(wake.nextCheckAt() ?? until, until))
@@ -834,43 +816,144 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
   const breaksOn = (...bad: AttentionItem[]) => (wake: AssistantWake): WakeEnd => (wake.items.some((item) => bad.some(({ id }) => id === item.id)) ? NO_ANSWER : ANSWER)
   const told = (went: ReturnType<typeof run>, item: AttentionItem): number => went.filter((each) => each.answered && each.ids.includes(item.id)).length
 
-  it.each([0, 1, 2, 3])('a batch that breaks on its item %i goes one by one: the others are told once, only that one is given up', (n) => {
+  /** The Sessions of each day from Wednesday on. */
+  const byDay = (went: ReturnType<typeof run>, days: number): (typeof went)[] => Array.from({ length: days }, (_, day) => went.filter(({ at }) => at >= wed(0) + day * 24 * HOUR && at < wed(24) + day * 24 * HOUR))
+  const everyDay: WorkHours = { ...OFFICE, days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }
+
+  it.each(Array.from({ length: 20 }, (_, n) => n))('a batch of 20 that breaks on its item %i is halved until that one is alone: 13 Sessions at most, the 19 others told once and today', (n) => {
     const wake = planner()
-    const four = Array.from({ length: 4 }, () => arrive())
-    const bad = four[n]!
-    const went = run(wake, wed(18), breaksOn(bad))
-    expect(four.map((item) => told(went, item))).toEqual(four.map((item) => (item === bad ? 0 : 1)))
-    // Each alone after the first, and no Session after a break before an hour is over.
-    expect(went.filter((each) => !each.answered).map((each) => each.ids.length)).toEqual([4, ...Array<number>(WAKE_TRIES_MAX).fill(1)])
+    const all = Array.from({ length: 20 }, () => arrive())
+    const bad = all[n]!
+    const went = run(wake, wed(24), breaksOn(bad))
+    expect(all.filter((item) => told(went, item) !== (item === bad ? 0 : 1))).toEqual([])
+    expect(went.length).toBeLessThanOrEqual(13)
+    expect(went.filter((each) => each.ids.length === 1 && !each.answered)).toHaveLength(WAKE_TRIES_MAX)
+    expect(wakesNoted()).toHaveLength(went.length)
+    expect(said).toEqual([{ itemId: bad.id }])
+    // No Session after a break before an hour is over; the morning wake is one that answered.
     went.forEach((each, i) => i > 0 && !went[i - 1]!.answered && expect(each.at - went[i - 1]!.at).toBeGreaterThanOrEqual(HOUR))
     expect(went.filter((each) => each.answered && each.reason === 'morning')).toHaveLength(1)
-    expect(store.read()).toMatchObject({ delivered: { [bad.id]: 1 }, underWay: [], again: {} })
-    // The pause ended with the last break: nothing waits for it.
-    expect(store.read()?.trouble).toBeUndefined()
   })
 
-  it('what breaks every Session in a row is not on account of the items: none is given up, one goes an hour, and past the tries the day does not count them', () => {
+  it('a batch of 20 whose Session breaks by chance costs two Sessions more', () => {
+    const wake = planner()
+    const all = Array.from({ length: 20 }, () => arrive())
+    let first = true
+    const went = run(wake, wed(24), () => (first ? ((first = false), NO_ANSWER) : ANSWER))
+    expect(went.map((each) => [each.ids.length, each.answered])).toEqual([[20, false], [10, true], [10, true]])
+    expect(all.filter((item) => told(went, item) !== 1)).toEqual([])
+  })
+
+  it('the second half waits until the first one ends: they never go at the same time', () => {
+    const wake = planner()
+    Array.from({ length: 4 }, () => arrive())
+    clock = wed(12)
+    wake.settle((wake.evaluate() as AssistantWake).id, NO_ANSWER)
+    clock += HOUR
+    const first = (wake.evaluate() as AssistantWake)
+    clock += MINUTE
+    expect(wake.evaluate()).toBeNull()
+    wake.settle(first.id, ANSWER)
+    const second = (wake.evaluate() as AssistantWake)
+    expect([first.items.length, second.items.length]).toEqual([2, 2])
+  })
+
+  it('two items that break every Session: a try a day for each after the third, each counted, and the user is told once', () => {
+    hours = everyDay
+    const wake = planner(5)
+    clock = wed(0, 5)
+    const two = [runStopped(), runStopped()]
+    const went = run(wake, wed(24) + 5 * 24 * HOUR, () => NO_ANSWER)
+    const days = byDay(went, 6)
+    expect(days.every((day) => day.length <= 5)).toBe(true)
+    for (const day of days.slice(3)) for (const item of two) expect(day.filter((each) => each.ids.includes(item.id)).length).toBeLessThanOrEqual(1)
+    expect(wakesNoted()).toHaveLength(went.length)
+    expect(said).toHaveLength(1)
+    // What broke them is over: each is told, a day after its last try at the latest.
+    const after = run(wake, clock + 24 * HOUR, () => ANSWER)
+    expect(two.map((item) => told(after, item))).toEqual([1, 1])
+  })
+
+  it('beside items that are told, an item that breaks every Session is tried once a day, and none of the others waits for it', () => {
+    hours = everyDay
+    const wake = planner()
+    clock = wed(9)
+    const bad = arrive()
+    const went: ReturnType<typeof run> = []
+    const others: AttentionItem[] = []
+    for (let day = 0; day < 4; day++) for (const hour of [10, 14]) {
+      went.push(...run(wake, wed(hour) + day * 24 * HOUR, breaksOn(bad)))
+      others.push(arrive())
+    }
+    went.push(...run(wake, wed(24) + 3 * 24 * HOUR, breaksOn(bad)))
+    expect(byDay(went, 4).map((day) => day.filter((each) => each.ids.includes(bad.id)).length)).toEqual([WAKE_TRIES_MAX, 1, 1, 1])
+    expect(others.map((item) => told(went, item))).toEqual(others.map(() => 1))
+    expect(said).toEqual([{ itemId: bad.id }])
+  })
+
+  it('an urgent item that breaks every Session leaves the wakes of the day to the others, where the limit is one wake too', () => {
+    hours = everyDay
+    const wake = planner(1)
+    clock = wed(0, 5)
+    const bad = runStopped()
+    const went = run(wake, wed(3) + 3 * 24 * HOUR, breaksOn(bad))
+    expect(went).toHaveLength(WAKE_TRIES_MAX)
+    const good = arrive()
+    expect(told(run(wake, wed(12) + 3 * 24 * HOUR, breaksOn(bad)), good)).toBe(1)
+  })
+
+  it('an item that waits for work hours goes, though another one breaks a Session every night', () => {
+    hours = everyDay
+    const wake = planner()
+    clock = wed(17)
+    const quiet = arrive()
+    const bad = runStopped()
+    let nights = 0
+    // The first Session breaks by chance on the quiet one alone, and then only the urgent one does.
+    wake.settle(wake.userMessage().id, NO_ANSWER)
+    const went = run(wake, wed(24) + 5 * 24 * HOUR, (each) => (each.items.some(({ id }) => id === bad.id) ? ((nights += 1), NO_ANSWER) : nights < 5 ? NO_ANSWER : ANSWER))
+    expect(told(went, quiet)).toBe(1)
+  })
+
+  it('20 items that all break every Session take a few Sessions a day, not the daily limit', () => {
+    hours = everyDay
     const wake = planner()
     clock = wed(0, 5)
-    const three = [runStopped(), runStopped(), runStopped()]
-    const broken = run(wake, thu(3), () => NO_ANSWER)
-    expect(broken.length).toBeGreaterThan(24)
-    broken.forEach((each, i) => i > 0 && expect(each.at - broken[i - 1]!.at).toBeGreaterThanOrEqual(HOUR))
-    expect(wakesNoted().length).toBeLessThan(ASSISTANT_DAILY_WAKE_LIMIT)
-    const went = run(wake, thu(8), () => ANSWER)
-    expect(three.map((item) => told(went, item))).toEqual([1, 1, 1])
+    Array.from({ length: 20 }, runStopped)
+    const days = byDay(run(wake, wed(24) + 5 * 24 * HOUR, () => NO_ANSWER), 6)
+    expect(days[0]!.length).toBeLessThanOrEqual(8)
+    for (const day of days.slice(2)) expect(day.length).toBeLessThanOrEqual(2)
+    expect(said).toEqual([{ itemId: null }])
   })
 
-  it('two items that break the Session are both given up once a Session answered for another one', () => {
-    const wake = planner()
-    const [bad, good, worse] = [arrive(), arrive(), arrive()]
-    const went = run(wake, thu(12), breaksOn(bad, worse))
-    expect([bad, good, worse].map((item) => told(went, item))).toEqual([0, 1, 0])
-    // Only the two are left, and no Session answers: what breaks them may as well be outside.
-    expect(Object.keys(store.read()?.again ?? {}).sort()).toEqual([bad.id, worse.id].sort())
-    const later = arrive()
-    expect(told(run(wake, thu(18), breaksOn(bad, worse)), later)).toBe(1)
-    expect(store.read()).toMatchObject({ delivered: { [bad.id]: 1, [worse.id]: 1 }, again: {} })
+  it.each([1, 2, 3, 4, 5, 6, 12, 17, 18])('any mix of ends over days (seed %i): each good item is told once, and no day has more Sessions than its limit and the one try past it', (seed) => {
+    let state = seed * 7919
+    const random = (): number => (state = (state * 48271) % 2147483647) / 2147483647
+    hours = everyDay
+    const limit = 5 + Math.floor(random() * 15)
+    let wake = planner(limit)
+    clock = wed(0, 5)
+    const [good, bad]: [AttentionItem[], AttentionItem[]] = [[], []]
+    const went: ReturnType<typeof run> = []
+    const outside = new Set<number>()
+    const play = (each: AssistantWake): WakeEnd => {
+      const luck = random()
+      if (luck < 0.2) {
+        outside.add(each.at)
+        return OFFLINE
+      }
+      return luck < 0.3 ? NO_ANSWER : breaksOn(...bad)(each)
+    }
+    for (let step = 0; step < 24; step++) {
+      for (let n = Math.floor(random() * 3); n > 0; n--) (random() < 0.15 ? bad : good).push(random() < 0.4 ? runStopped() : arrive())
+      went.push(...run(wake, clock + 5 * HOUR, play))
+      if (random() < 0.2) wake = planner(limit)
+    }
+    for (const day of byDay(went, 6)) expect(day.filter((each) => !outside.has(each.at)).length).toBeLessThanOrEqual(limit + 1)
+    // Then nothing new comes, and only the bad ones break a Session: with 12 of them and 8 wakes a day it takes a while.
+    went.push(...run(wake, clock + 10 * 24 * HOUR, breaksOn(...bad)))
+    expect(good.filter((item) => told(went, item) !== 1)).toEqual([])
+    expect(bad.filter((item) => told(went, item) !== 0)).toEqual([])
   })
 
   it('a night without a network: all that waits is tried together once an hour, the day does not count it, and the morning wake comes', () => {
@@ -913,6 +996,18 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     expect(wakesNoted().at(-1)).toEqual({ id: retry.id, urgent: true })
     clock = wed(5, 10)
     expect(wake.evaluate()).toMatchObject({ type: 'held' })
+  })
+
+  it('a try worfy ended during counts: its Session may have run, and each start of worfy would give another', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    runStopped()
+    wake.settle((wake.evaluate() as AssistantWake).id, OFFLINE)
+    clock = wed(4, 10)
+    for (let restart = 0; restart < 3; restart++) expect(planner().evaluate()).toMatchObject({ type: 'wake', reason: 'urgent' })
+    // The first wake, and the two tries worfy ended during; the third is under way.
+    expect(wakesNoted()).toHaveLength(3)
   })
 
   it('an item the closed list did not help with, told with a message of the user, wakes nothing more; not told, it still does', () => {

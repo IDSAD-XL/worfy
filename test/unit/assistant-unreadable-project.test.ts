@@ -122,6 +122,11 @@ it('the list the Assistant reads has the items of the others, and names the Proj
   seam.core = core()
   const deps = await appWorfyAppDeps()
   expect([deps.items().map((item) => item.subject.id), deps.leftOut?.()]).toEqual([['here'], ['bad']])
+  // A Project the user removed meanwhile is left out no more.
+  const both = seam.projects
+  seam.projects = both.slice(0, 1)
+  expect([deps.items().map((item) => item.subject.id), deps.leftOut?.()]).toEqual([['here'], []])
+  seam.projects = both
   refused = false
   expect([deps.items().map((item) => item.subject.id), deps.leftOut?.()]).toEqual([['here', 'waits'], []])
 })
