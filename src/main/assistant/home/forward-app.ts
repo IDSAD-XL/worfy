@@ -42,6 +42,7 @@ export function appHomeForward(): HomeForward {
     },
     openOf: (item) => openTargetOf(item, appNodeOf),
     knownAt: () => appPartnerItems().readAt(),
+    notRead: () => appPartnerItems().notRead(),
   })
   return shared
 }

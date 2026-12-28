@@ -430,6 +430,7 @@ as on an own one. The other Machine makes the change, so it may not come through
 
 A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
 that Machine cannot be asked, its last known items stay in the list, dimmed, each with the time they are of and the reason.
+An item of a Project that Machine answers it could not read says that instead.
 An item whose Snooze cannot end because the other Machine gives only Read only says so. They wake nobody and give no system
 notification, and those already told of are not told of again after the connection is back.
 
