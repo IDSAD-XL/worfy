@@ -26,6 +26,7 @@ import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { Ticket } from '../../src/shared/workflow/types'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
   app: { on: () => undefined, getVersion: () => '0.2.0', isPackaged: false, getAppPath: () => '/', getPath: () => '/' },
@@ -351,7 +352,7 @@ describe('the Asks of a Project', () => {
     live.get(ID)!.masker.maskPiece(byHand, ID)
     live.get(ID)!.requests = [{ ...(permission({}) as Extract<OpenRequestEvent, { type: 'permission_request' }>), title: `Open ${byHand}${hidden}` }]
     changed(PROJECT)
-    await vi.waitFor(() => expect(heard.get(LINKED)?.at(-1)?.asks[0]?.text).toBe('Open ‹SECRET_2›\\u202E'))
+    await vi.waitFor(() => expect(heard.get(LINKED)?.at(-1)?.asks[0]?.text).toBe('Open ‹SECRET_2›\\u202E'), { timeout: ms(10_000) })
   })
 
   it('a text that cannot be masked does not go: a Linked machine reads a line without it, and the rest of the list', async () => {

@@ -566,6 +566,12 @@ describe('the question card', () => {
     errors.mockRestore()
   })
 
+  it('a question with no answer among the answers says so, and takes none of another question (worfy-polish ticket 518)', async () => {
+    await renderCard([{ ...request(), questions: [DATABASE, { ...DATABASE, question: 'Which port?' }] } as AgentEvent])
+    emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { 'Which port?': '5432' } })
+    expect(screen.getAllByTestId('question-answer-text').map((each) => each.textContent)).toEqual(['\u2014', '5432'])
+  })
+
   it('an answer the link lost may have gone through, and the card says so without the channel (worfy-polish ticket 518)', async () => {
     const card = await renderCard([request()])
     ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = () => Promise.resolve({ ok: false, error: 'agent.answerQuestion: Mini did not answer in time' })
