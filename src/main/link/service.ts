@@ -1049,13 +1049,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.dropSides(machineId)
     this.unconfirmed.delete(machineId)
     if (record === undefined) return
-    this.store.remove(machineId)
+    // First: when the disk refuses the write of the list, the Machine is still linked, with its access off.
     try {
       this.settings.setLevel(machineId, 'off')
     } catch (error) {
       // Linking it again resets the level before anything else (commitLink).
       this.warn(`[link] the access level of Machine ${record.id} could not be cleared: ${messageOf(error)}`)
     }
+    this.store.remove(machineId)
     this.secrets.delete(record.outgoingTokenKey)
     this.certificateChanged.delete(machineId)
     this.health.settled(machineId)
@@ -1371,7 +1372,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       this.pairingSockets.delete(ws)
       this.endAttempt(stored !== undefined, remoteAddress)
     }
-    if (stored !== undefined) await this.settle(ws, stored)
+    if (stored === undefined) return
+    try {
+      await this.settle(ws, stored)
+    } catch (error) {
+      this.warn(`[link] the link with Machine ${stored.id} could not be settled: ${messageOf(error)}`)
+    }
   }
 
   /**
@@ -1391,8 +1397,11 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     // Removed here, or linked again, in the meantime.
     if (this.stopped || current === undefined || current.incomingTokenHash !== stored.incomingTokenHash) return
     if (code === PAIRING_CLOSE_CANCELLED || code === PAIRING_CLOSE_FAILED) {
-      this.forget(stored.id, 'other-machine')
-      this.emit('pairing-failed', { message: 'the other Machine did not keep the link: linking was closed or refused there; nothing was linked' })
+      try {
+        this.forget(stored.id, 'other-machine')
+      } finally {
+        this.emit('pairing-failed', { message: 'the other Machine did not keep the link: linking was closed or refused there; nothing was linked' })
+      }
       return
     }
     if (code !== 1000 && !this.isConnected(stored.id)) this.unconfirmed.add(stored.id)

@@ -243,14 +243,15 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     if (!result.ok) {
       // Asked again over the next connection, when the Machine goes on there or may yet.
       if (first && !write && CONNECTION_LOST.test(result.error) && this.goesOn(machine, connection, epoch)) return this.attempt(machine, channel, input, gone, false)
-      if (ACCESS_OFF.test(result.error)) this.setSharing(machine, 'no')
+      if (ACCESS_OFF.test(result.error) && this.track(machine).told === told) this.setSharing(machine, 'no')
       // The connection's own words name no Machine and a call number (connection.ts); a window
       // shows these, so they say which Machine is gone, the way a call with no connection does.
       if (CONNECTION_LOST.test(result.error)) return { ok: false, error: unreachable(channel, record.name) }
       if (NO_ANSWER.test(result.error)) return { ok: false, error: noAnswer(channel, record.name) }
       return result
     }
-    // Access went off while the call ran there: its answer came all the same, and the next call is refused.
+    // Access went off while the call ran there: its answer came all the same, and the next call is refused. A refusal
+    // above may come late the same way, when access went on meanwhile.
     if (this.track(machine).told === told) this.setSharing(machine, 'yes')
     // The answer must fit the channel's output schema, as wrap() holds main's own answers to it.
     const parsed = await definition.output.safeParseAsync(result.value)

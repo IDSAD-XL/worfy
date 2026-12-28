@@ -141,6 +141,44 @@ describe('linking while linked.json cannot be written', () => {
   })
 })
 
+describe('a link that goes while linked.json cannot be written', () => {
+  it('Remove says so, and the access of the Machine is off all the same', async () => {
+    const { mac, pc } = await pair()
+    const macId = mac.service.machine.id
+    pc.service.settings.set({ projectsAccess: true, machines: { [macId]: 'all' } })
+    const allow = refuseWrites(fileOf(pc))
+    expect(() => pc.service.revoke(macId)).toThrow()
+    expect(pc.service.settings.levelOf(macId)).toBe('off')
+    // Still in the list: Remove again takes it out.
+    expect(pc.service.linkedMachines().map(({ id }) => id)).toEqual([macId])
+    allow()
+    pc.service.revoke(macId)
+    expect(pc.service.linkedMachines()).toEqual([])
+  })
+
+  it('the other Machine did not keep the link, and this one cannot drop it: linking failed here too, the journal says why', async () => {
+    const [mac, pc] = [await bench.machine('mac'), await bench.machine('pc')]
+    const failed: string[] = []
+    pc.service.on('pairing-failed', ({ message }) => failed.push(message))
+    mkdirSync(join(fileOf(mac), 'held'), { recursive: true })
+    const remove = vi.spyOn(LinkedMachineStore.prototype, 'remove').mockImplementation(() => {
+      throw new Error('the disk is full')
+    })
+    const unhandled: unknown[] = []
+    const note = (reason: unknown): void => void unhandled.push(reason)
+    process.on('unhandledRejection', note)
+    try {
+      await expect(bench.link(mac, pc)).rejects.toThrow()
+      await expect.poll(() => failed, { timeout: ms(5_000) }).toEqual([expect.stringContaining('the other Machine did not keep the link')])
+      await expect.poll(() => bench.captured.join('\n'), { timeout: ms(5_000) }).toContain('the disk is full')
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', note)
+      remove.mockRestore()
+    }
+  })
+})
+
 describe('the list of Linked machines', () => {
   it('a refused touch() is written by the next change of any kind; a refused put() and remove() still throw and change nothing', async () => {
     const { pc } = await pair()

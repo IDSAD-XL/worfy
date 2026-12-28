@@ -183,6 +183,29 @@ describe('calls on a Linked machine', () => {
     expect(await calls.call(bId, 'remote.echo', { text: 'y' })).toMatchObject({ ok: true, value: { echoed: 'y' } })
   })
 
+  it('a refusal that comes after access went on again does not mark the Machine as not sharing (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, aId, bId } = await linkedPair()
+    const infoOf = () => calls.machines().find((machine) => machine.id === bId)
+    await a.service.connect(bId)
+    await until(calls, () => infoOf()?.sharing === 'no')
+    const connection = a.service.connectionTo(bId)!
+    const call = connection.call.bind(connection)
+    let answer: (() => void) | undefined
+    connection.call = async (channel, input) => {
+      const result = await call(channel, input)
+      await new Promise<void>((resolve) => (answer = resolve))
+      return result
+    }
+    const late = calls.call(bId, 'remote.echo', { text: 'x' })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    b.service.settings.set({ projectsAccess: true, machines: { [aId]: 'all' } })
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    const on = infoOf()
+    answer!()
+    expect((await late).ok).toBe(false)
+    expect(infoOf()).toEqual(on)
+  })
+
   it('a refusal "access is off" marks the Machine as not sharing, even without its message', async () => {
     const { a, calls, callsOfB, bId } = await linkedPair()
     // B says nothing of its switch this time.
