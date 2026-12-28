@@ -113,6 +113,17 @@ describe('LimitsWait: a wait that is over before its time', () => {
     expect(fired).not.toHaveBeenCalled()
   })
 
+  it('newer data name the reset ten minutes earlier: a window refused still is no early reset at that minute', async () => {
+    const { state, fired } = waiting({ five_hour: window() })
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    state.windows = { five_hour: window({ resetsAt: (RESET - 10 * MINUTE) / 1000, receivedAt: Date.now() }) }
+    vi.setSystemTime(RESET - 10 * MINUTE)
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(8 * MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
+  })
+
   it('a window whose reset has come is no early reset: the margin after it holds', async () => {
     const { state, fired } = waiting({ five_hour: window() })
     vi.setSystemTime(RESET)

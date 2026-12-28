@@ -274,7 +274,10 @@ export class LimitsWait {
       const now = this.now()
       if (now >= at - RESUME_MARGIN_MS) return false
       const state = this.deps.state(this.projectId)
-      const told = state.windows[window]?.receivedAt ?? state.absent?.[window]
+      const known = state.windows[window]
+      // Refused still, though its reset may have passed by newer data, which name it minutes earlier: the margin holds.
+      if (known?.status === 'rejected') return false
+      const told = known?.receivedAt ?? state.absent?.[window]
       // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
       return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
     }
