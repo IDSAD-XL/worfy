@@ -54,7 +54,8 @@ B0="$(block "$AUDIT" 'git worktree add "../$A"')"; B4="$(block "$AUDIT" 'gh pr c
 mkdir -p "$T/plugin/bin"
 printf '#!/usr/bin/env bash\ncase "$*" in *worktree.base) echo origin/main ;; *tickets.root) echo .scratch/ ;; *) exit 4 ;; esac\n' >"$T/plugin/bin/profile"
 printf '#!/usr/bin/env bash\ncase "$*" in *--json*) echo "{\\"tickets\\":[]}" ;; *) echo "stage line" ;; esac\n' >"$T/plugin/bin/epic-status"
-chmod +x "$T/plugin/bin/profile" "$T/plugin/bin/epic-status"
+printf '#!/usr/bin/env bash\n[ "$*" = --main-branch ] && echo main || exit 2\n' >"$T/plugin/bin/land"
+chmod +x "$T/plugin/bin/profile" "$T/plugin/bin/epic-status" "$T/plugin/bin/land"
 export CLAUDE_PLUGIN_ROOT="$T/plugin"
 # the day of the audits does not change while the cases run
 mkdir -p "$T/day" && printf '#!/usr/bin/env bash\necho 2026-10-29\n' >"$T/day/date" && chmod +x "$T/day/date"
@@ -74,7 +75,7 @@ for sh in "${SHELLS[@]}"; do
     W="$A/$day-3"; mkdir -p "$W/.scratch/$day-3" && echo '# spec' >"$W/.scratch/$day-3/spec.md"
     : >"$GH_LOG"; b="${B4//<audit worktree path>/$W}"
     got="$("$sh" -c "$b" 2>&1 | tail -n 1)"
-    [ "$got" = "EXIT=0" ] && [ "$(cat "$GH_LOG")" = "pr create --fill" ] && [ "$(git -C "$A/origin.git" rev-parse "$day-3")" = "$(git -C "$W" rev-parse HEAD)" ] \
+    [ "$got" = "EXIT=0" ] && [ "$(cat "$GH_LOG")" = "pr create --fill --base main" ] && [ "$(git -C "$A/origin.git" rev-parse "$day-3")" = "$(git -C "$W" rev-parse HEAD)" ] \
         && [ "$(git -C "$W" rev-parse --abbrev-ref '@{upstream}')" = "origin/$day-3" ] \
         && ok "$sh: audit, phase 4: the branch is on origin with its commit, then one gh pr create" || bad "$sh: audit, phase 4: [$got] gh [$(cat "$GH_LOG")] origin $(git -C "$A/origin.git" branch --list | tr '\n' ' ')"
     # origin refuses the push: no PR of a branch that is not there
