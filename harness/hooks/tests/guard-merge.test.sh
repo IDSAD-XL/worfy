@@ -312,6 +312,7 @@ rule "worktree.base origin/HEAD that points nowhere: main -> deny" push-main "$(
 git -C "$R" remote add up git@git.example.test:acme/up.git
 base up/dev
 for b in dev up/dev; do rule "worktree.base up/dev with a remote up: git push up HEAD:$b -> deny" push-main "$(bash_ "git push up HEAD:$b" "$W")"; done
+rule "worktree.base up/dev: a push from a folder the command makes first -> deny" push-main "$(bash_ "mkdir -p made && cd made && git push up HEAD:dev" "$W")"
 git -C "$R" remote remove up
 base release/2.0
 rule "worktree.base release/2.0: the REST push into it -> deny" push-main "$(bash_ "gh api -X PATCH repos/acme/shop/git/refs/heads/release/2.0 -f sha=$SHA")"

@@ -176,6 +176,12 @@ none|cd -P ~/s && git commit
 none|git -C ~ -C s commit
 silent|(cd ~/f && git status); git commit
 silent|(cd ~/f; ls); git commit --amend
+silent|cd ~/f | cat; git commit
+silent|cd ~/f |& cat; git commit
+silent|cd ~/f & git commit
+silent|echo x | cd ~/f; git commit
+full|cd "\$HOME/s/\$UNKNOWN_DIR" && git commit
+full|git -C "\$HOME/s/\$UNKNOWN_DIR" commit
 silent|cd "\$UNKNOWN_DIR" && git commit
 silent|cd "\$(git rev-parse --show-toplevel)" && git commit
 silent|git -C "\$UNKNOWN_DIR" commit
@@ -187,6 +193,7 @@ silent|cd -; git commit
 silent|cd "\$UNKNOWN_DIR"; cd x; git commit
 CASES
 expect "folder: a cd inside ( … ) holds to its end -> deny" deny "$T/none" "(cd ~/s; (cd ~/f; ls); git commit -m 'Ticket 05')" 'Ticket 05'
+expect "folder: a cd ends with its ( … ), also when the next one opens at once -> deny" deny "$S" "(cd ~/f; ls); (git commit -m 'Ticket 05')" 'Ticket 05'
 expect "folder: a cd inside ( … ) into another project holds to its end -> allow" allow "$S" "(cd ~/f; (cd ~/s; ls); git commit -m 'Ticket 05')"
 while IFS='|' read -r from c; do
     dir="$T/none"; [ "$from" = full ] && dir="$F"; [ "$from" = silent ] && dir="$S"
@@ -204,6 +211,19 @@ full|(cd ~/s && git status); git commit
 none|cd "\$UNKNOWN_DIR" && git commit
 CASES
 expect "folder: a clean commit in a folder that cannot be told -> allow" allow "$S" 'cd "$UNKNOWN_DIR" && git commit -m "Fix the button"'
+# A folder the command makes as a repository of its own holds none of the changes of the Session's folder.
+echo '// Ticket 05' >"$S/left.ts"
+while IFS= read -r c; do
+    expect "a trace in a file of the Session's folder: $c, a clean commit -> allow" allow "$S" "$c -m 'Fix the button'"
+    expect "a trace in a file of the Session's folder: $c, a trace in the message -> deny" deny "$S" "$c -m 'Ticket 05'" 'Ticket 05'
+done <<'CASES'
+git worktree add ../w1 && cd ../w1 && git add -A && git commit
+git worktree add -b fix/w .claude/w2 main && cd .claude/w2 && git add -A && git commit
+git clone . ../w3 && git -C ../w3 add -A && git -C ../w3 commit
+CASES
+expect "a trace in a file of the Session's folder, a folder in it that is no repository of its own -> deny" deny "$S" "mkdir new && cd new && git add -A && git commit -m 'Fix the button'" 'left.ts'
+expect "a trace in a file of the Session's folder, a folder that cannot be told -> deny" deny "$S" 'cd "$UNKNOWN_DIR" && git add -A && git commit -m "Fix the button"' 'name the folder literally'
+rm -f "$S/left.ts"
 # The merge rules read the folder by the same steps; Git Bash names a drive /c/….
 if command -v cygpath >/dev/null 2>&1; then
     expect "folder: cd /c/… in Git Bash -> deny" deny "$T/none" "cd $(cygpath -u "$S") && git commit -m 'Ticket 05'" 'Ticket 05'
@@ -217,6 +237,36 @@ node -e 'const fs = require("fs"), [f, w] = process.argv.slice(1), c = JSON.pars
 for (const r of ["one", "two"]) c.repos.push({ key: "sa-" + r, match: w + "/" + r, profile: "sa", pm: "npm", root: {}, workspace: {} })
 fs.writeFileSync(f, JSON.stringify(c))' "$HARNESS_HOME/gate/config.json" "$T/above"
 expect "folder: from above a project's repositories, a folder that cannot be told -> deny" deny "$T/above" "cd \"\$UNKNOWN_DIR\" && git commit -m 'Ticket 05'" 'Ticket 05'
+[[ "$got" == *'name the folder literally'* ]] && ok "folder: the refusal says to name the folder literally" || bad "folder: the refusal does not say to name the folder: ${got:0:600}"
+echo '// Ticket 05' >"$T/above/two/x.ts"; git -C "$T/above/two" add x.ts
+expect "folder: from above, a trace in the index of the second repository -> deny" deny "$T/above" 'cd "$UNKNOWN_DIR" && git commit -m "Fix the button"' 'x.ts'
+git -C "$T/above/two" rm -q --cached x.ts
+expect "folder: from above, a trace in a file the commit does not take -> allow" allow "$T/above" 'cd "$UNKNOWN_DIR" && git commit -m "Fix the button"'
+expect "folder: from above, a trace in a file the command adds -> deny" deny "$T/above" 'cd "$UNKNOWN_DIR" && git add -A && git commit -m "Fix the button"' 'x.ts'
+rm -f "$T/above/two/x.ts"
+# Twenty more repositories: a text is asked once for the project, and only a repository with changes is asked about them.
+for n in $(seq 1 20); do git init -q -b main "$T/above/r$n"; done
+node -e 'const fs = require("fs"), [f, w] = process.argv.slice(1), c = JSON.parse(fs.readFileSync(f, "utf8"))
+for (let n = 1; n <= 20; n++) c.repos.push({ key: "sa-r" + n, match: w + "/r" + n, profile: "sa", pm: "npm", root: {}, workspace: {} })
+fs.writeFileSync(f, JSON.stringify(c))' "$HARNESS_HOME/gate/config.json" "$T/above"
+# starts <at most> <description> <folder> <command>: how many times the hook starts silent-check for a clean command
+cat >"$T/count-check.cjs" <<'EOF'
+require("node:fs").appendFileSync(process.env.COUNT_LOG, "x\n")
+process.stdout.write("silent-check: clean (Silent mode)\n")
+EOF
+starts() {
+    local n
+    : >"$T/count.log"
+    CLAUDE_SILENT_CHECK_BIN="$T/count-check.cjs" COUNT_LOG="$T/count.log" expect "$2 -> allow" allow "$3" "$4"
+    n="$(grep -c x "$T/count.log")"
+    [ "$n" -ge 1 ] && [ "$n" -le "$1" ] && ok "$2: $n check(s)" || bad "$2: $n checks, want 1 to $1"
+}
+CHAIN='git checkout -b fix/x && git add -A && git commit -m "Fix the button" && gh pr create --title "Fix" --body "It keeps its state" && gh pr comment 5 --body "Done"'
+starts 2 "22 repositories, a commit in a folder that cannot be told" "$T/above" 'cd "$UNKNOWN_DIR" && git commit -m "Fix the button"'
+starts 2 "22 repositories, a chain in a folder that cannot be told" "$T/above" "cd \"\$UNKNOWN_DIR\" && $CHAIN"
+echo 'x' >"$T/above/r7/x.ts"
+starts 3 "22 repositories, one with a change" "$T/above" "cd \"\$UNKNOWN_DIR\" && $CHAIN"
+starts 1 "a chain in one folder" "$S" "$CHAIN"
 
 # --- every spelling of a branch name and of a PR text ------------------------------------------------
 while IFS= read -r c; do
@@ -301,6 +351,21 @@ CASES
 expect "written by the command: a relative name after a cd -> deny" deny "$S" 'cd sub && echo "Ticket 05" > m.md && git commit -F m.md' "$SPLIT"
 expect "written by the command: git commit -F <(…) -> deny" deny "$S" 'git commit -F <(echo "Ticket 05")' 'could not be read'
 expect "written by the command: a missing file no part of it writes -> deny, check the path" deny "$S" "git commit -F $T/no-such.md" 'Check the path'
+while IFS= read -r c; do
+    expect "written by the command: $c -> deny" deny "$S" "${c//@O/$T/old.md}" "$SPLIT"
+done <<CASES
+sed -i.bak s/x/y/ @O; git commit -F @O
+sed -ni p @O; git commit -F @O
+sed -n 'w @O' d.ts; git commit -F @O
+sort -o @O d.ts; git commit -F @O
+sort -uo @O d.ts; git commit -F @O
+awk '{ print > "@O" }' d.ts; git commit -F @O
+awk '{ print > FILENAME }' @O; git commit -F @O
+cp sub/old.md $T/ && git commit -F @O
+cp a.md b.md && cp d.ts @O && git commit -F @O
+mv d.ts @O && git commit -F @O
+python3 < d.ts > @O; git commit -F @O
+CASES
 # The usual way of an agent stays: a heredoc into the file, which the guard reads, then the commit.
 CAT_HD="cat > $T/new.md <<'EOF'"
 expect "written by the command: a clean heredoc into the file, then git commit -F -> allow" allow "$S" "$CAT_HD"$'\nFix the button\nEOF\n'"git commit -F $T/new.md"
@@ -321,11 +386,50 @@ wc -l @O; test -s @O && git commit -F @O
 git add d.ts && git commit -F @O
 git diff --stat; git commit -F @O; rm -f @O
 grep -c x @O; gh pr create --title Fix --body-file @O
+sed -n 1,5p @O && git commit -F @O
+sed s/x/y/ @O; git commit -F @O
+awk 'length > 72' @O; git commit -F @O
+sort @O | uniq -c; git commit -F @O
+cp @O kept.md && git commit -F @O
+cp @O sub/ && git commit -F @O
+chmod 600 @O; git commit -F @O
+while read -r l; do echo "$l"; done < @O; git commit -F @O
+python3 lint.py < @O && git commit -F @O
+silent-check --file @O && git commit -F @O
+node ../harness/bin/silent-check --file @O; git commit -F @O
 CASES
+# A heredoc is the text of a PR also when the command gives no other one.
+while IFS= read -r c; do
+    for send in "cat > $T/new.md <<'EOF'"$'\n@\nEOF\n'"$c $T/new.md" "tee $T/old.md <<'EOF'"$'\n@\nEOF\n'"$c $T/old.md" "$c - <<'EOF'"$'\n@\nEOF'; do
+        expect "heredoc: ${send//$'\n'/ | } with a trace -> deny" deny "$S" "${send/@/Ticket 05}" 'Ticket 05'
+        expect "heredoc: ${send//$'\n'/ | } clean -> allow" allow "$S" "${send/@/Fix the button}"
+    done
+done <<'CASES'
+gh pr comment 5 --body-file
+gh pr edit 5 -F
+gh pr review 5 --approve --body-file
+gh pr create --title Fix --body-file
+CASES
+expect "heredoc into another file, a gh pr edit that sends no text -> allow" allow "$S" "cat > $T/note.md <<'EOF'"$'\nTicket 05\nEOF\n'"gh pr edit 5 --add-label ready"
 
 # --- the patterns of a case ---------------------------------------------------------------------------
 expect "case: a commit in a pattern's commands is read -> deny" deny "$S" 'case "$1" in go) git commit -m "Ticket 05" ;; esac' 'Ticket 05'
+while IFS= read -r c; do
+    expect "case: $c -> deny" deny "$S" "$c" 'Ticket 05'
+done <<'CASES'
+for i in 1 2; do case $i in 1) ls;; esac done; git commit -m "Ticket 05"
+if true; then case x in x) ls;; esac fi; git commit -m "Ticket 05"
+f() { case $1 in a) ls;; esac }; git commit -m "Ticket 05"
+if false; then case x in x) ls;; esac else git commit -m "Ticket 05"; fi
+for i in 1; do for j in 1; do case x in x) ls;; esac done done; git commit -m "Ticket 05"
+case x in x) case y in y) ls;; esac esac; git commit -m "Ticket 05"
+for i in 1; do case x in x) if true; then case y in y) ls;; esac fi;; z) git commit -m "Ticket 05";; esac done
+CASES
+expect "case: a pattern after an inner esac done runs nothing -> allow" allow "$S" 'case x in a) for i in 1; do case y in y) ls;; esac done;; git) ls;; esac'
 expect "case: a pattern named git runs nothing -> allow" allow "$S" 'case "$1" in git) ls ;; esac'
+# A text of 40,000 brackets is judged too. The JSON comes from node: such a command is too long for an argument on Windows.
+deep="$(node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: "(".repeat(40000) + "git commit -m \"Ticket 05\"" }, cwd: process.argv[1] }))' "$S" | node "$GUARD")"
+[[ "$deep" == *'Ticket 05'* && "$deep" == *'"deny"'* ]] && ok "a commit after 40,000 brackets -> deny" || bad "a commit after 40,000 brackets: want deny, got: ${deep:0:300}"
 cp "$T/config.folders" "$HARNESS_HOME/gate/config.json"
 
 # --- gh api: writes into PRs and issues, GraphQL mutations ----------------------------------------
@@ -788,7 +892,7 @@ TRY_MS=5000
 # the second add up to at most the 9 s left (9.1 s with the rounding of each to tenths), where a full try each would
 # print 5 s and then 5 s. On a busy machine the first check takes longer and the second gets less, one try, or none
 # ("in the time left"). The refusal is about the second check, `git commit`.
-stub slow,sleep "two checks, the first takes 1 s -> the second gets what is left" deny 'git checkout -b fix/x && git commit -m "Fix y"' '`git commit` was not run'
+stub slow,sleep "two checks, the first takes 1 s -> the second gets what is left" deny "git -C $FR checkout -b fix/x && git commit -m 'Fix y'" '`git commit` was not run'
 left_ok=0
 if [[ "$got" == *"did not finish in the time left,"* ]]; then
     left_ok=1

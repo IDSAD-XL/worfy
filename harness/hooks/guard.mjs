@@ -619,7 +619,7 @@ function keywordsOf(masked) {
 // The subshell depth at each offset of the text: `(` +1, `)` -1. Only a subshell ends what it set; a group, an `if`,
 // a loop and a function body run in the same shell.
 function depthsOf(masked) {
-    const depth = new Int16Array(masked.length + 1)
+    const depth = new Int32Array(masked.length + 1)
     let d = 0
     for (let i = 0; i <= masked.length; i++) {
         if (masked[i] === "(") d++
@@ -902,6 +902,7 @@ const silentCheck = () => {
     const refuse = (reason) => deny(reason, "workflow-traces")
     const base = cwdOf()
     const checks = [] // {at, what, command, texts: [], diff: []}; at — the folder the command runs in (startAt)
+    const made = [] // the folders the command makes with a repository of their own: `git worktree add`, `git clone`
     // whether the command fills the index itself: a `git add` in its text, or one read below behind a wrapper or in a script
     const index = { adds: /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flattenHeredocs(cmd).flat) }
     // The paths the commands before the current one name (their words and redirection targets, resolved against the
@@ -931,16 +932,17 @@ const silentCheck = () => {
             const at = folders.of(words)
             const dir = at.dir
             const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named), mayWrite: (file) => mayWriteText(seen, file) }
-            const piped = /(^|[^|])\|&?\s*$/.test(flat.slice(0, words.at))
-            const paths = new Set([...words, ...words.redirects].flatMap((x) => namedPaths(x, dir)))
-            for (const p of paths) named.add(p)
+            const piped = afterPipe(flat, words)
+            const pathsOf = (list) => list.flatMap((x) => namedPaths(x, dir))
+            const paths = new Set(pathsOf([...words, ...words.writes]))
+            for (const p of [...paths, ...pathsOf(words.redirects)]) named.add(p)
             // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
             if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setVar)
             else if (words[0] === "export") words.slice(1).forEach(setVar)
             const w = pastWrappers(words)
             const prog = programName(w[0] ?? "")
-            if (CHANGES_FOLDER.test(prog)) folders.move(changeFolder(at, prog, w.slice(1)))
-            else if (prog === "git") gitCommand(w.slice(1), at, checks, bodies, index, before)
+            if (CHANGES_FOLDER.test(prog)) folders.move(changeFolder(at, prog, w.slice(1)), words)
+            else if (prog === "git") gitCommand(w.slice(1), at, checks, bodies, index, before, made)
             else if (prog === "gh") ghCommand(w.slice(1), at, checks, bodies, before)
             else if (depth < 4 && AREA_SHELLS.test(prog)) {
                 const script = scriptOf(w)
@@ -962,19 +964,62 @@ const silentCheck = () => {
     sets.forEach(setShellVar)
     // two tries, and never past the hook's own deadline (section 6 asks land after this section)
     const deadline = Math.min(Date.now() + 2 * SILENT_TRY_MS, HOOK_UNTIL)
-    // The folders a command is checked from. The one it runs in, or its nearest parent there is; when that folder cannot be
-    // told (a variable or a pattern the guard cannot read) or is not there yet (`git worktree add ../x && cd ../x`), the
-    // Session's own folder too, with every repository of its project when it is the folder above them: a Silent project then
-    // counts as the one written into, not as nothing to check.
+    // Where a check looks: [{dir, texts, diff}]. The folder the command runs in, or its nearest parent there is. When that
+    // folder cannot be told (a variable or a pattern the guard cannot read) or is not there yet, the Session's own folder
+    // too, with every repository of its project when it is the folder above them: a Silent project then counts as the one
+    // written into, not as nothing to check. The texts are asked once there, since one project has one set of rules, and
+    // the changes only of a repository that has some and may be the one of the commit: a folder that is not there yet has
+    // none, and one the command makes as a repository of its own does not take its parent's.
     let own = null
-    const foldersOf = (at) => {
-        let dir = at.dir
-        while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
-        if (at.sure && dir === at.dir) return [dir]
-        if (own === null) own = workspaceCheckouts(base)
-        return [...new Set([dir, ...(own.length ? own : [base])])].filter((each) => fs.existsSync(each))
+    const changes = new Map()
+    const hasChanges = (dir, diff) => {
+        const args = diff.length > 1 ? ["status", "--porcelain", `--untracked-files=${diff.includes("--untracked") ? "normal" : "no"}`] : ["diff", "--cached", "--quiet"]
+        const key = `${dir}\n${args.join(" ")}`
+        if (!changes.has(key)) {
+            const left = deadline - Date.now()
+            const r = left > 0 ? spawnSync(GIT, ["--no-optional-locks", "-C", dir, ...args], { encoding: "utf8", timeout: left, windowsHide: true }) : null
+            changes.set(key, r?.status !== 0 || r.stdout !== "")
+        }
+        return changes.get(key)
     }
-    for (const c of checks) for (const dir of foldersOf(c.at)) {
+    const placesOf = ({ at, diff }) => {
+        const near = nearestFolder(at.dir)
+        if (at.sure && near === at.dir) return [{ dir: near, texts: true, diff }]
+        if (own === null) own = workspaceCheckouts(base)
+        const others = (own.length ? own : [base]).filter((dir) => fs.existsSync(dir))
+        const inMade = made.some((m) => at.dir === m || at.dir.startsWith(m + path.sep))
+        const places = [{ dir: near, texts: true, diff: inMade ? [] : diff }]
+        if (others.length && !others.includes(near)) places.push({ dir: others[0], texts: true, diff: [] })
+        if (!at.sure && diff.length) for (const dir of others) if (dir !== near && hasChanges(dir, diff)) places.push({ dir, texts: false, diff })
+        return places
+    }
+    const runCheck = (dir, texts, unread, diff, most) => {
+        const args = [SILENT_CHECK, "-C", dir, ...(texts ? ["--file", "-"] : []), ...unread.flatMap((u) => ["--file", u.abs]), ...diff]
+        const tries = []
+        let r
+        while (tries.length < most) {
+            const left = deadline - Date.now()
+            if (left <= 0) break
+            const t = Math.min(SILENT_TRY_MS, left)
+            tries.push(t)
+            r = spawnSync(process.execPath, args, { input: texts ? texts.join("\n") : "", encoding: "utf8", timeout: t, maxBuffer: 1 << 26 })
+            if (r.error?.code !== "ETIMEDOUT") break
+        }
+        return { r, tries }
+    }
+    const jobs = checks.flatMap((c) => placesOf(c).map((place) => ({ c, dir: place.dir, texts: place.texts ? c.texts : null, unread: place.texts ? c.unread || [] : [], stale: place.texts ? c.stale || [] : [], diff: place.diff })))
+    // Several checks of one folder are asked in one go. Only a clean answer counts: anything else is asked again one by one,
+    // for the refusal to name the part of the command it is about.
+    const passed = new Set()
+    if (fs.existsSync(SILENT_CHECK))
+        for (const dir of new Set(jobs.map((j) => j.dir))) {
+            const same = jobs.filter((j) => j.dir === dir)
+            if (same.length < 2) continue
+            const { r } = runCheck(dir, same.flatMap((j) => j.texts ?? []), same.flatMap((j) => j.unread), joinDiffs(same.map((j) => j.diff)), 1)
+            if (r?.status === 0 && !(same.some((j) => j.stale.length) && /^silent-check: clean\b/m.test(r.stdout || ""))) passed.add(dir)
+        }
+    for (const { c, dir, texts, unread, stale, diff } of jobs) {
+        if (passed.has(dir)) continue
         const notRun = `\`${c.command}\` was not run: `
         if (!fs.existsSync(SILENT_CHECK))
             refuse(
@@ -990,19 +1035,10 @@ const silentCheck = () => {
         // become a real case (the check would then need to run after `git init`, which a PreToolUse hook cannot).
         // A file the command sends but the guard could not read goes to the check as it is: a project that checks
         // nothing answers 0 before it reads any file, and one that checks fails with "cannot read" below.
-        const unread = c.unread || []
-        const args = [SILENT_CHECK, "-C", dir, "--file", "-", ...unread.flatMap((u) => ["--file", u.abs]), ...c.diff]
-        const byHand = `\`${["silent-check", "-C", dir, "--file", "<a file with the same text>", ...c.diff].join(" ")}\``
-        const tries = []
-        let r
-        while (tries.length < 2) {
-            const left = deadline - Date.now()
-            if (left <= 0) break
-            const t = Math.min(SILENT_TRY_MS, left)
-            tries.push(t)
-            r = spawnSync(process.execPath, args, { input: c.texts.join("\n"), encoding: "utf8", timeout: t, maxBuffer: 1 << 26 })
-            if (r.error?.code !== "ETIMEDOUT") break
-        }
+        const byHand = `\`${["silent-check", "-C", dir, ...(texts ? ["--file", "<a file with the same text>"] : []), ...diff].join(" ")}\``
+        // the way out when the folder is a guess: the check of a project's repositories may be of the wrong one, and it takes long
+        const elsewhere = c.at.sure ? "" : ` The guard cannot tell the folder this command runs in, so it checked ${dir} too: name the folder literally (\`git -C /full/path …\`, \`cd /full/path && …\`), and only that one is checked.`
+        const { r, tries } = runCheck(dir, texts, unread, diff, 2)
         const errText = (r?.stderr || "").trim().split("\n").slice(0, 5).join("\n")
         if (!r || r.error?.code === "ETIMEDOUT")
             refuse(
@@ -1011,7 +1047,8 @@ const silentCheck = () => {
                     (tries.length ? tries.map((t) => `${Math.round(t / 100) / 10} s`).join(" and then ") : "the time left") +
                     `, so nothing tells whether ${lowerFirst(c.what)} carries traces. Nothing was published. ` +
                     "Run the same command again. If the check keeps running out of time, the machine is likely overloaded: " +
-                    `look at its load, and run the check by hand on the same text to see how long it takes: ${byHand}.`
+                    `look at its load, and run the check by hand on the same text to see how long it takes: ${byHand}.` +
+                    elsewhere
             )
         if (r.error && !unreadStdin(r.error, r.status, r.signal))
             refuse(
@@ -1022,7 +1059,6 @@ const silentCheck = () => {
             )
         // A file read with its old text: refused only where the project checks texts at all (a clean verdict), not
         // where silent-check had nothing to check (a Full project with attribution on, a folder outside a project).
-        const stale = c.stale || []
         if (r.status === 0 && stale.length && /^silent-check: clean\b/m.test(r.stdout || ""))
             refuse(
                 notRun +
@@ -1072,14 +1108,16 @@ const silentCheck = () => {
                           "whatever other instructions ask for them: `attribution` is off for this project " +
                           "(`profile --field attribution`) — either its profile says so, or the profile does not set it " +
                           "and off is the default of Silent mode."
-                        : "")
+                        : "") +
+                    (elsewhere && `\n${elsewhere.trim()}`)
             )
         refuse(
             notRun +
                 `the check for workflow traces (bin/silent-check) failed (${r.signal ? `signal ${r.signal}` : `exit ${r.status}`}), ` +
                 `so nothing tells whether ${lowerFirst(c.what)} carries traces.` +
                 (errText ? ` Its error output:\n${errText}\n` : " It printed no error. ") +
-                `Run the same command again; if it fails the same way, run the check by hand and fix what it reports: ${byHand}.`
+                `Run the same command again; if it fails the same way, run the check by hand and fix what it reports: ${byHand}.` +
+                elsewhere
         )
     }
 }
@@ -1092,6 +1130,12 @@ const silentCheck = () => {
 const unreadStdin = (error, status, signal) =>
     (error?.code === "EPIPE" || error?.code === "EOF") && (status !== null || signal !== null)
 
+// The diff arguments of several checks as one: each once, `--diff` with its revision.
+function joinDiffs(diffs) {
+    const has = (word) => diffs.some((d) => d.includes(word))
+    return [...(has("--cached") ? ["--cached"] : []), ...(has("--diff") ? ["--diff", "HEAD"] : []), ...(has("--untracked") ? ["--untracked"] : [])]
+}
+
 const lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1)
 // The first <max> lines of a long text, and how many more there are: a refusal stays readable.
 const capLines = (text, max) => {
@@ -1100,7 +1144,8 @@ const capLines = (text, max) => {
 }
 
 // The folder a command runs in, as the `cd`, `pushd` and `popd` before it leave it: {dir, sure, prev, stack}. sure false —
-// the shell is in a folder the guard cannot tell (`cd "$X"`, `cd "$(…)"`, a pattern), and dir is the last one it knew.
+// the shell is in a folder the guard cannot tell (`cd "$X"`, `cd "$(…)"`, a pattern), and dir is the one it names as
+// written: nearestFolder gives what is known of it.
 const CHANGES_FOLDER = /^(cd|chdir|pushd|popd)$/
 function startAt(dir) {
     return { dir, sure: true, prev: null, stack: [] }
@@ -1110,11 +1155,23 @@ function intoFolder(at, word) {
     const p = expandPath(word.replace(/^(?:\$PWD\b|\$\{PWD\}|~\+(?=\/|$))/, () => at.dir.replace(/\\/g, "/")))
     if (p === "") return at
     const dir = path.resolve(at.dir, p)
-    if (/[$`*?[{]|^~/.test(p) && !fs.existsSync(dir)) return { ...at, sure: false }
-    return { ...at, dir, sure: at.sure || path.isAbsolute(p) }
+    return { ...at, dir, sure: /[$`*?[{]|^~/.test(p) && !fs.existsSync(dir) ? false : at.sure || path.isAbsolute(p) }
+}
+// The folder `dir`, or its nearest parent there is.
+function nearestFolder(dir) {
+    let at = dir
+    while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
+    return at
+}
+// Whether the command `words` of `flat` stands after a `|` or `|&`.
+function afterPipe(flat, words) {
+    let k = words.at - 1
+    while (k >= 0 && /\s/.test(flat[k])) k--
+    if (flat[k] === "&" && flat[k - 1] === "|") k--
+    return flat[k] === "|" && flat[k - 1] !== "|"
 }
 // The folder of each command of `flat`, asked in order: of(words) — where it runs; move(at) — where that command leaves
-// the shell. A `cd` inside `( … )` ends with it.
+// the shell. A `cd` inside `( … )` ends with it, and one before a `|` or a `&` moves only the shell of its own.
 function foldersIn(flat, start) {
     const depths = depthsOf(maskQuotes(flat))
     const levels = [start]
@@ -1128,8 +1185,10 @@ function foldersIn(flat, start) {
             while (levels.length < level + 1) levels.push(levels[levels.length - 1])
             return levels[level]
         },
-        move(at) {
-            levels[levels.length - 1] = at
+        move(at, words) {
+            if (/^(\|(?!\|)|&(?!&))/.test(flat.slice(words.end, words.end + 2))) return
+            // the last command of a pipe: zsh runs it in the shell itself, bash in one of its own
+            levels[levels.length - 1] = afterPipe(flat, words) ? { ...at, sure: false } : at
         },
     }
 }
@@ -1150,27 +1209,48 @@ function changeFolder(at, prog, args) {
 //   textWriter(words, w, dir, paths, piped, text)
 //                              what one command does with files: the paths it names, the words that may hold a script, and
 //                              writes — "none" (it only reads), "heredoc" or "append" (cat or tee write a heredoc, whose body
-//                              the checks take on their own) or "maybe"
+//                              the checks take on their own), "script" (sed and awk: what their script names) or "maybe"
 //   mayWriteText(seen, file)   the last that counts for {written, abs}, or null: no command before names it
-const ONLY_READS = /^(cat|ls|wc|head|tail|grep|rg|file|stat|less|more|test|\[|\[\[|echo|printf|cd|pushd|mkdir|rm|diff|cmp|jq|case|export|gh)$/
+// What a command reads by `<` it does not write.
+const ONLY_READS =
+    /^(cat|ls|wc|head|tail|grep|rg|file|stat|less|more|test|\[|\[\[|echo|printf|cd|chdir|pushd|popd|mkdir|rm|rmdir|diff|cmp|comm|jq|case|export|gh|cut|tr|nl|fold|paste|column|od|shasum|sha256sum|md5|md5sum|basename|dirname|realpath|readlink|chmod|chown|true|false|:|sleep|pwd|which|read|done|fi|esac|\})$/
+// the scripts of the Harness that check a text, with node before them or not
+const CHECKS_TEXT = /^(silent-check|review-draft-lint|story-check)$/
+// How sort, sed and awk take the files named to them; null for another program.
+function filterWrites(prog, args) {
+    const any = (re) => args.some((a) => re.test(a))
+    if (prog === "sort") return any(/^(-[a-zA-Z]*o|--output)/) ? "maybe" : "none"
+    if (prog === "sed" || prog === "gsed") return any(/^(-[a-zA-Z]*[iIf]|--in-place|--file)/) ? "maybe" : "script"
+    if (/^[gmn]?awk$/.test(prog)) return any(/^(-[a-zA-Z]*[fiE]$|--(file|include|exec|load))|FILENAME|ARGV/) ? "maybe" : "script"
+    return null
+}
 const GIT_ONLY_READS = /^(add|commit|diff|status|log|show|push|fetch|branch|tag|rev-parse)$/
 function textWriter(words, w, dir, paths, piped, text) {
     const written = new Set(words.writes.flatMap((x) => namedPaths(x, dir)))
     const prog = programName(w[0] ?? "")
     const scripts = words.filter((x) => /[\s("'`]/.test(x))
     const stdinIsHeredoc = !piped && !words.substs.length && words.redirects.every((x) => words.writes.includes(x))
-    if (prog === "tee") for (const f of operands(w.slice(1))) for (const p of namedPaths(f, dir)) written.add(p)
+    const args = w.slice(1)
+    const ops = operands(args)
+    if (prog === "tee") for (const f of ops) for (const p of namedPaths(f, dir)) written.add(p)
     if (stdinIsHeredoc && ((prog === "cat" && w.length === 1) || prog === "tee"))
         return { paths, scripts, written, writes: />>/.test(text) || w.includes("-a") || w.includes("--append") ? "append" : "heredoc" }
     const git = prog === "git" && GIT_ONLY_READS.test(operands(w.slice(1), ["-C", "-c", "--git-dir", "--work-tree", "--namespace"])[0] ?? "") && !w.some((a) => /^(-o|--output)/.test(a))
-    const reads = !words.substs.length && (!w.length || git || ONLY_READS.test(prog))
+    const filter = words.substs.length ? null : filterWrites(prog, args)
+    if (filter) return { paths, scripts: args, written, dir, writes: filter }
+    // a copy of one file writes the last word: that file, or one of the same name in that folder
+    const copies = prog === "cp" && ops.length === 2 && !args.some((a) => /^(-[a-zA-Z]*[tS]|--(target|suffix))/.test(a))
+    if (copies) for (const p of namedPaths(ops[1], dir)) written.add(p).add(path.join(p, path.basename(ops[0])))
+    const reads = !words.substs.length && (!w.length || git || copies || ONLY_READS.test(prog) || CHECKS_TEXT.test(programName(runOf(words)[0] ?? "")))
     return { paths, scripts, written, writes: reads ? "none" : "maybe" }
 }
 function mayWriteText(seen, { written, abs }) {
     let how = null
     for (const s of seen) {
-        if (s.written.has(abs)) how = s.writes === "none" ? "maybe" : s.writes === "append" && how === "maybe" ? how : s.writes
-        else if (s.writes !== "none" && (s.paths.has(abs) || s.scripts.some((x) => x.includes(written)))) how = "maybe"
+        if (s.written.has(abs)) how = s.writes === "heredoc" || (s.writes === "append" && how !== "maybe") ? s.writes : "maybe"
+        else if (s.writes === "script") {
+            if (s.scripts.some((x) => x.includes(path.basename(abs)) && path.resolve(s.dir, expandPath(x)) !== abs)) how = "maybe"
+        } else if (s.writes !== "none" && (s.paths.has(abs) || s.scripts.some((x) => x.includes(written)))) how = "maybe"
     }
     return how
 }
@@ -1273,7 +1353,14 @@ function lex(src, aside = []) {
         pushWord()
         dropNext = false
         words = pastKeywords(words)
-        if (words.length === 1 && words[0] === "esac") cases.pop()
+        // `esac` ends the inner `case`, and more may follow it in the same command: `esac done`, `esac else rm x`
+        while (cases.length && words[0] === "esac") {
+            cases.pop()
+            let k = 1
+            while (/^(done|fi|\})$/.test(words[k] ?? "")) k++
+            if (k === words.length) break
+            words = pastKeywords(words.slice(k))
+        }
         const last = cases.length - 1
         if (cases[last] === true) {
             if (words.length) words.unshift("case")
@@ -1401,7 +1488,7 @@ function lex(src, aside = []) {
     return cmds
 }
 
-function gitCommand(w, at, checks, bodies, index, before) {
+function gitCommand(w, at, checks, bodies, index, before, made) {
     let i = 0
     for (; i < w.length; i++) {
         if (w[i] === "-C" && w[i + 1] !== undefined) at = intoFolder(at, w[++i])
@@ -1411,6 +1498,8 @@ function gitCommand(w, at, checks, bodies, index, before) {
     const sub = w[i]
     const args = w.slice(i + 1)
     if (sub === "add") index.adds = true
+    if (sub === "worktree" && args[0] === "add") for (const x of operands(args.slice(1), ["-b", "-B", "--reason"])) made.push(...namedPaths(x, at.dir))
+    if (sub === "clone") for (const x of operands(args)) made.push(...namedPaths(x, at.dir), path.join(at.dir, path.basename(x, ".git")))
     if (sub === "commit") {
         const texts = []
         const files = sentFiles(at, before)
@@ -1501,10 +1590,13 @@ function ghCommand(w, at, checks, bodies, before) {
     if (!options) return
     const texts = []
     const files = sentFiles(at, before)
+    let given = false // a text or a text file: `gh pr edit --add-label x` sends none
     const take = (letter, value) => {
-        if (letter === "R") repo = value
-        else if (letter === "F") texts.push(...files.text(value))
+        if (letter === "R") return (repo = value)
+        if (letter === "F") texts.push(...files.text(value))
         else if (options.text.includes(letter)) texts.push(value ?? "")
+        else return
+        given = true
     }
     const args = w.slice(k)
     for (let n = 0; n < args.length; n++) {
@@ -1519,7 +1611,8 @@ function ghCommand(w, at, checks, bodies, before) {
             if (c !== -1) take(a[c], a.slice(c + 1).replace(/^=/, "") || args[++n])
         } else if (/\/pull\/\d+/.test(a)) repo ??= a
     }
-    if (!texts.length && !files.unread.length) return
+    // a heredoc is the text of `--body-file -`, and of a file that cat or tee writes from it before
+    if (!given || !(texts.length || files.unread.length || bodies.length)) return
     // The text lands in the repository named, so that repository's project decides, as for gh api; one no registered
     // checkout has leaves it to the folder the command runs in.
     const named = repo === undefined ? null : repoOf(expandPath(repo))
@@ -1712,8 +1805,7 @@ function endpointCheckouts(p, cwd) {
 // on disk. None for a project repository, a folder outside the registry, or a profile that cannot be read in time:
 // the folder the command runs in then decides, as before.
 function workspaceCheckouts(dir) {
-    let at = dir
-    while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
+    const at = nearestFolder(dir)
     if (!fs.existsSync(PROFILE) || lookupLeft() <= 0) return []
     const run = spawnSync(process.execPath, [PROFILE, "-C", at, "--json"], {
         encoding: "utf8",
@@ -1879,20 +1971,25 @@ function operands(args, valued = []) {
     return out
 }
 
-// The files a shell command writes or removes, as {abs, from, folder, link?} (section 5): the targets of its write
+// The files a shell command writes or removes, as {abs, from, folder, link?, cds?} (section 5): the targets of its write
 // redirections, and the operands of the common commands that write files (tee, cp, mv, install, ln, rsync, rm, rmdir,
 // unlink, touch, truncate, dd of=, sed -i, perl -i, mkdir, the file of curl -o and wget -O, the folder tar and unzip
 // extract into); a folder copy (cp -r, -R, -a), mv and rsync write a whole folder where a folder source lands by its
 // literal name (in a destination that ends in "/" or is a folder now, under the source's own name; -T and rsync "src/"
 // onto the destination itself), and rm and the source of mv remove one. A path is read the way its shell reads it (`~`,
-// `$HOME`, `$PWD`, variables the command sets, `cd` or `pushd` before it; Git Bash paths on Windows); a word the guard
-// cannot expand ($(…), an unknown variable) is skipped.
+// `$HOME`, `$PWD`, variables the command sets, the folder a `cd`, `pushd` or `popd` before it leaves (foldersIn); Git Bash
+// paths on Windows); a word the guard cannot expand ($(…), an unknown variable) is skipped. cds, of a relative path: {places,
+// lost} — every folder the command is in at some time, since a `cd` may fail or not run, and whether one that leads up may
+// run more than once (in a loop or a function), so that the folder cannot be told.
 // shortcut: lexical, as every rule here: a script that writes a file itself (`node -e "…writeFileSync…"`), git
 // checkout or git apply are not read. Redo: expand the words of a command the way its shell does.
 function shellTargets(src) {
     const out = []
     const { flat } = flattenHeredocs(src)
+    const folders = foldersIn(flat, startAt(cwdOf()))
     let dir = cwdOf()
+    const cds = { places: new Set([dir]), lost: false }
+    const repeats = /(^|[\s;&|(){}])(while|until|for|select|repeat|function)\s|\(\s*\)/.test(maskQuotes(flat))
     // folder — the command may write or remove a whole folder there, so a folder above an area counts too; gone — it
     // removes the path or moves it away
     const add = (word, folder = false, gone = false) => {
@@ -1900,7 +1997,7 @@ function shellTargets(src) {
         for (const each of new Set([word, ...bracesOf(word)])) {
             const p = expandPath(each.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
             if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) continue
-            out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, gone })
+            out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, gone, ...(path.isAbsolute(p) ? {} : { cds }) })
         }
     }
     // what a word names now, at the time of the call: a folder or a file (false when it does not exist or cannot be told)
@@ -1923,13 +2020,15 @@ function shellTargets(src) {
             if (!p || /[$`]/.test(p)) continue
             const base = symlink ? linkDir : dir
             // a folder above an area counts: a link to ~ makes every area writable through it
-            out.push({ abs: path.resolve(base, p), from: [base, p], folder: true, link: true })
+            out.push({ abs: path.resolve(base, p), from: [base, p], folder: true, link: true, ...(symlink || path.isAbsolute(p) ? {} : { cds }) })
         }
     }
     const isFile = (word) => statOf(word)?.isFile() === true
     for (const words of lex(flat)) {
         if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
         else if (words[0] === "export") words.slice(1).forEach(setShellVar)
+        const at = folders.of(words)
+        dir = at.dir
         for (const t of words.writes) add(t)
         // past assignments and the wrappers that run the next word, with their options, the values of those and a duration
         // (`env -u X tee …`, `timeout 5 tee …`)
@@ -1937,9 +2036,13 @@ function shellTargets(src) {
         if (!w.length) continue
         const prog = baseName(w[0])
         const args = w.slice(1)
-        if (prog === "cd" || prog === "pushd") {
-            const to = operands(args)[0] ?? "~"
-            if (to !== "-" && !/^[+-]\d+$/.test(to)) dir = path.resolve(dir, expandPath(to))
+        if (CHANGES_FOLDER.test(prog)) {
+            const to = changeFolder(at, prog, args)
+            folders.move(to, words)
+            cds.places.add(to.dir)
+            // `cd -P` takes a ".." after the link before it
+            for (const a of operands(args)) if (HAS_PARENT.test(a)) cds.places.add(kernelPath(dir, expandPath(a)))
+            if (repeats && (prog === "popd" || args.some((a) => a === "-" || HAS_PARENT.test(a)))) cds.lost = true
             continue
         }
         const TARGET = ["-t", "--target-directory", "-S", "--suffix"]
@@ -2029,7 +2132,9 @@ function matchesOf(file) {
         }
         // `**` goes through folders, and a name with many stars would take long to match
         if (part.includes("**") || part.split("*").length > 5) return null
+        // `.*` and `.?` name the ".." of a folder too in some shells (bash before 5.2)
         const re = new RegExp(`^${part.replace(/\[[^\]]*\]/g, "?").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "is")
+        if (part.startsWith(".") && re.test("..")) return null
         const next = []
         for (const f of found) {
             try {
@@ -2121,8 +2226,7 @@ function marksAndFields() {
 const profileAt = new Map()
 function projectProfile(dir, left) {
     if (profileAt.has(dir)) return profileAt.get(dir)
-    let at = dir
-    while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
+    const at = nearestFolder(dir)
     let read = null
     if (fs.existsSync(PROFILE)) {
         const r = cachedProfile(
@@ -2400,14 +2504,24 @@ function protectedSection() {
         // a pattern in it may go through a link: each name it matches; past a ".." or with too many, the folder stays closed
         const pattern = bash && /[*?[]/.test(t.abs) && inWorkflow(t.abs)
         const matches = pattern && !HAS_PARENT.test(t.from[1]) ? matchesOf(t.abs) : null
-        const closed = pattern && matches === null
+        // nor when the folder a relative path starts from cannot be told
+        const closed = (pattern && matches === null) || /[$`]/.test(t.abs) || t.cds?.lost === true
+        let opened = false
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel, ...(matches ?? []).map((m) => realTarget(m).real)]) {
             const at = { platform, folder: t.folder === true }
-            let area = !closed && inWorkflow(p) ? null : areaOf(p, areas, open, at)
+            const free = !closed && inWorkflow(p)
+            opened ||= free
+            let area = free ? null : areaOf(p, areas, open, at)
             if (area?.id === "library") area = areaOf(p, areas, open, { ...at, project: project() })
             if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
             if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
         }
+        // open from the folder the command should be in, and closed from another it is in when a `cd` fails or does not run
+        if (opened)
+            for (const from of t.cds?.places ?? [])
+                for (const p of new Set([path.resolve(from, t.from[1]), realTarget(path.resolve(from, t.from[1])).real]))
+                    if (!inWorkflow(p) && areaOf(p, areas, open, { platform, folder: t.folder === true })?.id === "harness-home")
+                        return refuseArea(`${what(p, t.link)}, in the Harness home, when a \`cd\` of it fails (name the file by its full path)`, "harness-home")
     }
     if (!bash) return
     const flat = flattenHeredocs(cmd).flat
@@ -2466,7 +2580,6 @@ if (bash) silentCheck()
 //   - `profile-set` of tickets.branch, tickets.path and tickets.trail_section stays open to an agent (section 4 guards
 //     tickets.root and the whole `tickets` object only), though they decide which ticket land --check reads;
 //   - a status context in the query string is read only as `?context=`: `?Context=` is not checked;
-//   - a `cd` inside `( … )` changes the folder for the rest of the command too, where the shell keeps it in the subshell;
 //   - a clone of the same remote that no project registers is a folder in no project: the section is silent there;
 //   - MERGE_MUTATIONS names the merge mutations only: updateRef, createCommitOnBranch and deleteRef, which may write the
 //     main branch through GraphQL, are not refused;
@@ -2544,7 +2657,7 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
         dir = folders.of(words).dir
         const before = new Set(named)
         for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
-        const piped = /(^|[^|])\|&?\s*$/.test(flat.flat.slice(0, words.at))
+        const piped = afterPipe(flat.flat, words)
         const reads = words.redirects.filter((r) => !words.writes.includes(r))
         if (depth < 4) for (const x of words) for (const inner of substitutionsOf(x)) mergeCalls(inner, dir, vars, out, all, depth + 1, named)
         if (words.every((x) => ASSIGNMENT.test(x)) || words[0] === "export")
@@ -2556,7 +2669,7 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
         if (!w.length) continue
         const prog = baseName(w[0]).toLowerCase()
         if (CHANGES_FOLDER.test(prog)) {
-            folders.move(changeFolder(folders.of(words), prog, w.slice(1)))
+            folders.move(changeFolder(folders.of(words), prog, w.slice(1)), words)
             continue
         }
         if (depth < 4 && AREA_SHELLS.test(prog)) {
@@ -2604,8 +2717,9 @@ function mainBranches(profile, dir) {
     const { names } = baseBranch(profile, (args) => gitOut(dir, args))
     return names.length ? names : ["main", "master"]
 }
+// What git answers in `dir`, or in its nearest parent there is when the command makes it first; "" — no answer.
 const gitOut = (dir, args) => {
-    const r = spawnSync(GIT, ["-C", dir, ...args], { encoding: "utf8", timeout: mergeReadLeft(), windowsHide: true })
+    const r = spawnSync(GIT, ["-C", nearestFolder(dir), ...args], { encoding: "utf8", timeout: mergeReadLeft(), windowsHide: true })
     return r.status === 0 ? r.stdout.trim() : ""
 }
 

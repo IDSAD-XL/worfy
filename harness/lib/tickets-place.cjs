@@ -51,9 +51,13 @@ function baseBranch(profile, git) {
     const own = written.replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "")
     if (own === "" || own.startsWith("/") || own.endsWith("/")) return { base: written, remote: null, branch: null, names: [] }
     const places = [{ remote: "origin", branch: own }]
+    const names = []
     if (own.includes("/")) {
         const full = written.replace(/^refs\/remotes\//, "")
-        const [remote] = git(["remote"])
+        const remotes = git(["remote"])
+        // git told no remote: the first part may be one all the same, so the rest is a name of the branch too
+        if (remotes === "" && !/^(?:origin|refs)\//.test(full)) names.push(full.slice(full.indexOf("/") + 1))
+        const [remote] = remotes
             .split(/\r?\n/)
             .filter((r) => r !== "" && full.startsWith(`${r}/`) && full.length > r.length + 1)
             .sort((a, b) => b.length - a.length)
@@ -66,7 +70,7 @@ function baseBranch(profile, git) {
     }
     const has = (place) => git(["rev-parse", "-q", "--verify", `refs/remotes/${place.remote}/${place.branch}^{commit}`]) !== ""
     const place = places.length === 1 || has(places[0]) ? places[0] : places[1]
-    return { base: written, ...place, names: places.map((each) => each.branch) }
+    return { base: written, ...place, names: [...places.map((each) => each.branch), ...names] }
 }
 
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")

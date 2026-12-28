@@ -126,6 +126,11 @@ echo x >> "$HARNESS_HOME/projects/shop/workflow/notes.md"
 cp a.ts @W/tickets/ && mv @W/tickets/a.ts @W/a.ts
 rm -rf @W/tickets/old
 cd @W && mkdir -p tickets && echo x > tickets/03.md
+cd @W && (cd tickets && ls) && echo x > spec.md
+cd @W/tickets && echo x > ../spec.md
+pushd @W && echo x > a.md && popd
+cd @W && for f in a b; do echo x > $f.md; echo x > c.md; done
+rm -f @W/.tmp*
 echo x > @W/tickets/../spec.md
 touch @W/{spec,plan}.md
 rm -f @W/tickets/*.md
@@ -153,6 +158,20 @@ mkdir -p @H/projects/other
 echo x > @P/workflow/../profile.json
 echo x > @P/workflow/tickets/../../rules.md
 cd @P/workflow && echo x > ../profile.json
+cd @P && (cd workflow && ls) && echo x > profile.json
+cd @P; pushd workflow; popd; echo x > profile.json
+cd @P && cd workflow && cd - && echo x > profile.json
+cd @P; cd workflow | cat; echo x > profile.json
+cd @P; cd workflow & echo x > profile.json
+cd @P; { cd workflow; ls; } | cat; echo x > profile.json
+cd @P; cd workflow/none; echo x > profile.json
+cd @P; cd "workflow/$NONE"; echo x > profile.json
+cd @P; cd workflow; ln profile.json @P/../copy
+cd "@P/workflow/$NONE"; echo x > profile.json
+cd @P/workflow/tickets; for i in 1 2; do cd ..; done; echo x > profile.json
+up() { cd ..; }; cd @P/workflow/tickets; up; up; echo x > profile.json
+rm -f @P/workflow/.*/profile.json
+echo x > @P/workflow/.?/profile.json
 echo x > @P/workflow/../../../gate/config.json
 touch @P/workflow/{spec.md,../profile.json}
 touch @P/{workflow/a,profile.json}
