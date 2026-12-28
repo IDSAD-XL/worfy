@@ -11,7 +11,7 @@ tooltip, поэтому одно лишнее нажатие стоило пот
 
 ## 2. У поля ввода больше нет своего действия на Esc
 
-Code: `src/renderer/session/MessageInput.tsx:520-537` · key lines: 522
+Code: `src/renderer/session/MessageInput.tsx:526-543` · key lines: 528
 
 ```tsx
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -115,7 +115,7 @@ Code: `test/unit/message-input-escape.test.tsx:42-55` · key lines: 51, 52
 
 1. Почему при открытом списке «N queued» Esc в поле закрывает список, хотя поле о нём больше не спрашивает?
    - Ответ: поле нажатие не берёт и не отмечает, и оно доходит до слушателя Base UI на `document`, который закрывает popup.
-   - Строки: `src/renderer/session/MessageInput.tsx:520-537`
+   - Строки: `src/renderer/session/MessageInput.tsx:526-543`
 2. Меню `/` и popover комментария открыты вместе. Что закроет первый Esc в поле?
    - Ответ: только меню `/`: поле отмечает это нажатие, и popover видит `defaultPrevented` и остаётся.
    - Строки: `src/renderer/theme/kit/Popover.tsx:176-186`

@@ -105,7 +105,7 @@ Code: `src/main/assistant/duties/duties.ts:222-227` · key lines: 224, 225, 226
 
 ## 6. Отправка настроек с `home`
 
-Code: `src/main/assistant/home/serve.ts:103-124` · key lines: 108, 112, 117, 118
+Code: `src/main/assistant/home/serve.ts:94-115` · key lines: 99, 103, 108, 109
 
 ```ts
   private go(refused: string | null): void {
@@ -140,7 +140,7 @@ Code: `src/main/assistant/home/serve.ts:103-124` · key lines: 108, 112, 117, 11
 
 ## 7. Когда вторая Machine работает сама
 
-Code: `src/main/assistant/home/serve.ts:216-229` · key lines: 218, 220, 228
+Code: `src/main/assistant/home/serve.ts:207-220` · key lines: 209, 211, 219
 
 ```ts
   private shouldRun(): boolean {
@@ -167,7 +167,7 @@ Code: `src/main/assistant/home/serve.ts:216-229` · key lines: 218, 220, 228
 
 ## 8. Закрытый список один
 
-Code: `src/main/assistant/actions/app.ts:62-66` · key lines: 64, 65
+Code: `src/main/assistant/actions/app.ts:63-67` · key lines: 65, 66
 
 ```ts
   const forPair = options.forPair === true
@@ -185,7 +185,7 @@ Code: `src/main/assistant/actions/app.ts:62-66` · key lines: 64, 65
 
 ## 9. Escalation будит модель один раз
 
-Code: `src/main/assistant/home/partner-items.ts:121-133` · key lines: 125, 128, 131
+Code: `src/main/assistant/home/partner-items.ts:135-147` · key lines: 139, 142, 145
 
 ```ts
   escalations(escalate: (itemId: string) => void): void {
@@ -211,7 +211,7 @@ Code: `src/main/assistant/home/partner-items.ts:121-133` · key lines: 125, 128,
 
 ## 10. Модель просит действие
 
-Code: `src/main/mcp/app-server.ts:842-857` · key lines: 844, 845, 849, 856
+Code: `src/main/mcp/app-server.ts:846-861` · key lines: 848, 849, 853, 860
 
 ```ts
       const there = partnerOf(shown.item.projectId)
@@ -285,7 +285,7 @@ Code: `src/main/ipc/assistant-home.ts:206-219` · key lines: 209, 215, 216
    - Строки: `src/main/ipc/assistant-home-acts.ts:63-73`
 2. worfy на второй Machine перезапустился, а `home` спит. Почему закрытый список всё равно начнёт и по каким Duties?
    - Ответ: Файл `served.json` говорит, что настройки этой `home` приняты с `version` той записи, что в силе, а сами Duties лежат в `memory.json` второй Machine. `home` не спрашивается.
-   - Строки: `src/main/assistant/home/serve.ts:216-229`
+   - Строки: `src/main/assistant/home/serve.ts:207-220`
 3. Почему строка `escalated` не разбудит модель второй раз после нового соединения?
    - Ответ: Её ключ записан в `partner-items.json`, и новый снимок с той же строкой даёт пустой список неучтённых.
-   - Строки: `src/main/assistant/home/partner-items.ts:121-133`
+   - Строки: `src/main/assistant/home/partner-items.ts:135-147`

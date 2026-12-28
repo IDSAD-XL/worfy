@@ -63,7 +63,7 @@ Code: `src/main/workflow/watch.ts:1386-1392` · key lines: 1389
 
 ## 4. Причина отказа отдельно от сообщения Run-а
 
-Code: `src/main/autopilot/run.ts:1218-1226` · key lines: 1225
+Code: `src/main/autopilot/run.ts:1279-1287` · key lines: 1286
 
 ```ts
   refusal: IncludeRefusal | null = null
@@ -85,7 +85,7 @@ Code: `src/main/autopilot/run.ts:1218-1226` · key lines: 1225
 
 ## 5. Конец задачи меняет только число задач
 
-Code: `src/main/autopilot/run.ts:5081-5082` · key lines: 5082
+Code: `src/main/autopilot/run.ts:5278-5279` · key lines: 5279
 
 ```ts
       // The count alone: a Ticket given back since the stop by Checked, include is not in `run` (worfy-polish ticket 517).
@@ -141,7 +141,7 @@ Code: `test/autopilot-invariants.ts:180-185` · key lines: 183
 
 ### 2. Ticket 02 не удалось включить, потом Run начал ожидание со своим текстом. Что в статусе?
 Ответ: Текст ожидания: любое новое сообщение Run-а убирает причину отказа.
-Строки: `src/main/autopilot/run.ts:1223-1226`
+Строки: `src/main/autopilot/run.ts:1284-1287`
 
 ### 3. Почему строка перед `side-effects-checked` не входит в счёт повторов?
 Ответ: Её пишет каждое нажатие «Checked, include», даже сразу после `run-continued`, где уже есть свой повтор.

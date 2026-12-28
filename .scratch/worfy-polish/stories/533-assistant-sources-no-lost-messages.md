@@ -28,7 +28,7 @@ Code: `src/main/assistant/sources/connector-check.ts:116-120` · key lines: 117,
 
 ## 3. Одно сообщение, где бы оно ни лежало
 
-Code: `src/main/assistant/core/attention-core.ts:239-248` · key lines: 244, 245
+Code: `src/main/assistant/core/attention-core.ts:243-252` · key lines: 248, 249
 
 ```ts
   private placed(event: AttentionEvent, glue: Glue): AttentionEvent | null {
@@ -70,7 +70,7 @@ function tookMessage(file: AttentionFile, event: AttentionEvent): boolean {
 
 ## 5. Отказ диска
 
-Code: `src/main/assistant/core/attention-core.ts:215-219` · key lines: 217
+Code: `src/main/assistant/core/attention-core.ts:219-223` · key lines: 221
 
 ```ts
   rewrite(source: AttentionSource): void {
@@ -88,7 +88,7 @@ Code: `src/main/assistant/core/attention-core.ts:215-219` · key lines: 217
 
 ## 6. Начало красного не видно
 
-Code: `src/main/assistant/core/attention-core.ts:388-400` · key lines: 392, 393, 396
+Code: `src/main/assistant/core/attention-core.ts:392-404` · key lines: 396, 397, 400
 
 ```ts
   expect(expectation: AttentionExpectation): void {
@@ -146,7 +146,7 @@ export function jiraTask({ since, now }: { since: number; now: number }): string
 
 ## 9. Snooze у сообщения кончается
 
-Code: `src/main/assistant/core/attention-core.ts:254-262` · key lines: 259
+Code: `src/main/assistant/core/attention-core.ts:258-266` · key lines: 263
 
 ```ts
   private stir(event: AttentionEvent): (string | null)[] {
@@ -191,4 +191,4 @@ Code: `src/main/assistant/core/attention-core.ts:254-262` · key lines: 259
 Строки: `src/main/assistant/sources/connector-check.ts:165-165`
 ### 3. Почему закрытый пункт о красном `main` может прийти снова после зелёного?
 Ответ: Зелёное чтение ставит ему `over`, и он больше не держит условие: новый красный — новая история.
-Строки: `src/main/assistant/core/attention-core.ts:392-392`
+Строки: `src/main/assistant/core/attention-core.ts:396-396`
