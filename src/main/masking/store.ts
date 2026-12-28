@@ -13,7 +13,7 @@
 //   (ADR-0076), so its table lives as long as its history — until Claude Code deleted its transcript by
 //   `cleanupPeriodDays`, or Codex its rollout. pruneWithoutHistory drops the tables whose Session has none left.
 //   A table saved within the last FRESH_MS is kept: the agent may not have written the transcript of a new Session
-//   yet. A check that fails keeps the table too: a table lost is a value the chat can no longer show.
+//   yet. A check that fails, or whose folder is on a disk that is not there now, keeps the table too: a table lost is a value the chat can no longer show.
 // - «Fork from here» gives the copy a table of its own (copyTable, worfy-polish ticket 304): the source's whole one, also
 //   when the copy ends at an earlier message, so no number of the source is given out again. It is saved anew, so
 //   FRESH_MS counts from the fork, and from then on neither table changes the other.
@@ -23,7 +23,7 @@
 //   does not keep. main does not know which Nodes have a draft: the table a Node names is kept without history
 //   too, while the Node is on the Canvas; one deleted or archived has lost its drafts (dropGoneDrafts in the renderer).
 import { readdirSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { lstat, readdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
@@ -422,10 +422,24 @@ async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
   return false
 }
 
-/** Whether `left` answers true for one of `homes`, asked in their order. */
+/** Whether `left` answers true for one of `homes`, asked in their order; throws when one of them cannot tell (tells). */
 async function inAny(homes: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
   for (const home of homes) if (await left(home)) return true
+  for (const home of homes) await tells(home)
   return false
+}
+
+/**
+ * Throws for a home whose disk is not there: a link to it that leads nowhere, or no folder it lies in either (an unmounted
+ * volume). Its history is there when the disk is back. A home that is there, or was deleted out of its folder, passes.
+ */
+async function tells(home: string): Promise<void> {
+  try {
+    await stat(home)
+  } catch (error) {
+    const link = await lstat(home).catch(() => null)
+    if (link !== null || (await stat(dirname(home)).catch(() => null)) === null) throw error
+  }
 }
 
 /** Where each Vendor keeps the history of a Session; a new Vendor fails the typecheck here until it has its own. */

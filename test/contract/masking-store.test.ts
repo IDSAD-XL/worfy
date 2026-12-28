@@ -4,7 +4,7 @@
 // Session has no history left: Claude Code deleted its transcript (cleanupPeriodDays), Codex its rollout. Real
 // folders under the system's temporary folder, made-up values only; no Electron, no real Claude or Codex home.
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1053,6 +1053,30 @@ describe('a table goes with the history of its Session', () => {
       for (const dir of shut) chmodSync(dir, 0o700)
     }
     expect(sha(maskingFile(join(root, 'data')))).toBe(before)
+  })
+
+  it.each([
+    ['on a disk that is not there', (home: string) => join(root, 'Volumes', 'Backup', home)],
+    [
+      'behind a link to such a disk',
+      (home: string) => {
+        const link = join(root, home)
+        symlinkSync(join(root, 'Volumes', 'Backup'), link, 'junction')
+        return link
+      },
+    ],
+  ])('a history folder %s tells nothing, and the table stays; one deleted out of its folder has no history (worfy-polish ticket 521)', async (_what, away) => {
+    const store = storeWith([CLAUDE_SESSION, CODEX_SESSION])
+    const there = join(root, 'claude')
+    mkdirSync(join(there, 'projects'), { recursive: true })
+    const homes = { claudeHomes: [away('claude-work'), there], codexHomes: [away('codex-work')] }
+    await expect(sessionHistoryLeft(CLAUDE_SESSION, homes)).rejects.toThrow(/ENOENT/)
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    // Found in another home, it is history whatever the one away has.
+    claudeTranscript(there, '-work-repo', CLAUDE_SESSION.id)
+    expect(await sessionHistoryLeft(CLAUDE_SESSION, homes)).toBe(true)
+    const gone = { claudeHomes: [join(root, 'claude-gone')], codexHomes: [join(root, 'codex-gone')] }
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, gone))).toEqual([CLAUDE_SESSION, CODEX_SESSION])
   })
 
   it('keeps a table saved within the last hour, whose agent may not have written its transcript yet, and one whose check failed', async () => {
