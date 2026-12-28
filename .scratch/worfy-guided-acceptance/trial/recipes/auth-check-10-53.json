@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "ticket": "worfy-auth-check/10",
+  "number": 53,
+  "item": "a5e85deeb22ce53a",
+  "title": "Сбой GitHub всегда даёт красную точку",
+  "place": "text",
+  "open": {
+    "file": "../../../worfy-auth-check/stories/03-модель-health-check.md",
+    "section": "4. Строка из сообщения не открывает First run",
+    "quote": "Риски и пробелы test-ов"
+  },
+  "look": [
+    {
+      "do": "Прочитай отмеченный пункт",
+      "see": "Функция сообщила, что GitHub не пустил её, — строка в Health check всегда critical. Yes — согласен. Something is wrong — нужно иначе."
+    }
+  ],
+  "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+  ],
+  "not_real": "Этому пункту экран не нужен.",
+  "written_for": "17d05410"
+}

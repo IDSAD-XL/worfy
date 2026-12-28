@@ -1,0 +1,17 @@
+[
+  { "recipe": "auth-check-10-53" },
+  { "today": "Цвет жёлтой точки в светлой теме", "ticket": "worfy-auth-check/10", "number": 54 },
+  { "recipe": "guide-refresh-11" },
+  { "recipe": "agent-turn-03-4" },
+  { "today": "За минуту видно, куда ушло время хода", "ticket": "worfy-agent-turn/13", "number": 2 },
+  { "recipe": "agent-turn-05-4" },
+  { "recipe": "auth-check-10-55" },
+  { "today": "Снимки Topic-а Workflow", "ticket": "worfy-guide-refresh/03" },
+  { "recipe": "guide-refresh-12" },
+  { "recipe": "product-session-26-5" },
+  { "today": "Полоса и шапка Product Session", "ticket": "worfy-product-session/27", "number": 6 },
+  { "recipe": "polish-75-10" },
+  { "recipe": "auth-check-10-56" },
+  { "today": "Когда жёлтая строка при пустом github.account", "ticket": "worfy-auth-check/10", "number": 58 },
+  { "recipe": "auth-check-10-59" }
+]
