@@ -5,6 +5,7 @@ import { execFile, type ChildProcess } from 'node:child_process'
 import { win32 } from 'node:path'
 import { fileOrAlias, findOnPath, getVar, type FileExists } from '../agent/env'
 import { windowsProgramPath } from '../program'
+import { endOnExit } from '../workflow/profile'
 
 export type Env = Readonly<Record<string, string | undefined>>
 
@@ -97,7 +98,7 @@ export function killTool(child: ChildProcess, platform: NodeJS.Platform, env: En
  * Runs a tool found on the PATH of `env`. Never rejects. At `timeoutMs` the run is answered at once
  * as timed out, without waiting for its output pipes to close: a claude.cmd runs node.exe under
  * cmd.exe, and node.exe keeps the pipes open after cmd.exe is gone. The tool is ended then by
- * `kill` (killTool; tests wrap it).
+ * `kill` (killTool; tests wrap it). One that still runs on the exit of worfy is ended with it (endOnExit).
  */
 export function runTool(
   name: string,
@@ -118,11 +119,13 @@ export function runTool(
     }
     const options = { env: env as NodeJS.ProcessEnv, maxBuffer: MAX_OUTPUT, encoding: 'utf8' as const, windowsHide: true, ...(cwd === undefined ? {} : { cwd }), ...(start.shell === false ? {} : { shell: start.shell }) }
     const child = execFile(start.file, start.args, options, (error, stdout, stderr) => {
+      release()
       if (!error) return settle({ code: 0, stdout, stderr, missing: false })
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT' || code === 'EACCES') return settle({ code: null, stdout, stderr, missing: true })
       settle({ code: typeof code === 'number' ? code : null, stdout, stderr: stderr || error.message, missing: false })
     })
+    const release = endOnExit(child)
     const timer = setTimeout(() => {
       settle({ code: null, stdout: '', stderr: `${name} did not answer within ${Math.round(timeoutMs / 1000)} s`, missing: false, timedOut: true })
       kill(child, platform, env)

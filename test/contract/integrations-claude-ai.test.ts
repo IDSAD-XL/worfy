@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { settingsPath } from '../../src/main/projects/settings'
+import { killRunningHarnessScripts } from '../../src/main/workflow/profile'
 import { CLAUDE_AI_ONLY } from '../../src/shared/integrations/catalogue'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import type { VendorAccount } from '../../src/shared/vendors/account'
@@ -197,6 +198,27 @@ describe('«Add to claude.ai»', () => {
       if (existsSync(pidFile)) {
         const pid = Number(readFileSync(pidFile, 'utf8'))
         if (alive(pid)) process.kill(pid, 'SIGKILL')
+      }
+    }
+  })
+
+  it('a Claude Code that does not answer ends with worfy (worfy-polish ticket 575)', { timeout: ms(30_000) }, async () => {
+    const { call } = bench({ mode: 'wait', timeoutMs: ms(60_000), killAfterMs: ms(60_000) })
+    const pidFile = join(root, 'claude-stub.pid')
+    const run = call('integrations.addToClaudeAi', { projectId: 'work', service: 'slack' })
+    try {
+      await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8')).toMatch(/^\d+$/u), { timeout: ms(10_000) })
+      // What the exit of worfy does (endOnExit); the run ends far before its limits.
+      killRunningHarnessScripts()
+      expect(await run).toMatchObject({ way: 'link' })
+      expect(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0)).toThrow()
+    } finally {
+      if (existsSync(pidFile)) {
+        try {
+          process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+        } catch {
+          // Gone already.
+        }
       }
     }
   })

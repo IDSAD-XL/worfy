@@ -915,10 +915,11 @@ describe('bin/project-connect is started as node <script> (worfy-windows ticket 
     expect(readFileSync(cleaned, 'utf8')).toBe('SIGTERM')
   })
 
-  // Review round 1 of PR #507 (mutant M1): the script has exited, its process group still holds the
-  // pipes; the exit of worfy ends that group too.
+  // The script has exited, its process group still holds the pipes. The number of the script may be another
+  // process's by then, so the exit of worfy signals neither it nor its group (worfy-polish ticket 575; until
+  // then the group was ended, review round 1 of PR #507).
   // Windows has no process groups: this case is POSIX only.
-  it.skipIf(process.platform === 'win32')('on the exit of worfy the group of a script that has exited, still holding its pipes, is ended', { timeout: ms(20_000) }, async () => {
+  it.skipIf(process.platform === 'win32')('on the exit of worfy the group of a script that has exited, still holding its pipes, gets no signal', { timeout: ms(20_000) }, async () => {
     const binDir = join(scratch, 'harness-bin')
     mkdirSync(binDir)
     const { pidFile, stop, marker } = groupScript(binDir, 7)
@@ -929,12 +930,15 @@ describe('bin/project-connect is started as node <script> (worfy-windows ticket 
       const pid = Number(readFileSync(pidFile, 'utf8'))
       await new Promise((resolve) => setTimeout(resolve, 500))
       expect(grandchildRunning(pid, marker)).toBe(true)
-      const started = Date.now()
-      killRunningHarnessScripts()
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+      try {
+        killRunningHarnessScripts()
+        expect(kill).not.toHaveBeenCalled()
+      } finally {
+        kill.mockRestore()
+      }
+      writeFileSync(stop, '')
       expect(await running).toMatchObject({ code: 7 })
-      expect(Date.now() - started).toBeLessThan(3000)
-      for (let i = 0; i < 50 && pidInUse(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100))
-      expect(grandchildRunning(pid, marker)).toBe(false)
     } finally {
       writeFileSync(stop, '')
       if (existsSync(pidFile)) {

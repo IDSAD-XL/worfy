@@ -14,6 +14,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { harnessCheck } from '../../src/main/first-run/checks'
+import { harnessWorks } from '../../src/main/harness/in-flight'
 import { bundledClaudeBinary, claudeExecutablePath } from '../../src/main/vendors/claude/options'
 import {
   claudeCommandEnv,
@@ -1573,7 +1574,12 @@ describe('enabling a disabled Harness (worfy-polish ticket 167)', () => {
     const subject = await installedThenDisabled()
     expect((await subject.status()).state).toEqual({ kind: 'installed', version: V1, enabled: false })
     clearCalls()
-    const result = await subject.enable()
+    expect(harnessWorks()).toBe(false)
+    const enabling = subject.enable()
+    // What a restart worfy makes by itself waits for (worfy-polish ticket 575).
+    expect(harnessWorks()).toBe(true)
+    const result = await enabling
+    expect(harnessWorks()).toBe(false)
     expect(result).toEqual({ status: { state: { kind: 'installed', version: V1, enabled: true }, bundledVersion: V1, canInstall: true, pluginDir: sb.pluginDir, dependencies: dep('installed') }, error: null })
     expect(commands()).toEqual([LIST, ENABLE_WORFY, LIST])
     // The command runs on the sandbox's Claude home, never the real one.
@@ -1636,6 +1642,8 @@ describe('enabling a disabled Harness (worfy-polish ticket 167)', () => {
     const install = subject.install(() => new Promise((resolve) => asked(resolve)))
     const agree = await dialog
     expect(commands()).toEqual([LIST, MARKETPLACES])
+    // A restart worfy makes by itself waits for the install, its dialog included (worfy-polish ticket 575).
+    expect(harnessWorks()).toBe(true)
     const enable = subject.enable()
     agree(true)
     await install
