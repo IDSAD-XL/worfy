@@ -87,7 +87,7 @@ async function count(db: Database, install: string, day: string, bytes: number, 
 
 ## 5. Report записывается целиком и один раз
 
-Code: `insights-server/src/store.ts:134-138` · key lines: 135, 137
+Code: `insights-server/src/store.ts:145-149` · key lines: 146, 148
 
 ```ts
   try {
@@ -100,6 +100,7 @@ Code: `insights-server/src/store.ts:134-138` · key lines: 135, 137
 - Что делает: все строки одного Report-а идут одной транзакцией. Если она упала, потому что тот же Report уже записан, это не ошибка.
 - Почему здесь: Ticket требует один `DB.batch` на Report и тот же ответ на повтор.
 - Без него: повтор, пришедший одновременно с первым, получил бы 500, а сбой посередине оставил бы половину чисел.
+- Чужой текст: строку ошибки, которую принёс карантин, первый Report знакомой установки заменяет своей; лишней записи это не стоит.
 - Требование: [База](../issues/04-сервер-cloudflare.md#3-база)
 - Риски и пробелы test-ов: откат проверен на замене D1 поверх `node:sqlite`, а не на D1 в Cloudflare.
 
@@ -140,7 +141,7 @@ const NOT_THE_APP = [/^docs\//u, /^\.scratch\//u, /^test\//u, /^\.github\//u, /^
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts test/unit/update-check.test.ts` — exit 0. 43 mutant-а, 42 красных, один равнозначный.
+- `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts test/unit/update-check.test.ts` — exit 0. 62 mutant-а, 61 красный, один равнозначный.
 - `cf deploy --dry-run` — exit 0. В `cf dev` с локальной D1 пройдены register, report, повтор и diagnosis; самый большой набор строк — 119 записанных.
 - Не проверено: deploy, вход и время CPU в Cloudflare.
 

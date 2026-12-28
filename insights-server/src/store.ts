@@ -91,20 +91,31 @@ export async function addReport(db: Database, report: Report, today: string): Pr
     // Without ON CONFLICT: when the same Report came twice at once, the second transaction fails here as a whole.
     db.prepare('INSERT INTO reports (install, id, day, json) VALUES (?1, ?2, ?3, ?4)').bind(install, id, day, JSON.stringify(report)),
     db.prepare('UPDATE installs SET last_seen = ?2, last_build = max(coalesce(last_build, ?3), coalesce(?3, last_build)) WHERE id = ?1').bind(install, today, app.build),
+    // Whoever sends an error first writes its row, a stranger too. So a Report of a known installation takes over a row
+    // the quarantine brought (`excluded.known > known`), and the quarantine leaves the row of a known one alone (the last
+    // WHERE). The row is written in any case: this costs no row more. A bare column name is the row as it was.
     // `WHERE true`: without it SQLite reads the ON of ON CONFLICT as the ON of a join.
     db
       .prepare(
-        `INSERT INTO groups (fingerprint, rules, kind, label, template, first_build, last_build, first_day, last_day, first_report)
+        `INSERT INTO groups (fingerprint, rules, kind, label, template, first_build, last_build, first_day, last_day, first_report, known)
          SELECT value ->> 'fingerprint', value ->> 'rules', value ->> 'kind', value ->> 'label', value ->> 'template',
-                value ->> 'firstBuild', value ->> 'lastBuild', ?2, ?2, ?3
+                value ->> 'firstBuild', value ->> 'lastBuild', ?2, ?2, ?3, (SELECT known FROM installs WHERE id = ?4)
          FROM json_each(?1) WHERE true
          ON CONFLICT (fingerprint) DO UPDATE SET
-           first_build = min(coalesce(first_build, excluded.first_build), coalesce(excluded.first_build, first_build)),
-           last_build = max(coalesce(last_build, excluded.last_build), coalesce(excluded.last_build, last_build)),
-           first_day = min(first_day, excluded.first_day),
-           last_day = max(last_day, excluded.last_day)`,
+           rules = iif(excluded.known > known, excluded.rules, rules),
+           kind = iif(excluded.known > known, excluded.kind, kind),
+           label = iif(excluded.known > known, excluded.label, label),
+           template = iif(excluded.known > known, excluded.template, template),
+           first_build = iif(excluded.known > known, excluded.first_build,
+             min(coalesce(first_build, excluded.first_build), coalesce(excluded.first_build, first_build))),
+           last_build = iif(excluded.known > known, excluded.last_build,
+             max(coalesce(last_build, excluded.last_build), coalesce(excluded.last_build, last_build))),
+           first_day = iif(excluded.known > known, excluded.first_day, min(first_day, excluded.first_day)),
+           last_day = iif(excluded.known > known, excluded.last_day, max(last_day, excluded.last_day)),
+           known = excluded.known
+         WHERE excluded.known >= known`,
       )
-      .bind(errors, day, id),
+      .bind(errors, day, id, install),
     db
       .prepare(
         `INSERT INTO group_days (fingerprint, install, day, count)

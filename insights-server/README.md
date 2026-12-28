@@ -12,13 +12,18 @@ You need Node.js 24 and an account at Cloudflare; the plan Free is enough. Run t
    `allow-scripts` change nothing. Then run `cf auth login`. A page of
    Cloudflare opens: compare the code with the one in Terminal and approve.
 3. **Database.** Run `cf d1 create --name worfy-insights`. The answer has a line `uuid`: the number of the database, not a secret. Put it into
-   `cloudflare.config.ts`, at `DATABASE_ID`, in place of the number with the zeros.
-4. **Tables.** Run `cf d1 migrations apply <number of the database>`. It asks once whether to continue. The answer lists `0001_start.sql`.
-5. **First deploy.** Run `cf deploy`. A new account has no address yet, so `cf` offers to register a `workers.dev` subdomain: agree and choose a name, it becomes
+   `cloudflare.config.ts`, at `DATABASE_ID`, in place of the number with the zeros, and commit that line: every later deploy needs it.
+4. **Tables.** Run `cf d1 migrations apply <number of the database>`. It asks once whether to continue. The answer lists `0001_start.sql`. Check:
+   `cf d1 migrations list <number of the database>` prints an empty list, `[]`: nothing is left to apply.
+5. **First deploy.** Run `npm run check`, it must end without an error, then `cf deploy`. A new account has no address yet, so `cf` offers to register a `workers.dev` subdomain: agree and choose a name, it becomes
    part of the address. The end of the output is the address, `https://worfy-insights.<name>.workers.dev`. Do not commit it to the repository yet.
-6. **Check.** Open `<address>/v1/health` in a browser: it says `ok`. A new subdomain may take a few minutes to answer.
+6. **Check.** Open `<address>/v1/health` in a browser: it says `ok`. A new subdomain may take a few minutes to answer. This says
+   that the Worker runs, not that the tables are there: it does not read the database. Step 4 has the check of the tables.
+7. **After the first Report.** Look once at a record of `console.error` in Workers Logs: Workers & Pages → `worfy-insights` → **Observability**. It must not
+   carry the headers of a request (`cf-connecting-ip`). The Worker writes such a record only when something failed, so there may be none yet: then look at the
+   first one. If it has headers, set `logs: { enabled: false }` in `cloudflare.config.ts` and deploy again.
 
-There is no secret in these steps. A later deploy is `cf deploy` alone; when `migrations/` has a new file, step 4 comes first.
+There is no secret in these steps. A later deploy is `npm run check`, then `cf deploy`; when `migrations/` has a new file, step 4 comes first.
 
 ## By hand, in the dashboard
 
@@ -29,11 +34,15 @@ D1 → `worfy-insights` → **Console**, paste, **Execute**.
 | Who is waiting in the quarantine | `SELECT id, platform, created, last_seen, last_build FROM installs WHERE known = 0` |
 | This installation is a friend's | `UPDATE installs SET known = 1 WHERE id = '…'` |
 | Take the token of an installation away | `DELETE FROM installs WHERE id = '…'` |
+| Remove what installations without a token left | `DELETE FROM reports WHERE install NOT IN (SELECT id FROM installs)` |
+| The same for the other tables, one at a time: `diagnoses`, `group_days`, `usage_days`, `code_days` | `DELETE FROM diagnoses WHERE install NOT IN (SELECT id FROM installs)` |
+| Remove the errors no known installation has sent | `DELETE FROM groups WHERE known = 0 AND fingerprint NOT IN (SELECT fingerprint FROM group_days WHERE install IN (SELECT id FROM installs WHERE known = 1))` |
 | Ask every worfy to send nothing until its next build | `UPDATE settings SET value = '1' WHERE name = 'stop'` |
 | Stop asking that | `UPDATE settings SET value = '0' WHERE name = 'stop'` |
 
 A new installation starts in the quarantine (`known = 0`): its data is kept, and later parts of the server must not act on it. Taking the token away
-leaves its Reports until their term.
+leaves its Reports until their term, or until you remove them. A stranger's text in `groups` lasts until a known installation sends the same error: its Report
+then puts its own text, builds and days there. An error removed by hand comes back with the next Report that has it.
 
 ## Requests
 

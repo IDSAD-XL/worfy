@@ -165,6 +165,33 @@ describe('a Report', () => {
     ])
   })
 
+  it('of the same day as another adds up with it, and moves the last day and build of the installation', async () => {
+    const install = await register()
+    const installRow = (): unknown => db.sqlite.prepare('SELECT created, last_seen, last_build FROM installs').get()
+    expect(installRow()).toEqual({ created: TODAY, last_seen: TODAY, last_build: null })
+    const first = reportOf(install)
+    await signed('/v1/report', install, first)
+    expect(installRow()).toEqual({ created: TODAY, last_seen: TODAY, last_build: 3490 })
+
+    vi.setSystemTime(new Date('2027-02-16T09:00:00Z'))
+    const code = { added: { code: 1, tests: 2, docs: 3 }, deleted: { code: 4, tests: 5, docs: 6 }, branches: 7, tickets: 8 }
+    await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build: 3500 }, errors: [errorGroup({ count: 4 })], usage: { session: 5, habits: 1 }, code }))
+    expect(stored()['group_days']).toEqual([{ fingerprint: FINGERPRINT, install: install.id, day: first.day, count: 7 }])
+    expect(stored()['usage_days']).toEqual([
+      { feature: 'habits', install: install.id, day: first.day, count: 1 },
+      { feature: 'session', install: install.id, day: first.day, count: 9 },
+      { feature: 'terminal', install: install.id, day: first.day, count: 1 },
+    ])
+    expect(stored()['code_days']).toEqual([
+      { install: install.id, day: first.day, added_code: 101, added_tests: 52, added_docs: 8, deleted_code: 14, deleted_tests: 5, deleted_docs: 7, branches: 9, tickets: 9 },
+    ])
+    expect(installRow()).toEqual({ created: TODAY, last_seen: '2027-02-16', last_build: 3500 })
+
+    // An older build, and one without a number, take nothing back.
+    for (const build of [3400, null]) await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build } }))
+    expect(installRow()).toMatchObject({ last_build: 3500 })
+  })
+
   it('that could not be stored whole is not stored at all, and counts in full when it comes again', async () => {
     const install = await register()
     const report = reportOf(install)
@@ -175,6 +202,45 @@ describe('a Report', () => {
     expect(stored()).toEqual({ ...before, limits: undefined })
     expect((await signed('/v1/report', install, report)).status).toBe(200)
     expect(stored()['group_days']).toEqual([expect.objectContaining({ count: 3 })])
+  })
+
+  it('of a known installation puts its text, builds and days in place of what the quarantine brought, and the quarantine changes no more', async () => {
+    const stranger = await register()
+    const friend = await register()
+    db.sqlite.prepare('UPDATE installs SET known = 1 WHERE id = ?').run(friend.id)
+    const forged = reportOf(stranger, {
+      day: '2027-02-01',
+      errors: [errorGroup({ rules: 9, kind: 'exception', label: '[forged]', template: 'forged', firstBuild: 1, lastBuild: 9999 })],
+    })
+    const newToTheStranger = await (await signed('/v1/report', stranger, forged)).json()
+    const row = (): unknown => stored()['groups']?.[0]
+    expect(row()).toMatchObject({ label: '[forged]', known: 0 })
+
+    await signed('/v1/report', friend, reportOf(friend))
+    const own = {
+      fingerprint: FINGERPRINT,
+      rules: 1,
+      kind: 'log',
+      label: '[autopilot]',
+      template: 'stopped after <n> s',
+      first_build: 3480,
+      last_build: 3490,
+      first_day: '2027-02-14',
+      last_day: '2027-02-14',
+      first_report: forged.id,
+      known: 1,
+    }
+    expect(row()).toEqual(own)
+
+    // The same Report of the stranger again, and a new one: the answer of the first stays, the row too.
+    expect(await (await signed('/v1/report', stranger, forged)).json()).toEqual(newToTheStranger)
+    await signed('/v1/report', stranger, { ...forged, id: crypto.randomUUID(), day: '2027-02-15' })
+    expect(row()).toEqual(own)
+    expect(stored()['group_days']).toHaveLength(3)
+
+    // Known ones still widen it for each other.
+    await signed('/v1/report', friend, reportOf(friend, { errors: [errorGroup({ template: 'later text', firstBuild: 3400, lastBuild: 3500 })] }))
+    expect(row()).toEqual({ ...own, first_build: 3400, last_build: 3500 })
   })
 
   it('cannot take the id of a Report of another installation', async () => {
@@ -449,6 +515,41 @@ describe('the configuration', () => {
   it('cleans every night and has one address', () => {
     expect(config).toContain("triggers.scheduled({ schedule: '17 3 * * *' })")
     expect(config).toMatch(/^ *previewUrls: false,$/m)
+  })
+})
+
+describe('the SQL of the README', () => {
+  const readme = readFileSync(join(import.meta.dirname, '../../insights-server/README.md'), 'utf8')
+  /** The statements of the table "By hand, in the dashboard". */
+  const statements = [...readme.matchAll(/^\|.*\| `((?:SELECT|UPDATE|DELETE) .*)` \|$/gm)].map(([, sql]) => sql ?? '')
+  const statement = (start: string): string => {
+    const found = statements.find((sql) => sql.startsWith(start))
+    if (!found) throw new Error(`the README has no statement that starts with ${start}`)
+    return found
+  }
+
+  it('runs, every statement of it', () => {
+    expect(statements).toHaveLength(8)
+    for (const sql of statements) db.sqlite.prepare(sql).all()
+  })
+
+  it('removes what a stranger left and nothing of a known installation', async () => {
+    const stranger = await register()
+    const friend = await register()
+    const only = (fingerprint: string): Partial<Report> => ({ errors: [errorGroup(), errorGroup({ fingerprint })] })
+    await signed('/v1/report', stranger, reportOf(stranger, only('b'.repeat(16))))
+    db.sqlite.exec(statement('UPDATE installs').replace('\u2026', friend.id))
+    await signed('/v1/report', friend, reportOf(friend, only('c'.repeat(16))))
+
+    db.sqlite.exec(statement('DELETE FROM installs').replace('\u2026', stranger.id))
+    const leftovers = statement('DELETE FROM diagnoses')
+    for (const table of ['diagnoses', 'group_days', 'usage_days', 'code_days']) db.sqlite.exec(leftovers.replace('diagnoses', table))
+    db.sqlite.exec(statement('DELETE FROM reports'))
+    db.sqlite.exec(statement('DELETE FROM groups'))
+
+    expect(JSON.stringify(stored())).not.toContain(stranger.id)
+    expect(stored()['reports']).toEqual([expect.objectContaining({ install: friend.id })])
+    expect(stored()['groups']).toEqual([FINGERPRINT, 'c'.repeat(16)].map((fingerprint) => expect.objectContaining({ fingerprint, known: 1 })))
   })
 })
 

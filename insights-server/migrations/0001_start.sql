@@ -40,7 +40,9 @@ CREATE TABLE reports (
 ) WITHOUT ROWID;
 
 -- An error, one row for all installations. first_report is the Report that brought it: to that Report the
--- answer is 'new', also when it is sent again; to every other one it is 'known'.
+-- answer is 'new', also when it is sent again; to every other one it is 'known'. It stays when the text changes.
+-- known = 0: all of the row is from installations in the quarantine. The first Report of a known installation with
+-- this error puts its own text, builds and days there; after that the quarantine changes nothing in the row.
 CREATE TABLE groups (
   fingerprint TEXT NOT NULL PRIMARY KEY,
   rules INTEGER NOT NULL,
@@ -51,7 +53,8 @@ CREATE TABLE groups (
   last_build INTEGER,
   first_day TEXT NOT NULL,
   last_day TEXT NOT NULL,
-  first_report TEXT NOT NULL
+  first_report TEXT NOT NULL,
+  known INTEGER NOT NULL CHECK (known IN (0, 1))
 ) WITHOUT ROWID;
 
 CREATE TABLE group_days (

@@ -18,8 +18,8 @@ const NOT_THE_APP = [/^docs\//u, /^\.scratch\//u, /^test\//u, /^\.github\//u, /^
 
 /**
  * Whether the changed paths change the app or the Harness: one path outside docs/, .scratch/,
- * test/, .github/ and the Markdown files of the root. A list of 300 counts as changing it: GitHub
- * cuts the list there, and a build too many is cheaper than an Update missed.
+ * test/, .github/, insights-server/ and the Markdown files of the root. A list of 300 counts as
+ * changing it: GitHub cuts the list there, and a build too many is cheaper than an Update missed.
  */
 export function changesApp(files: readonly string[]): boolean {
   if (files.length >= COMPARE_FILES_MAX) return true
