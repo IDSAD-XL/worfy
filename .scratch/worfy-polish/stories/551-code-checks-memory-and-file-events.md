@@ -122,12 +122,13 @@ Code: `eslint.config.js:97-100` · key lines: 99
 
 ## 7. Worktree влитого Ticket-а убирается сразу
 
-Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:173-184` · key lines: 177, 182
+Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:175-187` · key lines: 180, 185
 
 ```bash
 S=MERGED; [ -z "$N" ] || { S=$(cd "$R" && gh pr view "$N" --json state,headRefOid --jq '.state + " " + .headRefOid'); P=${S#* }; }
 if [ "${S%% *}" != MERGED ]; then echo "KEEP: PR #$N is not merged: ${S:-no answer from gh}"
-elif { [ -n "$N" ] && ! git -C "$R" fetch -q origin "pull/$N/head"; } || ! git -C "$R" cat-file -e "${P}^{commit}"
+elif ! git -C "$R" cat-file -e "${P}^{commit}" 2>/dev/null &&
+  { [ -z "$N" ] || ! git -C "$R" fetch -q origin "pull/$N/head" || ! git -C "$R" cat-file -e "${P}^{commit}"; }
 then echo "KEEP: the merged head '$P' is not in this repository"
 elif ! ST=$(git -C "$W" status --porcelain --untracked-files=all --ignored=matching) || ! H=$(git -C "$W" rev-parse HEAD) ||
   ! { ST=$(printf '%s\n' "$ST" | grep -vE "$G") || [ $? -eq 1 ]; }
@@ -141,9 +142,9 @@ elif [ -n "$B" ]; then git -C "$R" branch -D "$B"; fi
 
 - Что делает: убирает worktree и ветку, когда PR влит, в нём есть и commit worktree-а, и вся ветка, а из файлов остались только пакеты и сборка. Иначе пишет KEEP и причину.
 - Почему здесь: ticket требует проверку перед удалением. Файл назван в «Где в коде».
-- Без него: пропали бы новый файл, скрытый настройкой git, commit-ы ветки при detached HEAD и игнорируемый `.env`. Первая версия блока их теряла.
+- Без него: пропали бы новый файл, скрытый настройкой git, commit-ы ветки при detached HEAD и игнорируемый `.env`. Прежние версии блока их теряли.
 - Требование: [Что делаем](../issues/551-code-checks-memory-and-file-events.md#что-делаем)
-- Риски и пробелы test-ов: блок проверен в bash и zsh на настоящих worktree, `gh` заменён. Список папок сборки общий: папка с другим именем даёт лишний KEEP.
+- Риски и пробелы test-ов: блок проверен в bash и zsh на настоящих worktree, и настоящий guard его пропускает; `gh` заменён. Заметка внутри игнорируемой папки сборки уходит без слова. Worktree с submodule остаётся всегда.
 
 ## 8. Что сознательно не меняли
 
@@ -168,4 +169,4 @@ elif [ -n "$B" ]; then git -C "$R" branch -D "$B"; fi
 
 ### 3. Что будет с worktree, в котором есть commit, не попавший в PR?
 Ответ: он останется вместе с веткой, и блок напишет KEEP с причиной.
-Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:181-182`
+Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:184-185`
