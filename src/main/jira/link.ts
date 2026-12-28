@@ -186,7 +186,7 @@ export class JiraLinks {
     const before = this.store(projectId).snapshot(id)
     if (before === undefined) throw new Error('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
     const failures: unknown[] = []
-    const { state } = await this.read(projectId, `${before.site}/browse/${before.epic.key}`, { signal, failed: (error) => void failures.push(error) })
+    const { state } = await this.read(projectId, `${before.site}/browse/${before.epic.key}`, { id, signal, failed: (error) => void failures.push(error) })
     if (failures.length === 0) return
     const [error] = failures
     if (error instanceof Cancelled) throw error
@@ -194,8 +194,11 @@ export class JiraLinks {
     throw new Error('Jira cannot be read: the Integration “Jira and Confluence” is off in this Project. Turn it on in the settings of the Project.', { cause: error })
   }
 
-  /** `by`: another part of worfy asked for it: its signal, and who hears of the failure itself. */
-  private async read(projectId: string, text: string, by?: { signal: AbortSignal; failed: (error: unknown) => void }): Promise<JiraScreen> {
+  /**
+   * `by`: another part of worfy asked for it: its signal, and who hears of the failure itself. It asks for the epic In work with
+   * `id`, whose key and whose site's address may be others by now: `text` is what they were when it was read last.
+   */
+  private async read(projectId: string, text: string, by?: { id: string; signal: AbortSignal; failed: (error: unknown) => void }): Promise<JiraScreen> {
     const ref = parseJiraRef(text)
     const project = this.deps.project(projectId)
     const { unlinks } = this
@@ -208,8 +211,10 @@ export class JiraLinks {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
       const { client, store, integration } = this.source(projectId, { run })
       const { site, read, began, opened } = await this.pace.ahead(integration.id, async () => {
-        const site = await this.siteOf(client, store, ref.host)
-        const read = await readEpic(client, site, ref.key, this.deps.now)
+        const site = await this.siteOf(client, store, ref.host, by !== undefined)
+        this.checkSource(projectId, project, integration)
+        store.knowSite(site)
+        const read = await readEpic(client, site, by?.id ?? ref.key, this.deps.now)
         const { id } = read.epic
         const began = this.readings.keep(projectId, id, project, integration.id, site.id)
         kept = began
@@ -305,6 +310,8 @@ export class JiraLinks {
       const { site, whole } = await cancellable(run, async () => {
         const { of, read, began } = await this.pace.ahead(integration.id, async () => {
           const of = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
+          this.checkSource(projectId, project, integration)
+          store.knowSite(of)
           const began = this.readings.keep(projectId, id, project, integration.id, of.id)
           kept = began
           began.unfinished = true
@@ -557,13 +564,22 @@ export class JiraLinks {
     return (this.unlinked.get(`${projectId} ${id}`) ?? 0) > unlinks
   }
 
-  /** The site to read: the one of the address, else the Project's, else the only one. An address of any other is refused. */
-  private async siteOf(client: JiraClient, store: JiraStore, host: string | null): Promise<JiraSite> {
+  /**
+   * The site to read: the one of the address, else the Project's, else the only one. An address of any other is refused. A
+   * site is known by its id: an address it had before it was renamed still names it, unless another site has that one now.
+   * `inWork`: `host` is of an epic In work, which is of the Project's site whoever has the address now.
+   */
+  private async siteOf(client: JiraClient, store: JiraStore, host: string | null, inWork = false): Promise<JiraSite> {
     const sites = await client.sites()
     const hosts = sites.map((each) => hostOf(each.url)).join(', ')
     if (sites.length === 0) throw refuse('This sign-in reaches no Jira site.')
-    const kept = store.settings()?.site.id
-    const site = host === null ? (sites.find((each) => each.id === kept) ?? (sites.length === 1 ? sites[0] : undefined)) : sites.find((each) => hostOf(each.url) === host)
+    const settings = store.settings()
+    const own = settings === undefined ? undefined : sites.find((each) => each.id === settings.site.id)
+    const wasOwn = settings !== undefined && host !== null && [hostOf(settings.site.url), ...(settings.formerHosts ?? [])].includes(host)
+    const site =
+      host === null
+        ? (own ?? (sites.length === 1 ? sites[0] : undefined))
+        : ((inWork ? own : undefined) ?? sites.find((each) => hostOf(each.url) === host) ?? (wasOwn ? own : undefined))
     if (site === undefined) throw refuse(host === null ? `This sign-in reaches several Jira sites: ${hosts}. Paste the address of the issue instead of its key.` : `This sign-in does not reach ${host}. It reaches ${hosts}.`)
     this.checkSite(store, site)
     return site

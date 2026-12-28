@@ -19,7 +19,7 @@ export interface JiraChoices {
 export const NO_CHOICES: JiraChoices = Object.freeze({ off: [], chosen: [] })
 
 /** What names a project of Jira: the host of its site, since two sites may both have a `PROJ`, and the key in `PROJ-12`. */
-export const projectOf = ({ epic: { key }, site }: Pick<JiraSnapshot, 'epic' | 'site'>): string => `${new URL(site).host}/${key.slice(0, key.lastIndexOf('-'))}`
+export const projectOf = ({ epic: { key }, site }: { epic: { key: string }; site: string }): string => `${new URL(site).host}/${key.slice(0, key.lastIndexOf('-'))}`
 
 export interface Given {
   site: string

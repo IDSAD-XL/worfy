@@ -23,6 +23,7 @@ import type { SuspiciousText, TriageRun } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import { given, storiesFor, type Given } from './context'
 import type { JiraMasker } from './masking'
+import { movedKeys } from './moved'
 import { merged, portionsOf } from './portions'
 import { findingsOf, inSteadyOrder, MAX_TEXT, placeIn, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, withoutSite, withStates, type Findings, type ReaderAnswer } from './reader'
 import type { JiraSnapshot } from './snapshot'
@@ -231,8 +232,13 @@ export class ScopingRuns {
     const goes = given(base, choices)
     const basis = (): string => `${JSON.stringify(store.choices(base))} ${masker.basis()}`
     let made: string | undefined
+    // Another window read the epic meanwhile, and an issue has another key: the answers name it by that one, the result would not.
+    const isMoved = (): boolean => {
+      const now = store.snapshot(id)
+      return now !== undefined && movedKeys([base], now).size > 0
+    }
     const same = (): void => {
-      if (basis() !== made) throw new Error(`What goes to the agents was changed while ${work.name} ran, so worfy stopped it. Press the button again: ${work.name} then goes by what is chosen now.`)
+      if (basis() !== made || isMoved()) throw new Error(`What goes to the agents was changed while ${work.name} ran, so worfy stopped it. Press the button again: ${work.name} then goes by what is chosen now.`)
     }
     const ask = async (step: 'reader' | Work['step'], prompt: string, options: Partial<OneShotOptions>, part?: { at: number; of: number }, limitMs = REQUEST_LIMIT_MS): Promise<unknown> => {
       const running = { kind: 'running', step, ...(part === undefined || part.of === 1 ? {} : { part }) } as const
