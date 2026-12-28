@@ -285,8 +285,9 @@ the home (Settings → Linked machines there):
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
 
 The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
-Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home. The items of a local-only
-Project such as the Demo project do not go to the other Machine.
+Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
+home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
+Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone.
 
 **Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
 their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
@@ -311,10 +312,14 @@ the chat, worfy says that it may have been sent, and the text stays in the box: 
 worfy never sends a click twice by itself.
 
 **Prepare** works for a Project of either Machine. Start makes the Session on the Machine of the Project, with exactly the
-text shown; for a Project of the other Machine this needs its Full access, else the item has no Prepare. When the answer
-is lost, "May have been started: check the Canvas". When the Session was made but the text did not reach it, the dialog
-says so, keeps the text and starts no second Session. A text with a placeholder or "[redacted]" starts no Session when
+text shown; for a Project of the other Machine this needs its Full access, else the item has no Prepare. The proposal and
+the dialog name that Machine: "Starts in shop, on the Canvas of Mac". When the answer
+is lost, "May have been started: check the Canvas"; look there first, for Start can be pressed again. When the Session was made but the text did not reach it, the dialog
+says so, keeps the text and starts no second Session. A text with a placeholder, "[redacted]" or "Not shown here" starts no Session when
 the click or the Project is of the other Machine: a new Session does not know the hidden value. Take it out of the text, or start the Session by hand.
+
+One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
+started, was made already, or the proposal is no longer there.
 
 ### How it works
 
@@ -370,7 +375,8 @@ of worfy, but for the pair of machines below. Every channel `assistant.*` is loc
 `assistant.waiting`, which a Linked machine reads ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machine.md)).
 
 **The items of the other Machine of a pair.** The home reads them over `assistantHome.items` when the two connect and
-each time `assistantHome.itemsChanged` says that something changed, at most once a second, and keeps the last answer in
+each time `assistantHome.itemsChanged` says that something changed (an item, the list of Projects, a new line of its
+journal), at most once a second, and keeps the last answer in
 `assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
 and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
 its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
@@ -389,12 +395,14 @@ goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`
 here, and the settings of the home are refused. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
 at the home. A third Linked machine is refused with Full access too.
 
-- The home sends the whole screen after a change, at most once a second, the last one always. The chat goes only when it
-  changed, for a full one is the largest part of the screen.
+- The home sends the whole screen after a change, at most once a second and one at a time, the last one always: over a slow
+  connection the screens between are left out. The chat goes only when it
+  changed, for a full one is the largest part of the screen. A screen equal to the last one does not go.
 - Every Project, item and line of the Journal goes under the name the other Machine turns into its own; an item's own id,
   which may hold a text of its source, does not go.
 - The receiver holds the screen to its own schema. One it does not know is not shown, and the versions both Machines said
-  when they connected tell which worfy is older.
+  when they connected tell which worfy is older. After one it did not know it asks for the whole screen again, for the chat
+  that went with it.
 - `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
 
 ### Implementation
@@ -411,6 +419,7 @@ at the home. A third Linked machine is refused with Full access too.
 | What a Machine gives the home of its pair, and who may ask | `src/main/ipc/assistant-home.ts`, `src/shared/ipc/assistant-home.ts`, `src/main/assistant/home/caller.ts` |
 | The screen on the other Machine of a pair: what goes, the names, the clicks, the states | `src/shared/ipc/assistant-home-view.ts`, `src/main/ipc/assistant-home-view.ts`, `src/main/assistant/home/screen.ts`, `src/main/assistant/home/forward.ts`, `src/main/assistant/home/forward-app.ts`, `src/renderer/assistant/home.ts` |
 | Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
+| What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
