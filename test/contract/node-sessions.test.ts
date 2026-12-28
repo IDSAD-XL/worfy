@@ -125,6 +125,15 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
   return { layout, bindings, registry, requests, claude, broadcast, published, order, settled, settings, sessions, nodes, node, view, until }
 }
 
+/** A promise the test settles when it chooses. */
+function held(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = (): void => undefined
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve: () => resolve() }
+}
+
 /** A read-only Node of ticket 14 for a Session started in a terminal. */
 function externalNode(sessionId: string, cwd: string): Record<string, unknown> {
   return { id: `session:${sessionId}`, kind: 'session', x: 700, y: 80, w: 300, h: 120, data: { sessionId, origin: 'external', source: 'terminal', cwd, name: 'From the terminal' } }
@@ -473,7 +482,7 @@ describe('Starts that overlap, and a start that fails', () => {
     ['Resume on a read-only Node', `session:${FINISHED}`, (h: ReturnType<typeof harness>) => h.sessions.resume(PROJECT, FINISHED)],
   ])('%s starts no Session when the Node was removed while worfy read the history (worfy-polish ticket 546)', async (_name, id, start) => {
     savedLayout([id === 'live-1' ? liveNode : externalNode(FINISHED, repo)])
-    const read = Promise.withResolvers<void>()
+    const read = held()
     const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: repo }] }, historyRead: read.promise })
     const starting = start(h)
     h.layout.apply(PROJECT, { op: 'remove', id })
@@ -489,7 +498,7 @@ describe('Starts that overlap, and a start that fails', () => {
 
   it('a read-only Node moved while worfy read the history turns live where it is now', async () => {
     savedLayout([externalNode(FINISHED, repo)])
-    const read = Promise.withResolvers<void>()
+    const read = held()
     const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: repo }] }, historyRead: read.promise })
     const starting = h.sessions.resume(PROJECT, FINISHED)
     h.layout.apply(PROJECT, { op: 'move', id: `session:${FINISHED}`, x: 40, y: 1200 })
