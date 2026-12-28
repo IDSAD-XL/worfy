@@ -195,9 +195,10 @@ does not name, a verifier's tree on a head from before a rebase), the tree goes 
 a link: take the link away with `rm <worktree>/node_modules` — no `-r` and no slash at the end: with
 both it deletes the packages behind the link — then run the block again. A tree with an initialised submodule
 always stays too (`KEEP: git did not remove`, after git's own `working trees containing submodules cannot be
-moved or removed`), and `git submodule deinit` does not help. In each submodule run
-`git log --all --not --remotes --oneline` and `git status --porcelain --ignored`, and save what is
-nobody's build output; with nothing left to save, this one case takes `git worktree remove --force <worktree>`,
+moved or removed`); do not run `git submodule deinit`: it does not help, and it empties the folder before the
+check. In each submodule run `git log --all --not --remotes --oneline` and
+`git status --porcelain --untracked-files=all --ignored`, and save everything that is not build output;
+with nothing left to save, this one case takes `git worktree remove --force <worktree>`,
 then the branch as above. A tree that stays has its reason in the wave report. A
 rework round's tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the
 agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a
