@@ -56,6 +56,9 @@ signal. One red script makes the whole run red, whatever the others say. A faile
 
 **What gets checked.** A run that gets a plan prints a `[gate] scope` line with its choice and the reason. A narrowed run with no
 changes answers "nothing ran" without that line. Normally the run is narrowed to the files that differ from the merge-base with `origin/HEAD` or `origin/main`, including uncommitted and untracked files.
+Git names a new folder by its files here, not by the folder alone, so a package that is new counts as touched. The
+warning about long source files looks at the 100 first of them by path and names the rest in one line, so a big
+folder that nothing ignores does not hold the run up.
 A renamed file counts under both paths. The run takes every package instead in any of these cases:
 
 - `GATE_SCOPE=all` is set.
@@ -130,7 +133,13 @@ The same file runs on Windows. The differences are in starting a package manager
 
 **"Nothing ran" is not green.** A green badge must mean that something was really checked. So no check gives "nothing ran" and
 never clears a red state. A worktree stops being red only through a run that checked something, a cache hit from a green
-run included. Editing a document cannot wash red away.
+run included. Editing a document cannot wash red away, and neither can throwing the red changes away: the run then has nothing to
+check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook.
+A green run clears the red marker of its worktree whatever Profile left it: a green `fast` also clears the red of a `full`.
+
+**The Stop hook holds a turn only while it can count.** It holds a turn on red at most twice in a Session before a green run. When it cannot
+write the count (a full disk, a state folder of another user), it does not hold the turn and tells the agent once that the
+Gate is red.
 
 **A project is found by its common git directory.** Every worktree of a repository has one registry key, wherever the worktree
 lies. The entry with the longest `match` prefix wins. Each worktree has a tag, the first 8 hex digits of the SHA-1 of its root as
@@ -308,6 +317,13 @@ names none, the state file's check stands, and `land` prints a line that says so
 PR without a state file, by the Profile: exit 0 when it is ready, 1 when it waits (the reason on one line), 2 when `land`
 cannot tell. Without `workflow.ci_check` in the Profile it always answers 2.
 
+**Only a PR into the main branch.** GitHub merges a PR into its own base, which for a stacked PR is another PR's branch.
+Such a PR waits with the reason `its base is <branch>, not <main branch>`, `land --check` answers 1 for it, and its
+Ticket stays open. `land` reads the base again under the main-branch lock, right before the merge and after it. A PR
+already merged into another branch closes its Ticket only when its commit is on the main branch too. The main branch is
+`worktree.base` without its remote: `release/2.0` of `origin/release/2.0`. The documents PR and `wave-gate merge` keep
+the same rule, and the skills open a PR with `--base <main branch>`.
+
 **Merged means merged on GitHub.** `gh pr merge` also exits 0 when it only puts the PR into a merge queue. `land` reads the PR
 up to four times, 10 s apart, until GitHub shows it merged. Until then the Ticket stays open and the PR waits as for CI
 (`gh pr merge exited 0, but the PR is not merged yet`), so `--watch` passes again and a later run records the merge. The
@@ -481,6 +497,7 @@ wait for nothing.
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
 - `harness/bin/tests/land.test.sh`: a red main branch.
+- `harness/bin/tests/land-base.test.sh`: a PR whose base is another branch, or changes while `land` runs.
 - `harness/bin/tests/land-moved.test.sh`: a file saved while `land --docs-add` runs, a merge queue, the `review` mark under git
   settings that hide a diff.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main

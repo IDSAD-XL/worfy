@@ -90,7 +90,7 @@ gate_fast
 
 # --- 4. The count of the blocks cannot be written: a file stands where its folder should be ------------------
 rm -rf "$T/state/stop-blocks"; : >"$T/state/stop-blocks"
-first_input="$stop_input"; again_input="${stop_input/\"stop_hook_active\":false/\"stop_hook_active\":true}"
+first_input="$stop_input"; again_input="$(printf '%s' "$stop_input" | sed 's/"stop_hook_active":false/"stop_hook_active":true/')"
 echo bad >"$R/status.txt"; gate_fast; red=$rc
 stop
 if [ "$red" -eq 2 ] && [ "$rc" -eq 0 ] && [[ "$(cat "$T/out")" == *"the turn is not held"* ]]; then ok "no count: red does not hold the turn, the model hears that the gate is red"

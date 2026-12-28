@@ -640,7 +640,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `ticket` | The one writer of a Ticket's status lines. Also writes the marks |
 | `epic-status` | The Stage line of an Epic, or every Ticket as JSON. An Epic it does not find, or a Project without a Tickets folder when an Epic is named, is exit 1 |
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
-| `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers. Without a remote `origin` it counts from the local main branch, found in the order worfy reads it by |
+| `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers. It fetches `origin` and the remote the base names (`upstream/main` in a fork). Without a remote `origin` it counts from the local main branch, found in the order worfy reads it by |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
 | `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready and writes nothing |
 | `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only. Its count of a PR's CI checks leaves out a cancelled run that a newer one replaced, by the rule of the CI chip ([Gate and GitHub](gate-and-github.md)) |
