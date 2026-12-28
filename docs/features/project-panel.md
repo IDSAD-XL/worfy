@@ -253,7 +253,12 @@ at any access ([Results and Library](results.md)).
   [ADR-0119](../adr/0119-window-start-and-project-panel.md).
 - **It polls nothing.** Each source tells the hub when a Project's part may have changed. A Project's list is built at
   most once a second; the same list is never sent twice; a new list gets a larger revision, and a window keeps the list
-  with the larger revision. No model is asked.
+  with the larger revision. No model is asked. A window that asked while no list could be made is sent the first one there is.
+- **One source that cannot be read hides nothing of the others.** Its own Asks are missing, or stay as they were for the
+  Tickets, the log says why, and the next build reads it again. A run's journal the system refuses to read is left out of
+  the runs of every Project, with one line in the log, so the newest run is the newest of those that can be read. Autopilot
+  alone does not go by such a list: with a journal it cannot read it continues no run by itself.
+- **The command or action of a permission request shows its hidden characters** as `\uXXXX`, as its card does.
 - **Its own records are two**: the answers to Tickets you sent ("Sent"), and the failed runs you dismissed. They live in
   `asks.json` in the Project's data folder, so they survive a restart; an answer is kept as the Ticket and its `Status:`,
   `Blocked reason:` and question or step at the time, never your words. Nothing is written into a repository

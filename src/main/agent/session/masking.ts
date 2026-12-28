@@ -418,7 +418,17 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
     return masked === String(value) ? value : masked
   }
   if (Array.isArray(value)) return value.map((item) => maskedData(item, mask, name ?? (typeof item === 'number' ? '' : undefined), keyed))
-  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item], at) => [keyed(key, at), maskedData(item, mask, key, keyed)]))
+  if (typeof value === 'object' && value !== null) {
+    // Two keys may read alike once masked (`Alice@example.com` and `alice@example.com`): neither may take the other's place.
+    const used = new Set<string>()
+    const alone = (key: string): string => {
+      let name = key
+      for (let count = 2; used.has(name); count++) name = `${key} (${count})`
+      used.add(name)
+      return name
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, item], at) => [alone(keyed(key, at)), maskedData(item, mask, key, keyed)]))
+  }
   return value
 }
 

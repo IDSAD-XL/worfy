@@ -5,7 +5,7 @@
 // arrived has not seen it: useWaitingRequests then asks main for the open ones (worfy-product-session
 // ticket 30), so the card is drawn and the counts are right. A background task of the Session can wait for
 // an answer while the Session itself is `idle`, so the window asks once on mounting too, whatever the state
-// (worfy-polish ticket 147).
+// (worfy-polish ticket 147) and whatever it holds: it may have seen the later of two requests only (ticket 518).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { loadOpenRequests, useSessionLog } from './store'
@@ -37,10 +37,12 @@ export function useOpenRequests(sessionId: string | null): OpenRequests {
   return useMemo(() => openRequests(events), [events])
 }
 
-/** The open requests, and whether the Session waits for an answer with no request this window can draw. */
+/** The open requests, and why the Session waits for an answer with no request this window can draw. */
 export interface WaitingRequests extends OpenRequests {
   /** `needs_permission`, and main gave no open request either: no card can be drawn, Interrupt still refuses it. */
   unseen: boolean
+  /** `needs_permission`, and main did not answer what is asked: it is being asked again (worfy-polish ticket 518). */
+  unread: boolean
 }
 
 /**
@@ -50,52 +52,74 @@ export interface WaitingRequests extends OpenRequests {
  */
 export const ASK_OPEN_REQUESTS_AFTER_MS = 250
 
+/** How long after each refusal main is asked again; the last one goes on. */
+export const ASK_AGAIN_AFTER_MS = [1000, 2000, 5000, 10_000] as const
+
+/** What a view says in place of the card while main does not answer what the Session asks. */
+export const REQUEST_UNREAD = 'worfy could not read what the Session asks, so there are no buttons yet. It is trying again.'
+
 /**
- * The open requests of a live Session in state `state`; while it stands at `needs_permission` and this
- * window holds none of its requests — it opened or reloaded after they went out — asks main for them
- * (worfy-product-session ticket 30): the Session would wait for an answer with no card to give it. It
- * asks once per such stretch, after ASK_OPEN_REQUESTS_AFTER_MS; `unseen` holds from main's answer to the
- * end of the stretch, and a new stretch starts without it. Holding none of them on mounting, it asks once
- * as well, in any state but `closed` (worfy-polish ticket 147): a background task's request leaves the Session `idle`.
+ * Asks main for the open requests of a Session after `wait` ms (0: at once), and again while main does not answer: `told` hears of
+ * each try whether it did. Answers the function that stops it; an answer that comes after it still brings its requests.
+ */
+export function askOpenRequests(sessionId: string, wait: number, told: (answered: boolean) => void): () => void {
+  let live = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ask = (refusals: number): void => {
+    void loadOpenRequests(sessionId).then((answered) => {
+      if (!live) return
+      if (!answered) timer = setTimeout(() => ask(refusals + 1), ASK_AGAIN_AFTER_MS[Math.min(refusals, ASK_AGAIN_AFTER_MS.length - 1)])
+      told(answered)
+    })
+  }
+  if (wait === 0) ask(0)
+  else timer = setTimeout(() => ask(0), wait)
+  return () => {
+    live = false
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * The open requests of a live Session in state `state`. Asks main for them once each time it opens, in any state but
+ * `closed` and whatever this window holds: a background task's request leaves the Session `idle` (worfy-polish ticket
+ * 147), and a window that loaded between two requests has the later one only (ticket 518). While the Session stands at
+ * `needs_permission` and this window holds none of its requests it asks again, once per such stretch, after
+ * ASK_OPEN_REQUESTS_AFTER_MS (worfy-product-session ticket 30): the Session would wait for an answer with no card to give
+ * it. `unseen` and `unread` hold from main's answer, or its refusal, to the end of the stretch; a new one starts without.
  */
 export function useWaitingRequests(sessionId: string | null, state: string | null): WaitingRequests {
   const requests = useOpenRequests(sessionId)
-  const none = requests.permissions === 0 && requests.questions.length === 0
-  const missing = sessionId !== null && state === 'needs_permission' && none
-  // The Session this mount has asked main about, or found its requests in the window for: it asks no more on mounting.
-  const checked = useRef<string | null>(null)
+  const missing = sessionId !== null && state === 'needs_permission' && requests.permissions === 0 && requests.questions.length === 0
+  // Whether main answered in this stretch; null before it did or refused.
+  const [answered, setAnswered] = useState<boolean | null>(null)
+  /** The ask on opening is under way: a stretch it meets waits for that one. */
+  const opening = useRef(false)
+  const inStretch = useRef(false)
+  // A closed Session has no live requests, and main refuses to be asked about it.
+  const asks = sessionId !== null && state !== 'closed'
   useEffect(() => {
-    // A closed Session has no live requests, and main refuses to be asked about it.
-    if (sessionId === null || state === 'closed' || checked.current === sessionId) return
-    // At needs_permission the stretch's own ask below is the one.
-    if (missing) return
-    if (!none) {
-      checked.current = sessionId
-      return
-    }
-    const timer = setTimeout(() => {
-      checked.current = sessionId
-      void loadOpenRequests(sessionId)
-    }, ASK_OPEN_REQUESTS_AFTER_MS)
-    return () => clearTimeout(timer)
-  }, [sessionId, state, missing, none])
-  // The Session whose requests main was asked for in this stretch, once its answer is in.
-  const [asked, setAsked] = useState<string | null>(null)
-  useEffect(() => {
-    if (!missing) return
-    let live = true
-    const timer = setTimeout(() => {
-      checked.current = sessionId
-      void loadOpenRequests(sessionId).then(() => {
-        if (live) setAsked(sessionId)
-      })
-    }, ASK_OPEN_REQUESTS_AFTER_MS)
+    if (sessionId === null || !asks) return
+    opening.current = true
+    const stop = askOpenRequests(sessionId, ASK_OPEN_REQUESTS_AFTER_MS, (did) => {
+      opening.current = !did
+      if (inStretch.current) setAnswered(did)
+    })
     return () => {
-      live = false
-      clearTimeout(timer)
+      opening.current = false
+      stop()
+    }
+  }, [sessionId, asks])
+  useEffect(() => {
+    if (sessionId === null || !missing) return
+    inStretch.current = true
+    const stop = opening.current ? null : askOpenRequests(sessionId, ASK_OPEN_REQUESTS_AFTER_MS, setAnswered)
+    return () => {
+      inStretch.current = false
+      stop?.()
       // The stretch is over: the next one is not unseen until main has answered again.
-      setAsked(null)
+      setAnswered(null)
     }
   }, [sessionId, missing])
-  return { ...requests, unseen: missing && asked === sessionId }
+  return { ...requests, unseen: missing && answered === true, unread: missing && answered === false }
 }

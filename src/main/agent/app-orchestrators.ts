@@ -46,7 +46,7 @@ import { readyWave } from '../../shared/workflow/waves'
 import { parseTranscriptLines } from '../../shared/transcript/parse'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { visible } from '../../shared/visible'
+import { visible, visibleLines } from '../../shared/visible'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
@@ -166,9 +166,9 @@ function requestText(request: OpenRequestEvent): (mask: Mask) => string {
   if (said !== null) return (mask) => `permission: ${said.words(mask)}`
   const input = request.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  if (command !== null) return (mask) => `permission: ${mask(toolName)}: ${mask(command)}`
+  if (command !== null) return (mask) => `permission: ${visible(mask(toolName))}: ${visibleLines(mask(command))}`
   const action = request.title ?? request.description ?? toolName
-  return (mask) => `permission: ${isMcpCallTitle(request.title) ? visible(mask(action)) : mask(action)}`
+  return (mask) => `permission: ${isMcpCallTitle(request.title) ? visible(mask(action)) : visibleLines(mask(action))}`
 }
 
 /**

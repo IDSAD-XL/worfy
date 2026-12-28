@@ -486,6 +486,23 @@ describe('the permission card', () => {
     })
     expect(screen.getByRole('alert').textContent).toBe('This request is no longer open')
   })
+
+  // worfy-polish ticket 518.
+  it.each([
+    ['agent.permission: Mini did not answer in time', 'Mini did not answer in time: the answer may have gone through'],
+    ['agent.permission failed: This Session is closed', 'This Session is closed'],
+  ])('a click that failed with "%s" says why without the channel, until the request is resolved', async (error, said) => {
+    await renderTranscript([request()])
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = () => Promise.resolve({ ok: false, error })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('permission-allow'))
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('alert').textContent).toBe(said)
+    act(() => handlers.get('agent.event')!({ sessionId: 's1', event: { type: 'permission_resolved', requestId: 'req-1', decision: 'allow' } }))
+    expect(screen.getByTestId('permission-resolution').textContent).toBe('Allowed')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 // worfy-profile-proposal ticket 05: an agent's proposed change of a Profile field, as profileChangeAsker of

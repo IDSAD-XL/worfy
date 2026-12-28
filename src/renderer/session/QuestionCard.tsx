@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
+import { answerProblem } from '../../shared/ipc/linked'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { invoke, windowMachine } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
@@ -128,6 +129,19 @@ export function ResolvedQuestions(props: ResolvedQuestionsProps) {
   return resolvedRow(props, useContext(MaskingContext).shown)
 }
 
+/**
+ * The answer to question `index` of `questions`; null — none given. By its text; by its place among the answers, which come
+ * in the questions' order, when Masking on a Linked machine left two questions with one text or named the keys anew
+ * (maskedData of src/main/agent/session/masking.ts).
+ */
+function answerTo(questions: readonly Question[], index: number, answers: Readonly<Record<string, string>> | null): string | null {
+  if (answers === null) return null
+  const { question } = questions[index]!
+  if (Object.hasOwn(answers, question) && questions.filter((each) => each.question === question).length === 1) return answers[question] ?? null
+  const given = Object.values(answers)
+  return given.length === questions.length ? (given[index] ?? null) : null
+}
+
 /** The questions of a card as one text, for a Habit's draft. */
 const asked = (questions: readonly Question[]): string => questions.map((each) => each.question).join('\n')
 
@@ -148,12 +162,12 @@ function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestio
       <div className="w-tr__body">
         <div className="w-permission w-question" data-open="false">
           <ol className="w-question__answers">
-            {questions.map((each) => (
-              <li key={each.question} className="w-question__answer" data-testid="question-answer">
+            {questions.map((each, index) => (
+              <li key={index} className="w-question__answer" data-testid="question-answer">
                 {each.header !== '' ? <span className="w-question__chip w-mono">{maskedText(each.header, shown)}</span> : null}
                 <span className="w-question__asked">{maskedText(each.question, shown)}</span>
                 <span className="w-question__given" data-testid="question-answer-text">
-                  {answers !== null && Object.hasOwn(answers, each.question) ? maskedText(answers[each.question] ?? '', shown) : '—'}
+                  {maskedText(answerTo(questions, index, answers) ?? '—', shown)}
                 </span>
               </li>
             ))}
@@ -215,7 +229,7 @@ export function QuestionCard({ request, sessionId, projectId, takesFocus = true 
     setProblem(null)
     const result = await invoke('agent.answerQuestion', { sessionId, requestId: request.requestId, answers, ...(asIs ? { asIs } : {}) })
     setSending(false)
-    if (!result.ok) setProblem(result.error)
+    if (!result.ok) setProblem(answerProblem('agent.answerQuestion', result.error))
     else if (!result.value.answered) setProblem('This question is no longer open')
   }
 
@@ -284,7 +298,7 @@ export function QuestionCard({ request, sessionId, projectId, takesFocus = true 
               <span className="w-question__steps" data-testid="question-steps">
                 {questions.map((each, index) => (
                   <button
-                    key={each.question}
+                    key={index}
                     type="button"
                     className="w-question__chip w-mono"
                     data-current={index === step}

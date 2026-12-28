@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
 import { isMcpCallTitle, isStdin, networkOf, networkWords, STDIN_WORDS } from '../../shared/agent/codex-request'
 import type { CanvasToolName } from '../../shared/canvas/tools'
+import { answerProblem } from '../../shared/ipc/linked'
 import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -21,7 +22,7 @@ import { useSessionLog } from './store'
 // command that runs already (ticket 295), the host and protocol of one for network access, the files a change deletes
 // (ticket 284), each field worfy does not know; then why the Vendor asks, when it says (ticket 507). Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
 // The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
-// refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
+// refused by Interrupt or by closing the Session) the card says how; its buttons, and why a click failed, are gone. An option of kind
 // `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
 // of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
@@ -333,7 +334,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
     setProblem(null)
     const result = await invoke('agent.permission', { sessionId, requestId: request.requestId, decision: optionId })
     setSending(false)
-    if (!result.ok) setProblem(result.error)
+    if (!result.ok) setProblem(answerProblem('agent.permission', result.error))
     else if (!result.value.answered) setProblem('This request is no longer open')
   }
 
@@ -406,7 +407,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
               {resolution === null ? 'Not answered' : resolutionText(request, resolution)}
             </div>
           )}
-          {problem !== null ? (
+          {open && problem !== null ? (
             <div className="w-permission__problem" role="alert">
               {problem}
             </div>

@@ -686,14 +686,16 @@ export async function pickUpMcp(sessionId: string): Promise<void> {
  * view whose window did not see their events go out — it opened or reloaded after them — while the Session
  * stands at `needs_permission`. A request the log already holds, opened or resolved, is not added again;
  * the others are taken as if they had just arrived, so their cards are drawn at the end of the transcript.
+ * False: main did not answer, so nothing is known of its requests (askOpenRequests of open-requests.ts asks again).
  */
-export async function loadOpenRequests(sessionId: string): Promise<void> {
+export async function loadOpenRequests(sessionId: string): Promise<boolean> {
   const result = await invoke('agent.requests', { sessionId })
   if (!result.ok) {
     console.error(`agent.requests ${sessionId} failed:`, result.error)
-    return
+    return false
   }
   for (const event of result.value.requests) acceptAgentEvent({ sessionId, event })
+  return true
 }
 
 let subscribed = false
