@@ -196,12 +196,13 @@ describe('heavy <command>', () => {
   it('keeps the place of a killed holder while its check still runs, and frees it when that ends', async () => {
     const first = check('a', '16:2')
     const pid = await begun('a')
-    // The check runs a moment before its holder has noted it.
-    await vi.waitFor(() => expect(JSON.parse(readFileSync(join(queue, files('h')[0]!), 'utf8'))).toMatchObject({ child: pid }), WAIT)
+    // The check runs a moment before its holder has noted it. On Windows the holder's child is the cmd.exe around it.
+    const child = process.platform === 'win32' ? expect.any(Number) : pid
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(join(queue, files('h')[0]!), 'utf8'))).toMatchObject({ child }), WAIT)
     first.child.kill('SIGKILL')
     await vi.waitFor(() => expect(first.code()).toBeNull(), WAIT)
     if (process.platform !== 'win32') {
-      // Windows ends the check with its holder.
+      // Windows ends that cmd.exe with the holder, so the place is free at once.
       const early = check('early', '16:2', 0, ['--wait', '0.5'])
       await vi.waitFor(() => expect(early.code()).toBe(75), WAIT)
       expect(runs('early')).toBe(false)
