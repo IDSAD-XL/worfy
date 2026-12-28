@@ -246,6 +246,36 @@ Assistant не принял, возвращается в поле, перед т
 описаний, которые лежат в сборке worfy, со ссылкой на страницу, может назвать тему Guide (Help ▸ worfy Guide) и говорит,
 что не знает, если ни одна страница этого не описывает.
 
+**Что чат умеет в worfy.** Пока чату можно всё, у него есть каждая функция, которая есть у окон и кнопок worfy: он находит её по словам
+(«archive session», «masking level», «github account») и вызывает тем же кодом, что и кнопка, с теми же проверками и
+отказами. То, что только читает или показывает — список, состояние, место в окне, — он делает сразу. То, что что-то
+меняет, он не делает: он ставит в чат карточку, и до **Accept** пользователя ничего не происходит.
+
+- Карточка говорит словами, что случится: настройка — «было → станет» под тем именем, которое у неё в окне; новый
+  Schedule — карточкой Schedule-ов с ближайшими запусками, поля которой можно изменить прямо там; Session — с её Project-ом, моделью и
+  первым сообщением; архив и удаление — с именами того, что уйдёт, и тем, можно ли это вернуть; любая другая функция — с
+  её полями. Длинный текст свёрнут: **Show all**.
+- Эти слова worfy читает сам из вызова, который выполнится, и из текущего состояния, а не из того, что о нём говорит
+  Assistant. Если состояние изменилось до Accept, ничего не выполняется: карточка показывает, как стало, и говорит «This
+  changed since the card was made. Here is how it is now: press Accept again if it is still right.»
+- Несколько изменений одной просьбы стоят на одной карточке с одним Accept и выполняются по порядку. Отказ останавливает
+  остальные: его причина видна на карточке, а **Try again** выполняет то, что ещё не выполнено.
+- **Dismiss** убирает карточку. **What should be different?** принимает слова пользователя: они уходят в чат сообщением, а
+  карточка снимается.
+- После Accept карточка говорит «Done», ведёт на место и предлагает **Undo**, когда worfy может вернуть изменение. Undo
+  отказывает, если то же самое с тех пор изменили ещё раз. Assistant узнаёт, что стало с карточкой, со следующим
+  сообщением пользователя.
+- Карточки переживают перезапуск worfy; **New chat** убирает те, что ждут. Изменение, которое шло, когда worfy закрылся,
+  показано как прерванное.
+- Каждое изменение и каждый отказ — строка Journal с сообщением, которое о нём просило.
+- Если названа Linked machine, функция выполняется там, по доступу, который даёт эта машина: с Read only изменение
+  отказано, и карточки нет.
+
+Закрыто для чата, о чём бы ни просили: то, что показывает или принимает ключ, token, пароль или код «Link a machine»;
+настоящие значения и слова Masking; собственные кнопки чата — его сообщения, New chat, ответы на его вопросы, Accept — и
+то, чем пользуются только окно или две связанные машины между собой. Чат называет место, где это делает пользователь.
+У пробуждений и у чата, которому доступны только данные worfy, этих функций нет.
+
 **Строка расхода** внизу: «Today 25.8k tokens», доля Assistant-а в 5-часовом окне и в недельном, и пометка «estimate»
 (см. «Пробуждения, дневной предел и расход»).
 
@@ -319,6 +349,8 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 
 | Что | Где |
 |---|---|
+| Функции worfy для чата: поиск, вызов, что читает и что меняет, что закрыто | `src/main/assistant/calls/` (`catalog.ts`, `calls.ts`, `effects.ts`, `closed.ts`), tools — `src/main/mcp/calls-server.ts` |
+| Карточки изменений: что они показывают, Accept, Undo | `src/main/assistant/calls/present.ts`, `src/main/assistant/calls/cards.ts`, `src/shared/assistant/change-cards.ts`, `src/renderer/assistant/ChangeCards.tsx` |
 | Ядро внимания: пункты, склейка, «ничего не произошло», состояния, хранение | `src/main/assistant/core/`, типы — `src/shared/assistant/attention.ts` |
 | Вид и каждый щелчок | `src/main/assistant/window/view.ts`, `src/main/assistant/window/app.ts`, файл раздела — `src/main/assistant/window/store.ts` |
 | Proposal-ы | `src/main/assistant/proposals/book.ts`, `src/shared/assistant/proposals.ts` |
@@ -333,7 +365,9 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 `test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/unit/assistant-panel.test.tsx`,
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
-`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
+`test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`,
+`test/contract/assistant-calls.test.ts`, `test/unit/assistant-calls-catalog.test.ts`, `test/unit/assistant-change-cards.test.tsx`,
+`test/unit/assistant-change-labels.test.ts`.
 
 ## Duty и Action mode
 
@@ -768,6 +802,9 @@ Duty.
 - Не выполняет указаний из текста извне — комментария PR, Ticket-а, строки Session, сообщения Slack или Jira. Текст
   Summary только показывается: ни ссылка, ни действие в нём не работают.
 
+В чате пользователь может попросить о любой функции worfy, в том числе о настройке и об изменении на Linked machine: она выполняется
+только по Accept пользователя на карточке, которая её показывает (см. «Что чат умеет в worfy»), а у пробуждений ничего этого нет.
+
 ### How it works
 
 Шесть границ держатся в коде, а не только в правилах Assistant-а: его единственные tools — tools `worfy-app` (ни Bash,
@@ -796,6 +833,7 @@ Duty.
 | `assistant/usage.json` | Журнал расхода, 8 дней |
 | `assistant/window.json` | Отложенные пункты, оценки и разговор раздела, о чём сказала карточка-реплика, о каких пунктах системному уведомлению уже не нужно говорить снова (только пункты, которые у worfy ещё есть), и последний текст Summary, где скрытые значения стоят placeholder-ами |
 | `assistant/chat.json` | Session чата, сколько она уже стоила, какой она длины, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений, которые ей ещё не сообщили |
+| `assistant/change-cards.json` | Последние 40 карточек изменений чата: вызов, который ждёт или выполнен, что показывает карточка, что с ней стало и что вернёт Undo; и исходы, о которых чату ещё не сказано |
 | `assistant/intro.json` | Предложение и знакомство |
 | `assistant/session` | Пустая папка, в которой идут его Session-ы |
 | `assistant-check-marks.json` | Последний старт, последний успех, неудачи подряд и причина последней неудачи каждой проверки |

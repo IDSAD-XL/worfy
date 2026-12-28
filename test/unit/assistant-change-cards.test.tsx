@@ -21,7 +21,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 
 const { ChangesCard } = await import('../../src/renderer/assistant/ChangeCards')
 const { cardsByMessage, useCardsOfChat } = await import('../../src/renderer/assistant/useChangeCards')
-const { useShell } = await import('../../src/renderer/session/navigation').then((module) => ({ useShell: module }))
+const { useNavigation } = await import('../../src/renderer/session/navigation')
 
 const change = (over: Partial<CardChangeView> = {}): CardChangeView => ({ id: 'one', title: 'Project settings of shop', about: null, rows: [], list: [], note: null, link: null, schedule: null, machine: null, state: 'waiting', error: null, undo: 'none', ...over })
 const card = (over: Partial<ChangeCardView> = {}): ChangeCardView => ({ id: 'card-1', at: 10, state: 'waiting', notice: null, seen: 'as-shown', changes: [change()], ...over })
@@ -121,16 +121,16 @@ describe('the card of a new Schedule', () => {
 
 describe('a card that ran', () => {
   it('says what was done, leads to the place and offers Undo', async () => {
-    const setView = vi.spyOn(useShell, 'setView').mockImplementation(() => undefined)
+    useNavigation.setState({ view: 'canvas' })
     render(<ChangesCard card={card({ state: 'done', changes: [change({ state: 'done', undo: 'offered', link: { kind: 'schedules' }, note: 'You can undo it here.' })] })} />)
     expect(screen.getByRole('status').textContent).toContain('Done')
     expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Open Schedules' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Schedules' }))
+    expect(useNavigation.getState().view).toBe('schedules')
     ipc.invoke.mockResolvedValueOnce({ ok: false, error: 'assistantChanges.undo failed: It was changed again since: undo would overwrite that' })
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect((await screen.findByRole('alert')).textContent).toContain('changed again since')
     expect(sent('assistantChanges.undo')).toEqual([{ cardId: 'card-1', changeId: 'one' }])
-    setView.mockRestore()
   })
 
   it('shows the refusal of the handler, and Try again for what did not run', () => {

@@ -41,8 +41,8 @@ function Value({ text, className }: { text: string; className: string }): ReactE
   if (!long) return <span className={className}>{text}</span>
   const first = text.split('\n').find((line) => line.trim() !== '') ?? text
   return (
-    <span className={`${className} w-asst-card__long`} data-open={open}>
-      <span className="w-asst-card__text">{open ? text : `${first.slice(0, FOLD_CHARS)}…`}</span>
+    <span className={`${className} w-asst-changes__long`} data-open={open}>
+      <span className="w-asst-changes__text">{open ? text : `${first.slice(0, FOLD_CHARS)}…`}</span>
       <button type="button" className="w-link w-asst-link" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Show less' : 'Show all'}
       </button>
@@ -53,17 +53,17 @@ function Value({ text, className }: { text: string; className: string }): ReactE
 function Row({ row }: { row: CardRow }): ReactElement {
   if (row.before === null) {
     return (
-      <div className="w-asst-change__row w-asst-card__row" data-testid="assistant-card-row">
+      <div className="w-asst-change__row w-asst-changes__row" data-testid="assistant-card-row">
         <span className="w-asst-change__label">{row.label}</span>
-        <Value text={row.after} className="w-asst-card__value" />
+        <Value text={row.after} className="w-asst-changes__value" />
       </div>
     )
   }
   return (
     <div className="w-asst-change__row" data-testid="assistant-card-row">
       <span className="w-asst-change__label">{row.label}</span>
-      <Value text={row.before} className="w-asst-change__before w-asst-card__cell" />
-      <Value text={row.after} className="w-asst-change__after w-asst-card__cell" />
+      <Value text={row.before} className="w-asst-change__before w-asst-changes__cell" />
+      <Value text={row.after} className="w-asst-change__after w-asst-changes__cell" />
     </div>
   )
 }
@@ -82,16 +82,16 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
   }
   const { link } = change
   return (
-    <section className="w-asst-card__change" data-testid="assistant-card-change" data-state={change.state} aria-label={change.title}>
+    <section className="w-asst-changes__change" data-testid="assistant-card-change" data-state={change.state} aria-label={change.title}>
       {several ? (
-        <h4 className="w-asst-card__name">
+        <h4 className="w-asst-changes__name">
           {change.title}
           {change.machine === null ? null : <span className="w-asst-change__hint"> on {change.machine}</span>}
         </h4>
       ) : null}
-      {change.about === null ? null : <p className="w-asst-change__why w-asst-card__about">{change.about}</p>}
+      {change.about === null ? null : <p className="w-asst-change__why w-asst-changes__about">{change.about}</p>}
       {change.list.length === 0 ? null : (
-        <ul className="w-asst-card__list">
+        <ul className="w-asst-changes__list">
           {change.list.map((each, index) => (
             // Two Sessions may share a name; the list never moves within a card.
             <li key={`${index}:${each}`}>{each}</li>
@@ -101,11 +101,11 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
       {change.rows.map((row, index) => (
         <Row key={`${index}:${row.label}`} row={row} />
       ))}
-      {change.note === null || change.state === 'done' ? null : <p className="w-asst-card__note">{change.note}</p>}
+      {change.note === null || change.state === 'done' ? null : <p className="w-asst-changes__note">{change.note}</p>}
       {started && card.state !== 'dismissed' ? (
-        <div className="w-asst-card__outcome" data-state={change.state} role="status">
+        <div className="w-asst-changes__outcome" data-state={change.state} role="status">
           {change.state === 'done' ? <Icon name="check" /> : change.state === 'failed' ? <Icon name="ci" /> : null}
-          <span className="w-asst-card__became">{change.undo === 'done' ? 'Undone' : STATE_WORDS[change.state]}</span>
+          <span className="w-asst-changes__became">{change.undo === 'done' ? 'Undone' : STATE_WORDS[change.state]}</span>
           {link !== null && change.state === 'done' ? (
             <button type="button" className="w-link w-asst-link" onClick={() => void openLink(link)}>
               {LINK_WORDS[link.kind]}
@@ -120,12 +120,12 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
         </div>
       ) : null}
       {change.error === null ? null : (
-        <p className="w-asst-card__error" role="alert">
+        <p className="w-asst-changes__error" role="alert">
           {change.error}
         </p>
       )}
       {refused === null ? null : (
-        <p className="w-asst-card__error" role="alert">
+        <p className="w-asst-changes__error" role="alert">
           {refused}
         </p>
       )}
@@ -142,7 +142,7 @@ function Correction({ cardId, onRefused }: { cardId: string; onRefused(reason: s
   }
   return (
     <form
-      className="w-asst-card__correct"
+      className="w-asst-changes__correct"
       onSubmit={(event) => {
         event.preventDefault()
         void send()
@@ -158,7 +158,7 @@ function Correction({ cardId, onRefused }: { cardId: string; onRefused(reason: s
 
 function Refusal({ text }: { text: string | null }): ReactElement | null {
   return text === null ? null : (
-    <p className="w-asst-card__error" role="alert">
+    <p className="w-asst-changes__error" role="alert">
       {text}
     </p>
   )
@@ -175,8 +175,8 @@ export function ChangesCard({ card }: { card: ChangeCardView }): ReactElement {
   // The ready card of a new Schedule, while it waits for the first Accept and shows what main shows.
   if (!several && only !== undefined && only.schedule !== null && card.state === 'waiting' && !tried) {
     return (
-      <div className="w-asst-card__ready" data-testid="assistant-changes" data-card-id={card.id} data-state={card.state}>
-        {card.notice === null ? null : <p className="w-asst-card__notice">{card.notice}</p>}
+      <div className="w-asst-changes__ready" data-testid="assistant-changes" data-card-id={card.id} data-state={card.state}>
+        {card.notice === null ? null : <p className="w-asst-changes__notice">{card.notice}</p>}
         <NewScheduleCard proposal={{ id: card.id, title: only.title, why: '' }} fields={only.schedule} clicks={{ accept: (fields) => acceptCard(card, fields), dismiss: () => void dismissCard(card.id).then(setRefused), filled, keepFilled: keepFilledCard }} />
         <Refusal text={refused} />
         <Correction cardId={card.id} onRefused={setRefused} />
@@ -187,13 +187,13 @@ export function ChangesCard({ card }: { card: ChangeCardView }): ReactElement {
   const title = several ? `${card.changes.length} changes` : (only?.title ?? '')
   const hint = card.state === 'dismissed' ? 'dismissed' : card.state === 'done' ? 'done' : !several && only?.machine != null ? `on ${only.machine}` : 'waits for you'
   return (
-    <article className={`w-asst-change w-asst-card${card.state === 'dismissed' ? ' w-asst-card--gone' : ''}`} data-testid="assistant-changes" data-card-id={card.id} data-state={card.state} aria-label={title}>
+    <article className={`w-asst-change w-asst-changes${card.state === 'dismissed' ? ' w-asst-changes--gone' : ''}`} data-testid="assistant-changes" data-card-id={card.id} data-state={card.state} aria-label={title}>
       <div className="w-asst-change__head">
         <Spark />
         <span className="w-asst-change__title">{title}</span>
         <span className="w-asst-change__hint">{hint}</span>
       </div>
-      {card.notice === null ? null : <p className="w-asst-card__notice">{card.notice}</p>}
+      {card.notice === null ? null : <p className="w-asst-changes__notice">{card.notice}</p>}
       {card.changes.map((change) => (
         <Change key={change.id} card={card} change={change} several={several} />
       ))}

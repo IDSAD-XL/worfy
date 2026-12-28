@@ -1,51 +1,54 @@
 /* The cards of the changes the chat proposes (worfy-polish ticket 557; ChangeCards.tsx), over the card «before → after» of
    assistant.css (.w-asst-change). */
-.w-asst-card,
-.w-asst-card__ready {
+.w-asst-changes,
+.w-asst-changes__ready {
   margin: 8px 0;
 }
-.w-asst-card--gone {
+.w-asst-changes--gone {
   box-shadow: none;
   opacity: 0.65;
 }
-.w-asst-card__change + .w-asst-card__change {
+.w-asst-changes__change + .w-asst-changes__change {
   border-top: 1px solid var(--border-strong);
 }
-.w-asst-card__name {
+.w-asst-changes__name {
   margin: 0;
   padding: 7px 10px 6px;
   font-size: var(--text-12);
   font-weight: 600;
 }
-.w-asst-card__about {
+.w-asst-changes__about {
   margin: 0;
 }
-.w-asst-card__row {
-  grid-template-columns: 1fr 2.05fr;
+.w-asst-changes__row {
+  align-items: start;
 }
-.w-asst-card__value,
-.w-asst-card__cell {
+.w-asst-changes__row .w-asst-changes__value {
+  grid-column: 2 / -1;
+}
+.w-asst-changes__value,
+.w-asst-changes__cell {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.w-asst-card__value {
+.w-asst-changes__value {
   font-weight: 600;
 }
-.w-asst-card__long {
+.w-asst-changes__long {
   display: flex;
   flex-direction: column;
   gap: 4px;
   align-items: flex-start;
 }
-.w-asst-card__long .w-asst-card__text {
+.w-asst-changes__long .w-asst-changes__text {
   font-weight: 400;
   white-space: pre-wrap;
 }
-.w-asst-card__long[data-open='true'] .w-asst-card__text {
+.w-asst-changes__long[data-open='true'] .w-asst-changes__text {
   max-height: 260px;
   overflow: auto;
 }
-.w-asst-card__list {
+.w-asst-changes__list {
   max-height: 180px;
   margin: 0;
   padding: 6px 10px 6px 26px;
@@ -53,27 +56,27 @@
   font-size: var(--text-12);
   line-height: 18px;
 }
-.w-asst-card__note,
-.w-asst-card__notice,
-.w-asst-card__error {
+.w-asst-changes__note,
+.w-asst-changes__notice,
+.w-asst-changes__error {
   margin: 0;
   padding: 6px 10px;
   font-size: var(--text-12);
   line-height: 16px;
   overflow-wrap: anywhere;
 }
-.w-asst-card__note {
+.w-asst-changes__note {
   color: var(--text-secondary);
 }
-.w-asst-card__notice {
+.w-asst-changes__notice {
   border-top: 1px solid var(--border);
   background: var(--assistant-tint);
   color: var(--text);
 }
-.w-asst-card__error {
+.w-asst-changes__error {
   color: var(--blocked-text);
 }
-.w-asst-card__outcome {
+.w-asst-changes__outcome {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -83,29 +86,29 @@
   color: var(--text-secondary);
   font-size: var(--text-12);
 }
-.w-asst-card__outcome[data-state='done'] {
+.w-asst-changes__outcome[data-state='done'] {
   background: var(--ready-bg);
   color: var(--ready-text);
 }
-.w-asst-card__outcome[data-state='failed'] {
+.w-asst-changes__outcome[data-state='failed'] {
   color: var(--blocked-text);
 }
-.w-asst-card__became {
+.w-asst-changes__became {
   flex: 1;
   font-weight: 600;
 }
-.w-asst-card__correct {
+.w-asst-changes__correct {
   display: flex;
   gap: 6px;
   align-items: center;
   padding: 8px 10px;
   border-top: 1px solid var(--border);
 }
-.w-asst-card__ready .w-asst-card__correct {
+.w-asst-changes__ready .w-asst-changes__correct {
   padding: 6px 0 0;
   border-top: 0;
 }
-.w-asst-card__correct input {
+.w-asst-changes__correct input {
   flex: 1;
   min-width: 0;
   height: 24px;
@@ -117,6 +120,6 @@
   font: inherit;
   font-size: var(--text-12);
 }
-.w-asst-card__correct input::placeholder {
+.w-asst-changes__correct input::placeholder {
   color: var(--text-muted);
 }
