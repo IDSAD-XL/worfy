@@ -382,6 +382,47 @@ describe('a break while the person is at work', () => {
     expect(box()).toBeNull()
   })
 
+  it('the focus on Send counts as writing, also while it moves there; once Send took the text and turned off, it does not', async () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    const offline = away({ kind: 'offline' }, { online: false })
+    const field = box()!
+    const leave = () => {
+      const quiet = (event: Event) => event.stopImmediatePropagation()
+      window.addEventListener('focusout', quiet, true)
+      ;(document.activeElement as HTMLElement).blur()
+      window.removeEventListener('focusout', quiet, true)
+    }
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: 'Tell them' } })
+    act(() => screen.getByRole('button', { name: 'Send' }).focus())
+    rerender(<AssistantPanel view={offline} />)
+    expect([box() === field, document.activeElement === screen.getByRole('button', { name: 'Send' })]).toEqual([true, true])
+    // Without the screen too: the box stays while the focus moves in it.
+    for (const next of [field, screen.getByRole('button', { name: 'Send' })]) {
+      act(() => next.focus())
+      expect([box() === field, document.activeElement === next]).toEqual([true, true])
+    }
+    // A press moves it in two events; between them nothing has the focus.
+    act(leave)
+    fireEvent.focusOut(screen.getByRole('button', { name: 'Send' }), { relatedTarget: field })
+    expect(box()).toBe(field)
+    act(() => field.focus())
+    rerender(<AssistantPanel view={view()} />)
+    // Chromium takes the focus from a button that turned off without a blur.
+    act(leave)
+    rerender(<AssistantPanel view={offline} />)
+    expect(box()).toBeNull()
+  })
+
+  it('a refusal keeps an id that is a part of a path: only the words about another Machine name its Project', async () => {
+    const error = 'ENOENT: /data/docs/layout.json, and docs is not one of its folders'
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve(channel === 'assistant.start' ? { ok: false, error: `assistant.start: ${error}` } : { ok: true, value: {} }))
+    renderWithPrepare(view({ items: [item('own', { prepare: { projectId: 'docs', projectName: 'My docs', text: 'Go', by: 'worfy' } })] }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Prepare' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Start/u })))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringContaining(error)])
+  })
+
   it('a box turned off under the person does not come back with the next break', () => {
     const { rerender } = render(<AssistantPanel view={view()} />)
     act(() => box()!.focus())
@@ -432,6 +473,36 @@ describe('a break while the person is at work', () => {
       expect(body, part).toMatch(/min-width: 0;/u)
       expect(body, part).toMatch(/overflow-wrap: anywhere;/u)
     }
+  })
+})
+
+describe('a Session that was started already', () => {
+  const started = (projectId: string, again: boolean) => ({ open: { kind: 'session' as const, projectId, nodeId: 'n-9' }, again })
+  const open = () => screen.getAllByRole('button', { name: 'Open Session' })
+
+  it('its card says so and leads to it; Prepare is there only where Start may make another', async () => {
+    const own = item('own', { prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'worfy' }, started: started('docs', false) })
+    const there = { ...THERE, started: started(`${MAC}/shop`, true) }
+    render(<AssistantPanel view={view({ items: [own, there, item('plain')] })} />)
+    expect(screen.getAllByTestId('assistant-started').map((note) => note.textContent)).toEqual(['A Session was started already, on the Canvas of this machine', 'A Session was started already, on the Canvas of Mac'])
+    expect(names(card('own'))).toEqual(expect.arrayContaining(['Open Session']))
+    expect(names(card('own'))).not.toContain('Prepare')
+    expect(names(card(THERE.id))).toEqual(expect.arrayContaining(['Open Session', 'Prepare']))
+    await act(async () => fireEvent.click(open()[1]!))
+    await waitFor(() => expect(ipc.openProject.mock.calls).toEqual([[MAC, 'shop']]))
+  })
+
+  it('so do the card of a proposal and «What to take first», also under Read only', () => {
+    const own = item('own', { prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'worfy' }, started: started('docs', false) })
+    const proposal: WindowProposal = { id: 'p-1', title: 'Fix', why: 'red', prepare: { projectId: 'docs', projectName: 'docs', text: 'Go', by: 'assistant' }, started: started('docs', false), change: null, createdAt: NOW, rating: null }
+    const shown = view({ items: [own], proposals: [proposal], summary: { ...view().summary, first: ['own'] }, home: home({ access: 'read' }) })
+    render(<AssistantPanel view={shown} />)
+    expect(within(screen.getByTestId('assistant-proposal')).getByTestId('assistant-started')).toBeDefined()
+    expect(open().map((button) => button.getAttribute('aria-disabled'))).toEqual([null, null])
+    expect(screen.queryByRole('button', { name: 'Prepare' })).toBeNull()
+    act(() => useAssistant.setState({ tab: 'summary' }))
+    expect(screen.queryByRole('button', { name: 'Prepare' })).toBeNull()
+    expect(within(screen.getByTestId('assistant-summary')).getByRole('button', { name: 'Open' })).toBeDefined()
   })
 })
 

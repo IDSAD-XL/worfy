@@ -92,7 +92,7 @@ export function AssistantSpeech({ sidebar }: { sidebar: SidebarState }): ReactEl
   // rail, or of the Sidebar while that is hidden. Open leads to another place, which takes the focus itself.
   useKeptFocus({
     in: '.w-asst-say',
-    or: (lost) => (lost.dataset.action === 'open' ? null : ['.w-asst-say__body[tabindex]', `[data-section-tab="${ASSISTANT_SECTION}"]`, SIDEBAR_TOGGLE_SELECTOR].map((each) => document.querySelector<HTMLElement>(each)).find((each) => each !== null)),
+    or: (lost) => (lost.dataset.action?.startsWith('open') === true ? null : ['.w-asst-say__body[tabindex]', `[data-section-tab="${ASSISTANT_SECTION}"]`, SIDEBAR_TOGGLE_SELECTOR].map((each) => document.querySelector<HTMLElement>(each)).find((each) => each !== null)),
   })
   useEffect(() => {
     if (card === null) return

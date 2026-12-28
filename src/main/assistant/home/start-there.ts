@@ -12,6 +12,7 @@ import { agentSend } from '../../../shared/ipc/agent'
 import { shownReason, type IpcResult } from '../../../shared/ipc/channels'
 import type { AccessLevel } from '../../../shared/ipc/link'
 import { LINK_LOST_ANSWER, sendProblem } from '../../../shared/ipc/linked'
+import { layoutGet } from '../../../shared/ipc/layout'
 import { sessionsNew } from '../../../shared/ipc/sessions'
 import { REDACTED } from '../../../shared/terminal-ai/redact'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
@@ -25,6 +26,18 @@ export const MAY_HAVE_BEEN_STARTED = 'May have been started: check the Canvas'
 export const hiddenIn = (text: string): boolean => text.search(PLACEHOLDER) !== -1 || text.includes(REDACTED) || text.includes(NOT_SHOWN)
 
 export const hiddenRefusal = (machine: string): string => `This text has hidden values, which a new Session does not know: take them out of the text, or start the Session on ${machine} by hand`
+
+/**
+ * Whether the Canvas of the Project `projectId` of that Machine, by its id there, still has the Node, archived or not.
+ * Rejects, with the reason, when the Machine does not say.
+ */
+export async function nodeThere({ link, call }: Pick<StartThereDeps, 'link' | 'call'>, projectId: string, nodeId: string): Promise<boolean> {
+  const answer = await call(layoutGet.name, { projectId })
+  const state = answer.ok ? layoutGet.output.safeParse(answer.value) : null
+  if (state?.success === true) return state.data.layout.nodes.some((node) => node.id === nodeId)
+  const { name } = link()
+  throw new Error(`A Session of this was made already on ${name}, and ${name} does not say whether it is still there${answer.ok ? '' : `: ${shownReason(layoutGet.name, answer.error)}`}`)
+}
 
 export interface StartThereDeps {
   link(): { name: string; online: boolean; access: AccessLevel }

@@ -5,7 +5,7 @@
 // A Project of the other Machine of a pair (worfy-assistant-home ticket 03) has that Machine in its id: it opens there. In a
 // window of another Machine that loads the window anew, so what the item is about is then one click further.
 import { foreignOf } from '../../shared/assistant/foreign'
-import type { OpenTarget, WindowItem } from '../../shared/assistant/window'
+import type { OpenTarget, StartedView, WindowItem } from '../../shared/assistant/window'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { openPipelineOf } from '../pipeline/open'
 import { openPrInboxOf } from '../pr-inbox/open'
@@ -44,6 +44,12 @@ export async function openTarget(named: OpenTarget): Promise<string | undefined>
       openHealthCheck()
       return undefined
   }
+}
+
+/** Shows the Session that was started on the card `id`. */
+export async function openStarted(id: string, { open }: StartedView): Promise<void> {
+  const problem = await openTarget(open)
+  if (problem !== undefined) showToast({ kind: 'error', key: `assistant:open:${id}`, text: `Open: ${readableReason(problem)}` })
 }
 
 /** Open on an item: counted by main, then shown. */

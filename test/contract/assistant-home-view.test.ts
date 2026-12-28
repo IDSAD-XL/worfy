@@ -20,7 +20,7 @@ import { digestOf, idOn, isForeign } from '../../src/main/assistant/home/ids'
 import { joinedCore, joinedProjects } from '../../src/main/assistant/home/joined-core'
 import { PartnerItems, type PartnerFile } from '../../src/main/assistant/home/partner-items'
 import { isHomeHere, type HomeRecord } from '../../src/main/assistant/home/record'
-import { MAY_HAVE_BEEN_STARTED, startThere } from '../../src/main/assistant/home/start-there'
+import { MAY_HAVE_BEEN_STARTED, nodeThere, startThere } from '../../src/main/assistant/home/start-there'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
 import type { MessageFollower } from '../../src/main/assistant/session/chat'
 import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
@@ -41,6 +41,7 @@ import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem } from '../../sr
 import { SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { agentSend } from '../../src/shared/ipc/agent'
+import { layoutGet } from '../../src/shared/ipc/layout'
 import { HOME_OPS } from '../../src/shared/ipc/assistant-home-view'
 import { definitionOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
@@ -277,6 +278,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   /** What the user wrote to the Assistant, and what it answers. */
   const chat = { asked: [] as string[], follow: [] as MessageFollower[], answer: Promise.resolve<AssistantRunLike>({ outcome: 'answered', text: 'Two things wait.', trouble: null } as AssistantRunLike) }
   const started: { projectId: string; text: string }[] = []
+  /** The Session Nodes the person deleted from the Canvas here. */
+  const deleted = new Set<string>()
   /** The Schedules of this Machine: the Project of each, by its id. */
   const schedules = new Map<string, string>()
   const window = memoryWindowState()
@@ -315,6 +318,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
       return { nodeId: `n-${started.length}`, sessionId: `s-${started.length}` }
     },
     startThere: (projectId, words) => startThere({ link: () => state(there === 'mac' ? MAC : PC), call: (channel, input) => link.call(there, channel, input), vendor: 'claude' }, projectId.slice(projectId.indexOf('/') + 1), words),
+    hasNode: (_project, nodeId) => !deleted.has(nodeId),
+    nodeThere: (projectId, nodeId) => nodeThere({ link: () => state(there === 'mac' ? MAC : PC), call: (channel, input) => link.call(there, channel, input) }, projectId.slice(projectId.indexOf('/') + 1), nodeId),
     projectOfSchedule: (schedule) => schedules.get(schedule) ?? null,
     summaryText: () => ({ shown: text.shown, writing: false, problem: null }),
   })
@@ -360,12 +365,19 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
       Promise.resolve([
         defineHandler(sessionsNew, ({ projectId }) => {
           sessions.made.push({ projectId })
-          return { projectId, nodeId: 'n-there', vendor: 'claude', sessionId: 's-there', sdkSessionId: null, state: 'idle', error: null, cwd: dir, model: null, version: 1 } as never
+          return { projectId, nodeId: `n-there-${sessions.made.length}`, vendor: 'claude', sessionId: 's-there', sdkSessionId: null, state: 'idle', error: null, cwd: dir, model: null, version: 1 } as never
         }),
         defineHandler(agentSend, ({ sessionId, text: words }) => {
           if (sessions.refuse !== null) throw new Error(sessions.refuse)
           sessions.sent.push({ sessionId, text: words })
           return undefined as never
+        }),
+      ]),
+    './layout.ts': () =>
+      Promise.resolve([
+        defineHandler(layoutGet, ({ projectId }) => {
+          const ids = [...started.map((_each, index) => `n-${index + 1}`), ...sessions.made.map((_each, index) => `n-there-${index + 1}`)].filter((node) => !deleted.has(node))
+          return { projectId, layout: { nodes: ids.map((node) => ({ id: node, kind: 'session', x: 0, y: 0, w: 10, h: 10, z: 0, data: {} })), viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 } as never
         }),
       ]),
   }
@@ -401,6 +413,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     },
     chat,
     started,
+    deleted,
     schedules,
     summary,
     text,
@@ -980,7 +993,7 @@ describe('Start of a prepared Session', () => {
     const [proposal] = window.view().proposals
     const projectId = clicked === 'pc' ? DOCS : idOn(PC, DOCS)
     expect(proposal!.prepare).toEqual({ projectId, projectName: 'docs', text: TEXT, by: 'assistant' })
-    expect(await window.ask('assistant.start', { projectId, text: TEXT, itemId: null, proposalId: proposal!.id })).toEqual({ ok: true, value: { projectId, nodeId: 'n-there', sessionId: 's-there' } })
+    expect(await window.ask('assistant.start', { projectId, text: TEXT, itemId: null, proposalId: proposal!.id })).toEqual({ ok: true, value: { projectId, nodeId: 'n-there-1', sessionId: 's-there' } })
     expect([world.pc.sessions, world.pc.started, world.mac.started]).toEqual([{ made: [{ projectId: DOCS }], sent: [{ sessionId: 's-there', text: TEXT }], refuse: null }, [], []])
     await world.until(() => expect(window.view().proposals).toEqual([]))
   })
@@ -1084,6 +1097,42 @@ describe('Start of a prepared Session', () => {
     await until(() => expect(itemIn(mac.window.view(), onMac)?.title).toBe('Red since bbb'))
     expect(await start('mac')).toMatchObject({ ok: true })
     expect(made()).toBe(2)
+  })
+
+  // worfy-polish 573, review of round 1.
+  it.each([
+    ['the PC', 'pc'],
+    ['the home', 'mac'],
+  ] as const)('a Session on the Canvas of %s shows on both cards, and holds its suggestion until the person deletes it', async (_name, side) => {
+    const world = await pair()
+    const { link, mac, pc, until } = world
+    const project = side === 'pc' ? DOCS : SHOP
+    const { id } = world[side].core.ingest({ source: 'ci', id: 'ci:acme/shop@main', revision: 'aaa', projectId: project, at: T0 - HOUR, subject: { kind: 'check', id: 'ci:acme/shop@main', label: 'CI of main' }, kind: 'main-red', text: 'Red', duty: 'main-ci-red' })!
+    const there = idOn(world[side].id, digestOf(id))
+    const nameOn = (on: 'mac' | 'pc') => (on === side ? { item: id, project } : { item: there, project: idOn(world[side].id, project) })
+    const shownOn = (on: 'mac' | 'pc') => itemIn(world[on].window.view(), nameOn(on).item)
+    const start = (on: 'mac' | 'pc') => world[on].window.ask('assistant.start', { projectId: nameOn(on).project, text: TEXT, itemId: nameOn(on).item, proposalId: null })
+    const made = () => mac.started.length + pc.sessions.made.length
+    const node = side === 'mac' ? 'n-1' : 'n-there-1'
+    await until(() => expect([shownOn('mac')?.prepare?.by, shownOn('pc')?.prepare?.by]).toEqual(['worfy', 'worfy']))
+    expect(shownOn('mac')).not.toHaveProperty('started')
+    expect(await start('mac')).toMatchObject({ ok: true })
+    await until(() => {
+      // The home knows of its own Node; one of the PC it asks for when Start is pressed.
+      for (const on of ['mac', 'pc'] as const) expect(shownOn(on)?.started, on).toEqual({ open: { kind: 'session', projectId: nameOn(on).project, nodeId: node }, again: side === 'pc' })
+    })
+    for (const on of ['mac', 'pc'] as const) expect(await start(on), on).toMatchObject({ ok: false, error: expect.stringContaining(START_MADE) as unknown })
+    if (side === 'pc') {
+      // It is not known whether the Node is there: no second Session, and the reason.
+      link.loseAnswer.add('layout.get')
+      expect(await start('mac')).toMatchObject({ ok: false, error: expect.stringMatching(/was made already on PC, and PC does not say whether it is still there: .*did not answer/u) as unknown })
+    }
+    expect(made()).toBe(1)
+    world[side].deleted.add(node)
+    // Both at once: the one Machine is asked for the Node meanwhile.
+    expect((await Promise.all([start('mac'), start('pc')])).map((result) => result.ok)).toEqual([true, false])
+    expect(made()).toBe(2)
+    await until(() => expect(shownOn('pc')?.started?.open).toMatchObject({ nodeId: side === 'mac' ? 'n-2' : 'n-there-2' }))
   })
 
   it('a Start that was refused before a Session lets the proposal be started again', async () => {

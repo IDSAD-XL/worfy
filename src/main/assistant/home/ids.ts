@@ -130,9 +130,10 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
   }
 
   const start = (kept: StartedOf): StartedOf[] => {
-    if (kept.kind === 'proposal') return [kept]
+    const next = kept.node === undefined ? kept : { ...kept, node: { ...kept.node, projectId: project(kept.node.projectId) } }
+    if (kept.kind === 'proposal') return [next]
     const [id, version] = [item(kept.id), revision(kept.id, kept.version)]
-    return id === null || version === null ? [] : [{ ...kept, id, version }]
+    return id === null || version === null ? [] : [{ ...next, id, version }]
   }
 
   /** `item:<id>` or `journal:<id of the line>`; any other key names no item. */

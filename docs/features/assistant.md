@@ -446,8 +446,14 @@ the click or the Project is of the other Machine: a new Session does not know th
 
 One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
 started, was made already, or the proposal is no longer there. The same holds for the text worfy itself prepares for an
-item, the red CI of the main branch: one Session for each red run. worfy remembers it after a restart. When the Assistant gives the proposal
-another text, that text may start its own Session. When a file cannot be written after the Session was made, Start still answers that it started.
+item, the red CI of the main branch: one Session for each red run, also when that Session was started with the Assistant's
+own text. worfy remembers it after a restart. When the Assistant gives another text, that text may start its own Session.
+When a file cannot be written after the Session was made, Start still answers that it started.
+
+The card says "A Session was started already, on the Canvas of Mac" and has **Open Session**, in place of Prepare while no
+other can start. This holds while the Session Node is there: a closed or archived Session counts, a deleted one lets you
+start another. Only the Machine with that Canvas knows whether the Node is still there, so for a Session on the other
+Machine Prepare stays, and Start asks that Machine first. When it does not answer, nothing starts, and Start says so.
 
 The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
 while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
@@ -1178,7 +1184,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/journal.json` | The journal of actions, 14 days |
 | `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
-| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), the last text of Summary with its hidden values as placeholders, and which proposals and items made their Session already |
+| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), the last text of Summary with its hidden values as placeholders, and which proposals and items made their Session already, with its Project and Node |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, whether the last answer was cut by Stop or the silence, and the texts of wakes it was not told yet |
 | `assistant/chat-steps/` | The steps of the answers in the chat, a file for each answer the conversation still holds, without secrets |
 | `assistant/change-cards.json` | The last 40 cards of changes of the chat: the call that waits or ran, what the card shows, what became of it and what Undo puts back; and the outcomes the chat was not told yet |

@@ -79,8 +79,8 @@ const window: WindowState = {
   card: { told: { [OWN]: { events: 1, urgent: false }, [FAR]: { events: 2, urgent: true } } },
   notices: { told: [OWN_2, FAR_2] },
   starts: [
-    { kind: 'proposal', id: 'p-1', version: 'digest' },
-    { kind: 'item', id: OWN, version: 'r-1' },
+    { kind: 'proposal', id: 'p-1', version: 'digest', node: { projectId: FAR_PROJECT, nodeId: 'n-1' } },
+    { kind: 'item', id: OWN, version: 'r-1', node: { projectId: SAME, nodeId: 'n-2' } },
     { kind: 'item', id: FAR, version: digestOf(pcItems[0]!.revision) },
   ],
 }
@@ -134,8 +134,8 @@ describe('what a Machine keeps, turned to the other one of the pair', () => {
     expect(turned.ratings.slice(0, 2).map((rating) => rating.counted?.item)).toEqual([own, far])
     expect(turned.card?.told).toEqual({ [own]: { events: 1, urgent: false }, [far]: { events: 2, urgent: true } })
     expect(turned.starts).toEqual([
-      { kind: 'proposal', id: 'p-1', version: 'digest' },
-      { kind: 'item', id: own, version: digestOf('r-1') },
+      { kind: 'proposal', id: 'p-1', version: 'digest', node: { projectId: SAME, nodeId: 'n-1' } },
+      { kind: 'item', id: own, version: digestOf('r-1'), node: { projectId: idOn(MAC, SAME), nodeId: 'n-2' } },
       { kind: 'item', id: far, version: pcItems[0]!.revision },
     ])
     // The item changed since its Session was made: what is prepared for it now is another text.

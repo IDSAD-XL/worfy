@@ -8,7 +8,7 @@
 // Two machines may share one Assistant (worfy-assistant-home ticket 03; ADR-0129): the same section then stands on both. On
 // the one where it does not work, `home` of the view says so: while its screen is there, the section names the Machine; when
 // it is not, one card says why, over the items of this Machine, each with Open alone.
-import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
@@ -34,10 +34,10 @@ import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from '
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
-import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateButtons } from './parts'
+import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
 import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 import { useChatStrips } from './useChatStrips'
 
@@ -156,8 +156,10 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
           </span>
         </div>
       ) : null}
+      <StartedNote started={proposal.started} />
       <div className="w-asst-actions">
-        {proposal.prepare !== null ? (
+        <OpenStarted id={proposal.id} started={proposal.started} />
+        {canPrepare(proposal) ? (
           <button
             type="button"
             className="w-asst-button w-asst-button--assistant"
@@ -348,7 +350,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
                 {item.title}
                 <small>{item.why ?? item.duty?.title ?? item.sourceLabel}</small>
               </span>
-              {item.prepare !== null ? (
+              {canPrepare(item) ? (
                 <PrepareStep item={item} />
               ) : item.open !== null ? (
                 <button type="button" className="w-asst-button" onClick={() => void openItem(item)}>
@@ -640,6 +642,7 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * after it (worfy-polish ticket 558). While the Assistant's screen is not here it can be written in, and nothing is sent.
  */
 function Composer({ on, answering, onWriting }: { on: boolean; answering: string | null; onWriting: (writing: boolean) => void }): ReactElement {
+  const box = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const home = useContext(HomeContext)
   const hint = heldHint(home)
@@ -652,10 +655,11 @@ function Composer({ on, answering, onWriting }: { on: boolean; answering: string
   useGrowingField(field, draft)
   // A disabled field loses the focus: not for a connection that may be back at once.
   const disabled = away === null && held !== null
-  // Chromium takes the focus from it without a blur.
-  useEffect(() => {
-    if (disabled) onWriting(false)
-  }, [disabled, onWriting])
+  const gone = away !== null
+  // Chromium takes the focus from a disabled field, and from Send once the text went, without a blur.
+  useLayoutEffect(() => {
+    if (disabled || (gone && box.current?.contains(document.activeElement) !== true)) onWriting(false)
+  }, [disabled, gone, onWriting])
   const send = () => {
     const text = draft.trim()
     if (text === '' || held !== null || sending) return
@@ -675,7 +679,14 @@ function Composer({ on, answering, onWriting }: { on: boolean; answering: string
     }
   }
   return (
-    <div className="w-asst-composer">
+    // The person writes while the focus is anywhere in the box: on Send, or Stop, too.
+    <div
+      ref={box}
+      className="w-asst-composer"
+      onFocus={() => onWriting(true)}
+      // Another window has the keyboard: the focus is still here.
+      onBlur={({ currentTarget, relatedTarget }) => onWriting(currentTarget.contains(relatedTarget) || currentTarget.contains(document.activeElement))}
+    >
       <textarea
         ref={field}
         rows={1}
@@ -683,9 +694,6 @@ function Composer({ on, answering, onWriting }: { on: boolean; answering: string
         placeholder={away ?? off ?? (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
         title={away ?? hint ?? undefined}
         disabled={disabled}
-        onFocus={() => onWriting(true)}
-        // Another window has the keyboard: the field still has the focus here.
-        onBlur={(event) => onWriting(document.activeElement === event.currentTarget)}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}

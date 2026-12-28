@@ -30,9 +30,15 @@ export type Snooze = z.output<typeof snoozeSchema>
 
 /**
  * A suggestion whose Session was made (worfy-polish 573): a proposal of the Assistant with the digest of its text, or an
- * item, for the text worfy itself prepared, with the item's revision. Another `version` is another suggestion.
+ * item, for the text worfy itself prepared, with the item's revision. Another `version` is another suggestion. `node` is
+ * that of the Session: once it is deleted the suggestion may start another. A note without one holds nothing.
  */
-export const startedOfSchema = z.object({ kind: z.enum(['proposal', 'item']), id: z.string(), version: z.string() })
+export const startedOfSchema = z.object({
+  kind: z.enum(['proposal', 'item']),
+  id: z.string(),
+  version: z.string(),
+  node: z.object({ projectId: z.string(), nodeId: z.string() }).optional(),
+})
 export type StartedOf = z.output<typeof startedOfSchema>
 
 export const windowStateSchema = z.object({
@@ -57,7 +63,7 @@ export const windowStateSchema = z.object({
   card: z.object({ told: z.record(z.string(), z.object({ events: z.number().int().nonnegative(), urgent: z.boolean() })) }).optional(),
   /** The ids of the items a system notification told of, or the user saw while worfy was in front (worfy-polish 446, notices.ts); those the core still has. */
   notices: z.object({ told: z.array(z.string()) }).optional(),
-  /** The suggestions that stand though their Session is there: none starts a second one. */
+  /** The suggestions that stand though their Session was made: none starts a second one while the Node of it is there. */
   starts: z.array(startedOfSchema).optional(),
   /**
    * The last text of Summary (worfy-polish 370, src/main/assistant/summary/teller.ts): with the names of the values Masking

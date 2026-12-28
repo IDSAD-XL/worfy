@@ -227,8 +227,8 @@ export async function startPrepared(request: PrepareRequest, text: string, machi
   const there = machine === null ? '' : ` on ${machine}`
   const result = await invoke('assistant.start', { projectId: request.projectId, text, itemId: request.itemId, proposalId: request.proposalId })
   if (!result.ok) {
-    // A pair that ended meanwhile leaves main without a name for the Project: it says its id.
-    refused('Start Session', result.error.split(request.projectId).join(`${request.projectName ?? 'the Project'}${there}`))
+    // A pair that ended meanwhile leaves main without a name for the Project: it says its id. An id elsewhere, in a path, stays.
+    refused('Start Session', machine === null ? result.error : result.error.replace(`${request.projectId} is not one`, () => `${request.projectName ?? 'the Project'}${there} is not one`))
     return 'refused'
   }
   if (result.value.problem !== undefined) {
@@ -310,6 +310,9 @@ export function closeCard(items: readonly Pick<WindowItem, 'id' | 'events'>[]): 
     if (!result.ok) refused('Close', result.error)
   })
 }
+
+/** Whether the card has Prepare: not while the Session of the very text is on the Canvas, and main would refuse another. */
+export const canPrepare = ({ prepare, started }: Pick<WindowItem, 'prepare' | 'started'>): boolean => prepare !== null && started?.again !== false
 
 /** Opens Prepare: the exact text of the Session, read before Start. */
 export function prepareItem(item: WindowItem): void {

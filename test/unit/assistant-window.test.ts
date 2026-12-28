@@ -588,7 +588,88 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(() => w.window.start(request)).toThrow(START_MADE)
     disk.full = false
     w.window.snooze(id, 'hour')
-    expect(kept.read().starts).toEqual([{ kind: 'item', id, version: '1' }])
+    expect(kept.read().starts).toEqual([{ kind: 'item', id, version: '1', node: { projectId: SHOP, nodeId: 'node-new' } }])
+  })
+
+  // The review of round 1.
+  it('a Session of the Assistant’s own text for a red run is the one of that run: worfy’s text starts no second, the next run and a new text of the Assistant do', () => {
+    const w = world()
+    w.core.ingest(ciRed())
+    const { id } = w.window.view().items[0]!
+    const propose = (text: string): string => w.book.create({ title: 'Fix the date library', why: 'It broke main.', item: id, prepare: { projectId: SHOP, text } }).id
+    const first = propose('Pin the date library.')
+    w.window.start({ projectId: SHOP, text: 'Pin the date library.', itemId: id, proposalId: first })
+    const open = { kind: 'session', projectId: SHOP, nodeId: 'node-new' }
+    // The proposal went, and the card has worfy's text again: held, and it says so.
+    expect(w.window.view().items[0]).toMatchObject({ proposalId: null, prepare: { by: 'worfy' }, started: { open, again: false } })
+    const worfys = { projectId: SHOP, text: w.window.view().items[0]!.prepare!.text, itemId: id, proposalId: null }
+    expect(() => w.window.start(worfys)).toThrow(START_MADE)
+    // Another text of the Assistant may start its own; the card still names the Session that is there.
+    const second = propose('Take the date library out.')
+    expect(w.window.view().items[0]).toMatchObject({ prepare: { by: 'assistant' }, started: { open, again: true } })
+    w.window.start({ projectId: SHOP, text: 'Take the date library out.', itemId: id, proposalId: second })
+    expect(() => w.window.start(worfys)).toThrow(START_MADE)
+    w.core.ingest({ ...ciRed(), revision: '2', at: T0 })
+    expect(w.window.view().items[0]).not.toHaveProperty('started')
+    w.window.start(worfys)
+    expect(w.started).toHaveLength(3)
+  })
+
+  it('a proposal whose item the window does not show with it holds that item too', () => {
+    const w = world()
+    w.core.ingest(ciRed())
+    const { id, prepare } = w.window.view().items[0]!
+    w.book.create({ title: 'Fix', why: 'red', item: id, prepare: { projectId: SHOP, text: 'Pin it.' } })
+    w.window.start({ projectId: SHOP, text: 'Pin it.', itemId: null, proposalId: 'proposal-1' })
+    expect(() => w.window.start({ projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null })).toThrow(START_MADE)
+  })
+
+  it('a suggestion is held while the Node of its Session is there, also after a restart; a deleted one lets it start another', () => {
+    const nodes = new Set<string>()
+    let made = 0
+    const store = memoryWindowState()
+    const deps: Partial<AssistantWindowDeps> = { store, hasNode: (projectId, nodeId) => projectId === SHOP && nodes.has(nodeId), start: () => ({ nodeId: [...nodes.add(`node-${++made}`)].at(-1)!, sessionId: 's' }) }
+    const first = world({}, deps)
+    const again = world({}, deps)
+    for (const w of [first, again]) w.core.ingest(ciRed())
+    const { id, prepare } = first.window.view().items[0]!
+    const request = { projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null }
+    expect(first.window.start(request)).toMatchObject({ nodeId: 'node-1' })
+    for (const w of [first, again]) {
+      expect(w.window.view().items[0]).toMatchObject({ started: { open: { nodeId: 'node-1' }, again: false } })
+      expect(() => w.window.start(request)).toThrow(START_MADE)
+    }
+    nodes.clear()
+    expect(again.window.view().items[0]).not.toHaveProperty('started')
+    expect(again.window.start(request)).toMatchObject({ nodeId: 'node-2' })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+  })
+
+  it('a note without the Node of its Session, of an older file, is read and holds nothing', () => {
+    const probe = world()
+    probe.core.ingest(ciRed())
+    const { id, prepare } = probe.window.view().items[0]!
+    const w = world({}, { store: memoryWindowState({ snoozes: [], ratings: [], conversation: [], starts: [{ kind: 'item', id, version: '1' }] }) })
+    w.core.ingest(ciRed())
+    expect(w.window.view().items[0]).not.toHaveProperty('started')
+    expect(w.window.start({ projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null })).toMatchObject({ sessionId: 'sess-new' })
+  })
+
+  it('a proposal that stands though its Session was made says so on its card', () => {
+    const book = new ProposalBook({ now: () => T0, id: () => 'p-1' })
+    const { window } = world({}, { proposals: { list: () => book.list(), remove: () => { throw new Error('no space left') }, update: book.update.bind(book), subscribe: book.subscribe.bind(book) } as never })
+    book.create({ title: 'Answer checkout 04', why: 'It blocks the Wave.', item: null, prepare: { projectId: MOBILE, text: 'Decide.' } })
+    window.start({ projectId: MOBILE, text: 'Decide.', itemId: null, proposalId: 'p-1' })
+    expect(window.view().proposals).toMatchObject([{ id: 'p-1', started: { open: { projectId: MOBILE, nodeId: 'node-new' }, again: false } }])
+  })
+
+  it('a Session in the Demo project does not go to the other Machine with the card of a shared item', () => {
+    const w = world({ demo: true })
+    w.core.ingest(ciRed())
+    const { id } = w.window.view().items[0]!
+    w.window.start({ projectId: DEMO, text: 'Try it.', itemId: id, proposalId: null })
+    expect(w.window.view().items[0]).toMatchObject({ started: { open: { projectId: DEMO } } })
+    expect(JSON.stringify(w.window.view({ shared: true }))).not.toContain(DEMO)
   })
 
   it('refuses an item that is not there', () => {
