@@ -16,7 +16,8 @@
 //   comes back as a new item at the next read of its source.
 //
 // - a message of an outside source is one message wherever it lies: read again with another Project, or its time in another
-//   form, it is a repeat, and a changed one stays where the first is (worfy-polish 533);
+//   form, it is a repeat, and a changed one stays where the first is (worfy-polish 533). One an earlier build kept under
+//   another id goes on under that (formerId, worfy-polish 564);
 // - a write the disk refused is tried again at the next tick, and at the next check of its source (rewrite).
 //
 // Input: events, the clock, the settings (the time zone of the day) and the Limits (as events of their source).
@@ -251,6 +252,15 @@ export class AttentionCore {
     return home === undefined ? event : { ...event, projectId: home }
   }
 
+  /** The event under the id an earlier build gave its message, when an item of the message's own site has it. */
+  private underFormerId(event: AttentionEvent, glue: Glue): AttentionEvent {
+    const { formerId } = event
+    if (formerId === undefined) return event
+    const subject = { ...event.subject, id: formerId }
+    const known = [...this.everyScope(event.projectId)].some((scope) => this.readable(scope)?.items.some((item) => sameSubject(item.subject, subject) && glue.same(item)) === true)
+    return known ? { ...event, id: formerId, subject } : event
+  }
+
   /**
    * A message is news of every other one of its topic (an issue, a thread): the snoozed ones take its revision, whose
    * change ends a snooze «until something changes» (../window/view.ts). Answers the scopes it changed.
@@ -292,7 +302,7 @@ export class AttentionCore {
   /** Takes one event: a new item, the item it was glued into (`glue` says which), or null for a repeat. */
   ingest(given: AttentionEvent, givenGlue?: Glue): AttentionItem | null {
     const glue = givenGlue ?? (given.message === undefined ? undefined : glueOfMessage(given.message))
-    const event = given.message === undefined || glue === undefined ? given : this.placed(given, glue)
+    const event = given.message === undefined || glue === undefined ? given : this.placed(this.underFormerId(given, glue), glue)
     if (event === null) return null
     // The other scopes a message stirs are written before it is taken: were one refused after it, the message would be a
     // repeat after a restart, and the snooze it ends would never end.

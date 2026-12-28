@@ -7,7 +7,7 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import type { AttentionFile, AttentionStore } from '../../src/main/assistant/core/store'
 import { CheckScheduler, memoryCheckMarks } from '../../src/main/assistant/schedule/scheduler'
 import { sourceCheckRun, type ConnectorRecipe, type SourceCheckDeps } from '../../src/main/assistant/sources/connector-check'
-import { JIRA_RECIPE } from '../../src/main/assistant/sources/jira'
+import { jiraRecipe } from '../../src/main/assistant/sources/jira'
 import { slackRecipe } from '../../src/main/assistant/sources/slack'
 import type { Connector } from '../../src/main/vendors/claude/connector-check'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
@@ -29,6 +29,8 @@ const slack = (at: number, over: Partial<SourceItem> = {}): SourceItem => {
 }
 
 const connector = (recipe: ConnectorRecipe, name: string, status = 'connected'): Connector => ({ name, status, url: 'https://mcp.example.com/', tools: recipe.readTools.map((tool) => ({ name: tool, readOnly: true, destructive: false })) })
+/** The recipe of one site; several of them are assistant-jira-sites.test.ts. */
+const JIRA_RECIPE = jiraRecipe({ id: 'cloud-made-up', url: 'https://example.atlassian.net' })
 const NAMES = { slack: 'claude.ai Slack', jira: 'claude.ai Atlassian' }
 
 /** The files of the core in memory; while `refuses` says so, the disk takes no write of the scope. */
@@ -257,26 +259,6 @@ describe('a message read again', () => {
     expect(all().map(({ state, events }) => ({ state, events }))).toEqual([{ state: 'dismissed', events: 1 }])
   })
 
-  it('the same id on another Jira site does not follow the first into its Project', async () => {
-    let answer = [jira('OPS-7#created', T0 - 20 * MIN, { project: 'worfy' })]
-    const { core, run } = rig(JIRA_RECIPE, () => answer)
-    await run(T0)
-    answer = [jira('OPS-7#created', T0 + 20 * MIN, { url: 'https://second.atlassian.net/browse/OPS-7' })]
-    await run(T0 + HOUR)
-    expect([core.items('p-worfy').length, core.items(null).length]).toEqual([1, 1])
-  })
-
-  it('the same id on two Jira sites is two messages', async () => {
-    const { all, core, run } = rig(JIRA_RECIPE, (text) => (windowOf(text).from < T0 - 30 * MIN ? [jira('OPS-7#created', T0 - 20 * MIN)] : [jira('OPS-7#created', T0 + 20 * MIN, { url: 'https://second.atlassian.net/browse/OPS-7', text: 'the other site' })]))
-    await run(T0)
-    core.mark(null, all()[0]!.id, 'dismissed')
-    await run(T0 + HOUR)
-    expect(all().map(({ state, text }) => ({ state, text }))).toEqual([
-      { state: 'dismissed', text: 'text of OPS-7#created' },
-      { state: 'new', text: 'the other site' },
-    ])
-  })
-
   it('an unreadable file of one Project does not keep a message from its own', async () => {
     const { core, store, run, checks } = rig(slackRecipe, () => [slack(T0 - MIN, { project: 'worfy' })])
     const read = store.read
@@ -362,34 +344,6 @@ describe('a disk that refuses a write', () => {
   })
 })
 
-describe('two connectors of one source', () => {
-  const two = (first: string, second: string): Partial<SourceCheckDeps> => ({ listConnectors: () => Promise.resolve([connector(JIRA_RECIPE, 'claude.ai Atlassian', first), connector(JIRA_RECIPE, 'claude.ai Jira client B', second)]) })
-
-  it.each([
-    { first: 'needs-auth', second: 'connected', reason: 'its connector claude.ai Atlassian is needs-auth: connect it in claude.ai → Settings → Connectors, or remove it there' },
-    { first: 'connected', second: 'needs-auth', reason: 'its connector claude.ai Jira client B is needs-auth: connect it in claude.ai → Settings → Connectors, or remove it there' },
-    { first: 'connected', second: 'failed', reason: 'its connector claude.ai Jira client B is failed: connect it in claude.ai → Settings → Connectors, or remove it there' },
-    { first: 'needs-auth', second: 'needs-auth', reason: 'its connector claude.ai Atlassian is needs-auth: connect it in claude.ai → Settings → Connectors' },
-  ])('$first and $second: the check fails with the name of the one that is not connected', async ({ first, second, reason }) => {
-    const { run, checks, marks } = rig(JIRA_RECIPE, () => [], two(first, second))
-    await run(T0)
-    expect(checks.failureReason('jira')).toBe(reason)
-    expect(marks.read().jira?.succeededAt).toBe(T0 - HOUR)
-  })
-
-  it('one the person turned off is not the one named, though it is the first', async () => {
-    const { run, checks } = rig(JIRA_RECIPE, () => [], two('disabled', 'needs-auth'))
-    await run(T0)
-    expect(checks.failureReason('jira')).toMatch(/^its connector claude\.ai Jira client B is needs-auth:/u)
-  })
-
-  it('one the person turned off is not missed', async () => {
-    const { run, checks } = rig(JIRA_RECIPE, () => [], two('connected', 'disabled'))
-    await run(T0)
-    expect(checks.failures('jira')).toBe(0)
-  })
-})
-
 describe('a message snoozed «until something changes»', () => {
   const reply = (at: number, thread: number, over: Partial<SourceItem> = {}): SourceItem => slack(at, { url: `https://example.slack.com/archives/D1/p${at}000?thread_ts=${thread / 1000}.000000&cid=D1`, ...over })
   const root = T0 - 10 * MIN
@@ -399,7 +353,6 @@ describe('a message snoozed «until something changes»', () => {
     { title: 'a Jira change, by the next one of its issue', recipe: JIRA_RECIPE, first: jira('APP-1#created', root), next: jira('APP-1#comment-7', T0 + 10 * MIN, { project: 'worfy' }), changes: true },
     { title: 'not by another Slack thread', recipe: slackRecipe, first: slack(root), next: reply(T0 + 10 * MIN, T0 - 40 * MIN), changes: false },
     { title: 'not by another Jira issue', recipe: JIRA_RECIPE, first: jira('APP-1#created', root), next: jira('APP-11#created', T0 + 10 * MIN), changes: false },
-    { title: 'not by the same key on another Jira site', recipe: JIRA_RECIPE, first: jira('APP-1#created', root), next: jira('APP-1#comment-7', T0 + 10 * MIN, { url: 'https://second.atlassian.net/browse/APP-1' }), changes: false },
   ])('its revision, which ends the snooze, changes: $title', async ({ recipe, first, next, changes }) => {
     let answer = [first]
     const { core, all, run } = rig(recipe, () => answer)
