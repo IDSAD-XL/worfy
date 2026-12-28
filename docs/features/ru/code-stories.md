@@ -1,6 +1,6 @@
 # Code stories
 
-> Перевод [английской версии](../code-stories.md), commit `same-pr`.
+> Перевод [английской версии](../code-stories.md), commit `41e0de09`.
 
 **Code story** — короткий рассказ о готовом изменении для того, кто отвечает за код. Он состоит из **шагов** (Story
 step): ключевой фрагмент diff-а с отмеченными главными строками, что делает код, зачем он здесь, что сломается без него,
@@ -322,7 +322,8 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
   **PR text**, **Review verdict** или «no support» словами story, — текст агента и строки, которые он цитирует, в виде
   `path:line`, с commit-ом в tooltip.
 - Агент получает story, diff PR, его текст и вердикты, файл Ticket-а, выделенные строки и вопрос — не длиннее 2 000
-  символов. То, что не прочиталось, не передаётся, и вопрос идёт без него.
+  символов. То, что не прочиталось, не передаётся, и вопрос идёт без него. Всё это сначала проходит через
+  [Masking](masking.md) Project-а; когда его настройки не читаются, ничего не отправляется.
 - Ответы хранятся в `stories.json` вместе со story и появляются снова, когда её открывают. Ответ на более ранний текст
   story помечен «Asked about an earlier text of the story». Остановленный или упавший вопрос ничего не хранит. На
   Project-е с Codex вопрос тоже не начинается.
@@ -383,7 +384,7 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 | `stories.json` | `src/main/stories/store.ts` |
 | Невидимый агент | `src/main/stories/one-shot.ts`, поверх `src/main/vendors/one-shot.ts` и `src/main/vendors/claude/one-shot.ts` driver-а Claude; причина отказа Codex — в `src/main/vendors/codex/capabilities.ts` |
 | Story по кнопке | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
-| Вопрос к строкам | `src/main/stories/ask.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
+| Вопрос к строкам | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | Каналы | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
 | Вид, его экраны и схема Seams | `src/renderer/shell/AppShell.tsx` (монтирует вид), `src/renderer/stories/StoryView.tsx`, `src/renderer/stories/JunctionsDiagram.tsx`, `src/renderer/stories/stories.css`, `src/renderer/stories/open.ts` |
 | Блок кода | `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/markdown.css` |

@@ -1,6 +1,6 @@
 # Auto-approval
 
-> Перевод [английской версии](../auto-approval.md), commit `58af1a92`.
+> Перевод [английской версии](../auto-approval.md), commit `99930c06`.
 
 Как worfy отвечает на запрос разрешения от агента run-а [Autopilot](autopilot.md): режимы Off, Shadow и On, approval
 policy, запрос, который ждёт владельца в park, и где смотреть решения; а также режим All, который отвечает «да» на каждый
@@ -43,11 +43,13 @@ Approval policy оценивает каждый запрос в заданном
   `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, файлы shell rc,
   `~/Library`), папки [Vendor accounts](vendors.md) и папки Claude Code и Codex, с которыми работает Session
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), где открыты те же `projects/*/memory` и `plans`, что и в `~/.claude`, а также
-  `%APPDATA%` и папка данных worfy (кроме временной папки run-а) — на запись, удаление и чтение; запись в Harness home, в
-  папки других живых Session и в другие worktree; программы, которые меняют настройки системы или
-  приложений (`sudo`, `launchctl`, `security`, `crontab`, `defaults write` и подобные); `chmod` и `chown` вне root-ов;
-  force push, push с удалением, push в ветку по умолчанию или в ветку другого worktree, а также удаление, checkout и
-  commit в такой ветке; запуск скачанного (`curl … | sh`); отправка наружу файла вне root-ов.
+  `%APPDATA%` и папка данных worfy (кроме временной папки run-а) — на запись, удаление и чтение; запись в Harness home,
+  кроме лежащего в нём Workflow folder по умолчанию у Project-а в Silent mode (`projects/<name>/workflow/`: запись туда
+  решает человек, как и в Workflow folder, выбранный в другом месте), в папки других живых Session и в другие worktree;
+  программы, которые меняют настройки системы или приложений (`sudo`, `launchctl`, `security`, `crontab`, `defaults write`
+  и подобные); `chmod` и `chown` вне root-ов; force push, push с удалением, push в ветку по умолчанию
+  или в ветку другого worktree, а также удаление, checkout и commit в такой ветке; запуск скачанного
+  (`curl … | sh`); отправка наружу файла вне root-ов.
 
 Пути сравниваются по именам. На macOS буква со знаком (`é`, `й`) — одно и то же имя, записана ли она одним символом или
 буквой и отдельным знаком: диск может хранить одну форму, а git, Profile или агент — дать другую. Поэтому у Project-а с
@@ -231,8 +233,9 @@ Session, в единственном месте, через которое пр�
 
 От policy отличаются четыре вещи. Guard не отказывает в чтении, потому что агенты читают правила Harness; policy
 по-прежнему отказывает в чтении секрета там, где видит запрос. Память и планы Claude Code, папки Card-ов и собственный
-`TMPDIR` Session для guard-а остаются открытыми. К скачиванию policy строже: она отказывает любому интерпретатору, который
-получает скачанное (`curl … | python3 -c '…'`), знает на несколько интерпретаторов больше (`tcsh`, `lua`, `osascript`),
+`TMPDIR` Session для guard-а остаются открытыми, как и Workflow folder по умолчанию у Project-а в Silent mode.
+К скачиванию policy строже: она отказывает любому интерпретатору, который получает скачанное
+(`curl … | python3 -c '…'`), знает на несколько интерпретаторов больше (`tcsh`, `lua`, `osascript`),
 читает то, что запускает `find -exec`, и считает чтение за обёрткой (`env schtasks /query`) изменением; guard всё это
 пропускает. И правила, которые зависят от root-ов run-а (`chmod` вне их, отправка
 файла извне, другие Session-ы и worktree), остаются за policy, которая знает root-ы. Команде, которую её разбор не

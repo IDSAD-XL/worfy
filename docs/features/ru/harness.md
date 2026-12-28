@@ -1,6 +1,6 @@
 # Harness
 
-> Перевод [английской версии](../harness.md), commit `92edfe29`.
+> Перевод [английской версии](../harness.md), commit `99930c06`.
 
 Три Feature. **Installing from the app** ставит Harness на Machine. **Harness without the app** ставит тот же plugin
 командами самого Claude Code, из публичного репозитория. **Plugin** это то, что ставится: скрипты, Profile для
@@ -582,7 +582,9 @@ Guards and the gate do not hold in this Session.
   `%APPDATA%`, папка данных worfy и Harness home; а также в прямой записи в `.git/hooks/` или `.git/config`, в команде,
   которая меняет настройки ОС, и в скачанном скрипте, переданном в shell через pipe. Session, за которой нет человека, и
   каждая Session Codex получают отказ; ручная Session Claude Code получает вопрос к человеку. В чтении guard не
-  отказывает, а память и планы Claude Code, папки Card-ов и собственный `TMPDIR` Session остаются открытыми. Открытым
+  отказывает, а память и планы Claude Code, папки Card-ов и собственный `TMPDIR` Session остаются открытыми. Открыт
+  и Workflow folder по умолчанию у Project-а в Silent mode (`projects/<name>/workflow/` в Harness home: туда агенты пишут
+  Ticket-ы и spec-и, а Profile и правила рядом с ним закрыты). Открытым
   остаётся и собственный Project этой Session с его worktree, когда он лежит в облачной папке внутри `~/Library` (iCloud
   Drive, Dropbox).
 - **Merge только через `land`.** `gh pr merge <N>` агента проходит, только когда `land --check <N>` отвечает, что PR
@@ -644,12 +646,12 @@ Ticket-ов, режим параллельной работы, финиш, ну�
 | Скрипт | Что делает |
 |---|---|
 | `profile` | Печатает Profile папки, целиком или одно поле |
-| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`). `--check` только проверяет |
+| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`), и коммитит изменение в Harness home под тем же lock-ом, под которым коммитит `project-connect`. `--check` только проверяет |
 | `project-connect` | Пишет или удаляет Profile и записи registry для Project-а |
 | `ticket` | Единственный автор строк статуса Ticket-а. Также пишет отметки |
 | `epic-status` | Строка Stage для Epic-а, или все Ticket-ы как JSON. Epic, которого он не нашёл, или Project без папки Ticket-ов, когда Epic назван, — это exit 1 |
 | `epic-board` | Снимок всех Epic-ов и Ticket-ов на одной странице |
-| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций |
+| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций. Без remote `origin` он считает от локальной главной ветки, найденной в том же порядке, в каком её читает worfy. `worktree.base`, записанный целиком (`refs/heads/develop`, `refs/remotes/upstream/dev`), он читает так же, как worfy |
 | `wave-gate` | Один Gate full на набор готовых PR одной Wave, затем их merge |
 | `land` | Вливает готовые PR по одному и ставит закрытие их Ticket-ов в очередь; `land --docs-flush` закрывает все Ticket-ы из очереди в одном PR с документами, `land --docs-drop` убирает запись из очереди. `land --check <N>` отвечает для одного PR, готов ли он, и ничего не пишет. `land --carry-review` даёт PR после rebase отметку `review` его прежнего head-а, когда изменение то же |
 | `wave-brief` | Короткая сводка по Wave-ам Epic-а, которую новый Orchestrator читает первой. Пишет не больше одного файла: `--save <run folder>` кладёт brief в папку запуска Wave этого Epic-а и никуда больше. В счёт проверок CI у PR не входит отменённый run, который заменил более новый, по правилу CI chip ([Gate and GitHub](gate-and-github.md)) |
@@ -792,7 +794,8 @@ Node-скриптом, отклоняется с просьбой обновит
   `version`: её пишет сборка. `harness/.mcp.json` называет server.
 - `harness/bin/` держит скрипты, с глоссарием Ticket-ов в `harness/bin/TICKETS.md`. `harness/lib/` держит то, что у них
   общее: правила Pipeline в `harness/lib/pipeline.cjs`, слова других языков в `harness/lib/input-words.json`, где лежат
-  Ticket-ы и какой Ticket называет ветка, в `harness/lib/tickets-place.cjs`, и защищённые области guard-а в `harness/lib/protected-areas.cjs`. Сам guard — это
+  Ticket-ы, какая ветка основная и какой Ticket называет ветка, в `harness/lib/tickets-place.cjs`, репозиторий GitHub
+  по git remote в `harness/lib/github-remote.cjs`, и защищённые области guard-а в `harness/lib/protected-areas.cjs`. Сам guard — это
   `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` это контракт Profile, а `harness/profiles/draft.schema.json` схема черновика.
 - В Harness home: `projects/<name>/` держит Profile (`profile.json`, `rules.md`), `gate/config.json` registry,

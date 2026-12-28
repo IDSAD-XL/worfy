@@ -1,6 +1,6 @@
 # Документация Feature-ов worfy
 
-> Перевод [английской версии](../README.md), commit `same-pr`.
+> Перевод [английской версии](../README.md), commit `0a235377`.
 
 Постоянная документация worfy в его нынешнем виде: как ведёт себя каждый Feature, по каким принципам работает и как
 реализован. Feature — это возможность продукта, которой пользуется разработчик: Canvas, Terminal, Autopilot. Feature
@@ -50,7 +50,7 @@ Epic-ам и Ticket-ам.
 | [Transcripts и usage](transcripts-and-usage.md) | Transcript, Claude home, Memory, Limits |
 | [Limits ledger](limits-ledger.md) | Куда ушли Limits: расход по Session, роли, Ticket-у, раунду, модели и Vendor, оценка доли недели, потери prompt cache |
 | [Claude memory](claude-memory.md) | Claude memory: раздел Settings с поиском, правкой и удалением, индекс против своих пределов, guard в Session без человека, правила Harness |
-| [Gate и GitHub](gate-and-github.md) | Gate, Gate full, Failure records, бейджи PR и CI |
+| [Gate и GitHub](gate-and-github.md) | Gate, Gate full, Failure records, badge-ы PR и CI |
 | [Pull requests](pr-inbox.md) | PR inbox: открытые PR пользователя и запросы ревью Project-а, нити ревью, раздел sidebar |
 | [Assistant](assistant.md) | Assistant: собственный агент worfy над всеми Project-ами Machine; включение и знакомство, его раздел (Waits, Summary, Journal, Chat), Duty и Action mode, Check Slack, Jira и CI основной ветки, пробуждения, дневной предел и расход, его уведомления, Linked machine |
 | [Acceptance](acceptance.md) | Acceptance: ручные пункты всех Project-ов, которые ждут владельца, их Evidence и строка Stable copy, Pass и Fail, входы, Linked machine |

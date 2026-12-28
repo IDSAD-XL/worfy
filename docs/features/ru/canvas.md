@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `725e1ff1`.
+> Перевод [английской версии](../canvas.md), commit `41e0de09`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -303,7 +303,8 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 **Поток данных при перетаскивании.** React Flow сразу двигает Node. `sendLayoutOp` посылает `layout.apply`. `LayoutStore.apply`
 проверяет операцию по схеме и своим правилам, расставляет Node через `settle`, поднимает revision и сохраняет после 250 мс тишины,
 но не позже 1000 мс после первого изменения. Затем рассылает `layout.changed`, а `acceptLayoutState` держит самую высокую revision.
-Отклонённая операция возвращает Node-ы на места из main.
+Отклонённая операция возвращает Node-ы на места из main; если у жеста нет своего места, где показать причину, её говорит
+`src/renderer/canvas/said-refusal.ts`.
 
 **Поток данных отклонённого текста Note.** `apply` Canvas-а возвращает причину отказа. Тогда `NoteNode` хранит текст в
 localStorage окна вместе с текстами, поверх которых его набирали. `useResendUnsaved` заново читает Layout из main
@@ -329,6 +330,7 @@ localStorage окна вместе с текстами, поверх котор�
   `test/unit/quit-grace.test.ts` и `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: правило неперекрытия.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: прилипание.
+- `test/unit/arrow-nudge.test.tsx`: стрелки.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: колёсико.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: команды раскладки.

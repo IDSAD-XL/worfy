@@ -1,6 +1,6 @@
 # Integrations
 
-> Перевод [английской версии](../integrations.md), commit `8db9af76`.
+> Перевод [английской версии](../integrations.md), commit `41e0de09`.
 
 Один Feature. **Integration** — один аккаунт одного сервиса (Jira and Confluence, Linear, Notion, Sentry, GitHub, Figma
 или свой сервер MCP) с меткой, например «Jira — client A». worfy добавляет его, входит в него и хранит вход на этой
@@ -309,7 +309,12 @@ Run идёт дальше по своим правилам ошибок.
   как `worfy-canvas`; Session Codex ходит к нему через endpoint worfy на `127.0.0.1` с token-ом Session. Token сервиса не
   доходит до процесса агента: ни в аргументы, ни в окружение, ни в файлы Claude Code или Codex. Секрет Integration,
   который сервис повторил в ответе, читается как `[redacted]` в текстах ответа, в тексте ресурса, в `structuredContent` и
-  `_meta` и в ошибке, в том числе token, обновлённый на открытом соединении. Два аккаунта на одном адресе — два сервера с
+  `_meta` и в ошибке, в том числе token, обновлённый на открытом соединении. Так же в ошибке и в ответе неудавшегося
+  tool-а читается ключ, который стоит в адресе, аргументах или окружении custom server-а: пароль, значение `api_key=…`,
+  `--token …`, `x-api-key: …` и подобных, то, что стоит после `Bearer`, и длинная смесь букв и цифр, в том числе с `=` в
+  конце; и в том виде, в каком стоит в адресе (`%3D`), и декодированный, и внутри значения в JSON. Слово вроде `true`,
+  `none` или `local` ключом не считается ни под каким именем. Аргумент из букв, перед которым нет такого имени, как
+  ключ не распознаётся. Два аккаунта на одном адресе — два сервера с
   двумя именами, поэтому предел «один connector на сервис и аккаунт» здесь не действует. Пока worfy закрыт, tool-ы
   Integration-ов не работают.
 - **Неудачный вызов не задевает другие.** Ошибка HTTP от сервиса (403, 429, 500) кончает тот вызов, на который она
@@ -428,7 +433,10 @@ Run идёт дальше по своим правилам ошибок.
   и ни одна запись списка сама не становится Integration
   ([ADR-0111](../../adr/0111-integrations-mcp-servers-worfy-runs.md), поправка 2026-11-20 к
   [ADR-0021](../../adr/0021-mcp-servers-allowlist-in-profile.md#amendments)).
-- **Linked machine секрета не получает никогда.** Каналы, которые читают список и статус, — каналы чтения; те, что
+- **Linked machine секрета не получает никогда.** Не получает она и ключ, который стоит в адресе или команде сервера: от
+  адреса ей уходят схема, host и порт, от команды — программа и имена переменных окружения, а на месте аргументов и
+  значений стоит `‹hidden›`. Ни одно изменение, сделанное там, не отправляет адрес или команду, поэтому настоящие
+  остаются как есть. Каналы, которые читают список и статус, — каналы чтения; те, что
   меняют использование Integration в Project-е, — каналы записи; добавление, token и удаление — только локальные.
 
 ### Implementation
@@ -443,6 +451,7 @@ Run идёт дальше по своим правилам ошибок.
 | Список Machine и хранилище секретов; поле `integrations` Project-а | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Вход по token-у, token аккаунта `gh` | `src/main/integrations/auth/tokens.ts` |
 | Вход OAuth, listener и страница браузера, окно входа, Sign out; как входит строка из plugin-ов Claude (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
+| Ключи в адресе, аргументах и окружении: скрыты от Linked machine и в ошибках | `src/main/integrations/private-parts.ts` |
 | Proxy, фильтр, цена | `src/main/integrations/proxy.ts` |
 | Конец запроса, чей поток оборвался до ответа | `src/main/integrations/cut-answers.ts` |
 | Имена серверов; имена, которые файлы Claude Code дают его собственным серверам; ответы «Always allow» вместе с их сервером | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
@@ -501,5 +510,6 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/contract/integrations-session-set.test.ts` | Таблица того, что получает Session Claude Code и Codex: On in, Accounts по Vendor-у, запись Project-а, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot получает только Integration-ы с «Available to Autopilot», набор фиксирован на Wave, окна входа нет. |
 | `test/contract/integrations-health.test.ts` | Строки Health check: non-critical, по одной на Project, где Integration включена, Sign in у OAuth, без token-а, возврат в OK. |
-| `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда. |
+| `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда; ни в одном ответе там нет ключа из адреса, аргумента, переменной или заголовка, записи в собственном окне целы, настоящий ключ остаётся после изменения, сделанного там; других каналов и событий с записью Integration нет. |
+| `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | Ключ из адреса или аргументов, который сервис повторил в ответе: скрыт в ошибках вызова, в ответе неудавшегося tool-а, при проверке token-а и при входе OAuth; какие части считаются ключом. |
 | `test/e2e/integrations.spec.ts` | Add integration на stub-сервере в собранном приложении, два Project-а на одном адресе, каждый со своими данными, Sign in через OAuth в замене браузера по умолчанию и в окне worfy, Restart, который даёт Integration работающей Session, отвергнутый refresh как «Sign-in needed» в строке и Settings → Health и «Sign in to use it here» в chip-е; поиск находит строку из plugin-ов Claude, и её форма спрашивает адрес-замену на этом компьютере; Add to claude.ai называет аккаунт Claude Project-а, а в Project-е на Codex такой кнопки нет. |

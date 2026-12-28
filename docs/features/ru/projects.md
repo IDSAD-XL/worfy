@@ -1,6 +1,6 @@
 # Projects
 
-> Перевод [английской версии](../projects.md), commit `725e1ff1`.
+> Перевод [английской версии](../projects.md), commit `99930c06`.
 
 Три Feature, которые относятся к Project-у целиком. **Full mode и Silent mode** решают, где лежат файлы workflow. **Project
 switcher** — это список Project-ов и выбор того, который показывает окно. **ADR и HANDOFF** — view только для чтения над двумя
@@ -27,7 +27,8 @@ Full mode хранит отметки в том же файле, когда Prof
 
 В Silent mode Harness держит репозиторий чистым. Его guard отказывает коммиту, имени ветки или тексту PR со следом workflow: с
 именем Epic-а, `<epic>/<NN>`, номером ADR или Ticket-а, путём к Workflow folder, `.scratch` или `HANDOFF`. Добавленные строки
-diff-а на голое имя Epic-а не проверяются. Каждой Session такого Project-а сообщают, где находится Workflow folder.
+diff-а на голое имя Epic-а не проверяются. Каждой Session такого Project-а сообщают, где находится Workflow folder, и
+агенты пишут туда свои Ticket-ы и spec-и без вопроса от guard-а, в том числе когда это папка по умолчанию внутри Harness home.
 
 **Выбор режима.** Режим выбирается в диалоге «Add project», и заранее выбран Silent mode. Диалог открывается только для
 папки, которую Harness не знает. Подключённый Project меняет режим только переносом файлов workflow — действием рядом с `mode`
@@ -284,7 +285,7 @@ shell-а (на Windows — в переменных пользователя) з�
 пользователя); затем worfy перезапускается.
 
 **GitHub Enterprise.** Для Project-а, чей репозиторий на хосте GitHub Enterprise Server, этот хост использует только шаг
-аккаунта. Значки PR и CI, Work track и PR inbox читают только github.com: значки просят у gh token аккаунта для github.com,
+аккаунта. Badge-и PR и CI, Work track и PR inbox читают только github.com: badge-и просят у gh token аккаунта для github.com,
 Work track спрашивает API github.com по владельцу и имени `origin`-а, а PR inbox перечисляет только репозитории на github.com.
 
 **`github.account` и Health check.** После подключения Project-а в Settings → Health есть строка `GitHub access` для него, когда
@@ -407,14 +408,17 @@ Link ждёт ответа 30 секунд. Более долгий чернов
   `<WORFY_DATA_DIR>/terminal-ai`, читает выбранную папку как дополнительную по абсолютным путям, и Claude Code не хранит его
   transcript. Поэтому, когда папка становится Project-ом, в её списке Session нет Session, которую человек не запускал, а факты
   черновика нигде не остаются на диске.
-- **Что записывает Connect**, всё через `harness/bin/project-connect`: `profile.json` и `rules.md`, записи Gate registry, папку
-  Workflow folder по умолчанию с `git init` и один коммит в Harness home. Сбой на полпути всё откатывает. Две записи сразу,
-  подключения или удаления, идут по очереди под lock-ом `.project-connect.lock` в Harness home; та, что прождала 10 секунд, ничего
-  не меняет и говорит попробовать снова. Коллекции qmd появляются после этого коммита и вне lock-а; их поле в Profile
-  входит в тот же коммит, снова под lock-ом, пока этот коммит последний. Если за это время закоммитило другое
-  подключение, поле получает свой коммит. Если lock так и остался занят, поле остаётся в Harness home незакоммиченным, и
-  ответ об этом говорит. В Silent mode репозитории получают одно: строку `.claude/worktrees/` в
-  `.git/info/exclude`. Ничего не попадает в рабочее дерево или `.gitignore`.
+- **Что записывает Connect**, всё через `harness/bin/project-connect`: `profile.json` и `rules.md`, записи Gate
+  registry, папку Workflow folder по умолчанию с `git init` и один коммит в Harness home. Сбой на полпути всё
+  откатывает. Две записи сразу, подключения или удаления, идут по очереди под lock-ом `.project-connect.lock` в Harness
+  home; та, что прождала 10 секунд, ничего не меняет и говорит попробовать снова. Коллекции qmd появляются после этого
+  коммита и вне lock-а; их поле в Profile входит в тот же коммит, снова под lock-ом, пока этот коммит последний. Если за
+  это время закоммитило другое подключение, поле получает свой коммит. Если lock так и остался занят, поле остаётся в
+  Harness home незакоммиченным, и ответ об этом говорит. Запись Profile через `harness/bin/profile-set` коммитится в тот
+  же Harness home, поэтому она тоже берёт этот lock, на саму запись и её коммит: если lock так и остался занят, ничего
+  не записывается, а ответ говорит попробовать снова. Переход в другой mode берёт lock, только когда файлы workflow уже
+  перенесены, и возвращает их на место, если lock так и остался занят. В Silent mode репозитории получают одно: строку
+  `.claude/worktrees/` в `.git/info/exclude`. Ничего не попадает в рабочее дерево или `.gitignore`.
 - **Один Ticket — один репозиторий** ([ADR-0045](../../adr/0045-one-ticket-one-repository.md)), поэтому каждый репозиторий отвечает
   за свои проверки. Ticket может назвать несколько репозиториев, с PR в каждом и стадией release между ними
   ([ADR-0104](../../adr/0104-one-ticket-several-repositories.md)). main считает стадию каждого репозитория, и Ticket стоит на
@@ -467,7 +471,7 @@ Link ждёт ответа 30 секунд. Более долгий чернов
    этого она добавляется в список. На факты и проверки у скрипта 120 секунд, на запись 30 минут, и при выходе из приложения он
    завершается принудительно.
 
-**Основные тесты.**
+**Основные test-ы.**
 
 - `test/contract/connect-over-link.test.tsx`: «Add project» через настоящий link, который ждёт меньше, чем длятся черновик и
   запись.
@@ -493,7 +497,7 @@ Link ждёт ответа 30 секунд. Более долгий чернов
 
 ### Behaviour
 
-**Список.** «Projects» — первая секция rail-а sidebar. Project switcher sidebar её не фильтрует. Строка показывает значок
+**Список.** «Projects» — первая секция rail-а sidebar. Project switcher в sidebar её не фильтрует. Строка показывает значок
 папки, имя папки и справа ветку в checkout-е: `HEAD`, когда HEAD detached, `—`, когда git не может её прочитать. Tooltip — полный путь. Project, который показывает окно, подсвечен, и
 toolbar повторяет его как `<name> · <branch>`. Ветка читается заново, когда окно получает фокус, и при каждом изменении списка.
 
@@ -509,7 +513,7 @@ Canvas — его Canvas. Окно, которое загружается зан
 
 - Активный Project один на Machine, и все окна этой Machine следуют за ним.
 - Если на странице Browser-а активного Project-а могут быть несохранённые изменения, сначала стоит вопрос «Leave with unsaved
-  changes?», и «Stay» оставляет Project на экране ([Browser](browser.md)).
+  changes?», и «Stay» оставляет Project на экране ([Browser](browser.md)). Удаление Project-а спрашивает так же.
 - Список и активный Project переживают перезапуск.
 - Открывается Orchestrator нового активного Project-а. Orchestrator-ы других Project-ов из списка не закрываются.
 - Переключение ничего не записывает ни в какой репозиторий.
@@ -531,7 +535,7 @@ Canvas — его Canvas. Окно, которое загружается зан
 - Ticket или Epic, который запросили в это время, ставится в центр Canvas там, где он стоит в старой копии, и ещё раз, если свежее
   чтение ставит его в другое место, а вы с тех пор не двигали камеру сами: нажатие, прокрутка или Tab на Canvas, клавиша
   масштаба, шаг в строке поиска или «Show family». Ticket-а, которого в старой копии нет, окно ждёт. Из нескольких
-  запросов, к Epic-у, Ticket-у, Session или другой Node, Canvas двигает только последний.
+  запросов, к Epic-у, Ticket-у, Session или другому Node-у, Canvas двигает только последний.
 - Для Project-а, который окно открывает впервые, показать ещё нечего, поэтому на экране остаётся прежний Project, пока не прочитаны
   части нового, но не дольше 0,8 секунды. В это время секция Projects отмечает выбранный Project, а клики и клавиши не
   идут ни в один из двух Project-ов. Когда это длится уже 0,15 секунды, Project switcher говорит «Opening <name>…», в
@@ -555,7 +559,7 @@ Canvas — его Canvas. Окно, которое загружается зан
 
 В Project-е на паузе worfy сам не начинает ничего нового:
 
-- ни одна Session не продолжается после перезапуска worfy, в том числе после Update ([Sessions](sessions.md), «After a restart»);
+- ни одна Session не продолжается после перезапуска worfy, в том числе после Update ([Sessions](sessions.md), «После перезапуска»);
 - Auto-continue не отправляет продолжение хода вне run-а Autopilot ([Orchestrator modes](orchestrator-modes.md));
 - Assistant и worfy не будят Orchestrator и не продолжают ни одну Session ([Assistant](assistant.md));
 - run Autopilot, который оборвал перезапуск, не продолжается ([Autopilot faults and recovery](autopilot-faults.md));
@@ -585,7 +589,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   40 hex-символов; всё остальное даёт отказ действию. По клику worfy заново читает pull request и берёт head из этого чтения.
   Если аккаунт ждёт свой rate limit GitHub или чтение не удалось (сеть, ошибка GitHub), строка и её head остаются последними
   прочитанными; skill сам проверяет head. Клик отклоняется с причиной, когда шаблон пуст, в Project-е работает Autopilot,
-  Orchestrator Project-а занят Binding-ом к Epic-у Ticket-а этого pull request-а (его Wave сама чинит свои pull request-ы),
+  Orchestrator Project-а занят и привязан к Epic-у Ticket-а этого pull request-а (его Wave сама чинит свои pull request-ы),
   PR inbox ещё не прочитал GitHub login пользователя, pull request не пользователя, пришёл из fork-а, закрыт или больше не
   в PR inbox, его причины больше нет (`CI is no longer failing on 3f2a9c1`) или экран только для чтения. Текст уходит в Session Node, привязанный (manual или launch) к Ticket-у pull request-а (по его
   строке `PR:` или по ветке), на Claude Code, не в архиве, у которого последняя запись transcript-а моложе 24 часов: worfy
@@ -620,9 +624,10 @@ worfy. Удаление Project-а из списка его паузу не сн
   Пока идёт run Autopilot этого Project-а, поле говорит об этом и предлагает «Stop run»; аккаунт меняется, только когда run
   остановлен. Пока на этом Vendor-е работают Session-ы Project-а, поле перечисляет их по именам («Orchestrator», «Claude Code
   Session 1f2e3d4c», «Session 0a0b0c0d» для той, чей Vendor worfy не знает) и спрашивает; «Stop Sessions and change»
-  останавливает ровно их, затем записывает аккаунт; остановленный Orchestrator сам снова не запускается, и его следующий запуск
-  берёт новый аккаунт. Limits, о которых сообщает Session Claude Code, считаются за тем аккаунтом, на котором она запущена, какой
-  бы аккаунт Project к тому времени ни называл. Session, которая запустилась за это время, названа в новом подтверждении. Save
+  останавливает ровно их, затем записывает аккаунт; остановленный Orchestrator сам снова не запускается: его запускает
+  сообщение в его Session view, и следующий запуск берёт новый аккаунт. Limits, о которых сообщает Session
+  Claude Code, считаются за тем аккаунтом, на котором она запущена, какой бы аккаунт Project к тому времени
+  ни называл. Session, которая запустилась за это время, названа в новом подтверждении. Save
   диалога это поле никогда не отправляет, а клиент, который его не знает, его сохраняет. Аккаунт, который выбран, но ещё не
   сменён, — такая же правка, как другие: он остаётся при переходе на вкладку Integrations, закрытие сначала спрашивает, а Save
   сохраняет остальное, оставляет диалог открытым и говорит нажать «Change account» или снова выбрать текущий аккаунт. Согласие
@@ -653,19 +658,19 @@ worfy. Удаление Project-а из списка его паузу не сн
   Session черновика «Add project» и Session Codex его никогда не получают (ADR-0102). Вся Feature — [Team
   reviewer](human-review.md).
 - «Code stories for PRs» в «Project settings…» — переключатель поля Profile-а `code_stories.pr`: если он включён, implementer
-  должен написать Code story (короткий пошаговый рассказ об изменении) к PR каждого тикета. Поле принадлежит Profile-у, потому
+  должен написать Code story (короткий пошаговый рассказ об изменении) к PR каждого Ticket-а. Поле принадлежит Profile-у, потому
   что Harness читает только Profile. Profile без него читается как включённый. Клик сразу, без Save, пишет `"on"` или `"off"`
   через `harness/bin/profile-set --field code_stories.pr`, и только пока у Profile-а то значение, которое прочёл переключатель.
   Если оно изменилось, ничего не записывается: диалог говорит об этом и показывает Profile, каким он стал. Любой другой отказ
   виден под переключателем. Linked machine только для чтения видит значение с неактивным переключателем. Когда он включён,
   implementer пишет story до PR и проверяет её через `harness/bin/story-check` (`harness/skills/ship-ticket/story-pr.md`), а
-  `harness/bin/land` не вливает PR тикета без его story (кроме PR-а только в папках `code_stories.exempt_paths`,
+  `harness/bin/land` не вливает PR Ticket-а без его story (кроме PR-а только в папках `code_stories.exempt_paths`,
   [Code stories](code-stories.md)) или с красной её проверкой; когда выключен, ни того, ни другого нет. В
-  обоих случаях после merge PR документов от `land` добавляет к story тикета шаг «What review found and what remains»:
+  обоих случаях после merge PR документов от `land` добавляет к story Ticket-а шаг «What review found and what remains»:
   сохранённый verdict ревью, процитированный как есть, и строки влитого head-а, которые он называет, без вызова модели
   (`harness/skills/epic-wave/step-4-code-story.md`, «The review step of the Code story»). Когда файл состояния `land`
   содержит последний PR
-  Epic-а с кодом (`land --epic-story`; тикет приёмки владельцем не считается), агент Orchestrator-а собирает story Epic-а, и PR
+  Epic-а с кодом (`land --epic-story`; Ticket приёмки владельцем не считается), агент Orchestrator-а собирает story Epic-а, и PR
   документов этого merge несёт её как `<epic>/story.md` (в Silent mode она идёт в Workflow folder;
   `harness/skills/epic-wave/step-4-code-story.md`, «The epic story»).
 - «Masking» в «Project settings…» содержит настройки Masking этого Project-а: уровень на одном slider-е (Off, Secrets, Secrets +
@@ -677,15 +682,17 @@ worfy. Удаление Project-а из списка его паузу не сн
   только когда человек меняет Masking, а сохранённый выбор, в том числе Off, остаётся. Когда выбор потерян вместе с повреждённым
   файлом настроек или с полем, которое эта версия не может прочитать, сообщения Project-а ждут Save в этом диалоге: он записывает
   поле, изменено оно или нет. Список слов обрезается по краям, без пустых
-  строк и повторов, и никогда не пишется в файл настроек: Save отправляет его по собственным каналам `projects.masking.words.get` и
+  строк и повторов; слово, добавленное здесь, — не длиннее 200 символов, а в списке не больше 1 000 слов. Более длинное слово,
+  которое поставило туда «Always mask», показано одной строкой и остаётся, пока человек его не уберёт. Список никогда не
+  пишется в файл настроек: Save отправляет его по собственным каналам `projects.masking.words.get` и
   `projects.masking.words.set` в хранилище Masking на этой Machine, файл `masking/store.json` папки данных worfy (0600). Оба канала
   `local`, поэтому Linked machine этот список никогда не читает; её экран говорит, что список правят на Machine этого Project-а.
   Если список не читается, вместо поля показана причина, а Save остальных настроек работает как раньше.
   Если список потерян вместе с повреждённым файлом, видны пустое поле и причина, а Save записывает поле как есть, в том числе
   пустое: сообщения Project-а этого ждут. Что эти настройки маскируют, а что нет: [Masking](masking.md).
 - «Edit profile…» в «Project settings…» открывает Profile Project-а формой поверх диалога. В ней поля шага Review из «Add
-  project» и те, которых там нет: title, команды, путь тикета, spec, раздел файлов, раздел «готово», ветка, finish,
-  `parallel`, линзы ревью и тикета, MCP servers, разрешённые skills, раздел Merge (`workflow.merge` как «Merged by»,
+  project» и те, которых там нет: title, команды, путь Ticket-а, spec, раздел файлов, раздел «готово», ветка, finish,
+  `parallel`, линзы ревью и Ticket-а, MCP servers, разрешённые skills, раздел Merge (`workflow.merge` как «Merged by»,
   `workflow.ci` как «CI», выбор из `pr`, `batch` или «default», `workflow.ci_check` как «CI check», `workflow.ci_batch_run` как
   «Batch CI command» и `tickets.root` как «Tickets root», с пометкой «Agents cannot change these fields.»: guard Harness-а отклоняет
   запись этих полей агентом и отправляет владельца сюда; `worktree.base`, тоже закрытое для агентов, остаётся среди полей worktree),
@@ -694,7 +701,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   pages, glossary, файл состояния, три языка, attribution и четыре поля worktree. Имя, `mode` и Workflow folder видны текстом:
   mode и папка — «Changed by moving the workflow files», а под ними кнопка переноса («Перенос между режимами» выше). Записей Gate registry и `rules.md` в форме нет. Каждую правку Harness
   проверяет правилами схемы черновика (`harness/profiles/draft.schema.json`); отказ виден под его полем и выключает Save.
-  Очищенные `verify` и путь тикета уходят пустым текстом, а не «нет значения», поэтому они отклоняются так же, как путь тикета
+  Очищенные `verify` и путь Ticket-а уходят пустым текстом, а не «нет значения», поэтому они отклоняются так же, как путь Ticket-а
   без `NN` и неизвестный finish. Save пишет поля через `harness/bin/profile-set`, с
   commit-ом в git Harness home, и только пока Profile такой, каким форма его прочла. Если он изменился, Save отказывает с
   «The profile changed since you opened it», и форма показывает Profile, каким он стал.
@@ -703,12 +710,12 @@ worfy. Удаление Project-а из списка его паузу не сн
   после такого Save и после каждого переноса файлов workflow, все поля и кнопки, которые его меняют, закрыты до ответа.
   Если это чтение не удалось, форма остаётся какой была, вместе с несохранёнными правками, а над ней стоит причина;
   следующий Save или перенос сам обнаружит, что Profile изменился, и прочитает его снова. «Change account…» открывает
-  шаг GitHub
-  account из «Add project»: аккаунты gh с правом push, аккаунт Profile-а отмечен, пока gh его знает. Загрузка списка ничего не
-  меняет: аккаунт и его finish задаёт только выбор в списке, а Save ждёт, пока аккаунты загружаются. Когда их
-  не удалось прочитать, шаг называет причину и говорит «Nothing changes: the GitHub account and the finish stay as they are.»
+  шаг GitHub account из «Add project»: аккаунты, которые знает gh, у каждого — его право push; аккаунт Profile-а
+  отмечен, пока он есть у gh. Загрузка списка ничего не меняет: аккаунт и его finish задаёт только выбор в списке,
+  а Save ждёт, пока аккаунты загружаются. Когда их не удалось прочитать, шаг называет
+  причину и говорит «Nothing changes: the GitHub account and the finish stay as they are.»
   Линзы ревью, линзы
-  тикета и разрешённые skills, которых в Profile нет и которые оставлены пустыми, так и остаются без значения; поле, которое есть,
+  Ticket-а и разрешённые skills, которых в Profile нет и которые оставлены пустыми, так и остаются без значения; поле, которое есть,
   после очистки пишется пустым списком, а для разрешённых skills это «ни одного». «MCP servers» у Profile-а без этого списка
   показывает серверы, которые его Session-ы получают по умолчанию, `plugin_worfy_qmd` и `worfy-canvas`: если их не трогать, списка в
   Profile по-прежнему нет, имя, вписанное после них, сохраняется вместе с ними, а очищенное поле пишется пустым списком, «ни одного».
@@ -737,14 +744,14 @@ worfy. Удаление Project-а из списка его паузу не сн
   записать, оставляет Project в списке без его Profile-а, и убирает его оттуда «Remove from list».
 - Когда worfy не может записать и свой список Project-ов, например на диске, который отказывает любому файлу, никакое удаление не
   проходит, даже с потерей изменений Canvas. Отказ называет причину без пути, а Project и его Canvas остаются как есть. «Remove
-  project…» узнаёт об этом последним, поэтому причина говорит, что Harness уже удалил Profile.
+  project…» узнаёт об этом в самом конце, поэтому причина говорит, что Harness уже удалил Profile.
 - «Remove project…» есть только в строках этой Machine. Он ещё и убирает Project из Harness этой Machine, чтобы его папки можно
   было подключить снова. Сначала спрашивает диалог. Он перечисляет, что уходит: Profile и его папка, записи gate registry с их
   путями, отметки агентов в `runs/<profile>/`, коллекции qmd, которые называет Profile (коллекция, которую называет другой
   Profile, остаётся), и пустая Workflow folder по умолчанию. Он перечисляет, что остаётся: репозитории и все файлы в них,
-  тикеты, spec, ADR и файл состояния в репозитории Full mode, Workflow folder, которую выбрал человек, и настройки Project-а в
+  Ticket-ы, spec, ADR и файл состояния в репозитории Full mode, Workflow folder, которую выбрал человек, и настройки Project-а в
   worfy. «Remove project» закрывает Orchestrator Project-а и его Session, в том числе те, что в git worktree вне его папки,
-  останавливает watch worfy на его тикеты и документы,
+  останавливает watch worfy на его Ticket-ы и документы,
   запускает `project-connect --remove <profile>`, затем убирает Project из списка и снова включает watch, каким бы ни был ответ.
   Watch останавливается, потому что Workflow folder Silent mode лежит в папке Profile-а, а Windows не даёт переименовать папку,
   пока watch держит папку внутри неё. «Remove from list» в том же диалоге делает то же, что одноимённый пункт меню. Сам worfy
@@ -753,16 +760,16 @@ worfy. Удаление Project-а из списка его паузу не сн
   собственное удаление демо — то же, что у «Remove the demo project», которое спрашивает системным диалогом, удаляет ещё и папку
   демо и даёт Getting started забыть демо. Секция говорит «The demo project was removed.» или причину, по которой он не удалён.
 - «Remove project…» отказывает до того, как что-либо закроется, и ничего не удаляет, когда Workflow folder по умолчанию у
-  Profile-а Silent mode содержит файлы или commit-ы (тикеты проекта): диалог говорит об этом и предлагает «Show in Finder» для
+  Profile-а Silent mode содержит файлы или commit-ы (Ticket-ы проекта): диалог говорит об этом и предлагает «Show in Finder» для
   этой папки, чтобы человек сначала вынес всю папку из папки Profile-а. То же с прежней Workflow folder по умолчанию:
-  «Move to Full mode…» оставляет в ней git-историю тикетов. Он также отказывает для папки, у которой в Harness нет
+  «Move to Full mode…» оставляет в ней git-историю Ticket-ов. Он также отказывает для папки, у которой в Harness нет
   Profile-а; для Profile-а в старой папке Harness `~/.claude/profiles/`, куда `project-connect --remove` не смотрит (сначала нужен
   перенос старого Harness в плагин); для Profile-а с «no registry entry of this Profile», у которого нет пути, чтобы его
   освободить; и для репозитория, отдельно стоящего в списке, чей Profile покрывает и другие репозитории: удаление этого
   Profile-а забрало бы и их. Отказ или сбой `project-connect` оставляет Project в списке, и диалог показывает слова скрипта.
   Когда Windows не дала переименовать папку Profile-а (EPERM или EBUSY), диалог добавляет, что папка внутри неё держится
-  открытой и что Terminal-ы или программы, которые в ней работают, нужно закрыть перед новой попыткой. Его «no profile»
-  считается выполненным, только когда не осталось ни одной записи registry этого Profile-а. Другой Project из списка внутри
+  открытой и что Terminal-ы или программы, которые в ней работают, нужно закрыть перед новой попыткой. Ответ скрипта
+  «no profile» считается успехом, только когда не осталось ни одной записи registry этого Profile-а. Другой Project из списка внутри
   папки удаляемого делит с ним Profile: его Orchestrator держится закрытым на время удаления, а сам он остаётся в списке без
   Profile-а, о чём говорят диалог и notice после удаления. Project из списка внутри этой папки, у которого свой Profile (репозиторий,
   зарегистрированный отдельно внутри monorepo), в удаление не входит: его Session-ы остаются открытыми, в том числе в его worktree,
@@ -775,7 +782,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   ближайшая запись самой папки или выше неё, иначе Profile над несколькими репозиториями, чья это общая папка. Ссылки в уцелевшей
   части пути раскрываются, а регистр букв не важен там, где его не различает папка, в которой лежала пропавшая (на Windows —
   всегда). Диалог говорит, что папки нет и что неподключённый диск выглядит так же. Остальное — как с папкой, которая на месте:
-  тот же список, те же проверки, отказ для Workflow folder с тикетами, и до «Remove project» ничего не удаляется. Потом папку
+  тот же список, те же проверки, отказ для Workflow folder с Ticket-ами, и до «Remove project» ничего не удаляется. Потом папку
   можно подключить на новом месте под прежним именем. worfy отказывает и ничего не удаляет, когда этот путь есть больше чем у
   одного Profile-а или ни у одного, когда ближайшая запись не называет Profile, когда gate registry не читается или когда в
   Harness нет папки этого Profile-а; диалог называет причину. Запись внутри папки, которая принадлежит другому Profile-у или
@@ -839,6 +846,8 @@ Project, отмеченный как локальный для своей Machin
 
 - `src/main/projects/store.ts`: `ProjectStore`, список в `<data root>/projects.json`, ветка через `git` и `onChange`, событие
   «активный Project переключился». `states()` даёт список для окон этой Machine и для Linked machine.
+- `src/main/projects/open.ts`: `openUnlessUnsaved`, конец «Add project» и «Create demo project»: спрашивает страницы активного
+  Project-а, затем открывает новый или оставляет это окну.
 - `src/main/projects/pause.ts`: пауза Project-а, её читает и пишет `ProjectStore` (`paused`, `setPaused`);
   `src/renderer/shell/toolbar/ProjectPause.tsx`: её кнопка. О паузе спрашивают `src/main/agent/continuity.ts`,
   `src/main/agent/orchestrator-continue.ts`, `src/main/assistant/actions/closed-list.ts` и `src/main/autopilot/run.ts`.
@@ -885,6 +894,8 @@ Project, отмеченный как локальный для своей Machin
   подтверждение. `harness/lib/workflow-move.cjs`: план, проверки, копирование, commit-ы и откат переноса.
 - `src/renderer/palette/commands.ts`: «Switch to project». `src/renderer/pipeline/open.ts`,
   `src/renderer/canvas/overlays/NotificationTarget.tsx`: другие пути к `openProject`.
+- `src/renderer/projects/leave-question.ts`: можно ли переключению, переходу на другую Machine или удалению закрыть страницы
+  Browser-ов этого Project-а; `src/renderer/projects/LeaveQuestion.tsx`: вопрос об этом.
 
 **Поток данных переключения.** `openProject` сначала спрашивает `browser.leaving`, если у Project-а на экране есть Live Browser
 (`src/renderer/projects/leave-question.ts`), затем вызывает `projects.select` на этой Machine. `ProjectStore.select` фиксирует выбор, и
@@ -892,8 +903,8 @@ Project, отмеченный как локальный для своей Machin
 открывается Orchestrator нового Project-а. Renderer принимает ответ через `acceptProjectsState`. Для Project-а, который окно
 открывает впервые, он задерживает смену (`src/renderer/projects/switch-hold.ts`, `HOLD_MS` в `hold-limit.ts`), пока
 `ProjectPreparer.tsx` читает части, и показывает знак ожидания через `SIGN_MS`. `openProject` завершается, когда Project
-уже на экране, или с null, когда он уступил место другому выбору: тогда те, кто его вызвал, ничего не открывают и ничего
-не говорят. Окно на Linked machine ничего не задерживает.
+уже на экране, или с null, когда он уступил место другому выбору или пользователь остаётся с несохранёнными
+изменениями: тогда те, кто его вызвал, ничего не открывают и ничего не говорят. Окно на Linked machine ничего не задерживает.
 
 **Что окно хранит от Project-а, с которого ушло.** `src/renderer/kept-copies.ts` — единое правило для копий модели workflow,
 Pipeline, Session-ов, Results и последнего transcript-а: подписка в main закрывается вместе с последним view, а копия остаётся,
@@ -901,7 +912,7 @@ Pipeline, Session-ов, Results и последнего transcript-а: подп�
 `src/renderer/projects/confirmed.ts`, ждать ли ему. Layout остаётся в `useLayout.ts`, а с ним и Node Orchestrator-а, по которому
 разговор виден ещё до того, как main открыл Orchestrator.
 
-**Основные тесты.**
+**Основные test-ы.**
 
 - `test/contract/projects.test.ts`: добавление, выбор, удаление, сохранение, настройки, нетронутый репозиторий, `projects.browse`,
   вызовы с Linked machine, Project-ы, локальные для Machine, и Team reviewer: предложение по ответу probe, `humanReview.offer`,
@@ -958,7 +969,7 @@ main. Иначе это папка, и правка вручную или аге
 Текст можно выделять. Колесо двигает Canvas, пока по Node-у не кликнули, а потом прокручивает текст. Find ищет по тексту HANDOFF.
 
 **Секция ADR.** Она в rail-е sidebar после Epic-ов, с числом ADR в заголовке. Она следует за Project switcher
-sidebar. Под одним Project-ом она показывает ADR этого Project-а. Под «All Projects» она показывает сначала ADR открытого
+в sidebar. Под одним Project-ом она показывает ADR этого Project-а. Под «All Projects» она показывает сначала ADR открытого
 Project-а, потом ADR каждого другого Project-а Machine окна, у которого они есть, каждый под его именем; списки других
 Project-ов читаются каждый раз, когда секция появляется в панели. Клик по ADR другого Project-а открывает этот Project, потом
 ADR. Строка показывает номер, заголовок и статус, сортировка по номеру. Заголовок — первый
@@ -1079,7 +1090,7 @@ Project-а. «Open in Editor» и ссылки на файлы показыва�
 запускает watcher и отвечает состоянием. Каждое изменение шлёт `docs.changed` подписчикам и проходит через `syncHandoffNode`, который
 применяет операции Layout. View с новой версией вызывает `docs.read`.
 
-**Основные тесты.**
+**Основные test-ы.**
 
 - `test/contract/docs.test.ts`: `docs.read` и его отказы, `docs.open`, HANDOFF Node и его скрытия, Silent Project, метка статуса, ничего
   не записано.

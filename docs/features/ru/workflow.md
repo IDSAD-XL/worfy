@@ -1,6 +1,6 @@
 # Workflow
 
-> Перевод [английской версии](../workflow.md), commit `725e1ff1`.
+> Перевод [английской версии](../workflow.md), commit `99930c06`.
 
 Три близких Feature. **Ticket и Epic на Canvas** показывают работу Project-а так, как её записывают файлы Ticket-ов.
 **Pipeline** говорит, на каком Stage стоит каждый Ticket. **Binding** связывает каждого агента с Ticket-ом или Epic-ом, над
@@ -182,8 +182,14 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   локальная `<main>` для `local-green`. `<main>` — ветка из `worktree.base` Profile. В Profile без неё это ветка, на
   которую указывает `origin/HEAD`, иначе `main`, иначе `master`; из локальных веток первой идёт `main`.
   `worktree.base: origin/HEAD` ветки не называет. Если названной ветки `origin` здесь нет, вместо неё читается
-  `origin/HEAD`, а сама она запрашивается через fetch вместе с ним: когда она пришла, читается она. Remote отбрасывается
-  от `worktree.base` по списку remote-ов самого репозитория, поэтому ветка `feature/main` — не `main`. По тому же
+  `origin/HEAD`, а сама она запрашивается через fetch вместе с ним: когда она пришла, читается она.
+  Её больше не запрашивают, когда fetch читаемой ветки не удался, кроме случая, когда сервер ответил, что такой ветки у
+  него больше нет; чтобы узнать этот ответ, fetch просит у git сообщения без перевода (`LC_ALL=C`). Новый
+  `worktree.base`, `workflow.finish` или `tickets.root` начинает действовать через несколько секунд, без перезапуска: worfy
+  смотрит на `profile.json` этого Profile каждые 2 с, и когда в нём сказано другое, watch Project-а создаётся заново, а
+  окна получают то, что изменилось. Пока изменённого Profile нет или он не отвечает (например, JSON сломан), действует
+  прежний; его запрашивают снова, когда его файл меняется, или через 10 с, 30 с, 60 с и затем каждые 5 минут. Remote
+  отбрасывается от `worktree.base` по списку remote-ов самого репозитория, поэтому ветка `feature/main` — не `main`. По тому же
   правилу берут главную ветку notice о несохранённых изменениях, несохранённые правки Epic-а, локальные merge в Run
   history и Work track; Work track и путь Ticket-а читают и ветку другого remote-а, а локальную берут только для
   `local-green` или когда ветки remote-а нет. В
@@ -367,6 +373,8 @@ Project-а. Focus mode тоже читает файл там, а «Open in edito
   `test/e2e/code-story.spec.ts`: «Check yourself» и отметки прочтения — ответ скрыт, пока не дан свой, его ссылки на шаги,
   отметки по Ticket-у и шагу, и то и другое сохраняется после перезапуска, а репозиторий не тронут.
 - `test/contract/workflow-watch-retry.test.ts`: повторы чтения layout.
+- `test/contract/workflow-profile-change.test.ts`: на настоящих script-ах Harness — `worktree.base`, `workflow.finish` и
+  `tickets.root`, изменённые, пока за Project-ом идёт наблюдение, и Profile, который сломан, пропал или не отвечает.
 - `test/contract/workflow-read-from-main.test.ts`, `test/contract/canvas-workflow-from-main.test.ts`,
   `test/contract/docs-first-read-retry.test.ts`, `test/contract/workflow-fetch-guard.test.ts`: чтение из главной ветки,
   чтение canvas tools, документы после неудачного первого чтения и защита fetch в test-ах (URL после `insteadOf`).
@@ -677,7 +685,9 @@ rail. Снова действует автоматический Binding. Bindin
 вручную, остаётся у Node-а, потому что пользователь связал именно Node; «Remove binding» после этого его удаляет, в том
 числе из меню, открытого до конца `/clear`, и следующий `/clear` его не возвращает. Binding запуска остаётся у разговора,
 для которого он сделан, как и Binding-и Subagent-ов этого разговора: новый разговор связывает его собственная работа, а
-ручной Binding сильнее и claim-а нового разговора. Прежний разговор сохраняет свои Binding-и в истории. Session
+ручной Binding сильнее и claim-а нового разговора. Прежний разговор сохраняет свои Binding-и в истории. Wave от «Run
+wave», которая ждёт в очереди, связывается, когда начинается её turn, поэтому после `/clear` перед ней её Binding называет
+разговор, в котором Wave идёт. Session
 Orchestrator-а, начатая заново, не получает Binding прежней: «New Orchestrator Session», следующая Wave Autopilot, другой
 Vendor или аккаунт Project-а.
 
