@@ -21,7 +21,8 @@
 //                                       A ticket already claimed with a Branch: line is held by that branch: a claim
 //                                       with another --branch, or with none, is refused (exit 1, nothing written,
 //                                       the branch and the time named); the same --branch claims it again; --force
-//                                       takes it over
+//                                       takes it over. A done ticket is claimed only with --force (exit 1 without
+//                                       it): its work is merged, and what is left is a ticket of its own
 //   ticket pr    <epic> <NN> <repo>#N   the line `PR: <repo>#N` when the PR is open (a ticket of one repository: #N,
 //                                       the line `PR: #N`); Status is not touched. A bare #N on a ticket of several
 //                                       repositories, or a repository that is not its Repo: line — exit 2
@@ -81,6 +82,10 @@
 // folder (_resolved.workflow_folder): the status lives there, one for every worktree, not in a branch.
 //
 // Epic and number can be written with a slash: ticket done disputes/03
+// Two commands on one ticket (one file for every worktree in Silent mode) write one after the other: a command that
+// writes holds the lock <ticket file>.lock (lib/write-lock.cjs) from reading the file to its own end, and waits up to
+// 30 s for another. The lock of a command that was killed is taken over.
+//
 // The -n flag prints the future line and does not write it. Flags are recognised in any
 // position, so a block reason must not contain a separate token "-n".
 //
@@ -99,6 +104,7 @@ import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 // Code blocks: the rule epic-status, the reader of the header, skips them by.
 import { codeLines } from "../lib/code-fence.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
+import { takeWriteLock } from "../lib/write-lock.cjs"
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
 
 const die = (msg) => {
@@ -439,9 +445,10 @@ function readTicket(target) {
     return { bom, eol, lines: raw.split(/\r?\n/) }
 }
 
-// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket.
+// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket. Its name is this
+// process's own: a shared one was renamed away by another command.
 function writeTicket(target, { bom, eol, lines }) {
-    const tmp = `${target}.ticket.tmp`
+    const tmp = `${target}.${process.pid}.ticket.tmp`
     try {
         fs.writeFileSync(tmp, bom + lines.join(eol))
         fs.renameSync(tmp, target)
@@ -608,6 +615,19 @@ try {
 }
 const viaLink = target !== file
 
+// Before the file is read: of two commands that read it at one time the second would write the first one's line away.
+// The exit of the process gives the lock back, on every path.
+const writes = cmd === "evidence" ? evLine !== null : !["show", "mark"].includes(cmd)
+if (writes && !dryRun) {
+    let lock
+    try {
+        lock = takeWriteLock(`${target}.lock`, { waitMs: 30_000, deadOwner: true })
+    } catch (e) {
+        die(`could not write ${rel(target)}: ${e.message}; nothing written`)
+    }
+    if (!lock) die(`${rel(target)}: another ticket command has held it for more than 30 s (${rel(target)}.lock); nothing written, run the command again`)
+}
+
 const doc = readTicket(target)
 const { lines } = doc
 const sh = shape(lines)
@@ -749,6 +769,9 @@ if (cmd === "claim" && !forceArg && sh.kind === "new" && STATUS_NEW.exec(lines[s
         )
     }
 }
+// A done ticket is merged: a claim would open it again without a word, and name another branch as the one of its work.
+if (cmd === "claim" && !forceArg && sh.kind === "new" && STATUS_NEW.exec(lines[sh.first])[1] === "done")
+    die(`${rel(target)}: ${lines[sh.first].trim()} — the ticket is closed. File a new ticket for what is left, or open this one again with --force; nothing written`)
 // claim --repo sets the repositories of the ticket. A repository it leaves out must not leave its PR: or Release: line
 // behind: that line would stand for a repository the ticket no longer names, so the claim is refused and the person
 // decides. One repository growing into several: a bare `PR: #N` was the PR of that one repository and becomes
