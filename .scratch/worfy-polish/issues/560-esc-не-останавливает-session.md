@@ -27,8 +27,8 @@ Esc в поле ввода обрывает идущий turn вместе с е
 - [ ] Esc закрывает меню `/`, список очереди, tooltip, картинку и панель ADR, focus mode выходит; прежние test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/composer-popovers.test.tsx test/unit/message-input-slash.test.tsx test/unit/chat-attachments.test.tsx` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
 - [ ] В интерфейсе и Guide нет слов о том, что Esc останавливает; снимок header в обеих темах.
-  - evidence: screenshot pass · ../evidence/560-header-light.png · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
-  - evidence: screenshot pass · ../evidence/560-header-dark.png · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
+  - evidence: screenshot pass · `../evidence/560-header-light.png` · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
+  - evidence: screenshot pass · `../evidence/560-header-dark.png` · mac dev · 55ea6928402d55e5a2968b5a82225ea6f8c2f877 · scrub: 2026-12-28
 - [ ] `docs/features/sessions.md`, `app-shell.md`, `mcp-servers.md` и русские страницы.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
 - [ ] CI PR-а зелёный.
