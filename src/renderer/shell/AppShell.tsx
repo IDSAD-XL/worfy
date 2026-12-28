@@ -12,6 +12,7 @@ import { JiraView } from '../jira/JiraView'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { forgetAddProject } from '../projects/connect-progress'
+import { LeaveQuestion } from '../projects/LeaveQuestion'
 import { LibraryHost } from '../results/Library'
 import { useLibraryMenu } from '../results/library-store'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
@@ -242,6 +243,10 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
           An "Add project" that failed to render is not brought back: it would fail again at each Reload (ticket 467). */}
       <ErrorBoundary scope="section" name="ProjectWindows" onError={forgetAddProject}>
         <ProjectWindows />
+      </ErrorBoundary>
+      {/* Before a change closes the pages of the Project's Browsers while one has unsaved changes (projects/leave-question.ts). */}
+      <ErrorBoundary scope="section" name="LeaveQuestion">
+        <LeaveQuestion />
       </ErrorBoundary>
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}
       <StartAutopilotModal />

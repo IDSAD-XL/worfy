@@ -109,6 +109,15 @@ and main scrolls it back, but only the page that went to sleep: on another addre
 site sends it on to, the page stays where it opens. A wake is a reload, so a form without a `beforeunload` handler loses what was typed. An
 Asleep Browser with a picture stays Asleep when a screen shows it again.
 
+**Leaving the Project.** Another Project on the screen closes the pages of the one before. So do the removal of the
+Project and the window's move to another Machine. Main asks the open pages first. When one has a `beforeunload` handler,
+"Leave with unsaved changes?" names each such Browser by its profile and address. "Stay" keeps the Project and the
+pages, and so does Esc. "Leave and lose the changes" goes on. A page that gives no answer within half a second is named
+too, with the words that it did not answer. A page whose process crashed is not. Without a Live Browser in the Project
+nothing is asked and the change is as fast as before. Every way to another Project asks: the sidebar, the Command
+palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of Getting started. Closing the
+window, quitting worfy and View ▸ Reload do not ask.
+
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its
 Browsers sleep, main forgets them. The next first screen of the Project wakes its Browsers up to the limit, those it
 shows first, and the rest are Asleep without a picture. Such a Browser wakes by itself when a screen shows it at a
@@ -327,6 +336,7 @@ and its modifiers go to the page as they are.
 | The sidebar and the viewport | `src/renderer/canvas/nodes/BrowserSidebar.tsx`, `src/renderer/canvas/nodes/browser-viewport.ts` |
 | The layer of pages; no mouse for them during a gesture | `src/renderer/canvas/overlays/BrowserLayer.tsx`, `src/renderer/canvas/overlays/browser-pages.ts`, `src/renderer/canvas/nodes/frames-step-aside.ts` |
 | The window's side of control, frames and lives | `src/renderer/browser/control.ts`, `src/renderer/browser/frames.ts`, `src/renderer/browser/lives.ts` |
+| The question before the pages of a Project close | `src/renderer/projects/leave-question.ts`, `src/renderer/projects/LeaveQuestion.tsx`, `leaving` of `src/main/browser/live.ts` |
 | Settings → Browser; Family | `src/renderer/settings/BrowserSection.tsx`, `src/shared/settings/app-settings.ts`, `src/renderer/canvas/family.ts` |
 | How an implementer uses a Browser | `harness/skills/ship-ticket/implementer-browser-checks.md` |
 
@@ -343,6 +353,8 @@ sends `browser.input` and `browser.navigate`.
 - `test/e2e/browser.spec.ts`: the frame, address, history, restart, Open bar.
 - `test/e2e/browser-layer.spec.ts`, `test/e2e/browser-focus.spec.ts`, `test/e2e/browser-viewport.spec.ts`: the page.
 - `test/e2e/browser-sleep.spec.ts`, `test/unit/browser-sleep.test.ts`: the rules and the limit.
+- `test/unit/leave-question.test.tsx`: each way out of the Project with unsaved changes, without them, and with a page that
+  gives no answer.
 - `test/e2e/browser-mcp.spec.ts`, `test/contract/browser-tools.test.ts`: the tools, origins, passwords, takeover,
   sign-in.
 - `test/contract/browser-lifecycle.test.ts`, `test/e2e/browser-family.spec.ts`: leaving with a Session, ⌘Z, Family.

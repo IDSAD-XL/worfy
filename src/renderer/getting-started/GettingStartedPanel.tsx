@@ -9,7 +9,8 @@ import { invoke, subscribe } from '../ipc'
 import { openGuide } from '../guide/store'
 import { usePipeline } from '../pipeline/usePipeline'
 import { requestAddProject } from '../projects/add-project'
-import { openProject } from '../projects/useProjects'
+import { mayOpen } from '../projects/leave-question'
+import { openProject, projectsNow } from '../projects/useProjects'
 import { openSession } from '../session/navigation'
 import { setPendingInput, usePendingInput } from '../session/pending-input'
 import { openSettings } from '../settings/settings-window'
@@ -463,7 +464,10 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
     if (text !== undefined) setFailure({ step, text })
   }
 
+  /** Main opens the demo once it is made: the Project on screen is asked about first. */
   const createDemo = async (): Promise<string | undefined> => {
+    const free = mayOpen(projectsNow()?.activeId ?? null, null)
+    if (free !== null && !(await free)) return undefined
     const result = await invoke('gettingStarted.createDemo')
     const reason = !result.ok ? failureReason('gettingStarted.createDemo', result.error) : result.value.ok ? undefined : result.value.reason
     return reason === undefined ? undefined : `Could not create the demo project: ${reason}`
@@ -535,7 +539,7 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
       ) : null}
       <div style={styles.body} data-testid="getting-started-body">
         {snapshot.steps['6'] !== undefined && !showSteps ? (
-          <DoneScreen hasDemo={demo !== null} onShowSteps={() => setShowSteps(true)} onMessage={setMessage} />
+          <DoneScreen demoId={demo?.projectId ?? null} onShowSteps={() => setShowSteps(true)} onMessage={setMessage} />
         ) : (
           <>
             <p style={styles.intro}>A guided demo: one ticket from start to merge.</p>

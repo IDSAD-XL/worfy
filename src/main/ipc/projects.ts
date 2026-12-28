@@ -51,6 +51,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
 import { fakeQueryFactory } from '../agent/fake-query'
 import { toEveryWindow } from '../broadcast'
+import { liveBrowsers } from '../browser/live'
 import { clientOf, type Client } from '../clients'
 import { FollowedCalls } from '../followed-calls'
 import { signInBlock, signInRegistry, type GhProgram } from '../github/accounts'
@@ -255,7 +256,8 @@ const addedProjectId = (result: Awaited<ReturnType<typeof store.add>>): string |
  * Project is added without becoming active, a Project new to the list gets them written into its settings, and only
  * then is it made active: its Orchestrator, which starts when the Project becomes active, already runs on them. A
  * Project already in the list keeps its own account: a change goes through projects.accounts.set, with its confirmation.
- * A call of a Linked machine never makes the Project active here, as before.
+ * A call of a Linked machine never makes the Project active here, as before. Nor does one here while a page of the active
+ * Project may hold unsaved changes (worfy-polish ticket 536): the window then opens the new Project itself, and asks first.
  */
 async function addWithAccounts<T>(
   chosen: Partial<Record<VendorId, string>> | undefined,
@@ -263,14 +265,16 @@ async function addWithAccounts<T>(
   add: (keepActive: boolean) => Promise<T>,
   addedId: (result: T) => string | null,
 ): Promise<T> {
-  if (chosen === undefined || Object.keys(chosen).length === 0) return add(remote)
+  const active = store.active()
+  const keepActive = remote || (active !== undefined && (await liveBrowsers().leaving(active.id)).length > 0)
+  if (chosen === undefined || Object.keys(chosen).length === 0) return add(keepActive)
   const accounts = appProjectAccounts().checked(chosen)
   const before = listedIds()
   const result = await add(true)
   const id = addedId(result)
   if (id === null) return result
   if (!before.has(id)) appProjectAccounts().bindNew(id, accounts)
-  if (!remote) store.select(id)
+  if (!keepActive) store.select(id)
   return result
 }
 
