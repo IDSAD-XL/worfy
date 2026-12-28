@@ -319,10 +319,21 @@ cannot tell. Without `workflow.ci_check` in the Profile it always answers 2.
 
 **Only a PR into the main branch.** GitHub merges a PR into its own base, which for a stacked PR is another PR's branch.
 Such a PR waits with the reason `its base is <branch>, not <main branch>`, `land --check` answers 1 for it, and its
-Ticket stays open. `land` reads the base again under the main-branch lock, right before the merge and after it. A PR
-already merged into another branch closes its Ticket only when its commit is on the main branch too. The main branch is
-`worktree.base` without its remote: `release/2.0` of `origin/release/2.0`. The documents PR and `wave-gate merge` keep
-the same rule, and the skills open a PR with `--base <main branch>`.
+Ticket stays open. `land` reads the base again under the main-branch lock, right before the merge and after it. The
+documents PR keeps the same rule.
+
+A PR already merged into the branch of another PR closes its Ticket once that other PR is merged into the main branch
+with it, in a stack of any depth: `land` squashes, so it looks for the commit in the head of the merged PR, by the change
+itself when the branch was rebased. While the other PR is open the first one waits and names it. Merged into a branch
+that no PR brings to the main branch, it is `LAND=red`. When the main branch cannot be fetched, or `gh` does not list the
+PRs, it is unverified, never red.
+
+`wave-gate check` takes a PR with another base out of the set, and `wave-gate merge` reads each base again before its
+merge. While nothing of the set is merged, another base or no answer of `gh` ends the merge with code 3 and the same set can be
+merged later.
+
+The main branch is `worktree.base` without its remote: `release/2.0` of `origin/release/2.0`, and for `origin/HEAD` the
+branch it points to. `land --main-branch` prints it, and the skills open a PR with that name as `--base`.
 
 **Merged means merged on GitHub.** `gh pr merge` also exits 0 when it only puts the PR into a merge queue. `land` reads the PR
 up to four times, 10 s apart, until GitHub shows it merged. Until then the Ticket stays open and the PR waits as for CI
@@ -497,7 +508,7 @@ wait for nothing.
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
 - `harness/bin/tests/land.test.sh`: a red main branch.
-- `harness/bin/tests/land-base.test.sh`: a PR whose base is another branch, or changes while `land` runs.
+- `harness/bin/tests/land-base.test.sh`: a PR whose base is another branch, or changes while `land` runs, a stack merged from its top, and `land --main-branch`.
 - `harness/bin/tests/land-moved.test.sh`: a file saved while `land --docs-add` runs, a merge queue, the `review` mark under git
   settings that hide a diff.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main

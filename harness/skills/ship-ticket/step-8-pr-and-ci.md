@@ -18,14 +18,12 @@ session that opens the PR itself writes it now. A PR that only adds or changes p
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create` when `F code_stories.pr` prints `on` and the story is not on the branch yet: where it lies, what it says, how `story-check` checks it.
 
 The PR goes into the main branch of the profile, named with `--base`: without it `gh` takes the default branch of
-GitHub, or the branch this one was cut from. `land` merges and closes only a PR into the main branch; one that stands
-on another PR's branch waits until `gh pr edit <N> --base <main branch>`.
+GitHub, or the branch this one was cut from. `land --main-branch` prints the name by `F worktree.base`, without the
+remote. `land` merges and closes only a PR into the main branch; one that stands on another PR's branch waits until
+`gh pr edit <N> --base <main branch>`.
 
 ```bash
-F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
-BASE=$(F worktree.base) && [ "$BASE" != null ] || BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
-git remote | grep -qxF "${BASE%%/*}" && MAIN=${BASE#*/} || MAIN=$BASE     # origin/release/2.0 -> release/2.0
-gh pr create --fill --base "$MAIN"
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch -C <repo>) && gh pr create --fill --base "$MAIN"
 gh pr view <N> --json mergeStateStatus,baseRefName
 ```
 

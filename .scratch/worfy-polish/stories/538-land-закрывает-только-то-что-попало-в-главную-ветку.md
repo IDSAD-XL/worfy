@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 538 · PR: - · Language: ru
 
 ## 2. PR закрывает Ticket, только если идёт в главную ветку
 
-Code: `harness/bin/land:484-493` · key lines: 488
+Code: `harness/bin/land:487-501` · key lines: 497
 
 ```js
 function intoMain(st, v) {
@@ -19,21 +19,26 @@ function intoMain(st, v) {
     if (typeof base !== "string" || !base) throw unread(`gh does not name the base branch of #${v.number}`)
     if (v.state !== "MERGED") throw new Wait(`its base is ${base}, not ${st.branch}: merged now, its change would not be on ${st.branch} — merge ${base} first, then gh pr edit ${v.number} --base ${st.branch}`)
     const sha = v.mergeCommit && v.mergeCommit.oid
-    // the main branch as this run fetched it: a commit it does not hold yet is found by a later run
-    if (sha && run([GIT, []], ["merge-base", "--is-ancestor", sha, `refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo).code === 0) return
-    throw new Wait(`it is merged into ${base}, not into ${st.branch}, and its commit ${short(sha || "unknown")} is not on ${st.branch}: its ticket stays open — bring the change to ${st.branch} with a new PR`, "red")
+    const remote = st.remote || "origin"
+    // Fetched here: over an old copy of the main branch a change that is there would read as lost.
+    const fetched = run([GIT, []], ["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
+    if (fetched.code !== 0) throw unread(`it is merged into ${base}, and whether its change is on ${st.branch} cannot be told: git fetch ${remote} ${st.branch} (exit ${fetched.code}): ${firstLine(fetched.err)}`)
+    const { there, open } = broughtToMain(st, base, sha)
+    if (there) return
+    if (open) throw new Wait(`it is merged into ${base}, not into ${st.branch}: its ticket stays open until #${open} brings ${base} to ${st.branch}`)
+    throw new Wait(`it is merged into ${base}, not into ${st.branch}: neither its commit ${short(sha || "unknown")} nor a merged PR of ${base} that holds it is on ${st.branch}, its ticket stays open — bring the change to ${st.branch} with a new PR; when it is there already, close the ticket by hand`, "red")
 }
 ```
 
-- Что делает: пропускает PR с базой, равной главной ветке. Открытый PR с другой базой ждёт. Влитый в другую ветку даёт red, если его commit ещё не на главной ветке.
+- Что делает: пропускает PR с базой, равной главной ветке. Открытый PR с другой базой ждёт. Влитый в другую ветку засчитывается, если его правка уже на главной; ждёт, если её ещё несёт открытый PR; иначе даёт red.
 - Почему здесь: ticket требует этого для `bin/land` и для docs queue; одну функцию вызывают merge, PR с документами, очередь и `--check`.
 - Без него: Ticket stacked PR-а становился бы done, а его кода на главной ветке не было бы.
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
-- Риски и пробелы test-ов: настоящий `gh` не запускался, базу отвечает stub. Влитый PR ищется на главной ветке, которую `land` уже получил: более свежий commit найдёт следующий запуск.
+- Риски и пробелы test-ов: настоящий `gh` не запускался, базу отвечает stub. Когда правка попала на главную ветку другим путём, например cherry-pick-ом, `land` её не узнаёт: текст советует закрыть Ticket руками.
 
 ## 3. База ещё раз, прямо перед merge
 
-Code: `harness/bin/land:1259-1261` · key lines: 1260
+Code: `harness/bin/land:1295-1297` · key lines: 1296
 
 ```js
         // the base once more, right before the merge: verify asks gh many times, and --match-head-commit holds the head only
@@ -47,26 +52,62 @@ Code: `harness/bin/land:1259-1261` · key lines: 1260
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: между этим чтением и самим merge остаётся короткий промежуток. Его ловит чтение после merge: Ticket тогда не закрывается.
 
-## 4. То же в merge набора PR-ов
+## 4. Squash не прячет влитый stack
 
-Code: `harness/bin/wave-gate:713-718` · key lines: 718
+Code: `harness/bin/land:506-523` · key lines: 517
+
+```js
+function broughtToMain(st, base, sha, seen = new Set()) {
+    if (!SHA.test(sha || "")) return {}
+    if (base === st.branch || inHistory(st, sha, `refs/remotes/${st.remote || "origin"}/${st.branch}`)) return { there: true }
+    if (seen.has(`${base} ${sha}`)) return {}
+    seen.add(`${base} ${sha}`)
+    const prs = ghJson(st, ["pr", "list", "--head", base, "--state", "all", "--limit", "100", "--json", "number,state,headRefOid,baseRefName,mergeCommit"], `the PRs of ${base}`)
+    let open = null
+    for (const p of Array.isArray(prs) ? prs : []) {
+        if (p.state === "OPEN") open = open || p.number
+        if (p.state !== "MERGED") continue
+        if (!haveCommit(st, p.headRefOid, p.number)) throw unread(`the head ${short(p.headRefOid)} of #${p.number}, a merged PR of ${base}, cannot be fetched`)
+        if (!holdsChange(st, p.headRefOid, sha)) continue
+        const next = broughtToMain(st, p.baseRefName, p.mergeCommit && p.mergeCommit.oid, seen)
+        if (next.there) return next
+        open = open || next.open
+    }
+    return { open }
+}
+```
+
+- Что делает: ищет влитый PR ветки `base`, чей head держит этот commit, и для него задаёт тот же вопрос выше по stack-у. Открытый PR запоминает, чтобы назвать его.
+- Почему здесь: ticket требует, чтобы Ticket закрывало только то, что на главной ветке. Review показал обратный случай: правка там, а `land` отвечает red.
+- Без него: после squash commit PR-а никогда не попадает в историю главной ветки, и его Ticket остался бы открытым навсегда.
+- Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
+- Риски и пробелы test-ов: список PR-ов ветки ограничен 100. Rebase узнаётся по неизменной правке: если при нём решали конфликт в этих строках, ответ будет red.
+
+## 5. То же в merge набора PR-ов
+
+Code: `harness/bin/wave-gate:738-748` · key lines: 742
 
 ```js
             // gh merges a PR into its own base: one that goes into another branch would leave the main branch without its
             // code. Asked for each PR right before its merge, for a base may change at any time.
-            const v = spawnSync(gh, [...ghArgs, "pr", "view", String(n), "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: repo, encoding: "utf8", windowsHide: true })
-            const into = v.error || v.status !== 0 ? "" : v.stdout.trim()
-            if (!into) return stop(n, `gh pr view gave no base of #${n} (exit ${v.status ?? v.error.message}): ${(v.stderr || "").trim().split("\n")[0]}`)
-            if (into !== st.branch) return stop(n, `#${n} goes into ${into}, not into ${st.branch}: point it at ${st.branch} (gh pr edit ${n} --base ${st.branch})`)
+            const { base, error } = await baseOf(repo, n)
+            const reason = error ?? (base === st.branch ? null : `#${n} goes into ${base}, not into ${st.branch}: point it at ${st.branch} (gh pr edit ${n} --base ${st.branch})`)
+            if (reason && !st.merge.merged.length) {
+                // the main branch is as it was checked: nothing to stop for, the same set may still merge
+                summary(st)
+                say(`nothing is merged: ${reason}. Run merge again on the same state file`)
+                return 3
+            }
+            if (reason) return stop(n, reason)
 ```
 
-- Что делает: перед каждым merge спрашивает базу PR-а. Другая база или отсутствие ответа останавливает набор.
+- Что делает: перед каждым merge спрашивает базу PR-а. Пока ничего не влито, другая база или отсутствие ответа заканчивают команду без записи в состояние; позже останавливают набор.
 - Почему здесь: ticket называет `wave-gate merge` рядом с `land`; функция `land` в другом файле и другом формате состояния.
 - Без него: набор остановился бы только после merge, на расхождении дерева, когда PR уже влит не туда.
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: на каждый PR один лишний вызов `gh`.
 
-## 5. Gate видит файлы новой папки
+## 6. Gate видит файлы новой папки
 
 Code: `harness/hooks/gate.mjs:553-561` · key lines: 557
 
@@ -88,7 +129,7 @@ function changedPaths() {
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: в большой папке без `.gitignore` список длинный. Поэтому предупреждение о длинных файлах смотрит только первые 100.
 
-## 6. Две команды `ticket` пишут по очереди
+## 7. Две команды `ticket` пишут по очереди
 
 Code: `harness/bin/ticket:620-629` · key lines: 624
 
@@ -111,7 +152,7 @@ if (writes && !dryRun) {
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: правка файла редактором или самим worfy lock не берёт. `migrate` тоже: ему дано только своё имя временного файла.
 
-## 7. Stop hook без счётчика не держит ход
+## 8. Stop hook без счётчика не держит ход
 
 Code: `harness/hooks/stop.mjs:277-283` · key lines: 282
 
@@ -131,7 +172,7 @@ Code: `harness/hooks/stop.mjs:277-283` · key lines: 282
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: агент может закончить с красным gate; об этом сказано в сообщении. Полный диск заменён в test-е файлом на месте папки.
 
-## 8. Preflight берёт base с его remote
+## 9. Preflight берёт base с его remote
 
 Code: `harness/bin/preflight:551-558` · key lines: 552
 
@@ -152,13 +193,13 @@ Code: `harness/bin/preflight:551-558` · key lines: 552
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 - Риски и пробелы test-ов: при двух remote-ах, которые не отвечают, ожидание удваивается.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 Red не снимается, когда правки выброшены: gate и Stop hook называют выход, `GATE_SCOPE=all`. Зелёный `fast` по-прежнему снимает red от `full`: нужно решение, что хранить в marker-е. Сводка `after-compact` при `parallel: single` осталась как есть: во входных данных hook-а нет признака Subagent-а.
 
 - Требование: [Что делаем](../issues/538-land-закрывает-только-то-что-попало-в-главную-ветку.md#что-делаем)
 
-## 10. Как проверено
+## 11. Как проверено
 
 Test-ы Harness на временных репозиториях со stub-ом вместо `gh`: все `land*.test.sh`, `wave-gate*.test.sh`, `preflight`, `ticket-lock`, `ticket-header`, `gate-scope`, `gate-file-size`, `stop-gate-cycle` — exit code 0. Каждое новое правило ломалось отдельным mutant-ом. `pnpm lint` и проверка типов — exit code 0.
 
@@ -168,7 +209,7 @@ Test-ы Harness на временных репозиториях со stub-ом 
 
 ### 1. Базу stacked PR-а меняют на другую ветку через секунду после того, как `land` её прочитал. Что будет?
 Ответ: Её прочитают ещё раз прямо перед merge, и PR будет ждать. Если смена попала между этим чтением и merge, чтение после merge оставит Ticket открытым.
-Строки: `harness/bin/land:1260-1260`
+Строки: `harness/bin/land:1296-1296`
 
 ### 2. Почему lock берётся до чтения файла, а не перед записью?
 Ответ: Обе команды прочитали бы одно и то же состояние, и вторая записала бы свою копию без строки первой.

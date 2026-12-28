@@ -211,9 +211,7 @@ F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
 T=$(F tickets.root); A=$(git branch --show-current)          # worktree branch = audit epic name
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --json | jq --arg a "$A" '.tickets[]|select(.epic==$a and .blockedParsed==false)'  # empty
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" "$A"                    # e.g. "/to-tickets · audit-… 0/N · ticket 01 — …"
-BASE=$(F worktree.base) && [ "$BASE" != null ] || BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
-git remote | grep -qxF "${BASE%%/*}" && MAIN=${BASE#*/} || MAIN=$BASE     # the main branch, without its remote
-git add "$T$A" && git commit -m "docs: audit $A — N tickets" && gh pr create --fill --base "$MAIN"   # merge — by hand
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch) && git add "$T$A" && git commit -m "docs: audit $A — N tickets" && gh pr create --fill --base "$MAIN"   # merge — by hand
 ```
 
 How CI treats a PR that contains only ticket files is in the profile's `rules.md`, if it says so there.

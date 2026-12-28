@@ -31,7 +31,8 @@ of `land`. For each PR, in the order of the state file, `land`:
 - never merges a draft: it waits with the reason `draft`;
 - merges only into the main branch: a PR whose base is another branch (a stacked PR) waits with `its base is <branch>`,
   until that branch is merged and `gh pr edit <N> --base <main branch>` points it at the main branch; one already merged
-  into another branch is `LAND=red`, and its ticket stays open;
+  into another branch waits for the open PR of that branch, by its number, and counts once that PR is merged into the main
+  branch; with no such PR it is `LAND=red`, and its ticket stays open;
 - needs the main branch not red: the latest push run of the CI workflow on it with a verdict is not red
   ("A red push run on the main branch" below). A run still queued or in progress is passed over for the
   verdict, and so is the run of a commit with documents only (it may check far less than a run of code); the

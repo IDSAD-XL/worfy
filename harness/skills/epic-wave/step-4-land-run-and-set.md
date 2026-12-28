@@ -112,7 +112,8 @@ run; when the main branch has moved meanwhile, it checks the set again.
 
 - `EXIT=0` (`STATUS=green`) — merge the set. `flaky` in the state file — the first run was red and
   the repeat green: the failing tests go into the wave report as a flaky test. `STATUS=empty` — all
-  PRs are out of the set.
+  PRs are out of the set. A PR out of it as `base <branch>` does not go into the main branch:
+  `gh pr edit <N> --base <main branch>`, then the next set.
 - `EXIT=2` (`STATUS=red`) — red twice; the bisection named `culprit`. Merge `green_prefix` (the
   merge block does exactly that); the culprit goes to a rework round (section 3, a fresh implementer) with
   the log of its run (`runs[].log`); the PRs after it go into the next set.
@@ -124,11 +125,12 @@ run; when the main branch has moved meanwhile, it checks the set again.
 "${CLAUDE_PLUGIN_ROOT}/bin/wave-gate" merge <state file>; echo "EXIT=$?"
 ```
 
-`EXIT=0` — merged, the main branch has exactly the checked tree after each PR. `EXIT=4` — stopped:
+`EXIT=0` — merged, the main branch has exactly the checked tree after each PR. `EXIT=3` — nothing is merged: the first PR
+now goes into another branch, or `gh` does not say; put it right and run the block again. `EXIT=4` — stopped:
 `merge.stopped` in the state file names the PR and the reason (`base moved` before the first merge
 — nothing merged, check again with a new state file; a tree mismatch or a failed `gh pr merge` — the
-PRs after it are not merged; `goes into <branch>` — the base of that PR is not the main branch: nothing from it on is
-merged, `gh pr edit <N> --base <main branch>` first). After a stop, run gate full on the main branch (the project's lock
+PRs after it are not merged; `goes into <branch>`, or no answer of `gh` about the base, after an earlier
+merge of the set — nothing from that PR on is merged; `gh pr edit <N> --base <main branch>` first). After a stop, run gate full on the main branch (the project's lock
 command); the PRs not merged go into a new set.
 Red CI on the main branch after the set's merges: the rule of "A red push run on the main branch"
 below. With `F workflow.ci` `batch` there are no push runs: the rule for a red batch CI run is below.
