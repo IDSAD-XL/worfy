@@ -5,11 +5,17 @@
 // the view mounted last sets it, and when that view goes, the view mounted before it takes the
 // size again. So leaving focus mode gives the shell back the size of the Canvas Node, and while
 // focus mode is open a change of the Canvas Node's box does not take the size from the tile.
+//
+// "Mounted" is the Node's component, not the shell it shows: Restart makes every view open the shell again, and each
+// keeps its place (worfy-polish ticket 527). A view that opens the shell without setting its size opens it at the size
+// of the view that does: main gives the pty the size of an open from the window that owns it.
 
 /** A mounted view of a shell, as the other views of the same shell see it. */
 export interface ShellView {
   /** Fits the view to its Node and sends its size to the pty. */
   takeSize(): void
+  /** The size that fits the view to its Node. */
+  size(): { cols: number; rows: number }
 }
 
 /** The mounted views of each shell, by key, in the order they were mounted. */
@@ -31,5 +37,8 @@ export function addView(key: string, view: ShellView): () => void {
   }
 }
 
-/** Whether `view` sets the size of the pty of `key`: it is the view of that shell mounted last. */
-export const isLastView = (key: string, view: ShellView): boolean => views.get(key)?.at(-1) === view
+/** The view that sets the size of the pty of `key`: the view of that shell mounted last. */
+export const lastView = (key: string): ShellView | undefined => views.get(key)?.at(-1)
+
+/** Whether `view` sets the size of the pty of `key`. */
+export const isLastView = (key: string, view: ShellView): boolean => lastView(key) === view

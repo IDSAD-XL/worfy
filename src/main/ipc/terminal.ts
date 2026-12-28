@@ -74,8 +74,9 @@ function clientSink(client: Client, projectId: string, nodeId: string): Terminal
     output: (data, end) => {
       if (alive()) emit(client, terminalOutput, { projectId, nodeId, data, end })
     },
-    exit: (exitCode, signal) => {
-      if (alive()) emit(client, terminalExit, { projectId, nodeId, exitCode, signal })
+    exit: (exitCode, signal, pid) => {
+      // A shell of Windows that ended before it got its pid has none to name.
+      if (alive()) emit(client, terminalExit, { projectId, nodeId, exitCode, signal, ...(pid > 0 ? { pid } : {}) })
     },
     started: (pid) => {
       if (alive()) emit(client, terminalStarted, { projectId, nodeId, pid })

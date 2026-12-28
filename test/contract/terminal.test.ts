@@ -204,7 +204,7 @@ describe('terminal channels on a real pty', () => {
     const { pid } = await h.open()
     await h.run(say('be', 'fore-exit'), /before-exit\r?\n/)
     await h.type('exit 3\r')
-    await vi.waitFor(() => expect(h.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, exitCode: 3, signal: null }]), { timeout: ms(5000) })
+    await vi.waitFor(() => expect(h.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, pid, exitCode: 3, signal: null }]), { timeout: ms(5000) })
     expect(alive(pid)).toBe(false)
     expect(h.registry.size).toBe(0)
 
@@ -239,7 +239,7 @@ describe('terminal channels on a real pty', () => {
     await h.run(say('be', 'fore-exit'), /before-exit\r?\n/)
     const done = join(root, 'late-write')
     await h.type(`(trap '' HUP; while kill -0 $$ 2>/dev/null; do sleep 0.01; done; if /bin/echo la""te-line; then w=wrote; else w=failed; fi; echo $w > '${done}') & exit 0\r`)
-    await vi.waitFor(() => expect(h.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, exitCode: 0, signal: null }]), { timeout: ms(5000) })
+    await vi.waitFor(() => expect(h.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, pid, exitCode: 0, signal: null }]), { timeout: ms(5000) })
     expect(alive(pid)).toBe(false)
     const written = await vi.waitFor(async () => (await readFile(done, 'utf8')).trim(), { timeout: ms(5000) })
 
@@ -389,7 +389,7 @@ describe('one Terminal on several screens (worfy-link ticket 05, ADR-0053)', () 
     const { pid } = await h.open(NODE, { cols: 80, rows: 24 }, a)
     await h.open(NODE, { cols: 80, rows: 24 }, b)
     await h.type('exit 3\r', NODE, a)
-    await vi.waitFor(() => expect(b.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, exitCode: 3, signal: null }]), { timeout: ms(5000) })
+    await vi.waitFor(() => expect(b.exits).toEqual([{ projectId: PROJECT, nodeId: NODE, pid, exitCode: 3, signal: null }]), { timeout: ms(5000) })
     expect(a.exits).toEqual(b.exits)
 
     const again = await h.open(NODE, { cols: 80, rows: 24, restart: true }, a)

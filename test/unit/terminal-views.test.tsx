@@ -6,7 +6,7 @@ import { addView, isLastView, type ShellView } from '../../src/renderer/canvas/n
 const removals: (() => void)[] = []
 
 function view() {
-  return { takeSize: vi.fn<() => void>() } satisfies ShellView
+  return { takeSize: vi.fn<() => void>(), size: () => ({ cols: 80, rows: 24 }) } satisfies ShellView
 }
 
 function add(key: string, shellView: ShellView): () => void {

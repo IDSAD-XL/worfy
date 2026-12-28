@@ -1,6 +1,6 @@
 # Terminal
 
-> Перевод [английской версии](../terminal.md), commit `8a3ba848`.
+> Перевод [английской версии](../terminal.md), commit `same-pr`.
 
 Два Feature. **Terminal** — Node с интерактивным shell-ом пользователя. **Terminal AI** — помощь модели Claude в строке
 ввода этого shell-а. Термины объяснены в [Concepts](concepts.md).
@@ -21,7 +21,9 @@ shell-а, например `zsh`.
 
 **Shell живёт дольше своего view.** Shell продолжает работать, когда Node уходит из поля зрения, когда Canvas скрыт за
 Session view и когда окно перезагружается. Следующий view перерисовывает вывод, который сохранил main: последние 256 КБ, с
-теми размерами терминала, при которых вывод пришёл. Сам view хранит 5000 строк scrollback.
+теми размерами терминала, при которых вывод пришёл. Программа, которая напечатала больше, например редактор, открытый целый
+день, сохраняет в нём свои режимы: alternate screen, bracketed paste, мышь, клавиши стрелок, форму курсора. Сам view хранит 5000
+строк scrollback.
 
 Shell завершается в таких случаях:
 
@@ -38,15 +40,15 @@ Shell завершается в таких случаях:
 - У shell-а, который запускается или работает, отметки о выходе нет.
 - Shell, который вышел сам, остаётся завершённым, в том числе после перезагрузки окна. Заголовок показывает `exit <code>` и
   кнопку Restart, последний вывод остаётся на экране. Новый shell не запустится, пока пользователь не нажмёт Restart.
-- Shell, который не смог запуститься, показывает «The terminal could not start» с причиной.
+- Shell, который не смог запуститься, показывает «The terminal could not start» с причиной и кнопку Restart.
 
 **Один shell на нескольких экранах.** Один shell могут открыть несколько окон и Linked machine с доступом на запись. Каждый
 из них получает весь вывод и может печатать. Размер у shell-а один: размер экрана, который последним печатал или кликал в
 нём. Изменение размера view на другом экране только запоминается, пока этот экран не начнёт печатать или не кликнет. Restart
 на одном экране запускает новый shell для всех.
 
-Focus mode показывает тот же shell во втором view того же окна. Размер задаёт view, смонтированный последним, а выход из
-focus mode возвращает shell-у размер Node-а на Canvas.
+Focus mode показывает тот же shell во втором view того же окна. Размер задаёт view, смонтированный последним, в том числе
+shell-у, который запустил Restart, а выход из focus mode возвращает shell-у размер Node-а на Canvas.
 
 Linked machine с доступом только на чтение Terminal не получает. Заместитель в Node-е сообщает, что вывод с ней не
 разделяется. Запустить shell она не может, и вывод не покидает Machine.
@@ -56,6 +58,10 @@ Linked machine с доступом только на чтение Terminal не 
 пока Node не активен, то есть пока на нём не кликнули и он не остался выделенным. В активном Terminal-е колесо идёт в
 xterm.js, эмулятор терминала во view. Pinch и ⌘ + колесо всегда масштабируют Canvas. Esc внутри Terminal-а принадлежит shell-у
 и не снимает выделение с Node-а.
+
+**Длинная вставка.** Вставка длиннее 1 000 000 символов уходит в shell несколькими частями по порядку, а набранное после неё —
+после неё. Если main отказал в какой-то части, toast говорит, что отправлен не весь ввод, и почему. То же верно для Snippet
+terminal-а.
 
 Цвета следуют светлому или тёмному оформлению системы, новый терминал для этого не нужен.
 
@@ -75,6 +81,8 @@ xterm.js, эмулятор терминала во view. Pinch и ⌘ + коле
 - Внутри Terminal-а сочетания worfy с Ctrl не срабатывают, поэтому Ctrl+K, Ctrl+F и Ctrl+C доходят до shell-а. Исключение —
   масштаб Canvas: Ctrl+= и Ctrl+- по-прежнему масштабируют, а в плитке focus mode не делают ничего, и только Ctrl+\_ остаётся за shell-ом. На macOS ничего не
   уступается, потому что сочетания worfy идут на ⌘.
+- Ctrl+V тоже доходит до shell-а. PowerShell вставляет по нему сам, а bash понимает его как «следующая клавиша буквально» и не
+  вставляет ничего.
 - Закрытие Node-а завершает все процессы под shell-ом, в том числе запущенный через `Start-Process` и запущенный двумя
   уровнями ниже, а затем сам shell. Git Bash сначала получает SIGHUP, поэтому bash записывает историю. В worfy Git Bash
   ещё и дописывает историю после каждой команды (`history -a` в `PROMPT_COMMAND`), поэтому закрытие с опоздавшим сигналом
@@ -92,6 +100,12 @@ xterm.js, эмулятор терминала во view. Pinch и ⌘ + коле
   который надо запустить, но по-прежнему ни папки, ни shell-а.
 - **У вывода есть счётчик длины.** Каждый кусок несёт `end`, длину всего вывода на этот момент. Ответ на открытие несёт `end`
   своего replay, поэтому view отбрасывает то, что у него уже есть.
+- **Выход называет свой shell по pid.** View, который узнал о выходе или о новом shell-е раньше ответа на своё открытие,
+  сравнивает pid с pid ответа, поэтому завершившийся shell не показывается работающим. Linked machine со старым worfy pid не
+  присылает; там решает ответ.
+- **Режимы программы переживают сохранённый вывод.** main один раз читает ту часть вывода, которую отбрасывает, и помнит режимы,
+  установленные в ней. Replay начинается с последовательностей, которые их ставят. Цвета, набор символов и область прокрутки,
+  действовавшие в этом месте, не запоминаются.
 - **Окружение** — то же, что и у Session-ов, на macOS это окружение login shell-а
   ([ADR-0007](../../adr/0007-claude-code-launch-environment.md)), плюс `TERM`, `COLORTERM`, `TERM_PROGRAM=worfy` и `PWD`, на
   macOS ещё `LANG`, если он не задан, а для Git Bash на Windows `PROMPT_COMMAND`.
@@ -161,6 +175,7 @@ Terminal-а, например редактор: они завершаются с
 | Окружение, общее с Session-ами | `src/main/agent/env.ts` |
 | node-pty на Windows и helper, завершающий процессы | `src/main/terminal/windows-pty.ts` |
 | Сохранённый вывод и его размеры | `src/main/terminal/replay-buffer.ts` |
+| Режимы, установленные в уже отброшенном выводе | `src/main/terminal/terminal-modes.ts` |
 | Ответы на запросы программы | `src/main/terminal/cursor-answers.ts`, `src/shared/terminal/cursor-answer.ts` |
 | Собственный запрос консоли на Windows | `src/main/terminal/console-request.ts` |
 | Чтение OSC 633 и alternate screen | `src/main/terminal/osc.ts` |
@@ -168,6 +183,7 @@ Terminal-а, например редактор: они завершаются с
 | Скрипты zsh | `src/main/terminal/zsh` |
 | Node: xterm.js, статус, заголовок | `src/renderer/canvas/nodes/TerminalNode.tsx` |
 | Запись replay; два view; мышь при масштабе; alternate screen | `src/renderer/canvas/nodes/terminal-replay.ts`, `src/renderer/canvas/nodes/terminal-views.ts`, `src/renderer/canvas/nodes/terminal-mouse.ts`, `src/renderer/canvas/nodes/terminal-alt-buffer.ts` |
+| Отправка ввода, длинного — частями | `src/renderer/canvas/nodes/terminal-input.ts` |
 | Отличие набора от ответа терминала | `src/renderer/canvas/nodes/terminal-user-input.ts` |
 | Заместитель для доступа только на чтение | `src/renderer/canvas/ReadOnlyTerminal.tsx` |
 | Настройка shell-а в Project-е | `src/renderer/shell/ProjectSettings.tsx`, `src/shared/projects/action-templates.ts` |
@@ -205,6 +221,8 @@ handler-ы и экземпляр registry — в `src/main/ipc/projects.ts`.
 - `test/contract/terminal-shell-integration.test.ts`: startup-файлы, история, nonce, отсутствие integration в других местах.
 - `test/contract/terminal-cursor.test.ts`, `test/unit/terminal-replies.test.tsx`: ответы программам, запросы цвета, большие потоки вывода.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: разбор последовательностей и replay.
+- `test/unit/terminal-modes.test.ts`: режимы после отброшенного вывода, в сравнении с терминалом, который получил весь вывод.
+- `test/unit/terminal-node-shell.test.tsx`: Restart в focus mode, выход раньше ответа на открытие, длинная вставка.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: доступ Linked machine.
 - `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
   `test/unit/snippet-terminal.test.tsx`, `test/contract/session-clear-carries.test.ts`: Snippet terminals.

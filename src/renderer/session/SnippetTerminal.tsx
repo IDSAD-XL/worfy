@@ -4,13 +4,16 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import xtermCss from '@xterm/xterm/css/xterm.css?inline'
 import { CURSOR_BLINK } from '../../shared/terminal/cursor-answer'
+import { shownReason } from '../../shared/ipc/channels'
 import type { SnippetTerminal as Shown } from '../../shared/ipc/terminal'
+import { sendInput } from '../canvas/nodes/terminal-input'
 import { writeReplay } from '../canvas/nodes/terminal-replay'
 import { watchUserInput } from '../canvas/nodes/terminal-user-input'
 import { hasPreloadBridge, invoke, subscribe, windowMachine } from '../ipc'
 import { ICON } from '../markdown/copy-action'
 import { SnippetRunContext, type SnippetRun } from '../markdown/snippet-run'
-import { isPressed, runSnippet, setCollapsed, snippetKey, takePressed, useEarlierSnippets, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
+import { showToast } from '../toast/toasts'
+import { isPressed, runSnippet, setCollapsed, snippetKey, snippetRuns, takePressed, useEarlierSnippets, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
 import css from './snippet-terminal.css?inline'
 import './snippet-host.css'
 
@@ -212,9 +215,19 @@ function View({ projectId, sessionId, snippetId, run }: SnippetRefs & { run: num
       else queued.push(payload)
     })
     const userInput = watchUserInput(terminal)
+    const send = (keys: string): void =>
+      sendInput(
+        keys,
+        (data) => invoke('terminal.snippet.input', { ...ref, data }),
+        (error) => {
+          // Of a command that has ended the line over the screen says so: a key pressed there is no news.
+          if (snippetRuns(ref)) showToast({ kind: 'error', key: `snippet-input:${snippetKey(ref)}`, projectId, text: `Not all of the input was sent. ${shownReason('terminal.snippet.input', error)}`, testId: 'snippet-input-refused' })
+        },
+      )
     const typed = terminal.onData((data) => {
       const user = userInput.take(data)
-      if (attached) void invoke('terminal.snippet.input', { ...ref, data, ...(user ? {} : { reply: true }) })
+      if (attached && user) send(data)
+      else if (attached) void invoke('terminal.snippet.input', { ...ref, data, reply: true })
       else if (user) pending.push(data)
     })
     const resized = terminal.onResize(({ cols, rows }) => {
@@ -246,7 +259,7 @@ function View({ projectId, sessionId, snippetId, run }: SnippetRefs & { run: num
           attached = true
           refit()
           for (const chunk of queued.splice(0)) write(chunk)
-          for (const data of pending.splice(0)) void invoke('terminal.snippet.input', { ...ref, data })
+          for (const data of pending.splice(0)) send(data)
         },
         () => active,
       )
