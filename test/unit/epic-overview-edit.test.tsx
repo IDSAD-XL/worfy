@@ -29,7 +29,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', () => ({
 }))
 
 import { EpicOverviewView } from '../../src/renderer/epic-overview/EpicOverview'
-import { resetEdits } from '../../src/renderer/epic-overview/edits-store'
+import { docSegments, resetEdits } from '../../src/renderer/epic-overview/edits-store'
 
 const PROJECT = 'shop-0a1b2c3d'
 const EPIC = 'shop-checkout'
@@ -190,6 +190,10 @@ function type(view: EditorView, text: string): void {
 const done = () => screen.getByRole('button', { name: 'Done' })
 
 // ── Edit and Done ─────────────────────────────────────────────────────────────
+
+it('a line that opens with inline code of three backticks hides no section below it', () => {
+  expect(docSegments('# Spec\n\n```pnpm test``` runs it.\n\n## Waves\n\nOne.\n').map(({ heading }) => heading)).toContain('## Waves')
+})
 
 describe('«Edit» and «Done»', () => {
   it('«Edit» turns a section of the spec into its markdown in the editor, «Done» without a change shows it again and writes nothing', async () => {

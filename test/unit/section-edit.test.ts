@@ -41,6 +41,11 @@ describe('the section', () => {
     expect(findSection('# A\n\n## B\n\n## B\n', '## B')).toStrictEqual({ ok: false, reason: 'ambiguous' })
   })
 
+  it('a line that opens with inline code of three backticks begins no code block', () => {
+    const spec = ['# Spec', '', '```pnpm test``` runs it.', '', '## Waves', '', 'One.', ''].join('\n')
+    expect(sectionText(spec, '## Waves')).toContain('One.')
+  })
+
   it('a heading of a lower level stays in it; a higher one ends it', () => {
     const file = '# T\n\n## A\n\n### A.1\n\nx\n\n# U\n\ny\n'
     expect(sectionText(file, '## A')).toBe('## A\n\n### A.1\n\nx\n\n')

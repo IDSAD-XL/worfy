@@ -65,7 +65,7 @@ export interface DocSegment {
   text: string
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/u
 
 /**
