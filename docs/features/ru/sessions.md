@@ -567,6 +567,32 @@ tool-а. Запрос этого tool-а, вход которого имеет �
 Окно, которое перезагрузили, начинает карточку пустой. Когда Masking не смог проверить набранное, ответ не уходит, а карточка
 говорит почему, с «Send as is» ([Masking](masking.md), «Настройки, которые не читаются»).
 
+**Опросы.** Раунд вопросов `/grill-me`, `/grill-with-docs` или `/wayfinder` рисуется опросом в чате Session Claude Code и
+Product Session. Все вопросы раунда видны сразу: номер, текст и совет агента. Ответить можно тремя способами: «Yes» принимает
+совет, кнопка варианта выбирает вариант, поле «In your own words» принимает текст. Последнее действие заменяет прежнее, та же
+кнопка его снимает. Вариант становится кнопкой только там, где в сообщении видно, где каждый начинается и кончается; иначе
+варианты остаются в тексте. Заранее ничего не выбрано.
+
+«Yes to all advice» заполняет вопросы без ответа и ничего не отправляет. «Send answers» (⌘↩, Ctrl+Enter) отправляет одно
+обычное сообщение со всеми вопросами, пропущенные — как «no answer». Поле ввода и комментарии в нём не меняются. Ответ,
+набранный в поле ввода, работает, как раньше.
+
+| Потом | Опрос |
+|---|---|
+| Отвечен | Сложен до вопросов и ответов |
+| Агент ещё не взял сообщение | «Waiting to send» и «Open again» |
+| Человек написал другое | «Answered in the chat» и «Open again» |
+| Агент задал новый раунд | Сложен и больше не открывается |
+| Session не работает, экран только для чтения | Вопросы с неактивными кнопками и причиной |
+
+Щелчок по строке сложенного опроса показывает сообщение таким, каким его написал агент. Состояние видно из самой истории,
+поэтому другое окно и другая Machine показывают то же. Заполненное и не отправленное живёт в окне, пока его не перезагрузят.
+
+Когда worfy не уверен, что сообщение — раунд, оно остаётся текстом. Текстом остаётся и раунд, вопрос которого стоит слово в
+слово в том, что Session прочитала раньше (файл, сообщение человека), раунд в Session, где skill `grilling` не вызывали, в
+transcript-е Subagent-а и в Session Codex. Опрос — ответ словами, а не разрешение: команда всё равно спросит своё. Почему worfy
+читает формат skill-а: [ADR-0131](../../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
+
 **Окно, пропустившее запрос.** Окно, открытое или перезагруженное после того, как ушёл запрос или вопрос, спрашивает у main
 открытые и рисует их карточки, так что у Session в «needs permission» карточка есть всегда. Оно спрашивает один раз, когда
 показывает незакрытую Session, и в любом другом состоянии тоже, потому что background task может ждать ответа, пока сама
@@ -792,7 +818,7 @@ Ticket-а не изменятся `Status:` или `Blocked reason:` или по
 run-ов показывает свою последнюю ошибку, а Resume открывает вид Schedules. Schedule, которому нужен Accept, — строка
 Review, которая открывает вид Schedules. Product Session, которая кончила свой turn и ждёт вас (ни один её Subagent и ни
 один её background task не работают, и вы с тех пор ничего не написали), — строка Answer с её темой и первыми строками её
-последнего сообщения, которая её открывает; Ask уходит с вашим сообщением или когда её Node уходит в архив. Turn, который
+последнего сообщения (раунд вопросов — словами: «5 questions: Storage, Retries, …»), которая её открывает; Ask уходит с вашим сообщением или когда её Node уходит в архив. Turn, который
 кончился, пока ни одно окно не слушало Ask-и Project-а, не даёт Answer до конца её следующего turn-а. «N PRs need you»
 открывает Pull requests, «N checks are ready» — Acceptance. Ask самого Orchestrator-а — одна строка, и щелчок прокручивает
 разговор к его карточке; его Ask без карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если
@@ -1080,6 +1106,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
+| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
 | Masking в поле ввода: щит, его меню, меню замаскированного куска, превью, лист проверки длинной вставки; Send as is, открытый только для driver | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Node | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1147,6 +1174,8 @@ Session закрывается или останавливается с ошиб
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: побочные вопросы; второй — поверх настоящего SDK и подставного процесса.
+- `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
+  `test/unit/poll-in-transcript.test.tsx`, `test/e2e/poll.spec.ts`: опросы.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам;
   `test/unit/session-comment-paths.test.tsx`: каждый путь из Session и обратно с неотправленным комментарием.

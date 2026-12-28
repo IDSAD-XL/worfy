@@ -100,7 +100,7 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
 
   if (!open) {
     const waiting = sent && state.kind !== 'answered' && !delivered
-    const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : 'Not answered, newer questions are below'
+    const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : 'Newer questions are below'
     const reopens = refusal === null && (waiting ? state.kind !== 'replaced' : state.kind === 'chat' && state.last && answers === null)
     return (
       <section className="w-poll w-poll--folded" aria-label={roundInWords(round)} data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>

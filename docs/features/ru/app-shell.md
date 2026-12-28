@@ -843,6 +843,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 | Session | Choose the slash command | ⏎ | Enter |
 | Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
 | Session | Save the comment | ⌘↩ | Ctrl+Enter |
+| Session | Send the answers of a poll | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh с Terminal AI) | ⌘I | нет |
 
 Клавиши zoom отзываются ещё на `+` и `_`.

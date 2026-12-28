@@ -214,6 +214,9 @@ describe('limits', () => {
     expect(one(`Which?\n\n${lettersTo(MAX_OPTIONS)}`, '(a).').options).toHaveLength(MAX_OPTIONS)
     expect(one(`Which?\n\n${lettersTo(MAX_OPTIONS + 1)}`, '(a).').options).toEqual([])
     expect(one('Which?\n\n- (a) the only way', '(a).').options).toEqual([])
+    const ways = (count: number): string => Array.from({ length: count }, (_, i) => `- road ${i + 1}`).join('\n')
+    expect(one(`Which?\n\n${ways(MAX_OPTIONS)}`, 'Road 1.').options).toHaveLength(MAX_OPTIONS)
+    expect(one(`Which?\n\n${ways(MAX_OPTIONS + 1)}`, 'Road 1.').options).toEqual([])
   })
 
   it(`takes a label of ${MAX_LABEL} characters, whole, and none longer`, () => {

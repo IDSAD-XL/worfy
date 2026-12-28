@@ -9,8 +9,8 @@
   min-width: 0;
 }
 
-/* The text of the agent that is only blank lines in front of a code block's place draws nothing. */
 .w-poll {
+  container-type: inline-size;
   min-width: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-node);
@@ -89,6 +89,7 @@
 
 .w-poll__answer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-2);
   margin-top: 2px;
@@ -106,7 +107,8 @@
 
 /* One line, as tall as the button beside it, that grows with the text. */
 .w-poll__own {
-  flex: 1;
+  /* Under the button where its placeholder would not fit beside it. */
+  flex: 1 1 150px;
   min-width: 0;
   box-sizing: border-box;
   min-height: var(--row-height);
@@ -127,10 +129,15 @@
   outline-offset: 1px;
 }
 
+.w-poll__own:read-only {
+  background: var(--surface-raised);
+}
+
 /* In view while a question of the round is: the send button of a long round is one press away. */
 .w-poll__foot {
   position: sticky;
-  bottom: 0;
+  /* The log's own padding under it: no line of a question shows below the foot. */
+  bottom: calc(-1 * var(--space-3));
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
@@ -141,6 +148,18 @@
   border-top: 1px solid var(--border-strong);
   border-radius: 0 0 7px 7px;
   background: var(--surface-raised);
+}
+
+.w-product .w-poll__foot {
+  bottom: calc(-1 * var(--space-2));
+}
+
+/* Its buttons stand under each other there: it would cover a quarter of the chat. */
+@container (max-width: 299px) {
+  .w-poll__foot {
+    position: static;
+    padding-right: var(--space-3);
+  }
 }
 
 /* What takes the focus under the foot scrolls out from behind it. */
@@ -240,9 +259,51 @@
 
 .w-poll__pair {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
+  flex-direction: column;
+  flex: 1;
   min-width: 0;
+}
+
+/* A narrow chat: what the round asked and «Open again» go under the state, in line with its text. */
+@container (max-width: 459px) {
+  .w-poll--folded > .w-poll__line {
+    flex-wrap: wrap;
+    gap: 0;
+    padding-right: 0;
+  }
+
+  .w-poll__fold {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    padding-right: var(--space-3);
+  }
+
+  .w-poll__says {
+    flex: 1 1 60%;
+  }
+
+  .w-poll__count {
+    flex: none;
+  }
+
+  .w-poll__words {
+    flex: 1 1 100%;
+    padding-left: 18px;
+  }
+
+  .w-poll--folded > .w-poll__line > .w-button {
+    margin: -4px 0 4px 28px;
+  }
+}
+
+/* Where there is room, the answers stand in a column of their own. */
+@container (min-width: 460px) {
+  .w-poll__pair {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-3);
+  }
 }
 
 .w-poll__asked {

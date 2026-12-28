@@ -897,6 +897,7 @@ primary key is Ctrl, where macOS has ⌘.
 | Session | Choose the slash command | ⏎ | Enter |
 | Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
 | Session | Save the comment | ⌘↩ | Ctrl+Enter |
+| Session | Send the answers of a poll | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh with Terminal AI) | ⌘I | none |
 
 The zoom keys also answer to `+` and `_`.
