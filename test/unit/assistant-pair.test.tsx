@@ -367,6 +367,22 @@ describe('a break while the person is at work', () => {
     expect(ipc.invoke).toHaveBeenCalledWith('assistant.send', { text: 'Tell them more more' })
   })
 
+  it('the box is as tall as the words in it: the reason of a break is longer than what stood there (worfy-polish 584)', () => {
+    // As a browser counts it: the placeholder of an empty field too, about 24 characters a line at 240 px.
+    const tall = vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLTextAreaElement) {
+      return 8 + 18 * Math.ceil((this.value === '' ? this.placeholder : this.value).length / 24)
+    })
+    const machine = { id: MAC, name: 'Workstation-in-the-office-upstairs' }
+    const { rerender } = render(<AssistantPanel view={view({ home: home({ machine }) })} />)
+    expect(box()!.style.height).toBe('44px')
+    act(() => box()!.focus())
+    rerender(<AssistantPanel view={away({ kind: 'offline' }, { online: false, machine })} />)
+    expect([box()!.placeholder, box()!.style.height]).toEqual(['Workstation-in-the-office-upstairs cannot be asked now', '62px'])
+    rerender(<AssistantPanel view={view({ home: home({ machine }) })} />)
+    expect(box()!.style.height).toBe('44px')
+    tall.mockRestore()
+  })
+
   it('without the focus the box goes with the screen, and it leaves with the focus; another window in front takes it from nobody', () => {
     const { rerender } = render(<AssistantPanel view={view()} />)
     const offline = away({ kind: 'offline' }, { online: false })

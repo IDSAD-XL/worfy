@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 
 // The height of a field to write a message in: the Session view's field (MessageInput.tsx) and the Assistant's
 // (assistant/AssistantPanel.tsx). It is as tall as its text, up to FIELD_MAX_HEIGHT, and scrolls past that. The field's
@@ -13,13 +13,19 @@ function fit(element: HTMLTextAreaElement): void {
 }
 
 /**
- * Keeps `field` as tall as its `text`. Measured again when the field gets another width: the text wraps otherwise, and a
- * field that was hidden (the sidebar keeps its other sections mounted) had no height to measure.
+ * Keeps `field` as tall as its `text`, or its placeholder while it is empty. Measured again when the field gets another
+ * width: the text wraps otherwise, and a field that was hidden (the sidebar keeps its other sections mounted) had no height
+ * to measure.
  */
 export function useGrowingField(field: RefObject<HTMLTextAreaElement | null>, text: string): void {
+  const measured = useRef<{ text: string; placeholder: string } | null>(null)
+  // After each render: the placeholder is read from the field, for nothing else tells that it is another one.
   useLayoutEffect(() => {
-    if (field.current !== null) fit(field.current)
-  }, [field, text])
+    const element = field.current
+    if (element === null || (measured.current?.text === text && measured.current.placeholder === element.placeholder)) return
+    measured.current = { text, placeholder: element.placeholder }
+    fit(element)
+  })
   useLayoutEffect(() => {
     const element = field.current
     if (element === null || typeof ResizeObserver === 'undefined') return

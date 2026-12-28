@@ -217,7 +217,7 @@ tells of an earlier turn only once its Session goes on.
 
 **Chat** is the conversation. The user writes at any moment in the box at the foot ("Ask Assistant, or tell it what to
 change…"); Enter sends, Shift+Enter starts a new line. The box grows with its text to 200 pixels, as a Session's field
-does, then scrolls, and is one line again after a send. What is typed and not sent stays as its draft: it is there after
+does, then scrolls, and is small again after a send. An empty box is as tall as the hint in it: one line, or more in a narrow sidebar. What is typed and not sent stays as its draft: it is there after
 another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 its steps show what it does, and before the first one three dots show that it works. An answer that had not come when worfy quit shows "I was turned off before I
@@ -415,7 +415,8 @@ The settings of the Assistant are the home's: a duty turned on or off, a pause, 
 Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
 home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
 Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone, nor a card that changes
-a rule of a local-only Project, with the line of its Undo.
+a rule of a local-only Project, with the line of its Undo. A change of a Schedule or a Habit is a line of its Project: of a
+local-only one it stays too, also when the Schedule moves out of that Project or into it.
 
 **Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
 their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
@@ -457,6 +458,11 @@ The card says "A Session was started already, on the Canvas of Mac" and has **Op
 other can start. This holds while the Session Node is there: a closed or archived Session counts, a deleted one lets you
 start another. Only the Machine with that Canvas knows whether the Node is still there, so for a Session on the other
 Machine Prepare stays, and Start asks that Machine first. When it does not answer, nothing starts, and Start says so.
+The screen of the Machine the Assistant does not run on drops the words as soon as the Session is deleted from its own Canvas.
+
+A Session on a Machine that is in the pair no more, or of a Project that Machine has no more, counts as gone: the item is an
+ordinary one again, with the text worfy itself prepares for it. A text of the Assistant for such a Project has no Prepare any
+more; its why stays on the item.
 
 The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
 while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
@@ -895,14 +901,15 @@ carried it. A new event in it makes it wait again. After any other end its items
   start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
   counts unless such a cause ended it too. The next message of the user takes these items at once.
 - **The Session broke off or ran out of time.** One of its items may be the reason, so an hour later they go in groups of
-  half the size, one Session at a time, until the one that breaks them is alone. Of groups of one size, the one with an
-  urgent item goes first. For 20 items with one bad among them that takes 13 Sessions at most, for a break by chance two
+  half the size, one Session at a time, until the one that breaks them is alone. Of the groups of one halving the longer goes
+  first, and of two as long the one with an urgent item. For 20 items with one bad among them that takes 13 Sessions at most, for a break by chance two
   more. Each counts toward the daily limit. The groups go an hour apart. After more than six groups in a row broke without
   an answer the pause of all grows, up to a day. One bad item among 64 is found in six; several bad ones may take more, and
   the others wait longer then. Without this pause 20 bad urgent items would use up the wakes of the day.
 - **An item broke a Session alone.** It waits by itself: an hour after the first time, two hours after the second. The
   others do not wait longer for it, and go before it. At night an urgent one of this kind goes only while the wakes left of
-  the day are more than the groups that wait for work hours.
+  the day are more than the groups that wait for work hours. When no work hours start before midnight, nothing is kept: the
+  morning has the wakes of its own day.
 - **An item broke three Sessions alone.** It is not given up: it is tried once a day at most, also after a new event, and
   only while less than half of the daily limit is used (with a limit of 1 not at all).
 - **worfy was closed during the wake.** That is no failure: the items go once worfy runs again. A try past the daily limit
