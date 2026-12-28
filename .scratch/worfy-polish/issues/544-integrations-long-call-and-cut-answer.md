@@ -21,8 +21,10 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 
 - [ ] Каждый взятый пункт: test, красный без исправления. Пункт, который test-ом не подтвердился, назван в «Итоге» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-codex.test.ts test/contract/integrations-cut-answer.test.ts test/contract/mcp-http.test.ts` exit 1 before the fixes, exit 0 after · mac - · 26b227be39eb626fb61f3ec141aff5769714577f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on each of test/contract/integrations-cut-answer.test.ts, test/contract/mcp-http.test.ts, test/contract/integrations-codex.test.ts: exit 1 before the fixes, exit 0 after · mac - · 1b2d572dddc26af77b22f577d6d03b07a7f3788e
 - [ ] Страницы docs/features говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 26b227be39eb626fb61f3ec141aff5769714577f
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1b2d572dddc26af77b22f577d6d03b07a7f3788e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
