@@ -495,10 +495,14 @@ describe('the Project of an item', () => {
 
 describe('a message read again', () => {
   it('glued into its item on the same day carries the newer message', async () => {
-    const { core, run } = setup(fakeClaude([resultOf([entry(1)])]))
+    // A Jira change: the id of a Slack message holds its time, so that one never changes.
+    const read = (over: Record<string, unknown>, deps: Partial<SourceCheckDeps> = {}) => {
+      const made = setup(fakeClaude([resultOf([entry(1, { source: 'jira', ...over })])]), deps)
+      return { ...made, run: () => sourceCheckRun({ ...RECIPE, kind: 'jira' }, made.deps)({ kind: 'jira', since: SINCE, now: NOW }) }
+    }
+    const { core, run } = read({})
     await run()
-    const again = setup(fakeClaude([resultOf([entry(1, { at: '2026-11-25T12:30:00Z', author: 'Dana Edited' })])]), { core })
-    await again.run()
+    await read({ at: '2026-11-25T12:30:00Z', author: 'Dana Edited' }, { core }).run()
     expect(core.items(null)).toEqual([expect.objectContaining({ events: 2, lastAt: Date.parse('2026-11-25T12:30:00Z'), message: expect.objectContaining({ at: '2026-11-25T12:30:00Z', author: 'Dana Edited' }) })])
   })
 })

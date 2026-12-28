@@ -508,8 +508,9 @@ is off checks nothing.
   not red. In both cases the newer run must have started no earlier than the cancelled or failed check ended; a run that
   went beside it changes nothing. A later check that was skipped or cancelled changes nothing. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
   the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green. A
-  branch red at every one of the last 20 commits that says something, with older commits not read, does not show since
-  when it is red. The item worfy has stays as it is then, also a dismissed one, until a check reads the branch green; when
+  red branch shows since when it is red only when each check that failed in the first red commit passed in an earlier one of
+  the last 20, or was not in CI there yet, or when the branch has fewer commits. A push of documents that skipped the
+  failed check does not show it. Without a start seen, the item worfy has stays as it is then, also a dismissed one, until a check reads the branch green; when
   worfy has none, the new item names no PR.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
@@ -526,7 +527,9 @@ then counts as failed.
 show a message late, and this computer's clock may be up to 5 minutes ahead of the source's. When the last success lies
 in the future, because the clock was set back, the check looks one day back. A message read again gives nothing new,
 whatever Project the check names for it this time, and stays dismissed or closed; one changed since stays in the Project
-it is in. An answer holds up to 30 entries; when more came, the next check goes on from the newest of them. When 30 or
+it is in. A Slack message is known by its id alone, which holds its time. The search in Jira itself goes 10 minutes further
+back, since Jira counts from the moment of the search by its own clock; the check leaves out what is older than the time
+above. An answer holds up to 30 entries; when more came, the next check goes on from the newest of them. When 30 or
 more are of one moment, it goes on after that moment: more of that moment may be missed, and the log says so.
 
 **Failures.** A check of Slack or Jira fails when the connector is not there or waits for a sign-in to claude.ai, the

@@ -83,12 +83,15 @@ const keyOf = (source: AttentionSource | 'condition', id: string, revision: stri
 /** Two reads of one message tell its time alike to the second: a call may leave the fraction out. */
 const SAME_TIME_MS = 1000
 
-/** Whether `file` took the message of `event` as it is: its id at its time, in whatever form of ISO 8601 (a build before worfy-polish 533 kept the call's own). */
+/**
+ * Whether `file` took the message of `event` as it is: its id at its time, in whatever form of ISO 8601 (a build before
+ * worfy-polish 533 kept the call's own). The id of a Slack message holds its time, so a time read otherwise changes nothing.
+ */
 function tookMessage(file: AttentionFile, event: AttentionEvent): boolean {
   if (file.seen[keyOf(event.source, event.id, event.revision)] !== undefined) return true
   const head = keyOf(event.source, event.id, '')
   const at = Date.parse(event.revision)
-  return Object.keys(file.seen).some((key) => key.startsWith(head) && Math.abs(Date.parse(key.slice(head.length)) - at) < SAME_TIME_MS)
+  return Object.keys(file.seen).some((key) => key.startsWith(head) && (event.source === 'slack' || Math.abs(Date.parse(key.slice(head.length)) - at) < SAME_TIME_MS))
 }
 
 /** Messages of one id on two sites are two messages: two Jira sites may each have an `OPS-7`. */
@@ -287,6 +290,9 @@ export class AttentionCore {
     const glue = givenGlue ?? (given.message === undefined ? undefined : glueOfMessage(given.message))
     const event = given.message === undefined || glue === undefined ? given : this.placed(given, glue)
     if (event === null) return null
+    // The other scopes a message stirs are written before it is taken: were one refused after it, the message would be a
+    // repeat after a restart, and the snooze it ends would never end.
+    for (const scope of this.stir(event)) if (scope !== event.projectId) this.save(scope, this.load(scope))
     const file = this.load(event.projectId)
     const key = keyOf(event.source, event.id, event.revision)
     if (file.seen[key] !== undefined) return null
@@ -335,9 +341,7 @@ export class AttentionCore {
     // idempotent: the only one, a Project's rules (duties/app.ts), names a condition by the rule, subject and
     // revision, and expect() replaces a condition of the same id and never re-arms a raised one.
     try {
-      this.batch(() => {
-        for (const scope of new Set([event.projectId, ...this.stir(event)])) this.dirty.add(scope)
-      })
+      this.save(event.projectId, file)
     } finally {
       for (const taker of this.takers) taker(item)
     }

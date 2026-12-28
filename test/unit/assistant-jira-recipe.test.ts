@@ -114,14 +114,16 @@ describe('the Jira recipe', () => {
 
   it('asks for the changes in the user’s issues since the last check, a few minutes earlier for the search’s delay', () => {
     const task = JIRA_RECIPE.task({ since: SINCE, now: NOW })
-    expect(task).toContain('since 2026-11-25T12:00:00.000Z')
+    expect(task).toContain('since 2026-11-25T11:55:00.000Z')
+    // One start for the whole text: the time of the last check itself is not in it.
+    expect(task).not.toContain('2026-11-25T12:00:00.000Z')
     expect(task).toMatch(/assign/u)
     expect(task).toMatch(/report/u)
     expect(task).toMatch(/watch/u)
     expect(task).toContain('assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()')
-    // An hour and the overlap, as minutes before the search runs: no time zone of the Jira site in it.
+    // An hour, the overlap and the margin, as minutes before the search runs: no time zone of the Jira site in it.
     expect(JIRA_SEARCH_OVERLAP_MS).toBe(5 * 60_000)
-    expect(task).toContain('updated >= -65m')
+    expect(task).toContain('updated >= -75m')
     expect(task).toContain(`at or after ${new Date(SINCE - JIRA_SEARCH_OVERLAP_MS).toISOString()}`)
     expect(task).toMatch(/Leave out the changes the user made/u)
     // The item's form: an offset with a colon, ids by the issue key, the issue as its Ticket.

@@ -536,6 +536,23 @@ describe('a condition whose start its source cannot see (worfy-polish 533)', () 
     expect(states()).toEqual([['c1', state]])
   })
 
+  it('that it is over is on the disk: a restart after the end does not forget it', () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const root = dataRoot()
+    const first = coreOver(root, time.now)
+    const see = (core: AttentionCore, revision: string, ongoing: boolean): void => {
+      core.expect({ source: 'ci', id: subject.id, revision, projectId: PROJECT, subject, kind: 'main-red', text: revision, quietMs: 30 * MIN, ongoing })
+      time.add(HOUR)
+      core.tick()
+    }
+    see(first, 'c1', false)
+    first.mark(PROJECT, first.items(PROJECT)[0]!.id, 'dismissed')
+    first.resolve(PROJECT, subject)
+    const later = coreOver(root, time.now)
+    see(later, 'c30', true)
+    expect(later.items(PROJECT).map((item) => item.revision)).toEqual(['c1', 'c30'])
+  })
+
   it('raises anew once the condition was over, also when the item was dismissed', () => {
     const { core, see, states } = setup()
     see('c1', false)

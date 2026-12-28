@@ -121,7 +121,7 @@ export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): 
   return async ({ since, now }) => {
     const listed = await deps.listConnectors((name) => recipe.isConnector(name)).catch((error: unknown) => failAt('listing the claude.ai connectors', error))
     const connectors = listed.filter((each) => recipe.isConnector(each.name))
-    const connector = connectors.find((each) => each.status === 'connected') ?? connectors[0]
+    const connector = connectors.find((each) => each.status === 'connected') ?? connectors.find((each) => each.status !== 'disabled') ?? connectors[0]
     // Another of the source that waits for its sign-in fails the check too: it may be the one read until now, and reading
     // only the other would move `since` past its changes. One the person turned off is not missed.
     const off = connectors.find((each) => each !== connector && each.status !== 'connected' && each.status !== 'disabled')
