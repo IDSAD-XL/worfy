@@ -65,7 +65,7 @@ not_carried() { # not_carried <name> <the reason>
         && ok "$1 -> not carried, exit 1" || bad "$1: exit $rc: $(said) posted [$(cat "$GHD/posted" 2>&1)]"
 }
 rebased other-change more.txt "one more line"
-not_carried "the PR's change differs on the new head" "the head moved from ${OLD:0:8} to ${NEW:0:8} and the PR's change differs"
+not_carried "the PR's change differs on the new head" "the head moved from ${OLD:0:8} to ${NEW:0:8} and the PR's change differs: the new head needs a review of its own"
 for state in failure pending; do
     rebased "old-$state"; echo "{\"review\":\"$state\"}" >"$GHD/status-$OLD.json"
     not_carried "the head before the rebase had review $state" "review is missing on ${NEW:0:8}"
@@ -90,6 +90,12 @@ carry
 # --- land cannot say: exit 2, no status -------------------------------------------------------------------------------
 rebased down; touch "$GHD/gh-down"; carry
 [ "$rc" = 2 ] && grep -q '^#1 unverified: ' "$W/out" && ! posted && ok "gh does not answer -> exit 2" || bad "gh down: exit $rc: $(said)"
+rebased refused; touch "$GHD/post-fail"; carry
+[ "$rc" = 2 ] && grep -q "^#1 unverified: review could not be carried to ${NEW:0:8}: gh exit 1: HTTP 502" "$W/out" && ! posted && ok "GitHub refuses the write of the mark -> exit 2" || bad "refused write: exit $rc: $(said)"
+rm -f "$GHD/post-fail"; carry
+[ "$rc" = 0 ] && posted && ok "the same block once more, GitHub answers -> carried" || bad "after the refused write: exit $rc: $(said)"
+rebased gone; OLD=1111111111111111111111111111111111111111; carry
+[ "$rc" = 2 ] && grep -q "^#1 unverified: the head moved from 11111111 to ${NEW:0:8}, and git has not got both to compare" "$W/out" && ! posted && ok "a head git cannot fetch -> exit 2" || bad "a head not fetched: exit $rc: $(said)"
 rebased batch; echo '{"workflow":{"ci":"batch"}}' >"$GHD/profile.json"; carry
 [ "$rc" = 2 ] && grep -q '^#1 unverified: workflow.ci is "batch"' "$W/out" && ! posted && ok "workflow.ci batch -> exit 2, no mark" || bad "batch: exit $rc: $(said)"
 rebased usage

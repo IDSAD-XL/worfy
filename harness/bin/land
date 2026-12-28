@@ -541,13 +541,13 @@ function haveCommit(st, sha, n) {
     return run([GIT, []], ["cat-file", "-e", `${sha}^{commit}`], st.repo).code === 0
 }
 // The review and the list of checks are the orchestrator's for the head it verified (prs[].head). Another head
-// passes only when the PR's change is the same on it: a rebase with nothing new.
-function sameChange(st, pr, head) {
+// passes only when the PR's change is the same on it: a rebase with nothing new. then — what to do when it differs.
+function sameChange(st, pr, head, then = "verify the new head and put it in the state file") {
     const old = pr.head
     if (!old || old === head) return
-    if (!haveCommit(st, old, pr.number) || !haveCommit(st, head, pr.number)) throw new Wait(`the head moved from ${short(old)} to ${short(head)}, and git has not got both to compare`)
+    if (!haveCommit(st, old, pr.number) || !haveCommit(st, head, pr.number)) throw unread(`the head moved from ${short(old)} to ${short(head)}, and git has not got both to compare`)
     if (prDiff(st, old) !== prDiff(st, head))
-        throw new Wait(`the head moved from ${short(old)} to ${short(head)} and the PR's change differs: verify the new head and put it in the state file`)
+        throw new Wait(`the head moved from ${short(old)} to ${short(head)} and the PR's change differs: ${then}`)
 }
 const red = (state) => (state === "failure" || state === "error" ? "red" : "waits")
 // The `review` mark on the head. carry — a head with no `review` status at all may get the verified head's
@@ -564,7 +564,7 @@ function reviewed(st, pr, head, marks, carry) {
                 throw new Wait(`review is missing on ${short(head)}: the PR changes nothing outside ${st.tickets_root || ".scratch"}, so the mark of ${short(old)} is not carried`)
             const description = `carried from ${short(old)}: the PR diff outside ${st.tickets_root || ".scratch"} is unchanged`
             const r = gh(st, ["api", "-X", "POST", `repos/{owner}/{repo}/statuses/${head}`, "-f", "state=success", "-f", "context=review", "-f", `description=${description}`])
-            if (r.code !== 0) throw new Wait(`review could not be carried to ${short(head)}: gh exit ${r.code}: ${firstLine(r.err)}`)
+            if (r.code !== 0) throw unread(`review could not be carried to ${short(head)}: gh exit ${r.code}: ${firstLine(r.err)}`)
             log(`#${pr.number}: review ${description}, now on ${head}`)
             return
         }
@@ -2462,7 +2462,7 @@ async function carryReview(argv) {
         if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
         if (v.headRefOid !== to) return say(1, `waits: the PR's head is ${short(v.headRefOid)}, not ${short(to)}`)
         const pr = { number: Number(args.n), head: from }
-        sameChange(st, pr, to)
+        sameChange(st, pr, to, "the new head needs a review of its own")
         reviewed(st, pr, to, statuses(st, to), true)
         return say(0, `review is success on ${to}`)
     } catch (e) {
