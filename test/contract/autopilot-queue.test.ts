@@ -1203,6 +1203,46 @@ describe('the queue of a run over stand-ins', () => {
     expect(s.autopilot.state(PROJECT).queue).toEqual([{ epic: 'alpha', status: 'running' }])
   })
 
+  it('a removal that waits for the Wave\'s end is taken back by an add of it: the Epic keeps its place in a full queue (worfy-polish ticket 570)', async () => {
+    const epics = Array.from({ length: MAX_QUEUE_EPICS }, (_, index) => `e${index}`)
+    const s = stand({ epics, hold: true })
+    await s.autopilot.start(PROJECT, 'e0', { epics })
+    await until(() => s.out.waves.length === 1, 'the first Wave')
+    await s.autopilot.editQueue(PROJECT, { remove: 'e1' })
+    await s.autopilot.editQueue(PROJECT, { add: 'e1' })
+    s.out.finish()
+    await until(() => s.out.waves.length === 2, 'the next Epic\'s Wave')
+    expect(s.said()).toEqual([
+      'wave-started e0',
+      'queue-edited e0 {"kind":"queue-edited","add":[],"remove":["e1"]}',
+      'queue-edited e0 {"kind":"queue-edited","add":[],"remove":[]}',
+      'wave-finished e0',
+      'epic-finished e0 done',
+      'epic-started e1 2/10',
+      'wave-started e1',
+    ])
+    expect(s.autopilot.state(PROJECT).queue?.map((each) => each.epic)).toEqual(epics)
+    await s.autopilot.forceStop(PROJECT)
+  })
+
+  it('taken back and removed again, the Epic leaves the queue; a refused edit takes nothing back (worfy-polish ticket 570)', async () => {
+    const s = stand({ hold: true })
+    await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
+    await until(() => s.out.waves.length === 1, 'the first Wave')
+    await s.autopilot.editQueue(PROJECT, { remove: 'beta' })
+    await s.autopilot.editQueue(PROJECT, { add: 'beta' })
+    await s.autopilot.editQueue(PROJECT, { remove: 'beta' })
+    await expect(s.autopilot.editQueue(PROJECT, { add: 'beta', remove: 'alpha' })).rejects.toThrow()
+    s.out.finish()
+    await s.stopped()
+    expect(s.said().slice(-4)).toEqual([
+      'wave-finished alpha',
+      'queue-changed alpha {"kind":"queue-changed","removed":["beta"]}',
+      'epic-finished beta removed',
+      'run-stopped alpha no-ready-wave',
+    ])
+  })
+
   it('a run over named Tickets takes no other Epic', async () => {
     const s = stand({ hold: true })
     await s.autopilot.start(PROJECT, 'alpha', { tickets: [1] })
