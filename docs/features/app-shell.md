@@ -140,6 +140,11 @@ over every Project, so the click opens no Project. With no row in any of those g
 check". Its rail badge is the number of Ready to check of the Projects the switcher shows: under "All Projects" it is
 the number the Acceptance View button counts.
 
+**The Sessions section** lists the live Sessions, then the finished ones of the open Project in the group "Finished", each
+with Archive: see [Sessions](sessions.md#session). "New session" and "Product Session" open the new Session at once.
+In a sidebar narrower than 264 pixels "All Projects" or the Project's name takes a line of its own under the heading, and
+the two buttons stand under each other once they do not fit side by side, so each reads whole.
+
 In another Project's group, a Session shows the name Claude Code gives it, else "Session <id>", and "terminal" or
 "desktop". That Project's Canvas is not read, so its worfy Sessions are not marked "worfy" there. "New session", "Product
 Session" and History work with the open Project.
@@ -777,6 +782,8 @@ Some rows exist only in some states:
 
 - Process gate queue: only on the Machine whose Profile gives it the role `serve` of the cross-machine gate. Its detail
   counts the waiting PRs and the age of the oldest.
+- New session and New Product Session: the new Session opens in the Session view with the focus in its field
+  ([Sessions](sessions.md#session)).
 - Run wave and Ship ticket: only where the Epic frame or the Ticket has that button.
 - Open changes `<epic>/<NN>`: for a Ticket with a worktree branch, a `Branch:` line or in work, the Ticket in the detail.
   It opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window, as the button Changes of the

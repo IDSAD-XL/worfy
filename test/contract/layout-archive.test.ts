@@ -594,8 +594,8 @@ describe('the read-only screen of a Linked machine (ADR-0066)', () => {
 })
 
 /** Starts the app's archiver under `settings`; its run at start archives nothing under «Never». Stopped after the test. */
-function appArchiver(settings: AutoArchiveDeps['settings'] = () => ({ idleMs: null, ticketDone: true })): void {
-  const stop = startAppArchiver(archiver({ settings }), 3_600_000)
+function appArchiver(settings: AutoArchiveDeps['settings'] = () => ({ idleMs: null, ticketDone: true }), overrides: Partial<AutoArchiveDeps> = {}): void {
+  const stop = startAppArchiver(archiver({ settings, ...overrides }), 3_600_000)
   onTestFinished(stop)
 }
 
@@ -657,6 +657,50 @@ describe('«Archive finished sessions now» (worfy-canvas ticket 08, ADR-0076, p
 
     expect(await historyOf(PROJECT).redo()).toBe(true)
     expect(nodes().filter(isArchived).map((node) => node.archived?.batch)).toEqual(['now-1', 'now-1'])
+  })
+})
+
+describe('«Archive all» of the sidebar (worfy-polish ticket 553)', () => {
+  const product = (sessionId: string, x: number): LayoutOpInput => ({
+    op: 'create',
+    node: { id: `session:${sessionId}`, kind: 'session', x, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude', kind: 'product', sessionId } },
+  })
+  const all = () => call('layout.archiveCandidates', { projectId: PROJECT, all: true })
+
+  it('takes every finished Session, however fresh, a Product Session too; not a kept, a pinned or a live one, nor one archived already', async () => {
+    for (const [index, id] of ['fresh', 'kept', 'pinned', 'live', 'run', 'gone'].entries()) apply(sessionNode(id, index * 400, 0))
+    apply(product('p', 2800))
+    apply({ op: 'keep', id: 'session:kept', keep: true })
+    apply({ op: 'pin', id: 'session:pinned', pinned: true, x: 0, y: 0, w: 300, h: 120 })
+    apply({ op: 'archive', batch: 'before', nodes: [{ id: 'session:gone', rule: 'idle' }] })
+    world.history = transcripts(['fresh', 0], ['kept', HOUR], ['pinned', HOUR], ['live', HOUR], ['run', HOUR], ['gone', HOUR], ['p', HOUR])
+    world.live = () => Promise.resolve([{ sessionId: 'live', status: 'idle' }])
+    appArchiver(undefined, { running: () => new Set(['run']) })
+    expect(await all()).toEqual({ ok: true, value: [{ id: 'session:fresh', sessionId: 'fresh', rule: 'idle' }, { id: 'session:p', sessionId: 'p', rule: 'idle' }] })
+    expect(nodes().filter(isArchived).map((node) => node.id)).toEqual(['session:gone'])
+  })
+
+  it('takes a Session a restart cut off, and leaves one whose queue still waits after it', async () => {
+    apply(sessionNode('cut'))
+    apply(sessionNode('queued', 400, 0))
+    appArchiver(undefined, { waiting: () => new Set(['session:cut', 'session:queued']), messageWaits: (projectId, nodeId) => projectId === PROJECT && nodeId === 'session:queued' })
+    expect(await all()).toEqual({ ok: true, value: [{ id: 'session:cut', sessionId: 'cut', rule: 'idle' }] })
+  })
+
+  it('offers nothing when the worktrees could not be listed: a Session running in one would look finished', async () => {
+    apply(sessionNode('a'))
+    let failures = 0
+    world.live = () => {
+      failures += 1
+      return Promise.resolve([])
+    }
+    appArchiver(undefined, { worktreeFailures: () => failures })
+    expect(await all()).toEqual({ ok: true, value: [] })
+  })
+
+  it('is refused for a Project that is not of this Machine', async () => {
+    appArchiver()
+    expect(await call('layout.archiveCandidates', { projectId: 'other-00000000', all: true })).toMatchObject({ ok: false })
   })
 })
 
@@ -879,6 +923,23 @@ describe('review debt of Wave 1 (worfy-canvas ticket 16; ADR-0076, Amendments)',
     apply({ op: 'moveMany', moves: [{ id: 'session:a', x: 0, y: 3000 }] }, 'screen-1')
     expect(nodeOf('session:a')?.touchedAt).toEqual(expect.any(Number))
     expect(nodeOf('session:b')?.touchedAt).toBeUndefined()
+  })
+
+  // What held long finished Sessions on the Canvas (worfy-polish ticket 553): the undo went without `arrange`, so main
+  // counted it as the person's work with every Node, and the 24 h began again for each.
+  it('⌘Z of a layout command does not set touchedAt either: a Session finished 30 h ago still goes with the next run', async () => {
+    const { applyRecorded, historyOf, resetHistories } = await import('../../src/renderer/canvas/history')
+    resetHistories()
+    appArchiver()
+    apply(sessionNode('a'))
+    apply(sessionNode('b', 400, 0))
+    world.history = transcripts(['a', 30 * HOUR], ['b', 30 * HOUR])
+    const tidy: LayoutOpInput = { op: 'moveMany', arrange: true, moves: [{ id: 'session:a', x: 0, y: 2000 }, { id: 'session:b', x: 400, y: 2000 }] }
+    expect(await applyRecorded(PROJECT, tidy, ipcChannel())).toBeUndefined()
+    expect(await historyOf(PROJECT).undo()).toBe(true)
+    expect(nodeOf('session:a')).toMatchObject({ x: 0, y: 0 })
+    expect(nodes().map((node) => node.touchedAt)).toEqual([undefined, undefined])
+    expect(await archiver().run({ id: PROJECT, path: repo })).toBe(2)
   })
 
   it('a Session Node without a transcript: the first run starts its clock (touchedAt, without a screen), a run past the threshold archives it', async () => {

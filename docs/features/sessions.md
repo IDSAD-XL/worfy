@@ -151,11 +151,16 @@ stays readable and is not continued; "New session" starts the conversation over 
 **Picking the Vendor and signing in.** "New session" in the sidebar opens the list "New session on", Settings → Vendors holds
 each Vendor's sign-in, and a badge shows each Session's Vendor: all three are on [Vendors](vendors.md).
 
+**A new Session opens at once.** "New session" and "Product Session" of the sidebar, and their commands of the Command
+palette, show the Session view of the new Session with the focus in its input field. Its Node stands on the Canvas as
+before. A refusal says its reason where it was asked for, the section or the palette, and changes no view. If you went to
+another Project before the Session was there, you stay where you are, and the Session waits on its Canvas. A dialog or the
+Command palette you opened meanwhile keeps the focus. A Session that a Schedule, Autopilot or an agent starts changes no view.
+
 **Product Session.** A Product Session is a Session of kind `product`: the Product owner's advisor, apart from the
 development Sessions. It starts from the "Product Session" button of the sidebar's Sessions section, next to "New session"
 under its header, and from the command "New Product Session" of the Command palette. It offers no Vendor: a Product Session runs on Claude Code only, and `sessions.new`
-refuses any other Vendor with `Product Session runs on Claude Code only`. The new Session opens in the Session view at
-once. Its Node stays a Session Node on the Canvas, with the label "Product Session" under its header, and its name says
+refuses any other Vendor with `Product Session runs on Claude Code only`. Its Node stays a Session Node on the Canvas, with the label "Product Session" under its header, and its name says
 "Product Session" where a plain one says "Session" ("New Product Session" before its Session has an id).
 Its screen, its limits, the Mind map, the critic and the share of accepted advice are on the page
 [Product Session](product-session.md).
@@ -414,6 +419,24 @@ Machine follow, each Project under its name. A click on one opens its Project fi
 [App shell](app-shell.md)). Its rail icon counts the busy Sessions of the Projects the switcher shows. The history popover lists up to 100 past Sessions, newest first, each with Show and Resume, and its source: worfy,
 desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has. The title is the last
 custom title, then the AI title, then the first prompt.
+
+**Finished Sessions in the sidebar.** Under the live Sessions of the open Project stands the group "Finished": its
+Sessions that have a Node on the Canvas and no running process, without the Orchestrator, the one that wrote last first.
+A row shows the name and when the Session last wrote, such as "3 days ago"; a click opens it as a live row does. The first
+five show, "Show N more" the rest. As a Session ends, the window reads the history again, so its row comes first with the
+time of its last record; a Codex Session's time follows within about half a minute. The group is not there with nothing finished, "N live" and the badge do not count it,
+and the other Projects under "All Projects" have none. A Codex thread that changed within the last 10 minutes is not in
+it: it may still run in its terminal.
+
+The box icon beside a row is Archive: the Session leaves the Canvas and nothing is deleted, as with Archive on its Node
+([Canvas](canvas.md#node-and-layout), Archive). It is one step of ⌘Z, and the focus goes on to the next row. "Archive all"
+in the group's heading takes every one that can go, the rows not shown too, whatever its age, as one step of ⌘Z, with the
+toast "Archived N finished sessions" and Undo. A Session the automatic archive leaves says why: "kept", "pinned",
+"Product Session", or "interrupted" when a restart cut it off. The first two cannot be archived until you take Keep or the
+pin away, so their icon is inactive and says so; the icon takes the other two. "Archive all" leaves a Session with a
+message that waits since a restart, and says so when none could go. When an Undo is refused, ⌘Z still has the step. On a
+read-only screen of a Linked machine every Archive is inactive with the usual
+reason.
 
 **Where a Session was started.** The history and the read-only view of a Session ([Transcripts](transcripts-and-usage.md))
 go by one rule. A Session worfy runs or has a Node of is worfy's. So is a finished one the Agent SDK wrote that no Node
@@ -1038,6 +1061,8 @@ for a process also asks the system.
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| A new Session opened at once, the focus in its field | `src/renderer/session/new-session.ts`, `src/renderer/session/field-focus.ts` |
+| The group "Finished" of the sidebar | `src/renderer/session/finished-sessions.ts`, `src/renderer/session/FinishedSessions.tsx`, `src/renderer/canvas/archive-now.ts` |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
@@ -1115,6 +1140,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
+- `test/unit/finished-sessions.test.tsx`: the group "Finished" of the sidebar, and a new Session that opens at once.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

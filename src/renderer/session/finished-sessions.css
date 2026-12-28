@@ -1,0 +1,80 @@
+/*
+ * The group «Finished» of the sidebar's section Sessions (FinishedSessions.tsx, worfy-polish ticket 553). A row has two
+ * lines, the name and under it when the Session last wrote and why it stays, so a name keeps the width of a 240 px
+ * sidebar; its Archive stands beside the row's button, not in it.
+ */
+.w-finished {
+  margin-top: var(--space-2);
+}
+
+.w-finished__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 24px;
+  padding: 0 8px;
+}
+.w-finished__heading {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-11);
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-finished__all.w-button,
+.w-finished__more.w-button {
+  --button-height: 20px;
+  font-size: var(--text-11);
+}
+
+.w-finished__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-finished__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 2px;
+}
+.w-finished__row.w-row {
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  height: auto;
+  min-height: 38px;
+  padding: 3px 8px;
+  text-align: left;
+}
+.w-finished__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-13);
+  line-height: 17px;
+  color: var(--text);
+}
+.w-finished__facts {
+  font-size: var(--text-11);
+  line-height: 14px;
+  color: var(--text-muted);
+}
+/* Why it stays is read whole: with no room after the time it takes a line of its own. */
+.w-finished__stays {
+  white-space: nowrap;
+}
+.w-finished__archive.w-button {
+  --button-height: var(--button-height-m);
+}
+.w-finished__more.w-button {
+  margin: 2px 8px 0;
+}
