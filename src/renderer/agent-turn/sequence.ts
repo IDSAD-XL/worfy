@@ -13,8 +13,8 @@
 // - FOLD_REPEATS_AT or more calls of one tool by the same caller in a row, each a short answer that went well, fold
 //   into one row `Read ×14`, which opens on a click.
 // - A Subagent's steps (the turns of its own transcript) go into the section their time falls in. What came after the
-//   next message of the person (`next`) is marked so: a Subagent may end after it. A step with no result of a Subagent
-//   that ended runs no more: it ends with it.
+//   next message of the person (`next`) is marked so: a Subagent may end after it. A step with no result ends with its
+//   Subagent, when it began by that end: one that began later is of a Subagent the Agent went on with, and runs.
 // - A call that ended with no result (its agent's process stopped) answers with an arrow that says so.
 // - A wait for the person is a dashed arrow from the Agent to You; a compaction a band across every lane (ticket 05).
 //   The wait from the journal of states is apart from the call it held (ticket 07): the call answers in its own time,
@@ -200,8 +200,8 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
     for (const own of turns ?? []) {
       for (const section of own.sections) {
         for (const call of section.calls) {
-          const cut = ended !== null && call.end === null && call.isError === null
-          const step = stepOf(cut ? { ...call, end: Math.max(ended, call.start ?? ended) } : call, subagentLane(taskId))
+          const cut = ended !== null && call.end === null && call.isError === null && (call.start ?? ended) <= ended
+          const step = stepOf(cut ? { ...call, end: ended } : call, subagentLane(taskId))
           const at = sectionOfTime(step.start)
           const list = extra.get(at)
           if (list === undefined) extra.set(at, [step])

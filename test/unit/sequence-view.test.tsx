@@ -470,6 +470,20 @@ describe('sequenceOf: the rows drawn', () => {
     expect(step({ ...turn, subagents: turn.subagents.map((each) => ({ ...each, end: null })) })).toMatchObject({ end: null })
   })
 
+  // The Agent goes on with a Subagent by a message: its next call begins after the end the turn holds, and runs.
+  it.each([
+    ['after a restart', { type: 'state', state: 'starting', error: null, at: s(8) } as AgentEvent],
+    ['after its report, in the same process', ended('task-1', 'ag', s(8))],
+  ])('a command that runs now of a Subagent gone on with %s reads as running, the one it left as ended (worfy-polish 537)', (_when, end) => {
+    const events: AgentEvent[] = [prompt('go', s(0)), { type: 'state', state: 'busy', error: null, at: s(0) }, use('ag', 'Agent', { description: 'x' }, s(1)), started('task-1', 'ag', s(1)), done('ag', 'Launched', s(1.2)), end]
+    const turn = agentTurns(events)[0]!
+    expect(turn.subagents.map((each) => each.end)).toEqual([s(8)])
+    const own = agentTurns([prompt('look', s(1)), use('old', 'Bash', { command: 'pnpm lint' }, s(8)), use('new', 'Bash', { command: 'pnpm test' }, s(20))])
+    const { steps } = sequenceOf(turn, [{ taskId: 'task-1', turns: own }], { next: null })
+    expect(steps.get('old')).toMatchObject({ end: s(8), isError: null })
+    expect(steps.get('new')).toMatchObject({ start: s(20), end: null, isError: null })
+  })
+
   it('a step of a Subagent before the turn’s first section lands in the first one', () => {
     const { turn } = answer()
     const layout = sequenceOf(turn!, [{ taskId: 'task-1', turns: null }], { next: null })

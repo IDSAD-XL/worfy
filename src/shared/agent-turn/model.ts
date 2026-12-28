@@ -284,11 +284,15 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   }
   // The gaps of QUIET_MARK_MS or more between two records of a section, by turn: a file's quiet stretches (fileQuiet).
   const gaps = new Map<number, TurnQuiet[]>()
+  // The times of the records of each turn, by its index: only for a journal that tells of a process that was gone.
+  const records: number[][] = []
+  const keepsRecords = (options.journal?.gone?.length ?? 0) > 0
   let toldQuiet = false
   const touch = (at: number | null): void => {
     if (at === null) return
     const turn = turns.at(-1)
     if (turn === undefined) return
+    if (keepsRecords) (records[turn.index] ??= []).push(at)
     turn.end = Math.max(turn.end ?? at, at)
     const section = turn.sections.at(-1)
     if (section === undefined || section.closed) return
@@ -452,7 +456,7 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   }
 
   const lastTurn = turns.length - 1
-  if (options.journal?.gone !== undefined) endGone(turns, options.journal.gone)
+  if (options.journal?.gone !== undefined) endGone(turns, options.journal.gone, records)
   for (const { subagent, turn, nested } of tasks.values()) {
     if (nested) continue
     const endTurn = subagent.end === null ? lastTurn : turnAt(turns, subagent.end)
@@ -461,7 +465,8 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   const { journal } = options
   placeWaits(turns, [...(options.waits ?? []), ...(journal?.waits ?? [])])
   if (journal !== undefined) placeJournal(turns, journal)
-  if (!live && !toldQuiet) for (const turn of turns) if (turn.journal) turn.quiet.push(...fileQuiet(turn, gaps.get(turn.index) ?? [], journal?.gone ?? []))
+  const away = awayOf(turns, journal?.gone ?? [], records)
+  if (!live && !toldQuiet) for (const turn of turns) if (turn.journal) turn.quiet.push(...fileQuiet(turn, gaps.get(turn.index) ?? [], away))
   return turns.map((turn, index) => ({
     ...turn,
     sections: turn.sections.map(({ closed, ...section }, at) => {
@@ -476,19 +481,33 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
  * Ends the calls with no result and the Subagents with no end where the journal says their process was gone: at its end,
  * or, after a crash, at the turn's last record before the next process.
  */
-function endGone(turns: readonly OpenTurn[], gone: NonNullable<TurnJournal['gone']>): void {
+function endGone(turns: readonly OpenTurn[], gone: NonNullable<TurnJournal['gone']>, records: readonly (readonly number[])[]): void {
   for (const turn of turns) {
-    const last = turn.end
     const open = [...turn.sections.flatMap((section) => section.calls.filter((call) => call.isError === null)), ...turn.subagents].filter((item) => item.end === null)
     for (const item of open) {
       const { start } = item
       if (start === null) continue
       const gap = gone.find(({ from, to, crash }) => start <= (crash ? (to ?? from) : from))
       if (gap === undefined) continue
-      const lived = gap.crash ? Math.min(Math.max(gap.from, last ?? gap.from), gap.to ?? gap.from) : gap.from
-      item.end = Math.max(start, lived)
+      item.end = Math.max(start, gap.crash ? lastSign(gap, records[turn.index] ?? []) : gap.from)
     }
   }
+}
+
+/** The last sign of life before a crash: the journal's last line, or a record after it, not later than the next process. */
+const lastSign = ({ from, to }: { from: number; to: number | null }, records: readonly number[]): number =>
+  records.reduce((last, at) => (at > last && at <= (to ?? from) ? at : last), from)
+
+/**
+ * The stretches the Session was not worked in. One worfy closed may go on in a terminal, which writes no journal: the
+ * stretch ends where the next turn starts, though no process of worfy came. After a crash it starts at the last record.
+ */
+function awayOf(turns: readonly OpenTurn[], gone: NonNullable<TurnJournal['gone']>, records: readonly (readonly number[])[]): { start: number; end: number }[] {
+  return gone.map((gap) => {
+    if (gap.crash) return { start: lastSign(gap, records.flat()), end: gap.to ?? Infinity }
+    const next = turns.find((turn) => turn.start !== null && turn.start > gap.from)?.start ?? Infinity
+    return { start: gap.from, end: Math.min(gap.to ?? Infinity, next) }
+  })
 }
 
 /** The index of the last turn that started at or before `at`; 0 before the first. */
@@ -553,9 +572,9 @@ function placeJournal(turns: readonly OpenTurn[], journal: TurnJournal): void {
  * The gaps of a turn read from a file that are quiet: none overlaps a wait for the person, a Subagent of the turn, a
  * compaction or a stretch the Session had no process in.
  */
-function fileQuiet(turn: OpenTurn, gaps: readonly TurnQuiet[], gone: NonNullable<TurnJournal['gone']>): TurnQuiet[] {
+function fileQuiet(turn: OpenTurn, gaps: readonly TurnQuiet[], away: readonly { start: number; end: number }[]): TurnQuiet[] {
   const busy = [
-    ...gone.map(({ from, to }) => ({ start: from, end: to ?? Infinity })),
+    ...away,
     ...turn.waits.map((wait) => ({ start: wait.start, end: wait.end ?? Infinity })),
     ...turn.subagents.map((subagent) => ({ start: subagent.start ?? -Infinity, end: subagent.end ?? Infinity })),
     ...turn.compactions.map((compaction) => ({ start: compaction.start ?? compaction.end ?? Infinity, end: compaction.end ?? Infinity })),

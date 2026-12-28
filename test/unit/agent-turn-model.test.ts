@@ -410,11 +410,14 @@ describe('a process that is gone', () => {
   it('in a file the journal says when: at the end told, after a crash at the last record before the next start; a call after it runs', () => {
     const journal = (gone: { from: number; to: number | null; crash: boolean }[]) => ({ since: -minute, waits: [], results: [], compacting: [], gone })
     const said: AgentEvent = { type: 'text', text: 'Still at it.', messageId: 'm', parentToolUseId: null, synthetic: false, at: 40 }
-    const read = (gone: { from: number; to: number | null; crash: boolean }[]) => callOf(agentTurns([prompt, call, said], { journal: journal(gone) }))?.end
+    // The turn went on hours later in the next process: the call ended with the one before, not as that one began.
+    const resumed: AgentEvent = { type: 'text', text: 'Going on.', messageId: 'n', parentToolUseId: null, synthetic: false, at: 300 * minute }
+    const read = (gone: { from: number; to: number | null; crash: boolean }[]) => callOf(agentTurns([prompt, call, said, resumed], { journal: journal(gone) }))?.end
     expect(read([{ from: 30, to: null, crash: false }])).toBe(30)
-    expect(read([{ from: 5, to: minute, crash: true }])).toBe(40)
-    // The turn went on in the next process: the call ended before that one began.
-    expect(read([{ from: 5, to: 20, crash: true }])).toBe(20)
+    expect(read([{ from: 5, to: 299 * minute, crash: true }])).toBe(40)
+    expect(read([{ from: 50, to: 299 * minute, crash: true }])).toBe(50)
+    expect(read([{ from: 5, to: 40, crash: true }])).toBe(40)
+    expect(read([{ from: 5, to: 39, crash: true }])).toBe(10)
     expect(read([{ from: 5, to: minute, crash: false }])).toBeNull()
     expect(read([{ from: -5, to: 0, crash: true }])).toBeNull()
   })
@@ -424,6 +427,28 @@ describe('a process that is gone', () => {
     const journal = { since: -minute, waits: [], results: [], compacting: [] }
     expect(agentTurns([prompt, call, later], { journal })[0]?.quiet).toHaveLength(1)
     expect(agentTurns([prompt, call, later], { journal: { ...journal, gone: [{ from: 10, to: 29 * minute, crash: true }] } })[0]?.quiet).toEqual([])
+    // The process that crashed was quiet before it did: that stretch keeps its mark, the one after its last record has none.
+    const resumed: AgentEvent = { type: 'text', text: 'Resumed.', messageId: 'n', parentToolUseId: null, synthetic: false, at: 90 * minute }
+    expect(agentTurns([prompt, call, later, resumed], { journal: { ...journal, gone: [{ from: 10, to: 89 * minute, crash: true }] } })[0]?.quiet).toEqual([{ start: 10, end: 30 * minute }])
+  })
+
+  it('a Session worfy closed and a terminal went on with is quiet there as anywhere', () => {
+    const answered: AgentEvent = { type: 'tool_result', toolUseId: 'bash', content: 'ok', isError: false, parentToolUseId: null, at: 20 }
+    const late: AgentEvent = { type: 'text', text: 'Stopped.', messageId: 's', parentToolUseId: null, synthetic: false, at: 20 * minute }
+    const terminal: AgentEvent[] = [
+      { type: 'prompt', text: 'Again.', at: 60 * minute },
+      { type: 'tool_use', id: 'again', name: 'Bash', input: { command: 'pnpm test' }, parentToolUseId: null, at: 61 * minute },
+      { type: 'tool_result', toolUseId: 'again', content: 'ok', isError: false, parentToolUseId: null, at: 80 * minute },
+    ]
+    const quietOf = (gone: { from: number; to: number | null; crash: boolean }) =>
+      agentTurns([prompt, call, answered, late, ...terminal], { journal: { since: -minute, waits: [], results: [], compacting: [], gone: [gone] } }).map((turn) => turn.quiet)
+    const quiet = [{ start: 61 * minute, end: 80 * minute }]
+    // Closed at 30 ms: the stretch up to the next turn has no process, and a late record of the turn before does not end it.
+    expect(quietOf({ from: 30, to: null, crash: false })).toEqual([[], quiet])
+    // worfy took the Session up again later.
+    expect(quietOf({ from: 30, to: 100 * minute, crash: false })).toEqual([[], quiet])
+    // It took it up within the turn: what came after that has its mark.
+    expect(quietOf({ from: 12, to: 15, crash: false })).toEqual([[{ start: 20, end: 20 * minute }], quiet])
   })
 })
 
