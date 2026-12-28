@@ -1536,12 +1536,13 @@ describe('SessionPanel', () => {
     store.acceptAgentEvent({ sessionId: 'pending-1', event: { type: 'thinking', text: 'a plan', messageId: 'm1', parentToolUseId: null } })
     for (let index = 2; index < store.KEEP_EVENTS; index += 1) store.acceptAgentEvent({ sessionId: 'pending-1', event: status })
     await mountPanel()
-    const toggle = within(screen.getByTestId('thinking')).getByRole('button')
-    fireEvent.click(toggle)
+    const toggle = () => screen.getByTestId('work-step')
+    expect(toggle().getAttribute('aria-label')).toBe('Thinking')
+    fireEvent.click(toggle())
     expect(screen.getByText('a plan')).toBeTruthy()
     emit('pending-1', status)
     expect(store.useSessionLogs.getState().logs['pending-1']?.first).toBe(1)
-    expect(within(screen.getByTestId('thinking')).getByRole('button').getAttribute('aria-expanded')).toBe('true')
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('a plan')).toBeTruthy()
   })
 
@@ -1765,10 +1766,10 @@ describe('SessionPanel', () => {
     // worfy-product-session ticket 19 (Q3, Q4 and Q5 of the owner's decisions of 2026-11-08): the header keeps
     // «Product Session», the topic, the Vendor, the state and the share of accepted advice; the chat has its
     // own heading; the input field keeps the text, Send, Interrupt and attaching.
-    it('the header of a Product Session has no Model, Effort, Permissions, Cost or Hide tools; the Vendor, the state and the advice stay', async () => {
+    it('the header of a Product Session has no Model, Effort, Permissions, Cost or Detailed; the Vendor, the state and the advice stay', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-hide-tools']) expect(within(header).queryByTestId(testId), testId).toBeNull()
+      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-detailed']) expect(within(header).queryByTestId(testId), testId).toBeNull()
       for (const label of ['Model', 'Effort', 'Permissions', 'Week']) expect(within(header).queryByText(label), label).toBeNull()
       expect(within(header).getByTestId('session-vendor').textContent).toBe('Claude Code')
       expect(within(header).getByTestId('session-state').textContent).toBe('idle')
@@ -1955,10 +1956,10 @@ describe('SessionPanel', () => {
       expect(screen.getByTestId('message-input').querySelector('[data-item="McpServers"]')).toBeNull()
     })
 
-    it('a plain Session keeps its header facts, Hide tools, the input field\'s bar and no chat heading', async () => {
+    it('a plain Session keeps its header facts, Detailed, the input field\'s bar and no chat heading', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-hide-tools', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
+      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-detailed', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
       expect(screen.queryByTestId('product-chat-head')).toBeNull()
       const input = screen.getByTestId('message-input')
       await vi.waitFor(() => expect(within(input).getByTestId<HTMLButtonElement>('picker-model').disabled).toBe(false))
@@ -1968,24 +1969,24 @@ describe('SessionPanel', () => {
       expect(input.querySelector('[data-item="Queue"]')).not.toBeNull()
     })
 
-    // worfy-agent-turn ticket 05: Transcript | Sequence beside Hide tools, which only the Transcript has.
-    it('a plain Session switches to Sequence and back: Hide tools is hidden while Sequence shows, Interrupt stays', async () => {
+    // worfy-agent-turn ticket 05: Transcript | Sequence beside Detailed, which only the Transcript has.
+    it('a plain Session switches to Sequence and back: Detailed is hidden while Sequence shows, Interrupt stays', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
       const switcher = within(header).getByTestId('session-mode')
       expect(within(switcher).getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
-      // Right of the facts, left of Hide tools and Interrupt.
-      const order = Array.from(header.querySelectorAll('[data-testid="session-mode"], [data-testid="session-hide-tools"], [data-testid="session-interrupt"]')).map((element) => element.getAttribute('data-testid'))
-      expect(order).toEqual(['session-mode', 'session-hide-tools', 'session-interrupt'])
+      // Right of the facts, left of Detailed and Interrupt.
+      const order = Array.from(header.querySelectorAll('[data-testid="session-mode"], [data-testid="session-detailed"], [data-testid="session-interrupt"]')).map((element) => element.getAttribute('data-testid'))
+      expect(order).toEqual(['session-mode', 'session-detailed', 'session-interrupt'])
       fireEvent.click(within(switcher).getByRole('button', { name: 'Sequence' }))
       expect(screen.getByTestId('sequence-view')).toBeTruthy()
-      expect(within(header).queryByTestId('session-hide-tools')).toBeNull()
+      expect(within(header).queryByTestId('session-detailed')).toBeNull()
       expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
       // The input field stays under the Sequence view.
       expect(screen.getByTestId('message-input')).toBeTruthy()
       fireEvent.click(within(switcher).getByRole('button', { name: 'Transcript' }))
       expect(screen.queryByTestId('sequence-view')).toBeNull()
-      expect(within(header).getByTestId('session-hide-tools')).toBeTruthy()
+      expect(within(header).getByTestId('session-detailed')).toBeTruthy()
     })
 
     it('a Product Session has no switch Transcript | Sequence', async () => {

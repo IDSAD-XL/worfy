@@ -78,7 +78,7 @@ import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
 import { isTemporaryId, quotesRenamed } from './quote-store'
 import { sideQuestionsRenamed } from './side-questions'
-import { toolsHiddenRenamed } from './transcript-view'
+import { detailedRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
 export const KEEP_EVENTS = 5000
@@ -505,8 +505,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
   if (event.type === 'question_resolved') dropPicks(event.requestId)
   if (event.type === 'renamed') {
-    // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
-    toolsHiddenRenamed(event.from, sessionId)
+    // The Session view's choice of Compact or Detailed goes with the Session to its new id (worfy-ui ticket 25).
+    detailedRenamed(event.from, sessionId)
     // So do the side questions asked of it (worfy-polish ticket 181).
     sideQuestionsRenamed(event.from, sessionId)
     // And the Masking choices of a message not sent yet (worfy-polish ticket 309).

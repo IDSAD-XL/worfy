@@ -10,7 +10,6 @@
 import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { shownNotice } from '../../shared/agent/quoting-notices'
-import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { visibleLines } from '../../shared/visible'
 import { stepText } from './agent-status'
 import { NO_APPROVALS, type ApprovedCalls, type SubagentApprovals } from './approved-calls'
@@ -41,6 +40,10 @@ export interface ToolCall {
   subagent: SubagentRun | null
   /** Auto-approval All said "yes" to its permission request (worfy-polish ticket 497); absent otherwise. */
   approved?: true
+  /** The key a row this call opens has (rowOrder), when the call was made and when its result came (worfy-polish ticket 559). */
+  key: string
+  at: number | null
+  endedAt: number | null
 }
 
 /**
@@ -57,7 +60,8 @@ export type TranscriptItem = { at: number | null } & (
    * message «Fork from here» may fork after (worfy-polish ticket 180).
    */
   | { kind: 'text'; key: string; text: string; synthetic: boolean; streaming: boolean; anchor?: string; recordUuid?: string }
-  | { kind: 'thinking'; key: string; text: string; streaming: boolean }
+  /** `since`: when the first part of a streamed block came; `at` is then the time of the whole block. */
+  | { kind: 'thinking'; key: string; text: string; streaming: boolean; since?: number }
   /** Consecutive tool calls, drawn as one group. */
   | { kind: 'tools'; key: string; calls: ToolCall[] }
   /** `toolUseId`: the Agent call that started it, when that call is not among the events (it is in the part of the file not read). */
@@ -198,7 +202,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         if (event.parentToolUseId !== null) return
         const current = streamingThinking === null ? undefined : items[streamingThinking]
         if (current?.kind === 'thinking') {
-          replace(streamingThinking as number, { ...current, at: at ?? current.at, text: event.text, streaming: false })
+          replace(streamingThinking as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...(current.at === null ? {} : { since: current.at }) })
           streamingThinking = null
         } else {
           push({ kind: 'thinking', key, at, text: event.text, streaming: false })
@@ -207,7 +211,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       }
       case 'tool_use': {
         if (event.parentToolUseId !== null) return
-        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null, ...(approved.calls.has(event.id) ? { approved: true } : {}) }
+        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null, key, at, endedAt: null, ...(approved.calls.has(event.id) ? { approved: true } : {}) }
         calls.set(event.id, call)
         if (group === null) {
           const opened: Extract<TranscriptItem, { kind: 'tools' }> = { kind: 'tools', key, at, calls: [call] }
@@ -221,7 +225,10 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       case 'tool_result': {
         const call = calls.get(event.toolUseId)
         // The paths of a file change are the Vendor's as they came (src/main/vendors/codex/items.ts, changeLine).
-        if (call) call.result = { content: call.name === 'fileChange' ? visibleLines(event.content) : event.content, isError: event.isError }
+        if (call) {
+          call.result = { content: call.name === 'fileChange' ? visibleLines(event.content) : event.content, isError: event.isError }
+          call.endedAt = at
+        }
         return
       }
       case 'subagent': {
@@ -337,29 +344,6 @@ export function subagentSteps(events: readonly AgentEvent[], most = SHOWN_STEPS)
   return steps.slice(-most)
 }
 
-/** A stretch of a run with tools hidden: calls folded into one «N tools» line, or calls drawn as they are. */
-export interface ToolSegment {
-  folded: boolean
-  calls: ToolCall[]
-}
-
-/**
- * The calls of a `tools` row with tools hidden (worfy-ui ticket 25), in the order of the run. A
- * call with an error and a call that starts a Subagent (the Subagent's row) stay in sight; they
- * split the run, and each stretch of ordinary calls between them folds into its own «N tools» line
- * at its place: Bash ✓, Edit ✗, Grep ✓ is «1 tool», Edit, «1 tool».
- */
-export function toolSegments(calls: readonly ToolCall[]): ToolSegment[] {
-  const segments: ToolSegment[] = []
-  for (const call of calls) {
-    const folded = !(call.result?.isError === true || call.subagent !== null || AGENT_TOOLS.has(call.name))
-    const last = segments.at(-1)
-    if (last !== undefined && last.folded === folded) last.calls.push(call)
-    else segments.push({ folded, calls: [call] })
-  }
-  return segments
-}
-
 // ── the rows the Transcript draws (worfy-ui ticket 22) ──────────────────────────
 
 // The row window lives in row-window.ts, shared with the Sequence view (worfy-agent-turn ticket 03); its
@@ -375,7 +359,7 @@ export const ROW_ESTIMATE = 72
  * joined starts at that call's key), else the first one (the cap of the events dropped it). -1
  * without rows.
  */
-export function rowFor(rows: readonly TranscriptItem[], key: string): number {
+export function rowFor(rows: readonly { key: string }[], key: string): number {
   const order = rowOrder(key)
   let holder = -1
   for (let row = 0; row < rows.length && rowOrder(rows[row]!.key) <= order; row += 1) holder = row

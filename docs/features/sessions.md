@@ -194,7 +194,7 @@ request. A request the turn does not wait for, one of a Subagent in the backgrou
 time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question.
 worfy tells the two apart when the request is asked: a Subagent moved to the background later keeps the line
 `Waiting for your permission` until the answer or the end of the turn. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
-calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
+calls. The line stands at the end of the Session view's transcript, beside the last icon of the turn's work or, with none there yet, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
 cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
 the request: it reads `Waiting for your permission` with no time, for a question too, until the request is answered or the Session view, once opened, loads it.
@@ -300,7 +300,7 @@ Orchestrator's queue moves to the new process when Autopilot gives it back. A qu
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
-has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the
+has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
 first message of the queue, in the "N queued" list and in a Product Session's chat. The row's icon moves that call, the other
 places move every call that runs, one by one; what the agent did not move is offered again. The command is not cut off: its
 call answers at once, the turn goes on, the row says "running" until the end comes as that of any background task, and the
@@ -700,8 +700,8 @@ the text as a new comment.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
 and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
-the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
-[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
+the switch `Transcript | Sequence`, "Detailed" (over the Transcript only) and Interrupt; Sequence is on
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor "Detailed". In a header under 1400 px wide (the default window) the switch shows
 its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
 of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").

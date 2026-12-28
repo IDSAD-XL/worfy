@@ -8,15 +8,15 @@ worfy reads from Claude Code's own folder. **Memory** is the memory figure of wo
 
 ### Behaviour
 
-**Rows.** A prompt, Claude's text as markdown (streaming while it arrives; its links stand out in the accent colour and
+**Rows.** With Detailed on (see "Compact and Detailed" below), a prompt, Claude's text as markdown (streaming while it arrives; its links stand out in the accent colour and
 open in the default browser, as in [Projects](projects.md)), folded thinking, tool calls in one line with a tick
 or an error, a Subagent, a hook that said something (and a Codex Stop hook while it runs), a notice, a result and an error. A row shows its time: `HH:MM`, a date for
 another day (`Oct 4`), and a year for another year (`Dec 31 '25`). The full time is in the tooltip. The user's own messages (a
 prompt and a slash command) stand at the right edge, with "you" and the time to their right and the box's right side in the
 accent colour; every other row starts at the left.
 
-**A long Transcript.** It opens on the last 4 MB of the file, and "Load earlier" adds older windows in front. Up to 150 rows are
-all drawn. Past that, only the rows in sight and 1000 pixels around them are, at most 250. The renderer keeps the newest 5000
+**A long Transcript.** It opens on the last 4 MB of the file, and "Load earlier" adds older windows in front. Up to 150 rows,
+as Detailed counts them, are all drawn. Past that, only the rows in sight and 1000 pixels around them are, at most 250. The renderer keeps the newest 5000
 live events of a Session.
 
 **Past and live.** A view of a Session with a transcript shows the file first and the live events after it, with no turn twice.
@@ -24,11 +24,27 @@ A message Claude Code took into a turn that was already running is in the file o
 message. The file is read with it as the user's prompt, so the message stays on screen when the view reads that part from
 the file: after a restart of worfy, or when Autopilot starts the Orchestrator again.
 
-**Hide tools.** A button in the header folds tool calls into one "N tools" line. A failed call and a call that starts a Subagent
-stay visible. The choice is per Session, in the window's local storage, and follows the Session to its new id.
+**Compact and Detailed.** A Transcript opens Compact: what the agent did between two messages (thinking, tool calls, hooks,
+"Added by Claude Code") is one line of icons, in order, with the time of its first step at the left and, at the right, the
+number of steps and how long they took: `14 steps · 1 min 20 s`. There is an icon for reading, editing, the terminal, search, the web, a skill, MCP,
+thinking, a hook, a text of Claude Code and any other tool; steps of one kind in a row share an icon with a number, `×5`.
+An icon's tooltip names the step, its argument and how long it took. A click opens the step under the line as Detailed
+draws it, and a second click closes it; the arrow at the start of the line opens all of them. When the icons do not fit, the
+older ones become `+38` at the start, and a click on that opens every step too. With the keyboard the line is one Tab stop: the
+arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to.
+
+A step that failed, and a hook that failed or blocked, has an icon in the colour of an error and a line under the icons with its
+name and the start of the error: the latest three, and "N more failed" for the others. Messages, permission requests,
+questions, cards of Subagents, the end of a turn and a compaction keep rows of their own. Cards of Subagents
+stand together: a hook that went well, or a text of Claude Code between two of them, goes into the line before the cards, or into
+the one after when there is none before. While a turn runs, the last line says beside its last icon what the agent does now and for how
+long, and "Move to background" stands there too.
+
+A button in the header, "Detailed", draws a row for each step in place of the line. The choice is per Session, in the
+window's local storage, and follows the Session to its new id. A Product Session's chat shows no steps, so it has no such button.
 
 **Sequence.** A switch `Transcript | Sequence` in the header of the Session view and of a read-only view, a Subagent's
-too, shows one turn as a sequence diagram in place of the log; Hide tools is hidden while it does. In the default window the
+too, shows one turn as a sequence diagram in place of the log; "Detailed" is hidden while it does. In the default window the
 switch shows its icons, and its names only in a wider header. A turn runs from a message of the person to their next one.
 `‹ Prompt 5 of 6 · 3 turns ›` picks it, the last one first, from the messages the Transcript holds; while the Transcript has
 an earlier part not read yet, it says "of the last 6", and ‹ on the first reads that part. Inside, a section per turn of
@@ -176,7 +192,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Reading a file from a cursor | `src/main/claude-home/tail.ts` |
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
@@ -189,7 +205,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

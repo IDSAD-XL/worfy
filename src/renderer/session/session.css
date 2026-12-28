@@ -120,7 +120,7 @@
   font-weight: 600;
   white-space: nowrap;
   /*
-   * A header short of room never cuts the buttons at its right end (Hide tools, Interrupt): the
+   * A header short of room never cuts the buttons at its right end (Detailed, Interrupt): the
    * model's value gives way first (.w-session__fact--model), the title only once that is not enough.
    * Shrink is weighed by size, so the title's weight is tiny: a few pixels of overflow round to none
    * on the title.
@@ -300,7 +300,7 @@
 }
 
 /* The switch Transcript | Sequence (agent-turn/ViewSwitch.tsx, worfy-agent-turn ticket 05): in the default window
-   its segments are their icons, as narrow as Hide tools beside it; their names only in a header with room to spare,
+   its segments are their icons, as narrow as Detailed beside it; their names only in a header with room to spare,
    as «← Orchestrator» shows its word. */
 .w-session__mode-switch {
   display: inline-flex;
@@ -358,7 +358,7 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* A toggle in the header (Hide tools): a square icon button, pressed while on. */
+/* A toggle in the header (Compact / Detailed): a square icon button, pressed while on. */
 .w-session__toggle {
   width: var(--w-session-button-height);
   padding: 0;
@@ -1251,6 +1251,7 @@
 
 /* Transcript */
 .w-tr {
+  --w-tr-who-width: 56px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1418,7 +1419,7 @@
 }
 
 .w-tr__who {
-  width: 56px;
+  width: var(--w-tr-who-width);
   flex: none;
   text-align: right;
   font-size: var(--text-11);
@@ -1540,16 +1541,38 @@
   border-top: 1px solid var(--border);
 }
 
-/* Tools hidden (worfy-ui ticket 25): the folded line of a run, then the calls that stay in sight. */
-.w-tr__tool-run,
-.w-tr__folded-tools {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* Compact (worfy-polish ticket 559, ../work-strip/): the steps opened under a line of icons stand as their rows do in
+   Detailed, times and all, so they reach back over the column of the times. */
+.w-tr__body .w-work__steps {
+  margin-left: calc(-1 * (var(--w-tr-who-width) + var(--space-3)));
 }
 
-.w-tr__folded-line {
-  min-height: 20px;
+/* The time stands on the line of icons, not above it. */
+.w-tr__row:has(> .w-tr__body > .w-work) > .w-tr__who,
+.w-tr__item--now .w-tr__who {
+  line-height: 24px;
+}
+
+/* Calls that follow each other stand in one box, as the rows of a run do. */
+.w-tr__body .w-work__opened:has(.w-tr__tools) + .w-work__opened:has(.w-tr__tools) {
+  margin-top: calc(-1 * var(--space-1) - 1px);
+}
+
+.w-tr__body .w-work__opened:has(+ .w-work__opened .w-tr__tools) .w-tr__tools {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.w-tr__body .w-work__opened:has(.w-tr__tools) + .w-work__opened .w-tr__tools {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* What the agent does now with no line of icons to stand on: as high as one, so the first step moves nothing. */
+.w-tr__item--now .w-tr__body {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
 }
 
 .w-tr__tool-head {

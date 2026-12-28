@@ -209,7 +209,7 @@ Subagent-а (Subagent, «Строка статуса»): tool — глаголо
 различает их, когда запрос задан: Subagent, которого перевели в фон позже, держит строку `Waiting for your permission` до
 ответа или до конца turn-а. Session-ы Claude Code и Codex получают её одинаково: из своих вызовов tool-ов и из команд,
 изменений файлов и
-вызовов MCP у Codex. Строка стоит в конце transcript-а в Session view, после всех строк, и на Session Node под строкой
+вызовов MCP у Codex. Строка стоит в конце transcript-а в Session view, рядом с последним значком работы этого turn-а или, пока его нет, после всех строк, и на Session Node под строкой
 Vendor-а, там, где стоял `Working…`; последний ответ Node-а, если он есть, остаётся под ней. На Node это одна строка,
 обрезанная по ширине Node-а, с полным текстом в tooltip. У Node-а в окне, открытом, пока Session ждёт, события запроса
 нет: он пишет `Waiting for your permission` без времени, и для вопроса тоже, пока на запрос не ответят или пока его не
@@ -322,7 +322,7 @@ Orchestrator-а переходит в новый процесс, когда Auto
 называет строка notice. Сообщение, в котором были только изображения, не отправляется.
 
 **Move to background.** Команда (Bash) или Subagent на переднем плане держит turn, а с ним и каждое сообщение, которое
-ждёт. Когда она идёт 5 секунд, «Move to background» появляется на её строке в Session view, в строке «Waiting to send» и у
+ждёт. Когда она идёт 5 секунд, «Move to background» появляется на её строке в Session view (в Compact — на строке значков), в строке «Waiting to send» и у
 первого сообщения очереди, в списке «N queued» и в чате Product Session. Иконка строки переводит этот вызов, остальные места
 переводят каждый идущий вызов, по одному; то, что агент не перевёл, предлагается снова. Команда не обрывается: её вызов
 сразу отвечает, turn продолжается, строка пишет «running», пока не придёт конец, как у любого background task-а, а
@@ -731,8 +731,8 @@ Save говорит об этом, а следующий Save добавляет
 
 **Session view.** Второй view окна, рядом с Canvas. В шапке заголовок («Orchestrator» или «Session» и Project), badge Vendor-а
 у Session Node, chip состояния, Session picker, Model, Effort, Permissions, Week, переключатель `Transcript | Sequence`,
-Hide tools (только над Transcript) и Interrupt; Sequence описан на странице [Transcripts and usage](transcripts-and-usage.md).
-В шапке Product Session нет ни переключателя, ни Hide tools. В шапке уже 1400 px (окно по умолчанию) переключатель
+«Detailed» (только над Transcript) и Interrupt; Sequence описан на странице [Transcripts and usage](transcripts-and-usage.md).
+В шапке Product Session нет ни переключателя, ни «Detailed». В шапке уже 1400 px (окно по умолчанию) переключатель
 показывает только свои иконки, а Week теряет хвостовые слова «this session», так что имени модели остаётся место. Week —
 доля 7-дневного окна Limits, которую взяла эта Session, у каждой Session: `≈1.6%`, оценка Limits ledger
 ([Transcripts and usage](transcripts-and-usage.md), «The share of the week on the Canvas»). Без оценки он показывает токены

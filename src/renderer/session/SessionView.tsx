@@ -49,10 +49,10 @@ import { useShowSession } from './shown-session'
 import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog } from './store'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
-import { HideToolsButton } from './HideToolsButton'
+import { DetailedButton } from './DetailedButton'
 import { SessionFind } from './SessionFind'
 import { pastSettled, useTranscriptFind } from './transcript-find'
-import { useSessionToolsHidden } from './transcript-view'
+import { useSessionDetailed } from './transcript-view'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
@@ -67,7 +67,7 @@ import './session.css'
 // said over the view, as over the Canvas (worfy-project-panel ticket 11).
 //
 // The header's switch `Transcript | Sequence` (worfy-agent-turn ticket 05, agent-turn/) shows one turn of the Session
-// as a sequence diagram in place of the transcript, read from the Session's files; «Hide tools» is hidden meanwhile.
+// as a sequence diagram in place of the transcript, read from the Session's files; «Compact / Detailed» is hidden meanwhile.
 //
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
@@ -77,7 +77,7 @@ import './session.css'
 // A Product Session (a Session Node of kind `product`, worfy-product-session ticket 07) is headed
 // «Product Session» and has its own body (ProductSessionPanel.tsx): the Mind map, a divider and the
 // chat, with an agents strip in place of the rail and no Binding. As in the owner's prototype (ticket 19),
-// its header names the topic and has no Model, Effort, Permissions, Week or Hide tools, its chat has a
+// its header names the topic and has no Model, Effort, Permissions, Week or «Compact / Detailed», its chat has a
 // heading of its own and draws the conversation only, and its input field has no pickers, meter or queue.
 
 export interface SessionViewProps {
@@ -276,7 +276,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // `pending-…` until system/init (src/main/agent/session.ts) — else the one the Session resumes.
   const claudeSessionId = sessionId !== null && !sessionId.startsWith('pending-') ? sessionId : (transcriptId ?? null)
   // A view choice of this screen, kept per Session (worfy-ui ticket 25), not one of the agent's picks above.
-  const [hideTools, setHideTools] = useSessionToolsHidden({ projectId, nodeId, liveId: sessionId, sessionId: claudeSessionId })
+  const [detailed, setDetailed] = useSessionDetailed({ projectId, nodeId, liveId: sessionId, sessionId: claudeSessionId })
   // The kind of a Session Node: its view's, else the one its Node saved, so the body does not change once the view arrives.
   const savedKind = savedNode?.data.kind
   const product = orchestrator === undefined && (nodeSession?.kind ?? savedKind) === 'product'
@@ -295,7 +295,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const find = useTranscriptFind({
     events,
     firstIndex,
-    hideTools,
+    compact: !detailed,
     product,
     log: logRef,
     source:
@@ -448,7 +448,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         projectId={projectId}
         assistantLabel={assistantLabel}
         earlier={earlier}
-        hideTools={hideTools}
+        compact={!detailed}
         find={find.transcript}
         logRef={logRef}
         working={state === 'busy'}
@@ -516,7 +516,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
         <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
-        {/* A Product Session's header has no Model, Effort, Permissions, Week or Hide tools (ticket 19, Q3), and no
+        {/* A Product Session's header has no Model, Effort, Permissions, Week or «Compact / Detailed» (ticket 19, Q3), and no
             layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
         {product ? null : (
           <>
@@ -563,9 +563,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         {/* The share of the advisor's advice the Product owner accepted (worfy-product-session ticket 14). */}
         {product ? <AcceptedAdvice projectId={projectId} /> : null}
         <span className="w-session__spacer" />
-        {/* Transcript | Sequence; «Hide tools» only over the Transcript (worfy-agent-turn ticket 05). */}
+        {/* Transcript | Sequence; «Compact / Detailed» only over the Transcript (worfy-agent-turn ticket 05). */}
         {product ? null : <ViewSwitch mode={modes.mode} onChange={modes.setMode} />}
-        {product || sequence ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
+        {product || sequence ? null : <DetailedButton detailed={detailed} onChange={setDetailed} />}
         <Interrupt testId="session-interrupt" disabled={!busy} onClick={interrupt} />
       </header>
       {product ? (

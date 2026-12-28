@@ -1,4 +1,4 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, createElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
@@ -16,11 +16,13 @@ import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { type StepKind, type WorkStep } from '../work-strip/steps'
+import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
-import { copyText, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
+import { copyText, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, subagentSteps, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { MoveToBackgroundContext } from './move-to-background'
@@ -39,6 +41,7 @@ import { rowTypes } from './rows/index'
 import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
+import { compactRows, hookFailed, partFacts, sameWork, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -46,8 +49,9 @@ import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts,
 // the Session started, and how each turn ended. It gets the Session's events and does not know
 // where they come from (fold.ts); a new kind of row is a file in rows/ (rows/index.ts). The
 // prompt, hook, subagent and notice rows show when they happened under the label; the answer
-// keeps its time in the label's tooltip, as the F mockups draw it (ticket 14). With `hideTools`
-// (the header's «Hide tools», worfy-ui ticket 25) the ordinary calls of a run fold into one line.
+// keeps its time in the label's tooltip, as the F mockups draw it (ticket 14). With `compact` (the
+// header's «Compact / Detailed», worfy-polish ticket 559) the agent's work between two messages is one line of icons
+// (work-rows.ts, ../work-strip/WorkStrip.tsx), and what the agent does now stands on it while it is the last row.
 // With `find` (⌘F, worfy-ui ticket 26, transcript-find.ts) the matches are painted, the current one
 // is scrolled to, and the folded line or closed row it is in opens. Every row carries its key in
 // `data-row` and every searched part its id in `data-find`. In a Product Session's chat
@@ -80,11 +84,10 @@ export interface TranscriptProps {
    */
   earlier?: EarlierControl | undefined
   /**
-   * Tool calls folded (worfy-ui ticket 25): the ordinary calls of each run are one «N tools» line
-   * that opens on a click; a call with an error and a call that started a Subagent stay as they are
-   * (fold.ts, toolSegments). Every other row is drawn the same either way.
+   * The work between two messages — thinking, tool calls, hooks, what Claude Code added — as one line of icons
+   * (work-rows.ts, compactRows) in place of a row for each. Every other row is drawn the same either way.
    */
-  hideTools?: boolean | undefined
+  compact?: boolean | undefined
   /** The matches of the Session view's find bar (transcript-find.ts); none while it is closed. */
   find?: TranscriptFind | undefined
   /** Gets the log element, for find to tell where the reader is. */
@@ -167,10 +170,11 @@ export type TranscriptJump = { seq: number } & (
 )
 
 /** Whether `item` is the row `jump` brings into view. */
-function jumpsTo(item: TranscriptItem, jump: TranscriptJump): boolean {
+function jumpsTo(item: TranscriptRow, jump: TranscriptJump): boolean {
   if (jump.anchor !== undefined) return item.kind === 'text' && item.anchor === jump.anchor
   if (jump.prompt !== undefined) return item.kind === 'prompt' && typedText(item.text) === jump.prompt
   const { toolUseId } = jump
+  if (item.kind === 'work') return item.parts.some((part) => part.call?.id === toolUseId)
   return (item.kind === 'tools' && item.calls.some((call) => call.id === toolUseId)) || (item.kind === 'subagent' && item.toolUseId === toolUseId)
 }
 
@@ -184,35 +188,53 @@ export interface EarlierControl {
 /** The key of the row being drawn (fold.ts): Row writes it in `data-row`. */
 const RowKey = createContext<string | undefined>(undefined)
 
-/** A closed line of a row (a tool call, «N tools», thinking, hook, notice): open, and the last find match that opened it. */
-interface LineState {
-  open: boolean
-  revealed: string | null
+/**
+ * What of a row the reader opened (a closed line — a tool call, thinking, hook, notice — or the steps under a line of
+ * icons), and what opened it by itself last (Asks.by).
+ */
+interface Kept<Open> {
+  open: Open
+  revealed: readonly string[]
+}
+
+/** What asks to open a line to `to`: find's current match and the step that went to it (TranscriptFind.seq), or a jump. */
+interface Asks<Open> {
+  by: string
+  to: (now: Open) => Open
 }
 
 /**
  * The lines of the transcript as the reader left them, by line id: a row that scrolls out of the
  * drawn part (worfy-ui ticket 22) is drawn again open or closed as it was.
  */
-const Lines = createContext<Map<string, LineState> | null>(null)
+const Lines = createContext<Map<string, Kept<unknown>> | null>(null)
 
 /**
- * Whether line `id` is open. It also opens when find's current match is in it: `reveal` names that
- * match and the step that went to it (TranscriptFind.seq), and a new one opens the line again even
- * after the reader closed it — also a step back to the same match.
+ * What is open of line `id`, `closed` at first. A new one of `asks` opens the line again even after the reader closed it,
+ * also a step back to the same match; one seen already does not.
  */
-function useLine(id: string, reveal: string | null = null): [boolean, (open: boolean) => void] {
+function useKept<Open>(id: string, closed: Open, asks: readonly Asks<Open>[]): [Open, (open: Open) => void] {
   const lines = useContext(Lines)
-  const [state, setState] = useState<LineState>(() => lines?.get(id) ?? { open: false, revealed: null })
+  const [state, setState] = useState<Kept<Open>>(() => (lines?.get(id) as Kept<Open> | undefined) ?? { open: closed, revealed: [] })
   let shown = state
-  if (reveal !== null && reveal !== state.revealed) {
-    shown = { open: true, revealed: reveal }
+  const ask = asks.find((each) => !state.revealed.includes(each.by))
+  if (ask !== undefined) {
+    shown = { open: ask.to(state.open), revealed: asks.map((each) => each.by) }
     setState(shown)
   }
   useEffect(() => {
     lines?.set(id, state)
   }, [lines, id, state])
   return [shown.open, (open) => setState((now) => ({ ...now, open }))]
+}
+
+/** Whether the row drawn is the one step opened under a line of icons: its closed line shows its content at once. */
+const Alone = createContext(false)
+
+/** Whether line `id` is open; it also opens when find's current match is in it (`reveal`). */
+function useLine(id: string, reveal: string | null = null): [boolean, (open: boolean) => void] {
+  const alone = useContext(Alone)
+  return useKept(alone ? `${id}:alone` : id, alone, reveal === null ? [] : [{ by: reveal, to: () => true }])
 }
 
 function Check() {
@@ -373,26 +395,6 @@ function messageNumbers(items: readonly TranscriptItem[]): ReadonlyMap<string, n
 function refsOf(projectId: string, chips: readonly NodeChip[] | undefined): NodeRef[] | undefined {
   return chips?.map((chip) => ({ projectId, topic: chip.topic, id: chip.node.id }))
 }
-
-/**
- * Hook outcomes that are an error (worfy-daily ticket 25): `error` and `cancelled` of a live
- * Session's hook_response, `blocked` of a Stop hook summary, and the attachment types of Claude
- * Code 2.1.291 transcripts (`hook_blocking_error`, `hook_non_blocking_error`,
- * `hook_error_during_execution`, `hook_cancelled`, `hook_stopped_continuation`), and `failed`, `blocked`
- * and `stopped` of a Codex hook run (worfy-multi-vendor ticket 47). Any other outcome
- * (`success`, `permission_decision`, `deferred_tool`) gets a cross only with a non-zero exit code.
- */
-const HOOK_FAILURES: ReadonlySet<string> = new Set([
-  'error',
-  'cancelled',
-  'blocked',
-  'blocking_error',
-  'non_blocking_error',
-  'error_during_execution',
-  'stopped_continuation',
-  'failed',
-  'stopped',
-])
 
 function json(value: unknown): string {
   try {
@@ -630,38 +632,6 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
   )
 }
 
-/**
- * The ordinary calls of a run with tools hidden: one thin line «N tools» that opens on a click into
- * their own rows. While one of them runs, the line shows one «running» for all of them.
- */
-function FoldedTools({ calls, row, reveal }: { calls: readonly ToolCall[]; row: string; reveal: string | null }) {
-  const [open, setOpen] = useLine(`${row}:tools:${calls[0]?.id ?? ''}`, reveal)
-  const running = calls.some((call) => call.result === null)
-  const approved = calls.filter((call) => call.approved === true).length
-  return (
-    <div className="w-tr__folded-tools" data-testid="tools-folded">
-      <button type="button" className="w-tr__fold-line w-tr__folded-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Chevron open={open} />
-        <span className="w-tr__muted">{calls.length === 1 ? '1 tool' : `${calls.length} tools`}</span>
-        {approved === 0 ? null : <ApprovedMark count={approved} />}
-        {running ? (
-          <span className="w-tr__status w-tr__status--working" data-testid="tools-running">
-            <Spinner />
-            running
-          </span>
-        ) : null}
-      </button>
-      {open ? (
-        <div className="w-tr__tools">
-          {calls.map((call) => (
-            <ToolRow key={call.id} call={call} row={row} />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 function Disclosure({ summary, children, testId, reveal = null }: { summary: ReactNode; children: ReactNode; testId: string; reveal?: string | null }) {
   // One closed line per row (thinking, hook, notice).
   const [open, setOpen] = useLine(`${useContext(RowKey) ?? ''}:fold`, reveal)
@@ -751,17 +721,184 @@ function quoteTarget(item: Extract<TranscriptItem, { kind: 'text' }>): Record<st
   return { 'data-quote-anchor': item.anchor, ...(item.at === null ? {} : { 'data-quote-at': String(item.at) }) }
 }
 
-function Item({ item, props, product, number, asking = false }: { item: TranscriptItem; props: TranscriptProps; product: boolean; number?: number; asking?: boolean }) {
+/** The find id of a part of the row being drawn, and the token that opens its closed line when find's match is in it. */
+interface RowFind {
+  find: (part: string) => string
+  reveal: string | null
+}
+
+function ThinkingRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind: 'thinking' }> } & RowFind) {
+  const { shown } = useContext(MaskingContext)
+  return (
+    <Row testId="transcript-thinking">
+      <Disclosure testId="thinking" reveal={reveal} summary={<span className="w-tr__muted">{item.streaming ? 'Thinking…' : 'Thinking'}</span>}>
+        <div className="w-tr__thinking" data-find={find('thinking')}>
+          {maskedText(item.text, shown)}
+        </div>
+      </Disclosure>
+    </Row>
+  )
+}
+
+function HookRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind: 'hook' }> } & RowFind) {
+  const { event } = item
+  const failed = hookFailed(event)
+  // A Codex Stop hook while it runs (the Harness's runs the gate): the turn waits for it after the answer.
+  const running = event.outcome === 'running'
+  const output = hookOutput(event)
+  const line = (
+    <span className="w-tr__hook-line">
+      {running ? (
+        <span className="w-tr__status w-tr__status--working" data-testid="hook-running">
+          <Spinner />
+        </span>
+      ) : (
+        <span className={failed ? 'w-tr__status--blocked' : 'w-tr__status--ready'}>{failed ? <Cross /> : <Check />}</span>
+      )}
+      <span className="w-tr__tool-name">{event.hookEvent} hook</span>
+      <span className="w-mono w-tr__muted" data-find={find('hook-name')}>
+        {event.hookName}
+      </span>
+      <span className="w-mono w-tr__muted">{event.exitCode !== null ? `exit ${event.exitCode}` : event.outcome}</span>
+    </span>
+  )
+  return (
+    <Row at={item.at} testId="transcript-hook">
+      {output === '' ? (
+        <div className="w-tr__chip-row">{line}</div>
+      ) : (
+        <Disclosure testId="hook" summary={line} reveal={reveal}>
+          <pre className="w-tr__pre w-mono" data-find={find('hook-output')}>
+            {clip(output)}
+          </pre>
+        </Disclosure>
+      )}
+    </Row>
+  )
+}
+
+/** A text Claude Code put into the conversation by itself. */
+function AddedRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind: 'notice' }> } & RowFind) {
+  return (
+    <Row at={item.at} testId="transcript-notice">
+      <Disclosure testId="notice" summary={<span className="w-tr__muted">Added by Claude Code</span>} reveal={reveal}>
+        <pre className="w-tr__pre w-mono" data-find={find('notice')}>
+          {clip(item.text)}
+        </pre>
+      </Disclosure>
+    </Row>
+  )
+}
+
+/** A step of a line of icons as its row in «Detailed». `row`: the key of the line, which names the call's parts for find. */
+function PartRow({ part, row, reveal, alone }: { part: WorkPart; row: string; reveal: string | null; alone: boolean }) {
+  const find = (name: string): string => partId(part.key, name)
+  const { item } = part
+  return (
+    <Alone.Provider value={alone}>
+      <RowKey.Provider value={part.key}>
+        {part.call !== undefined ? (
+          <Row testId="transcript-tools">
+            <div className="w-tr__tools">
+              <ToolRow call={part.call} row={row} />
+            </div>
+          </Row>
+        ) : item?.kind === 'thinking' ? (
+          <ThinkingRow item={item} find={find} reveal={reveal} />
+        ) : item?.kind === 'hook' ? (
+          <HookRow item={item} find={find} reveal={reveal} />
+        ) : item?.kind === 'notice' ? (
+          <AddedRow item={item} find={find} reveal={reveal} />
+        ) : null}
+      </RowKey.Provider>
+    </Alone.Provider>
+  )
+}
+
+/** What opens a step of a line by itself: the step, and a name that is new each time it is asked for. */
+interface StepReveal {
+  part: string
+  by: string
+}
+
+/** The steps of `row` to open: the one `jump` goes to («Show in Transcript»), the one with find's current match. */
+function stepReveals(row: WorkRow, { jump, find }: TranscriptProps): StepReveal[] {
+  const reveals: StepReveal[] = []
+  const called = jump?.toolUseId === undefined ? undefined : row.parts.find((part) => part.call?.id === jump.toolUseId)
+  if (called !== undefined) reveals.push({ part: called.key, by: `jump#${jump!.seq}` })
+  const current = find?.current
+  if (current?.row === row.key && current.reveal?.startsWith('step:') === true) reveals.push({ part: current.reveal.slice('step:'.length), by: `${current.part}#${current.occurrence}#${find!.seq}` })
+  return reveals
+}
+
+/**
+ * The agent's work between two messages as one line of icons (../work-strip/WorkStrip.tsx). `line`: what the agent does
+ * now, when this is the last row of a running turn. Drawn again only when its steps or that line change: the transcript
+ * is folded anew on each event of a turn.
+ */
+const Work = memo(
+  function Work({ row, reveals, line }: { row: WorkRow; reveals: readonly StepReveal[]; line: AgentStatusLine | null }) {
+    const [open, setOpen] = useKept<OpenSteps>(`${row.key}:work`, null, reveals.map(({ part, by }) => ({ by, to: (now) => (now === 'all' ? now : { id: part }) })))
+    const last = row.parts.at(-1)
+    // «Thinking…» of the line is the step of thinking when that came, and an icon of its own until it does.
+    const thinks = line?.key.startsWith('thinking') === true
+    const steps = row.parts.map((part): WorkStep => {
+      const facts = partFacts(part)
+      const running = line !== null && !facts.failed && (part.call !== undefined ? part.call.result === null : part.item.kind === 'hook' ? part.item.event.outcome === 'running' : part === last && thinks && part.item.kind === 'thinking')
+      return {
+        id: part.key,
+        kind: facts.kind,
+        name: facts.name,
+        detail: facts.detail,
+        state: facts.failed ? 'error' : running ? 'running' : 'done',
+        ms: part.start === null || part.end === null ? null : part.end - part.start,
+        error: facts.error,
+        note: facts.approved ? 'auto-approved' : undefined,
+        draw: (alone) => <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />,
+      }
+    })
+    const coming: StepKind | undefined = thinks && last?.item?.kind !== 'thinking' ? 'thinking' : undefined
+    const approved = steps.filter((step) => step.note !== undefined).length
+    // Which of these can be moved the button itself knows: the first runs, those after it may wait for it.
+    const unanswered = row.parts.flatMap(({ call }) => (call?.result === null ? [call.id] : []))
+    return (
+      <Row at={row.at} testId="transcript-work">
+        <WorkStrip
+          steps={steps}
+          ms={row.from === null || row.to === null ? null : row.to - row.from}
+          open={open}
+          onOpen={setOpen}
+          {...(line === null ? {} : { now: <SubagentStatusLine line={line} testId="session-status-line" />, coming })}
+          aside={
+            <>
+              {unanswered.map((id) => (
+                <MoveRowToBackground key={id} id={id} />
+              ))}
+              {approved === 0 ? null : <ApprovedMark count={approved} />}
+            </>
+          }
+        />
+      </Row>
+    )
+  },
+  (before, after) =>
+    before.reveals.length === after.reveals.length &&
+    before.reveals.every(({ by }, at) => by === after.reveals[at]!.by) &&
+    before.line?.key === after.line?.key &&
+    before.line?.text === after.line?.text &&
+    before.line?.since === after.line?.since &&
+    sameWork(before.row, after.row),
+)
+
+function Item({ item, props, product, number, asking = false, line = null }: { item: TranscriptRow; props: TranscriptProps; product: boolean; number?: number; asking?: boolean; line?: AgentStatusLine | null }) {
   const assistant = props.assistantLabel ?? 'claude'
   // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
   const { shown, rehypePlugins } = useContext(MaskingContext)
   // The Orchestrator's answers link the names of the Project's Epics (ticket 13); undefined in any other Session.
   const epicLinks = useContext(EpicLinksContext)
   const current = props.find?.current
-  // What find's current match opens in this row: its line «N tools» or the row's closed line.
-  const revealing = current !== undefined && current !== null && current.row === item.key ? current : null
-  const seq = props.find?.seq ?? 0
-  const reveal = (what: string): string | null => (revealing !== null && revealing.reveal === what ? `${revealing.part}#${revealing.occurrence}#${seq}` : null)
+  // What find's current match opens in this row: its closed line.
+  const reveal = current !== undefined && current !== null && current.row === item.key && current.reveal === 'fold' ? `${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
   const find = (part: string): string => partId(item.key, part)
   // A message with comments on quotes draws its quote blocks (worfy-polish ticket 102).
   const quoted = item.kind === 'prompt' ? parseQuoted(item.text) : null
@@ -830,37 +967,11 @@ function Item({ item, props, product, number, asking = false }: { item: Transcri
           {asking ? <DontAskAgain projectId={props.projectId} question={trailingQuestion(item.text) ?? ''} context={beforeQuestion(item.text)} /> : null}
         </Row>
       )
+    case 'work':
+      return <Work row={item} reveals={stepReveals(item, props)} line={line} />
     case 'thinking':
-      return (
-        <Row testId="transcript-thinking">
-          <Disclosure testId="thinking" reveal={reveal('fold')} summary={<span className="w-tr__muted">{item.streaming ? 'Thinking…' : 'Thinking'}</span>}>
-            <div className="w-tr__thinking" data-find={find('thinking')}>
-              {maskedText(item.text, shown)}
-            </div>
-          </Disclosure>
-        </Row>
-      )
-    case 'tools': {
-      if (props.hideTools === true) {
-        // A segment is keyed by its first call: a line keeps its open state while the run grows.
-        return (
-          <Row testId="transcript-tools">
-            <div className="w-tr__tool-run">
-              {toolSegments(item.calls).map((segment) =>
-                segment.folded ? (
-                  <FoldedTools key={segment.calls[0]?.id} calls={segment.calls} row={item.key} reveal={reveal(`tools:${segment.calls[0]?.id ?? ''}`)} />
-                ) : (
-                  <div key={segment.calls[0]?.id} className="w-tr__tools">
-                    {segment.calls.map((call) => (
-                      <ToolRow key={call.id} call={call} row={item.key} />
-                    ))}
-                  </div>
-                ),
-              )}
-            </div>
-          </Row>
-        )
-      }
+      return <ThinkingRow item={item} find={find} reveal={reveal} />
+    case 'tools':
       return (
         <Row testId="transcript-tools">
           <div className="w-tr__tools">
@@ -870,56 +981,15 @@ function Item({ item, props, product, number, asking = false }: { item: Transcri
           </div>
         </Row>
       )
-    }
     case 'subagent':
       return <SubagentRow item={item} findId={item.run.description === null ? undefined : find('subagent')} />
-
-    case 'hook': {
-      const { event } = item
-      const failed = HOOK_FAILURES.has(event.outcome) || (event.exitCode !== null && event.exitCode !== 0)
-      // A Codex Stop hook while it runs (the Harness's runs the gate): the turn waits for it after the answer.
-      const running = event.outcome === 'running'
-      const output = hookOutput(event)
-      const line = (
-        <span className="w-tr__hook-line">
-          {running ? (
-            <span className="w-tr__status w-tr__status--working" data-testid="hook-running">
-              <Spinner />
-            </span>
-          ) : (
-            <span className={failed ? 'w-tr__status--blocked' : 'w-tr__status--ready'}>{failed ? <Cross /> : <Check />}</span>
-          )}
-          <span className="w-tr__tool-name">{event.hookEvent} hook</span>
-          <span className="w-mono w-tr__muted" data-find={find('hook-name')}>
-            {event.hookName}
-          </span>
-          <span className="w-mono w-tr__muted">{event.exitCode !== null ? `exit ${event.exitCode}` : event.outcome}</span>
-        </span>
-      )
-      return (
-        <Row at={item.at} testId="transcript-hook">
-          {output === '' ? (
-            <div className="w-tr__chip-row">{line}</div>
-          ) : (
-            <Disclosure testId="hook" summary={line} reveal={reveal('fold')}>
-              <pre className="w-tr__pre w-mono" data-find={find('hook-output')}>
-                {clip(output)}
-              </pre>
-            </Disclosure>
-          )}
-        </Row>
-      )
-    }
+    case 'hook':
+      return <HookRow item={item} find={find} reveal={reveal} />
     case 'notice':
+      if (item.noticeKind === 'synthetic') return <AddedRow item={item} find={find} reveal={reveal} />
       return (
         <Row at={item.at} testId="transcript-notice">
-          {item.noticeKind === 'synthetic' ? (
-            <Disclosure testId="notice" summary={<span className="w-tr__muted">Added by Claude Code</span>} reveal={reveal('fold')}>
-              <pre className="w-tr__pre w-mono" data-find={find('notice')}>
-                {clip(item.text)}
-              </pre>
-            </Disclosure>
-          ) : item.title !== undefined ? (
+          {item.title !== undefined ? (
             <NoticeBlock title={item.title} text={item.text} action={item.action} details={item.details} find={find('notice')} />
           ) : (
             <div className={`w-tr__notice${item.noticeKind === 'local_command' ? ' w-mono' : ''}`} data-find={find('notice')}>
@@ -1008,7 +1078,7 @@ function drawnIndices(n: number, start: number, end: number, pinned: readonly nu
 }
 
 /** The rows of the open permission and question cards of a live Session (rows/PermissionRequest.tsx, rows/QuestionRequest.tsx). */
-function openRequests(items: readonly TranscriptItem[], events: readonly AgentEvent[], sessionId: string | null): number[] {
+function openRequests(items: readonly TranscriptRow[], events: readonly AgentEvent[], sessionId: string | null): number[] {
   if (sessionId === null) return []
   const resolved = new Set<string>()
   for (const event of events) if (event.type === 'permission_resolved' || event.type === 'question_resolved') resolved.add(event.requestId)
@@ -1043,7 +1113,7 @@ const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMe
 const aboveBottom = (log: HTMLElement): number => log.scrollHeight - log.scrollTop - log.clientHeight
 
 export function Transcript(props: TranscriptProps) {
-  const { events, firstIndex = 0, earlier, hideTools, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
+  const { events, firstIndex = 0, earlier, compact = false, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
   const inProduct = useContext(ProductSessionContext)
   // «Move to background» on the rows of running calls (worfy-polish ticket 205).
   const background = useContext(MoveToBackgroundContext)
@@ -1051,15 +1121,17 @@ export function Transcript(props: TranscriptProps) {
   const approved = useApprovedCalls(sessionId)
   const folded = useMemo(() => foldTranscript(events, extensionTypes, firstIndex, approved), [events, firstIndex, approved])
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
-  const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
+  const said = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
+  // The rows drawn: with `compact` the work between two messages is one of them.
+  const items = useMemo<readonly TranscriptRow[]>(() => (compact && !inProduct ? compactRows(said) : said), [compact, inProduct, said])
   const index = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items])
   // The message whose question the live Session waits on (worfy-habits ticket 07); none in a transcript read from a file.
-  const asking = useMemo(() => (sessionId === null || inProduct ? null : askingKey(items)), [sessionId, inProduct, items])
+  const asking = useMemo(() => (sessionId === null || inProduct ? null : askingKey(said)), [sessionId, inProduct, said])
   // Masking (worfy-prompt-privacy ticket 08): the real values behind the placeholders of the chat's texts, from the
   // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it; the
   // question cards show the real values as the messages do (worfy-polish ticket 290).
   const placeholders = useMemo(() => {
-    const texts = items.flatMap((item): string[] => {
+    const texts = said.flatMap((item): string[] => {
       if (item.kind === 'prompt') return [item.text, ...item.attachments.map(({ name }) => name)]
       if (item.kind === 'text' || item.kind === 'thinking') return [item.text]
       // The questions answered before Resume that a Product Session's chat draws.
@@ -1071,7 +1143,7 @@ export function Transcript(props: TranscriptProps) {
       else if (event.type === 'question_resolved') texts.push(...Object.values(event.answers))
     }
     return placeholdersIn(texts)
-  }, [items, events, inProduct])
+  }, [said, events, inProduct])
   const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
   const [modelView, setModelView] = useState(false)
   const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
@@ -1082,7 +1154,7 @@ export function Transcript(props: TranscriptProps) {
   const product = inProduct && props.projectId !== undefined ? props.projectId : null
   const chips = useMemo(() => (product === null ? null : transcriptChips(folded, shownInProductChat)), [product, folded])
   // The number of each message of a Product Session's chat, from 1 in the order drawn (ticket 22): the meta line shows it.
-  const numbers = useMemo(() => (inProduct ? messageNumbers(items) : null), [inProduct, items])
+  const numbers = useMemo(() => (inProduct ? messageNumbers(said) : null), [inProduct, said])
   const shownMessage = useMindMapFocus((state) => state.shown)
   useEffect(() => { return product === null ? undefined : attachChat(product) }, [product])
   // How a node card quotes the messages of its calls (ticket 24): the number, the author and the start of
@@ -1121,7 +1193,7 @@ export function Transcript(props: TranscriptProps) {
   // Session keeps its own line (`status` above) and gets no second one.
   const sessionLine = useMemo(() => (!inProduct && live && agentStatus !== null && turnRuns(working, agentStatus) ? advisorLine(agentStatus) : null), [inProduct, live, working, agentStatus])
   const now = useToday()
-  const [lines] = useState(() => new Map<string, LineState>())
+  const [lines] = useState(() => new Map<string, Kept<unknown>>())
   const log = useRef<HTMLDivElement>(null)
   // Follows new rows while the reader is at the bottom; leaves the scroll alone once they scrolled up.
   const atBottom = useRef(true)
@@ -1139,7 +1211,9 @@ export function Transcript(props: TranscriptProps) {
   // render: what the handlers and effects choose the rows to draw from.
   const position = useRef<Position>(BOTTOM)
   const [heights] = useState(() => new RowHeights(ROW_ESTIMATE))
-  const latest = useRef({ items, index, pinned })
+  // Whether the transcript is long: by its rows before `compact`, for a line of icons holds many of them.
+  const long = said.length > DRAW_ALL_UP_TO
+  const latest = useRef({ items, index, pinned, long })
   const [drawn, setDrawn] = useState<Drawn | null>(null)
 
   // The rows drawn now: all of a short transcript; of a long one the part `drawn` names and the
@@ -1147,7 +1221,7 @@ export function Transcript(props: TranscriptProps) {
   const n = items.length
   let start = 0
   let end = n
-  if (n > DRAW_ALL_UP_TO) {
+  if (long) {
     if (drawn === null) {
       start = Math.max(0, n - FIRST_DRAWN)
     } else {
@@ -1155,7 +1229,7 @@ export function Transcript(props: TranscriptProps) {
       start = Math.min(index.get(drawn.from) ?? Math.max(0, end - drawn.count), end)
     }
   }
-  const shown = drawnIndices(n, start, end, n > DRAW_ALL_UP_TO ? pinned : [])
+  const shown = drawnIndices(n, start, end, long ? pinned : [])
 
   /** Notes the height of every row drawn, unless the log is hidden (no height to measure). */
   const measure = useCallback((element: HTMLElement) => {
@@ -1269,7 +1343,7 @@ export function Transcript(props: TranscriptProps) {
     const element = log.current
     const { items: rows, index: rowIndex, pinned: open } = latest.current
     if (element === null) return
-    if (rows.length <= DRAW_ALL_UP_TO) {
+    if (!latest.current.long) {
       measure(element)
       return setDrawn(null)
     }
@@ -1289,7 +1363,7 @@ export function Transcript(props: TranscriptProps) {
   }, [measure, sizing])
 
   useLayoutEffect(() => {
-    latest.current = { items, index, pinned }
+    latest.current = { items, index, pinned, long }
   })
 
   useLayoutEffect(() => {
@@ -1314,9 +1388,9 @@ export function Transcript(props: TranscriptProps) {
       }
       return
     }
-    // Folding or unfolding the tool calls (hideTools) changes the height too: a reader at the bottom stays there.
+    // Compact and Detailed (`compact`) differ in height: a reader at the bottom stays there.
     if (atBottom.current) element.scrollTop = element.scrollHeight
-  }, [items, firstIndex, earlier?.loading, hideTools])
+  }, [items, firstIndex, earlier?.loading, compact])
 
   // After every render: the reader stays where they were (keep).
   useLayoutEffect(() => { keep() })
@@ -1458,7 +1532,7 @@ export function Transcript(props: TranscriptProps) {
     }
     const at = index.get(button?.closest('[data-item]')?.getAttribute('data-item') ?? '')
     const item = at === undefined ? undefined : items[at]
-    if (button === null || item === undefined) return
+    if (button === null || item === undefined || item.kind === 'work') return
     if (button.getAttribute('data-message-action') === 'fork') {
       if ((item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined) props.onFork?.(item.recordUuid)
       return
@@ -1513,6 +1587,8 @@ export function Transcript(props: TranscriptProps) {
     return () => observer.disconnect()
   }, [keep, place])
 
+  // What the agent does now stands on the line of icons it adds to, when that is the last row; else in a row of its own.
+  const liveRow = sessionLine !== null && items.at(-1)?.kind === 'work' ? items.at(-1)?.key : undefined
   const spaces = drawn?.spaces ?? {}
   const space = (key: string, from: number, to: number) => (
     <div key={`space:${key}`} className="w-tr__space" style={{ height: spaces[key] ?? (to - from) * ROW_ESTIMATE }} aria-hidden="true" data-space="" />
@@ -1534,7 +1610,7 @@ export function Transcript(props: TranscriptProps) {
         onMouseLeave={refs === undefined ? undefined : () => lightNodes([])}
       >
         <RowKey.Provider value={item.key}>
-          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} asking={item.key === asking} />
+          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} asking={item.key === asking} line={item.key === liveRow ? sessionLine : null} />
         </RowKey.Provider>
         {product !== null && rowChips !== undefined ? <NodeChips projectId={product} chips={rowChips} /> : null}
       </div>,
@@ -1563,9 +1639,9 @@ export function Transcript(props: TranscriptProps) {
     )
   }
   // The end of any other live Session's transcript while a turn runs: one line, what its agent does now and for how long.
-  if (sessionLine !== null) {
+  if (sessionLine !== null && liveRow === undefined) {
     rows.push(
-      <div key="status" className="w-tr__item" role="status" data-testid="session-status-end">
+      <div key="status" className={`w-tr__item${compact ? ' w-tr__item--now' : ''}`} role="status" data-testid="session-status-end">
         <Row testId="session-status">
           <SubagentStatusLine line={sessionLine} testId="session-status-line" style={SESSION_LINE} />
         </Row>

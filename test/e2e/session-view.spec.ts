@@ -198,9 +198,14 @@ test('the Session view: opened from the Orchestrator Node, a turn, an interrupte
       await view.getByTestId('transcript').screenshot({ path: test.info().outputPath(`57-claude-session-${scheme}.png`) })
     }
     await window.emulateMedia({ colorScheme: null })
+    // The turn's one call is an icon (worfy-polish ticket 559); a click shows its row.
+    await expect(view.getByTestId('work-step')).toHaveCount(1)
+    await view.getByTestId('work-step').click()
     await expect(view.getByTestId('tool-call')).toHaveCount(1)
     await expect(view.getByTestId('tool-call')).toContainText('epic-status worfy-mvp --json')
     await expect(view.getByTestId('tool-ok')).toHaveCount(1)
+    await view.getByTestId('work-step').click()
+    await expect(view.getByTestId('tool-call')).toHaveCount(0)
     await expect(view.getByTestId('session-state')).toHaveText('idle')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
     await expect(view.getByTestId('session-cost').locator('..')).toHaveAttribute('title', /\$0\.0021 API-equivalent/u)
@@ -283,7 +288,7 @@ test('the Session view: opened from the Orchestrator Node, a turn, an interrupte
   }
 })
 
-test('«Hide tools» folds the ordinary tool calls around an error, per Session: kept after a restart, not for a New Orchestrator Session (worfy-ui ticket 25)', async () => {
+test('a turn’s work is one line of icons, its error in sight; «Detailed» draws a row for each call, per Session: kept after a restart, not for a New Orchestrator Session (worfy-polish ticket 559)', async () => {
   // test/fixtures/agent-scripts/hide-tools.jsonl: one turn of Bash ✓, Edit ✗, Grep ✓, then the answer.
   const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'hide-tools' }
   const sessionViewOf = (window: Page): Locator => window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
@@ -304,11 +309,11 @@ test('«Hide tools» folds the ordinary tool calls around an error, per Session:
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(turns)
     await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
   }
-  /** The run top to bottom: «N tools» lines by their label, other calls by their tool. */
+  /** The run in order: the icons of its line by their names, then the calls drawn as rows by their tools. */
   const runOrder = (view: Locator): Promise<string[]> =>
-    view.locator('[data-testid="tools-folded"] > button, [data-testid="tool-call"]').evaluateAll((elements) =>
-      elements.map((element) => (element.closest('[data-testid="tool-call"]') ? (element.getAttribute('data-tool') ?? '') : (element.textContent ?? '').trim())),
-    )
+    view.locator('[data-testid="work-step"], [data-testid="tool-call"]').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-tool') ?? `[${element.getAttribute('aria-label') ?? ''}]`))
+  const LINE = ['[Bash]', '[Edit, failed]', '[Grep]']
+  const ROWS = ['Bash', 'Edit', 'Grep']
   const shots = async (window: Page, name: string): Promise<void> => {
     for (const scheme of ['light', 'dark'] as const) {
       await window.emulateMedia({ colorScheme: scheme })
@@ -333,18 +338,13 @@ test('«Hide tools» folds the ordinary tool calls around an error, per Session:
     await turn(view, 1)
     seen.session = (await view.getAttribute('data-session-id')) ?? ''
     expect(seen.session).toMatch(/^[0-9a-f-]{36}$/)
-    const toggle = view.getByRole('button', { name: 'Hide tools' })
+    // Compact, as every Session opens: one line of icons, and why the edit failed under it.
+    const toggle = view.getByRole('button', { name: 'Detailed', exact: true })
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    await expect(toggle).toHaveAttribute('title', /Remembered for this Session/)
-    expect(await runOrder(view)).toEqual(['Bash', 'Edit', 'Grep'])
-
-    // On: the ordinary calls fold at their places, the call with an error stays as it is; the answer stays.
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => runOrder(view)).toEqual(['1 tool', 'Edit', '1 tool'])
-    await expect(view.getByTestId('tool-error')).toHaveCount(1)
-    await expect(view.getByTestId('tool-ok')).toHaveCount(0)
-    await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
+    expect(await runOrder(view)).toEqual(LINE)
+    await expect(view.getByTestId('work-error')).toHaveText('EditString to replace not found in file.')
+    const line = await view.getByTestId('work-strip').locator('.w-work__line').boundingBox()
+    expect(line?.height).toBeLessThanOrEqual(28)
     // At 1280 px the header keeps the title whole and Interrupt inside it; the model's name gives way.
     const title = view.locator('.w-session__title')
     await expect(title).toHaveText('Orchestrator · alpha')
@@ -353,13 +353,20 @@ test('«Hide tools» folds the ordinary tool calls around an error, per Session:
     const interrupt = await view.getByTestId('session-interrupt').boundingBox()
     if (header === null || interrupt === null) throw new Error('the header or Interrupt has no box')
     expect(interrupt.x + interrupt.width).toBeLessThanOrEqual(header.x + header.width)
-    await shots(window, 'hide-tools-folded')
+    await shots(window, 'compact')
 
-    // A click opens a line into its call, with its status, at its place.
-    await view.locator('[data-testid="tools-folded"]').first().getByRole('button', { name: '1 tool' }).click()
-    await expect.poll(() => runOrder(view)).toEqual(['1 tool', 'Bash', 'Edit', '1 tool'])
+    // A click on an icon opens its step under the line, with its status.
+    await view.getByTestId('work-step').first().click()
+    await expect.poll(() => runOrder(view)).toEqual([...LINE, 'Bash'])
     await expect(view.getByTestId('tool-ok')).toHaveCount(1)
-    await shots(window, 'hide-tools-opened')
+    await shots(window, 'compact-opened')
+
+    // Detailed: a row for each call; the answer stays.
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => runOrder(view)).toEqual(ROWS)
+    await expect(view.getByTestId('tool-error')).toHaveCount(1)
+    await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
   } finally {
     await first.close()
   }
@@ -369,25 +376,25 @@ test('«Hide tools» folds the ordinary tool calls around an error, per Session:
   sessionTranscript(seen.session, join(scratch, 'alpha'))
 
   // worfy starts again over the same data folder: the Orchestrator resumes the same Session, whose
-  // turn read from its transcript still folds its tools.
+  // turn read from its transcript is still Detailed.
   const second = await launchApp({ env })
   try {
     const { window } = second
     const view = await open(window)
     await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
-    await expect(view.getByRole('button', { name: 'Hide tools' })).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => runOrder(view)).toEqual(['1 tool', 'Edit', '1 tool'])
+    await expect(view.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => runOrder(view)).toEqual(ROWS)
 
-    // New Orchestrator Session on the same Node: another Session, which shows its tools.
+    // New Orchestrator Session on the same Node: another Session, which starts Compact.
     await window.getByRole('button', { name: /Canvas/ }).click()
     await window.getByTestId('orchestrator-new-conversation').click()
     await expect(window.getByTestId('orchestrator-state')).toHaveText('idle')
     const renewed = await open(window)
-    await expect(renewed.getByRole('button', { name: 'Hide tools' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(renewed.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'false')
     await turn(renewed, 1)
     await expect.poll(() => renewed.getAttribute('data-session-id')).not.toBe(seen.session)
-    expect(await runOrder(renewed)).toEqual(['Bash', 'Edit', 'Grep'])
-    await expect(renewed.getByRole('button', { name: 'Hide tools' })).toHaveAttribute('aria-pressed', 'false')
+    expect(await runOrder(renewed)).toEqual(LINE)
+    await expect(renewed.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'false')
   } finally {
     await second.close()
   }
@@ -463,7 +470,7 @@ test('Session view → Sequence: a turn read from the transcript with its calls 
   const second = await launchApp({ env })
   try {
     const { app, window } = second
-    // The default window, 1280 px wide (src/shared/window/bounds.ts), as in the test of «Hide tools».
+    // The default window, 1280 px wide (src/shared/window/bounds.ts), as in the test of «Detailed».
     await app.evaluate(({ BrowserWindow }) => {
       const [win] = BrowserWindow.getAllWindows()
       win?.setContentSize(1280, win.getContentSize()[1] ?? 800)
@@ -472,11 +479,11 @@ test('Session view → Sequence: a turn read from the transcript with its calls 
     const view = await open(window)
     await expect(view.getByTestId('transcript-text').last()).toContainText('the edit missed')
     const header = view.locator('.w-session__header')
-    await expect(view.getByRole('button', { name: 'Hide tools' })).toBeVisible()
+    await expect(view.getByRole('button', { name: 'Detailed' })).toBeVisible()
     await view.getByTestId('session-mode').getByRole('button', { name: 'Sequence' }).click()
     const sequence = view.getByTestId('sequence-view')
     await expect(sequence).toBeVisible()
-    await expect(view.getByRole('button', { name: 'Hide tools' })).toHaveCount(0)
+    await expect(view.getByRole('button', { name: 'Detailed' })).toHaveCount(0)
 
     // The turn: one turn of Claude Code, the calls on their lanes, the Subagent's step on its own.
     await expect(sequence.getByTestId('sequence-picker-label')).toHaveText('Prompt 1 of 1 · 1 turn')
@@ -513,7 +520,7 @@ test('Session view → Sequence: a turn read from the transcript with its calls 
     await shots(window, 'sequence-step')
     await panel.getByRole('button', { name: 'Show in Transcript' }).click()
     await expect(view.getByTestId('sequence-view')).toHaveCount(0)
-    await expect(view.getByRole('button', { name: 'Hide tools' })).toBeVisible()
+    await expect(view.getByRole('button', { name: 'Detailed' })).toBeVisible()
     await expect(view.getByTestId('tool-call').filter({ hasText: 'fold.ts' })).toBeInViewport()
   } finally {
     await second.close()
