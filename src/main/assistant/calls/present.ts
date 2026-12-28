@@ -66,6 +66,8 @@ export interface Presented extends Reading {
   became: (() => Promise<{ title: string; list: string[]; note: string | null }>) | null
   /** Nothing would change: every value is already so. */
   same: boolean
+  /** The Projects it is about, by their ids on the Machine of the change: that of a Schedule before a move, then after it. */
+  projects: string[]
 }
 
 export interface PresentDeps {
@@ -839,10 +841,19 @@ async function refuseBusyTerminal(channel: string, input: unknown, deps: Present
   throw new CallRefused(`${what} in Terminal ${nodeId.slice(0, 8)} of ${await projectName(deps, projectId)}, and closing it would end it. Only the user closes such a Terminal: tell them.`)
 }
 
+/** Presented.projects: of a Schedule, which its input names by its own id, the Project it is in, then the one it moves to. */
+async function projectsOf(channel: string, input: unknown, link: Reading['link'], deps: PresentDeps): Promise<string[]> {
+  if (link !== null && 'projectId' in link) return [link.projectId]
+  if (!isRecord(input)) return []
+  if (!channel.startsWith('schedules.')) return typeof input.projectId === 'string' ? [input.projectId] : []
+  const now = typeof input.id === 'string' ? (await read(deps, 'schedules.list', undefined))?.schedules.find(({ id }) => id === input.id)?.projectId : undefined
+  return [now, isRecord(input.fields) ? input.fields.projectId : undefined].filter((id) => typeof id === 'string')
+}
+
 /** What the card says of a call of `channel` with `input`, as the handler will read it. Throws CallRefused, in words for the model. */
 export async function present(channel: InvokeChannel, input: unknown, deps: PresentDeps): Promise<Presented> {
   await refuseBusyTerminal(channel.name, input, deps)
   const own = PRESENTERS[channel.name as InvokeName] as ((input: unknown, deps: PresentDeps) => Promise<Partial<Presented> & { title: string }>) | undefined
   const found = own === undefined ? await general(channel, input, deps) : await own(input, deps)
-  return { about: null, rows: [], list: [], note: null, link: null, schedule: null, undo: null, became: null, same: false, ...found }
+  return { about: null, rows: [], list: [], note: null, link: null, schedule: null, undo: null, became: null, same: false, projects: await projectsOf(channel.name, input, found.link ?? null, deps), ...found }
 }

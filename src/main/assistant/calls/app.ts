@@ -8,6 +8,7 @@ import { appNow } from '../../clock'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService } from '../../link/service'
 import { worfyFunctionsServer } from '../../mcp/calls-server'
+import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
 import { claudeMcpServer, type ClaudeMcpServer } from '../../vendors/claude/mcp'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
@@ -60,6 +61,7 @@ export function appChangeCards(): ChangeCards {
     // Not one that waits for its turn: the card is of the answer under way.
     request: () => appAssistantWindow().view().conversation.findLast((message) => message.who === 'you' && message.waiting !== true)?.text ?? null,
     record: (line) => actionJournalFile(actionJournalPath(dataRoot()), appNow).append(line),
+    localOnly: (id) => projectStore().list().some((project) => project.id === id && project.localOnly === true),
     tell: ({ at, text }) => {
       const assistant = appAssistant()
       if (assistant === null) return false

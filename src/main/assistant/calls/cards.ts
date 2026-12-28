@@ -25,6 +25,7 @@ import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared
 import type { ScheduleFields } from '../../../shared/schedules/schedule'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { visible, visibleLines } from '../../../shared/visible'
+import { idOn } from '../home/ids'
 import { CallRefused, readInput, textAsJson, type CallMachine } from './calls'
 import { withoutHidden } from './closed'
 import { ANSWERING, outcomeOf, questionOf, type Outcome } from './outcomes'
@@ -40,6 +41,8 @@ const changeSchema = z.object({
   input: z.unknown().optional(),
   machine: z.object({ id: z.string(), name: z.string() }).nullable(),
   reading: readingSchema,
+  /** Presented.projects; absent in a file written before worfy-polish 584. */
+  projects: z.array(z.string()).optional(),
   state: z.enum(CHANGE_STATES),
   error: z.string().nullable(),
   /** What its answer adds to «Done». */
@@ -101,6 +104,8 @@ export interface ChangeCardsDeps {
   /** The person's message under answer; null when there is none. */
   request(): string | null
   record(line: ActionJournalLine): void
+  /** Whether a Project is local to this Machine: what is of it never goes to another one. */
+  localOnly(projectId: string): boolean
   /** Tells the conversation with its next message; false while the Assistant is off. */
   tell(news: { at: number; text: string }): boolean
   /** Sends the person's words to the chat, as their message. */
@@ -254,7 +259,7 @@ export class ChangeCards {
     const state = this.load()
     if (request.replace === true) state.cards = state.cards.filter((card) => card.state !== 'waiting' || begun(card))
     let card = state.cards.find(waits)
-    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), state: 'waiting', error: null, result: null, interrupted: false, asked: null, undo: null, undone: false }
+    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), projects: presented.projects, state: 'waiting', error: null, result: null, interrupted: false, asked: null, undo: null, undone: false }
     if (card === undefined) {
       card = { id: this.newId(), at: this.deps.now(), turn, request: this.deps.request()?.slice(0, REQUEST_MAX) ?? null, state: 'waiting', notice: null, changes: [change] }
       state.cards.push(card)
@@ -349,6 +354,7 @@ export class ChangeCards {
     let answer: string | null = null
     try {
       const presented = await this.presentOf(change)
+      change.projects = presented.projects
       const { asked } = change
       let result = await this.runOnce(change, {})
       outcome = result.outcome
@@ -485,7 +491,11 @@ export class ChangeCards {
   private record(card: Card, change: Change, text: string, error: string | null): void {
     const { rows, list } = change.reading
     const what = [...rows.map(({ label, before, after }) => `${label}: ${before === null ? '' : `${short(before)} → `}${short(after)}`), ...list.map(short)].join('; ')
-    const projectId = change.reading.link !== null && 'projectId' in change.reading.link ? change.reading.link.projectId : null
+    const { link } = change.reading
+    const projects = change.projects ?? (link !== null && 'projectId' in link ? [link.projectId] : [])
+    // Of a Schedule that moves: the Project local to this Machine, so that the line stays here too, else the one it is in now.
+    const about = (change.machine === null ? projects.find((id) => this.deps.localOnly(id)) : undefined) ?? projects.at(-1) ?? null
+    const projectId = about === null || change.machine === null ? about : idOn(change.machine.id, about)
     try {
       this.deps.record({
         at: this.deps.now(),
