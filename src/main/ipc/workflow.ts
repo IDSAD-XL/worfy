@@ -1,13 +1,13 @@
 import { resolve } from 'node:path'
 import { workflowChanged, workflowClose, workflowOpen } from '../../shared/ipc/workflow'
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
+import { projectGitAccess } from '../github/account-git-app'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { FETCH_TIMEOUT_MS, gitFetch } from '../workflow/fetch'
 import { WorkflowHub, type WorkflowSubscriber } from '../workflow/watch'
-import { projectGitAccess } from './git-access'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /**

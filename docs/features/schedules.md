@@ -717,7 +717,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
-| git under the Project's GitHub account | `src/main/github/account-git.ts`, `src/main/ipc/git-access.ts` |
+| git under the Project's GitHub account | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | The branch the Profile names; whether the server of `origin` is there, and whether it failed | `readBaseBranch` and `basePlaces` in `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
 | The line on MCP tools of a run on Codex | `codexToolsLine` in `src/shared/schedules/acceptance.ts` |
 | Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |

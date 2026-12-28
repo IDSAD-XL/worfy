@@ -724,7 +724,7 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 | Сборка в приложении, PR inbox, за которым она следит | `src/main/schedules/app.ts`, его запускает `src/main/index.ts`; `appPrInboxSource` в `src/main/ipc/pr-inbox.ts` |
 | Waits for you, которая показывает пункты | `BUILTIN_DUTIES` в `src/shared/assistant/duties.ts` |
 | Run в Project-е над несколькими репозиториями: его worktree-ы, их удаление, инструкции для Codex | `src/main/schedules/repositories.ts` |
-| git под аккаунтом GitHub Project-а | `src/main/github/account-git.ts`, `src/main/ipc/git-access.ts` |
+| git под аккаунтом GitHub Project-а | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | Ветка, которую называет Profile; на месте ли сервер `origin` и не сбоит ли он | `readBaseBranch` и `basePlaces` в `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
 | Строка про MCP tools у run-а на Codex | `codexToolsLine` в `src/shared/schedules/acceptance.ts` |
 | Называют ли два пути одну папку run-а | `src/main/schedules/same-folder.ts` |

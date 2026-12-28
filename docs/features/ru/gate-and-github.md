@@ -1103,7 +1103,7 @@ Profile, который не удалось прочитать, делает с�
 | Что | Где |
 |---|---|
 | Чей token берёт gh, ответ `gh api -i`, команды для копирования | `src/main/github/auth-diagnosis.ts` |
-| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/ipc/git-access.ts` |
+| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | Записи `gh auth status` с их источником | `src/main/github/auth-text.ts` |
 | Строки `GitHub accounts` и `GitHub access`, единственный логин с push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |

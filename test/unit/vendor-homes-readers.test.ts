@@ -21,6 +21,7 @@ const ONE_CLAUDE_HOME: Readonly<Record<string, string>> = {
   'src/main/agent/session/quiet-signs.ts': HARNESS,
   'src/main/assistant/session/facts-app.ts': HARNESS,
   'src/main/autopilot/chat-confirm.ts': HARNESS,
+  'src/main/github/account-git-app.ts': HARNESS,
   'src/main/ipc/actions.ts': HARNESS,
   'src/main/ipc/agent.ts': HARNESS,
   'src/main/ipc/autopilot-prepare.ts': HARNESS,

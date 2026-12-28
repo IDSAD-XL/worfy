@@ -21,11 +21,11 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
 
 ## Готово, когда
 
-- [ ] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
-- [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
-- [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
-- [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
-- [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
+- [x] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
+- [x] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
+- [x] Фоновый fetch и релизы идут под тем же аккаунтом.
+- [x] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
+- [x] Список всех вызовов git по сети с решением по каждому в «Итог».
 - [ ] CI green.
 
 ## Где в коде
@@ -43,7 +43,7 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
 `GitHub did not show acme/shop to alice: check the account of the Project (Edit profile, GitHub account)`, а за ней идут слова git. Под запуском, который кончился до
 Session, теперь написано «No Session was started».
 
-**Как сделано.** Одно место: `src/main/github/account-git.ts`, экземпляр приложения в `src/main/ipc/git-access.ts`. Token даёт тот же `accountAuth`, что и для `gh`.
+**Как сделано.** Одно место: `src/main/github/account-git.ts`, экземпляр приложения в `src/main/github/account-git-app.ts`. Token даёт тот же `accountAuth`, что и для `gh`.
 
 - Token стоит в переменной `WORFY_GIT_TOKEN` одной команды git и её дочерних процессов. Рядом, через `GIT_CONFIG_COUNT`, стоит credential helper, который печатает эту переменную по имени.
   В аргументы и в config token не попадает; если бы git назвал его в тексте ошибки, он заменяется на `[token]`.
@@ -84,5 +84,8 @@ Assistant-а). ADR-0107 описывает fetch с окружением login s
 
 **Red без исправления.** 12 намеренных поломок (`account-git.ts`, `run.ts`, `fetch.ts`, `ScheduleHistory.tsx`) по одной: каждая даёт красный test. Checkout нескольких repository сначала
 оставался зелёным, для него добавлен test.
+
+**Найдено общими test-ами по пути.** Экземпляр приложения сначала лежал в `src/main/ipc/`, где каждый файл обязан быть модулем handler-ов: worfy не запустилась бы. Это показал
+`test/unit/process-gone.test.ts`; файл перенесён в `src/main/github/account-git-app.ts`.
 
 **Не проверено здесь:** настоящий GitHub, настоящие Git LFS и partial clone, Windows и git 2.56 (это делает CI).

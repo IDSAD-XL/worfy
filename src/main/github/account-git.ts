@@ -3,7 +3,7 @@
 // configuration, and gh's answers with the account that is active on the computer: GitHub then says "Repository not found"
 // for a repository only the Project's account sees. Every such call takes its environment here: the scheduled runs
 // (src/main/schedules/run.ts), the fetch of the main branch (src/main/workflow/fetch.ts), the look for a release tag
-// (src/main/workflow/release.ts); the app's own instance is src/main/ipc/git-access.ts.
+// (src/main/workflow/release.ts); the app's own instance is ./account-git-app.ts.
 //
 // - Which remote: an https address, on the usual port and with no password of its own, whose host is github.com or one gh
 //   has a login of that account on (GitHub Enterprise Server). Any other - ssh, a folder, http, another server - and a Project

@@ -1095,7 +1095,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 | What | Where |
 |---|---|
 | Whose token gh takes, the answer of `gh api -i`, the commands to copy | `src/main/github/auth-diagnosis.ts` |
-| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/ipc/git-access.ts` |
+| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/github/account-git-app.ts` |
 | The entries of `gh auth status` with their source | `src/main/github/auth-text.ts` |
 | The rows `GitHub accounts` and `GitHub access`, the one login with push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
