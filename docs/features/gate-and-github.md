@@ -107,9 +107,11 @@ cached, so a red script always runs again. A run during which the worktree chang
 
 **Holding a turn.** Under Claude Code the hook `Stop` runs no checks; on Codex it runs profile `fast` first, as above
 (except in the main checkout), and `SubagentStop` holds a Subagent the same way, with a count of its own. While the last run in the worktree is red, it holds
-the end of the turn and tells the model to run the Gate and fix what it points to; a `worfy-reviewer` or `worfy-scout` on
+the end of the turn and tells the model to run the Gate (`full` when the red is of a `full` on this commit, else `fast`) and fix what it
+points to. For a `full` it adds that the run is started the way the Project's rules say, with their lock and their check of the machine.
+On Windows it gives the command for PowerShell and for Git Bash. A `worfy-reviewer` or `worfy-scout` on
 Codex is told to report the red Gate instead, since it edits no file. It does this at most 2 times per session and worktree, and
-a green run resets the count. After that it lets the turn end and says once that the Gate is still red. An unverified state
+a run that clears the red resets the count. After that it lets the turn end and says once that the Gate is still red. An unverified state
 and a code 3 never hold a turn: the model hears about each once per session, the first per worktree, the second per
 repository. On Codex the model hears such a note as a block whose reason is the note, since a Codex `Stop` hook cannot add
 context: it costs the model one more turn, as the added context does under Claude Code. A failure inside the hook holds
@@ -134,8 +136,12 @@ The same file runs on Windows. The differences are in starting a package manager
 **"Nothing ran" is not green.** A green badge must mean that something was really checked. So no check gives "nothing ran" and
 never clears a red state. A worktree stops being red only through a run that checked something, a cache hit from a green
 run included. Editing a document cannot wash red away, and neither can throwing the red changes away: the run then has nothing to
-check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook.
-A green run clears the red marker of its worktree whatever Profile left it: a green `fast` also clears the red of a `full`.
+check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook. A run
+that took every package already does not name that scope: it says that no package has a script of the profile.
+
+**The red of a `full` waits for a `full`.** `fast` does not run what `full` failed on, so a green `fast` on the same commit leaves
+that red and says so in a `[gate] warning:` line above its green one. A green `full` clears it, and so does any green run on another
+commit. The red marker names the profile and the commit of the run that left it; a red `fast` does not replace the red of a `full`.
 
 **The Stop hook holds a turn only while it can count.** It holds a turn on red at most twice in a Session before a green run. When it cannot
 write the count (a full disk, a state folder of another user), it does not hold the turn and tells the agent once that the

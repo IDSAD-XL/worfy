@@ -11,7 +11,8 @@
 // Silent mode. The edit is the write of the file in the Workflow folder, and only while the file is the version that
 // was read (the SHA-256 of its bytes and its mtime): bin/ticket and the agents write these files too. The write goes
 // through a temporary file in the same folder and a rename, as bin/ticket's; the version is checked once more just
-// before the rename, which narrows the race with bin/ticket but cannot close it (it takes no lock; ADR-0123).
+// before the rename. An edit or an Undo of a Ticket runs under the lock bin/ticket writes under (workflow/ticket-lock.ts);
+// an agent that edits the file by hand takes none, so for it the check narrows the race and cannot close it (ADR-0123).
 //
 // In both modes the version before each edit or write is kept in the data folder, and Undo puts the newest back the
 // same way (in Silent mode after the same check). What may be edited, and a Ticket's header, which bin/ticket alone
@@ -34,6 +35,7 @@ import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type S
 import { removeFile } from '../storage/remove'
 import { layoutFailure, projectLayouts } from '../workflow/folder'
 import { mainBranch, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { withTicketLock } from '../workflow/ticket-lock'
 import { BINARY, decodeText, diskVersion, editMark, EPIC_FILE_MAX, isWhole, mainFiles, notInMain, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile } from './shell'
@@ -343,8 +345,13 @@ async function silentAnswer(path: string, state: EpicEdits): Promise<EpicFile> {
   return { path, text: bytes.toString('utf8'), version: diskVersion(bytes, info.mtimeMs), readOnly: null, pending: null, undo: silentUndo(state.kept, path, bytes) !== null }
 }
 
-async function editSilent(reading: Reading, dataDir: string, target: SectionTarget): Promise<EpicFile> {
+/** Finds the file, then runs `write` on it, for a Ticket under its lock. */
+async function writing(reading: Reading, target: Target, harnessDir: string | undefined, write: (path: string, ticket: boolean) => Promise<EpicFile>): Promise<EpicFile> {
   const { path, ticket } = await editable(reading, target)
+  return ticket ? withTicketLock(path, () => write(path, ticket), harnessDir) : write(path, ticket)
+}
+
+async function editSilent(path: string, ticket: boolean, dataDir: string, target: SectionTarget): Promise<EpicFile> {
   const { bytes, mode } = await checked(path, target.version, target.path)
   const decoded = decodeText(bytes)
   if (decoded === null) throw notUtf8(target.path)
@@ -363,8 +370,7 @@ async function editSilent(reading: Reading, dataDir: string, target: SectionTarg
   return silentAnswer(path, after)
 }
 
-async function undoSilent(reading: Reading, dataDir: string, target: Target): Promise<EpicFile> {
-  const { path } = await editable(reading, target)
+async function undoSilent(path: string, dataDir: string, target: Target): Promise<EpicFile> {
   const state = readEpicEdits(dataDir)
   const at = state.kept.findLastIndex((each) => each.mode === 'silent' && each.path === path)
   if (at === -1) throw new Error(`${target.path}: nothing to undo`)
@@ -397,14 +403,14 @@ export function epicEditHandlers(deps: EpicDeps, signal: () => Pick<SaveSignal, 
       serially(projectId, async () => {
         const { root, dataDir } = project(projectId)
         const reading = await newest(root, deps)
-        return hasRef(reading) ? editFull(reading, dataDir, target, deps.git) : editSilent(reading, dataDir, target)
+        return hasRef(reading) ? editFull(reading, dataDir, target, deps.git) : writing(reading, target, deps.harnessDir, (path, ticket) => editSilent(path, ticket, dataDir, target))
       }),
     ),
     defineHandler(epicUndo, ({ projectId, ...target }) =>
       serially(projectId, async () => {
         const { root, dataDir } = project(projectId)
         const reading = await newest(root, deps)
-        return hasRef(reading) ? undoFull(reading, dataDir, target, deps.git) : undoSilent(reading, dataDir, target)
+        return hasRef(reading) ? undoFull(reading, dataDir, target, deps.git) : writing(reading, target, deps.harnessDir, (path) => undoSilent(path, dataDir, target))
       }),
     ),
     defineHandler(epicDiscard, ({ projectId, ...target }) =>

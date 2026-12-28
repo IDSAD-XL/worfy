@@ -347,7 +347,35 @@ compact "$CP" compact WORFY_EPIC=ep1
 c="$(actx)"
 [[ "$c" == *"# Wave brief: ep1"* && "$c" != *"Wave brief: ep2"* ]] && ok "after-compact: WORFY_EPIC comes before the Epic of the checkout's branch" \
     || bad "after-compact: WORFY_EPIC over the branch: err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
-git -C "$CP" checkout -q main >/dev/null 2>&1
+# One checkout for the Orchestrator and the implementer (parallel: single): the ticket of its branch is named first,
+# whatever epic the brief is of. The hook cannot tell the two apart, so the text says whom it is for.
+[[ "$c" != *"parallel: single"* ]] && ok "after-compact: without parallel single the main checkout names no ticket of its branch" || bad "after-compact: not single: ctx=[${c:0:300}]"
+mkdir -p "$T/sp-single/cmp"
+node -e 'const fs = require("fs"); const p = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); p.parallel = "single"; fs.writeFileSync(process.argv[2], JSON.stringify(p))' "$T/sp/cmp/profile.json" "$T/sp-single/cmp/profile.json"
+single() { compact "$CP" compact CLAUDE_PROFILES_DIR="$T/sp-single" "$@"; c="$(actx)"; }
+single WORFY_EPIC=ep1
+[[ "$c" == "This project has one checkout"*"It is on ep2/01, the branch of ticket ep2/01: "*"/.scratch/ep2/issues/01-x.md."*"# Wave brief: ep1"* ]] \
+    && ok "after-compact: parallel single, the ticket of the checkout's branch is named before the brief of another epic" \
+    || bad "after-compact: single on a ticket branch: rc=$arc err=[$(cat "$T/aerr")] ctx=[${c:0:500}]"
+# A branch named by the change (Silent mode): the ticket's Branch: line tells whose it is, not the first claimed ticket.
+printf '# 01 — first of ep2\n\nStatus: claimed 2026-01-01T00:00Z\nBranch: fix-the-list\n' >"$CP/.scratch/ep2/issues/01-x.md"
+git -C "$CP" checkout -q -b fix-the-list >/dev/null 2>&1
+single
+[[ "$c" == "This project has one checkout"*"It is on fix-the-list, the branch of ticket ep2/01: "*"# Wave brief: ep2"* ]] \
+    && ok "after-compact: parallel single, a branch named by the change: its ticket and its epic" \
+    || bad "after-compact: single on a branch of a Branch: line: rc=$arc err=[$(cat "$T/aerr")] ctx=[${c:0:500}]"
+# A branch several tickets name: the one in work, not the closed one or the open one the list has first.
+printf '# 09 — closed on the same branch\n\nStatus: done 2026-01-01T00:00Z\nBranch: fix-the-list\n' >"$CP/.scratch/ep1/issues/09-closed.md"
+printf '# 08 — open on the same branch\n\nStatus: open\nBranch: fix-the-list\n' >"$CP/.scratch/ep1/issues/08-open.md"
+single WORFY_EPIC=ep1
+[[ "$c" == "This project has one checkout"*"the branch of ticket ep2/01: "* ]] \
+    && ok "after-compact: a branch of a done, an open and a claimed ticket: the claimed one is named" \
+    || bad "after-compact: a branch of three tickets: rc=$arc err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
+rm -f "$CP/.scratch/ep1/issues/09-closed.md" "$CP/.scratch/ep1/issues/08-open.md"
+git -C "$CP" checkout -q -f main >/dev/null 2>&1
+single
+[[ "$c" == "Context compacted."*"# Wave brief: ep1"* && "$c" != *"parallel: single"* ]] && ok "after-compact: parallel single on the main branch: the brief alone" \
+    || bad "after-compact: single on main: err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
 
 compact "$T/cmp/wt-02" compact WORFY_EPIC=ep2
 c="$(actx)"

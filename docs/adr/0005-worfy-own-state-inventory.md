@@ -431,3 +431,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   ответы «Not yet» на карточки «Accept by use»: Epic, день, с которого карточка может вернуться, и номера Ticket-ов, сделанных к
   тому времени; пишет только `src/main/acceptance/not-yet-store.ts`. Текста пунктов и слов владельца в обоих нет. Что Epic есть
   в сборке, worfy читает из git и нигде не хранит.
+- 2026-12-28 — `worfy-polish` Ticket 569 ([ADR-0123](0123-epic-overview-and-hand-edit.md), Amendment того же дня): на время правки или Undo
+  Ticket-а в Silent mode worfy создаёт и сам удаляет папку-lock `<HARNESS_HOME>/ticket-locks/<hash пути>.lock` с файлом `owner` (номер
+  процесса и случайная строка). Саму `ticket-locks/` создаёт тот, кто пишет первым, worfy или `bin/ticket`. Пишет `src/main/workflow/ticket-lock.ts`
+  кодом Harness-а (`harness/lib/ticket-lock.cjs`). Если Harness home закрыт для записи, тот же lock на время записи лежит рядом с Ticket-ом.
+  Это не состояние: lock упавшего процесса забирает следующая запись, и папку можно удалить, когда никто не пишет.

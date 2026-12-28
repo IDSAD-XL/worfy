@@ -74,9 +74,15 @@ Source: …
   (below): an example in a code block, or a `Repo:` line of a later section, is left as it is. The check sees only the ticket file it writes: in Silent mode
   (the Workflow folder) and in one shared checkout that is every session's copy, but in Full mode with a worktree
   per session each ticket branch has its own copy of the file, and a claim in another worktree is not seen.
-- Two `ticket` commands on one file write one after the other: the lock is the folder `<ticket file>.lock`, there for
-  the moments of a write. A command waits for another up to 30 s, then it is exit 1 with nothing written. The lock of a
-  killed command is taken over by the next one.
+- Two writers of one ticket file write one after the other: `ticket`, the script that ticks an owner's item (skill
+  `owner-check`) and an edit made in the worfy app. The lock is a folder in `<HARNESS_HOME>/ticket-locks/`, named by a
+  hash of the file's real path, so a symbolic link shares it (`lib/ticket-lock.cjs`): never next to the ticket, where git
+  would take it. `ticket` waits for another writer up to 30 s, then it is exit 1 with nothing written. The next writer
+  takes over the lock of a process that is gone at once, and any lock older than 60 s, whether its owner runs or not: a
+  write takes a moment. `show`, `mark`, `-n` and `evidence` without a line to write take no lock, and an agent that
+  edits the file by hand takes none either. Older copies of the Harness lock `<ticket file>.lock`; this one waits for that
+  too, and takes its lock there when `<HARNESS_HOME>` cannot be written. Such a command still reads `ticket-locks/` and
+  waits for the writer whose lock is there.
 - `Who: <who does it>` — optional: `agent`, or `owner` for a ticket the owner does himself (an acceptance), the
   value may go on after the word (`Who: owner, with the orchestrator.`). A ticket written in another language uses
   its words for the key and for `owner` (lib/input-words.json, `ticketWho` and `ticketWhoOwner`). Only `owner` is
@@ -438,7 +444,9 @@ and shipped → `blocked` and `done`), the tail
 becomes `Blocked reason:` and `PR:`, a footer that says the same word goes, a free-text note of a
 `done` line is dropped and named. It does not guess `Waits:`: it lists the `blocked` tickets without
 it. A line it does not understand — an unknown word, a footer that disagrees with the header, two
-dates or two PRs — is a refusal, and then no file is written at all. `-n` prints the diff only.
+dates or two PRs — is a refusal, and then no file is written at all. A file that changed since `migrate` read it, or
+whose lock another writer holds, is left as it is and named, the others are written: exit 1, run it again. `-n` prints the
+diff only.
 
 **Status** / **State**
 `Status` is the word of the Status line. `State` folds it into one of five values: `done`, `work`

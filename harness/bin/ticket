@@ -83,8 +83,8 @@
 //
 // Epic and number can be written with a slash: ticket done disputes/03
 // Two commands on one ticket (one file for every worktree in Silent mode) write one after the other: a command that
-// writes holds the lock <ticket file>.lock (lib/write-lock.cjs) from reading the file to its own end, and waits up to
-// 30 s for another. The lock of a command that was killed is taken over.
+// writes holds the lock of the ticket (lib/ticket-lock.cjs, in the Harness home) from reading the file to its own end,
+// and waits up to 30 s for another. The lock of a command that was killed is taken over.
 //
 // The -n flag prints the future line and does not write it. Flags are recognised in any
 // position, so a block reason must not contain a separate token "-n".
@@ -104,7 +104,7 @@ import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 // Code blocks: the rule epic-status, the reader of the header, skips them by.
 import { codeLines } from "../lib/code-fence.cjs"
 import { renameBusy } from "../lib/rename-busy.cjs"
-import { takeWriteLock } from "../lib/write-lock.cjs"
+import { takeTicketLock } from "../lib/ticket-lock.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
 import { githubRepository } from "../lib/github-remote.cjs"
@@ -447,6 +447,16 @@ function readTicket(target) {
     return { bom, eol, lines: raw.split(/\r?\n/) }
 }
 
+// The lock of the ticket file (lib/ticket-lock.cjs), or null when another writer held it for 30 s.
+function lockTicket(target) {
+    try {
+        return takeTicketLock(target)
+    } catch (e) {
+        die(`could not write ${rel(target)}: ${e.message}; nothing written`)
+    }
+}
+const HELD = (target) => `${rel(target)}: another writer has held the ticket for more than 30 s`
+
 // Writing through a temporary file: an interruption mid-write will not leave a truncated ticket. On Windows the rename
 // waits for a reader of the ticket (lib/rename-busy.cjs): worfy reads each one as it changes.
 // The temporary name is this process's own: a shared one was renamed away by another command.
@@ -622,13 +632,7 @@ const viaLink = target !== file
 // The exit of the process gives the lock back, on every path.
 const writes = cmd === "evidence" ? evLine !== null : !["show", "mark"].includes(cmd)
 if (writes && !dryRun) {
-    let lock
-    try {
-        lock = takeWriteLock(`${target}.lock`, { waitMs: 30_000, deadOwner: true })
-    } catch (e) {
-        die(`could not write ${rel(target)}: ${e.message}; nothing written`)
-    }
-    if (!lock) die(`${rel(target)}: another ticket command has held it for more than 30 s (${rel(target)}.lock); nothing written, run the command again`)
+    if (!lockTicket(target)) die(`${HELD(target)}; nothing written, run the command again`)
 }
 
 const doc = readTicket(target)
@@ -1157,8 +1161,10 @@ function evidence() {
 //     the output: done is final, the result section keeps the record;
 //   - Waits is not guessed: the blocked tickets without it are listed.
 // A line it does not understand — an unknown word, a footer that disagrees with the header, two dates or two
-// PRs, a note on a line that is not done — is a refusal: exit 1 with the list, and NO file is written, so a
-// run either moves everything or nothing. A file already in the new format, or without Status, is skipped.
+// PRs, a note on a line that is not done — is a refusal: exit 1 with the list, and NO file is written. After that
+// each file is written under its own lock: one that changed since it was read, or whose lock cannot be had, is left as it
+// is and named, the others are written, exit 1; the next run takes what is left. A file already in the new format, or
+// without Status, is skipped.
 // -n prints the diff and writes nothing.
 function migrate() {
     if (where.length) die(`extra arguments: ${where.join(" ")}\n${USAGE}`)
@@ -1220,7 +1226,23 @@ function migrate() {
         )
         for (const l of noWaits) console.log(l)
     }
-    if (!dryRun) for (const c of changes) writeTicket(c.target, { ...c.doc, lines: c.after })
+    if (dryRun) process.exit(0)
+    // Each file under its lock, read again: an Evidence line or an edit in worfy may have come since the first reading.
+    const left = []
+    for (const c of changes) {
+        let lock
+        try {
+            lock = takeTicketLock(c.target)
+        } catch (e) {
+            left.push(`${rel(c.target)}: ${e.message}`)
+            continue
+        }
+        if (!lock) left.push(HELD(c.target))
+        else if (readTicket(c.target).lines.join("\n") !== c.before.join("\n")) left.push(`${rel(c.target)}: changed since migrate read it`)
+        else writeTicket(c.target, { ...c.doc, lines: c.after })
+        lock?.release()
+    }
+    if (left.length) die(`migrate: ${left.length} of ${changes.length} files not written, run it again:\n${left.map((l) => `  ${l}`).join("\n")}`)
     process.exit(0)
 }
 

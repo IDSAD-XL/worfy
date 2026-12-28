@@ -18,7 +18,10 @@
 //   - the main checkout of the project — the Orchestrator: `bin/wave-brief <epic>`, its head (the Stage line) and
 //     the sections Waiting (tickets in work) and Open PRs first, the rest after. The epic is WORFY_EPIC (worfy
 //     sets it for the Orchestrator of a wave), when a ticket of that epic exists; otherwise the epic of the
-//     checkout's branch; otherwise the first of the Epics in play, as hooks/stage-lines.mjs orders them.
+//     checkout's branch; otherwise the first of the Epics in play, as hooks/stage-lines.mjs orders them. With
+//     `parallel: single` of the profile the one implementer works in this checkout too: on a ticket's branch the text
+//     begins with that ticket and its file, for the implementer alone.
+// Of several tickets on one branch it is the claimed one, then one that is not done.
 // The input of a Subagent's hook carries no agent_id and the transcript of the main session (Claude Code 2.1.322),
 // so the hook cannot tell an implementer from the Orchestrator by the input: the place of the work decides.
 //
@@ -232,21 +235,12 @@ async function commitsSince(cwd, base) {
 }
 
 async function implementerContext({ cwd, top, branch, ticket, base, finish, doneSection, fits }) {
-    const id = `${ticket.epic}/${String(ticket.num).padStart(2, "0")}`
-    const [root, status, commits, diff] = await Promise.all([
-        node(process.env.CLAUDE_TICKET_BIN || path.join(bin, "ticket"), ["root"], cwd),
+    const [{ file, id }, status, commits, diff] = await Promise.all([
+        ticketFile(cwd, ticket),
         run(GIT, [...PLAIN_NAMES, "status", "--short"], cwd),
         commitsSince(cwd, base),
         run(GIT, [...PLAIN_NAMES, "diff", "--no-color", "--no-ext-diff", "HEAD", "--"], cwd),
     ])
-    if (root.code !== 0) throw new Quiet(`bin/ticket root ${why(root)}`)
-    const issues = path.join(root.out.trim(), ticket.epic, "issues")
-    let name
-    try {
-        name = fs.readdirSync(issues).find((f) => f.endsWith(".md") && new RegExp(`^0*${ticket.num}-`).test(f))
-    } catch {}
-    if (!name) throw new Quiet(`no file of ticket ${id} in ${issues}`)
-    const file = slashes(path.join(issues, name))
     const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "")
     let lines = status.code === 0 ? status.out.split("\n").filter(Boolean) : []
     const more = lines.length - STATUS_LINES
@@ -322,16 +316,42 @@ function fittedTicket(text, section, fits, file) {
     return build(lo)
 }
 
-async function orchestratorContext({ cwd, epic, fits }) {
+/** The file of `ticket` as the ticket's own tool finds it: {file, id}. */
+async function ticketFile(cwd, ticket) {
+    const id = `${ticket.epic}/${String(ticket.num).padStart(2, "0")}`
+    const root = await node(process.env.CLAUDE_TICKET_BIN || path.join(bin, "ticket"), ["root"], cwd)
+    if (root.code !== 0) throw new Quiet(`bin/ticket root ${why(root)}`)
+    const issues = path.join(root.out.trim(), ticket.epic, "issues")
+    let name
+    try {
+        name = fs.readdirSync(issues).find((f) => f.endsWith(".md") && new RegExp(`^0*${ticket.num}-`).test(f))
+    } catch {}
+    if (!name) throw new Quiet(`no file of ticket ${id} in ${issues}`)
+    return { file: slashes(path.join(issues, name)), id }
+}
+
+/** What `parallel: single` adds before the brief of the epic: the ticket whose branch the one checkout is on. */
+async function singleTicket(cwd, ticket, branch) {
+    try {
+        const { file, id } = await ticketFile(cwd, ticket)
+        return `This project has one checkout for the Orchestrator and its one implementer (parallel: single). It is on ${branch}, the branch of ticket ${id}: ${file}. If you implement a ticket here, it is that one, not another ticket the brief below names: read its file and \`git status\` before the next step.\n\n`
+    } catch (e) {
+        if (!(e instanceof Quiet)) throw e
+        process.stderr.write(`after-compact: ${e.message}\n`)
+        return ""
+    }
+}
+
+async function orchestratorContext({ cwd, epic, before, fits }) {
     let root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(here)
     if (!process.env.CLAUDE_PLUGIN_ROOT) root = slashes(root)
     const command = `${root}/bin/wave-brief ${epic}`
     const brief = await node(process.env.CLAUDE_WAVE_BRIEF_BIN || path.join(bin, "wave-brief"), [epic], cwd, { ms: BRIEF_MS })
     if (brief.code !== 0 || !brief.out.trim()) {
         process.stderr.write(`after-compact: wave-brief ${epic} ${why(brief)}\n`)
-        return `Context compacted. Your epic is ${epic}; wave-brief could not tell where its waves stand (${why(brief)}). Run \`${command}\` before the next step.`
+        return `${before}Context compacted. Your epic is ${epic}; wave-brief could not tell where its waves stand (${why(brief)}). Run \`${command}\` before the next step.`
     }
-    const body = `Context compacted. Where epic ${epic} stands now, as \`${command}\` prints it (the Stage line, the tickets in work and the open PRs first):\n\n${ordered(brief.out.replace(/\n+$/, ""))}`
+    const body = `${before}Context compacted. Where epic ${epic} stands now, as \`${command}\` prints it (the Stage line, the tickets in work and the open PRs first):\n\n${ordered(brief.out.replace(/\n+$/, ""))}`
     return cut(body, `… cut to fit the hook limit; the whole brief: ${command}`, fits)
 }
 
@@ -353,12 +373,13 @@ async function main() {
     const profile = await node(process.env.CLAUDE_PROFILE_BIN || path.join(bin, "profile"), ["-C", cwd, "--json"], cwd)
     if (profile.code === NOT_REGISTERED) return
     if (profile.code !== 0) throw new Quiet(`bin/profile ${why(profile)}`)
-    let tickets, base, finish
+    let tickets, base, finish, single
     try {
         const parsed = JSON.parse(profile.out)
         tickets = parsed?.tickets
         base = parsed?.worktree?.base
         finish = parsed?.workflow?.finish
+        single = parsed?.parallel === "single"
     } catch {
         throw new Quiet("bin/profile --json printed no JSON")
     }
@@ -379,19 +400,21 @@ async function main() {
     const formed = branch && branch !== "HEAD" ? branchForm(tickets.branch)(branch) : null
     const fits = fitter(isCodexInput(hook))
 
+    // The ticket whose branch is checked out here: by the profile's form, else by the ticket's `Branch:` line. Of several
+    // on one branch, the claimed one, then one that is not done.
+    const mine = [...(formed ? all.filter((t) => t?.epic === formed.epic && t?.num === formed.num) : []), ...(branch && branch !== "HEAD" ? all.filter((t) => t?.branch === branch) : [])]
+    const ticket = mine.find((t) => t.state === "work") ?? mine.find((t) => t.state !== "done") ?? mine[0] ?? null
     let additionalContext
     if (gitDir && commonDir && path.resolve(gitDir) !== path.resolve(commonDir)) {
         // A linked worktree: an implementer's when its branch is a ticket's.
-        const ticket =
-            (formed && all.find((t) => t?.epic === formed.epic && t?.num === formed.num)) || (branch && branch !== "HEAD" && all.find((t) => t?.branch === branch))
         if (!ticket) return
         additionalContext = await implementerContext({ cwd, top, branch, ticket, base, finish, doneSection: tickets.done_section, fits })
     } else {
         const wanted = process.env.WORFY_EPIC ?? ""
-        let epic = epics.has(wanted) ? wanted : formed && epics.has(formed.epic) ? formed.epic : ""
+        let epic = epics.has(wanted) ? wanted : formed && epics.has(formed.epic) ? formed.epic : ticket && epics.has(ticket.epic) ? ticket.epic : ""
         if (!epic) epic = await firstInPlay(cwd)
         if (!epic || !epics.has(epic)) return
-        additionalContext = await orchestratorContext({ cwd, epic, fits })
+        additionalContext = await orchestratorContext({ cwd, epic, before: single && ticket ? await singleTicket(cwd, ticket, branch) : "", fits })
     }
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }) + "\n")
 }

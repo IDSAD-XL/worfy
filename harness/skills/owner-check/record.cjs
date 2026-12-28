@@ -6,6 +6,7 @@ const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, d
 const { parseDoneSection, itemState, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
+const { takeTicketLock } = require(path.join(root, "lib", "ticket-lock.cjs"))
 const stop = (why) => { console.log(`refused: ${why}`); process.exit(1) }
 // The answer of epic-status in a large project is more than the 1 MB execFileSync reads without maxBuffer.
 const script = (name, args) => cp.execFileSync(process.execPath, [path.join(root, "bin", name), ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] })
@@ -114,6 +115,9 @@ const record = (e, n, k, lineRef) => {
         }
     }
     if (verdict !== "pass") return
+    // Under the lock `ticket` writes under, given back before closeWhole runs `ticket done`.
+    const lock = takeTicketLock(file)
+    if (!lock) stop(`another writer has held ${e} ${n} for more than 30 s: item ${k} is not ticked; run the block again`)
     const text = fs.readFileSync(file, "utf8")
     const now = parseDoneSection(text, opts).find((x) => x.index === k)
     if (!now.checked) {
@@ -122,6 +126,7 @@ const record = (e, n, k, lineRef) => {
         fs.writeFileSync(file, lines.join("\n"))
         console.log(`[x] ${e} ${n} item ${k}`)
     }
+    lock.release()
     closeWhole(e, n)
     // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
     const lines = text.split(/\r?\n/)

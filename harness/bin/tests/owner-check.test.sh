@@ -7,7 +7,7 @@
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
 # records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other, also where epic-status
 # answers more than 1 MB; a ticket that cannot be closed gets a note; the line that the owner accepted the epic waits for the
-# epic's other manual items; an item that is not manual, or whose text has another hash than the one given, is
+# epic's other manual items; the tick waits for another writer of the ticket (lib/ticket-lock.cjs) and keeps its line; an item that is not manual, or whose text has another hash than the one given, is
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
@@ -321,5 +321,29 @@ for sh in "${SHELLS[@]}"; do
         && ! git -C "$BT" rev-parse -q --verify MERGE_HEAD >/dev/null \
         && ok "$sh: a conflict with the base is an exit code, and the branch is as it was" || bad "$sh: a conflict with the base: [$out] $(git -C "$BT" status --porcelain)"
 done
+
+# --- another writer has the ticket in its hands: the tick waits for it, and keeps its line ----------------------------
+# The line of the decision is there already, so the block starts no `ticket evidence`, which would wait by itself.
+I="$FR/.scratch/lock/issues"; ticket02 "$I"; F="$I/02-demo.md"
+words '> Works.'
+awk -v line="  - evidence: owner-check pass · $D: Works. · mac stable · abcdef1" '{ print; if ($0 == "  - needs: mac stable") print line }' "$F" >"$T/recorded" && cp "$T/recorded" "$F"
+cat >"$T/holder.cjs" <<'JS'
+const fs = require("fs")
+const [lib, file, dir] = process.argv.slice(2)
+const text = fs.readFileSync(file, "utf8")
+require(lib).takeTicketLock(file)
+fs.writeFileSync(`${dir}/held`, "")
+while (!fs.existsSync(`${dir}/go`)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+fs.writeFileSync(file, text.replace("Status: claimed", "PR: #7\nStatus: claimed"))
+JS
+"${FENV[@]}" node "$(native "$T")/holder.cjs" "$(native "$PLUGIN_ROOT")/lib/ticket-lock.cjs" "$(native "$I")/02-demo.md" "$(native "$T")" & holder=$!
+for _ in $(seq 1 200); do [ -e "$T/held" ] && break; sleep 0.05; done
+{ run bash "$FR" FENV lock 02 2 pass abcdef1; printf '%s\n' "$out" >"$T/lock.part"; mv "$T/lock.part" "$T/lock.out"; } & second=$!
+# Time for a tick that takes no lock; one that does waits however long this is.
+for _ in $(seq 1 80); do [ -e "$T/lock.out" ] && break; sleep 0.05; done
+: >"$T/go"
+wait "$holder"; wait "$second"
+grep -q "already recorded" "$T/lock.out" && grep -q "EXIT=0" "$T/lock.out" && grep -qx 'PR: #7' "$F" && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
+    && ok "the tick waits for another writer of the ticket and keeps its line" || bad "the tick and another writer: [$(cat "$T/lock.out")]"$'\n'"$(cat "$F")"
 
 finish_blocks

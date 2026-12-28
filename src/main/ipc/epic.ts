@@ -59,6 +59,8 @@ export interface EpicDeps {
   git?: RefGitRunner
   /** The user's home folder, never a place (workflowPlaces); os.homedir() by default. */
   home?: string
+  /** The Harness copy whose lock an edit of a Ticket takes (src/main/workflow/ticket-lock.ts); the bundled one by default. */
+  harnessDir?: string
 }
 
 /** Where one read takes its files from. */
