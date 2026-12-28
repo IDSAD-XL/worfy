@@ -669,6 +669,40 @@ describe('a run accepted while the Orchestrator is busy waits for it (worfy-auto
     expect(h.messages(true)).toEqual([WAVE_1])
   })
 
+  for (const how of ['stop', 'forceStop'] as const)
+    for (const answer of [null, 'The Harness is not loaded'])
+      it(`Start now, then ${how === 'stop' ? 'Cancel' : 'Force stop'} from another window while the Vendor is asked once more${answer === null ? '' : ', which refuses then'}: start-cancelled, and the person's turn, tasks and queue stay (worfy-polish ticket 567)`, async () => {
+        const h = harness({ attended: 'autopilot-wait-tasks' })
+        const session = await personInTurn(h, 'start the helpers')
+        await until(() => session.backgroundTasks().length === 2, 'the two helpers')
+        session.send('look at the logs later')
+        const refusals: string[] = []
+        await h.autopilot.start(PROJECT, EPIC, { onLateRefusal: (message) => refusals.push(message) })
+        // The checks of the run ask first, then Orchestrators.takeNow, right before it interrupts the turn.
+        let asked = 0
+        let letGo: () => void = () => undefined
+        const held = new Promise<void>((resolve) => (letGo = resolve))
+        vi.spyOn(h.orchestrators, 'unattendedRefusal').mockImplementation(async () => {
+          asked += 1
+          if (asked < 2) return null
+          await held
+          return answer
+        })
+        const started = h.autopilot.startNow(PROJECT)
+        await until(() => asked === 2, 'the Vendor to be asked once more')
+        const stopped = h.autopilot[how](PROJECT)
+        letGo()
+        await started
+        expect(await stopped).toMatchObject({ status: 'stopped', reason: 'start-cancelled' })
+        expect(await h.kinds()).toEqual(['run-started', 'orchestrator-busy', 'run-stopped start-cancelled'])
+        expect(refusals).toEqual([])
+        expect(h.requests.map((request) => request.unattended)).toEqual([false])
+        expect(session.state).toBe('busy')
+        expect(session.backgroundTasks()).toHaveLength(2)
+        expect(session.queued()).toMatchObject({ items: [{ text: 'look at the logs later' }], paused: false })
+        expect(h.power).toEqual([])
+      })
+
   it('a run of the same Epic starts on a Linked machine during the wait: run-stopped start-refused with the reason, told to the start\'s listener', async () => {
     const linked: LinkedRuns[] = [{ machine: 'Studio', runs: [] }]
     const h = harness({ linked })

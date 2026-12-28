@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { leftOvers, readCheckpoint, runCheckpoint, type RunCheckpoint } from '../../src/shared/autopilot/checkpoint'
-import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
+import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields, type TicketStatusState } from '../../src/shared/autopilot/journal'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'autopilot-faults')
 const RUN = '2026-11-03T10-00-00-000Z-a1b2c3'
@@ -624,6 +624,39 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     const kept = { epic: 'demo', resumable: [], marks: [{ ticket: '01', actions: MERGE }] }
     expect(runCheckpoint(other, { before: leftOvers([first]) })).toMatchObject({ epic: 'other', resumable: [], unknownSideEffects: [{ epic: 'demo', ticket: '01', actions: MERGE }], others: [kept] })
     expect(allLeft([first, other])).toEqual([{ epic: 'other', resumable: [] }, kept])
+  })
+})
+
+describe('the mark of Unknown side effects of a Ticket that is done (worfy-polish 567)', () => {
+  const MERGE = ['gh pr merge 41']
+  const status = (epic: string, state: TicketStatusState) => line(epic, { kind: 'ticket-status', ticket: '01', state })
+  /** A Run of `demo` that left 01 to a person, with `lines` before its end. */
+  const first = (...lines: string[]): JournalEvent[] => {
+    second = 0
+    return events([line('demo', { kind: 'run-started' }), line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE }), ...lines, line('demo', { kind: 'run-stopped', reason: 'no-ready-wave' })].join(''))
+  }
+  const marked = (runs: JournalEvent[][]) => leftOvers(runs).flatMap((each) => (each.marks ?? []).map((mark) => `${each.epic}/${mark.ticket}`))
+
+  it('goes by the line of the Run itself, of the next Run of the Epic and of a Run of another one', () => {
+    expect(marked([first()])).toEqual(['demo/01'])
+    expect(marked([first(status('demo', 'done'))])).toEqual([])
+    for (const epic of ['demo', 'other']) {
+      const runs = [first()]
+      second = 100
+      runs.push(events([line(epic, { kind: 'run-started' }), status('demo', 'done')].join('')))
+      expect(marked(runs)).toEqual([])
+    }
+  })
+
+  it('stays over a done that only a branch has, and goes by the one after the merge', () => {
+    const inBranch = line('demo', { kind: 'ticket-status', ticket: '01', state: 'done', inBranch: true })
+    expect(marked([first(inBranch)])).toEqual(['demo/01'])
+    expect(marked([first(inBranch, status('demo', 'done'))])).toEqual([])
+  })
+
+  it('stays over any other status, and over the Ticket of that number of another Epic', () => {
+    for (const state of ['open', 'claimed', 'blocked'] as const) expect(marked([first(status('demo', state))])).toEqual(['demo/01'])
+    expect(marked([first(status('other', 'done'))])).toEqual(['demo/01'])
   })
 })
 

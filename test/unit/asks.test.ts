@@ -577,6 +577,23 @@ describe('Stage → step', () => {
 
 // ── who a Ticket waits for ───────────────────────────────────────────────────
 
+describe('calls without a result of a Ticket that is closed (worfy-polish ticket 567)', () => {
+  const asked = (its: Ticket): string[] =>
+    asksOf(sources({ tickets: [its, ticket(6, 'work')], autopilot: autopilot({ unknownSideEffects: [5, 6].map((num) => ({ epic: 'worfy-memory', ticket: num, actions: ['gh pr merge 41'], at: null })) }) })).map((ask) => ask.id)
+  const FIFTH = 'ticket:worfy-memory/05:side-effects'
+  const SIXTH = 'ticket:worfy-memory/06:side-effects'
+
+  it('are asked about no more, whatever the state of Autopilot still names', () => {
+    expect(asked(ticket(5, 'done'))).toEqual([SIXTH])
+    expect(asked(ticket(5, 'work', { donePending: 41 }))).toEqual([SIXTH])
+  })
+
+  it('are asked about while it is open, in work, blocked, or done only in a branch that is not merged', () => {
+    for (const state of ['open', 'work', 'blocked'] as const) expect(asked(ticket(5, state))).toEqual([FIFTH, SIXTH])
+    expect(asked(ticket(5, 'done', { fromBranch: 'worfy-memory/05' }))).toEqual([FIFTH, SIXTH])
+  })
+})
+
 describe('Ticket 0 (worfy-polish ticket 543)', () => {
   it('a Ticket from a file `00-…` that waits for the owner, or was left over calls without a result, leaves the list whole', () => {
     const asks = asksOf(sources({ tickets: [blockedOnOwner(0), blockedOnOwner(4)], autopilot: { last: null, cutOff: null, unknownSideEffects: [{ epic: 'worfy-memory', ticket: 0, actions: ['gh pr merge 41'], at: null }] } }))

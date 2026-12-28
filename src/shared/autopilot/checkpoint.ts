@@ -70,7 +70,8 @@
 //   Run has its Tickets by, for the next Run and for a continuation, which then tell a claim made while no worfy watched. None of a
 //   Ticket whose Wave was cut off with no read after it (a crash, a Force stop): the Wave may have claimed it anew.
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
-//   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
+//   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket or a
+//   ticket-status that says it is done, not only in a branch (`inBranch`, worfy-polish ticket 567) — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
 //   resumable, whatever run-stopped names; an included one is, once the Run is no longer cut off. `unheld`: the
 //   included ones, those of the Run before too while this one still has them to take or to carry, that no background task
@@ -349,6 +350,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         // An `open` line does not tell a Ticket opened again from one whose worktree branch could not be read: it says nothing of its
         // claim. Of an Epic the Run is not on, only a branch that was read has one.
         partOf(event.epic).read(event, event.epic === epic)
+        if (event.state === 'done' && event.inBranch !== true) marks.delete(keyOf(event.epic, event.ticket))
         if (open === null || event.epic !== epic) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)
         else open.out.delete(event.ticket)
@@ -528,7 +530,7 @@ export function leftBy(checkpoint: RunCheckpoint): LeftOver[] {
 /**
  * What the Runs of a Project left for the next Run of each Epic (AutopilotState.resumable, `left`): the journals of its Runs,
  * oldest first, each read with what those before left. One entry per Epic, that of the last Run's Epic first; empty without a
- * Run. As long as the caller reads the journal of the Run that left it: nothing else keeps it.
+ * Run. The caller reads the journals of all of them (readPastRuns): nothing else keeps it.
  */
 export function leftOvers(runs: readonly (readonly JournalEvent[])[]): LeftOver[] {
   let left: LeftOver[] = []

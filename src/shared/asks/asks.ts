@@ -31,6 +31,7 @@ import { STOP_OUTCOMES } from '../flight-recorder/from-journal'
 import { roundWords } from '../polls/text'
 import { visible, visibleLines } from '../visible'
 import { ticketNumberSchema, type Ticket } from '../workflow/types'
+import { isDone } from '../workflow/waves'
 
 // ── the contract ─────────────────────────────────────────────────────────────
 
@@ -430,6 +431,8 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
       })
     }
     for (const left of autopilot.unknownSideEffects) {
+      // Closed since, while no run went on to take its mark off (worfy-polish ticket 567): nothing to ask.
+      if (sources.tickets.some((ticket) => ticket.epic === left.epic && ticket.num === left.ticket && isDone(ticket))) continue
       push({
         id: `ticket:${left.epic}/${nn(left.ticket)}:side-effects`,
         kind: 'side-effects',
