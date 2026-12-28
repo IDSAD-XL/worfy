@@ -109,7 +109,7 @@ Code: `src/main/integrations/cut-answers.ts:57-77` · key lines: 60, 70, 71, 74
 
 ## 6. Когда агенту говорят, что сервис мог выполнить вызов
 
-Code: `src/main/integrations/proxy.ts:268-273` · key lines: 271, 272
+Code: `src/main/integrations/proxy.ts:269-274` · key lines: 272, 273
 
 ```ts
 function neverSent(error: unknown): boolean {
