@@ -27,9 +27,11 @@ Source: ответ владельца 2026-12-28 на вопрос 5: «да, н
 - [ ] С Masking ни одно спрятанное значение не попадает в запрос: diff, файл, имя файла, текст PR, Ticket, verdict, вопрос о строках; contract test с локальным ответчиком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts test/contract/story-ask.test.ts` exit 0 · mac - · bbe034a8cbf42936ab9f9011742557bd664eee60
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts test/contract/story-ask.test.ts` exit 0 · mac - · 96e74e8c605083b896248311bb7c39f27c6b21e1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts test/unit/story-key-lines.test.ts` exit 0 · mac - · 8fc801111927ae71e81b5330a44ccd6c9724b974
 - [ ] Четыре случая пункта 4; test на каждый.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts` exit 0 · mac - · bbe034a8cbf42936ab9f9011742557bd664eee60
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts` exit 0 · mac - · 96e74e8c605083b896248311bb7c39f27c6b21e1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts` exit 0 · mac - · 8fc801111927ae71e81b5330a44ccd6c9724b974
 - [ ] Повтор ровно один, расход виден там же, где расход story; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-masking.test.ts test/contract/story-one-shot.test.ts` exit 0 · mac - · bbe034a8cbf42936ab9f9011742557bd664eee60
 - [ ] Настройки Masking не читаются — запроса нет; test.
