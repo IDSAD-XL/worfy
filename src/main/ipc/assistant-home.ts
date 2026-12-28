@@ -12,7 +12,7 @@ import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions } from '../agent/client-events'
 import { cutMasked, NOT_SHOWN } from '../agent/session/masking'
-import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS } from '../assistant/actions/journal'
+import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS, onActionJournalLine } from '../assistant/actions/journal'
 import { appAttentionCore } from '../assistant/core/app'
 import { appAssistantHome } from '../assistant/home/app'
 import { pairCaller } from '../assistant/home/caller'
@@ -33,7 +33,7 @@ export interface AssistantHomeDeps {
   /** The attention core; null while it does not run. */
   core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; subscribe(listener: () => void): () => void } | null
   projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
-  /** Told after each change of the list of Projects. */
+  /** Told after each change of the list of Projects, and after each line of the journal. */
   followProjects(listener: () => void): () => void
   /** The rules of a Project's settings; throws when they cannot be read. */
   rules(projectId: string): readonly ProjectRule[]
@@ -218,7 +218,12 @@ export default assistantHomeHandlers({
   record: () => appAssistantHome().record(),
   core: appAttentionCore,
   projects: () => projectStore().list(),
-  followProjects: (listener) => projectStore().onChange(listener),
+  followProjects: (listener) => {
+    const stops = [projectStore().onChange(listener), onActionJournalLine(listener)]
+    return () => {
+      for (const stop of stops) stop()
+    }
+  },
   rules: (projectId) => readProjectAssistantRules(projectStore().dataDir(projectId)),
   journal: () => actionJournalFile(actionJournalPath(dataRoot()), appNow).lines(),
   sessions: sharedRegistry,
