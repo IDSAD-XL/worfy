@@ -939,17 +939,54 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     }
   })
 
-  it('the pause doubles from the fourth break in a row on, once an item breaks a Session alone', () => {
+  it('an item that breaks alone waits by itself, an hour, two, then a day; another one does not wait with it', () => {
     const wake = planner()
     wake.evaluate()
     clock = wed(3, 10)
-    runStopped()
-    runStopped()
-    const went = run(wake, thu(3), () => NO_ANSWER)
-    expect(went.slice(0, 6).map((each) => each.ids.length)).toEqual([2, 1, 1, 1, 1, 1])
-    expect(went.slice(1, 6).map((each, n) => each.at - went[n]!.at - MINUTE)).toEqual([1, 1, 1, 2, 4].map((hours) => hours * HOUR))
-    // Told once the pause grows; the third break of an item alone comes after that.
-    expect(said).toEqual([{ itemId: null, next: 'sooner' }])
+    const bad = runStopped()
+    const gaps = (went: ReturnType<typeof run>): number[] => went.slice(1).map((each, n) => (each.at - went[n]!.at - MINUTE) / HOUR)
+    expect(gaps(run(wake, thu(8), () => NO_ANSWER))).toEqual([1, 2, 24])
+    expect(said).toEqual([{ itemId: bad.id, next: 'sooner' }])
+    const two = [runStopped(), runStopped()].map((item) => item.id)
+    const went = run(wake, thu(15), () => NO_ANSWER)
+    expect(went.map((each) => each.ids)).toEqual([two, ...[0, 1, 0, 1, 0, 1].map((n) => [two[n]])])
+    expect(gaps(went)).toEqual([1, 1, 1, 1, 1, 1])
+  })
+
+  /** `total` items come at `start`, urgent but for the `quiet` ones, and those at `places` break every Session: the hours until the last of the others is told. */
+  function lastGoodAfter(limit: number, start: number, total: number, places: readonly number[], quiet: (n: number) => boolean): number {
+    hours = everyDay
+    store = memoryWakeStore()
+    items = []
+    clock = start
+    const noted: number[] = []
+    const dayOf = (at: number): number => Math.floor((at - wed(0)) / (24 * HOUR))
+    const wake = new WakePlanner({ dailyWakeLimit: () => limit, now: () => clock, items: () => items, workHours: () => hours, limits: () => limits, ledger: { automaticWakesToday: () => noted.filter((at) => dayOf(at) === dayOf(clock)).length, noteWake: () => void noted.push(clock) }, store, log: () => undefined })
+    wake.evaluate()
+    const all = Array.from({ length: total }, (_, n) => (quiet(n) ? arrive() : runStopped()))
+    const bad = places.map((n) => all[n]!)
+    const went = run(wake, start + 4 * 24 * HOUR, breaksOn(...bad))
+    expect(all.filter((item) => told(went, item) !== (bad.includes(item) ? 0 : 1))).toEqual([])
+    for (const day of byDay(went, 5)) expect(day.length).toBeLessThanOrEqual(limit)
+    return (Math.max(...went.filter((each) => each.answered).map((each) => each.at)) - start) / HOUR
+  }
+
+  it.each([0, 19])('an urgent item that breaks every Session, number %i of 20 at 17:00: the 19 others are told in the morning', (n) => {
+    expect(lastGoodAfter(20, wed(17), 20, [n], (each) => each !== n)).toBeLessThanOrEqual(17)
+  })
+
+  it('in the night it leaves the others the wakes of the day: 5 a day, and they are told in the morning too', () => {
+    expect(lastGoodAfter(5, wed(16), 9, [0], (each) => each !== 0)).toBeLessThanOrEqual(18)
+    expect(lastGoodAfter(5, wed(17), 16, [15], (each) => each !== 15)).toBeLessThanOrEqual(17)
+  })
+
+  it.each([
+    [20, 24],
+    [5, 48],
+  ])('one urgent item that breaks every Session among 1 to 29 others, %i wakes a day, whenever they come: the last is told within %i hours', (limit, most) => {
+    for (const total of [2, 5, 9, 16, 20, 30]) for (const at of [wed(9), wed(11, 45), wed(16), wed(17), wed(20, 15), wed(23, 45)]) for (const n of [0, total - 1]) {
+      expect([total, at, n, lastGoodAfter(limit, at, total, [n], (each) => each !== n) <= most]).toEqual([total, at, n, true])
+    }
   })
 
   it('of two halves of one size, the one with the urgent item goes first, whenever it came', () => {
@@ -961,7 +998,7 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     expect(idsOf(first)).toEqual([...quiet, stop].map((item) => item.id))
     wake.settle(first.id, NO_ANSWER)
     clock = wed(10)
-    expect(idsOf(wake.evaluate())).toEqual([stop.id, quiet[0]!.id])
+    expect(idsOf(wake.evaluate())).toEqual([quiet[2]!.id, stop.id])
   })
 
   /** `item` breaks WAKE_TRIES_MAX Sessions alone; then a wake that is answered ends the pause of the others. */
@@ -1004,6 +1041,17 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     expect(wake.evaluate()).toBeNull()
   })
 
+  it('an answer to a message of the user ends the wait after the first break alone too', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    const stop = runStopped()
+    run(wake, clock + 2 * MINUTE, () => NO_ANSWER)
+    expect(wake.evaluate()).toBeNull()
+    answered(wake, wake.userMessage())
+    expect(idsOf(wake.evaluate())).toEqual([stop.id])
+  })
+
   it('a message that carried an item and was answered brings one forward too, a restart later as well', () => {
     hours = everyDay
     const wake = planner()
@@ -1042,6 +1090,27 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     const stop = runStopped()
     run(wake, wed(8), () => NO_ANSWER)
     expect(said).toEqual([{ itemId: stop.id, next: 'daily' }])
+  })
+
+  it('the third break is a try after an outside cause, and the last wake an item that broke may take today: nothing is promised for today', () => {
+    const wake = planner(8)
+    wake.evaluate()
+    clock = wed(3, 10)
+    const stop = runStopped()
+    const ends = [NO_ANSWER, NO_ANSWER, OFFLINE, NO_ANSWER]
+    expect(run(wake, wed(9), () => ends.shift()!)).toHaveLength(4)
+    expect(wakesNoted()).toHaveLength(4)
+    expect(said).toEqual([{ itemId: stop.id, next: 'daily' }])
+  })
+
+  it('many items that break, more than half of the wakes used: an answer still brings them sooner, for the half is no limit of a group', () => {
+    const wake = planner(10)
+    wake.evaluate()
+    clock = wed(3, 10)
+    Array.from({ length: 20 }, runStopped)
+    run(wake, wed(11), () => NO_ANSWER)
+    expect(wakesNoted()).toHaveLength(7)
+    expect(said).toEqual([{ itemId: null, next: 'sooner' }])
   })
 
   it('20 items that all break every Session take a few Sessions a day, not the daily limit', () => {

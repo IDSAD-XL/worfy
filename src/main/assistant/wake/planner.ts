@@ -25,14 +25,15 @@
 // - Until then the wake is under way, in the file too: its items go with no other wake, and wait again after any other end
 //   (settle), as they do when worfy ended during it (the next planner finds it in the file), which is no failure.
 // - After a failure all that waits to be told again waits together: for the reset of the Limits that refused, else
-//   BATCH_SPACING_MS, and longer once many Sessions in a row broke (pauseAfter), but not while the halves still look for
-//   the item that breaks them (SEARCH_BREAKS_MAX); an answer to any wake or message ends that. A new item does not wait
-//   with them.
+//   BATCH_SPACING_MS, and longer once more than SEARCH_BREAKS_MAX groups in a row broke (pauseAfter); an answer to any
+//   wake or message ends that. A new item does not wait with them.
 // - A Session that broke for no cause outside its items (WakeEnd) may have broken on any of them: they go in groups of half
 //   the size, one Session at a time, until one of them is alone; of groups of one size, the one with an urgent item first.
+// - An item that broke a Session alone goes after those that did not, and waits by itself, longer each time (ownPause); in
+//   the night it leaves the groups that wait for the morning a wake each.
 // - An item that broke WAKE_TRIES_MAX Sessions alone goes once in TRY_AGAIN_MS at most, and only while half of the day's
-//   wakes are left, so that one no Session can read leaves them to the others; the user hears of it once (WakeStuck). An
-//   answer to a message of the user ends the day's wait of one such item, not the rule of the half.
+//   wakes are left, so that one no Session can read leaves them to the others; the user hears of it once (WakeStuck).
+// - An answer to a message of the user ends the own wait of one item, the one tried longest ago, not the rule of the half.
 // - The first wake after the pause of an outside cause is a try: the daily limit does not hold it, and counts it by how
 //   it ended: not when such a cause ended it again. So a night without a network leaves the wakes of the day.
 // - A message of the user takes at once what a cause outside kept back, never an item a Session broke on.
@@ -49,12 +50,12 @@ import { dayOf } from '../core/attention-core'
 export const BATCH_GATHER_MS = 15 * 60_000
 /** The least time between a batch and the wake before it. Decided without the owner (ticket 06, result). */
 export const BATCH_SPACING_MS = 60 * 60_000
-/** How many Sessions may break on an item alone, an hour apart, before it goes once in TRY_AGAIN_MS. Both decided without the owner (worfy-polish 519, result). */
+/** How many Sessions may break on an item alone, an hour or two apart (ownPause), before it goes once in TRY_AGAIN_MS. Both decided without the owner (worfy-polish 519, result). */
 export const WAKE_TRIES_MAX = 3
 export const TRY_AGAIN_MS = 24 * 60 * 60_000
 /**
- * How many Sessions in a row may break while the halves are searched, an hour apart, before the pause grows: three items
- * among twenty break six in a row at most, so more than that says that every Session breaks, whatever it carries.
+ * How many groups in a row may break, an hour apart, before the pause of all grows: halving finds one bad item among 64 in
+ * so many. Several bad ones may take more, and wait then: without an end to it, twenty bad items would take a day's wakes.
  */
 export const SEARCH_BREAKS_MAX = 6
 
@@ -96,7 +97,7 @@ export type WakeEnd =
       until: number | null
     }
 
-/** What the user is told once, until a Session answers again: the item that broke Session after Session, or null when they break whatever they carry. */
+/** What the user is told once, until a Session answers again: the item that broke Session after Session, or null when many groups in a row broke. */
 export interface WakeStuck {
   itemId: string | null
   /**
@@ -128,7 +129,7 @@ const wakeTroubleSchema = z.object({
   until: z.number(),
   /** The last failure was by an outside cause. */
   outside: z.boolean(),
-  /** How many Sessions broke since one last answered. */
+  /** How many Sessions broke since one last answered, but for those with one item alone, which are on it. */
   broke: z.number().int().nonnegative(),
   /** The user was told of it (WakeStuck). */
   said: z.boolean(),
@@ -202,7 +203,10 @@ export interface WakePlannerOptions {
   log?: (message: string, error?: unknown) => void
 }
 
-/** How long the items wait after the `broke`th Session in a row that broke: what breaks each is on none of them, and would take the day. */
+/** How long an item waits after the `tries`th Session it broke alone: the cause is its own, so the others do not wait with it. */
+const ownPause = (tries: number): number => (tries < WAKE_TRIES_MAX ? BATCH_SPACING_MS * 2 ** (tries - 1) : TRY_AGAIN_MS)
+
+/** How long all that broke wait after the `broke`th group in a row, once those are more than SEARCH_BREAKS_MAX. */
 const pauseAfter = (broke: number): number => Math.min(BATCH_SPACING_MS * 2 ** Math.max(0, broke - WAKE_TRIES_MAX), TRY_AGAIN_MS)
 
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
@@ -280,11 +284,17 @@ export class WakePlanner {
     const urgent = (item: AttentionItem): boolean => this.urgent(item)
     const tries = (item: AttentionItem): number => this.state.again?.[item.id]?.tries ?? 0
     // What the one before it ends with says whether it goes at all.
-    const halved = this.underWay.length > 0 ? [] : all.filter((item) => most(item) !== Number.POSITIVE_INFINITY).sort((a, b) => most(b) - most(a) || tries(a) - tries(b) || Number(urgent(b)) - Number(urgent(a)))
-    const groups = [all.filter((item) => most(item) === Number.POSITIVE_INFINITY)]
+    const halved = this.underWay.length > 0 ? [] : all.filter((item) => most(item) !== Number.POSITIVE_INFINITY).sort((a, b) => most(b) - most(a) || tries(a) - tries(b))
+    const groups: AttentionItem[][] = []
     while (halved.length > 0) groups.push(halved.splice(0, Math.min(most(halved[0]!), halved.filter((item) => most(item) === most(halved[0]!)).length)))
-    for (const [n, carried] of groups.entries()) {
+    // Of two halves of one size the urgent one goes first; one that broke alone still goes after those that did not.
+    const [size, rank] = [(group: AttentionItem[]): number => most(group[0]!), (group: AttentionItem[]): number => tries(group[0]!) * 2 - Number(group.some(urgent))]
+    groups.sort((a, b) => size(b) - size(a) || b.length - a.length || rank(a) - rank(b))
+    const left = this.dailyLimit() - this.options.ledger.automaticWakesToday()
+    for (const [n, carried] of [all.filter((item) => most(item) === Number.POSITIVE_INFINITY), ...groups].entries()) {
       if (carried.length === 0) continue
+      // An urgent one that broke alone tries at night too, but leaves each group that waits for the morning a wake.
+      if (tries(carried[0]!) > 0 && !inWorkHours(now, hours) && left <= groups.filter((group) => tries(group[0]!) === 0).length) continue
       if (carried.some(urgent)) return { reason: 'urgent', carried }
       if (!inWorkHours(now, hours)) continue
       if (this.morningDue(carried, now, hours)) return { reason: 'morning', carried }
@@ -308,9 +318,8 @@ export class WakePlanner {
     const again = this.state.again?.[id]
     if (again === undefined) return Number.NEGATIVE_INFINITY
     const pause = this.state.trouble?.until ?? Number.NEGATIVE_INFINITY
-    if (again.tries < WAKE_TRIES_MAX) return pause
-    const spent = this.options.ledger.automaticWakesToday() >= this.shareOfBroken()
-    return Math.max(pause, again.at === null ? Number.NEGATIVE_INFINITY : again.at + TRY_AGAIN_MS, spent ? nextLocalMidnight(now) : Number.NEGATIVE_INFINITY)
+    const spent = again.tries >= WAKE_TRIES_MAX && this.options.ledger.automaticWakesToday() >= this.shareOfBroken()
+    return Math.max(pause, again.at === null ? Number.NEGATIVE_INFINITY : again.at + ownPause(again.tries), spent ? nextLocalMidnight(now) : Number.NEGATIVE_INFINITY)
   }
 
   /** The wakes of a day an item that broke WAKE_TRIES_MAX Sessions alone may be among: the later half is for the others. */
@@ -394,10 +403,10 @@ export class WakePlanner {
     return stuck
   }
 
-  /** The user was answered: of the items that go once a day, the one tried longest ago waits no more. */
+  /** The user was answered: of the items that broke Sessions alone, the one tried longest ago waits no more. */
   private bringForward(): void {
     const { again = {}, escalated } = this.state
-    const triedAt = (id: string): number | null => ((again[id]?.tries ?? 0) >= WAKE_TRIES_MAX ? (again[id]?.at ?? null) : null)
+    const triedAt = (id: string): number | null => again[id]?.at ?? null
     if (Object.keys(again).every((id) => triedAt(id) === null)) return
     try {
       const items = this.options.items()
@@ -532,12 +541,12 @@ export class WakePlanner {
         say(', that one for a day')
         return { next: { ...back, again, ...(state.trouble === undefined ? {} : { trouble: { ...state.trouble, outside: false } }) }, stuck: null }
       }
-      broke += 1
+      if (!alone) broke += 1
       for (const id of ids) {
         const { tries, at } = again[id] ?? { tries: 0, at: null }
         again[id] = { tries: tries + (alone ? 1 : 0), at: alone ? now : at, most: Math.ceil(ids.length / 2) }
       }
-      if (alone || broke > SEARCH_BREAKS_MAX) pause = pauseAfter(broke)
+      if (broke > SEARCH_BREAKS_MAX) pause = pauseAfter(broke)
       if (alone && again[ids[0]!]!.tries === WAKE_TRIES_MAX) stuck = ids[0]!
       else if (pause > BATCH_SPACING_MS) stuck = null
     }

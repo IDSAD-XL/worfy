@@ -56,7 +56,7 @@ export interface PartnerItemsDeps {
 }
 
 /** The lines `escalated` of a snapshot, by a key of each, its time first: the clock of the other Machine may go back, so a time alone will not do. */
-const escalationsOf = (snapshot: PartnerItemsAnswer): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated').map((line) => [`${line.at}|${line.item}`, line.item]))
+const escalationsOf = (snapshot: PartnerItemsAnswer, of: (line: ActionJournalLine) => boolean = () => true): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated' && of(line)).map((line) => [`${line.at}|${line.item}`, line.item]))
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -137,12 +137,13 @@ export class PartnerItems {
 
   /**
    * Calls `escalate` for each item the closed list there did not help with, once per line of its journal. A throw of it
-   * leaves the lines for the next time.
+   * leaves the lines for the next time; so does a Project that could not be read there, for its items not known here.
    */
   escalations(escalate: (itemId: string) => void): void {
     const file = this.known()
     if (file === null) return
-    const lines = escalationsOf(file.snapshot)
+    const { items, notRead = [] } = file.snapshot
+    const lines = escalationsOf(file.snapshot, (line) => line.projectId === null || !notRead.includes(line.projectId) || items.some((item) => item.id === line.item))
     const done = new Set(file.escalated ?? lines.keys())
     const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
     if (due.size === 0) return
