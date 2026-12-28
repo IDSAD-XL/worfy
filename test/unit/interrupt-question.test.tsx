@@ -192,6 +192,8 @@ describe('the question before an Interrupt', () => {
     const { done, press } = await mount()
     await press()
     expect(said()).toBe('2 agents work in the background. Interrupt may stop them too:')
+    // The title promises no more than is known.
+    expect(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).toBeTruthy()
     expect(names()).toEqual(['Try the fix', 'reviewer'])
     await answer('interrupt-question-confirm')
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
