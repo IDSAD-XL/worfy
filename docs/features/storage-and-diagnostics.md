@@ -42,8 +42,10 @@ of Jira (`jira`), and drops its saved camera, unless a `projects.json.unreadable
 the Projects of the lost list may be added again. A `jira` that Windows holds open at that moment is deleted at the next start or
 when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
-in the list. An entry the Trash could not show, because its `entry.json` is missing or cannot be read, stays with its files,
-and the log names it at each start.
+in the list. Two kinds of entries stay with their files, and once they are older than 3 days the log names them at each start.
+The Trash could not show the first, because its `entry.json` is missing or cannot be read. The second was made before
+`layout.json` was set aside, or `layout.json` is missing or cannot be read now: worfy cannot tell whether a crash cut the
+deletion short.
 
 **A state file that cannot be read.** A JSON state file that does not parse or does not match its schema is not
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
@@ -58,7 +60,9 @@ the queued messages of the run before with it: no Session of it goes on, and the
 that cannot be read does not cost the others. They go on, and the file with that record is kept in a copy named the same
 way, which the warning names. While the system refuses to read the file, worfy does not write it and archives no Session Node
 of the Project. It tries again after 0.1 seconds, then after pauses that grow to 4 seconds, and once more when it quits.
-Read later in the same run, the records stay in the file for the next start.
+Until then a message counts as waiting for the Session of any scheduled run, so the worktree of the run stays
+([Schedules](schedules.md#a-restart-of-worfy)). Read later in the same run, the records stay in the file for the next start; that
+of a Node whose Session has worked meanwhile keeps only its queue.
 
 Four files are not set aside. A window position or a First run mark that cannot be read counts as missing, and the next
 write replaces it. The file with the Limits of the status line is not worfy's to move: worfy only reads it. Of the pause
