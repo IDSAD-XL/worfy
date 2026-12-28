@@ -10,7 +10,7 @@ import { changesGitRunner } from '../../src/main/changes/git'
 import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { PrTracker, type TrackedPull } from '../../src/main/github/prs'
 import { appMergedLines } from '../../src/main/insights/usage/app-merged'
-import { isRebased, linesOf } from '../../src/main/insights/usage/merged'
+import { isRebased, linesOf, Merged } from '../../src/main/insights/usage/merged'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { removeTestTree } from '../remove'
 
@@ -109,6 +109,10 @@ describe('the lines of a merged pull request', () => {
     const rebased = git('rev-parse', 'HEAD')
     expect(await linesOf(runner, shop, rebased)).toEqual({ added: lines(0, 3, 3), deleted: lines(0, 0, 0) })
     expect(await isRebased(runner, shop, rebased, head)).toBe(true)
+    const pull = { number: 1, state: 'MERGED', branch: 'sale/01', headSha: head, mergeCommit: rebased, mergedAt: '2026-12-28T11:00:00Z' } as TrackedPull
+    const merged = new Merged({ folder: join(root, 'insights'), projects: () => [{ id: 'shop-1a2b3c4d', path: shop }], repositories: () => Promise.resolve([{ folder: shop, pulls: [pull] }]), branches: () => Promise.resolve(new Map([['sale/01', true]])), git: runner, failed: () => undefined })
+    await merged.count(['2026-12-28'])
+    expect(readFileSync(join(root, 'insights', 'merged.json'), 'utf8')).toContain('"rebased":true')
     // The head is not here: nothing says so.
     expect(await isRebased(runner, shop, rebased, 'a'.repeat(40))).toBe(false)
   })

@@ -111,8 +111,9 @@ describe('a merged pull request', () => {
     expect(pullsOf(next)).toEqual([0, 0, 0, 1, 0, 0, 0, 0, 0])
   })
 
-  it('past twenty of a day waits for the next one', async () => {
-    const counted = merged(() => Array.from({ length: PULLS_A_DAY + 5 }, (_none, index) => pull(index + 1, DAYS[0]!)))
+  it('past twenty of a day waits for the next one, also when all were merged at one moment', async () => {
+    const mergedAt = `${DAYS[0]}T12:00:00Z`
+    const counted = merged(() => Array.from({ length: PULLS_A_DAY + 5 }, (_none, index) => pull(index + 1, DAYS[0]!, { mergedAt })))
     await counted.count(DAYS.slice(0, 1))
     expect(pullsOf(counted).slice(0, 2)).toEqual([PULLS_A_DAY, 0])
     await counted.count(DAYS.slice(1, 2))
