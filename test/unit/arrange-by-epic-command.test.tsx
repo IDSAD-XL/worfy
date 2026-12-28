@@ -173,8 +173,8 @@ describe('the command Arrange by Epic', () => {
     const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
     // An error answer counts as read: the command does not wait for the limit, and finds the manual Bindings answered.
     const started = Date.now()
-    const op = await run(apply, ms(10_000))
-    expect(Date.now() - started).toBeLessThan(ms(10_000))
+    const op = await run(apply, ms(4_000))
+    expect(Date.now() - started).toBeLessThan(ms(4_000))
     expect(apply).toHaveBeenCalledWith(op)
     expect(movesOf(op)).toEqual([
       { id: `session:${BOUND}`, x: COLUMN, y: 0 },

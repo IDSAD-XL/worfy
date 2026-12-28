@@ -131,7 +131,7 @@ describe('findStatusBlock', () => {
     // Parsing runs in the Electron main process on every answer: a line with a long run of spaces
     // must not make the match take seconds. The bound is generous so the test is not flaky,
     // and the run long enough that a match that backtracks takes longer than the bound times its multiplier.
-    const SPACES = ' '.repeat(100_000)
+    const SPACES = ' '.repeat(200_000)
 
     it('returns quickly, and finds nothing, when a value of a full block is a long run of spaces broken by a carriage return or a line separator', () => {
       // The break is followed by text: a \r right before the \n of the next line is a CRLF ending.
