@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { onJournalLine, reopenRun } from '../../src/main/autopilot/journal'
 import type { Autopilot, AutopilotDeps, RunJournalLike } from '../../src/main/autopilot/run'
-import { resumableAfter, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { formatJournalLine, journalFileName, type JournalEvent, type SuspendCause } from '../../src/shared/autopilot/journal'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import { checkRecovery } from '../autopilot-invariants'
@@ -947,7 +947,7 @@ describe('a Run a restart cut off before its first Wave, given the Tickets of a 
     expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01'] }])
     // The state in this app and the journals for the next one say the same.
     expect(await autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [1, 2] })
-    expect(resumableAfter([h.journal(1), h.journal(2)])).toMatchObject({ epic: EPIC, resumable: ['01', '02'] })
+    expect(leftOvers([h.journal(1), h.journal(2)])[0]).toMatchObject({ epic: EPIC, resumable: ['01', '02'] })
   })
 
   it('a Run of another Epic takes none of them, though it has a claimed Ticket of the same number', async () => {

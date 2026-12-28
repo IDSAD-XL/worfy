@@ -155,8 +155,11 @@
 //                                    run-suspended (read there), and writes a line for every
 //                                    Ticket whose status differs from its last read; the read at
 //                                    the start only records them, but for a claimed Ticket taken
-//                                    over from the run before whose claim no journal names; the
-//                                    end of a Wave repeats a claim whose branch was unread, and
+//                                    over from the run before whose claim no journal names, and
+//                                    for each Ticket the runs before left on another Epic, with
+//                                    that Epic, whose claim no journal names: its claim, or that
+//                                    it is `done`, `blocked` or `open` (worfy-polish ticket 535);
+//                                    the end of a Wave repeats a claim whose branch was unread, and
 //                                    Checked, include writes that of its Ticket each time. A
 //                                    Ticket whose file appeared during the run writes the status
 //                                    it is first seen with, `open` too. ticket: its
