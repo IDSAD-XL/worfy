@@ -11,7 +11,7 @@ import { SUMMARY_LOOK_MS, TICKET_READ_MS } from '../../src/main/assistant/summar
 import { summaryInstructions } from '../../src/main/assistant/summary/instructions'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS, SUMMARY_TEXT_MAX, textOf } from '../../src/main/assistant/summary/teller'
 import { ticketPurpose } from '../../src/main/assistant/summary/ticket-text'
-import { summaryBlocks } from '../../src/shared/assistant/summary-marks'
+import { summaryParts } from '../../src/shared/assistant/summary-marks'
 import { leaks, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { prompt, says, SHOP, summaryWorld, TICKET_READ_SECRET, waits, type SummaryWorld } from '../summary-world'
@@ -298,7 +298,7 @@ describe('the instructions', () => {
   const told = summaryInstructions('Russian')
 
   it('ask for what waits first, then the features, and leave out how the work is done', () => {
-    const order = ['`- [waits] `', '`### `', '`- [ready] `', '`- [work] `', 'Always last'].map((mark) => told.indexOf(mark))
+    const order = ['`## `', '`- [waits] `', '`### `', '`- [ready] `', '`- [work] `', 'Always last'].map((mark) => told.indexOf(mark))
     expect(order.every((at) => at !== -1)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     for (const word of ['tests', 'checks', 'CI', 'builds', 'merges', 'branches', 'pull requests', 'commits', 'reviews', 'counts of tickets', 'the numbers of tickets']) expect(told).toContain(word)
@@ -307,6 +307,23 @@ describe('the instructions', () => {
     expect(told).toContain('never write it')
     expect(told).toMatch(/`- \[ready\] ` is for a ticket in the state \u00abdone\u00bb/u)
     expect(told).toContain('what an agent will do next by itself')
+  })
+
+  it('ask for the name of a Project once, for the Projects with something that waits first, and for no Project last (ticket 589)', () => {
+    expect(told).toContain('Then each project once: a line `## ` with its name as in `project`')
+    expect(told).toContain('Those where something waits come first')
+    expect(told).toContain('Records without a `project` come last of all')
+    expect(told).toContain('The name of a project stands in its `## ` line alone, in no other line')
+    expect(told).toContain('When nothing waits in any project')
+    // The form of before: the name in front of each feature.
+    expect(told).not.toContain('### Shop')
+    expect(told).toContain('At most 150 words in all.')
+  })
+
+  it('keep `[waits]` for what the person has to answer, decide or do (ticket 589)', () => {
+    expect(told).toContain('`- [waits] ` and what to answer, decide or do.')
+    expect(told).toMatch(/\u00abasks nothing of the person\u00bb/u)
+    expect(told).toContain('a task declined, dropped, put off or closed undone, never gets this mark')
   })
 
   it('keep the rules about answered questions, hidden values and texts of other people', () => {
@@ -322,7 +339,7 @@ describe('the instructions', () => {
   it('name only marks the window knows', () => {
     const labels = [...told.matchAll(/`(- \[\w+\] )`/gu)].map(([, mark]) => mark)
     expect(new Set(labels)).toEqual(new Set(['- [waits] ', '- [ready] ', '- [work] ']))
-    for (const label of labels) expect(summaryBlocks(`${label}words`)).toMatchObject([{ kind: 'list' }])
+    for (const label of labels) expect(summaryParts(`${label}words`)).toMatchObject([{ name: null, blocks: [{ kind: 'list' }] }])
   })
 })
 

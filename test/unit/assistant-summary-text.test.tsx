@@ -172,7 +172,7 @@ describe('the text of Summary on the screen', () => {
   })
 
   it('what the form does not know stays as the words it is: another label, a list without one, a `**` without its pair', () => {
-    const said = '- [done] The cart.\n- A line\n**Not closed and ** apart **\n- [ready]\n#### Deeper\n###Close\n\n## Other'
+    const said = '- [done] The cart.\n- A line\n**Not closed and ** apart **\n- [ready]\n#### Deeper\n###Close\n##Close\n\n# Other'
     render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: said } }))} />)
     const body = card().querySelector('.w-asst-now__text')!
     expect([...body.children].map((each) => [each.tagName, each.textContent])).toEqual(said.split('\n\n').map((each) => ['P', each]))
@@ -184,6 +184,39 @@ describe('the text of Summary on the screen', () => {
     const body = card().querySelector('.w-asst-now__text')!
     expect([...body.children].map((each) => [each.tagName, each.textContent])).toEqual([['H5', 'Mail to [hidden]'], ['UL', 'In work The key [hidden] is new.'], ['P', '…']])
     expect(body.querySelector('strong')?.textContent).toBe('[hidden]')
+  })
+
+  describe('a text of Projects (ticket 589)', () => {
+    /** What stands in the text, in its order: the tag and the words of each part. */
+    const drawn = (said: string): string[][] => {
+      render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: said } }))} />)
+      return [...card().querySelector('.w-asst-now__text')!.children].map((each) => [each.tagName, each.textContent ?? ''])
+    }
+
+    it('the name of each stands once above its features, and a line only between two', () => {
+      expect(drawn('Nothing waits for you.\n\n## Shop\n### Faster search\n- [ready] The **list** opens at once.\n### Small fixes\n- [work] The gear.\n\n## Mobile\n- [waits] Which colour?\n\n## Other\n### Mail\n- [work] An answer.')).toEqual([
+        ['P', 'Nothing waits for you.'],
+        ['H5', 'Shop'],
+        ['H6', 'Faster search'],
+        ['UL', 'Ready The list opens at once.'],
+        ['H6', 'Small fixes'],
+        ['UL', 'In work The gear.'],
+        ['HR', ''],
+        ['H5', 'Mobile'],
+        ['UL', 'Waits for you Which colour?'],
+        ['HR', ''],
+        ['H5', 'Other'],
+        ['H6', 'Mail'],
+        ['UL', 'In work An answer.'],
+      ])
+      // Heard: the headings one level after another; the line says nothing.
+      expect(within(card()).getAllByRole('heading').map((each) => each.tagName)).toEqual(['H4', 'H5', 'H6', 'H6', 'H5', 'H5', 'H6'])
+      expect(within(card()).queryAllByRole('separator')).toEqual([])
+    })
+
+    it('one Project has neither its name nor a line, and its features are one level below the card', () => {
+      expect(drawn('Nothing waits for you.\n\n## Shop\n### Shop: faster search\n- [ready] The list.')).toEqual([['P', 'Nothing waits for you.'], ['H5', 'faster search'], ['UL', 'Ready The list.']])
+    })
   })
 
   it('like goes to the text shown, by its id', async () => {

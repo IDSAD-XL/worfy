@@ -94,6 +94,15 @@ const WAITS = 'waits for the person'
 const ANSWERED = 'question the person has already answered'
 const DECLINED = 'the person declined to answer'
 
+/**
+ * The items that ask nothing of the person, by source and kind (worfy-polish 589). A blocked Ticket whose `Waits:` names
+ * the owner or a Machine is an item of `ticket-waits`; the rest of the blocked, one declined among them, are of `workflow`.
+ */
+const ASKS_NOTHING: Readonly<Record<string, string>> = {
+  'workflow:blocked': 'blocked ticket that asks nothing of the person',
+  'autopilot:run-finished': 'finished autopilot run that asks nothing of the person',
+}
+
 /** The item kinds of a Session its own record tells already. */
 const TOLD_BY_SESSION: ReadonlySet<string> = new Set(['question', 'permission', 'waiting', 'turn-end', 'error'])
 
@@ -162,6 +171,7 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
   const urgent = isUrgentItem(item)
   const at = item.lastAt ?? item.startedAt
   const pr = item.source === 'pr-inbox'
+  const over = ASKS_NOTHING[`${item.source}:${item.kind}`]
   const said = (say: Say): Record<string, unknown> => {
     if (message !== undefined) return { from_other_people: { author: say(message.author, DIGEST_LINE_MAX), text: say(text) } }
     if (pr) return { what: PR_INBOX_GROUP_TITLES[item.kind as PrInboxGroup] ?? 'Needs you', from_other_people: { title: say(subject.label, DIGEST_LINE_MAX) } }
@@ -170,13 +180,13 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
   return {
     id: `item-${item.source}:${item.id}`,
     owner,
-    rank: answeredAt === null ? RANK.waits : RANK.answered,
+    rank: over !== undefined ? RANK.over : answeredAt === null ? RANK.waits : RANK.answered,
     urgent,
     at: answeredAt ?? at,
     until: null,
     mark: [item.kind, text, urgent, answeredAt !== null],
     record: (say) => ({
-      kind: answeredAt === null ? WAITS : ANSWERED,
+      kind: over ?? (answeredAt === null ? WAITS : ANSWERED),
       project,
       // The name of a company, as any other text of the source.
       source: sourceLabelOf(item.source, say(site, DIGEST_LINE_MAX) ?? null),
