@@ -28,7 +28,10 @@ STUBS="$T/stubs"; mkdir -p "$STUBS"
 # pulls-<sha> — the JSON list of the PRs of a commit, pulls-fail — reading them fails; jobs-<id> — the jobs of run <id> as `gh api …/actions/runs/<id>/jobs` prints
 # them (none without it), jobs-fail — reading them fails, jobs-fail-<id> — reading those of run <id> fails; merge-fail-<N> — `pr merge` refused; kill-after-merge-<N> — after the merge of N it
 # kills its parent (land) with SIGKILL; queue-<N> — a merge queue: `pr merge` of N exits 0 and merges nothing, and N is
-# merged once it was viewed that many times more; blind-<N> — that many views of N fail once it is merged. `pr merge` squash-merges refs/pull/<N>/head into main of $GH_ORIGIN and
+# merged once it was viewed that many times more; blind-<N> — that many views of N fail once it is merged. The base
+# branch of N is baseRefName of pr-<N>.json (main without it); base-after-<N> — "<views> <branch>": the views after that
+# many show that branch as the base (someone changed it meanwhile); base-at-merge-<N> — that branch becomes the base when
+# `pr merge` runs. `pr merge` squash-merges refs/pull/<N>/head into the base branch of $GH_ORIGIN and
 # logs whether $LAND_TEST_LOCK was held. `pr create` gives numbers from 900 and points refs/pull/<n>/head at the
 # pushed branch; kill-before-create — it kills its parent (land) with SIGKILL first and creates nothing.
 cat >"$STUBS/gh.mjs" <<'EOF'
@@ -48,10 +51,11 @@ const setPr = (n, v) => fs.writeFileSync(f(`pr-${n}.json`), JSON.stringify({ ...
 const cmd = a.slice(0, 2).join(" ")
 // the squash commit is made in the origin itself, without a clone: one parent (main), the merged tree
 const squash = (n) => {
-    const main = g("-C", O, "rev-parse", "refs/heads/main")
+    const into = `refs/heads/${prJson(n).baseRefName || "main"}`
+    const main = g("-C", O, "rev-parse", into)
     const tree = g("-C", O, "merge-tree", "--write-tree", main, `refs/pull/${n}/head`)
     const oid = g("-C", O, "commit-tree", tree, "-p", main, "-m", `squash #${n}`)
-    g("-C", O, "update-ref", "refs/heads/main", oid, main)
+    g("-C", O, "update-ref", into, oid, main)
     setPr(n, { state: "MERGED", mergeCommit: { oid } })
 }
 // counts the number in a file of the world down; false once it is 0
@@ -80,9 +84,13 @@ if (cmd === "pr view") {
     const views = +read(`views-${n}`, "0") + 1
     fs.writeFileSync(f(`views-${n}`), String(views))
     const head = views > 1 && has(`moved-${n}`) ? read(`moved-${n}`).trim() : headOf(n)
+    if (has(`base-after-${n}`)) {
+        const [after, branch] = read(`base-after-${n}`).trim().split(" ")
+        if (views > +after) setPr(n, { baseRefName: branch })
+    }
     // isDraft and headRefName from pr-<N>.json: not a draft, the branch e/0<N> (the ticket e 0<N>) without them;
     // draft-after-<N>: every view after the first shows a draft. Only the fields --json names are printed, as gh does.
-    const all = { number: +n, state: p.state, headRefOid: head, mergeable, mergeStateStatus: p.mergeStateStatus, mergeCommit: p.mergeCommit || null, isDraft: !!p.isDraft || (views > 1 && has(`draft-after-${n}`)), headRefName: p.headRefName || `e/0${n}` }
+    const all = { number: +n, state: p.state, headRefOid: head, mergeable, mergeStateStatus: p.mergeStateStatus, mergeCommit: p.mergeCommit || null, isDraft: !!p.isDraft || (views > 1 && has(`draft-after-${n}`)), headRefName: p.headRefName || `e/0${n}`, baseRefName: prJson(n).baseRefName ?? "main" }
     const asked = a.includes("--json") ? a[a.indexOf("--json") + 1].split(",") : Object.keys(all)
     out(Object.fromEntries(asked.filter((k) => k in all).map((k) => [k, all[k]])))
 } else if (cmd === "run list" && a.includes("--event")) {
@@ -120,6 +128,7 @@ if (cmd === "pr view") {
     fs.appendFileSync(f("locks"), `${n} ${process.env.LAND_TEST_LOCK && fs.existsSync(process.env.LAND_TEST_LOCK) ? "held" : "free"}\n`)
     if (has(`merge-fail-${n}`)) { process.stderr.write(`Pull request #${n} is not mergeable\n`); process.exit(1) }
     if (sha !== headOf(n)) { process.stderr.write("head mismatch\n"); process.exit(1) }
+    if (has(`base-at-merge-${n}`)) setPr(n, { baseRefName: read(`base-at-merge-${n}`).trim() })
     if (has(`queue-${n}`)) { fs.writeFileSync(f(`queued-${n}`), ""); process.exit(0) }
     squash(n)
     if (has(`kill-after-merge-${n}`)) process.kill(process.ppid, "SIGKILL")
