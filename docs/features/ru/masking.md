@@ -598,7 +598,7 @@ email, хост, имя клиента или человека в любом р�
 
 | Часть | Где |
 |---|---|
-| Категории, уровни и движок, общие для main и renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
+| Категории, уровни и движок, общие для main и renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/names.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
 | Masking сообщения Session и его вложений, каналы поля | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Настройки и свои слова, которые не читаются: отказ и отложенный файл | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | Строка для модели и её удаление из истории, которую читает чат | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -624,7 +624,8 @@ email, хост, имя клиента или человека в любом р�
 | Masking в Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Главные test-ы: планка качества на fixture-ах `test/fixtures/masking/` — в `test/contract/masking-engine.test.ts`;
-детекторы — в `test/unit/masking-engine.test.ts`; пары YAML, JSON и кода, которые скрываются и которые остаются, — в
+детекторы — в `test/unit/masking-engine.test.ts`; имена секретов на других языках и из двух слов — в
+`test/unit/masking-names.test.ts`; пары YAML, JSON и кода, которые скрываются и которые остаются, — в
 `test/unit/masking-pairs.test.ts`, с их таблицей в `test/masking-pairs.ts`; что `pairs.ts` только добавляет к тому, что
 `detectors.ts` скрывал до него, и что замаскированный текст остаётся как есть, — в `test/unit/masking-frozen.test.ts`;
 формы командной строки — в
