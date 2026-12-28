@@ -5,6 +5,7 @@
 // (src/main/assistant/window/view.ts) from the attention core, the duties, the proposals, the journal of actions and the
 // usage ledger; the window draws it (src/renderer/assistant/) and changes nothing itself: every click goes back to main.
 import { z } from 'zod'
+import { permissionRequestEvent } from '../agent/events'
 import { LIMITS_SHARE_METHODS } from './budget'
 import { attentionSourceSchema, attentionStateSchema, attentionSubjectSchema, isUrgentStop, type AttentionItem } from './attention'
 import { offerViewSchema } from './intro'
@@ -142,6 +143,10 @@ export const MESSAGE_REASONS = ['user', 'urgent', 'batch', 'morning', 'intro'] a
 export const CHAT_LINES = ['new-chat', 'not-continued'] as const
 export type ChatLine = (typeof CHAT_LINES)[number]
 
+/** The note a conversation from before worfy-polish ticket 556 gets once, with its first message that may do everything. */
+export const CHAT_DOES_MORE =
+  'This chat can do more now: read and change files, run commands, use GitHub, the web, your skills and MCP servers. What leaves this machine or cannot be undone, it shows you first. Settings → Assistant → What the chat may do turns this off.'
+
 /** The words of a line. A worfy older than the lines shows them as a message of the Assistant. */
 export const CHAT_LINE_TEXT: Readonly<Record<ChatLine, string>> = {
   'new-chat': 'New chat',
@@ -161,6 +166,11 @@ export const conversationMessageSchema = z.object({
   proposalId: z.string().nullable().optional(),
   /** This is no message but a line across the conversation; its words are in `text` too. */
   line: z.enum(CHAT_LINES).optional(),
+  /**
+   * This is a note of worfy's own in the conversation, which goes on through it (worfy-polish ticket 556): what the chat may
+   * do now. No kind of `line`: a worfy that does not know one of those would set the whole file aside.
+   */
+  note: z.literal(true).optional(),
 })
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
 
@@ -264,7 +274,11 @@ export const assistantViewSchema = z.object({
   cardBacklog: z.boolean().optional(),
   /** The conversation is being compacted after a pause (worfy-polish ticket 371): an answer waits for its end. */
   compacting: z.boolean().optional(),
+  /** What Claude Code asks before it goes on with an answer in the chat (worfy-polish ticket 556); absent: nothing. */
+  questions: z.array(permissionRequestEvent).optional(),
 })
+/** A question of Claude Code in the chat: the permission request of an ordinary Session. */
+export type ChatQuestion = z.output<typeof permissionRequestEvent>
 export type AssistantView = z.output<typeof assistantViewSchema>
 
 /**

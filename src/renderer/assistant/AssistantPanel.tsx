@@ -17,6 +17,7 @@ import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { ChangeCards } from './ChangeCards'
+import { ChatQuestions } from './ChatQuestion'
 import { shortTime } from './format'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
@@ -389,8 +390,9 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const count = view.conversation.length
   const changeCards = useCardsOfChat()
   const cardsUnder = cardsByMessage(view.conversation, changeCards)
+  const questions = view.questions ?? []
   // In braces: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count, changeCards.length])
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count, changeCards.length, questions.length])
   return (
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
@@ -400,6 +402,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
             <div key={message.id} className="w-asst-line" role="separator" aria-label={message.text} data-testid="assistant-chat-line" data-line={message.line}>
               <span>{message.text}</span>
             </div>
+          )
+        }
+        if (message.note === true) {
+          return (
+            <p key={message.id} className="w-asst-note" data-testid="assistant-chat-note">
+              {message.text}
+            </p>
           )
         }
         if (message.who === 'you') {
@@ -442,6 +451,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
       {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ScheduleProposalCard key={proposal.id} proposal={proposal} schedule={proposal.schedule} />]))}
       <ChangeCards cards={cardsUnder.get(null)} />
+      <ChatQuestions questions={questions} />
       <div ref={end} />
     </div>
   )

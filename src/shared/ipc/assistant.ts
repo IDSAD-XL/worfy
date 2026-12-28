@@ -78,6 +78,12 @@ export const assistantSend = invokeChannel('assistant.send', z.object({ text: z.
 export const assistantNewChat = invokeChannel('assistant.newChat', z.void(), z.object({}), 'local')
 
 /**
+ * The person's answer to a question of Claude Code in the chat (`questions` of the view; worfy-polish ticket 556): the id
+ * of one of its options. `answered` is false when it is no longer open, as of `agent.permission`.
+ */
+export const assistantAnswer = invokeChannel('assistant.answer', z.object({ requestId: id, optionId: id }), z.object({ answered: z.boolean() }), 'local')
+
+/**
  * The window showed these items to the user, in the open section or on a speech card: their duties count them as shown
  * (Duties.look). The view itself counts nothing, so a section nobody looks at never pauses a duty.
  */
@@ -181,6 +187,7 @@ declare module './channels' {
     'assistant.start': typeof assistantStart
     'assistant.send': typeof assistantSend
     'assistant.newChat': typeof assistantNewChat
+    'assistant.answer': typeof assistantAnswer
     'assistant.shown': typeof assistantShown
     'assistant.cardClosed': typeof assistantCardClosed
     'assistant.waiting': typeof assistantWaiting
