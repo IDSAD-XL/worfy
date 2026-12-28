@@ -18,19 +18,19 @@ function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boo
   const live = LIVE_SOURCES.includes(next.source)
   if (!live && !beganSince(known, next) && known.liftedUntil !== undefined && known.liftedUntil > next.receivedAt) return true
   if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return false
-  return next.resetsAt * 1000 <= next.receivedAt || (!live && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+  return next.resetsAt * 1000 <= next.receivedAt || (!live && LIVE_SOURCES.includes(known.source) && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
 }
 ```
 
-- Что делает: отвечает, что запись, хотя и пришла позже, говорит о времени до известной. Для любого источника это сброс, прошедший к моменту получения. Для status line ещё и сброс больше чем на час раньше известного или любые числа, пока длился бы снятый отказ.
+- Что делает: отвечает, что запись, хотя и пришла позже, говорит о времени до известной. Для любого источника это сброс, прошедший к моменту получения. Для status line ещё и сброс больше чем на час раньше того, что сообщили SDK или usage request, или любые числа, пока длился бы снятый отказ.
 - Почему здесь: Ticket называет `mergeLimits` в этом файле, а он один для всех источников.
 - Без него: старая доля или `unknown` встаёт поверх верного числа, и порог не держит.
 - Требование: [Что делаем](../issues/576-old-limit-record-does-not-hide-the-right-one.md#что-делаем)
-- Риски и пробелы test-ов: если работают одни терминалы, верное число приносит только usage request, самое позднее через 30 минут.
+- Риски и пробелы test-ов: если работают одни терминалы, верное число приносит только usage request, самое позднее через 60 минут.
 
 ## 3. До какого времени длился бы снятый отказ
 
-Code: `src/shared/agent/limits.ts:369-373` · key lines: 371
+Code: `src/shared/agent/limits.ts:374-378` · key lines: 376
 
 ```ts
 function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
@@ -46,10 +46,27 @@ function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): 
 - Требование: [Что получает человек](../issues/576-old-limit-record-does-not-hide-the-right-one.md#что-получает-человек)
 - Риски и пробелы test-ов: настоящий терминал с такой записью не проверен.
 
-## 4. Как проверено
+## 4. Когда окно и правда новое
+
+Code: `src/shared/agent/limits.ts:368-371` · key lines: 370
+
+```ts
+function beganSince(known: LimitWindowState, next: LimitWindowState): boolean {
+  if (known.resetsAt === null || next.resetsAt === null) return false
+  return next.resetsAt - Math.max(known.resetsAt, (known.liftedUntil ?? 0) / 1000) > SAME_WINDOW_RESET_GAP_S
+}
+```
+
+- Что делает: новым считает окно, сброс которого больше чем на час позже и известного, и того, до которого длился бы снятый отказ.
+- Почему здесь: снятие отказа может назвать более ранний сброс, и тогда числа отказа выглядят как следующее окно.
+- Без него: старый терминал возвращает «100 %», а с ними ожидание Autopilot-а и пропуск даты Schedule-ом.
+- Требование: [Что получает человек](../issues/576-old-limit-record-does-not-hide-the-right-one.md#что-получает-человек)
+- Риски и пробелы test-ов: новое окно, сброс которого раньше прежнего, status line не покажет; его приносит usage request.
+
+## 5. Как проверено
 
 - `test/unit/limits.test.ts`, `test/unit/schedule-limits.test.ts`, `test/contract/limits.test.ts`: на прежнем коде 12 failed из 123, с исправлением все passed.
-- 262 test-файла, где назван изменённый файл, и правила repository: 10407 passed, 71 skipped, exit 0. Проверка типов и eslint изменённых файлов exit 0.
+- 262 test-файла, где назван изменённый файл, и правила repository: 10415 passed, 71 skipped, 1 failed, exit 1: flaky `test/contract/agent-turn-read.test.ts` («pushes the turn again as its files grow»), который так же падает на коде main. Проверка типов и eslint изменённых файлов exit 0.
 - 8 mutant-ов правила красные.
 - Не запускались e2e, окно приложения, Windows и gate целиком.
 

@@ -11,7 +11,7 @@ Schedule с датой каждый час, созданный по отстаю
 
 ## 2. Что пропускает скачок часов вперёд
 
-Code: `src/main/schedules/scheduler.ts:643-651` · key lines: 646, 647, 649
+Code: `src/main/schedules/scheduler.ts:644-652` · key lines: 647, 648, 650
 
 ```ts
   private wentAhead(schedule: Schedule, now: number, look: Look | null, moved: number, clicked: { steady: number; now: number } | null): void {
@@ -33,7 +33,7 @@ Code: `src/main/schedules/scheduler.ts:643-651` · key lines: 646, 647, 649
 
 ## 3. Скачок был ошибкой: пропущенное возвращается
 
-Code: `src/main/schedules/scheduler.ts:619-632` · key lines: 624, 625
+Code: `src/main/schedules/scheduler.ts:620-633` · key lines: 625, 626
 
 ```ts
   private setBack(schedule: Schedule, looked: number, moved: number): void {
@@ -41,7 +41,7 @@ Code: `src/main/schedules/scheduler.ts:619-632` · key lines: 624, 625
     const ran = this.ranDates(id)
     let back = Math.min(handledUntil, looked)
     const skipped = this.skipped.get(id)
-    const to = skipped === undefined ? 0 : Math.max(skipped.from, skipped.to + moved)
+    const to = skipped === undefined ? 0 : Math.max(skipped.from, Math.max(skipped.to, this.ranUntil(schedule, ran)) + moved)
     if (skipped !== undefined && datesUpTo(rule, to, Math.min(skipped.to, back), ran) !== null) back = to
     const until = this.pastRuns(schedule, back, ran)
     if (until < handledUntil) {
@@ -58,7 +58,24 @@ Code: `src/main/schedules/scheduler.ts:619-632` · key lines: 624, 625
 - Требование: [Готово, когда](../issues/570-schedules-после-поправки-часов.md#готово-когда)
 - Риски и пробелы test-ов: что пропущено, помнит только идущий worfy; после перезапуска эти даты не возвращаются.
 
-## 4. Прежняя отметка остаётся на диске
+## 4. Run по спешившим часам стоит за своё время
+
+Code: `src/main/schedules/scheduler.ts:667-670` · key lines: 668
+
+```ts
+  private ranUntil({ id, handledUntil }: Schedule, ran: ReadonlySet<number>): number {
+    const starts = this.deps.store.history(id).flatMap((line) => (ran.has(line.plannedAt) && line.plannedAt <= handledUntil && line.startedAt !== null ? [line.startedAt] : []))
+    return Math.max(0, ...[...ran].filter((date) => date <= handledUntil), ...starts)
+  }
+```
+
+- Что делает: отвечает, до какого времени по тем часам Schedule уже имел свои run-ы: последняя дата или более поздний старт её run-а.
+- Почему здесь: `setBack` из шага 3 возвращает только даты после этого времени.
+- Без него: после четырёх run-ов по спешившим часам поправка давала пятый и строку Missed.
+- Требование: [Готово, когда](../issues/570-schedules-после-поправки-часов.md#готово-когда)
+- Риски и пробелы test-ов: если компьютер спал, пока часы спешили, даты из этого сна могут остаться без строки Missed.
+
+## 5. Прежняя отметка остаётся на диске
 
 Code: `src/main/schedules/store.ts:252-254` · key lines: 253
 
@@ -74,7 +91,7 @@ Code: `src/main/schedules/store.ts:252-254` · key lines: 253
 - Требование: [Что делаем](../issues/570-schedules-после-поправки-часов.md#что-делаем)
 - Риски и пробелы test-ов: сохраняются десять последних отметок.
 
-## 5. Отмена удаления из очереди
+## 6. Отмена удаления из очереди
 
 Code: `src/main/autopilot/run.ts:2173-2183` · key lines: 2174, 2175
 
@@ -98,15 +115,15 @@ Code: `src/main/autopilot/run.ts:2173-2183` · key lines: 2174, 2175
 - Требование: [Что делаем](../issues/570-schedules-после-поправки-часов.md#что-делаем)
 - Риски и пробелы test-ов: e2e дополнен, но не запускался.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - ⌘Z не отменяет удаление: история отмены хранит только действия с Layout (ADR-0016). Вместо него пункт «Keep in queue».
 - Сообщения об ожидании Limits уже называют время, их test-ы были раньше.
 - Ожидание Orchestrator-а после перевода Project-а на другой аккаунт описано в «Итоге» как отдельная ошибка.
 
-## 7. Как проверено
+## 8. Как проверено
 
-- 262 test-файла, где назван изменённый файл, и правила repository: 10407 passed, 71 skipped, exit 0. Проверка типов и eslint изменённых файлов exit 0.
+- 262 test-файла, где назван изменённый файл, и правила repository: 10415 passed, 71 skipped, 1 failed, exit 1: flaky `test/contract/agent-turn-read.test.ts` («pushes the turn again as its files grow»), который так же падает на коде main. Проверка типов и eslint изменённых файлов exit 0.
 - Новые test-ы о часах красные на прежнем планировщике. 23 mutant-а новых правил красные.
 - 1100 случайных последовательностей сдвигов, щелчков, снов и перезапусков: одна нашла ошибку, она исправлена; три теряют одну дату, когда часы за несколько часов ошиблись несколько раз по-разному.
 - Не запускались e2e, окно приложения, Windows, настоящий сон и gate целиком.
@@ -115,11 +132,11 @@ Code: `src/main/autopilot/run.ts:2173-2183` · key lines: 2174, 2175
 
 ### 1. Schedule создан в 10:05 по часам, которые отстают на три часа, и в 11:00 прошёл run. Почему после поправки нет catch-up?
 Ответ: щелчок сделан по отстающим часам, поэтому отметка сдвигается вместе с ними. Run по этим часам стоит за время, в которое он прошёл.
-Строки: `src/main/schedules/scheduler.ts:643-651`
+Строки: `src/main/schedules/scheduler.ts:644-652`
 
 ### 2. Зачем возвращать пропущенные даты, если часы переведены назад?
 Ответ: значит, ошибкой был скачок вперёд, а даты, которые он пропустил, ещё не наступили.
-Строки: `src/main/schedules/scheduler.ts:619-632`
+Строки: `src/main/schedules/scheduler.ts:620-633`
 
 ### 3. Почему отмена удаления работает и при полной очереди?
 Ответ: Epic очередь ещё не покинул, поэтому проверка на место для нового Epic-а к нему не относится.
