@@ -32,7 +32,7 @@ Code: `src/renderer/claude-home/reread.ts:40-47` · key lines: 41, 42, 44
 
 ## 3. Что делает открытый чат
 
-Code: `src/renderer/claude-home/useClaudeHome.ts:632-641` · key lines: 635, 639, 640
+Code: `src/renderer/claude-home/useClaudeHome.ts:643-653` · key lines: 646, 651, 652
 
 ```ts
   const recorded = (modifiedAt: number): void => {
@@ -42,12 +42,13 @@ Code: `src/renderer/claude-home/useClaudeHome.ts:632-641` · key lines: 635, 639
       return
     }
     const { found, error } = current()
-    if (found && pastOnly.has(key)) return
+    // Codex gives a killed turn no end until another turn follows it: its call shows as running until then.
+    if (found && pastOnly.has(key) && !openCall(whole)) return
     if (rule.due(modifiedAt, found ? 'found' : error === undefined ? 'missing' : 'failed')) follow()
   }
 ```
 
-- Что делает: получает от истории время изменения thread-а. Пока идёт чтение, время ждёт его конца. У Session, которую чат ведёт живыми событиями, прошлое после первой находки не перечитывается.
+- Что делает: получает от истории время изменения thread-а. Пока идёт чтение, время ждёт его конца. У Session, которую чат ведёт живыми событиями, прошлое перечитывается, только пока в нём есть вызов без конца; ещё одно чтение делает `wentLive`, когда Session становится живой.
 - Почему здесь: ticket называет этот файл; `refreshAll` в нём же раздаёт время изменения открытым чатам.
 - Без него: список Codex обновляется, а чат об этом не узнаёт.
 - Требование: [Что делаем](../issues/529-codex-chat-after-restart-and-from-a-terminal.md#что-делаем)
@@ -118,11 +119,11 @@ Code: `src/main/vendors/codex/items.ts:359-377` · key lines: 364, 371, 373
 
 ## 6. Почему ход кончился, после перезапуска
 
-Code: `src/main/vendors/codex/history.ts:190-195` · key lines: 191, 193, 194
+Code: `src/main/vendors/codex/history.ts:203-208` · key lines: 204, 206, 207
 
 ```ts
 function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
-  if (turn.status !== 'failed' && turn.status !== 'interrupted') return []
+  if ((turn.status !== 'failed' && turn.status !== 'interrupted') || mayRun(thread.turns, turn)) return []
   const root = turn.rootTurnId === turn.id ? undefined : thread.turns.find(({ id }) => id === turn.rootTurnId)
   if (root?.items.some(({ type }) => type === 'enteredReviewMode') === true) return []
   return items.take({ method: 'turn/completed', params: { threadId: thread.id, turn } })
@@ -135,16 +136,60 @@ function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
 - Требование: [Что делаем](../issues/529-codex-chat-after-restart-and-from-a-terminal.md#что-делаем)
 - Риски и пробелы test-ов: проверено на записях упавшего и прерванного хода и на записи целого thread-а с `/review`.
 
-## 7. Что сознательно не меняли
+## 7. Ход, который ещё идёт в терминале
+
+Code: `src/main/vendors/codex/history.ts:190-195` · key lines: 191, 194
+
+```ts
+function mayRun(turns: readonly Turn[], turn: Turn): boolean {
+  const open = (each: Turn): boolean => each.status === 'inProgress' || (each.status === 'interrupted' && typeof each.completedAt !== 'number' && (each.error ?? null) === null)
+  const root = turns.find(({ id }) => id === turn.rootTurnId) ?? turn
+  const last = turns.at(-1)
+  return open(turn) && open(root) && (turn === last || root === last)
+}
+```
+
+- Что делает: последний ход thread-а, конец которого не записан, считает идущим. Ход внутри `/review` идёт, пока идёт сам review.
+- Почему здесь: worfy читает thread своим app-server-ом, а тот отдаёт чужой идущий ход как `interrupted` без времени конца. Это нашёл review, форма видна в `threads.jsonl`.
+- Без него: под работающим чатом при каждом чтении стоит «Interrupted», а команда читается как «Cut off».
+- Требование: [Что делаем](../issues/529-codex-chat-after-restart-and-from-a-terminal.md#что-делаем)
+- Риски и пробелы test-ов: ход, убитый вместе с Codex, выглядит так же. Его вызов показан идущим до следующего хода. Живой Codex в терминале не проверялся.
+
+## 8. Упавший ход и то же сообщение после Resume
+
+Code: `src/renderer/session/store.ts:862-873` · key lines: 866
+
+```ts
+  for (let at = cut - 1; at >= 0; at -= 1) {
+    const event = past[at] as AgentEvent
+    if (identity(event) !== null) break
+    // Codex tells the end of a turn in whole seconds: one of the second the live events began in may be theirs.
+    if (event.type === 'result' && event.at !== undefined && event.at + 1000 <= liveFrom) break
+    const text = typed(event)
+    if (text === null) continue
+    const left = opening.get(text) ?? 0
+    if (left === 0) break
+    opening.set(text, left - 1)
+    start = at
+  }
+```
+
+- Что делает: идёт назад от живых событий и убирает из прошлого сообщения, которые уже есть среди живых. На конце хода, который старше живых событий, останавливается.
+- Почему здесь: правило склейки прошлого и живого живёт в этой функции; случай нашёл review.
+- Без него: человек повторил то же сообщение, и прошлый ход вместе с причиной пропадает из чата.
+- Требование: [Что делаем](../issues/529-codex-chat-after-restart-and-from-a-terminal.md#что-делаем)
+- Риски и пробелы test-ов: Codex даёт конец хода целыми секундами, поэтому конец в ту же секунду считается живым.
+
+## 9. Что сознательно не меняли
 
 - План хода, модель после `model/rerouted` в шапке и ledger, `warning` и Interrupt сразу после `/compact` только описаны в «Итоге».
 - Claude Code Session по-прежнему следует за событиями своего файла: правило касается только Vendor-а без файлов.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs` на test-ах изменённых модулей и правил repository: 162 файла, exit 0; 19 из них сначала упали по времени на перегруженном Mac и прошли при повторе.
+- `node scripts/vitest-electron.mjs` на test-ах изменённых модулей и правил repository: 162 файла в первом круге, exit 0 (19 сначала упали по времени на перегруженном Mac и прошли при повторе); 92 файла после правок review, exit 0.
 - Проверка типов четырёх проектов TypeScript 7 exit 0; eslint изменённых файлов exit 0.
-- Пункты 1–4 красные без исправления; 8 mutant-ов, все пойманы.
+- Пункты 1–4 красные без исправления; 8 mutant-ов первого круга и 9 второго, все пойманы.
 - Не запускались gate целиком, e2e, окно приложения, Windows и настоящий Codex.
 
 ## Проверить себя
@@ -159,4 +204,4 @@ function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
 
 ### 3. Почему прерванный ход внутри `/review` не показывает «Interrupted»?
 Ответ: Codex записывает этот ход прерванным и тогда, когда review прошёл. Его узнают по корневому ходу с `enteredReviewMode`.
-Строки: `src/main/vendors/codex/history.ts:190-195`
+Строки: `src/main/vendors/codex/history.ts:203-208`
