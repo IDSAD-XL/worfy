@@ -666,8 +666,9 @@ describe('the queue over IPC', () => {
   it('agent.controls answers the settings and the queue; queueRemove and queueSend act on it', async () => {
     const h = await harness('interrupt')
     const id = await h.start()
-    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({ settings: DEFAULT_SETTINGS, queue: { items: [], paused: false }, quietSince: null, backgroundTasks: [] })
+    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({ settings: DEFAULT_SETTINGS, queue: { items: [], paused: false }, quietSince: null, backgroundTasks: [], turn: false, restarts: true })
     await h.ok('agent.send', { sessionId: id, text: 'count' })
+    expect(await h.ok('agent.controls', { sessionId: id })).toMatchObject({ turn: true })
     await h.ok('agent.send', { sessionId: id, text: 'keep' })
     await h.ok('agent.send', { sessionId: id, text: 'drop' })
     const { queue } = await h.ok<{ queue: { items: { id: string; text: string }[] } }>('agent.controls', { sessionId: id })
@@ -727,6 +728,29 @@ describe('agent.interrupt', () => {
     h.registry.get(id).send('count')
     expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: true })
     expect(inputs).toEqual(['interrupted the turn (busy)'])
+  })
+
+  it('refuses a caller that says how many background tasks were agreed to while more of them live, and tells nothing (worfy-polish ticket 582)', async () => {
+    const h = await harness('interrupt')
+    const id = await h.start()
+    const inputs: string[] = []
+    h.registry.observeInput((_session, what) => inputs.push(what))
+    const session = h.registry.get(id)
+    let live = 3
+    vi.spyOn(session, 'backgroundTasks').mockImplementation(() => Array.from({ length: live }, (_, at) => ({ taskId: `t${at}`, taskType: 'local_agent', description: null })))
+    // No turn: the tasks are not in question.
+    expect(await h.ok('agent.interrupt', { sessionId: id, endTasks: 0 })).toEqual({ interrupted: false })
+    session.send('count')
+    const refused = await h.call('agent.interrupt', { sessionId: id, endTasks: 2 })
+    expect(!refused.ok && refused.error).toContain('3 background tasks of this Session are still running, and this Interrupt would end them.')
+    expect(session.interruptible).toBe(true)
+    expect(inputs).toEqual([])
+    expect(await h.ok('agent.interrupt', { sessionId: id, endTasks: 3 })).toEqual({ interrupted: true })
+    await vi.waitFor(() => expect(session.interruptible).toBe(false), { timeout: ms(10_000) })
+    // A window has asked by itself, and an older one sends no number: the turn stops.
+    live = 1
+    session.send('count')
+    expect(await h.ok('agent.interrupt', { sessionId: id })).toEqual({ interrupted: true })
   })
 })
 

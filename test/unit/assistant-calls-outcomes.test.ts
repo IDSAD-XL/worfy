@@ -8,8 +8,7 @@ import { closedReason } from '../../src/main/assistant/calls/closed'
 import { effectOf } from '../../src/main/assistant/calls/effects'
 import { ANSWERING, DONE, outcomeOf, OUTCOMES, questionOf } from '../../src/main/assistant/calls/outcomes'
 import { YES_FIELDS } from '../../src/main/assistant/calls/yes'
-import { INTERRUPT_ENDS } from '../../src/main/diagnostics/memory-watch-app'
-import { tasksWouldEnd } from '../../src/shared/agent/background-tasks'
+import { INTERRUPT_ENDS, tasksWouldEnd } from '../../src/shared/agent/background-tasks'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import { CANVAS_NOT_SAVED } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
@@ -139,7 +138,7 @@ describe('an answer', () => {
   })
 
   it('that is an error asks only by the words of a question', () => {
-    for (const [channel, what] of [['sessions.close', 'closing it'], ['agent.close', 'closing it'], ['orchestrator.newConversation', 'a new Orchestrator Session'], ['memory.interrupt', INTERRUPT_ENDS]] as const) {
+    for (const [channel, what] of [['sessions.close', 'closing it'], ['agent.close', 'closing it'], ['orchestrator.newConversation', 'a new Orchestrator Session'], ['memory.interrupt', INTERRUPT_ENDS], ['agent.interrupt', INTERRUPT_ENDS]] as const) {
       expect(questionOf(channel, tasksWouldEnd(1, what))).toMatchObject({ kind: 'asks', yes: { endTasks: 1 } })
       expect(questionOf(channel, tasksWouldEnd(12, what))).toMatchObject({ kind: 'asks', yes: { endTasks: 12 } })
       expect(questionOf(channel, 'The Session is in a turn: Interrupt it before closing')).toBeNull()

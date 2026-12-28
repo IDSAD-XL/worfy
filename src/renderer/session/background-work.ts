@@ -15,7 +15,7 @@ interface Work {
 }
 
 /** What works in the background of a Session; `sure`: an Interrupt ends it. */
-interface BackgroundWork {
+export interface BackgroundWork {
   items: readonly Work[]
   sure: boolean
 }

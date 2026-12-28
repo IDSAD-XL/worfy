@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { failureReason } from '../../../shared/ipc/channels'
 import { invoke, readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
@@ -6,7 +6,7 @@ import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
 import { NOTHING_TO_INTERRUPT } from '../interrupt'
-import { useQuietMinutes, useQuietSince, useSessionLogs } from '../store'
+import { loadControls, useQuietMinutes, useQuietSince, useRestarts, useSessionLogs } from '../store'
 import { useInterruptQuestion, type AskToInterrupt } from '../useInterruptQuestion'
 import type { ComposerItemProps } from './index'
 
@@ -23,7 +23,10 @@ import type { ComposerItemProps } from './index'
 // The question outlives the line, which goes at the next sign of life, that of a background agent among them; why the
 // action failed is a toast then.
 // The line goes with the quiet: at the next sign of life, the end of the turn, or a permission request the turn waits
-// for. It stays beside a request of a Subagent in the background (worfy-polish ticket 413): the store ends the quiet at
+// for. Restart is not there where main would refuse it (worfy-polish ticket 582): for a Session without a person, and on an
+// older worfy, which takes no yes, while background tasks live. Main is asked as the line comes and at each minute of
+// it, since a person may take the Session over meanwhile; until it says so, Restart stands.
+// The line stays beside a request of a Subagent in the background (worfy-polish ticket 413): the store ends the quiet at
 // any state but `busy`, and main says it again after such a state. On a read-only screen the buttons show and do nothing.
 //
 // An item of the bar (composer/index.ts) on the hint line, drawn over the field as the countdown of Auto-continue
@@ -33,10 +36,12 @@ export const order = 6
 export const line = 'hint'
 
 /** The line of a turn quiet since `since`, for `minutes`. Keyed by the quiet: a new one starts without a reason. */
-function Line({ since, minutes, ask }: { since: number; minutes: number; ask: AskToInterrupt }) {
+function Line({ sessionId: shown, since, minutes, ask }: { sessionId: string; since: number; minutes: number; ask: AskToInterrupt }) {
   const readOnly = useReadOnly()
   const [acting, setActing] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
+  const restarts = useRestarts(shown)
+  useEffect(() => void loadControls(shown), [shown, minutes])
 
   const say = (sessionId: string, text: string) => {
     if (useSessionLogs.getState().logs[sessionId]?.quietSince === since) setReason(text)
@@ -74,15 +79,17 @@ function Line({ since, minutes, ask }: { since: number; minutes: number; ask: As
       <button type="button" className="w-session__button" data-testid="quiet-turn-interrupt" disabled={acting} {...writeAction(readOnly, () => act('agent.interrupt'), 'Stop the turn')}>
         Interrupt
       </button>
-      <button
-        type="button"
-        className="w-session__button"
-        data-testid="quiet-turn-restart"
-        disabled={acting}
-        {...writeAction(readOnly, () => act('agent.restart'), 'Interrupt the turn and restart the agent with the same conversation')}
-      >
-        Restart
-      </button>
+      {restarts ? (
+        <button
+          type="button"
+          className="w-session__button"
+          data-testid="quiet-turn-restart"
+          disabled={acting}
+          {...writeAction(readOnly, () => act('agent.restart'), 'Interrupt the turn and restart the agent with the same conversation')}
+        >
+          Restart
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -94,7 +101,7 @@ export default function QuietTurn({ sessionId, busy }: ComposerItemProps) {
   const { ask, question } = useInterruptQuestion(sessionId, busy)
   return (
     <>
-      {sessionId === null || minutes === null || since === null ? null : <Line key={since} since={since} minutes={minutes} ask={ask} />}
+      {sessionId === null || minutes === null || since === null ? null : <Line key={since} sessionId={sessionId} since={since} minutes={minutes} ask={ask} />}
       {question}
     </>
   )

@@ -90,6 +90,9 @@ export function tasksWouldEnd(count: number, what: string): string {
     : `${count} background tasks of this Session are still running, and ${what} would end them.`
 }
 
+/** `what` of tasksWouldEnd for an Interrupt that a caller sent with the number of tasks the person agreed to end. */
+export const INTERRUPT_ENDS = 'this Interrupt'
+
 /** Whether two lists name the same tasks, in the same order, with the same fields. */
 export function sameTasks(a: readonly BackgroundTask[], b: readonly BackgroundTask[]): boolean {
   return a.length === b.length && a.every((task, index) => task.taskId === b[index]?.taskId && task.taskType === b[index]?.taskType && task.description === b[index]?.description)

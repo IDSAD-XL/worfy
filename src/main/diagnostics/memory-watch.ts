@@ -249,6 +249,15 @@ export class MemoryWatch {
     return this.warningValue
   }
 
+  /**
+   * A person's Interrupt ended the work of the Session: a warning that names it goes at once, whatever the memory. A Session
+   * that goes on straight after would hold it for good otherwise, in windows that closed its toast with the Interrupt. Is
+   * the memory short for longer than AGAIN_MS, the next warning comes (worfy-polish ticket 582).
+   */
+  interrupted(sessionId: string): void {
+    if (this.warningValue?.sessionId === sessionId) this.tell(null)
+  }
+
   /** A Session may have begun to work: starts the timer when one does. Cheap, for every event of a Session. */
   wake(): void {
     if (this.timer !== undefined || this.deps.sessions().length === 0) return

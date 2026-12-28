@@ -88,6 +88,7 @@ import {
   agentStart,
   type ChatCommandAnswer,
 } from '../../shared/ipc/agent'
+import { INTERRUPT_ENDS, tasksWouldEnd } from '../../shared/agent/background-tasks'
 import { MAX_ATTACHMENTS, tooManyAttachments, type Attachment, type AttachResult } from '../../shared/agent/attachments'
 import type { SettingsChange } from '../../shared/agent/settings'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../shared/agent/side-question'
@@ -476,8 +477,10 @@ export function agentHandlers(
       const { masker, id } = inputMasking(sessionId, event)
       return masker.review(text, id, categories)
     }),
-    defineHandler(agentInterrupt, async ({ sessionId }) => {
+    defineHandler(agentInterrupt, async ({ sessionId, endTasks }) => {
       const session = registry().get(sessionId)
+      const tasks = session.backgroundTasks().length
+      if (session.interruptible && endTasks !== undefined && tasks > endTasks) throw new Error(tasksWouldEnd(tasks, INTERRUPT_ENDS))
       // Told before the turn ends, as each input is; a press that finds no turn interrupts nothing (worfy-polish ticket 443).
       if (session.interruptible) registry().noteInput(sessionId, 'interrupted the turn')
       return { interrupted: await session.interrupt() }

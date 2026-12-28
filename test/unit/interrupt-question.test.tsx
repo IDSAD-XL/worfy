@@ -10,6 +10,7 @@ import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SubagentInfo } from '../../src/shared/transcript/subagents'
+import { ms } from '../time-scale'
 
 const SESSION = 'asked-session'
 const SETTINGS = { model: null, effort: null, permissionMode: 'default' }
@@ -18,17 +19,20 @@ const task = (taskId: string, taskType: string | null = 'local_agent', descripti
 
 /** What main lists in `agent.controls`; undefined: an older worfy, which lists none. */
 let listed: BackgroundTask[] | undefined
+/** More of what main answers in `agent.controls`. */
+let more: { turn?: boolean }
 /** Holds the answer of `agent.controls` back until it resolves. */
 let held: Promise<void>
 
 beforeEach(() => {
   vi.resetModules()
   listed = []
+  more = {}
   held = Promise.resolve()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string) => {
       if (channel !== 'agent.controls') return { ok: false, error: `no ${channel}` }
-      const value = { settings: SETTINGS, queue: { items: [], paused: false }, quietSince: null, ...(listed === undefined ? {} : { backgroundTasks: listed }) }
+      const value = { settings: SETTINGS, queue: { items: [], paused: false }, quietSince: null, ...(listed === undefined ? {} : { backgroundTasks: listed }), ...more }
       await held
       return { ok: true, value }
     },
@@ -39,6 +43,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  vi.doUnmock('../../src/renderer/ipc')
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -122,7 +128,7 @@ describe('the question before an Interrupt', () => {
     await accept({ type: 'background_tasks', tasks: [task('a'), task('b')] })
     expect(said()).toBe('2 agents work in the background. Interrupt stops them too:')
     await accept({ type: 'background_tasks', tasks: [] })
-    expect(said()).toBe('The work in the background has ended. Interrupt now stops only the turn.')
+    expect(said()).toBe('Nothing works in the background now. Interrupt stops only the turn.')
     expect(screen.queryByTestId('interrupt-question-list')).toBeNull()
     await answer('interrupt-question-confirm')
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
@@ -132,7 +138,7 @@ describe('the question before an Interrupt', () => {
     listed = [task('a')]
     const { done, press, turn } = await mount()
     await press()
-    expect(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Interrupt the turn and the background tasks?' })).toBeTruthy()
     turn(false)
     expect(screen.queryByRole('dialog')).toBeNull()
     turn(true)
@@ -189,6 +195,75 @@ describe('the question before an Interrupt', () => {
     expect(names()).toEqual(['Try the fix', 'reviewer'])
     await answer('interrupt-question-confirm')
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
+  })
+
+  it('the title names what stops: the turn, the background tasks, or both, as it is now (worfy-polish ticket 582)', async () => {
+    listed = [task('a')]
+    more = { turn: false }
+    const { press } = await mount()
+    await press()
+    expect(screen.getByRole('dialog', { name: 'Interrupt the background tasks?' })).toBeTruthy()
+    expect(said()).toBe('1 agent works in the background. Interrupt stops it:')
+    await accept({ type: 'state', state: 'busy', error: null })
+    expect(screen.getByRole('dialog', { name: 'Interrupt the turn and the background tasks?' })).toBeTruthy()
+    expect(said()).toBe('1 agent works in the background. Interrupt stops it too:')
+    await accept({ type: 'background_tasks', tasks: [] })
+    expect(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).toBeTruthy()
+    await accept({ type: 'state', state: 'idle', error: null })
+    expect(said()).toBe('Nothing works any more: there is nothing left to interrupt.')
+  })
+
+  describe('main does not answer (worfy-polish ticket 582)', () => {
+    let letGo: () => void
+    beforeEach(() => {
+      vi.useFakeTimers()
+      held = new Promise((resolve) => (letGo = resolve))
+    })
+    const wait = (time: number) => act(() => vi.advanceTimersByTimeAsync(time))
+
+    it('in two seconds the window opens with what is known here, and says so; the late answer brings the numbers of now', async () => {
+      await accept({ type: 'background_tasks', tasks: [task('old')] })
+      listed = [task('a'), task('b', 'local_bash')]
+      const { done, press } = await mount()
+      await press()
+      await wait(1_999)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await wait(1)
+      expect(said()).toBe('worfy does not answer. As far as this window knows, 1 agent works in the background. Interrupt stops it too:')
+      expect(names()).toEqual(['task old'])
+      letGo()
+      await wait(0)
+      expect(said()).toBe('1 agent and 1 command work in the background. Interrupt stops them too:')
+      expect(names()).toEqual(['task a', 'task b'])
+      await answer('interrupt-question-confirm')
+      expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 2)
+    })
+
+    it('it opens with nothing known too, and names the Linked machine; the late answer that nothing works does nothing by itself', async () => {
+      vi.doMock('../../src/renderer/ipc', async (original) => ({ ...(await original<typeof import('../../src/renderer/ipc')>()), windowMachine: () => 'machine-b' }))
+      const { done, press } = await mount()
+      await press()
+      await wait(2_000)
+      expect(said()).toBe('The Linked machine does not answer: what works in the background is not known. Interrupt may stop it too.')
+      letGo()
+      await wait(0)
+      expect(said()).toBe('Nothing works in the background now. Interrupt stops only the turn.')
+      expect(done).not.toHaveBeenCalled()
+    })
+
+    it('Keep working is the end of that press: its late answer opens nothing, and the next press asks again', async () => {
+      listed = [task('a')]
+      const { done, press } = await mount()
+      await press()
+      await wait(2_000)
+      await answer('interrupt-question-keep')
+      letGo()
+      await wait(ms(60_000))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(done).not.toHaveBeenCalled()
+      await press()
+      expect(said()).toBe('1 agent works in the background. Interrupt stops it too:')
+    })
   })
 
   it('a Restart says so', async () => {

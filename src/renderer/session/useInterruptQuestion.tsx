@@ -11,11 +11,17 @@
 //
 // Main is asked at each press (`agent.controls`), so a window that has just loaded knows the tasks too. An older worfy on a
 // Linked machine does not list them there: what its events told counts, and without any the action goes at once.
+// Main that does not answer, on a Linked machine that hangs say, holds a press for ANSWER_WAIT_MS alone: the window opens
+// then with what is known here, and says that nothing answers. An answer that comes later brings its own numbers into it
+// and answers nothing by itself (worfy-polish ticket 582).
 import { useRef, useState, type ReactNode } from 'react'
 import { vendorSubagentsAtWork } from '../claude-home/subagents'
 import { workOf } from './background-work'
 import { InterruptQuestion, type InterruptAction } from './InterruptQuestion'
 import { loadControls, tasksOf } from './store'
+
+/** How long a press waits for main before the window opens without its answer; the call itself goes on. */
+const ANSWER_WAIT_MS = 2_000
 
 /** Does the action on the Session `sessionId`; `endTasks`: how many background tasks the person agreed to end. */
 type Act = (sessionId: string, endTasks: number) => void
@@ -27,6 +33,8 @@ interface Asked {
   sessionId: string
   action: InterruptAction
   act: Act
+  /** Main has not answered yet: the window shows what is known here. */
+  silent: boolean
 }
 
 /**
@@ -41,11 +49,19 @@ export function useInterruptQuestion(sessionId: string | null, turn: boolean): {
   const ask: AskToInterrupt = (action, act) => {
     if (sessionId === null || asking.current) return
     asking.current = true
-    // An ask that failed leaves what the events told; the action itself says what is wrong with the Session.
-    void loadControls(sessionId).then(() => {
+    let waits = true
+    const decide = (silent: boolean): void => {
+      waits = false
+      clearTimeout(timer)
       asking.current = false
-      if (workOf(tasksOf(sessionId), vendorSubagentsAtWork(sessionId)).items.length === 0) act(sessionId, 0)
-      else setAsked({ sessionId, action, act })
+      if (!silent && workOf(tasksOf(sessionId), vendorSubagentsAtWork(sessionId)).items.length === 0) act(sessionId, 0)
+      else setAsked({ sessionId, action, act, silent })
+    }
+    const timer = setTimeout(() => decide(true), ANSWER_WAIT_MS)
+    void loadControls(sessionId).then((answered) => {
+      // An ask that failed leaves what the events told; the action itself says what is wrong with the Session.
+      if (waits) decide(false)
+      else if (answered) setAsked((now) => (now?.sessionId === sessionId ? { ...now, silent: false } : now))
     })
   }
 
@@ -54,6 +70,7 @@ export function useInterruptQuestion(sessionId: string | null, turn: boolean): {
       <InterruptQuestion
         sessionId={asked.sessionId}
         action={asked.action}
+        silent={asked.silent}
         onKeep={() => setAsked(null)}
         onConfirm={(endTasks) => {
           setAsked(null)
