@@ -1610,9 +1610,11 @@ export class Autopilot {
 
   /** `state` of a stopped run with what is left on the Epics it is not of (AutopilotState.left); absent without any. */
   private withLeft(state: AutopilotState): AutopilotState {
-    const { left: _before, ...rest } = state
+    const out = { ...state }
+    delete out.left
     const left = (this.left.get(state.projectId) ?? []).flatMap((each) => (each.epic === state.epic || each.resumable.length === 0 ? [] : [{ epic: each.epic, tickets: each.resumable.map(Number) }]))
-    return left.length === 0 ? rest : { ...rest, left }
+    if (left.length > 0) out.left = left
+    return out
   }
 
   /**
@@ -1691,7 +1693,9 @@ export class Autopilot {
     return [
       ...(last === undefined || last.epic === null ? [] : [{ epic: last.epic, resumable: last.resumable.map(ticketNumber), ...marksOn(last.epic) }]),
       ...epics.map((epic) => {
-        const { marks: _known, ...left } = others.find((each) => each.epic === epic) ?? { epic, resumable: [] }
+        // The marks of the state are the ones a person has not checked yet.
+        const left = { ...(others.find((each) => each.epic === epic) ?? { epic, resumable: [] }) }
+        delete left.marks
         return { ...left, ...marksOn(epic) }
       }),
     ]

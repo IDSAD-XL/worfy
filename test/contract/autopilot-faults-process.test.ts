@@ -377,7 +377,8 @@ describe('a stopped Run takes every message it queued out of the queue (worfy-po
   })
 
   it("the continuation goes when the person's turn ends (worfy-polish ticket 535): it left the queue for the agent, so the Run goes on", async () => {
-    const h = faultRun({ scripts: [[...REFUSED, ...HELD_TURN, { fake: 'wait_message' }, INIT!, { fake: 'wait_interrupt' }, interrupted, cut]], marks: 'claimed', processes: 'exit-at-once', prs: false })
+    const continued = [{ fake: 'wait_message' }, INIT!, { fake: 'wait_release', name: 'end' }, HELD_TURN.at(-1)!]
+    const h = faultRun({ scripts: [[...REFUSED, ...HELD_TURN, ...continued, { fake: 'wait_message' }, INIT!, { fake: 'wait_interrupt' }, interrupted, cut]], marks: 'claimed', processes: 'exit-at-once', prs: false })
     runs.push(h)
     expect(await h.start()).toEqual({ refusal: null })
     await until(() => h.state().status === 'waiting' && h.state().resumesAt !== null, 'the wait for the Limits')
@@ -389,9 +390,13 @@ describe('a stopped Run takes every message it queued out of the queue (worfy-po
     await until(() => texts(running).length === 1, 'the continuation to be queued')
     h.releases.release('turn')
     await until(() => h.messages().length === 3, 'the continuation to reach the agent')
-    await until(() => running.state === 'busy' && texts(running).length === 0, 'its turn')
-    for (let tick = 0; tick < 20; tick += 1) await new Promise((done) => setTimeout(done, 2))
-    expect(h.state()).toMatchObject({ status: 'running' })
+    h.setStatus(1, DONE)
+    h.setStatus(2, DONE)
+    // The Run goes through what has happened in order: the end of the person's turn, which reads the Tickets, then the queue.
+    await until(() => ['01', '02'].every((ticket) => statusLines(h.journal(1), ticket).at(-1) === 'done'), 'both to be done in the journal')
+    h.releases.release('end')
+    // The end of the continuation's turn ends the Wave, and the Run sends the next one.
+    await h.untilRun(1, () => waveCommands(h).length === 2, 'Wave 2')
     expect(h.kinds(1)).not.toContain('run-stopped')
     await h.autopilot.forceStop(PROJECT)
   })

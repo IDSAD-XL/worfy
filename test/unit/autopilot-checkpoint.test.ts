@@ -20,7 +20,12 @@ const read = (name: string, file?: string): RunCheckpoint => {
 }
 
 /** What the Runs leave on each Epic, that of the last one first, without the claims they know: those are of autopilot-claims.test.ts. */
-const allLeft = (runs: Parameters<typeof leftOvers>[0]) => leftOvers(runs).map(({ claims: _claims, ...left }) => left)
+const allLeft = (runs: Parameters<typeof leftOvers>[0]) =>
+  leftOvers(runs).map((each) => {
+    const left = { ...each }
+    delete left.claims
+    return left
+  })
 /** What they leave on the Epic of the last one. */
 const resumableAfter = (runs: Parameters<typeof leftOvers>[0]) => allLeft(runs)[0] ?? null
 
