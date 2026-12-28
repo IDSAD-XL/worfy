@@ -128,7 +128,7 @@ export function filterTools<T extends ServiceTool>(tools: readonly T[], filter: 
 // ── the status ────────────────────────────────────────────────────────────────
 
 /**
- * What failed under an error status, for the advice of Health check (health.ts): the service got no request
+ * What failed under an error status, for the advice of Health check (health.ts): the service gave no answer
  * (`unreachable`), the command of a local server is not there (`command`), or the service refused the sign-in's access,
  * HTTP 403 (`access`).
  */

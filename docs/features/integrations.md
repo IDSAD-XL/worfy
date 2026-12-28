@@ -249,8 +249,8 @@ buttons still work on this Machine, and the sign-in opens here.
   that sends nothing at all for 5 minutes counts as a cut connection. When the connection to
   the service is cut before the answer, the agent hears of it at once: «<label>: the connection to the service was cut
   before its answer. The service may have run the call all the same: check before you repeat it.» The second sentence
-  stands after every such failure, `fetch failed` and `terminated` too, but for a request that surely never went out:
-  the host was not found, refused the connection or took too long to open it.
+  stands after every such failure, «No answer from <host>: <code>» too, but for a request that surely never went out —
+  the host was not found, refused the connection or took too long to open it —, which says «Could not reach <host>: <code>».
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
@@ -286,13 +286,12 @@ failed: «<label>: sign-in needed» or «<label>: <what failed>», tokens hidden
 | What failed | The text | What the row says to do |
 |---|---|---|
 | The service refused the sign-in | «sign-in needed» | Sign in, for an Integration that signs in through the service's page; a new token otherwise |
-| No answer: no network, a wrong address | «Could not reach <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
+| No answer: no network, a wrong address, a connection that was lost | «Could not reach <host>: <code>» or «No answer from <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
 | The command of a local server is not there | «the command "<name>" was not found» | Install it, or add the Integration again with another command |
 | The service does not let the token in (HTTP 403) | The service's text | Another token, with «New token…» |
 | Anything else | The service's text | Test again; then Sign in, or «New token…» if the service refuses the token |
 
-No text carries a key of the Integration's address: of the address only the host is shown. Turning
-the Integration off in a Project takes that Project's row away at once, and turning it on in another gives that one a
+No text carries a key of the Integration's address, nor its user and password. Turning the Integration off in a Project takes that Project's row away at once, and turning it on in another gives that one a
 row. A sign-in that works again, or a Remove, takes the rows away.
 
 #### On a Linked machine

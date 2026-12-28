@@ -167,7 +167,7 @@ Session-ы Claude Code и Codex. Её строка в разделе и в Setti
   On in той же строки.
 - **«…»**: Test (заново спрашивает у сервиса tool-ы; при `Sign-in needed` — только пока хранится token, см. ниже),
   Rename (метка меняется на всей Machine), Re-sign in и Sign in in a worfy window (только у Integration со входом через
-  страницу сервиса), Sign out, Disable или Enable in this Project и Remove from Machine…, который сначала спрашивает
+  страницу сервиса), New token… (только у Integration со входом по token-у, при любом статусе), Sign out, Disable или Enable in this Project и Remove from Machine…, который сначала спрашивает
   подтверждение, если Integration включена в другом Project-е, а потом убирает её из всех Project-ов Machine.
 
 **Token, введённый, пока сервис был недоступен** (нет сети, 429, 5xx), сохраняется, хотя его ещё никто не принял. Как
@@ -224,8 +224,8 @@ Settings → Integrations показывает каждую Integration Machine 
 включена хоть в одном Project-е. Ответ сервиса на ошибку стоит отдельной строкой. Статус тот же, что показывает раздел
 Project-а, насколько worfy знает его, не спрашивая сервис: отвергнутый вход или ошибка, случившиеся в Session, видны и
 здесь. У Integration со входом через страницу сервиса, которой нужен вход или у которой ошибка, есть и Sign in — через
-первый Project, который её использует, со строками [входа, который идёт](#вход-который-идёт). Integration, которую не
-использует ни один Project, показывает «Not used in any Project»; включённая во всех Project-ах — «All Projects» и
+первый Project, который её использует, со строками [входа, который идёт](#вход-который-идёт). У Integration со входом
+по token-у в тех же двух случаях есть New token…. Integration, которую не использует ни один Project, показывает «Not used in any Project»; включённая во всех Project-ах — «All Projects» и
 называет те, что её выключили. On in и Accounts работают как в разделе Project-а, с той же подсказкой один раз над
 строками; Integration, не разрешённая ни одному аккаунту Machine, говорит «Not available to any account: tick one under
 Accounts.» Записи, которые Project ещё держит об Integration, которой на Machine больше нет (прерванный Remove), названы
@@ -247,9 +247,9 @@ Accounts.» Записи, которые Project ещё держит об Integr
 - Tool Integration может работать до 10 минут, одинаково в Session Claude Code и Codex; сервис по адресу, который 5 минут
   совсем ничего не присылает, считается оборванным соединением. Когда связь с сервисом обрывается до ответа, агент узнаёт
   об этом сразу: «<метка>: the connection to the service was cut before its answer. The service may have run the call all
-  the same: check before you repeat it.» Второе предложение стоит после каждой такой ошибки, `fetch failed` и `terminated`
-  тоже, кроме запроса, который точно не ушёл: имя host-а не нашлось, host отказал в соединении или открывал его слишком
-  долго.
+  the same: check before you repeat it.» Второе предложение стоит после каждой такой ошибки, «No answer from <host>:
+  <code>» тоже, кроме запроса, который точно не ушёл (имя host-а не нашлось, host отказал в соединении или открывал его
+  слишком долго): тогда текст — «Could not reach <host>: <code>».
 - Refresh, на который сервис не смог ответить (5xx, оборванное соединение, страница 403 от proxy или VPN, страница без
   token-а), — не отвергнутый вход; отвергнутый — только отказ OAuth (`invalid_grant`, `invalid_client`,
   `unauthorized_client`). Tool отвечает «<метка>: the sign-in could not be refreshed: … The sign-in is kept; try again
@@ -281,9 +281,17 @@ Run идёт дальше по своим правилам ошибок.
 #### Health check
 
 В Health check — non-critical строка на каждую включённую Integration каждого Project-а, чей вход сервис отверг или
-которая упала: «<метка>: sign-in needed» или «<метка>: <текст сервиса>», token-ы скрыты. У строки Integration со входом
-через страницу сервиса есть Sign in; остальные говорят положить новый token в Project settings → Integrations.
-Выключение Integration в Project-е сразу убирает строку этого Project-а, включение в другом — даёт строку ему. Вход,
+которая упала: «<метка>: sign-in needed» или «<метка>: <что не удалось>», token-ы скрыты. Причина названа настоящая:
+
+| Что не удалось | Текст | Что строка советует |
+|---|---|---|
+| Сервис отверг вход | «sign-in needed» | Sign in, если вход через страницу сервиса; иначе новый token |
+| Нет ответа: нет сети, неверный адрес, связь оборвалась | «Could not reach <host>: <code>» или «No answer from <host>: <code>» | Проверить сеть и адрес, затем Test; вход сохранён |
+| Команды локального сервера нет | «the command "<name>" was not found» | Установить её или добавить Integration заново с другой командой |
+| Сервис не пускает с этим token-ом (HTTP 403) | Текст сервиса | Другой token через «New token…» |
+| Всё остальное | Текст сервиса | Test ещё раз; затем Sign in, а если сервис отвергает token — «New token…» |
+
+Ни один текст не несёт ключа из адреса Integration, а также его пользователя и пароля. Выключение Integration в Project-е сразу убирает строку этого Project-а, включение в другом — даёт строку ему. Вход,
 который снова работает, или Remove убирают строки.
 
 #### On a Linked machine
