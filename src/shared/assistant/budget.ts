@@ -219,16 +219,21 @@ export function usageSummary(ledger: UsageLedger, now: number): UsageSummary {
   return { day: period(ledger, localMidnight(now)), week: period(ledger, localMidnight(now, 6)) }
 }
 
-/** The automatic wakes since the local midnight of `now`, a wake stamped after `now` included. */
+/**
+ * The automatic wakes of the local day of `now`, one stamped later that day than `now` included. One stamped on a later
+ * day came while the clock was ahead (worfy-polish ticket 528): it would count against every day until then.
+ */
 export function automaticWakesToday(ledger: UsageLedger, now: number): number {
   const from = localMidnight(now)
-  return ledger.wakes.filter((wake) => wake.at >= from).length
+  const until = nextLocalMidnight(now)
+  return ledger.wakes.filter((wake) => wake.at >= from && wake.at < until).length
 }
 
-/** The requests for the text of Summary since the local midnight of `now`. */
+/** The requests for the text of Summary of the local day of `now`, counted as automaticWakesToday counts. */
 export function summaryRequestsToday(ledger: UsageLedger, now: number): number {
   const from = localMidnight(now)
-  return ledger.calls.filter((call) => call.kind === 'summary' && call.at >= from).length
+  const until = nextLocalMidnight(now)
+  return ledger.calls.filter((call) => call.kind === 'summary' && call.at >= from && call.at < until).length
 }
 
 /** The Assistant's estimated share of each Limits window in force whose share, reset and length are known. */
