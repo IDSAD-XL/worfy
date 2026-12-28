@@ -39,11 +39,16 @@ export type MainBranchCi = {
 } & (
   | {
       state: 'red'
-      /** The first commit of the red run. */
+      /** The first commit of the red run; the oldest one that says something when `startUnseen`. */
       commit: string
       /** When the branch went red, ms since the epoch. */
       redSince: number
       pr: { number: number; title: string } | null
+      /**
+       * The branch was red already at the oldest commit read that says something, with older ones not read: the run may
+       * have started before it, so no commit and no PR is named as its cause (worfy-polish 533).
+       */
+      startUnseen?: true
     }
   | { state: 'green' }
 )
@@ -87,7 +92,7 @@ const answerSchema = z.object({
   }),
 })
 
-// shortcut: the newest MAIN_CI_HISTORY commits and MAIN_CI_CHECKS checks of each; a red run longer than that starts at the oldest red commit seen, and one whose red commits are all older reads green; page `history` when that matters.
+// shortcut: the newest MAIN_CI_HISTORY commits and MAIN_CI_CHECKS checks of each; a red run longer than that has no start (startUnseen), and one whose red commits are all older reads green; page `history` when that matters.
 const MAIN_CI_QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef {
@@ -252,5 +257,6 @@ export async function readMainBranchCi(gh: (args: readonly string[]) => Promise<
     first = broken.size === 0 ? null : (first ?? commit)
   }
   if (first === null) return { repo, branch, state: 'green' }
+  if (first === settled[0] && ref.target.history.nodes.length >= MAIN_CI_HISTORY) return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: null, startUnseen: true }
   return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: prOf(first, branch) }
 }

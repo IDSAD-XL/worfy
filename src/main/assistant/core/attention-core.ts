@@ -15,10 +15,15 @@
 //   dropped with the keys of that time, so the file stays bounded; a state still true then (a Ticket that still waits)
 //   comes back as a new item at the next read of its source.
 //
+// - a message of an outside source is one message wherever it lies: read again with another Project, or its time in another
+//   form, it is a repeat, and a changed one stays where the first is (worfy-polish 533);
+// - a write the disk refused is tried again at the next tick, and at the next check of its source (rewrite).
+//
 // Input: events, the clock, the settings (the time zone of the day) and the Limits (as events of their source).
 // Output: items. Waking the model is ticket 06. The duty of an item (ticket 07) is the one its event names, else
 // the one `dutyOf` answers (src/main/assistant/duties/); the duties listen to the items taken (onItem).
-import { OPEN_STATES, type AttentionEvent, type AttentionItem, type AttentionSource, type AttentionState, type AttentionSubject } from '../../../shared/assistant/attention'
+import { OPEN_STATES, type AttentionEvent, type AttentionItem, type AttentionSource, type AttentionState, type AttentionSubject, type SourceMessage } from '../../../shared/assistant/attention'
+import { siteOf, topicOf } from '../../../shared/assistant/source-items'
 import type { AttentionCondition, AttentionFile, AttentionStore } from './store'
 
 /**
@@ -40,6 +45,11 @@ export interface AttentionExpectation extends Omit<AttentionEvent, 'at'> {
   /** How long nothing may happen on the subject, from `from` (the clock's now when absent). */
   quietMs: number
   from?: number
+  /**
+   * The source sees that the condition holds but not since when, so `revision` is only the oldest state it sees: a
+   * condition of this id that waits, or that raised an item nothing ended, stays as it is.
+   */
+  ongoing?: boolean
 }
 
 export interface AttentionCoreOptions {
@@ -70,6 +80,23 @@ export type AttentionListener = (scope: string | null, items: readonly Attention
 
 const sameSubject = (a: AttentionSubject, b: AttentionSubject): boolean => a.kind === b.kind && a.id === b.id && a.run === b.run
 const keyOf = (source: AttentionSource | 'condition', id: string, revision: string): string => `${source}\0${id}\0${revision}`
+/** Two reads of one message tell its time alike to the second: a call may leave the fraction out. */
+const SAME_TIME_MS = 1000
+
+/** Whether `file` took the message of `event` as it is: its id at its time, in whatever form of ISO 8601 (a build before worfy-polish 533 kept the call's own). */
+function tookMessage(file: AttentionFile, event: AttentionEvent): boolean {
+  if (file.seen[keyOf(event.source, event.id, event.revision)] !== undefined) return true
+  const head = keyOf(event.source, event.id, '')
+  const at = Date.parse(event.revision)
+  return Object.keys(file.seen).some((key) => key.startsWith(head) && Math.abs(Date.parse(key.slice(head.length)) - at) < SAME_TIME_MS)
+}
+
+/** Messages of one id on two sites are two messages: two Jira sites may each have an `OPS-7`. */
+const glueOfMessage = (message: SourceMessage): Glue => {
+  const same = (item: AttentionItem): boolean => item.message !== undefined && siteOf(item.message) === siteOf(message)
+  return { same, apart: (item) => !same(item) }
+}
+
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
 
 const formats = new Map<string, Intl.DateTimeFormat>()
@@ -90,6 +117,8 @@ export class AttentionCore {
   /** How many batch() calls are running; while above 0, a changed scope is only marked in `dirty`. */
   private batching = 0
   private readonly dirty = new Set<string | null>()
+  /** The scopes whose last write failed: what memory holds of them is not on the disk yet. */
+  private readonly unwritten = new Set<string | null>()
 
   constructor(private readonly options: AttentionCoreOptions) {}
 
@@ -151,7 +180,7 @@ export class AttentionCore {
       // Written at once (in a batch: at its end): `since` has to outlive a run that gave the scope no item.
       if (saved === undefined) {
         if (this.batching > 0) this.dirty.add(scope)
-        else this.options.store.write(scope, file)
+        else this.put(scope, file)
       }
     }
     return file
@@ -166,8 +195,67 @@ export class AttentionCore {
     const oldest = this.options.now() - ATTENTION_KEEP_DAYS * DAY_MS
     file.items = file.items.filter((item) => item.updatedAt >= oldest)
     file.seen = Object.fromEntries(Object.entries(file.seen).filter(([, at]) => at >= oldest))
-    this.options.store.write(scope, file)
+    this.put(scope, file)
     for (const listener of this.listeners) listener(scope, file.items)
+  }
+
+  private put(scope: string | null, file: AttentionFile): void {
+    this.unwritten.add(scope)
+    this.options.store.write(scope, file)
+    this.unwritten.delete(scope)
+  }
+
+  /**
+   * Writes again each scope that holds an item of `source` and whose last write failed; throws the first failure after the
+   * rest. A check asks it before it says how far it read: what only memory holds is lost with a restart (worfy-polish 533).
+   */
+  rewrite(source: AttentionSource): void {
+    this.batch(() => {
+      for (const scope of this.unwritten) if (this.scopes.get(scope)?.items.some((item) => item.source === source) === true) this.dirty.add(scope)
+    })
+  }
+
+  /** The Machine and every Project, `first` before them. */
+  private everyScope(first: string | null): Set<string | null> {
+    return new Set([first, null, ...this.options.projects()])
+  }
+
+  /** The file of `scope`; undefined when it cannot be read now, which tick() tells in the log. */
+  private readable(scope: string | null): AttentionFile | undefined {
+    try {
+      return this.load(scope)
+    } catch {
+      return this.scopes.get(scope)
+    }
+  }
+
+  /**
+   * The event of an outside message in the scope its message lies in already, else in its own; null for a message taken
+   * before. The call names the Project of a message anew at each read, so the message is looked for in every scope.
+   */
+  private placed(event: AttentionEvent, glue: Glue): AttentionEvent | null {
+    let home: string | null | undefined
+    for (const scope of this.everyScope(event.projectId)) {
+      const file = this.readable(scope)
+      if (file === undefined) continue
+      if (tookMessage(file, event)) return null
+      if (home === undefined && file.items.some((item) => sameSubject(item.subject, event.subject) && glue.same(item))) home = scope
+    }
+    return home === undefined ? event : { ...event, projectId: home }
+  }
+
+  /**
+   * A message is news of every other one of its topic (an issue, a thread): the snoozed ones take its revision, whose
+   * change ends a snooze «until something changes» (../window/view.ts). Answers the scopes it changed.
+   */
+  private stir(event: AttentionEvent): (string | null)[] {
+    const topic = event.message === undefined ? null : topicOf(event.message)
+    if (topic === null) return []
+    return [...this.everyScope(event.projectId)].filter((scope) => {
+      const waiting = (this.readable(scope)?.items ?? []).filter((item) => item.state === 'snoozed' && item.source === event.source && item.message !== undefined && topicOf(item.message) === topic)
+      for (const item of waiting) item.revision = event.revision
+      return waiting.length > 0
+    })
   }
 
   /** The items of a Project (null: of the Machine), oldest first. */
@@ -195,7 +283,10 @@ export class AttentionCore {
   }
 
   /** Takes one event: a new item, the item it was glued into (`glue` says which), or null for a repeat. */
-  ingest(event: AttentionEvent, glue?: Glue): AttentionItem | null {
+  ingest(given: AttentionEvent, givenGlue?: Glue): AttentionItem | null {
+    const glue = givenGlue ?? (given.message === undefined ? undefined : glueOfMessage(given.message))
+    const event = given.message === undefined || glue === undefined ? given : this.placed(given, glue)
+    if (event === null) return null
     const file = this.load(event.projectId)
     const key = keyOf(event.source, event.id, event.revision)
     if (file.seen[key] !== undefined) return null
@@ -238,12 +329,18 @@ export class AttentionCore {
       item = { ...this.fresh(event, at, now), events: 1, ...(event.message === undefined ? {} : { message: event.message }) }
       file.items.push(item)
     }
-    this.save(event.projectId, file)
-    // Inside a batch the takers run before the file is written. If that write fails, the event's key is not on disk,
-    // and after a restart the event is taken again and handed to the takers again. That is safe while every taker is
+    // Inside a batch the takers run before the file is written; outside one also when the write failed, since the event is
+    // no news to them once the file is written again. If no write ever succeeds, the event's key is not on disk, and after
+    // a restart the event is taken again and handed to the takers again. That is safe while every taker is
     // idempotent: the only one, a Project's rules (duties/app.ts), names a condition by the rule, subject and
     // revision, and expect() replaces a condition of the same id and never re-arms a raised one.
-    for (const taker of this.takers) taker(item)
+    try {
+      this.batch(() => {
+        for (const scope of new Set([event.projectId, ...this.stir(event)])) this.dirty.add(scope)
+      })
+    } finally {
+      for (const taker of this.takers) taker(item)
+    }
     return item
   }
 
@@ -285,9 +382,14 @@ export class AttentionCore {
 
   /** Names a «nothing happened» condition; one already raised with this revision is not armed again. */
   expect(expectation: AttentionExpectation): void {
-    const { quietMs, from, ...condition } = expectation
+    const { quietMs, from, ongoing = false, ...condition } = expectation
     const file = this.load(condition.projectId)
+    const raised = file.items.filter((item) => item.condition === condition.id)
+    const stands = (item: AttentionItem): boolean => isOpen(item) || (item.state === 'dismissed' && item.over !== true)
+    if (ongoing && (file.conditions.some((each) => each.id === condition.id) || raised.some(stands))) return
     if (file.seen[keyOf('condition', condition.id, condition.revision)] !== undefined) return
+    // It holds anew: what a dismissed item told of is over.
+    for (const item of raised) if (item.state === 'dismissed') item.over = true
     const next: AttentionCondition = { ...condition, dueAt: (from ?? this.options.now()) + quietMs }
     file.conditions = [...file.conditions.filter((each) => each.id !== condition.id), next]
     this.save(condition.projectId, file)
@@ -309,6 +411,7 @@ export class AttentionCore {
       // One scope whose file fails (no permission, a full disk) costs only its own conditions.
       try {
         this.raise(scope, now)
+        if (this.unwritten.has(scope)) this.write(scope, this.load(scope))
       } catch (error) {
         ;(this.options.log ?? ((message, cause) => console.warn(message, cause)))(`[assistant] the attention core could not look at the conditions of ${scope ?? 'the Machine'}`, error)
       }
@@ -328,9 +431,12 @@ export class AttentionCore {
       file.items.push(item)
       raised.push(item)
     }
-    this.save(scope, file)
-    // After the save: a listener may name a condition of its own (a rule of a Project), which writes the file again.
-    for (const item of raised) for (const taker of this.takers) taker(item)
+    // After the save, also a failed one: a listener may name a condition of its own (a rule of a Project), which writes the file again.
+    try {
+      this.save(scope, file)
+    } finally {
+      for (const item of raised) for (const taker of this.takers) taker(item)
+    }
   }
 
   /**
@@ -381,12 +487,14 @@ export class AttentionCore {
     }
   }
 
-  /** Ends the subject's pending conditions; answers whether there was one. */
+  /** Ends the subject's conditions, pending or told of by an item the person dismissed; answers whether there was one. */
   private endConditions(file: AttentionFile, subject: AttentionSubject): boolean {
     const pending = file.conditions.filter((condition) => !sameSubject(condition.subject, subject))
-    if (pending.length === file.conditions.length) return false
+    const told = file.items.filter((item) => item.condition !== undefined && item.state === 'dismissed' && item.over !== true && sameSubject(item.subject, subject))
+    const ended = pending.length !== file.conditions.length || told.length > 0
     file.conditions = pending
-    return true
+    for (const item of told) item.over = true
+    return ended
   }
 
   /** Does with each open item of the subject what `verdict` says; closes it without one. Answers whether any changed. */

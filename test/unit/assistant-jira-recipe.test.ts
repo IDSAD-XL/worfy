@@ -155,7 +155,7 @@ describe('the turns of a Jira call', () => {
 
   it('makes the calls that do not wait for each other in one turn, and reads a few issues at most, together', () => {
     expect(task()).toMatch(/atlassianUserInfo and getAccessibleAtlassianResources together, in one turn/u)
-    expect(task()).toMatch(/both searches together, in one turn/u)
+    expect(task()).toMatch(/both searches together, in one turn, on each of those sites/u)
     expect(JIRA_ISSUE_READS_MAX).toBe(5)
     expect(task()).toContain(`getJiraIssue only for an issue whose search result does not show what changed, at most ${JIRA_ISSUE_READS_MAX} issues, all in one turn`)
   })
