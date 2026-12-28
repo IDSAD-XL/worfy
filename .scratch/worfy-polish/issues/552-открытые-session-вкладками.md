@@ -28,18 +28,24 @@ Source: слова владельца 2026-12-28: «давай вместо се
 
 - [ ] Открытая Session получает вкладку, повторное открытие её выбирает; ряд и порядок те же после перезапуска; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] ✕, средний клик и Delete закрывают вкладку, а Session идёт дальше; показывается соседняя; у Orchestrator-а ✕ нет; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] «All Sessions» открывает любую Session прежнего списка; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] Стрелки двигают только фокус, Enter открывает; ⌃Tab и ⌃⇧Tab ходят по кругу, в поле ввода тоже; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] Смена состояния Session меняет точку её вкладки без перерисовки чата; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-tabs.test.tsx test/unit/session-picker.test.tsx test/unit/kit-groups.test.tsx test/unit/shortcuts.test.tsx` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] Прежнего списка нет ни в одной из трёх шапок; test-ы и e2e (`session-picker.spec.ts`, `product-session.spec.ts`, `message-draft.spec.ts`) переведены на вкладки.
 - [ ] Снимки в обеих темах: 3 вкладки, 14 вкладок, ширина 420 px, Product Session, наведение на ✕.
 - [ ] `docs/features/sessions.md`, `product-session.md` и русские страницы описывают вкладки; Guide, если он показывает список, поправлен.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a6e4214345c7e2d4bf8758264036b78b0c7a9b4a
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b0bed8c84d23fd30f80ae095ea509d02a688c25b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -58,9 +64,10 @@ Source: слова владельца 2026-12-28: «давай вместо се
 2. **Node ушёл с Canvas.** После архива, скрытия или удаления вкладка уходит, показывается соседняя. По Ticket-у 44 здесь показывался Orchestrator. Restore и ⌘Z возвращают Session в «All Sessions», но не в ряд.
 3. **Session без Node-а** (из Command palette, из уведомления) держит вкладку, пока её Node не появится на Canvas; дальше правило то же.
 4. **Transcript пропал.** Сохранённые вкладки без процесса проверяются один раз на Project и окно, чтением одного байта. Transcript-ы другого Vendor-а не проверяются: их нет в Claude home, и вкладка остаётся.
-5. **⌃Tab.** Меню Electron его не занимает. В терминале Snippet-а он остаётся у shell-а на всех системах, в открытом dialog-е вкладки не переключает. Из поля ввода фокус переходит в поле следующей Session. В реестре shortcut-ов для него новый признак `ctrl`.
+5. **⌃Tab.** Меню Electron его не занимает. В терминале Snippet-а он остаётся у shell-а на всех системах, в открытом dialog-е вкладки не переключает. Из поля ввода фокус переходит в поле следующей Session, у которой оно есть: Session только для чтения по пути его не теряет. То же после ✕. В реестре shortcut-ов для него новый признак `ctrl`.
 6. **Вкладку закрывает и ⌫**, не только Delete: на клавиатуре Mac отдельной клавиши Delete нет.
 7. **Шапка Product Session.** Доля принятых советов уходит, когда шапка уже 760 px, раньше — 800. Остальные пороги прежние.
 8. **Меню «All Sessions»** открывается вправо от кнопки: при коротком ряде оно иначе легло бы на sidebar.
+9. **Нажатие на выбранную вкладку** возвращает саму Session, когда под вкладкой открыт её transcript только для чтения («Open in Sequence», Command palette). Иначе оно ничего не делает.
 
 Проверено: test-ы затронутых модулей и все test-ы, читающие стили; типы, lint; mutant-ы; снимки разметки в headless Chrome в обеих темах. Не запускались приложение, e2e и Windows: доставку ⌃Tab, прокрутку трекпадом и e2e, которым чат стал ниже на 34 px, показывает CI.

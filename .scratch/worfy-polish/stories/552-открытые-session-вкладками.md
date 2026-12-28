@@ -10,12 +10,12 @@ Kind: pr · Epic: worfy-polish · Ticket: 552 · PR: - · Language: ru
 
 ## 2. Одна Session — одна вкладка на своём Node
 
-Code: `src/renderer/session/session-tabs.ts:163-188` · key lines: 172, 173, 177, 183
+Code: `src/renderer/session/session-tabs.ts:173-199` · key lines: 182, 183, 188, 194
 
 ```ts
 /**
  * The tabs on the Nodes the Layout has now: a transcript whose Session has a Node since takes that Node, a second tab of
- * one Session joins the first, a Node seen on the Canvas is noted (`placed`), and the Orchestrator's own is left out.
+ * one Session joins the first and leaves it its transcript, a Node seen on the Canvas is noted (`placed`), and the Orchestrator's own is left out.
  */
 export function canonical(tabs: readonly SessionTab[], nodes: readonly LayoutNode[]): readonly SessionTab[] {
   const orchestrator = nodes.find((node) => node.kind === 'orchestrator')?.id
@@ -27,7 +27,8 @@ export function canonical(tabs: readonly SessionTab[], nodes: readonly LayoutNod
     const next = nodeId === tab.nodeId && placed === (tab.placed === true) ? tab : { ...tab, nodeId, ...(placed ? { placed: true as const } : {}) }
     const key = tabKey(next)
     if (next !== tab || kept.has(key) || key === orchestrator) changed = true
-    if (key !== orchestrator && !kept.has(key)) kept.set(key, next)
+    const first = kept.get(key)
+    if (key !== orchestrator) kept.set(key, first === undefined ? next : { ...next, ...first })
   }
   return changed ? [...kept.values()] : tabs
 }
@@ -41,7 +42,7 @@ export function withoutGone(tabs: readonly SessionTab[], nodes: readonly LayoutN
 }
 ```
 
-- Что делает: приводит сохранённый ряд к Node-ам, которые есть в Layout сейчас. Transcript, открытый без Node-а, переходит на Node своей Session, когда тот появился; вторая вкладка той же Session пропадает. `placed` отмечает, что Node видели на Canvas: с этого момента вкладка уходит вместе с ним.
+- Что делает: приводит сохранённый ряд к Node-ам, которые есть в Layout сейчас. Transcript, открытый без Node-а, переходит на Node своей Session, когда тот появился; вторая вкладка той же Session сливается с первой и отдаёт ей свой transcript. `placed` отмечает, что Node видели на Canvas: с этого момента вкладка уходит вместе с ним.
 - Почему здесь: Ticket называет `navigation.ts` и последнюю Session Project-а; отдельный модуль ряда — выбор автора PR. Правило «Node ушёл с Canvas» то же, по которому сам вид решает, показывать ли Session (`shownOnCanvas`).
 - Без него: Session, открытая из Command palette и позже получившая Node, стояла бы в ряду дважды, а вкладка архивированной Session осталась бы.
 - Требование: [Что делаем, п. 1 и 7](../issues/552-открытые-session-вкладками.md#что-делаем)
@@ -49,7 +50,7 @@ export function withoutGone(tabs: readonly SessionTab[], nodes: readonly LayoutN
 
 ## 3. Ушедший Node: показывается сосед
 
-Code: `src/renderer/session/SessionTabs.tsx:194-205` · key lines: 197, 200, 202, 204
+Code: `src/renderer/session/SessionTabs.tsx:200-211` · key lines: 203, 205, 206, 208
 
 ```tsx
   // The Layout changed, or the row: tabs take the Nodes their Sessions have, and go with the ones that left the Canvas.
@@ -57,16 +58,16 @@ Code: `src/renderer/session/SessionTabs.tsx:194-205` · key lines: 197, 200, 202
     if (nodes === undefined) return
     const before = canonical(tabsNow(projectId), nodes)
     const rest = withoutGone(before, nodes)
-    const key = lastOpened === undefined ? null : tabKey(tabOf(lastOpened, nodes))
-    if (key !== null && rest !== before && before.some((tab) => tabKey(tab) === key) && !rest.some((tab) => tabKey(tab) === key)) {
-      const next = neighbour(before, key, rest)
+    const last = lastOpened === undefined ? undefined : tabShowing(before, lastOpened, nodes)
+    if (last !== undefined && !rest.includes(last)) {
+      const next = neighbour(before, tabKey(last), rest)
       showInstead(projectId, next === null ? null : (tabItem(next, input).opens ?? openedOf(next, projectId)))
     }
     changeTabs(projectId, () => rest)
   }, [projectId, nodes, row.tabs, lastOpened, input])
 ```
 
-- Что делает: при каждой смене Layout или ряда убирает вкладки ушедших Node-ов. Если среди них была показанная, выбирает вкладку справа, а если её нет — слева.
+- Что делает: при каждой смене Layout или ряда убирает вкладки ушедших Node-ов. Если среди них была показанная, выбирает вкладку справа, а если её нет — слева. Показанную ищет и по id transcript-а: Session из Command palette открыта не по своему Node-у.
 - Почему здесь: эффект до отрисовки, поэтому человек не видит кадра с Orchestrator-ом между двумя Session-ами. `showInstead` меняет только то, что показывает вид: окно остаётся на Canvas, где Node архивировали, и main не получает `touch`.
 - Без него: вид показал бы Orchestrator, как было в Ticket-е 44, а не соседнюю вкладку.
 - Требование: [Что делаем, п. 3 и 7](../issues/552-открытые-session-вкладками.md#что-делаем)
@@ -74,7 +75,7 @@ Code: `src/renderer/session/SessionTabs.tsx:194-205` · key lines: 197, 200, 202
 
 ## 4. Закрытие вкладки и клавиши
 
-Code: `src/renderer/session/SessionTabs.tsx:234-254` · key lines: 241, 242, 249, 251
+Code: `src/renderer/session/SessionTabs.tsx:250-273` · key lines: 258, 259, 261, 270
 
 ```tsx
   /** The tab after `key` once it is closed: the one right of it, else the one left of it. */
@@ -84,7 +85,10 @@ Code: `src/renderer/session/SessionTabs.tsx:234-254` · key lines: 241, 242, 249
   }
   const close = (key: string) => {
     const next = after(key)
-    if (key === selected && next !== undefined) showInstead(projectId, next.key === ORCHESTRATOR_TAB ? null : next.opens)
+    if (key === selected && next !== undefined) {
+      leaveField()
+      showInstead(projectId, next.key === ORCHESTRATOR_TAB ? null : next.opens)
+    }
     closeTab(projectId, key)
   }
 
@@ -104,11 +108,33 @@ Code: `src/renderer/session/SessionTabs.tsx:234-254` · key lines: 241, 242, 249
 - Почему здесь: правило «справа, иначе слева» — в Ticket-е. ⌫ добавлен потому, что на клавиатуре Mac отдельной клавиши Delete нет.
 - Без него: закрытая вкладка осталась бы показанной, а Delete на вкладке Orchestrator-а увёл бы вид на соседа.
 - Требование: [Что делаем, п. 3 и 6](../issues/552-открытые-session-вкладками.md#что-делаем)
-- Риски и пробелы test-ов: mutant без проверки Orchestrator-а сначала выжил; test на Delete по его вкладке добавлен.
+- Риски и пробелы test-ов: проверены и удержанная клавиша Delete (закрывает одну вкладку), и фокус: из поля ввода он переходит в поле следующей Session.
 
-## 5. ⌃Tab из любого места вида
+## 5. Нажатие на выбранную вкладку
 
-Code: `src/renderer/session/SessionTabs.tsx:255-278` · key lines: 260, 264, 266, 274, 276
+Code: `src/renderer/session/SessionTabs.tsx:226-234` · key lines: 232, 233
+
+```tsx
+  const show = (item: TabItem) => {
+    if (item.opens === null) void openOrchestrator(projectId)
+    else openSession(item.opens)
+  }
+  /** Under the tab shown may stand a transcript of its Session, read-only: a press on the tab shows the Session itself. */
+  const showItself = (item: TabItem) => {
+    const read = shown?.external
+    if (read !== undefined && (item.opens?.external?.sessionId !== read.sessionId || item.opens.external.agentId !== read.agentId)) show(item)
+  }
+```
+
+- Что делает: под выбранной вкладкой может стоять transcript её Session только для чтения. Нажатие показывает саму Session. Если показана она и есть, ничего не происходит.
+- Почему здесь: Tabs из kit не сообщают о нажатии на уже выбранную вкладку, поэтому вкладка передаёт его сама. Нашёл review.
+- Без него: после «Open in Sequence» на ходе Orchestrator-а щелчок по его вкладке не возвращал живой чат.
+- Требование: [Что делаем, п. 1](../issues/552-открытые-session-вкладками.md#что-делаем)
+- Риски и пробелы test-ов: проверены щелчок и Enter, для Orchestrator-а и работающей Session. Enter в jsdom изображён щелчком, который делает браузер.
+
+## 6. ⌃Tab из любого места вида
+
+Code: `src/renderer/session/SessionTabs.tsx:274-297` · key lines: 279, 283, 285, 293, 295
 
 ```tsx
   const step = useEffectEvent((event: KeyboardEvent) => {
@@ -122,7 +148,7 @@ Code: `src/renderer/session/SessionTabs.tsx:255-278` · key lines: 260, 264, 266
     const at = items.findIndex((item) => item.key === selected)
     const next = items[(at + (back ? -1 : 1) + items.length) % items.length]
     if (next === undefined || next.key === selected) return
-    fieldNext.current = target?.matches('.w-composer__field') === true
+    leaveField()
     if (target !== null && list.current?.contains(target) === true) focusNext.current = next.key
     show(next)
   })
@@ -143,7 +169,7 @@ Code: `src/renderer/session/SessionTabs.tsx:255-278` · key lines: 260, 264, 266
 - Требование: [Что делаем, п. 6](../issues/552-открытые-session-вкладками.md#что-делаем)
 - Риски и пробелы test-ов: jsdom не проверяет, что окно Electron на macOS отдаёт ⌃Tab странице. Это видит только e2e.
 
-## 6. Доля принятых советов получила место
+## 7. Доля принятых советов получила место
 
 Code: `src/renderer/session/session.css:217-250` · key lines: 221, 240, 242
 
@@ -190,27 +216,27 @@ Code: `src/renderer/session/session.css:217-250` · key lines: 221, 240, 242
 - Требование: [Что делаем, п. 8](../issues/552-открытые-session-вкладками.md#что-делаем)
 - Риски и пробелы test-ов: ширину видит только e2e «a narrow Product Session header»; его шаг стал 20 px вместо 40, чтобы попасть в узкий промежуток, где доля обрезана.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - `pickerSessions`: имя, вход и ответ прежние, им пользуется соседний Ticket 553.
 - Какая Session показана, после перезапуска не помнится, как и раньше.
 - ⌘W не занят, перетаскивания вкладок нет.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей и всех test-ах, читающих стили, 132 файла — exit 0.
+- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей и всех test-ах, читающих стили, 132 файла: 130 зелёные, в `project-panel.test.tsx` и `pr-inbox-view.test.tsx` под нагрузкой истекло время; отдельно оба — exit 0.
 - Типы всех четырёх проектов — exit 0; `eslint .` — exit 0; `check-feature-docs` — exit 0.
-- Одиннадцать mutant-ов: два сначала выжили, для них добавлены test-ы; теперь красные все.
+- Двадцать пять mutant-ов за два круга: выжившие получили test-ы, теперь красные все.
 - Снимки разметки в headless Chrome в обеих темах. e2e переписаны, но не запускались.
 
 ## Проверить себя
 
 1. Session открыли из Command palette, когда её Node лежал в архиве. Почему вкладка не уходит сразу?
    - Ответ: вкладка уходит, только если её Node уже видели на Canvas (`placed`), а этот там ещё не был.
-   - Строки: `src/renderer/session/session-tabs.ts:163-188`
+   - Строки: `src/renderer/session/session-tabs.ts:173-199`
 2. Показанную Session архивировали на Canvas. Что покажет окно и что узнает main?
    - Ответ: окно останется на Canvas, а Session view перейдёт на соседнюю вкладку; main не получит `touch`, потому что человек её не открывал.
-   - Строки: `src/renderer/session/SessionTabs.tsx:194-205`
+   - Строки: `src/renderer/session/SessionTabs.tsx:200-211`
 3. Почему ⌃Tab слушают на `window` в capture, а не на ряду?
    - Ответ: он должен работать и из поля ввода, а slash-меню поля берёт Tab себе; слушатель стоит только при показанном Session view.
-   - Строки: `src/renderer/session/SessionTabs.tsx:255-278`
+   - Строки: `src/renderer/session/SessionTabs.tsx:274-297`
