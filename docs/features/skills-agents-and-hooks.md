@@ -289,13 +289,14 @@ Claude Code runs these commands on its events. The limit is in seconds.
 
 | Event | Command | Limit | What it does |
 |---|---|---|---|
-| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session, a short form where no profile covers the folder; nothing in a Product Session or the Session of the Assistant |
+| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session, a short form where no profile covers the folder; nothing in a Product Session, the Session of the Assistant or its chat |
 | `SessionStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules; nothing in the Session of the Assistant |
 | `SessionStart` | `inject-rules.mjs product` | 10 | The rules of a Product Session; nothing in any other Session |
 | `SessionStart` | `inject-rules.mjs assistant` | 10 | The rules of the Session of the Assistant (`WORFY_SESSION_KIND=assistant`); nothing in any other Session |
+| `SessionStart` | `inject-rules.mjs assistant-chat` | 10 | The rules of the Assistant's chat that may do everything (`WORFY_SESSION_KIND=assistant-chat`), which gets the common rules too; nothing in any other Session |
 | `SessionStart` | `session-start.mjs` | 15 | The context of the Project |
 | `SessionStart` on `compact` | `after-compact.mjs` | 30 | After a compaction, the state of the work from the files: `wave-brief` of the Epic in the main checkout, the Ticket file and `git status --short` in an implementer's worktree. Nothing at the start of a Session, outside a Project that keeps Tickets, or without a Ticket or an Epic |
-| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` of the Project's account |
+| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` of the Project's account; in the Assistant's chat the `gh` and `git` of `harness/shims/`, which take the account of the folder they run in |
 | `SessionStart` | `worktree-lock claim` | 10 | Registers in the tree, and says who is already there; once a day removes the registry files of deleted trees |
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
@@ -366,7 +367,7 @@ with its mark, the worktree, the branch, and the last command that failed with i
 and the summary model picks by the conversation. It is plain text, not `additionalContext`, and Claude Code cuts it
 after 10,000 characters. Codex does not read this output. The Session of the [Assistant](assistant.md) gets a part of its own,
 `harness/hooks/rules/compaction-assistant.md`: what the user asked and decided, what was promised, and other people's text
-kept apart from the user's words.
+kept apart from the user's words. Its chat gets the same part.
 
 **The state after a compaction.** Claude Code and Codex start a Session's `SessionStart` hooks again after a
 compaction, with the source `compact`, and `after-compact.mjs` runs only then. It hands the agent its state from the
@@ -403,6 +404,13 @@ exported, and the global `gh` account is not touched. Without such a login under
 line and goes on. "No gh login" is said only when `gh` itself says it has no token of the account. It says so of a keychain that
 does not answer too, so the advice begins with `gh auth status`. A `gh` that is not installed, or one that failed for another
 reason, is named as that.
+
+The [Assistant's](assistant.md) chat that may do everything belongs to no Project, so it gets no token of one. There the hook puts
+`harness/shims/` first in the PATH of its Bash commands. The `gh` and `git` of that folder ask `bin/profile` for the
+`github.account` of the folder the command runs in and give its token to that one program, not to the shell. Without a login of
+that account under `gh` a `gh` command does not run, and says why; only `gh --version` and `gh --help` need no account. A `git`
+command then runs without a password and without the credential helper of the system, with one line about it: a public or a
+local repository works, and a push that needs the account fails. PowerShell does not get this PATH.
 
 **The worktree lock.** It says who else is writing into this folder, which git does not track. It blocks nothing. A
 Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LOCK_TTL_MIN`), and `beat` stays silent
@@ -550,7 +558,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
   `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
   which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/rules/writing.md`,
-  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/compaction.md` and `harness/hooks/rules/compaction-assistant.md`. On `PreCompact` it prints the part as
+  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/assistant-chat.md`, `harness/hooks/rules/compaction.md` and `harness/hooks/rules/compaction-assistant.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.
 - `harness/hooks/session-start.mjs`, which asks `bin/profile` for the Project. A Profile may still carry the removed field
@@ -565,6 +573,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
   and its branch, and `bin/epic-status` for the Tickets and the Epics. In a main checkout without `WORFY_EPIC` or a
   Ticket branch, it runs `harness/hooks/stage-lines.mjs` for the Epics in play. It then runs `bin/ticket root` or
   `bin/wave-brief`.
+- `harness/shims/gh`, `harness/shims/git` and `harness/shims/account.sh`, the account of a folder for the Assistant's chat.
 - `harness/hooks/gh-token-env.mjs`, `harness/hooks/guard.mjs` (with `harness/bin/silent-check`) and
   `harness/bin/worktree-lock`, whose registry is `worktree-sessions/` in the Harness home. A file there goes when
   it has no entries or when none of the tree folders its entries name exists; `worktree-lock prune` removes them at once.
@@ -574,7 +583,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/worktree-create.sh` is a draft, and `harness/hooks/hooks.json` does not run it.
 
 Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
 follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an

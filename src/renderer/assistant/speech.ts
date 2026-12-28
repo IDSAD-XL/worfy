@@ -7,7 +7,7 @@
 // what comes after. Until the first Close the card sums the backlog up in one line instead of telling of its oldest item,
 // unless an urgent item waits: that one is told of.
 import type { InWindowNotices } from '../../shared/assistant/settings'
-import type { AssistantView, WindowItem } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type WindowItem } from '../../shared/assistant/window'
 import type { RailBadge } from '../shell/sidebar-scope'
 
 /**
@@ -61,10 +61,13 @@ export function shownItemIds(view: AssistantView | null, sectionShown: boolean, 
 
 /**
  * The badge of the Assistant's rail button: while a card tells of an item, how many more wait behind it («+2»); without
- * one, or under the line of the backlog, how many items wait. None while the Assistant is off, or nothing waits.
+ * one, or under the line of the backlog, how many items wait. None while the Assistant is off, or nothing waits. A question
+ * of the chat (worfy-polish ticket 556) comes before both: it is refused when nobody answers in 5 minutes.
  */
 export function assistantBadge(view: AssistantView | null, queue: readonly WindowItem[]): RailBadge | undefined {
   if (view === null || !view.on) return undefined
+  const asks = openQuestions(view)
+  if (asks > 0) return { tone: 'blocked', count: asks, label: 'Assistant’s chat waits for your answer' }
   if (speechCard(view, queue)?.kind === 'item') {
     const more = queue.length - 1
     return more > 0 ? { tone: 'assistant', count: more, label: `${more} more from Assistant` } : undefined

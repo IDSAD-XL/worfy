@@ -2,7 +2,8 @@
 // an Update or the system shuts down, the quit's coordinator (src/main/quit-grace.ts) waits up to 60 s for the
 // external calls of the Sessions that have no result yet (`git push`, `gh pr merge`); while it waits, every window
 // shows them with the time left and Quit now. Before any of it, the same window asks when a Canvas could not be written
-// to the disk and its last changes would be lost (`asking`, worfy-polish ticket 472). The channels are `local`: the quit
+// to the disk and its last changes would be lost (`asking`, worfy-polish ticket 472), or the chat of the Assistant is at work
+// and would be cut off (ticket 556). The channels are `local`: the quit
 // is this Machine's.
 import { z } from 'zod'
 import { eventChannel, invokeChannel } from './channels'
@@ -10,13 +11,15 @@ import { eventChannel, invokeChannel } from './channels'
 /** Longest list of calls the window gets: the rest are counted, not named. */
 export const QUIT_GRACE_CALLS_MAX = 20
 
-/** The question before a quit, "Restart now" of an Update or its roll back that would lose changes; `quitGrace.answer` answers it. */
+/** The question before a quit, "Restart now" of an Update or its roll back that would lose something: `canvases`, `chat` or both; `quitGrace.answer` answers it. */
 export const quitQuestionSchema = z.object({
   stage: z.literal('asking'),
   /** What the person asked for, and what goes on after a yes. */
   action: z.enum(['quit', 'restart', 'rollback']),
   /** The Projects whose Canvas could not be written, each with the reason in words. */
-  canvases: z.array(z.object({ projectId: z.string().min(1), name: z.string(), reason: z.string().min(1) })).min(1),
+  canvases: z.array(z.object({ projectId: z.string().min(1), name: z.string(), reason: z.string().min(1) })),
+  /** The Assistant's chat is working, and its answer would be cut off. */
+  chat: z.literal(true).optional(),
 })
 export type QuitQuestion = z.infer<typeof quitQuestionSchema>
 

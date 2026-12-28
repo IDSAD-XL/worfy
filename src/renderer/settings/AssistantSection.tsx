@@ -1,7 +1,8 @@
 // Settings → Assistant (worfy-assistant tickets 15 and 25; owner's decisions 5, 7, 10, 17 and 20; stories 12–15, 17–20,
 // 34 and 35), after the prototype Card the owner accepted: four tabs.
 // - General: the switch of the Assistant on this Mac (off until turned on; on, only worfy's own duties work and each
-//   outside source is turned on by itself) with «On since …», the work hours (days, one window, the time zone), each
+//   outside source is turned on by itself) with «On since …», what the chat may do (worfy-polish 556), the work hours
+//   (days, one window, the time zone), each
 //   check of a source — on, interval, sleep outside work hours — with its failures in a row and Check now (ticket 22),
 //   and the notifications: the speech card in the window (urgent and batched, urgent only, none) and the system one.
 // - Duties: each duty on or off, its threshold, the Projects of this Machine it covers, the mode of each action (only
@@ -19,7 +20,17 @@ import { CHECK_KINDS, checkSettingsOf, workHoursOf, type CheckKind, type CheckSe
 import { DEFAULT_WORK_HOURS, machineTimeZone, WEEKDAYS, type WorkHours } from '../../shared/assistant/schedule/work-hours'
 import { ACTION_LABELS, CHECK_LABELS, intervalText, MODE_LABELS, minuteText } from '../../shared/assistant/settings-change'
 import type { AssistantSettingsView, SettingsCheck, SettingsDuty, UsagePeriodView } from '../../shared/assistant/settings-view'
-import { assistantOn, assistantOnSince, DAILY_WAKE_LIMIT_BOUNDS, dailyWakeLimitOf, inWindowOf, systemNoticesOf, type InWindowNotices } from '../../shared/assistant/settings'
+import {
+  assistantOn,
+  assistantOnSince,
+  chatRightsOf,
+  DAILY_WAKE_LIMIT_BOUNDS,
+  dailyWakeLimitOf,
+  inWindowOf,
+  systemNoticesOf,
+  type AssistantChatRights,
+  type InWindowNotices,
+} from '../../shared/assistant/settings'
 import type { AppSettingsPatch } from '../../shared/settings/app-settings'
 import { forgetRule } from '../assistant/useAssistant'
 import { useNow } from '../limits/useLimits'
@@ -103,6 +114,16 @@ const INTERVALS = [5, 10, 15, 20, 30, 60, 120, 240, 480, 1440] as const
 const withCurrent = (values: readonly number[], current: number): number[] => [...new Set<number>([...values, current])].sort((a, b) => a - b)
 
 const WINDOW_LABELS: Readonly<Record<string, string>> = { five_hour: '5-hour window', seven_day: 'weekly window' }
+
+const CHAT_RIGHTS_OPTIONS: readonly SelectOption<AssistantChatRights>[] = [
+  { value: 'everything', label: 'Everything' },
+  { value: 'own-data', label: 'Only worfy’s own data' },
+]
+/** What each choice means; both say when it holds. */
+const CHAT_RIGHTS_TEXT: Readonly<Record<AssistantChatRights, string>> = {
+  everything: 'Files, commands, the web, GitHub as each Project’s account, your skills and MCP servers. Assistant’s own wakes never have this. Masking does not work in this chat: what you write and what it reads goes to the model as it is. Holds from your next message.',
+  'own-data': 'It reads what worfy knows and proposes; no files, commands or web. Holds from your next message.',
+}
 
 const IN_WINDOW_OPTIONS: readonly SelectOption<InWindowNotices>[] = [
   { value: 'batched', label: 'Urgent and batched' },
@@ -216,6 +237,7 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
   const onSince = useAppSettings(assistantOnSince)
   const inWindow = useAppSettings(inWindowOf)
   const systemNotices = useAppSettings(systemNoticesOf)
+  const chat = useAppSettings(chatRightsOf)
   const hours = useAppSettings(workHoursOf)
   // «today» or «yesterday» of «On since …» is read against the moment the section opened.
   const [openedAt] = useState(() => Date.now())
@@ -234,6 +256,9 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
           )}
           <SettingSwitch label={SWITCH_LABEL} checked={on} onChange={(next) => choose({ assistant: { on: next } })} testId="settings-assistant-switch" />
         </span>
+      </SettingRow>
+      <SettingRow label="What the chat may do" description={CHAT_RIGHTS_TEXT[chat]} testId="settings-assistant-chat">
+        <Select aria-label="What the chat may do" value={chat} options={CHAT_RIGHTS_OPTIONS} onChange={(value) => choose({ assistant: { chat: value } })} />
       </SettingRow>
       <WorkHoursRows hours={hours} choose={(next) => choose({ assistantSchedule: { workHours: next } })} />
       {shows(...CHECK_KINDS.map((kind) => GENERAL_ROWS[kind])) ? <div className="w-asst-set__group">Checks</div> : null}

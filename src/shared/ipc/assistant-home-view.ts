@@ -36,6 +36,8 @@ export const HOME_ROUTES = {
   'assistant.changed': 'view',
   'assistant.reveal': 'here',
   'assistant.waiting': 'here',
+  // What the chat may do is allowed on the Machine it does it on (worfy-polish ticket 556); the view says so in `asks`.
+  'assistant.answer': 'refused',
   'assistant.settings': 'here',
   'assistant.configureDuty': 'refused',
   'assistant.resumeDuty': 'refused',
@@ -53,9 +55,10 @@ export const HOME_OPS = Object.entries(HOME_ROUTES).flatMap(([channel, route]) =
 /**
  * The Assistant's screen as the home gives it to the other Machine: without what is each Machine's own — what waits on its
  * other Linked machines, the offer to turn the Assistant on, and `home`. `conversation` is absent while it is as it was
- * sent last. A card of a Schedule comes without its fields: it is set up where the Assistant works.
+ * sent last. A card of a Schedule comes without its fields: it is set up where the Assistant works. Of the questions of
+ * the chat only their number comes, `asks`.
  */
-export const homeScreenSchema = assistantViewSchema.omit({ linked: true, offer: true, home: true }).extend({
+export const homeScreenSchema = assistantViewSchema.omit({ linked: true, offer: true, home: true, questions: true }).extend({
   proposals: z.array(windowProposalSchema.omit({ schedule: true })),
   conversation: assistantViewSchema.shape.conversation.optional(),
 })

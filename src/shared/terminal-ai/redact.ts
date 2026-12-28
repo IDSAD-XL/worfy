@@ -92,11 +92,12 @@ function mayBeSecret(name: string, raw: string): boolean {
 const isSecret = (name: string, raw: string): boolean => isSecretName(name) || (MAYBE_SECRET_NAME.test(name) && mayBeSecret(name, raw))
 
 // The characters a token is made of; a secret ends at anything else (a space, a quote, a slash).
+const GITHUB_TOKENS: readonly RegExp[] = [/(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{20,}/g, /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}/g]
+
 const PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])/g,
-  /(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{20,}/g,
-  /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}/g,
+  ...GITHUB_TOKENS,
   /(?<![A-Za-z0-9_])[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/g,
   /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g,
   /(?<![A-Za-z0-9_-])xox[abposr]-[A-Za-z0-9-]{10,}/g,
@@ -200,6 +201,9 @@ function isSecretOption(separator: string, value: string): boolean {
   if (isKeyLikeCode(inner, false)) return true
   return plausibleSecret(inner, quoted) && (quoted || separator === '=' || !/^(?:--.*|[A-Za-z_]+[`.,:;!?)\]|]{0,4})$/.test(value))
 }
+
+/** `text` with only the tokens of GitHub replaced by REDACTED: the answers of the Assistant's chat, which quote code as it is. */
+export const withoutGithubTokens = (text: string): string => GITHUB_TOKENS.reduce((result, pattern) => result.replace(pattern, REDACTED), text)
 
 /** `text` with every secret this module recognises replaced by REDACTED. */
 export function redactSecrets(text: string): string {

@@ -77,7 +77,7 @@ const flush = async (): Promise<void> => {
 }
 
 /** A coordinator over steps that log what they do, the open calls of `calls`, and the test's clock. */
-function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases']; stillUnsaved?: () => QuitQuestion['canvases'] } = {}) {
+function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases']; stillUnsaved?: () => QuitQuestion['canvases']; chatWorks?: () => boolean } = {}) {
   const clock = new TestClock()
   const calls = new OpenCalls()
   const log: string[] = []
@@ -97,6 +97,7 @@ function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () =
     ...(options.subagentCalls === undefined ? {} : { subagentCalls: options.subagentCalls }),
     ...(options.unsaved === undefined ? {} : { unsaved: options.unsaved }),
     ...(options.stillUnsaved === undefined ? {} : { stillUnsaved: options.stillUnsaved }),
+    ...(options.chatWorks === undefined ? {} : { chatWorks: options.chatWorks }),
   }
   const grace = new QuitGrace(deps)
   return { grace, clock, calls, log, views }
@@ -1085,5 +1086,75 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
       vi.doUnmock('node:path')
       vi.resetModules()
     }
+  })
+})
+
+describe("the Assistant's chat at work (worfy-polish ticket 556)", () => {
+  const FULL: QuitQuestion['canvases'] = [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }]
+  const quitEvent = () => ({ preventDefault: vi.fn() })
+
+  it('a quit asks, and names the chat; Cancel leaves it at work, a yes quits', async () => {
+    const { grace, log } = coordinator({ chatWorks: () => true })
+    grace.beforeQuit(quitEvent())
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: [], chat: true })
+    grace.answer(false)
+    await flush()
+    expect(log).toEqual([])
+    grace.beforeQuit(quitEvent())
+    grace.answer(true, [])
+    await flush()
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(['quit', 'depart', 'halt', 'halted', 'record quit', 'quit'])
+  })
+
+  it.each(['restart', 'rollback'] as const)('"Restart now" and the roll back ask the same (%s)', async (action) => {
+    const { grace } = coordinator({ chatWorks: () => true })
+    const asked = grace.mayLeave(action)
+    expect(grace.view).toEqual({ stage: 'asking', action, canvases: [], chat: true })
+    grace.answer(true, [])
+    expect(await asked).toBe(true)
+  })
+
+  it('once the chat is done the question ends without a yes; with a Canvas not saved it stays, about that alone', async () => {
+    let works = true
+    let canvases: QuitQuestion['canvases'] = []
+    const { grace, log, views } = coordinator({ chatWorks: () => works, unsaved: () => canvases, stillUnsaved: () => canvases })
+    grace.beforeQuit(quitEvent())
+    works = false
+    grace.chatChanged()
+    await flush()
+    expect(grace.asking).toBe(false)
+    expect(log).toEqual([])
+
+    works = true
+    canvases = FULL
+    grace.beforeQuit(quitEvent())
+    works = false
+    grace.chatChanged()
+    expect(views.slice(-2)).toEqual([
+      { stage: 'asking', action: 'quit', canvases: FULL, chat: true },
+      { stage: 'asking', action: 'quit', canvases: FULL },
+    ])
+    // The other way round: the Canvases are saved, the chat goes on.
+    works = true
+    grace.chatChanged()
+    canvases = []
+    grace.canvasesChanged()
+    expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: [], chat: true })
+  })
+
+  it('that cannot be told holds no quit', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { grace, log } = coordinator({
+      chatWorks: () => {
+        throw new Error('not made')
+      },
+    })
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(grace.asking).toBe(false)
+    expect(log).toContain('quit')
+    logged.mockRestore()
   })
 })

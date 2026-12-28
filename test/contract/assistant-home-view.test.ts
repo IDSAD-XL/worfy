@@ -22,6 +22,7 @@ import { PartnerItems, type PartnerFile } from '../../src/main/assistant/home/pa
 import { isHomeHere, type HomeRecord } from '../../src/main/assistant/home/record'
 import { MAY_HAVE_BEEN_STARTED, startThere } from '../../src/main/assistant/home/start-there'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
+import { ChatQuestions } from '../../src/main/assistant/session/question'
 import { memoryWindowState } from '../../src/main/assistant/window/store'
 import { AssistantReveal } from '../../src/main/assistant/window/reveal'
 import { AssistantWindow, ITEM_GONE, openTargetOf, PROPOSAL_GONE, START_MADE, START_ON_ITS_WAY, type AssistantRunLike } from '../../src/main/assistant/window/view'
@@ -269,6 +270,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   const nodeOf = (_project: string, sessionId: string): string => `node-${sessionId}`
   const summary = { open: vi.fn(), close: vi.fn(), again: vi.fn() }
   const text = { shown: null as { id: string; at: number; text: string } | null }
+  const questions = new ChatQuestions()
   const section = new AssistantWindow({
     now,
     core: () => joined,
@@ -292,6 +294,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
             compacting: () => false,
           }
         : null,
+    questions,
     nodeOf,
     start: (projectId, words) => {
       started.push({ projectId, text: words })
@@ -360,7 +363,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     if (channel === 'assistantHome.itemsChanged') partner.changedThere(machine.record?.partner ?? '')
     if (channel === 'assistantHome.changed') forward.changedThere(machine.record?.partner ?? '', payload as never)
   })
-  stops.push(section.watch(), () => partner.stop(), () => forward.stop())
+  stops.push(questions.onChange(() => section.changed()), section.watch(), () => partner.stop(), () => forward.stop())
   const shown = await windowOf({ './assistant.ts': modules['./assistant.ts'] })
   return {
     id,
@@ -383,6 +386,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     schedules,
     summary,
     text,
+    questions,
     file: window,
     masking,
     sessions,
@@ -474,6 +478,25 @@ describe('the same screen on both Machines', () => {
     answered({ outcome: 'answered', text: 'Two things wait.', trouble: null } as AssistantRunLike)
     await until(() => expect([said(mac.window.view())[1], said(pc.window.view())[1]]).toEqual([['assistant', 'done', 'Two things wait.'], ['assistant', 'done', 'Two things wait.']]))
     expect([mac.chat.asked, link.done('send'), pc.chat.asked]).toEqual([['What waits?'], 1, []])
+  })
+
+  // worfy-polish ticket 556: what the chat may do is allowed on the Machine it does it on.
+  it('a question of the chat stands at the home; the other Machine knows only that one waits there, and cannot answer it', async () => {
+    const { mac, pc, until } = await pair()
+    const command = `rm -rf ${TOKEN}/*`
+    const asked = mac.questions.asker.ask({ toolName: 'Bash', subject: 'Bash', title: null, description: null, blockedPath: null, suggestions: [], toolUseId: 'toolu_1', input: { command }, remember: null, signal: new AbortController().signal, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'deny', kind: 'deny', label: 'Deny' }] } as never)
+    await until(() => expect(pc.window.view().asks).toBe(1))
+    expect(mac.window.view()).toMatchObject({ questions: [{ input: { command } }] })
+    expect(mac.window.view()).not.toHaveProperty('asks')
+    expect(pc.window.view()).not.toHaveProperty('questions')
+    expect(JSON.stringify(pc.window.view())).not.toMatch(/rm -rf/u)
+    const [question] = mac.window.view().questions!
+    const allow = question!.options.find((option) => option.kind === 'allow')!.id
+    expect(await pc.window.ask('assistant.answer', { requestId: question!.requestId, optionId: allow })).toMatchObject({ ok: false, error: expect.stringContaining('Change this on Mac') as unknown })
+    expect(mac.questions.open()).toHaveLength(1)
+    expect(await mac.window.ask('assistant.answer', { requestId: question!.requestId, optionId: allow })).toEqual({ ok: true, value: { answered: true } })
+    expect(await asked).toBe(allow)
+    await until(() => expect(pc.window.view()).not.toHaveProperty('asks'))
   })
 
   it('a dislike on the other Machine hides the item on both, by a rule in the words of its Project, and Show again takes it back', async () => {

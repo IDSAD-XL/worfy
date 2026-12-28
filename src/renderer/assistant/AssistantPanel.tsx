@@ -10,7 +10,7 @@
 // it is not, one card says why, over the items of this Machine, each with Open alone.
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
-import type { AssistantView, HomeTrouble, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
@@ -23,6 +23,7 @@ import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { AskedThere, ChatQuestions } from './ChatQuestion'
 import { shortTime } from './format'
 import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
@@ -435,23 +436,26 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const count = view.conversation.length
+  const questions = view.questions ?? []
+  // A question of the chat below the messages is a row of its own.
+  const rows = count + openQuestions(view)
   const last = view.conversation.at(-1)
-  const newest = `${count} ${last?.id} ${last?.state}`
+  const newest = `${rows} ${last?.id} ${last?.state}`
   const onScreen = useSectionOnScreen(ASSISTANT_SECTION)
   // What the conversation was when it was last on the screen. Out of sight, in a collapsed sidebar or behind another
   // section, it cannot be scrolled: what came meanwhile — a message, or the answer in place of its dots — is caught up
   // when it is back; with nothing new the place the person left it at stays.
-  const seen = useRef<{ count: number; newest: string; now: boolean } | null>(null)
+  const seen = useRef<{ rows: number; newest: string; now: boolean } | null>(null)
   useEffect(() => {
     const before = seen.current
     if (!onScreen) {
       if (before !== null) before.now = false
       return
     }
-    seen.current = { count, newest, now: true }
+    seen.current = { rows, newest, now: true }
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-    if (before === null || before.count !== count || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [count, newest, onScreen])
+    if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [rows, newest, onScreen])
   return (
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
@@ -461,6 +465,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
             <div key={message.id} className="w-asst-line" role="separator" aria-label={message.text} data-testid="assistant-chat-line" data-line={message.line}>
               <span>{message.text}</span>
             </div>
+          )
+        }
+        if (message.note === true) {
+          return (
+            <p key={message.id} className="w-asst-note" data-testid="assistant-chat-note">
+              {message.text}
+            </p>
           )
         }
         if (message.who === 'you') {
@@ -501,6 +512,8 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
       })}
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
       {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ProposalCard key={proposal.id} proposal={proposal} />]))}
+      <ChatQuestions questions={questions} />
+      {view.asks === undefined || view.home === undefined ? null : <AskedThere name={view.home.machine.name} />}
       <div ref={end} />
     </div>
   )
@@ -672,6 +685,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
           <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
+            {each.tab === 'chat' && openQuestions(view) > 0 ? <span className="w-asst-tabs__count w-asst-tabs__count--asks" title="Waits for your answer" aria-label="waits for your answer" data-testid="assistant-chat-asks">{openQuestions(view)}</span> : null}
           </button>
         ))}
       </div>

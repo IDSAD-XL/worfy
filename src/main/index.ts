@@ -16,6 +16,7 @@ import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger
 import { startAttentionCore } from './assistant/core/app'
 import { startAssistantHome } from './assistant/home/app'
 import { startPairServing } from './assistant/home/serve-app'
+import { chatWorking, onChatWork } from './assistant/session/chat-work'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
 import { startCheckScheduler } from './assistant/schedule/app'
@@ -459,7 +460,7 @@ function bringWindow(): void {
 /**
  * Makes the app's quit coordinator over the app's registry, its record of live Sessions and Autopilot — each as
  * made when the quit comes, none made for it — and Auto-continue of the Orchestrators' turns, and registers it in
- * `before-quit`. Its window goes to every window; its question about a Canvas that is not saved needs one, so `openWindow`
+ * `before-quit`. Its window goes to every window; its question about what the quit would lose needs one, so `openWindow`
  * brings it, also after the last one was closed.
  */
 function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
@@ -479,6 +480,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
     subagentCalls: appSubagentCalls(() => madeRegistry()?.registry.list() ?? []),
     unsaved: saveCanvases,
     stillUnsaved: unsavedCanvases,
+    chatWorks: chatWorking,
     show: (view) => {
       toEveryWindow((target) => emit(target, quitGraceChanged, view))
       if (view?.stage === 'asking') openWindow()
@@ -487,6 +489,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
   })
   setAppQuitGrace(grace)
   layoutStore().onSaving(() => grace.canvasesChanged())
+  onChatWork(() => grace.chatChanged())
   app.on('before-quit', (event) => grace.beforeQuit(event))
   return grace
 }

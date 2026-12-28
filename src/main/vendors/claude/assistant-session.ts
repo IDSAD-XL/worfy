@@ -21,7 +21,9 @@
 //   ~/.claude/projects (`persistSession: false`) — what the next Session must know is in the memory file.
 // - The Chat with the user is one Session that goes on (`chat`; worfy-polish ticket 371, ADR-0114, the Amendment of
 //   2026-12-24): its transcript is kept, and each message resumes it in a new process with these same options, so a new
-//   build's tools, rules and model hold from the next message on. Nothing of its rights differs from a wake's Session.
+//   build's tools, rules and model hold from the next message on. Here nothing of its rights differs from a wake's
+//   Session: that is the Chat under «Only worfy's own data». With `freedom` in its spec it is a full Session, whose
+//   options are assistant-chat-options.ts (worfy-polish ticket 556); a wake never has them.
 //   `snapshot: false`: Claude Code would else send the system prompt it recorded at the start of the conversation, the
 //   rules of an older build or the language the Guide had then. `idleCompaction: false`: Claude Code would else compact
 //   by itself when a conversation is resumed after its prompt cache ran out; when to compact is worfy's rule (chat.ts).
@@ -36,6 +38,7 @@ import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../
 import { withoutApiKeys, type Env } from '../../agent/env'
 import { assistantSessionDir } from '../../storage/own-sessions'
 import { PLAIN_PROMPT_ENV } from './attachments'
+import type { ChatFreedom } from './assistant-chat-options'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
 import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, type RuntimeInfo } from './options'
@@ -59,6 +62,8 @@ export interface AssistantSessionSpec {
   wakeId: string
   /** The Session of the Chat, whose transcript is kept: `new` starts it, `resume` goes on with it. Absent: a wake's own. */
   chat?: 'new' | 'resume'
+  /** The Chat may do everything (assistant-chat-options.ts). Absent: only worfy's own data, as a wake; read with `chat` alone. */
+  freedom?: ChatFreedom
 }
 
 /** The part of a query of the SDK a Session of the Assistant uses: its messages, and close. */
@@ -92,10 +97,10 @@ const ALLOWED_TOOLS: readonly string[] = APP_TOOL_NAMES.map(appToolUseName)
  * Has Claude Code write why it could not start as a `result` with `startup_failure_reason` (SDKStartupFailureReason:
  * `resume_target_not_found` among them), not on stderr alone.
  */
-const STARTUP_FAILURE_RESULTS = 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS'
+export const STARTUP_FAILURE_RESULTS = 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS'
 
 /** What the Session of the Chat has beside the options of a wake's: which conversation, and that it is kept. */
-function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options, 'sessionId' | 'resume' | 'persistSession' | 'settings'> {
+export function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options, 'sessionId' | 'resume' | 'persistSession' | 'settings'> {
   if (input.chat === undefined) return { sessionId: input.sessionId, persistSession: false }
   return { ...(input.chat === 'resume' ? { resume: input.sessionId } : { sessionId: input.sessionId }), persistSession: true, settings: { idleCompaction: false } }
 }
@@ -128,7 +133,7 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
  * the SDK, the app and the server load much of main.
  */
 export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) => {
-  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { mkdirSync }, { dataRoot }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { existsSync, mkdirSync, realpathSync }, { dataRoot, harnessHome }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
@@ -141,16 +146,22 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
   ])
   const cwd = assistantSessionDir(dataRoot())
   mkdirSync(cwd, { recursive: true })
-  const { server, instructions } = await worfyAppForSession({ sessionId: spec.sessionId })
-  const options = assistantSessionOptions({
+  const { chat, freedom } = spec
+  const full = chat !== undefined && freedom !== undefined ? { chat, freedom } : null
+  const { server, instructions } = await worfyAppForSession({ sessionId: spec.sessionId, ...(full === null ? {} : { full: true }) })
+  const input: AssistantSessionOptionsInput = {
     cwd,
     env: (await agentEnv()).env,
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     sessionId: spec.sessionId,
-    ...(spec.chat === undefined ? {} : { chat: spec.chat }),
+    ...(chat === undefined ? {} : { chat }),
     server,
     instructions,
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),
-  })
-  return observedByLimits(query({ prompt, options }))
+  }
+  if (full === null) return observedByLimits(query({ prompt, options: assistantSessionOptions(input) }))
+  const { assistantChatOptions } = await import('./assistant-chat-options')
+  // Claude Code compares a deny rule with the path it was given and with the real one.
+  const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
+  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
 }

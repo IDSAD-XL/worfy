@@ -12,6 +12,7 @@
 // HOME_ROUTES (src/shared/ipc/assistant-home-view.ts): its section shows the home's screen, a click is done there, and what
 // belongs to the settings of the home is refused with where to change it. Without a pair nothing of it applies.
 import {
+  assistantAnswer,
   assistantApply,
   assistantCardClosed,
   assistantChanged,
@@ -151,6 +152,7 @@ export function assistantHandlers(
       section().newChat()
       return {}
     }),
+    defineHandler(assistantAnswer, ({ requestId, optionId }) => ({ answered: section().answerQuestion(requestId, optionId) })),
     defineHandler(assistantWaiting, (_input, { event }) => {
       if (!isRemoteCall(event)) return section().waiting()
       return linkedAnswer(sessions(), (textsOf) =>

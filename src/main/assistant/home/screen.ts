@@ -113,7 +113,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     }
   }
 
-  const { summary, usage, cardBacklog, compacting } = view
+  const { summary, usage, cardBacklog, compacting, questions = [] } = view
   const { shown } = summary.text
   return {
     on: view.on,
@@ -138,6 +138,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     workHours: view.workHours,
     ...(cardBacklog === undefined ? {} : { cardBacklog }),
     ...(compacting === undefined ? {} : { compacting }),
+    // What is asked, a command as it is, stays here: only this Machine answers it.
+    ...(questions.length === 0 ? {} : { asks: questions.length }),
   }
 }
 

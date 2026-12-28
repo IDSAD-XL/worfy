@@ -33,12 +33,25 @@ Source: слова владельца 2026-12-28: «ассистенту нуж�
 ## Готово, когда
 
 - [ ] Options чата дают все tools, настройки и skills пользователя; options пробуждения побитово прежние; test на оба.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] Во втором положении переключателя options чата прежние; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/unit/assistant-chat-freedom.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-options.test.ts test/unit/assistant-chat-freedom.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] `gh` в папке Project-а получает аккаунт этого Project-а; test с подставным `gh`; token не попадает ни в сообщение, ни в log.
+  - evidence: test-run pass · `bash harness/hooks/tests/gh-account-shims.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `bash harness/hooks/tests/gh-account-shims.test.sh` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] Факты о Machine и Project-ах приходят в начале беседы и при изменении; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-freedom.test.ts test/contract/assistant-chat-facts.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-chat-freedom.test.ts test/contract/assistant-chat-facts.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] Действие, о котором Claude Code спрашивает, без ответа человека не делается; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-answer.test.ts test/unit/assistant-chat-options.test.ts` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-answer.test.ts test/unit/assistant-chat-options.test.ts` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] Правила чата и пробуждения выбираются по виду Session; test в `harness/hooks/tests/`.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 77701d9c4195a60a94896b73d265c2a93433be43
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 06db80fda52bc2a5f185e6d933f1141edf0fd2b5
 - [ ] `docs/features/assistant.md` (раздел «What the Assistant never does» тоже), русские страницы и Guide говорят новое.
+  - evidence: commit pass · docs(assistant): what the chat may do, and the decision in ADR-0114 (worfy-polish 556) · - - · 77701d9c4195a60a94896b73d265c2a93433be43
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -48,3 +61,34 @@ Source: слова владельца 2026-12-28: «ассистенту нуж�
 - `harness/hooks/rules/assistant.md` и hook, который его выбирает
 - `src/main/vendors/claude/options.ts` — options обычной Session, `src/main/github/accounts.ts` — аккаунты
 - `docs/adr/0114-assistant-app-session.md`
+
+## Итог
+
+Чат Assistant-а — полная Session Claude Code: файлы, Bash, сеть, GitHub, skills, MCP-серверы пользователя. Пробуждения не изменились.
+
+1. **Options.** У чата свой файл `assistant-chat-options.ts`; options пробуждения и второго положения переключателя собирает прежняя функция. Чату закрыты вопросы с вариантами, планы, Workflow и работа после ответа (фон, таймеры): его Claude Code кончается вместе с ответом. До 200 ходов, 15 минут на сообщение — как было.
+2. **Вопрос Claude Code** (пункт 2) — готовые gate и карточка обычной Session: Node за ними не тянется. Только Allow и Deny на этот один вызов, «всегда» не предлагается. Без ответа 5 минут — отказ.
+3. **Вопрос уже, чем в Ticket-е.** `rm -rf` одной названной папки Claude Code в `bypassPermissions` выполняет молча; спрашивает, только когда цель нельзя узнать заранее (`cd … && rm -rf *`). Остальное держит правило чата «сначала показать».
+4. **GitHub.** У чата нет одного Project-а, поэтому один `GH_TOKEN` на Session не подходит. Перед `gh` и `git` стоят короткие программы Harness-а (`harness/shims/`), которые берут аккаунт по папке команды. Нет логина этого аккаунта — `gh` отказывает, это строже обычной Session; `git` идёт без пароля и без credential helper-а: публичный, локальный и ssh-репозиторий работают, а push, которому нужен аккаунт, не проходит и под чужим не уходит. Мимо этих программ идут `bash -lc`, программа по полному пути и hook-и самого git. `gh -R owner/repo` из папки самого чата идёт под аккаунтом, в который вошёл `gh`; правила велят сначала перейти в папку Project-а. В PowerShell на Windows этого нет, только в Bash.
+5. **Факты** читаются перед каждым сообщением, не дольше 5 секунд, и уходят в чат, только если изменились или было сжатие. После одного медленного чтения следующие сообщения не ждут, пока чтение снова не успеет вовремя.
+6. **Token GitHub** вырезается из ответа до показа и записи.
+7. **Masking** в этом чате не работает: это Session ни одного Project-а. Settings у «Everything» говорит это одной фразой; там же, в `assistant.md` и `masking.md`: то, что человек пишет и что чат читает, уходит модели как есть.
+8. **Старая беседа** идёт дальше; строка «This chat can do more now» появляется в ней один раз.
+9. **Offer и знакомство** говорят «On its own it never» вместо «It never»: в чате Assistant теперь и пишет код, и публикует по просьбе.
+
+После review:
+
+10. **Ответ чата и открытый вопрос — работа.** «Restart when idle» и перезапуск на границе Wave ждут. Выход, «Restart now» и откат спрашивают: «Quit while the Assistant’s chat is working?», Cancel или «Quit anyway». Это тот же вопрос, что о несохранённом Canvas, а не окно отсрочки на 60 секунд: оно закрыло бы карточку с Allow, и Cancel в нём нет. Чат закончил — вопрос закрывается сам. Пробуждения и сжатие не держат ничего.
+11. **Оборванный ответ** говорит «What I did until then stays.», если чат уже вызывал tool.
+12. **Вопрос чата** виден с любой вкладки: отметка на вкладке Chat и на значке в rail, раньше других чисел.
+13. **Папка `secrets/` Harness-а** закрыта файловым tools чата, как и ключи worfy.
+14. **Пара Machine (`worfy-assistant-home`).** Чат работает на той Machine, где Assistant, с её файлами и логинами. На вопрос Claude Code отвечают только там; на второй Machine карточка без кнопок «Assistant waits for your answer on …». Сама команда туда не уходит, только число вопросов.
+15. **Порог сжатия** считает только разговор: от 25 000 token-ов сверх его первого запроса. После сжатия и после смены прав первый запрос измеряется заново. У беседы прежней версии он принят за 25 000, то есть порог остаётся прежним, 50 000 всего. Длинный текст в самом первом сообщении в разговор не засчитывается.
+
+Проверка на настоящем Claude Code с входом пользователя (Orchestrator, 2026-12-28, commit `e0c4eb56b`), все строки ok:
+
+- у пробуждения нет встроенных tools — ok;
+- `gh` в папках двух Project-ов с разными аккаунтами идёт под своим аккаунтом — ok;
+- `rm` спрашивает, Deny оставляет файл, Allow удаляет — ok;
+- MCP-серверы и skills пользователя на месте — ok;
+- контекст пустого чата («Answer ok») — около 66 000 token-ов: 58 066 записано в cache и 7 963 прочитано, следующий вызов 66 050. Прежний порог в 50 000 всего сжимал бы каждый чат; отсюда пункт 15.

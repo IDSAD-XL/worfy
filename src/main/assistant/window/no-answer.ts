@@ -9,6 +9,9 @@ import type { WakeStuck } from '../wake/planner'
 /** A conversation that ends in an error each time would do so for ever: worfy begins no other by itself once it took a message. */
 const WAY_OUT = 'If this happens again, New chat above starts another conversation.'
 
+/** After an answer that was cut off once it had begun to do something (worfy-polish ticket 556): the chat may write files and push. */
+const STAYS = ' What I did until then stays.'
+
 const BY_OUTCOME: Record<Exclude<AssistantRun['outcome'], 'answered'>, string> = {
   'no-answer': `I had no answer this time. ${WAY_OUT}`,
   failed: `I could not answer this time. Try again in a minute. ${WAY_OUT}`,
@@ -25,7 +28,11 @@ const BY_TROUBLE: Record<Exclude<Trouble['kind'], 'limits'>, string> = {
 }
 
 /** The words in place of the answer of a run that has none, at `now`. */
-export function noAnswerText({ outcome, trouble }: Pick<AssistantRun, 'outcome' | 'trouble'>, now: number): string {
+export function noAnswerText(run: Pick<AssistantRun, 'outcome' | 'trouble' | 'acted'>, now: number): string {
+  return `${whyNoAnswer(run, now)}${run.acted === true ? STAYS : ''}`
+}
+
+function whyNoAnswer({ outcome, trouble }: Pick<AssistantRun, 'outcome' | 'trouble'>, now: number): string {
   if (trouble?.kind === 'limits') {
     const back = trouble.until === null ? 'I do not know when they reset: try again later.' : `They reset at ${clockText(trouble.until, now)}: send your message again after that.`
     return `I could not answer: the Limits of Claude are used up. ${back}`

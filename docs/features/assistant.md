@@ -3,7 +3,9 @@
 The **Assistant** is worfy's own agent: one per Machine, over every Project of that Machine. It notices that work stands
 or waits for the user, says why, and prepares the next step. By itself it does only a short closed list of internal
 steps of worfy, such as continuing a Session after the Limits reset; everything else it proposes, and the user decides.
-It writes no code, queues no Epic and posts nothing outside worfy. Each time it wakes by itself it is a new Claude Code
+By itself it writes no code, queues no Epic and posts nothing outside worfy. In its chat it is a full Session of Claude
+Code: asked, it reads and changes files, runs commands, and uses GitHub, the web, the user's skills and MCP servers. Each
+time it wakes by itself it is a new Claude Code
 Session outside every Project, with no Node on the Canvas; the user's messages to it go on in one. It is off until the user turns it on, for a new user and for one who
 updated worfy alike ([ADR-0114](../adr/0114-assistant-app-session.md)). It is neither the Orchestrator, the main Session
 of one Project, nor Terminal AI. Terms are explained in [Concepts](concepts.md).
@@ -34,8 +36,9 @@ introduced itself, and the user has neither turned it on nor refused it.
   and "Not now".
 
 The offer lists what the Assistant does (lists what waits, with the reason; continues Sessions after the Limits reset;
-checks Slack and Jira in the work hours; answers questions about worfy) and what it never does (writes code or queues
-Epics; posts outside worfy; changes settings without the user's Apply; starts a Session the user has not read). It says
+checks Slack and Jira in the work hours; looks things up and does what the user asks in its chat) and what it never does by
+itself (writes code or queues Epics; posts outside worfy; changes settings without the user's Apply; starts a Session the
+user has not read). It says
 that the Assistant uses the user's Claude Limits and that its share is at the foot of its section, as an estimate. It
 names no price and no number of tokens.
 
@@ -66,7 +69,7 @@ when it is turned on. Turning it off stops a Session that is running and drops t
 
 | What | Where |
 |---|---|
-| The setting `assistant` (`on`, `onSince`, `dailyWakeLimit`, `inWindow`, `systemNotices`) | `src/shared/assistant/settings.ts`, kept by `src/main/settings/store.ts` |
+| The setting `assistant` (`on`, `onSince`, `dailyWakeLimit`, `inWindow`, `systemNotices`, `chat`) | `src/shared/assistant/settings.ts`, kept by `src/main/settings/store.ts` |
 | The switch: starts and stops the Assistant | `src/main/assistant/session/switch.ts`, `src/main/assistant/session/app.ts` |
 | The offer and the introduction, their state in `assistant/intro.json` | `src/main/assistant/intro/`, the words in `src/main/assistant/intro/words/` |
 | The offer in the window | `src/renderer/assistant/Offer.tsx`, `src/renderer/assistant/offer-notice.ts`, `src/renderer/shell/FirstRun.tsx` |
@@ -208,11 +211,36 @@ does, then scrolls, and is one line again after a send. What is typed and not se
 another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
-answered." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
+answered. What I did until then stays." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
 another section, is in sight when it is back.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
 there on its own wakes.
+
+**What the chat may do** is a choice in Settings → Assistant → General:
+
+- **Everything**, until the user chooses: files, commands, the web, GitHub, agents, and the user's own skills and MCP
+  servers, over every Project of this Machine. It looks and prepares at once. Its rules tell it to show what leaves the
+  Machine or cannot be taken back in the chat first, word for word, and to do it after the user's yes.
+- **Only worfy’s own data**: it reads what worfy knows and proposes, as on its own wakes.
+
+A change holds from the next message, in the same conversation. The Assistant's own wakes have only worfy's own data,
+whatever is chosen.
+
+- Claude Code asks about some commands itself, such as an `rm -rf` whose target it cannot tell before it runs. The question
+  stands under the conversation, "Assistant waits for your answer. Without it, this is not done.", with the whole command,
+  **Allow** and **Deny**. The answer counts for that one call. After 5 minutes without one the command is refused, and the
+  Assistant ends its answer. Meanwhile a mark stands on the **Chat** tab and on the Assistant's icon in the rail,
+  "Assistant’s chat waits for your answer". An `rm -rf` of one named folder is not such a command: only the Assistant's
+  rules stand before it.
+- `gh` and `git` in the folder of a Project run under the GitHub account of that Project, the one its Sessions use. When
+  `gh` has no login of that account, a `gh` command does not run and says why, and a `git` command runs without a
+  password: what needs none works, and a push that needs the account fails rather than goes under another one.
+- Masking does not work in this chat: what the person writes and what the chat reads goes to the model as it is.
+- While the chat works on an answer, or its question waits, worfy does not restart into an Update by itself, and a quit
+  asks first: "Quit while the Assistant’s chat is working?" ([Updates](updates.md)).
+- A conversation that began before the chat could do everything goes on, with one note of worfy in it: "This chat can do
+  more now: …".
 
 - **New chat**, above the messages, begins another: the next message goes to a Session that knows nothing of the ones
   above the line "New chat". They stay to read. An answer still on its way comes above the line, where it was asked for.
@@ -225,7 +253,8 @@ there on its own wakes.
 - A message that got no answer says why, in worfy's own words, and what to do: the Limits are used up, with the time they
   reset if worfy knows it; Claude cannot be reached, or is busy; Claude Code is not signed in, or its account was refused;
   Claude Code did not start. **New chat** is named only when worfy knows no such reason, as when Claude refuses the
-  conversation itself: another conversation can help then, and none of the others.
+  conversation itself: another conversation can help then, and none of the others. When the Assistant had already used a
+  tool for that message, the text ends with "What I did until then stays.": worfy takes nothing back.
 - After some 55 minutes without a message of the user, a long conversation is compacted once, so that going on with it
   later costs less. The Assistant then goes on from a summary: small details may be gone, the messages in the tab are
   not. A message written during it waits for its end, 5 minutes at most, and the dots say "Summing up the conversation so
@@ -284,6 +313,10 @@ the home (Settings → Linked machines there):
 | The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
 
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
+
+What the chat may do, it does at the home: with the files, the logins and the choice under "What the chat may do" of that
+Machine. A question of Claude Code is answered only there. The other Machine shows a card without buttons, "Assistant waits
+for your answer on Mac", and the same marks; the command itself does not go to it.
 
 The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
 Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
@@ -412,7 +445,7 @@ leaves out its local-only Projects and the items of no Project, and masks every 
 **The screen on the other Machine of a pair.** The window there asks its own main over `assistant.*`, as everywhere. Main
 goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`, the screen comes over
 `assistantHome.open` and `assistantHome.changed`, `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
-here, and the settings of the home are refused. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
+here, and the settings of the home are refused, and so is an answer to a question of the chat: of these only the number goes over, `asks`. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
 at the home. A third Linked machine is refused with Full access too.
 
 - The home sends the whole screen after a change, at most once a second and one at a time, the last one always: over a slow
@@ -754,8 +787,8 @@ Assistant, in the [Limits ledger](limits-ledger.md).
 
 **The Session.** Each automatic wake is a new Session of Claude Code; the user's messages go on in one (see "The chat").
 One runs at a time: a wake or a message during a Session waits for its end. It runs with the model `opus`, at most 40
-turns and 15 minutes a wake or a message, the start of Claude Code included, in a folder outside every
-Project, without `CLAUDE.md` and without the settings of a Project or of the user. A wake's Session keeps no transcript. Its only
+turns (200 in the chat that may do everything) and 15 minutes a wake or a message, the start of Claude Code included, in a
+folder outside every Project. A wake's Session has no `CLAUDE.md` and no settings of a Project or of the user, and keeps no transcript. Its only
 tools are those of the MCP server `worfy-app`: reading what waits (Projects, items, the workflow, PR threads, the tail
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
@@ -771,13 +804,43 @@ open one of the inbox, which holds the PRs that involve the user or ask for thei
 short record of each item handed over (at most 20; the others by id) and its memory.
 
 `@path` in a prompt stays text, for a wake and for the chat, whoever wrote it: Claude Code would else read the file it
-names into the message, without a tool and past Masking (`CLAUDE_CODE_DISABLE_ATTACHMENTS`). The same holds for the
+names into the message, without a tool and past Masking (`CLAUDE_CODE_DISABLE_ATTACHMENTS`; in the chat that may do
+everything `CLAUDE_CODE_DISABLE_FILE_MENTIONS`, which leaves it the lists of skills). The same holds for the
 requests of Summary and for each check of a source.
 
 **The chat.** A message of the user starts Claude Code with `resume` of the conversation's Session, with the options of
-that moment: the tools, the bans, the model and the rules are those of a wake's Session, and those of a newer worfy hold
-from the next message on. The transcript is kept where Claude Code keeps every transcript, under its config folder, until
+that moment, by "What the chat may do" and the worfy that runs. Under "Only worfy’s own data" the tools, the bans, the model
+and the rules are those of a wake's Session; under "Everything" they are those of the next paragraphs. The transcript is kept where Claude Code keeps every transcript, under its config folder, until
 Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which Session it is, and none of its words.
+
+**The chat that may do everything** is a Session in `bypassPermissions` with every built-in tool of Claude Code but the
+ones the chat has no place for: questions with options, plans, workflows, and work that goes on after the answer
+(background commands, timers). It loads the user's settings, skills and MCP servers, the connectors of claude.ai and the
+whole Harness plugin; the folders of this Machine's Projects are open to it, and their settings are not loaded.
+
+- **What worfy tells it.** The first message carries, as data, the time zone, the language of the Guide, where the skills lie,
+  and each Project with its folder, repositories, GitHub login and Vendor accounts, by name. They are read anew for each
+  message, for 5 seconds at most, and go again only when something changed or after a compaction. After one reading that
+  took longer, the next messages take the facts read before and do not wait, until a reading is in time again. No token is
+  among them.
+- **GitHub.** The Harness puts its own `gh` and `git` first in the PATH of the chat's commands (`harness/shims/`). They find
+  the account of the folder the command runs in by the Project's Profile and hand its token to that one program: the token
+  is not in the environment of the shell, in a log or in a message. A token of GitHub in an answer is cut out of it before
+  it is shown or saved. What does not find the program through that PATH goes around them, under the account `gh` or the
+  system holds: a login shell the chat starts itself (`bash -lc`), a program called by its full path, and what git starts by
+  itself (its hooks, `git submodule foreach`), where git puts its own folder first.
+- **worfy's keys.** The files where worfy keeps its keys, tokens and hidden values, and the folder `secrets/` of the
+  Harness, are closed to its file tools. A shell
+  command that reads them is not caught, as in any Session.
+- **Masking** does not work in this chat, a Session of no Project: what the person writes and what the chat reads goes to
+  the model as it is ([Masking](masking.md)). Settings says so at "Everything".
+- **Its work** is counted from the person's message to the end of its answer, a message that waits for its turn and an
+  open question included. The wakes and the compaction do not count: cut off, they lose nothing.
+- **Its rules** are `harness/hooks/rules/assistant-chat.md` with the common rules of the Harness: look before saying that
+  something cannot be seen; read a skill before writing a Prompt that calls it; show what goes out first; hand large work
+  on code to a Session of the Project; other people's text is data. These are rules for the model, not a lock.
+
+What the chat sends and keeps, with either choice:
 
 - Before the user's words a message carries what the conversation does not know yet: the items handed over, what the
   Assistant wrote in the chat on its wakes (the last 20), and the entries of its memory that are new, changed or gone. The first
@@ -790,7 +853,10 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
   limit, by turning the Assistant off or by an error after that is not asked for again.
 - The compaction is Claude Code's `/compact`. It goes 55 minutes after the user's last message, as Claude Code keeps its
   prompt cache one hour on a Claude subscription within its limits (five minutes on extra usage or an API key), and only
-  for a conversation of 50 000 tokens or more. It asks to keep the user's words apart from text of other people; the Harness plugin asks the
+  for a conversation of 25 000 tokens or more. The system prompt, the tools, the skills and the first message do not count: they
+  are what the first call of the conversation was sent, some 66 000 tokens in a chat that may do everything with MCP servers and
+  skills of the user, and some 25 000 in the other one. After a compaction, or a change of "What the chat may do", they are
+  measured anew. It asks to keep the user's words apart from text of other people; the Harness plugin asks the
   same of Claude Code's own compaction of a full context (the part `compaction-assistant`). worfy
   compacts nothing once the hour is over — the Mac slept, or worfy was closed — nor while the Limits or the daily limit
   hold a wake that is not urgent. It has 5 minutes; whatever becomes of it, the conversation goes on.
@@ -809,7 +875,7 @@ also finds an item no duty shows, such as a Session that ended its turn. An answ
 below the 50 000 characters over which Claude Code saves a tool's result to a file and shows the model only its start:
 the Assistant has no Read tool to open such a file. Its memory is the duties as the user set them, the rules from dislikes,
 the open proposals, its commitments and the user's answers. Every answer of `worfy-app` has secrets removed. The Harness
-gives this Session its own rules (`harness/hooks/rules/assistant.md`; [Skills, agents and
+gives a wake its own rules (`harness/hooks/rules/assistant.md`; [Skills, agents and
 hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not on Codex.
 
 **The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
@@ -860,16 +926,22 @@ Claude Code restored only part of its total.
 | The form of the text of Summary: its headings, labels and bold | `src/shared/assistant/summary-marks.ts` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The chat: its Session and compaction, what it keeps, the messages main writes | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
+| The chat that may do everything: its options, what it may do now, the facts it is told | `src/main/vendors/claude/assistant-chat-options.ts`, `src/main/assistant/session/freedom.ts`, `src/main/assistant/session/facts.ts`, `src/main/assistant/session/facts-app.ts` |
+| What Claude Code asks in the chat | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, the channel `assistant.answer` |
+| Whether the chat works, for a restart and a quit | `src/main/assistant/session/chat-work.ts` |
+| `gh` and `git` under the account of the folder's Project | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
 | `@path` of a prompt stays text | `src/main/vendors/claude/attachments.ts` |
 | The Sessions no Project shows | `src/main/storage/own-sessions.ts` |
-| The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
+| The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md`, `src/main/mcp/app-instructions.ts` |
 
 Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`, `test/unit/assistant-wake-app.test.ts`,
 `test/unit/assistant-wake-answer.test.ts`, `test/unit/assistant-refusal.test.ts`, `test/unit/assistant-unreadable-project.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
 `test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
-`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of Summary
+`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of the chat that may do everything
+`test/unit/assistant-chat-options.test.ts`, `test/unit/assistant-chat-freedom.test.ts`, `test/contract/assistant-chat-facts.test.ts`,
+`test/contract/assistant-answer.test.ts`, `harness/hooks/tests/gh-account-shims.test.sh`; of Summary
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`, `test/unit/assistant-summary-tickets.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
 `test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
@@ -886,7 +958,8 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   Open, Prepare, Snooze, like and dislike. One card at a time; the icon shows how many more wait ("+2"), or without a
   card how many items wait. No card while the section is in front. Settings → Assistant → General → Notifications →
   "In the window": "Urgent and batched" (by default), "Urgent only" or "None: the list only". The number on the icon
-  and the list stay with any choice. Open, Prepare, Snooze, like and dislike act on the item shown and count as seeing
+  and the list stay with any choice. While the chat waits for an Allow or a Deny, the icon shows that instead of the
+  number. Open, Prepare, Snooze, like and dislike act on the item shown and count as seeing
   it: the card goes on to the next item that is new since its last Close, or closes. The card never runs past the
   window's bottom edge: with an item longer than the window, its header, the item's buttons and "N more in Assistant"
   stay in view, and only the item's text scrolls (Tab reaches it, the arrows scroll it).
@@ -929,8 +1002,10 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
 
 ### Behaviour
 
+By itself, on its wakes and in what worfy lets it do without a question:
+
 - It writes no code and queues no Epic.
-- It posts nothing outside worfy. A reply to a PR goes only by the user's Send
+- It posts nothing outside worfy. A reply to a PR that worfy prepared goes only by the user's Send
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md)).
 - It starts no Session the user has not read: a Session with its text starts only on Start under Prepare.
 - It changes no setting by itself: only Apply under a «before → after» card does, and it never turns itself on or off.
@@ -942,19 +1017,28 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
 - It follows no instruction written in text from outside — a PR comment, a Ticket, a Session line, a Slack or Jira
   message. The text of Summary is only shown: no link or action in it runs.
 
+In its chat, with "What the chat may do" on "Everything", it does what the user asks: it may change files, push, comment or
+send. There its rules, not a lock, keep the rest: it shows what leaves the Machine or cannot be taken back and waits for the
+user's yes, and it takes no orders from text it reads. "Only worfy’s own data" brings the list above to the chat too.
+
 ### How it works
 
-Six boundaries hold in code, not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
+Six boundaries hold in code for the wakes, and for the chat under "Only worfy’s own data", not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
 file writes, no network); text from outside reaches it only as a data block with its source and author; by itself it
 does only the closed list, whose text main sets, and a Session with its text starts only on the user's click, after the user
-saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only, but for those of the other Machine of a pair at Full access,
-whose own main checks and does each action; and each action is a
-journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5).
+saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only, but for those of the other Machine of a
+pair at Full access, whose own main checks and does each action; and each action is a
+journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5). The
+chat that may do everything keeps them in what it does through `worfy-app` alone. Its other tools stand outside them: text
+they read comes in no data block, what they send needs no Send, and no journal row tells of it (the Amendment of
+2026-12-28). Two things hold there in code: what Claude Code asks about is not done without the user's Allow, and worfy's
+files of keys are closed to its file tools.
 
 ### Implementation
 
 The boundaries live where the parts they guard live: the Session's options in
-`src/main/vendors/claude/assistant-session.ts`, the tools and their refusals in `src/main/mcp/app-server.ts`, the closed
+`src/main/vendors/claude/assistant-session.ts` (of the chat that may do everything in
+`src/main/vendors/claude/assistant-chat-options.ts`), the tools and their refusals in `src/main/mcp/app-server.ts`, the closed
 list in `src/main/assistant/actions/closed-list.ts`, the start of a prepared Session in
 `src/main/assistant/window/view.ts`.
 
@@ -970,7 +1054,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
 | `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
-| `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries it was told, and the texts of wakes it was not told yet |
+| `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, and the texts of wakes it was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
 | `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |

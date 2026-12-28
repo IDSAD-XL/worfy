@@ -80,6 +80,7 @@ import type { AutopilotStarter } from '../autopilot/chat-confirm'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
 import instructions from './agent-instructions-app.md?raw'
+import { instructionsFor } from './app-instructions'
 
 /** Text worfy did not write, given to the agent as data: where it came from and who wrote it (null: not known). */
 export interface OutsideText {
@@ -1015,12 +1016,14 @@ const LANGUAGE_NAMES: Readonly<Record<GuideLanguage, string>> = { en: 'English',
  * the Assistant speaks: the Guide's (ticket 17). A new Session starts on each wake-up, so a change of the Guide's
  * language is heard from the next one.
  */
-export const worfyAppInstructions = (language: GuideLanguage = 'en'): string =>
-  `${instructions.trimEnd()}\n\n## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
+export const worfyAppInstructions = (language: GuideLanguage = 'en', full = false): string =>
+  `${instructionsFor(instructions, full).trimEnd()}\n\n## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
 
 export interface WorfyAppRequest {
   /** The Assistant's Session: the one autopilot_start's dialog names. */
   sessionId: string | null
+  /** The Chat that may do everything (worfy-polish ticket 556): its instructions name its other tools. */
+  full?: boolean
 }
 
 /**
@@ -1031,7 +1034,7 @@ export async function worfyAppForSession(request: WorfyAppRequest, deps?: WorfyA
   const base = deps ?? (await appWorfyAppDeps())
   // The Session's language, taken once: its rules and its tools' pages stay in it, whatever the Guide switches to.
   const language = base.guideLanguage()
-  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language) }
+  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language, request.full) }
 }
 
 /**

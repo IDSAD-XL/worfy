@@ -147,6 +147,11 @@
   color: var(--assistant-text);
   font-weight: 700;
 }
+/* A question of the chat that waits for Allow or Deny: the colour of what waits for the person. */
+.w-asst-tabs__count--asks {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
 
 .w-asst-body {
   flex: 1;
@@ -892,6 +897,27 @@
   min-width: 24px;
   height: 1px;
   background: var(--border);
+}
+/* A note of worfy's own in the conversation, which goes on through it (worfy-polish 556): what the chat may do now. */
+.w-asst-note {
+  margin: 14px 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--assistant-border);
+  border-radius: var(--radius-node);
+  background: var(--assistant-tint);
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-secondary);
+  user-select: text;
+}
+/* What Claude Code asks before it goes on with an answer: a Session's permission card (session.css), under the conversation. */
+.w-asst-question {
+  margin: 12px 2px;
+}
+.w-asst-question__why {
+  margin: 0 0 6px;
+  font-size: var(--text-12);
+  color: var(--text-secondary);
 }
 .w-asst-message {
   display: flex;

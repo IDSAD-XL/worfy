@@ -27,7 +27,7 @@ const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDial
 const { default: AssistantSection } = await import('../../src/renderer/shell/sidebar/AssistantSection')
 const { HomeContext } = await import('../../src/renderer/assistant/home')
 const { openTarget } = await import('../../src/renderer/assistant/open')
-const { stillClosed } = await import('../../src/renderer/assistant/speech')
+const { assistantBadge, stillClosed } = await import('../../src/renderer/assistant/speech')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
 const { shortTime } = await import('../../src/renderer/assistant/format')
 const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
@@ -166,6 +166,19 @@ describe('the states of the second Machine', () => {
     // No tabs, and no box to write in: there is no Assistant to ask.
     expect([screen.queryAllByRole('tab'), screen.queryByRole('textbox')]).toEqual([[], null])
     expect(screen.getByTestId('assistant-section').textContent).toContain('On Mac')
+  })
+
+  // worfy-polish ticket 556.
+  it('a question of the chat is answered on the home alone: the card says where, with no button, and the tab is marked', () => {
+    useAssistant.setState({ tab: 'chat' })
+    const { rerender } = render(<AssistantPanel view={view({ asks: 1 })} />)
+    const there = screen.getByTestId('assistant-question-there')
+    expect(there.textContent).toContain('Assistant waits for your answer on Mac')
+    expect(there.textContent).toContain('it cannot be answered from here')
+    expect([within(there).queryAllByRole('button'), screen.queryByTestId('assistant-question'), screen.getByTestId('assistant-chat-asks').textContent]).toEqual([[], null, '1'])
+    expect(assistantBadge(view({ asks: 1 }), [])).toMatchObject({ tone: 'blocked', count: 1 })
+    rerender(<AssistantPanel view={view()} />)
+    expect([screen.queryByTestId('assistant-question-there'), screen.queryByTestId('assistant-chat-asks')]).toEqual([null, null])
   })
 
   it('off on the home: the section says on which Machine it is off', () => {
