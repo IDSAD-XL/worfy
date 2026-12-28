@@ -18,6 +18,7 @@
 //
 // The first Start work of a Project turns the Integration to Read only for its Sessions, once per Integration
 // (readOnlyOnce): a person who sets All again keeps it.
+import { createHmac, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
@@ -42,6 +43,8 @@ export interface JiraLinksDeps {
   project: (projectId: string) => object | undefined
   /** The Integrations of the Machine. */
   integrations: () => readonly Integration[]
+  /** The token an Integration that signs in with one keeps now; absent — nobody can say. It leaves this module as a mark only. */
+  token?: (integrationId: string) => string | undefined
   /** How the Project of data folder `dataDir` uses them. */
   entries: (dataDir: string) => readonly ProjectIntegration[]
   request: IntegrationProxy['request']
@@ -55,6 +58,11 @@ export interface JiraLinksDeps {
   onGone?: (listener: () => void) => void
   now: () => Date
 }
+
+/** A key of this run of worfy: a mark made with it tells nothing of the token to whoever sees it. */
+const MARK_KEY = randomBytes(32)
+/** What stands for `token` in the place a window is told: another token has another one, that of another company too. */
+const markOf = (token: string | undefined): string => (token === undefined ? '' : createHmac('sha256', MARK_KEY).update(token).digest('hex').slice(0, 16))
 
 const refuse = (message: string): JiraFailed => new JiraFailed({ kind: 'refused', message })
 const hostOf = (url: string): string => new URL(url).host
@@ -479,7 +487,10 @@ export class JiraLinks {
     try {
       const { integration, store } = this.source(projectId)
       const siteId = store.settings()?.site.id
-      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, ...(siteId === undefined ? {} : { siteId }) }
+      // A new token is another sign-in from the moment it is typed: its check may take long, and may not end in one. Not so for
+      // OAuth, whose token is a new one each hour.
+      const mark = integration.auth === 'oauth' ? '' : markOf(this.deps.token?.(integration.id))
+      return { source: `${integration.id} ${integration.signIn?.at ?? ''} ${mark}`, ...(siteId === undefined ? {} : { siteId }) }
     } catch {
       return null
     }
