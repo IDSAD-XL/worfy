@@ -1,4 +1,4 @@
-// write-lock — one writer at a time of a file: bin/profile-set takes it for one profile, bin/ticket for one ticket file,
+// write-lock — one writer at a time of a file: bin/profile-set takes it for one profile, ticket-lock.cjs for one ticket file,
 // bin/project-connect for the gate registry; profile-set and project-connect take the one of project-connect for a commit
 // in the Harness home.
 //
@@ -193,6 +193,8 @@ function takeWriteLock(LOCK, { staleMs = 60_000, waitMs = 10_000, deadOwner = fa
         throw new Error(`cannot take the lock ${LOCK}: ${e.message}`, { cause: e })
     }
     const release = () => {
+        // A long process takes many locks: it keeps no listener of one it gave back.
+        process.removeListener("exit", release)
         if (ownerOf(LOCK) !== TOKEN) return
         try {
             fs.rmSync(LOCK, { recursive: true, force: true })

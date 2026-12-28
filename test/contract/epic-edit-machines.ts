@@ -42,7 +42,7 @@ export async function epicEditMachines() {
     branchErrors: [],
     source: null,
   }
-  const deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') }
+  const deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home'), harnessDir: join(import.meta.dirname, '..', '..', 'harness') }
   // Their Project store is of the data folder set above.
   vi.resetModules()
   const { epicHandlers } = await import('../../src/main/ipc/epic')
