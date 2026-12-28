@@ -22,10 +22,13 @@ Esc в поле ввода обрывает идущий turn вместе с е
 ## Готово, когда
 
 - [ ] Идущий turn, Esc в поле один раз и десять раз подряд, с открытым popup-ом и без: запроса на interrupt нет; test, красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-input-escape.test.tsx test/unit/kit-layer.test.tsx` exit 0, exit 1 before the change · mac - · 730cf942740de1b98451441cb2f28ed010905ade
 - [ ] Кнопка Interrupt останавливает, как раньше, и мышью, и с клавиатуры; test.
 - [ ] Esc закрывает меню `/`, список очереди, tooltip, картинку и панель ADR, focus mode выходит; прежние test-ы.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/composer-popovers.test.tsx test/unit/message-input-slash.test.tsx test/unit/chat-attachments.test.tsx` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
 - [ ] В интерфейсе и Guide нет слов о том, что Esc останавливает; снимок header в обеих темах.
 - [ ] `docs/features/sessions.md`, `app-shell.md`, `mcp-servers.md` и русские страницы.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 730cf942740de1b98451441cb2f28ed010905ade
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -34,3 +37,23 @@ Esc в поле ввода обрывает идущий turn вместе с е
 - `src/renderer/session/SessionView.tsx:180-200` — кнопка header
 - `src/shared/shortcuts.ts:109`
 - `src/renderer/theme/open-layers.ts`, `src/renderer/shell/sidebar/AdrSection.tsx:120`, `src/renderer/theme/kit/`
+
+## Итог
+
+- Esc в поле ввода закрывает то, что открыто, а идущий turn не трогает, сколько раз его ни нажать. Поле у всех одно
+  (`src/renderer/session/MessageInput.tsx`): Orchestrator, Session, Product Session. Своё действие на Esc у него осталось
+  одно — закрыть меню `/`; остальное закрывают сами слои.
+- Пометки `esc` на кнопках Interrupt нет, строки «Interrupt the turn» нет ни в `src/shared/shortcuts.ts`, ни в окне
+  Keyboard shortcuts, ни на странице app-shell. Правый отступ `.w-session__button` был уже левого ради этой пометки (5
+  против 9 пикселей), теперь они равны; остальные кнопки с этим классом стали шире на 4 пикселя.
+- Убраны целиком: `escapeBelongsToPopup`, `WINDOW_ESCAPE_ATTRIBUTE`, `PASS_ESCAPE_ATTRIBUTE` и prop `passOutsideEscape`
+  у Popover kit-а: их спрашивало только поле ввода. Пометка `data-kit-popup` осталась, по ней работает Dialog kit-а.
+- Что ещё изменилось для человека: Esc в поле во время turn-а теперь закрывает карточку комментария к цитате и
+  неизменённый popover комментария, а изменённый просит сохранить или отменить. Без идущего turn-а так было и раньше.
+- ADR-0106: Amendment 2026-12-28. Кроме страниц из списка поправлены `product-session.md`, `project-panel.md` и
+  `projects.md` с переводами: они тоже обещали, что Esc прерывает turn.
+- В Guide слов об Esc и turn-е не было, править нечего.
+- Снимки: [светлая тема](../evidence/560-header-light.png), [тёмная](../evidence/560-header-dark.png). Это разметка
+  компонента из test-а с настоящими стилями в headless Chrome, не окно приложения.
+- E2e-сценарии `layers-popover.spec.ts` и `layers-menu.spec.ts` переписаны, но не запускались: в первом Interrupt
+  нажимается с клавиатуры, Tab из поля и Enter.
