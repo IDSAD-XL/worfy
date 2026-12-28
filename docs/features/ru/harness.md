@@ -642,12 +642,12 @@ Ticket-ов, режим параллельной работы, финиш, ну�
 | Скрипт | Что делает |
 |---|---|
 | `profile` | Печатает Profile папки, целиком или одно поле |
-| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`). `--check` только проверяет |
+| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`), и коммитит изменение в Harness home под тем же lock-ом, под которым коммитит `project-connect`. `--check` только проверяет |
 | `project-connect` | Пишет или удаляет Profile и записи registry для Project-а |
 | `ticket` | Единственный автор строк статуса Ticket-а. Также пишет отметки |
 | `epic-status` | Строка Stage для Epic-а, или все Ticket-ы как JSON. Epic, которого он не нашёл, или Project без папки Ticket-ов, когда Epic назван, — это exit 1 |
 | `epic-board` | Снимок всех Epic-ов и Ticket-ов на одной странице |
-| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций |
+| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций. Без remote `origin` он считает от локальной главной ветки, найденной в том же порядке, в каком её читает worfy |
 | `wave-gate` | Один Gate full на набор готовых PR одной Wave, затем их merge |
 | `land` | Вливает готовые PR по одному и ставит закрытие их Ticket-ов в очередь; `land --docs-flush` закрывает все Ticket-ы из очереди в одном PR с документами, `land --docs-drop` убирает запись из очереди. `land --check <N>` отвечает для одного PR, готов ли он, и ничего не пишет |
 | `wave-brief` | Короткая сводка по Wave-ам Epic-а, которую новый Orchestrator читает первой. Только чтение. В счёт проверок CI у PR не входит отменённый run, который заменил более новый, по правилу CI chip ([Gate and GitHub](gate-and-github.md)) |

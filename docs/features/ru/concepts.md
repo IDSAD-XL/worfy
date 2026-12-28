@@ -53,10 +53,10 @@ mode** это папка вне репозитория, которую поль�
 **HANDOFF** — файл в Workflow folder со снимком текущего состояния работы: что в работе, что дальше и что ждёт владельца.
 
 **Autopilot** — режим, в котором Wave-ы Epic-а идут без человека. worfy не даёт Machine уснуть, ждёт сброса Limits и
-продолжает с того же места; любая точка, где понадобился человек, считается дефектом. **Stable copy** — собранная копия worfy
-вне репозитория, из которой Autopilot ведёт Wave-ы самого worfy: на macOS `~/Applications/worfy-stable.app`, на Windows папка
-`%LOCALAPPDATA%\worfy-stable`. Она обновляется между запусками. Во время запуска агенты Wave собирают и проверяют dev-сборку в
-своих worktree.
+продолжает с того же места; любая точка, где понадобился человек, считается дефектом. **Stable copy** — собранная копия
+worfy вне репозитория, из которой Autopilot ведёт Wave-ы самого worfy: на macOS `~/Applications/worfy-stable.app`, на
+Windows папка `%LOCALAPPDATA%\worfy-stable`. Она обновляется между run-ами Autopilot-а. Во время run-а агенты Wave
+собирают и проверяют dev-сборку в своих worktree.
 
 **Gate** — проверка готовности изменений (`gate.mjs`) с исходом «зелено», «красно» или «не удалось проверить». Это не CI на
 GitHub. **Gate full** — полный Gate на одной Machine: lint, typecheck, все test-ы, e2e и проверка собранного приложения. Gate

@@ -44,7 +44,7 @@ not accepted yet` или `No spec.md`. В Full mode, пока есть несо�
 
 - **Progress by wave**: строка на каждую Wave таблицы Wave-ов spec-а; номер каждого Ticket-а окрашен по его состоянию,
   title и состояние — в tooltip; справа `done/total`. Ticket, которого таблица не называет, стоит под `Outside the plan`,
-  последним. Без таблицы Wave-ов, которая читается, волны — это уровни `Blocked by`, и строка говорит об этом.
+  последним. Без таблицы Wave-ов, которая читается, Wave-ы — это уровни `Blocked by`, и строка говорит об этом.
 - **Next**: `Next: NN <title>` — первый открытый Ticket, все blocker-ы которого готовы, или `No Ticket is ready to start.`
 - **Latest results**: пять самых новых результатов, у каждого Ticket, дата (`done <дата>`), его PR (`no PR`) и первый
   абзац результата. Без них — `No Ticket has a result yet.`
@@ -57,7 +57,7 @@ not accepted yet` или `No spec.md`. В Full mode, пока есть несо�
 идут таблицей над текстом. Ссылка spec-а открывает только материал, который обзор нашёл; любая другая показана как не
 найденная и ничего не открывает. Epic без spec-а говорит `This Epic has no spec.md.`
 
-**Вкладка Tickets.** Ticket-ы по волнам, у каждого номер, title, состояние, PR из его строк `PR:` (PR собственного
+**Вкладка Tickets.** Ticket-ы по Wave-ам, у каждого номер, title, состояние, PR из его строк `PR:` (PR собственного
 репозитория Project-а открывает свою страницу GitHub в браузере, по правилу вкладки Work) и первый абзац его результата
 простыми словами (без ссылок и оформления; в раскрытом тексте они есть), обрезанный до трёх строк, с датой результата.
 Ticket без результата говорит `No result yet`. Клик, Enter или Space по Ticket-у раскрывают его полный текст на месте:
@@ -232,7 +232,7 @@ commit-ом.
 
 | Модуль | Что в нём |
 | --- | --- |
-| `src/shared/workflow/epic-overview.ts` | `epicOverview`: шапка, разделы и строки шапки spec-а, волны, Ticket-ы с результатами и PR, следующий Ticket, последние результаты, недостающие части. Чистая функция |
+| `src/shared/workflow/epic-overview.ts` | `epicOverview`: шапка, разделы и строки шапки spec-а, Wave-ы, Ticket-ы с результатами и PR, следующий Ticket, последние результаты, недостающие части. Чистая функция |
 | `src/shared/workflow/epic-materials.ts` | Материалы: ссылки spec-а и Ticket-ов, `ADR-NNNN`, папка Epic-а, их виды, граница чтения по режиму. Чистая функция |
 | `src/shared/ipc/epic.ts`, `src/main/ipc/epic.ts` | Каналы `epic.read`, `epic.material`, `epic.image`, `epic.pdf.open`, `epic.watch`: модель, тексты и материалы из источника workflow, внутри границы чтения; watch открытого обзора |
 | `src/main/epic/pdf-viewer.ts`, `src/main/browser/attach-policy.ts` (`pdfAttachRefusal`), `src/main/schemes.ts` | Просмотрщик PDF: его partition в памяти, схема `worfy-pdf`, которая отдаёт только открытый PDF, стены его страницы |
@@ -241,7 +241,7 @@ commit-ом.
 | `src/shared/ipc/epic-edit.ts`, `src/main/ipc/epic-edit.ts`, `src/main/storage/epic-edits.ts` | Каналы `epic.edit`, `epic.undo`, `epic.discard`, `epic.save`; несохранённые правки и прежние версии в `epic-edits.json` папки данных Project-а |
 | `src/main/product/save-signal.ts` (`saveOverview`) | Сообщение, которое **Save** отправляет Orchestrator-у |
 | `src/renderer/epic-overview/open.ts`, `src/renderer/epic-overview/EpicOverview.tsx` | Открытие вида, Esc и **Back**, шапка и вкладки Overview и Spec |
-| `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | Вкладка Tickets: по волнам, рисуется частями, текст раскрытого Ticket-а через `tickets.read` |
+| `src/renderer/epic-overview/TicketsTab.tsx`, `src/renderer/canvas/nodes/ticket-text.ts` (`useTicketText`) | Вкладка Tickets: по Wave-ам, рисуется частями, текст раскрытого Ticket-а через `tickets.read` |
 | `src/renderer/epic-overview/MaterialsTab.tsx`, `src/renderer/epic-overview/materials.ts`, `src/renderer/epic-overview/ask-about.ts` | Вкладка Materials: файлы по видам, как каждый открывается, две колонки, Ask about this, Result-ы Epic-а |
 | `src/renderer/epic-overview/WorkTab.tsx` | Вкладка Work |
 | `src/renderer/epic-overview/SectionEditor.tsx`, `src/renderer/epic-overview/MarkdownEditor.tsx`, `src/renderer/epic-overview/edits-store.ts` | **Edit** и **Done** по разделам, редактор CodeMirror, `not in main yet`, **Save**, **Undo**, обе версии, набранный текст |
@@ -256,7 +256,7 @@ commit-ом.
 
 **Главные test-ы:**
 
-- `test/unit/epic-overview-model.test.ts`: модель, её волны, результаты, PR по `Branch:` и `Repo:`, недостающие части,
+- `test/unit/epic-overview-model.test.ts`: модель, её Wave-ы, результаты, PR по `Branch:` и `Repo:`, недостающие части,
   оба режима; `test/unit/epic-materials.test.ts`: ссылки, `ADR-NNNN`, граница, места в Silent mode.
 - `test/contract/epic-read.test.ts`: канал чтения, картинка и PDF внутри границы и отказ вне её;
   `test/contract/epic-pdf-viewer.test.ts`, `test/unit/webview-attach-policy.test.ts`: просмотрщик PDF отдаёт только свой

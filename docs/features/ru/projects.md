@@ -403,14 +403,17 @@ Link ждёт ответа 30 секунд. Более долгий чернов
   `<WORFY_DATA_DIR>/terminal-ai`, читает выбранную папку как дополнительную по абсолютным путям, и Claude Code не хранит его
   transcript. Поэтому, когда папка становится Project-ом, в её списке Session нет Session, которую человек не запускал, а факты
   черновика нигде не остаются на диске.
-- **Что записывает Connect**, всё через `harness/bin/project-connect`: `profile.json` и `rules.md`, записи Gate registry, папку
-  Workflow folder по умолчанию с `git init` и один коммит в Harness home. Сбой на полпути всё откатывает. Две записи сразу,
-  подключения или удаления, идут по очереди под lock-ом `.project-connect.lock` в Harness home; та, что прождала 10 секунд, ничего
-  не меняет и говорит попробовать снова. Коллекции qmd появляются после этого коммита и вне lock-а; их поле в Profile
-  входит в тот же коммит, снова под lock-ом, пока этот коммит последний. Если за это время закоммитило другое
-  подключение, поле получает свой коммит. Если lock так и остался занят, поле остаётся в Harness home незакоммиченным, и
-  ответ об этом говорит. В Silent mode репозитории получают одно: строку `.claude/worktrees/` в
-  `.git/info/exclude`. Ничего не попадает в рабочее дерево или `.gitignore`.
+- **Что записывает Connect**, всё через `harness/bin/project-connect`: `profile.json` и `rules.md`, записи Gate
+  registry, папку Workflow folder по умолчанию с `git init` и один коммит в Harness home. Сбой на полпути всё
+  откатывает. Две записи сразу, подключения или удаления, идут по очереди под lock-ом `.project-connect.lock` в Harness
+  home; та, что прождала 10 секунд, ничего не меняет и говорит попробовать снова. Коллекции qmd появляются после этого
+  коммита и вне lock-а; их поле в Profile входит в тот же коммит, снова под lock-ом, пока этот коммит последний. Если за
+  это время закоммитило другое подключение, поле получает свой коммит. Если lock так и остался занят, поле остаётся в
+  Harness home незакоммиченным, и ответ об этом говорит. Запись Profile через `harness/bin/profile-set` коммитится в тот
+  же Harness home, поэтому она тоже берёт этот lock, на саму запись и её коммит: если lock так и остался занят, ничего
+  не записывается, а ответ говорит попробовать снова. Переход в другой mode берёт lock, только когда файлы workflow уже
+  перенесены, и возвращает их на место, если lock так и остался занят. В Silent mode репозитории получают одно: строку
+  `.claude/worktrees/` в `.git/info/exclude`. Ничего не попадает в рабочее дерево или `.gitignore`.
 - **Один Ticket — один репозиторий** ([ADR-0045](../../adr/0045-one-ticket-one-repository.md)), поэтому каждый репозиторий отвечает
   за свои проверки. Ticket может назвать несколько репозиториев, с PR в каждом и стадией release между ними
   ([ADR-0104](../../adr/0104-one-ticket-several-repositories.md)). main считает стадию каждого репозитория, и Ticket стоит на
@@ -647,19 +650,19 @@ worfy. Удаление Project-а из списка его паузу не сн
   Session черновика «Add project» и Session Codex его никогда не получают (ADR-0102). Вся Feature — [Team
   reviewer](human-review.md).
 - «Code stories for PRs» в «Project settings…» — переключатель поля Profile-а `code_stories.pr`: если он включён, implementer
-  должен написать Code story (короткий пошаговый рассказ об изменении) к PR каждого тикета. Поле принадлежит Profile-у, потому
+  должен написать Code story (короткий пошаговый рассказ об изменении) к PR каждого Ticket-а. Поле принадлежит Profile-у, потому
   что Harness читает только Profile. Profile без него читается как включённый. Клик сразу, без Save, пишет `"on"` или `"off"`
   через `harness/bin/profile-set --field code_stories.pr`, и только пока у Profile-а то значение, которое прочёл переключатель.
   Если оно изменилось, ничего не записывается: диалог говорит об этом и показывает Profile, каким он стал. Любой другой отказ
   виден под переключателем. Linked machine только для чтения видит значение с неактивным переключателем. Когда он включён,
   implementer пишет story до PR и проверяет её через `harness/bin/story-check` (`harness/skills/ship-ticket/story-pr.md`), а
-  `harness/bin/land` не вливает PR тикета без его story (кроме PR-а только в папках `code_stories.exempt_paths`,
+  `harness/bin/land` не вливает PR Ticket-а без его story (кроме PR-а только в папках `code_stories.exempt_paths`,
   [Code stories](code-stories.md)) или с красной её проверкой; когда выключен, ни того, ни другого нет. В
-  обоих случаях после merge PR документов от `land` добавляет к story тикета шаг «What review found and what remains»:
+  обоих случаях после merge PR документов от `land` добавляет к story Ticket-а шаг «What review found and what remains»:
   сохранённый verdict ревью, процитированный как есть, и строки влитого head-а, которые он называет, без вызова модели
   (`harness/skills/epic-wave/step-4-code-story.md`, «The review step of the Code story»). Когда файл состояния `land`
   содержит последний PR
-  Epic-а с кодом (`land --epic-story`; тикет приёмки владельцем не считается), агент Orchestrator-а собирает story Epic-а, и PR
+  Epic-а с кодом (`land --epic-story`; Ticket приёмки владельцем не считается), агент Orchestrator-а собирает story Epic-а, и PR
   документов этого merge несёт её как `<epic>/story.md` (в Silent mode она идёт в Workflow folder;
   `harness/skills/epic-wave/step-4-code-story.md`, «The epic story»).
 - «Masking» в «Project settings…» содержит настройки Masking этого Project-а: уровень на одном slider-е (Off, Secrets, Secrets +
@@ -678,8 +681,8 @@ worfy. Удаление Project-а из списка его паузу не сн
   Если список потерян вместе с повреждённым файлом, видны пустое поле и причина, а Save записывает поле как есть, в том числе
   пустое: сообщения Project-а этого ждут. Что эти настройки маскируют, а что нет: [Masking](masking.md).
 - «Edit profile…» в «Project settings…» открывает Profile Project-а формой поверх диалога. В ней поля шага Review из «Add
-  project» и те, которых там нет: title, команды, путь тикета, spec, раздел файлов, раздел «готово», ветка, finish,
-  `parallel`, линзы ревью и тикета, MCP servers, разрешённые skills, раздел Merge (`workflow.merge` как «Merged by»,
+  project» и те, которых там нет: title, команды, путь Ticket-а, spec, раздел файлов, раздел «готово», ветка, finish,
+  `parallel`, линзы ревью и Ticket-а, MCP servers, разрешённые skills, раздел Merge (`workflow.merge` как «Merged by»,
   `workflow.ci` как «CI», выбор из `pr`, `batch` или «default», `workflow.ci_check` как «CI check», `workflow.ci_batch_run` как
   «Batch CI command» и `tickets.root` как «Tickets root», с пометкой «Agents cannot change these fields.»: guard Harness-а отклоняет
   запись этих полей агентом и отправляет владельца сюда; `worktree.base`, тоже закрытое для агентов, остаётся среди полей worktree),
@@ -688,7 +691,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   pages, glossary, файл состояния, три языка, attribution и четыре поля worktree. Имя, `mode` и Workflow folder видны текстом:
   mode и папка — «Changed by moving the workflow files», а под ними кнопка переноса («Перенос между режимами» выше). Записей Gate registry и `rules.md` в форме нет. Каждую правку Harness
   проверяет правилами схемы черновика (`harness/profiles/draft.schema.json`); отказ виден под его полем и выключает Save.
-  Очищенные `verify` и путь тикета уходят пустым текстом, а не «нет значения», поэтому они отклоняются так же, как путь тикета
+  Очищенные `verify` и путь Ticket-а уходят пустым текстом, а не «нет значения», поэтому они отклоняются так же, как путь Ticket-а
   без `NN` и неизвестный finish. Save пишет поля через `harness/bin/profile-set`, с
   commit-ом в git Harness home, и только пока Profile такой, каким форма его прочла. Если он изменился, Save отказывает с
   «The profile changed since you opened it», и форма показывает Profile, каким он стал. Пока Profile читается заново,
@@ -700,7 +703,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   меняет: аккаунт и его finish задаёт только выбор в списке, а Save ждёт, пока аккаунты загружаются. Когда их
   не удалось прочитать, шаг называет причину и говорит «Nothing changes: the GitHub account and the finish stay as they are.»
   Линзы ревью, линзы
-  тикета и разрешённые skills, которых в Profile нет и которые оставлены пустыми, так и остаются без значения; поле, которое есть,
+  Ticket-а и разрешённые skills, которых в Profile нет и которые оставлены пустыми, так и остаются без значения; поле, которое есть,
   после очистки пишется пустым списком, а для разрешённых skills это «ни одного». «MCP servers» у Profile-а без этого списка
   показывает серверы, которые его Session-ы получают по умолчанию, `plugin_worfy_qmd` и `worfy-canvas`: если их не трогать, списка в
   Profile по-прежнему нет, имя, вписанное после них, сохраняется вместе с ними, а очищенное поле пишется пустым списком, «ни одного».
@@ -734,9 +737,9 @@ worfy. Удаление Project-а из списка его паузу не сн
   было подключить снова. Сначала спрашивает диалог. Он перечисляет, что уходит: Profile и его папка, записи gate registry с их
   путями, отметки агентов в `runs/<profile>/`, коллекции qmd, которые называет Profile (коллекция, которую называет другой
   Profile, остаётся), и пустая Workflow folder по умолчанию. Он перечисляет, что остаётся: репозитории и все файлы в них,
-  тикеты, spec, ADR и файл состояния в репозитории Full mode, Workflow folder, которую выбрал человек, и настройки Project-а в
+  Ticket-ы, spec, ADR и файл состояния в репозитории Full mode, Workflow folder, которую выбрал человек, и настройки Project-а в
   worfy. «Remove project» закрывает Orchestrator Project-а и его Session, в том числе те, что в git worktree вне его папки,
-  останавливает watch worfy на его тикеты и документы,
+  останавливает watch worfy на его Ticket-ы и документы,
   запускает `project-connect --remove <profile>`, затем убирает Project из списка и снова включает watch, каким бы ни был ответ.
   Watch останавливается, потому что Workflow folder Silent mode лежит в папке Profile-а, а Windows не даёт переименовать папку,
   пока watch держит папку внутри неё. «Remove from list» в том же диалоге делает то же, что одноимённый пункт меню. Сам worfy
@@ -745,7 +748,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   собственное удаление демо — то же, что у «Remove the demo project», которое спрашивает системным диалогом, удаляет ещё и папку
   демо и даёт Getting started забыть демо. Секция говорит «The demo project was removed.» или причину, по которой он не удалён.
 - «Remove project…» отказывает до того, как что-либо закроется, и ничего не удаляет, когда Workflow folder по умолчанию у
-  Profile-а Silent mode содержит файлы или commit-ы (тикеты проекта): диалог говорит об этом и предлагает «Show in Finder» для
+  Profile-а Silent mode содержит файлы или commit-ы (Ticket-ы проекта): диалог говорит об этом и предлагает «Show in Finder» для
   этой папки, чтобы человек сначала вынес всю папку из папки Profile-а. Он также отказывает для папки, у которой в Harness нет
   Profile-а; для Profile-а в старой папке Harness `~/.claude/profiles/`, куда `project-connect --remove` не смотрит (сначала нужен
   перенос старого Harness в плагин); для Profile-а с «no registry entry of this Profile», у которого нет пути, чтобы его
@@ -766,7 +769,7 @@ worfy. Удаление Project-а из списка его паузу не сн
   ближайшая запись самой папки или выше неё, иначе Profile над несколькими репозиториями, чья это общая папка. Ссылки в уцелевшей
   части пути раскрываются, а регистр букв не важен там, где его не различает папка, в которой лежала пропавшая (на Windows —
   всегда). Диалог говорит, что папки нет и что неподключённый диск выглядит так же. Остальное — как с папкой, которая на месте:
-  тот же список, те же проверки, отказ для Workflow folder с тикетами, и до «Remove project» ничего не удаляется. Потом папку
+  тот же список, те же проверки, отказ для Workflow folder с Ticket-ами, и до «Remove project» ничего не удаляется. Потом папку
   можно подключить на новом месте под прежним именем. worfy отказывает и ничего не удаляет, когда этот путь есть больше чем у
   одного Profile-а или ни у одного, когда ближайшая запись не называет Profile, когда gate registry не читается или когда в
   Harness нет папки этого Profile-а; диалог называет причину. Запись внутри папки, которая принадлежит другому Profile-у или

@@ -38,8 +38,7 @@ to read», только когда git ответил в каждом репоз
 #### The base
 
 Изменения считаются от merge-base Ticket-а с базовой веткой, а не от вершины базы: commit, который попал в main branch
-после того, как сделали ветку Ticket-а, в изменения Ticket-а не входит. Базу задаёт Profile Project-а, в том же
-порядке, что у preflight Harness-а:
+после того, как сделали ветку Ticket-а, в изменения Ticket-а не входит. Базу задаёт Profile Project-а, в таком порядке:
 
 1. `worktree.base` (`origin/main`), когда такая ветка есть;
 2. иначе `origin/<default branch>` — ветка, на которую указывает `origin/HEAD`, затем `origin/main`;
