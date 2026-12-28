@@ -1,6 +1,7 @@
 // The server `worfy-functions` of the chat of the Assistant (worfy-polish ticket 557): worfy_find and worfy_call, two tools
 // over every function the buttons of worfy have, instead of a tool for each. Given to the chat alone, where the person asks
-// for things; a Session of a wake never gets it (src/main/vendors/claude/assistant-session.ts).
+// for things, and only while it may do everything (worfy-polish ticket 556); a Session of a wake never gets it
+// (src/main/vendors/claude/assistant-chat-options.ts).
 //
 // worfy_call runs a function that reads or shows at once. One that changes something it does not run: the change goes on a
 // card in the chat, and the answer says that it waits for the person's Accept (src/main/assistant/calls/cards.ts).
@@ -9,6 +10,7 @@
 // block, with secrets hidden (redactSecrets). A long answer is cut, and `next` takes the rest: the server keeps the last
 // few long answers of its Session.
 import { z } from 'zod'
+import { WORFY_FUNCTIONS_SERVER_NAME } from '../../shared/assistant/app-tools'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { ChangeCards } from '../assistant/calls/cards'
 import { CallRefused, readInput, type ChatFunctions } from '../assistant/calls/calls'
@@ -18,13 +20,8 @@ import { effectOf } from '../assistant/calls/effects'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
 import { outsideText } from './app-server'
 
-export const WORFY_FUNCTIONS_SERVER_NAME = 'worfy-functions'
-
 export const FUNCTION_TOOL_NAMES = ['worfy_find', 'worfy_call'] as const
 export type FunctionToolName = (typeof FUNCTION_TOOL_NAMES)[number]
-
-/** The tools' names as Claude Code calls them. */
-export const functionToolUseName = (name: FunctionToolName): string => `mcp__${WORFY_FUNCTIONS_SERVER_NAME}__${name}`
 
 /** The most characters one answer of worfy_call carries: well below what Claude Code moves into a file (CLAUDE_CODE_RESULT_TO_FILE_CHARS). */
 export const CALL_ANSWER_MAX_CHARS = 20_000

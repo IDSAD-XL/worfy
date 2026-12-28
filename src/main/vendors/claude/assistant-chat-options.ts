@@ -3,7 +3,8 @@
 // worfy's own data», keep the options of assistant-session.ts, which this file does not touch.
 //
 // - Tools: every built-in one, the user's settings, skills and MCP servers (`settingSources: ['user']`), the connectors of
-//   claude.ai, the whole Harness plugin with its MCP server, and worfy-app. No Project's settings load: the folder is
+//   claude.ai, the whole Harness plugin with its MCP server, worfy-app, and worfy-functions: every function the buttons of
+//   worfy have, a change by a card with Accept (src/main/mcp/calls-server.ts; ticket 557). No Project's settings load: the folder is
 //   the Assistant's own. The folders of this Machine's Projects are open beside it (`additionalDirectories`).
 // - Rights: `bypassPermissions`, as an ordinary Session has them there. What Claude Code asks about even so (an `rm` whose
 //   target it cannot tell before the command runs) goes to the person through canUseTool (chatCanUseTool): Allow or Deny,
@@ -18,12 +19,12 @@
 //   (test/contract/assistant-session-claude.test.ts runs the real Claude Code).
 // - Its rules: WORFY_SESSION_KIND=assistant-chat, harness/hooks/rules/assistant-chat.md.
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
-import { WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
+import { WORFY_APP_SERVER_NAME, WORFY_FUNCTIONS_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys } from '../../agent/env'
 import type { CanUseToolHandler } from '../../agent/session/types'
 import { guardVariables, type PermissionAsker } from '../session'
 import { ASSISTANT_SESSION_MODEL, conversationOptions, STARTUP_FAILURE_RESULTS, type AssistantSessionOptionsInput } from './assistant-session'
-import { sdkServerConfig } from './mcp'
+import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { claudeExecutablePath, pluginMcpServers, SESSION_KIND_VARIABLE } from './options'
 import { claudeCanUseTool } from './session'
 
@@ -64,6 +65,8 @@ export interface ChatFreedom {
 export interface AssistantChatOptionsInput extends AssistantSessionOptionsInput {
   chat: NonNullable<AssistantSessionOptionsInput['chat']>
   freedom: ChatFreedom
+  /** The server `worfy-functions` of this turn (src/main/assistant/calls/app.ts). */
+  functions: ClaudeMcpServer
   /** worfy's data folder, by every path it is known by (its real one too). */
   dataFolders: readonly string[]
 }
@@ -133,7 +136,7 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
     },
     settingSources: ['user'],
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions, snapshot: false },
-    mcpServers: { ...(plugin === null ? {} : pluginMcpServers(plugin, (message) => console.warn(message))), [WORFY_APP_SERVER_NAME]: sdkServerConfig(input.server) },
+    mcpServers: { ...(plugin === null ? {} : pluginMcpServers(plugin, (message) => console.warn(message))), [WORFY_APP_SERVER_NAME]: sdkServerConfig(input.server), [WORFY_FUNCTIONS_SERVER_NAME]: sdkServerConfig(input.functions) },
     additionalDirectories: [...input.freedom.directories],
     disallowedTools: [...CHAT_DISALLOWED_TOOLS],
     permissionMode: 'bypassPermissions',

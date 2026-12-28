@@ -17,6 +17,8 @@ import { SCHEDULE_CHANGE_ACTIONS } from './schedule-proposal'
 import { settingsChangeSchema } from './settings-change'
 
 export const WORFY_APP_SERVER_NAME = 'worfy-app'
+/** The server with every function of worfy's buttons, for the chat that may do everything (src/main/mcp/calls-server.ts; worfy-polish ticket 557). */
+export const WORFY_FUNCTIONS_SERVER_NAME = 'worfy-functions'
 
 /**
  * The actions `action_run` does: the closed list of main (ticket 08) and one of main's functions that checks for
