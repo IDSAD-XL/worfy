@@ -761,15 +761,21 @@ checks them all, one after another.
   most: what came during the pause is not told. When every site of a connector is off the connector is not asked at all,
   so a site added to it later is not found until one of them is on.
 - **Each site has its own mark** of what was read. When one fails, the others are checked, the row under the switch has
-  the reason, and the next check of that site covers the time it missed. After 3 failures in a row that site alone waits longer. The check of Jira counts
+  the reason, and the next check of that site covers the time it missed. A site counts as read only when a search of it
+  succeeded and its sign-in still gives it: an empty answer without that is a failure. A site that is on and that no
+  connector gives any more stays in the list with the reason until it is back or turned off. After 3 failures in a row that site alone waits longer. The check of Jira counts
   as failed when no site could be read. Check now asks each site that is on.
 - **The time and the tokens.** A site is one call with its own limits; the sites share the 9 minutes of one check, the
   one not read for longest first. What is not reached goes first the next time. The daily limit is one for all.
-- **The names.** The same issue key on two sites is two items. While more than one site is on, an item says its site
-  in the section, in the Chat and in Summary: "Jira · example.atlassian.net". With one site nothing is added. Items from
-  before worfy knew sites stay as they are and are not told again.
+- **The names.** The same issue key on two sites is two items. Once worfy knows more than one site, on or off, or while
+  the item's own site is off, the item says its site in the section, in the Chat and in Summary: "Jira ·
+  example.atlassian.net". With one site nothing is added. In the request for Summary, on a Linked machine and on the second
+  machine of a pair, Masking hides in that name what it hides in the item's text. Items from before worfy knew sites stay as
+  they are and are not told again.
 - **In the Chat** a question that names no site is about every site that is on, and the answer names the site of each
-  issue. Before it creates or changes an issue the Assistant asks which site is meant, unless the user's words say it. A call to a site that is off is refused.
+  issue. Before it creates or changes an issue the Assistant asks which site is meant, unless the user's words say it. While a site is off, worfy refuses a call of a Jira connector
+  that names it, and one that does not name a site that is on; the Assistant is told which those are. Slack, Confluence and
+  worfy's own Jira view are not held by these switches.
 
 The switches belong to the Machine: when one Assistant serves two Machines and moves to the other one, that Machine finds
 its own sites, all on. A Project works with one Jira site of its own

@@ -8,6 +8,9 @@
 //   A connector whose sites are all off gets no call, so a new site there is not seen either. The list is what the
 //   tool answered, never the words of the model.
 // - A call is told one site and may ask no other (siteGuard); an entry that links to another host is refused.
+// - A site the call did not read is not checked, whatever the model answered: when the list heard in the call lacks the site,
+//   or no search of it succeeded, its mark stays and Settings say why.
+// - A site two connectors give is asked through each in turn, so the list of either is read again.
 // - Each site has a fair part of the time a run has, so a call that hangs leaves the others theirs.
 // - A site that keeps failing is asked less often while others can be read: the whole check then backs off for none of
 //   them (scheduler.ts), and each try is paid. The person's Check now asks every site.
@@ -16,8 +19,8 @@ import { backedOffInterval, BACKOFF_AFTER_FAILURES, CHECK_RUN_TIMEOUT_MS, CheckF
 import { errorKind } from '../schedule/error-kind'
 import { readToolsOf, statusText, type Connector } from '../../vendors/claude/connector-check'
 import { checkFails, CONNECT_IT, listedConnectors, paidCall, readSource, type SourceCheckDeps } from './connector-check'
-import { isJiraConnector, JIRA_SITES_TOOL, jiraRecipe, jiraSitesIn, siteName, type JiraSiteInfo } from './jira'
-import type { JiraSites } from './jira-sites'
+import { isJiraConnector, JIRA_SEARCH_TOOL, JIRA_SITES_TOOL, jiraRecipe, jiraSitesIn, siteName, type JiraSiteInfo } from './jira'
+import { SITE_NOT_GIVEN, type JiraSites } from './jira-sites'
 
 /** How long all calls of one run may take: it ends before the scheduler gives it up. */
 export const JIRA_RUN_MS = CHECK_RUN_TIMEOUT_MS - 60_000
@@ -36,6 +39,8 @@ export interface JiraCheckDeps extends SourceCheckDeps {
 export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
   const { sites } = deps
   const fails = checkFails('jira', deps.log)
+  /** When a site was last asked through a connector, by its name. */
+  const asked = new Map<string, number>()
   /** `run` with a signal that ends it after `ms`; it fails then, whether it listens or not. */
   const inTime = async <T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const stop = new AbortController()
@@ -58,9 +63,9 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
     const { listed, own } = await listedConnectors(isJiraConnector, deps, fails)
     if (own.length === 0) return fails.fail(`Claude Code listed no claude.ai connector for it: check the network, or ${CONNECT_IT}`)
     const usable = own.filter((each) => each.status !== 'disabled')
-    sites.begin(usable.map((each) => each.name), since)
+    sites.begin(usable, since)
     const connected = own.filter((each) => each.status === 'connected')
-    const names = connected.map((each) => each.name)
+    const names = connected.map((each) => each.name).sort((a, b) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0))
     const notConnected = (each: Connector): string => `its connector ${own.length > 1 ? `${each.name} ` : ''}is ${statusText(each.status)}: ${CONNECT_IT}`
     for (const each of own) sites.noteConnector(each.name, each.status === 'connected' ? null : notConnected(each))
     for (const name of sites.connectors()) if (!own.some((each) => each.name === name)) sites.gone(name, `Claude Code did not list its connector ${name}: check the network, or ${CONNECT_IT}`)
@@ -79,19 +84,25 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
         const reason = error instanceof CheckFailure ? error.reason : `the check stopped on an error (${errorKind(error)})`
         if (!(error instanceof CheckFailure)) deps.log(`[assistant] the jira check: ${error instanceof Error ? error.message : String(error)}`)
         failed.push({ name, reason })
-        if (held('on-demand')) ended = true
-        else note(reason)
+        if (held('on-demand')) return void (ended = true)
+        try {
+          note(reason)
+        } catch (failure) {
+          // A full disk holds no other site.
+          deps.log(`[assistant] the jira check: a failure was not kept: ${failure instanceof Error ? failure.message : String(failure)}`)
+        }
       }
     }
 
     const unknown = connected.filter((each) => !sites.knows(each.name))
+    // With nothing else to read, the whole check backs off by itself.
+    const allWait = [...unknown.map((each) => sites.triesOf(each.name)), ...sites.targets(names)].every(waits)
     for (const [index, connector] of unknown.entries()) {
       if (ended || holds()) {
         ended = true
         break
       }
-      // With nothing else to read, the whole check backs off by itself.
-      if (waits(sites.triesOf(connector.name)) && (unknown.length > 1 || sites.targets(names).length > 0)) continue
+      if (!allWait && waits(sites.triesOf(connector.name))) continue
       const { name } = connector
       await attempt(
         name,
@@ -102,24 +113,29 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
     }
 
     const done = new Set<string>()
-    const every = sites.targets(names)
-    const allWait = every.every(waits)
     // Asked again before each call: the person may turn a site off meanwhile, and a call may find a new one.
     const left = () => sites.targets(names).filter((each) => !done.has(each.id) && (allWait || !waits(each)))
     for (let next = left(); next[0] !== undefined && !ended && !holds() && Date.now() < until; next = left()) {
       const [site] = next
       done.add(site.id)
       const connector = connected.find((each) => each.name === site.connector)!
+      asked.set(connector.name, now)
       await attempt(
         siteName(site),
         next.length,
         async (signal) => {
-          const recipe = { ...jiraRecipe(site), keeps: () => sites.isOn(site.id) }
+          let given: JiraSiteInfo[] | null = null
+          let searched = false
+          /** Why the answer says nothing of the site; null when it was read. */
+          const unread = (): string | null => (given?.some((each) => each.id === site.id) === false ? SITE_NOT_GIVEN : searched ? null : 'no search of the site succeeded')
+          const recipe = { ...jiraRecipe(site), keeps: () => sites.isOn(site.id) && unread() === null }
           const log = (line: string): void => deps.log(`${line} (${siteName(site)})`)
           const heard = (tool: string, text: string): void => {
+            searched ||= tool === JIRA_SEARCH_TOOL
             if (tool !== JIRA_SITES_TOOL) return
+            given = jiraSitesIn(text) ?? given
             try {
-              sites.found(connector.name, jiraSitesIn(text) ?? [])
+              sites.found(connector.name, given ?? [])
             } catch (error) {
               // The answer of the call is worth more than its list, which the next call reads again.
               log(`[assistant] the jira check: the list of the sites was not kept: ${error instanceof Error ? error.message : String(error)}`)
@@ -127,22 +143,24 @@ export function jiraCheckRun(deps: JiraCheckDeps): CheckRun {
           }
           const answer = await readSource(recipe, { ...deps, log }, { connector, listed, since: site.succeededAt, now, signal, heard })
           // Turned off while it was read: its items were left out, so its mark stays.
-          if (sites.isOn(site.id)) sites.checked(site.id, Math.min(now, answer?.coveredUntil ?? now))
+          if (sites.isOn(site.id)) {
+            const why = unread()
+            if (why !== null) fails.fail(why)
+            sites.checked(site.id, Math.min(now, answer?.coveredUntil ?? now))
+          }
           read += 1
         },
         (reason) => sites.failed({ site: site.id }, reason, now),
       )
     }
 
-    const news = sites.news()
-    if (news !== null) {
+    try {
+      const news = sites.news()
       // Said first: an app that ends between the two tells it twice rather than never.
-      try {
-        deps.tellSites(news.names, news.first)
-        news.told()
-      } catch (error) {
-        deps.log(`[assistant] the jira check: the new sites were not told of: ${error instanceof Error ? error.message : String(error)}`)
-      }
+      if (news !== null) deps.tellSites(news.names, news.first)
+      news?.told()
+    } catch (error) {
+      deps.log(`[assistant] the jira check: the new sites were not told of: ${error instanceof Error ? error.message : String(error)}`)
     }
     if (read > 0) return undefined
     if (failed.length > 0) return fails.fail(failed.length === 1 ? failed[0]!.reason : failed.map(({ name, reason }) => `${name}: ${reason}`).join('; '))

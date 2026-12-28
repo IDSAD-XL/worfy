@@ -1,10 +1,10 @@
 // The Jira sites of the Assistant in the running app (worfy-polish ticket 564): one JiraSites over its file of worfy's
 // data folder. Apart from ./app.ts, which reaches the window: what shows an item asks here for the name of its site.
 import type { AttentionItem } from '../../../shared/assistant/attention'
-import { jiraSiteOf } from '../../../shared/assistant/source-items'
+import { jiraSiteOf, siteOf } from '../../../shared/assistant/source-items'
 import { appNow } from '../../clock'
 import { dataRoot } from '../../storage/paths'
-import { offSiteIn } from './jira'
+import { asksJiraSite, offSiteRefusal, siteName } from './jira'
 import { JiraSites, jiraSitesFile, jiraSitesPath } from './jira-sites'
 
 let shared: JiraSites | undefined
@@ -14,21 +14,36 @@ export function appJiraSites(): JiraSites {
   return shared
 }
 
-/** The name of the Jira site of `item`, when it is to be shown: more than one site is on. */
+/** The name of the Jira site of `item`, when it is to be shown: a key alone could be of another site (JiraSites.names). */
 export function appJiraSiteOf(item: AttentionItem): string | null {
-  if (item.source !== 'jira') return null
-  let several = false
+  if (item.source !== 'jira' || item.message === undefined) return null
+  let shown = false
   try {
-    several = appJiraSites().several()
+    shown = appJiraSites().names(siteOf(item.message))
   } catch (error) {
     console.warn('[assistant] the Jira sites could not be read', error)
   }
-  return jiraSiteOf(item, several)
+  return jiraSiteOf(item, shown)
 }
 
-/** Why the Chat may not make a call of an MCP server: it names a Jira site the person turned off. */
+/**
+ * Why the Chat may not make a call of a Jira connector: it is for a site the person turned off, or does not say that it is
+ * for one that is on. Calls of anything else are not looked at.
+ */
 export function appOffJiraSite(tool: string, input: unknown): string | null {
-  if (!tool.startsWith('mcp__')) return null
-  const site = offSiteIn(input, appJiraSites().list().filter((each) => !each.on))
-  return site === null ? null : `The user turned ${site} off in Settings → Assistant, so Assistant does not read or change it. Say so, and that they can turn it on there.`
+  if (!asksJiraSite(tool)) return null
+  let sites: ReturnType<JiraSites['switches']>
+  try {
+    sites = appJiraSites().switches()
+  } catch (error) {
+    console.warn('[assistant] the Jira sites could not be read', error)
+    return 'worfy could not read which Jira sites the user turned off, so Assistant does not use Jira now. Say so.'
+  }
+  const refusal = offSiteRefusal(input, sites)
+  if (refusal === null) return null
+  const off = refusal.named ?? sites.off.map(siteName).join(', ')
+  const said = `The user turned ${off} off in Settings → Assistant, so Assistant does not read or change it.`
+  if (refusal.named !== null) return `${said} Say so, and that they can turn it on there.`
+  if (sites.on.length === 0) return `${said} No Jira site is on: say so.`
+  return `${said} This call does not name a site that is on: give its cloudId. On are ${sites.on.map((site) => `${siteName(site)} (cloudId ${site.id})`).join(', ')}.`
 }

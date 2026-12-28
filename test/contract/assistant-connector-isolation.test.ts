@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SourceCheckKind } from '../../src/shared/assistant/schedule/settings'
-import { isJiraConnector, jiraRecipe } from '../../src/main/assistant/sources/jira'
+import { isJiraConnector, JIRA_SEARCH_TOOL, jiraRecipe } from '../../src/main/assistant/sources/jira'
 import { jiraCheckRun } from '../../src/main/assistant/sources/jira-check'
 import { JiraSites } from '../../src/main/assistant/sources/jira-sites'
 import { slackRecipe } from '../../src/main/assistant/sources/slack'
@@ -135,7 +135,8 @@ describe('two connectors of Jira', () => {
     sites.found('claude.ai Atlassian', [{ id: 'c1', url: 'https://example.atlassian.net' }])
     sites.found('claude.ai Jira', [{ id: 'c2', url: 'https://second.atlassian.net' }])
     let call = 0
-    await jiraCheckRun({ ...depsOf((spec, text) => askConnector(fakes[call++]!.start, spec, text, { settleMs: 0, pollMs: 0 }), [], servers), sites, tellSites: () => undefined })({ kind: 'jira', since: null, now: NOW })
+    // The fake answers without a tool: that each search was made is said to the check beside it.
+    await jiraCheckRun({ ...depsOf((spec, text) => (spec.heard?.(JIRA_SEARCH_TOOL, '{}'), askConnector(fakes[call++]!.start, spec, text, { settleMs: 0, pollMs: 0 })), [], servers), sites, tellSites: () => undefined })({ kind: 'jira', since: null, now: NOW })
     const others = ['claude.ai Slack', 'claude.ai Acme Metrics', 'claude.ai Acme Flags']
     expect(fakes.map((fake) => fake.denied)).toEqual([
       [...others, 'claude.ai Jira'],

@@ -964,11 +964,17 @@ describe('what a card must say', () => {
 
   it('the Jira site a Project would work with by its name, not by its id; one nobody reaches makes no card', async () => {
     const acme = { integrationId: 'i-1', label: 'Acme', sites: [{ id: 'c-1', name: 'acme.atlassian.net' }], reason: null }
-    fakes.set('jira.sites', () => ({ places: [acme] }))
+    const birch = { integrationId: 'i-2', label: 'Birch', sites: [{ id: 'c-3', name: 'birch.atlassian.net' }, { id: 'c-1', name: 'acme.atlassian.net' }], reason: null }
+    fakes.set('jira.sites', () => ({ places: [acme, birch] }))
     fakes.set('jira.list', () => ({ state: { kind: 'choose-site' }, inWork: [], newer: 0, epic: null }))
     await ask('jira.chooseSite', { projectId: PROJECT, integrationId: 'i-1', siteId: 'c-1' })
     expect(card().changes[0]).toMatchObject({ title: 'The Jira site of demo', rows: [{ label: 'Site', after: 'acme.atlassian.net' }, { label: 'Integration', after: 'Acme' }] })
     expect(textOf(await tool('worfy_call', { channel: 'jira.chooseSite', input: { projectId: PROJECT, integrationId: 'i-1', siteId: 'c-2' } }))).toContain('No Integration of the Project reaches that Jira site')
+    // A site of the other Integration is not reached through this one.
+    expect(textOf(await tool('worfy_call', { channel: 'jira.chooseSite', input: { projectId: PROJECT, integrationId: 'i-1', siteId: 'c-3' } }))).toContain('No Integration of the Project reaches that Jira site')
+    tool = toolOf('turn-2')
+    await ask('jira.chooseSite', { projectId: PROJECT, integrationId: 'i-2', siteId: 'c-3' })
+    expect(card().changes[0]?.rows).toMatchObject([{ label: 'Site', after: 'birch.atlassian.net' }, { label: 'Integration', after: 'Birch' }])
   })
 
   it('no character that hides or turns the text', async () => {

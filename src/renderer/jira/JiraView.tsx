@@ -110,10 +110,18 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
   const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
   /** How many times the person closed the settings the view opened: the Integration or its sign-in may be another. */
   const [round, setRound] = useState(0)
-  /** The Jira site of the Project, and how many times it became another one: the lists of the one before go. */
+  /** The Jira site of the Project, and how many times it became another one: the lists of the one before and the words typed for it go. */
   const [place, setPlace] = useState<{ id: string | undefined; moves: number }>({ id: undefined, moves: 0 })
   const siteId = screen?.site?.id
-  if (siteId !== undefined && siteId !== place.id) setPlace({ id: siteId, moves: place.id === undefined ? place.moves : place.moves + 1 })
+  if (siteId !== undefined && siteId !== place.id) {
+    const moved = place.id !== undefined
+    setPlace({ id: siteId, moves: moved ? place.moves + 1 : place.moves })
+    if (moved) {
+      setSearch(null)
+      setText('')
+      setTypo(null)
+    }
+  }
   // The number of the last call: an answer to an earlier one comes too late for the screen.
   const last = useRef(0)
   const gone = useRef(false)

@@ -7,10 +7,10 @@
 // - A new site is on. Turned off, it is not asked; turned on again, it starts with the last day at the most, so what
 //   came while it was off does not come all at once.
 // - The file is `assistant/jira-sites.json` of worfy's data folder. Before it there was one mark for the whole check:
-//   the sites of the connector that check read go on from that mark (`before`), those of another one from a day back at
-//   the least. The core knows what it was told before by the former id (AttentionEvent.formerId).
+//   the sites of the connector that check read go on from that mark (`before`), those of another one are new. The core knows what it was told before by the former id (AttentionEvent.formerId).
 import { join } from 'node:path'
 import { z } from 'zod'
+import type { Connector } from '../../vendors/claude/connector-check'
 import type { JiraSitesView } from '../../../shared/assistant/settings-view'
 import { CHECK_REASON_MAX } from '../schedule/scheduler'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
@@ -40,7 +40,7 @@ const connectorSchema = z.object({
 export const jiraSitesSchema = z.object({
   connectors: z.record(z.string(), connectorSchema),
   sites: z.record(z.string(), siteSchema),
-  /** From when the sites of a connector there was before this file go on, until it named them; `read`: the check read it. */
+  /** From when the sites of a connector go on that the check may have read before this file, until it named them; `read`: it did. */
   before: z.record(z.string(), z.object({ since: z.number(), read: z.boolean() })).optional(),
 })
 export type JiraSitesState = z.output<typeof jiraSitesSchema>
@@ -62,6 +62,9 @@ export interface JiraTarget extends JiraSiteInfo, Tries {
   succeededAt: number
 }
 
+/** Why a site that is on is not asked: the last list of every connector lacks it, as after another account signed in. */
+export const SITE_NOT_GIVEN = 'no connector gives this site now: check its sign-in in claude.ai → Settings → Connectors'
+
 export class JiraSites {
   private state: JiraSitesState | undefined
 
@@ -75,21 +78,28 @@ export class JiraSites {
     return this.state
   }
 
-  /** What is not on the disk is not taken: a switch that could not be kept must not look switched. */
-  private edit(change: (state: JiraSitesState) => void): void {
+  /**
+   * What is not on the disk is not taken: a switch that could not be kept must not look switched. `anyway`: it is, until
+   * worfy ends, though the write throws.
+   */
+  private edit(change: (state: JiraSitesState) => void, anyway = false): void {
     const next = structuredClone(this.read())
     change(next)
+    if (anyway) this.state = next
     this.store.write(next)
     this.state = next
   }
 
-  /** Takes over the one mark `since` of the check before this file, for the `connectors` there are, in the order it picked from. */
-  begin(connectors: readonly string[], since: number | null): void {
-    this.state ??= this.store.read()
-    if (this.state !== undefined || since === null) return
-    this.edit((state) => {
-      state.before = Object.fromEntries(connectors.map((name, index) => [name, index === 0 ? { since, read: true } : { since: Math.min(since, this.now() - FIRST_CHECK_LOOKBACK_MS), read: false }]))
-    })
+  /**
+   * Takes over the one mark `since` of the check before this file, which read the first connected one of `connectors`: the
+   * others give new sites. While none is connected nobody knows which one it was, so each goes on from the mark. The file
+   * decides, not what is in memory: Settings or an item may have asked for the sites before the first check.
+   */
+  begin(connectors: readonly Pick<Connector, 'name' | 'status'>[], since: number | null): void {
+    if (since === null || this.store.read() !== undefined) return
+    const read = connectors.find((each) => each.status === 'connected')
+    const before = read === undefined ? connectors.map(({ name }) => [name, { since, read: false }] as const) : [[read.name, { since, read: true }] as const]
+    this.edit((state) => void (state.before = Object.fromEntries(before)))
   }
 
   /** The connectors worfy has heard of. */
@@ -169,12 +179,15 @@ export class JiraSites {
     })
   }
 
-  /** A paid try failed: of a site by its id, or of a connector that did not name its sites. */
+  /**
+   * A paid try failed: of a site by its id, or of a connector that did not name its sites. It counts though the disk refuses
+   * it: else each check would pay for the same failure again.
+   */
   failed(what: { site: string } | { connector: string }, reason: string, triedAt: number): void {
     this.edit((state) => {
       const of = 'site' in what ? state.sites[what.site] : (state.connectors[what.connector] ??= {})
       if (of !== undefined) Object.assign(of, { triedAt, failures: (of.failures ?? 0) + 1, reason: reason.slice(0, CHECK_REASON_MAX) } satisfies Tries)
-    })
+    }, true)
   }
 
   triesOf(connector: string): Tries {
@@ -215,9 +228,19 @@ export class JiraSites {
     return Object.fromEntries(Object.entries(sites).filter(([id]) => ids.has(id)))
   }
 
-  /** Whether more than one site is on: only then an item is shown with the name of its site. */
-  several(): boolean {
-    return Object.values(this.reachable()).filter((site) => site.on).length > 1
+  /**
+   * Whether an item of the site `name` is shown with that name: unless it is the only site worfy ever knew, and is on. An open
+   * item outlives the switch and the sign-in of its site, and a key alone could then be taken for one of the other site.
+   */
+  names(name: string | null): boolean {
+    const known = Object.values(this.read().sites)
+    return known.length > 1 || known.some((site) => !site.on || siteName(site) !== name)
+  }
+
+  /** The sites the person turned off, whichever connector gives them now, and those that are on. */
+  switches(): { on: JiraSiteInfo[]; off: JiraSiteInfo[] } {
+    const known = Object.entries(this.read().sites).map(([id, { url, on }]) => ({ id, url, on }))
+    return { on: known.filter((site) => site.on), off: known.filter((site) => !site.on) }
   }
 
   /** Every site with the connectors that give it, for the Chat. */
@@ -229,8 +252,10 @@ export class JiraSites {
   /** What Settings → Assistant shows. */
   view(): JiraSitesView {
     const { connectors } = this.read()
-    const sites = Object.entries(this.reachable()).map(([id, site]) => {
+    // A site that is on and that no connector gives any more stays: what comes there is not read, and Settings say so.
+    const sites = Object.entries(this.read().sites).flatMap(([id, site]) => {
       const own = Object.values(connectors).filter((each) => each.sites?.includes(id) === true)
+      if (own.length === 0) return site.on ? [{ id, name: siteName(site), on: true, reason: SITE_NOT_GIVEN }] : []
       const held = own.every((each) => each.reason !== undefined) ? own[0]?.reason : undefined
       return { id, name: siteName(site), on: site.on, reason: site.on ? (held ?? site.reason ?? null) : null }
     })

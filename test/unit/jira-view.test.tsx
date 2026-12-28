@@ -244,6 +244,22 @@ describe('a Project that reaches several Jira sites (worfy-polish ticket 564)', 
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Export of reports' })).toBeNull())
     expect(rows()).toEqual([])
   })
+
+  it('words typed for one site are not asked of another one', async () => {
+    const acme = { integrationId: 'i-acme', id: 'c-acme', name: 'example.atlassian.net' }
+    answers['jira.list'] = answer({ site: acme })
+    answers['jira.openEpics'] = NO_OPEN
+    await view()
+    type('Orders of Acme')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
+    const searches = () => sent('jira.openEpics').filter((input) => JSON.stringify(input).includes('Orders of Acme')).length
+    await waitFor(() => expect(searches()).toBe(1))
+    type('Orders of Acme, late')
+    answers['jira.list'] = chosen()
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(''))
+    expect(searches()).toBe(1)
+  })
 })
 
 describe('an epic by its key', () => {

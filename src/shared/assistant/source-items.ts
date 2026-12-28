@@ -42,10 +42,10 @@ export type SourceItem = z.output<typeof sourceItemSchema>
 /** The host of a message's link: the site it was written on; null for a link that cannot be read. */
 export const siteOf = (message: Pick<SourceMessage, 'url'>): string | null => (URL.canParse(message.url) ? new URL(message.url).host : null)
 
-/** The name of the Jira site of `item` to show, by its host; null when there is one site only (`several`), or none. */
-export function jiraSiteOf(item: Pick<AttentionItem, 'source' | 'message'>, several: boolean): string | null {
+/** The name of the Jira site of `item` to show, by its host; null when nothing asks for it here (`shown`) nor on the Machine it came from. */
+export function jiraSiteOf(item: Pick<AttentionItem, 'source' | 'message'>, shown: boolean): string | null {
   if (item.source !== 'jira' || item.message === undefined) return null
-  return item.message.site ?? (several ? siteOf(item.message) : null)
+  return item.message.site ?? (shown ? siteOf(item.message) : null)
 }
 
 /**

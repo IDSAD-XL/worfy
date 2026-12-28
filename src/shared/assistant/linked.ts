@@ -70,7 +70,7 @@ export function linkedItemOf(item: WindowItem, mask: (text: string) => string = 
     id: item.id,
     title: cut(title, LINKED_TITLE_MAX),
     source: item.source,
-    sourceLabel: cut(item.sourceLabel, 200),
+    sourceLabel: cut(mask(item.sourceLabel), 200),
     subject: { kind: item.subject.kind, label: cut(mask(item.subject.label), 2_000) },
     kind: item.kind,
     projectId: item.projectId,

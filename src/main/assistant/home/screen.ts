@@ -53,7 +53,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
       title: lineOf(item.title, own?.whole, hide),
       why: item.why === null ? null : hide(item.why),
       source: item.source,
-      sourceLabel: item.sourceLabel,
+      sourceLabel: hide(item.sourceLabel),
       // The id of a message is a text of its source; the others name what Open needs.
       subject: { kind: subject.kind, id: subject.kind === 'message' && foreignOf(item.id) === null ? digestOf(subject.id) : subject.id, label: hide(subject.label), ...(subject.run === undefined ? {} : { run: subject.run }) },
       kind: item.kind,

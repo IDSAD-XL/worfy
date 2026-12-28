@@ -178,7 +178,8 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
     record: (say) => ({
       kind: answeredAt === null ? WAITS : ANSWERED,
       project,
-      source: sourceLabelOf(item.source, site),
+      // The name of a company, as any other text of the source.
+      source: sourceLabelOf(item.source, say(site, DIGEST_LINE_MAX) ?? null),
       ...(urgent ? { urgent: true } : {}),
       ...said(say),
       ...(answeredAt === null ? { since: clockText(at) } : { answered_at: clockText(answeredAt) }),

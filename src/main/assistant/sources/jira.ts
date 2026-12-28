@@ -60,6 +60,9 @@ export function isJiraConnector(name: string): boolean {
 /** The read tool that names the sites of a sign-in. */
 export const JIRA_SITES_TOOL = 'getAccessibleAtlassianResources'
 
+/** The read tool that searches a site: a check without one that succeeded read nothing. */
+export const JIRA_SEARCH_TOOL = 'searchJiraIssuesUsingJql'
+
 /** A Jira site a connector gives: its cloud id, which every tool takes, and its address. */
 export interface JiraSiteInfo {
   id: string
@@ -105,27 +108,55 @@ export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<stri
   }
 }
 
+/** The tools of a Jira connector that take no site: who the user is, the sites there are, the tools there are. */
+const SITELESS_TOOLS: ReadonlySet<string> = new Set(['atlassianUserInfo', JIRA_SITES_TOOL, 'discover'])
+
 /**
- * The site of `off` a call of the Chat names, by the `cloudId` of its input at any depth (the id, the address, or the first
- * word of it, as Atlassian's tools take them) or by the address of a page there; null when it names none (worfy-polish 564).
+ * Whether `tool`, as the model calls it, asks a Jira site: a tool of a claude.ai connector of Jira that takes one. The same
+ * connectors give Confluence, which the switches of the Jira sites say nothing of.
  */
-export function offSiteIn(input: unknown, off: readonly { id: string; name: string }[]): string | null {
-  const siteFor = (text: string, cloudId: boolean): string | null => {
-    const said = text.trim().toLowerCase()
-    const host = /^https?:\/\/([^/?#\s]+)/u.exec(said)?.[1]
-    const found = off.find(({ id, name }) => host === name || (cloudId && (said === id.toLowerCase() || said === name || said === name.split('.')[0])))
-    return found?.name ?? null
-  }
-  const look = (value: unknown, key: string): string | null => {
-    if (typeof value === 'string') return siteFor(value, key === 'cloudId')
-    if (typeof value !== 'object' || value === null) return null
-    for (const [name, each] of Object.entries(value)) {
-      const found = look(each, Array.isArray(value) ? key : name)
-      if (found !== null) return found
+export function asksJiraSite(tool: string): boolean {
+  const [, key, name] = /^mcp__claude_ai_(.+?)__(.+)$/u.exec(tool) ?? []
+  return key !== undefined && name !== undefined && isJiraConnector(`claude.ai ${key.replaceAll('_', ' ')}`) && !SITELESS_TOOLS.has(name) && !/confluence/iu.test(name)
+}
+
+/** Every string in the input of a call, one in a JSON string too; `site`: it stands in a field for the site. */
+function stringsIn(value: unknown, site = false): { text: string; site: boolean }[] {
+  if (typeof value === 'string') {
+    if (/^\s*[[{]/u.test(value)) {
+      try {
+        return [{ text: value, site: false }, ...stringsIn(JSON.parse(value))]
+      } catch {
+        // A text that begins with a bracket.
+      }
     }
-    return null
+    return [{ text: value, site }]
   }
-  return look(input, '')
+  if (typeof value !== 'object' || value === null) return []
+  return Object.entries(value).flatMap(([name, each]) => stringsIn(each, Array.isArray(value) ? site : /^cloud[_-]?ids?$/iu.test(name)))
+}
+
+/** The site of `sites` that `text` names: by its id or its host anywhere in it, in a field for the site by the first word of its host too. */
+function siteIn({ text, site }: { text: string; site: boolean }, sites: readonly JiraSiteInfo[]): JiraSiteInfo | undefined {
+  const said = text.toLowerCase().replace(/%([0-9a-f]{2})/gu, (_whole, code: string) => String.fromCharCode(Number.parseInt(code, 16)))
+  const holds = (word: string, after: string): boolean => new RegExp(`(?<![a-z0-9.-])${word.toLowerCase().replace(/[^a-z0-9-]/gu, '\\$&')}(?!${after})`, 'u').test(said)
+  return sites.find((each) => holds(each.id, '[a-z0-9-]') || holds(siteName(each), '[a-z0-9-]|\\.[a-z0-9]') || (site && said.trim() === siteName(each).split('.')[0]))
+}
+
+/**
+ * Why a call with `input` may not go to Jira while the sites `off` are off: it names one of them (`named`), or it does not
+ * say that it is for one of those that are `on` (null). Null when it may go.
+ */
+export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraSiteInfo[]; off: readonly JiraSiteInfo[] }): { named: string | null } | null {
+  if (off.length === 0) return null
+  const all = stringsIn(input)
+  for (const each of all) {
+    const site = siteIn(each, off)
+    if (site !== undefined) return { named: siteName(site) }
+  }
+  const fields = all.filter((each) => each.site)
+  const isOn = (each: { text: string; site: boolean }): boolean => siteIn(each, on) !== undefined
+  return (fields.length > 0 ? fields.every(isOn) : all.some(isOn)) ? null : { named: null }
 }
 
 /** What the call looks for on `site`: the changes in the user's issues since `since`, from `since` less the overlap. */
