@@ -294,10 +294,13 @@ function main(input) {
 
         const marker = readRedMarker(redMarker)
         const failedAt = marker?.at ?? ""
-        const { run, wide } = gateCommand(path.join(here, "gate.mjs"), isRedFull(marker, headOf(repo)) ? "full" : "fast")
+        const full = isRedFull(marker, headOf(repo))
+        const { run, wide } = gateCommand(path.join(here, "gate.mjs"), full ? "full" : "fast")
+        // A `full` may start what one run at a time may use, so a project has rules for it that this hook cannot know.
+        const byRules = full ? ` Start this \`full\` the way the project's rules say (the lock it runs under, the check of the machine before it), not as a bare command.` : ""
         const what = readOnly
             ? `You edit no file, so do not fix it: say in your answer that the gate is red, where it failed and that the work is not verified, then finish.`
-            : `Run ${run} and fix what it points to before finishing. If it answers "nothing ran" (the changes are gone), ${wide}: only a run that checks something clears red. If it cannot be fixed here, say so instead of reporting the work as done.`
+            : `Run ${run} and fix what it points to before finishing.${byRules} If it answers "nothing ran" (the changes are gone), ${wide}: only a run that checks something clears red. If it cannot be fixed here, say so instead of reporting the work as done.`
         process.stderr.write(`The quality gate is red (failed at ${failedAt}). ${what}${notes ? ` Also: ${notes}` : ""}\n`)
         return 2
     }

@@ -10,6 +10,9 @@
 //         waitMs     how long a live lock is waited for (10 s)
 //         deadOwner  true: a lock whose owner's process is gone is taken over at once, whatever its age
 //         sync       for the tests only, see "the points of a test" below
+//   lockIsHeld(folder, { staleMs, deadOwner })
+//       whether another writer holds the lock now, by the rule a waiter takes it over by. It only reads: for a process
+//       that may not write there.
 //
 // The lock is a folder, made with mkdir (atomic on every file system the Harness runs on), with an `owner` file
 // inside holding the writer's token (pid and random). It is released only by the writer whose token it holds.
@@ -33,6 +36,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { randomBytes } = require("node:crypto")
 
+const STALE_MS = 60_000
 const SYNC_WAIT_MS = 30_000
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const inoOf = (folder) => {
@@ -61,7 +65,20 @@ const processGone = (token) => {
     }
 }
 
-function takeWriteLock(LOCK, { staleMs = 60_000, waitMs = 10_000, deadOwner = false, sync = "" } = {}) {
+/** Whether a lock with this token, `age` ms old, is one its writer left. */
+const isLeft = (token, age, { staleMs, deadOwner }) => age > staleMs || (deadOwner && processGone(token))
+
+function lockIsHeld(LOCK, { staleMs = STALE_MS, deadOwner = false } = {}) {
+    const token = ownerOf(LOCK)
+    try {
+        const age = Date.now() - fs.statSync(token === null ? LOCK : path.join(LOCK, "owner")).mtimeMs
+        return !isLeft(token, age, { staleMs, deadOwner })
+    } catch {
+        return fs.existsSync(LOCK) // being given back or taken over just now, or not there
+    }
+}
+
+function takeWriteLock(LOCK, { staleMs = STALE_MS, waitMs = 10_000, deadOwner = false, sync = "" } = {}) {
     const OWNER = path.join(LOCK, "owner")
     const TOKEN = `${process.pid}-${randomBytes(8).toString("hex")}`
 
@@ -172,7 +189,7 @@ function takeWriteLock(LOCK, { staleMs = 60_000, waitMs = 10_000, deadOwner = fa
         }
         if (ino === null) continue
         // Taken over: try at once. Not taken over (another waiter claimed it, or it changed): wait as for a live lock.
-        if ((age > staleMs || (deadOwner && processGone(token))) && clearStale(token, ino)) continue
+        if (isLeft(token, age, { staleMs, deadOwner }) && clearStale(token, ino)) continue
         if (!waited) {
             waited = true
             // A test may release the lock at this point: try again at once, before the deadline is looked at.
@@ -208,4 +225,4 @@ function takeWriteLock(LOCK, { staleMs = 60_000, waitMs = 10_000, deadOwner = fa
     return { owner: OWNER, release }
 }
 
-module.exports = { takeWriteLock }
+module.exports = { takeWriteLock, lockIsHeld, pause }

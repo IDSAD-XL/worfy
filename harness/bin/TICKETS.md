@@ -81,7 +81,8 @@ Source: …
   takes over the lock of a process that is gone at once, and any lock older than 60 s, whether its owner runs or not: a
   write takes a moment. `show`, `mark`, `-n` and `evidence` without a line to write take no lock, and an agent that
   edits the file by hand takes none either. Older copies of the Harness lock `<ticket file>.lock`; this one waits for that
-  too, and takes its lock there when `<HARNESS_HOME>` cannot be written.
+  too, and takes its lock there when `<HARNESS_HOME>` cannot be written. Such a command still reads `ticket-locks/` and
+  waits for the writer whose lock is there.
 - `Who: <who does it>` — optional: `agent`, or `owner` for a ticket the owner does himself (an acceptance), the
   value may go on after the word (`Who: owner, with the orchestrator.`). A ticket written in another language uses
   its words for the key and for `owner` (lib/input-words.json, `ticketWho` and `ticketWhoOwner`). Only `owner` is
@@ -443,7 +444,9 @@ and shipped → `blocked` and `done`), the tail
 becomes `Blocked reason:` and `PR:`, a footer that says the same word goes, a free-text note of a
 `done` line is dropped and named. It does not guess `Waits:`: it lists the `blocked` tickets without
 it. A line it does not understand — an unknown word, a footer that disagrees with the header, two
-dates or two PRs — is a refusal, and then no file is written at all. `-n` prints the diff only.
+dates or two PRs — is a refusal, and then no file is written at all. A file that changed since `migrate` read it, or
+whose lock another writer holds, is left as it is and named, the others are written: exit 1, run it again. `-n` prints the
+diff only.
 
 **Status** / **State**
 `Status` is the word of the Status line. `State` folds it into one of five values: `done`, `work`

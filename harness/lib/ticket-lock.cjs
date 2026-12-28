@@ -14,31 +14,35 @@
 //   - an older copy of the Harness locks there. When that folder is there, it is waited for and held too, or, left by a
 //     command that is gone, taken over and so removed. The older copy does not see the lock in the Harness home: of the
 //     two, only this one waits;
-//   - the Harness home cannot be written (the sandbox of an agent): the lock is taken there alone.
+//   - the Harness home cannot be written (the sandbox of an agent): the lock is taken there alone. A writer that can
+//     write the home is still waited for: its lock there is read, and one left by a command that is gone holds nobody.
 "use strict"
 
 const fs = require("node:fs")
 const path = require("node:path")
 const { createHash, randomBytes } = require("node:crypto")
 const { harnessHome } = require("../hooks/eval-env.cjs")
-const { takeWriteLock } = require("./write-lock.cjs")
+const { takeWriteLock, lockIsHeld, pause } = require("./write-lock.cjs")
 
-/** `dir`, made when it is not there, when a file can be written in it; else null. */
+/** Whether a file can be written in `dir`, which is made when it is not there. */
 function writable(dir) {
     const probe = path.join(dir, `.probe-${process.pid}-${randomBytes(4).toString("hex")}`)
     try {
         fs.mkdirSync(dir, { recursive: true })
         fs.writeFileSync(probe, "")
     } catch {
-        return null
+        return false
     }
     try {
         fs.unlinkSync(probe)
     } catch {
         /* an empty file is left; the folder can be written */
     }
-    return dir
+    return true
 }
+
+// Who holds a lock no more: a process that is gone, at once (and by write-lock.cjs anyone after 60 s).
+const RULE = { deadOwner: true }
 
 function takeTicketLock(file, { home = harnessHome(), waitMs = 30_000 } = {}) {
     const target = fs.realpathSync.native(file)
@@ -49,14 +53,28 @@ function takeTicketLock(file, { home = harnessHome(), waitMs = 30_000 } = {}) {
         while (held.length) held.pop().release()
     }
     const take = (lock) => {
-        const taken = takeWriteLock(lock, { waitMs: Math.max(0, until - Date.now()), deadOwner: true })
+        const taken = takeWriteLock(lock, { waitMs: Math.max(0, until - Date.now()), ...RULE })
         if (taken) held.push(taken)
         return taken !== null
     }
     try {
-        const folder = writable(path.resolve(home, "ticket-locks"))
-        const own = folder && path.join(folder, `${createHash("sha256").update(target).digest("hex").slice(0, 32)}.lock`)
-        if ((!own || take(own)) && ((own && !fs.existsSync(beside)) || take(beside))) return { release }
+        const folder = path.resolve(home, "ticket-locks")
+        const own = path.join(folder, `${createHash("sha256").update(target).digest("hex").slice(0, 32)}.lock`)
+        if (writable(folder)) {
+            if (take(own) && (!fs.existsSync(beside) || take(beside))) return { release }
+        } else {
+            // `own` can only be read. It is looked at again once `beside` is held: a writer that took it in between may
+            // have found `beside` and wait for it, so that is given back; one that comes later finds `beside`.
+            for (;;) {
+                while (lockIsHeld(own, RULE)) {
+                    if (Date.now() >= until) return null
+                    pause(100)
+                }
+                if (!take(beside)) return null
+                if (!lockIsHeld(own, RULE)) return { release }
+                release()
+            }
+        }
     } catch (e) {
         release()
         throw e

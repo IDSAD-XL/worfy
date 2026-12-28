@@ -1161,8 +1161,10 @@ function evidence() {
 //     the output: done is final, the result section keeps the record;
 //   - Waits is not guessed: the blocked tickets without it are listed.
 // A line it does not understand — an unknown word, a footer that disagrees with the header, two dates or two
-// PRs, a note on a line that is not done — is a refusal: exit 1 with the list, and NO file is written, so a
-// run either moves everything or nothing. A file already in the new format, or without Status, is skipped.
+// PRs, a note on a line that is not done — is a refusal: exit 1 with the list, and NO file is written. After that
+// each file is written under its own lock: one that changed since it was read, or whose lock cannot be had, is left as it
+// is and named, the others are written, exit 1; the next run takes what is left. A file already in the new format, or
+// without Status, is skipped.
 // -n prints the diff and writes nothing.
 function migrate() {
     if (where.length) die(`extra arguments: ${where.join(" ")}\n${USAGE}`)
@@ -1228,7 +1230,13 @@ function migrate() {
     // Each file under its lock, read again: an Evidence line or an edit in worfy may have come since the first reading.
     const left = []
     for (const c of changes) {
-        const lock = lockTicket(c.target)
+        let lock
+        try {
+            lock = takeTicketLock(c.target)
+        } catch (e) {
+            left.push(`${rel(c.target)}: ${e.message}`)
+            continue
+        }
         if (!lock) left.push(HELD(c.target))
         else if (readTicket(c.target).lines.join("\n") !== c.before.join("\n")) left.push(`${rel(c.target)}: changed since migrate read it`)
         else writeTicket(c.target, { ...c.doc, lines: c.after })

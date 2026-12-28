@@ -62,7 +62,7 @@ echo bad >"$R/status.txt"
 out="$(cd "$R" && printf '{"session_id":"cycle-1"}' | GATE_SCOPE=all node "$GATE" fast 2>&1)"; rc=$?
 [ "$rc" -eq 2 ] && ok "red work: gate fast exits 2" || bad "red work: gate fast exit $rc, out: ${out:0:300}"
 stop
-if [ "$rc" -eq 2 ] && [[ "$(cat "$T/err")" == "The quality gate is red"* ]] && [ ! -s "$T/out" ]; then
+if [ "$rc" -eq 2 ] && [[ "$(cat "$T/err")" == "The quality gate is red"* && "$(cat "$T/err")" != *"project's rules"* ]] && [ ! -s "$T/out" ]; then
     ok "red gate: Stop exits 2 with the reason on stderr, the turn goes on"
 else bad "red gate: Stop exit $rc, stdout: $(head -c 200 "$T/out"), stderr: $(head -c 300 "$T/err")"; fi
 
@@ -110,6 +110,7 @@ gate_fast
 stop
 [ "$rc" -eq 2 ] && [[ "$(cat "$T/err")" == *'gate.mjs" full '* ]] && [[ "$(cat "$T/err")" != *'gate.mjs" fast '* ]] && [[ "$(cat "$T/err")" =~ \(failed\ at\ [0-9TZ:-]+\) ]] \
     && ok "a green fast after a red full: the Stop holds the turn and names full" || bad "red full, then fast: Stop exit $rc, stderr: $(head -c 500 "$T/err")"
+[[ "$(cat "$T/err")" == *"the way the project's rules say"*"not as a bare command"* ]] && ok "a red full: the Stop sends to the project's rules for how a full runs" || bad "red full: stderr: $(head -c 700 "$T/err")"
 gate_fast; stop; second=$rc; gate_fast; stop
 [ "$second" -eq 2 ] && [ "$rc" -eq 0 ] && ok "green fast runs over a red full do not start the count of the blocks again" || bad "the count over a red full: $second, then $rc"
 # A red fast over it does not hide it: the green fast after that would clear a red of fast.

@@ -4,8 +4,9 @@
 # and when an older copy of the Harness holds its lock <ticket file>.lock; eight Evidence lines written at one time are all
 # there; the lock of a killed command holds nobody and is not where `git add` of the tickets takes it; show, -n and the
 # matrix of `evidence` do not wait; migrate does not write over a line that came after it read the file; a Harness home that
-# cannot be written does not stop a command; nothing is left next to the ticket; a claim of a done ticket is refused
-# without --force.
+# cannot be written does not stop a command, which still waits for a writer that holds its lock there; migrate names each file
+# it could not lock and writes the others; a lock given back leaves no exit listener; nothing is left next to the ticket; a
+# claim of a done ticket is refused without --force.
 # Run: bash harness/bin/tests/ticket-lock.test.sh; exit code 0 — everything passed.
 # No gh, no profile registry: the tickets root is given with --root, HOME is temporary.
 set -u
@@ -115,6 +116,78 @@ settle "$T/rc-1"
 : >"$T/go"
 wait "$holder"; wait "$second"
 [ "$(cat "$T/rc-1")" = 0 ] && grep -qx 'PR: #7' "$F" && grep -q 'run 1 exit 0' "$F" && ok "a Harness home that cannot be written: the lock next to the ticket is waited for" || bad "home not writable, two writers: $(cat "$T/ev-1"); $(tr '\n' '|' <"$F")"
+
+# --- the locks in the Harness home can be read, not written: a lock another writer holds there counts --------------------
+# A preload that refuses to make what NO_WRITE matches: rights of a folder stop neither root nor a user of Windows.
+cat >"$T/refuse.cjs" <<'JS'
+const fs = require("fs")
+const no = new RegExp(process.env.NO_WRITE)
+for (const name of ["mkdirSync", "writeFileSync"]) {
+    const real = fs[name]
+    fs[name] = (file, ...rest) => {
+        if (no.test(String(file))) throw Object.assign(new Error(`EPERM: operation not permitted, ${file}`), { code: "EPERM" })
+        return real(file, ...rest)
+    }
+}
+JS
+fresh claimed; hold ticket
+{ NO_WRITE=ticket-locks NODE_OPTIONS="--require=$T/refuse.cjs" evidence 1; } & second=$!
+settle "$T/rc-1"
+: >"$T/go"
+wait "$holder"; wait "$second"
+[ "$(cat "$T/rc-1")" = 0 ] && grep -qx 'PR: #7' "$F" && grep -q 'run 1 exit 0' "$F" && clean \
+    && ok "locks that can only be read: the writer that holds one there is waited for, both lines are in the ticket" || bad "read-only locks, two writers: exit $(cat "$T/rc-1"): $(cat "$T/ev-1"); $(tr '\n' '|' <"$F")"
+fresh claimed; hold ticket; kill -9 "$holder"; wait "$holder" 2>/dev/null
+[ -n "$(ls -A "$HARNESS_HOME/ticket-locks")" ] || bad "read-only locks: the killed holder left no lock"
+NO_WRITE=ticket-locks NODE_OPTIONS="--require=$T/refuse.cjs" evidence 1
+[ "$(cat "$T/rc-1")" = 0 ] && grep -q 'run 1 exit 0' "$F" && clean && ok "locks that can only be read: the lock of a killed command there holds nobody" || bad "read-only locks, dead owner: exit $(cat "$T/rc-1"): $(cat "$T/ev-1")"
+tk pr ep 01 '#9' >/dev/null 2>&1
+
+# The other writer comes between the look at its lock and the lock next to the ticket: it sees the second one and waits, so
+# this writer has to give that back. Here it takes its lock at that very moment, and ends when it sees the other gone.
+cat >"$T/between.cjs" <<'JS'
+const fs = require("fs"), path = require("path")
+const [lib, file] = process.argv.slice(2)
+const { takeTicketLock } = require(`${lib}/ticket-lock.cjs`)
+const { mkdirSync, rmSync } = fs
+const seen = []
+takeTicketLock(file).release()                       // the folder of the locks is there
+fs.mkdirSync = (dir, ...rest) => { if (path.basename(path.dirname(String(dir))) === "ticket-locks") seen.push(path.basename(String(dir))); return mkdirSync(dir, ...rest) }
+takeTicketLock(file).release()
+const own = path.join(process.env.HARNESS_HOME, "ticket-locks", seen[0])
+const beside = `${fs.realpathSync.native(file)}.lock`
+let made = 0
+fs.mkdirSync = (dir, ...rest) => {
+    if (String(dir).includes("ticket-locks")) throw Object.assign(new Error("EPERM"), { code: "EPERM" })
+    mkdirSync(dir, ...rest)
+    if (dir === beside && ++made === 1) { mkdirSync(own); fs.writeFileSync(path.join(own, "owner"), `${process.pid}-other`) }
+}
+fs.rmSync = (dir, ...rest) => { rmSync(dir, ...rest); if (dir === beside) rmSync(own, { recursive: true, force: true }) }
+const lock = takeTicketLock(file, { waitMs: 10_000 })
+console.log(`taken ${made} times, ${lock ? "held" : "not held"}, the other's lock ${fs.existsSync(own) ? "is still there" : "gone"}`)
+lock?.release()
+fs.rmSync(own, { recursive: true, force: true })
+JS
+out="$(node "$T/between.cjs" "$HARNESS/lib" "$F" 2>&1)"
+[ "$out" = "taken 2 times, held, the other's lock gone" ] && clean && ok "locks that can only be read: a writer that came in between goes first" || bad "came in between: $out"
+
+# --- migrate cannot lock one of two files: it writes the other and names this one -----------------------------------------
+fresh claimed; awk '{ sub(/^Status: claimed .*/, "**Status:** claimed"); print }' "$F" >"$T/old" && cp "$T/old" "$F" && cp "$T/old" "$E/02-y.md"
+out="$(NO_WRITE='ticket-locks|02-y[.]md[.]lock' NODE_OPTIONS="--require=$T/refuse.cjs" tk migrate --epic ep 2>&1)"; rc=$?
+[ "$rc" = 1 ] && grep -q '^Status: claimed' "$F" && cmp -s "$T/old" "$E/02-y.md" && [[ "$out" == *"1 of 2 files not written"*"02-y.md: cannot take the lock"* && "$out" != *"nothing written"* ]] \
+    && ok "migrate: a file that cannot be locked is named, the other is written" || bad "migrate, one lock refused: exit $rc: $(printf '%s' "$out" | tail -n 4)"
+rm -f "$E/02-y.md"
+
+# --- a long process takes many locks: it keeps no exit listener of one it gave back ----------------------------------------
+out="$(node -e '
+const { takeTicketLock } = require(`${process.argv[1]}/ticket-lock.cjs`)
+const before = process.listenerCount("exit")
+const lock = takeTicketLock(process.argv[2])
+const held = process.listenerCount("exit") - before
+lock.release()
+for (let i = 0; i < 3; i++) takeTicketLock(process.argv[2]).release()
+console.log(`held ${held}, given back ${process.listenerCount("exit") - before}`)' "$HARNESS/lib" "$F" 2>&1)"
+[ "$out" = "held 1, given back 0" ] && ok "a lock given back takes its exit listener with it" || bad "exit listeners: $out"
 
 # --- a claim of a closed ticket ------------------------------------------------------------------------------------------
 fresh done; before="$(cat "$F")"

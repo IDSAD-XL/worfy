@@ -108,7 +108,8 @@ cached, so a red script always runs again. A run during which the worktree chang
 **Holding a turn.** Under Claude Code the hook `Stop` runs no checks; on Codex it runs profile `fast` first, as above
 (except in the main checkout), and `SubagentStop` holds a Subagent the same way, with a count of its own. While the last run in the worktree is red, it holds
 the end of the turn and tells the model to run the Gate (`full` when the red is of a `full` on this commit, else `fast`) and fix what it
-points to. On Windows it gives the command for PowerShell and for Git Bash. A `worfy-reviewer` or `worfy-scout` on
+points to. For a `full` it adds that the run is started the way the Project's rules say, with their lock and their check of the machine.
+On Windows it gives the command for PowerShell and for Git Bash. A `worfy-reviewer` or `worfy-scout` on
 Codex is told to report the red Gate instead, since it edits no file. It does this at most 2 times per session and worktree, and
 a run that clears the red resets the count. After that it lets the turn end and says once that the Gate is still red. An unverified state
 and a code 3 never hold a turn: the model hears about each once per session, the first per worktree, the second per

@@ -21,6 +21,7 @@
 //     checkout's branch; otherwise the first of the Epics in play, as hooks/stage-lines.mjs orders them. With
 //     `parallel: single` of the profile the one implementer works in this checkout too: on a ticket's branch the text
 //     begins with that ticket and its file, for the implementer alone.
+// Of several tickets on one branch it is the claimed one, then one that is not done.
 // The input of a Subagent's hook carries no agent_id and the transcript of the main session (Claude Code 2.1.322),
 // so the hook cannot tell an implementer from the Orchestrator by the input: the place of the work decides.
 //
@@ -399,8 +400,10 @@ async function main() {
     const formed = branch && branch !== "HEAD" ? branchForm(tickets.branch)(branch) : null
     const fits = fitter(isCodexInput(hook))
 
-    // The ticket whose branch is checked out here: by the profile's form, else by the ticket's `Branch:` line.
-    const ticket = (formed && all.find((t) => t?.epic === formed.epic && t?.num === formed.num)) || (branch && branch !== "HEAD" && all.find((t) => t?.branch === branch)) || null
+    // The ticket whose branch is checked out here: by the profile's form, else by the ticket's `Branch:` line. Of several
+    // on one branch, the claimed one, then one that is not done.
+    const mine = [...(formed ? all.filter((t) => t?.epic === formed.epic && t?.num === formed.num) : []), ...(branch && branch !== "HEAD" ? all.filter((t) => t?.branch === branch) : [])]
+    const ticket = mine.find((t) => t.state === "work") ?? mine.find((t) => t.state !== "done") ?? mine[0] ?? null
     let additionalContext
     if (gitDir && commonDir && path.resolve(gitDir) !== path.resolve(commonDir)) {
         // A linked worktree: an implementer's when its branch is a ticket's.

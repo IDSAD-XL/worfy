@@ -364,6 +364,14 @@ single
 [[ "$c" == "This project has one checkout"*"It is on fix-the-list, the branch of ticket ep2/01: "*"# Wave brief: ep2"* ]] \
     && ok "after-compact: parallel single, a branch named by the change: its ticket and its epic" \
     || bad "after-compact: single on a branch of a Branch: line: rc=$arc err=[$(cat "$T/aerr")] ctx=[${c:0:500}]"
+# A branch several tickets name: the one in work, not the closed one or the open one the list has first.
+printf '# 09 — closed on the same branch\n\nStatus: done 2026-01-01T00:00Z\nBranch: fix-the-list\n' >"$CP/.scratch/ep1/issues/09-closed.md"
+printf '# 08 — open on the same branch\n\nStatus: open\nBranch: fix-the-list\n' >"$CP/.scratch/ep1/issues/08-open.md"
+single WORFY_EPIC=ep1
+[[ "$c" == "This project has one checkout"*"the branch of ticket ep2/01: "* ]] \
+    && ok "after-compact: a branch of a done, an open and a claimed ticket: the claimed one is named" \
+    || bad "after-compact: a branch of three tickets: rc=$arc err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
+rm -f "$CP/.scratch/ep1/issues/09-closed.md" "$CP/.scratch/ep1/issues/08-open.md"
 git -C "$CP" checkout -q -f main >/dev/null 2>&1
 single
 [[ "$c" == "Context compacted."*"# Wave brief: ep1"* && "$c" != *"parallel: single"* ]] && ok "after-compact: parallel single on the main branch: the brief alone" \

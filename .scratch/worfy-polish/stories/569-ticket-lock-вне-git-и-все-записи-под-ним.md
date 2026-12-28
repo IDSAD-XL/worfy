@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 569 · PR: - · Language: ru
 
 ## 2. Lock лежит в Harness home
 
-Code: `harness/lib/ticket-lock.cjs:43-66` · key lines: 59
+Code: `harness/lib/ticket-lock.cjs:47-84` · key lines: 62
 
 ```js
 function takeTicketLock(file, { home = harnessHome(), waitMs = 30_000 } = {}) {
@@ -22,14 +22,28 @@ function takeTicketLock(file, { home = harnessHome(), waitMs = 30_000 } = {}) {
         while (held.length) held.pop().release()
     }
     const take = (lock) => {
-        const taken = takeWriteLock(lock, { waitMs: Math.max(0, until - Date.now()), deadOwner: true })
+        const taken = takeWriteLock(lock, { waitMs: Math.max(0, until - Date.now()), ...RULE })
         if (taken) held.push(taken)
         return taken !== null
     }
     try {
-        const folder = writable(path.resolve(home, "ticket-locks"))
-        const own = folder && path.join(folder, `${createHash("sha256").update(target).digest("hex").slice(0, 32)}.lock`)
-        if ((!own || take(own)) && ((own && !fs.existsSync(beside)) || take(beside))) return { release }
+        const folder = path.resolve(home, "ticket-locks")
+        const own = path.join(folder, `${createHash("sha256").update(target).digest("hex").slice(0, 32)}.lock`)
+        if (writable(folder)) {
+            if (take(own) && (!fs.existsSync(beside) || take(beside))) return { release }
+        } else {
+            // `own` can only be read. It is looked at again once `beside` is held: a writer that took it in between may
+            // have found `beside` and wait for it, so that is given back; one that comes later finds `beside`.
+            for (;;) {
+                while (lockIsHeld(own, RULE)) {
+                    if (Date.now() >= until) return null
+                    pause(100)
+                }
+                if (!take(beside)) return null
+                if (!lockIsHeld(own, RULE)) return { release }
+                release()
+            }
+        }
     } catch (e) {
         release()
         throw e
@@ -43,7 +57,7 @@ function takeTicketLock(file, { home = harnessHome(), waitMs = 30_000 } = {}) {
 - Почему здесь: ticket требует lock вне папки Ticket-ов. Workflow folder может не быть git-репозиторием, поэтому папка `.git` не подходит.
 - Без него: прерванная команда оставляла бы `.lock/owner` там, где его берёт `git add`.
 - Требование: [Что делаем](../issues/569-ticket-lock-вне-git-и-все-записи-под-ним.md#что-делаем)
-- Риски и пробелы test-ов: прежняя копия Harness нового места не видит: ждёт только новая. Когда Harness home закрыт для записи, lock берётся рядом с Ticket-ом, как раньше.
+- Риски и пробелы test-ов: прежняя копия Harness нового места не видит: ждёт только новая. Когда Harness home закрыт для записи, lock берётся рядом с Ticket-ом, как раньше, а lock другого процесса в Harness home только читается, и его ждут.
 
 ## 3. Правка в окне worfy ждёт `ticket`
 
@@ -101,20 +115,26 @@ Code: `harness/skills/owner-check/record.cjs:116-127` · key lines: 117
 
 ## 5. `ticket migrate` не пишет поверх новой строки
 
-Code: `harness/bin/ticket:1228-1235` · key lines: 1233
+Code: `harness/bin/ticket:1230-1243` · key lines: 1241
 
 ```js
     // Each file under its lock, read again: an Evidence line or an edit in worfy may have come since the first reading.
     const left = []
     for (const c of changes) {
-        const lock = lockTicket(c.target)
+        let lock
+        try {
+            lock = takeTicketLock(c.target)
+        } catch (e) {
+            left.push(`${rel(c.target)}: ${e.message}`)
+            continue
+        }
         if (!lock) left.push(HELD(c.target))
         else if (readTicket(c.target).lines.join("\n") !== c.before.join("\n")) left.push(`${rel(c.target)}: changed since migrate read it`)
         else writeTicket(c.target, { ...c.doc, lines: c.after })
         lock?.release()
 ```
 
-- Что делает: берёт lock каждого файла, читает файл ещё раз и пропускает его, если он изменился; тогда команда заканчивается с exit code 1.
+- Что делает: берёт lock каждого файла, читает файл ещё раз и пропускает его, если он изменился или lock не взять; тогда команда заканчивается с exit code 1.
 - Почему здесь: заголовок Ticket-а требует, чтобы все записи шли под lock-ом, а `ticket evidence` пишет и в файлы со старой шапкой.
 - Без него: `migrate` вернул бы файл к тому, каким прочитал его в начале.
 - Требование: [Что делаем](../issues/569-ticket-lock-вне-git-и-все-записи-под-ним.md#что-делаем)
@@ -161,7 +181,7 @@ Code: `harness/hooks/gate.mjs:1128-1137` · key lines: 1132
 
 ## 8. Команда для PowerShell
 
-Code: `harness/hooks/stop.mjs:323-332` · key lines: 329
+Code: `harness/hooks/stop.mjs:326-335` · key lines: 332
 
 ```js
 export function gateCommand(gate, profile, platform = process.platform) {
@@ -184,7 +204,7 @@ export function gateCommand(gate, profile, platform = process.platform) {
 
 ## 9. После compaction implementer слышит свой Ticket
 
-Code: `harness/hooks/after-compact.mjs:333-342` · key lines: 336
+Code: `harness/hooks/after-compact.mjs:334-343` · key lines: 337
 
 ```js
 async function singleTicket(cwd, ticket, branch) {
@@ -207,7 +227,7 @@ async function singleTicket(cwd, ticket, branch) {
 
 ## 10. Что сознательно не меняли
 
-Ожидание и съём чужого lock-а в `write-lock.cjs` прежние. `show`, `mark`, `-n` и `ticket evidence` без записи lock не берут. ADR-0123 не тронут, хотя его пункт о записи в Silent mode теперь неполон: поправку ADR решает Orchestrator.
+Ожидание и съём чужого lock-а в `write-lock.cjs` прежние. `show`, `mark`, `-n` и `ticket evidence` без записи lock не берут. Команда gate для `full` прежняя: Stop hook только отсылает за порядком запуска к правилам Project-а, потому что сам их не знает.
 
 - Требование: [Что делаем](../issues/569-ticket-lock-вне-git-и-все-записи-под-ним.md#что-делаем)
 
@@ -221,7 +241,7 @@ async function singleTicket(cwd, ticket, branch) {
 
 ### 1. Команду `ticket` прервали через Ctrl+C посреди записи. Где останется lock и кто его уберёт?
 Ответ: В Harness home, поэтому `git add` его не увидит. Следующая запись в тот же Ticket заметит, что процесса нет, и заберёт lock сразу.
-Строки: `harness/lib/ticket-lock.cjs:52-59`
+Строки: `harness/lib/ticket-lock.cjs:55-64`
 
 ### 2. Почему worfy не ждёт lock так же, как `ticket`, одним вызовом на 30 секунд?
 Ответ: Этот вызов останавливает поток. В `ticket` ждать больше нечему, а в main процессе worfy встали бы все окна.
