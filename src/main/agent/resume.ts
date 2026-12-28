@@ -12,9 +12,10 @@
 // one is refused: the Session stays readable, and a New session starts the conversation over under the Project's.
 import { RESUME_LABELS, type ResumeRefusal, type ResumeVerdict } from '../../shared/ipc/sessions'
 import type { LiveSession } from '../../shared/ipc/claude-home'
-import type { SessionState } from '../../shared/agent/events'
+import { tasksWouldEnd } from '../../shared/agent/background-tasks'
 import { sameSessionAccount, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
+import type { Session } from './session'
 
 /**
  * The check of the account (worfy-accounts ticket 06): the Session's Vendor, the account its Node records (null: none,
@@ -68,7 +69,15 @@ function sessionAccountOfRecord(node: SessionAccount | null, transcript: { accou
   return transcript.account === undefined ? null : { account: transcript.account, signInFingerprint: null }
 }
 
-/** Why a Session in this state may not be closed, or null when it may: a running turn is interrupted first. */
-export function closeRefusal(state: SessionState): string | null {
-  return state === 'busy' ? 'The Session is in a turn: Interrupt it before closing' : null
+/**
+ * Why a person's action that ends the Session's process — Close, "New Orchestrator Session" (`what`) — may not go on now,
+ * or null when it may (worfy-polish ticket 539). A turn that works is interrupted first; one that only waits for the
+ * person's answer is not in the way. Live background tasks end with the process (ADR-0029), so the person says yes to
+ * them: `endTasks` is how many they agreed to end, and more than that ask again. worfy's own closes (Autopilot, a scheduled
+ * run, a Project removed or moved to another account, the quit) decide for themselves and do not come here.
+ */
+export function closeRefusal(session: Pick<Session, 'turnWorks' | 'backgroundTasks'>, what: string, endTasks = 0): string | null {
+  if (session.turnWorks) return 'The Session is in a turn: Interrupt it before closing'
+  const count = session.backgroundTasks().length
+  return count > endTasks ? tasksWouldEnd(count, what) : null
 }

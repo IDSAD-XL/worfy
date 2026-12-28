@@ -14,6 +14,15 @@
 //   moves past it before its run starts, and only once nothing can fail between that and its place in the queue, or its
 //   «Missed» line is written: a failure before leaves the date due, and it is tried again. On `suspend` the timer stands
 //   until `resume`. Dates tried again keep the reason first found for them («worfy closed», «Mac asleep»).
+// - The clock of the Machine set anew (worfy-polish ticket 528; settle): each look, and each change of the store before it
+//   plans, compares the wall clock with one nobody sets (`steady`). The difference is how far the clock was moved, for
+//   every Schedule at once. A handledUntil that lies in the future then goes back to the last look, by the clock as it is
+//   now, and the dates from then on go by the rules above; the Schedule keeps the marks from before (Schedule.takenBack). When
+//   the clock jumps ahead and has such a mark behind it, the clock was only behind for a while: the mark is given back, so
+//   no date runs that the Schedule was made after, was paused at or skipped. A date with a run in the history, or one
+//   waiting its turn, gets no second one, whatever clock it ran by. At a start nothing tells how far the clock was moved:
+//   a mark in the future goes back to now, and a former one that has passed counts again. The scheduler looks at least
+//   once an hour while any Schedule is not paused, a Finished one too: only a look finds its mark in the future.
 // - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
 //   (worfy quits), starts nothing; at the quit such a date gets its line «Missed (1)», worfy closed. A run whose checks
 //   go on past the quit writes its own line in the place of that one: a date has one line. A Project that is paused
@@ -48,6 +57,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
 import { scheduleOfRun, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { CLOCK_SLACK_MS } from '../../shared/agent/limits'
 import type { RunNotice, RunResume, RunStarted } from './run'
 import type { ScheduleStore } from './store'
 
@@ -104,7 +114,7 @@ export interface RunKeepAwake {
 }
 
 export interface ScheduleSchedulerDeps {
-  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'putRun' | 'pause' | 'history'>
+  store: Pick<ScheduleStore, 'list' | 'stateOf' | 'markHandled' | 'takeBack' | 'giveBack' | 'putRun' | 'pause' | 'history'>
   runs: SchedulerRuns
   /** Whether the Project is paused (readPaused); never throws. */
   projectPaused(projectId: string): boolean
@@ -114,6 +124,8 @@ export interface ScheduleSchedulerDeps {
   departing?(): boolean
   /** main's clock, ms. */
   now(): number
+  /** A clock nobody sets, ms from any moment (default: performance.now, which goes on while the Mac and Windows sleep). */
+  steady?(): number
   /**
    * The checks of ADR-0108 for the Session of a run a restart cut off, at `startedAt` (the start of main): the
    * continuation of its Session when they let it go on, null when not. Without it, no run goes on after a restart.
@@ -170,8 +182,10 @@ export function onScheduledRunsInFlight(listener: () => void): () => void {
   return () => flights.off('changed', listener)
 }
 
-/** The dates of `rule` after `after` up to `now`: how many, the first and the latest; null when none. */
-export function datesUpTo(rule: RecurrenceRule, after: number, now: number): DueDates | null {
+const NO_DATES: ReadonlySet<number> = new Set()
+
+/** The dates of `rule` after `after` up to `now`, but for those in `ran`: how many, the first and the latest; null when none. */
+export function datesUpTo(rule: RecurrenceRule, after: number, now: number, ran: ReadonlySet<number> = NO_DATES): DueDates | null {
   let count = 0
   let first = 0
   let latest = 0
@@ -180,12 +194,13 @@ export function datesUpTo(rule: RecurrenceRule, after: number, now: number): Due
     const batch = nextOccurrences(rule, cursor, BATCH)
     for (const date of batch) {
       if (date > now) return count === 0 ? null : { count, first, latest }
+      cursor = date
+      if (ran.has(date)) continue
       if (count === 0) first = date
       count += 1
       latest = date
     }
     if (batch.length < BATCH) return count === 0 ? null : { count, first, latest }
-    cursor = latest
   }
 }
 
@@ -199,18 +214,21 @@ const endOf = ({ outcome, endedAt, closing }: ScheduledRun): { kind: string | nu
 }
 /** Whether a line ended a run that failed: Error or Timed out. */
 const failed = (line: ScheduledRun): boolean => ['error', 'timed-out'].includes(endOf(line).kind ?? '')
+/** Whether a line is the run of its date: one that went on, ended or tried to. A Run now has no date; a Skipped or a Missed one had no run. */
+const ranItsDate = (line: ScheduledRun): boolean => line.kind !== 'run now' && !['skipped', 'missed'].includes((line.outcome ?? line.closing?.outcome)?.kind ?? '')
 /** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not, nor one the server failed. */
 const ran = (line: ScheduledRun): boolean => ![null, 'skipped', 'missed', 'server-failed'].includes(endOf(line).kind)
 
 /**
  * How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first); those that ended
- * by `resumedAt`, the last Resume, do not count.
+ * by `resumedAt`, the last Resume, do not count. Nor does one that ended after `now`: the clock was ahead then
+ * (worfy-polish ticket 528).
  */
-export function failuresInRow(history: readonly ScheduledRun[], resumedAt = -Infinity): number {
+export function failuresInRow(history: readonly ScheduledRun[], resumedAt = -Infinity, now = Infinity): number {
   let count = 0
   for (const line of history) {
     const { at } = endOf(line)
-    if (!ran(line) || (at !== null && at <= resumedAt)) continue
+    if (!ran(line) || (at !== null && (at <= resumedAt || at > now))) continue
     if (!failed(line)) return count
     count += 1
   }
@@ -223,8 +241,20 @@ interface Deadline {
   timingOut: boolean
 }
 
+/** One look at the clocks: the wall clock, the steady one, and since when, by the wall clock, it was not moved (the start of main, or the last jump). */
+interface Look {
+  at: number
+  steady: number
+  since: number
+}
+
 export class ScheduleScheduler {
   private timer: unknown = null
+  /** The last look at the clocks; null before the first (settle). */
+  private look: Look | null = null
+  private settling = false
+  /** The Schedules whose mark could not be moved as the clock was, each with the look it is to be moved from: their dates wait for the next try. */
+  private unsettled = new Map<string, Look | null>()
   private started = false
   private asleep = false
   /** The runs under way, by Schedule. */
@@ -258,6 +288,8 @@ export class ScheduleScheduler {
     if (this.started) return
     this.started = true
     this.unsubscribe = this.deps.onChange?.(() => this.plan()) ?? null
+    this.look = null
+    this.settle()
     const startedAt = this.deps.now()
     for (const schedule of this.list()) {
       let history: ScheduledRun[]
@@ -431,11 +463,14 @@ export class ScheduleScheduler {
   plan(): void {
     this.clear()
     if (!this.started || this.asleep) return
+    if (this.settling) return
+    this.settle()
     if (this.departing()) return this.tickIn(QUIT_LOOK_MS)
     const now = this.deps.now()
-    let next = Infinity
+    let next = this.unsettled.size > 0 ? now + RETRY_MS : Infinity
     for (const schedule of this.list()) {
-      if (!this.mayRun(schedule)) continue
+      if (schedule.paused === null) next = Math.min(next, now + MAX_TIMER_MS)
+      if (!this.mayRun(schedule) || this.unsettled.has(schedule.id)) continue
       const date = nextOccurrences(schedule.rule, schedule.handledUntil, 1)[0]
       if (date !== undefined) next = Math.min(next, date)
     }
@@ -479,8 +514,11 @@ export class ScheduleScheduler {
    */
   private tick(from: TickSource): void {
     if (!this.started || this.asleep) return
+    this.settle(from === 'resume')
     const now = this.deps.now()
     for (const [scheduleId, deadline] of this.deadlines) {
+      // Its 2 hours were counted by a clock that was ahead: they count from now at the latest.
+      deadline.at = Math.min(deadline.at, now + RUN_LIMIT_MS)
       if (deadline.timingOut || deadline.at > now) continue
       deadline.timingOut = true
       this.log(`[schedules] ${scheduleId}: the run went past 2 hours`)
@@ -491,6 +529,7 @@ export class ScheduleScheduler {
     this.letGo()
     this.failedAt = null
     for (const schedule of this.list()) {
+      if (this.unsettled.has(schedule.id)) continue
       try {
         this.due(schedule, now, from)
         this.failing.delete(schedule.id)
@@ -505,28 +544,109 @@ export class ScheduleScheduler {
     this.plan()
   }
 
+  /**
+   * Learns how far the wall clock was moved since the last look, and moves the marks of the Schedules with it, before
+   * anything is planned or run by them. A jump is one of more than CLOCK_SLACK_MS. `woke`: the system slept meanwhile, and a
+   * steady clock that stood in the sleep would show it as a jump ahead.
+   */
+  private settle(woke = false): void {
+    if (this.settling) return
+    this.settling = true
+    try {
+      const now = this.deps.now()
+      const steady = (this.deps.steady ?? (() => performance.now()))()
+      const movedSince = (look: Look): number => now - look.at - (steady - look.steady)
+      const before = this.look
+      this.look = { at: now, steady, since: before === null || Math.abs(movedSince(before)) > CLOCK_SLACK_MS ? now : before.since }
+      const left = new Map<string, Look | null>()
+      for (const schedule of this.list()) {
+        // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
+        const look = this.unsettled.has(schedule.id) ? (this.unsettled.get(schedule.id) ?? null) : before
+        const moved = look === null ? null : movedSince(look)
+        try {
+          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? look.at + moved : now)
+          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0)
+        } catch (error) {
+          left.set(schedule.id, woke ? null : look)
+          this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
+        }
+      }
+      this.unsettled = left
+    } finally {
+      this.settling = false
+    }
+  }
+
+  /** The clock was set back, or was ahead when worfy ran last: the dates after `looked` are still to come, but for those that had their run. */
+  private takeBack(schedule: Schedule, looked: number): void {
+    const until = this.pastRuns(schedule, looked, this.ranDates(schedule.id))
+    if (until >= schedule.handledUntil) return
+    this.log(`[schedules] ${schedule.id}: the clock was set back: its dates count from ${new Date(until).toISOString()} again`)
+    this.deps.store.takeBack(schedule.id, until)
+  }
+
+  /**
+   * The clock jumped ahead by `moved` since `look` (null: not known). A mark taken back that has passed by the new clock
+   * holds again: the clock was behind for a while. One the person made by the clock that was behind (a new Schedule, a
+   * Resume, another rule) moves along with it: the dates in between were before their click. Every click is followed by a
+   * look at once, so a mark after `look` was made by the clock as it is now, and stays.
+   */
+  private wentAhead(schedule: Schedule, now: number, look: Look | null, moved: number): void {
+    const { takenBack = [], handledUntil, rule } = schedule
+    if (takenBack.length > 0) {
+      if (takenBack.some((mark) => mark.handledUntil <= now + CLOCK_SLACK_MS)) this.deps.store.giveBack(schedule.id, now + CLOCK_SLACK_MS)
+      return
+    }
+    if (look === null || handledUntil < look.since || handledUntil > look.at || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
+    this.deps.store.markHandled(schedule.id, handledUntil + moved)
+  }
+
+  /** The dates of the Schedule that had their run, or wait for its turn. */
+  private ranDates(scheduleId: string): ReadonlySet<number> {
+    const waiting = [...this.launching].flatMap((each) => (each.scheduleId === scheduleId ? [each.plannedAt] : []))
+    return new Set([...waiting, ...this.deps.store.history(scheduleId).filter(ranItsDate).map(({ plannedAt }) => plannedAt)])
+  }
+
+  /** `until`, moved past the dates right after it that had their run: the next date is one still to run. */
+  private pastRuns({ rule }: Schedule, until: number, ran: ReadonlySet<number>): number {
+    let past = until
+    for (;;) {
+      const next = nextOccurrences(rule, past, 1)[0]
+      if (next === undefined || !ran.has(next)) return past
+      past = next
+    }
+  }
+
   /** The dates of one Schedule up to now. */
   private due(schedule: Schedule, now: number, from: TickSource): void {
     if (!this.mayRun(schedule)) return
-    const dates = datesUpTo(schedule.rule, schedule.handledUntil, now)
-    if (dates === null) return
+    const passed = datesUpTo(schedule.rule, schedule.handledUntil, now)
+    if (passed === null) return
+    // Only a clock that was ahead leaves a run of a date that is still to come.
+    const ran = this.ranDates(schedule.id)
+    const until = this.pastRuns(schedule, passed.latest, ran)
+    const dates = datesUpTo(schedule.rule, schedule.handledUntil, now, ran)
+    if (dates === null) {
+      this.deps.store.markHandled(schedule.id, until)
+      return
+    }
     // In flight before the date is marked dealt with: a Once is Finished from then on, while its run is still to come
     // (worfy-schedules ticket 11). A run queued keeps the count until it ends (enqueue); anything else gives it back here.
     flight(1)
     let queued = false
     try {
-      queued = this.dealWith(schedule, dates, now, from)
+      queued = this.dealWith(schedule, dates, until, now, from)
     } finally {
       if (!queued) flight(-1)
     }
   }
 
-  /** The dates of one Schedule found due; answers whether a run was queued. */
-  private dealWith(schedule: Schedule, { count, first, latest }: DueDates, now: number, from: TickSource): boolean {
+  /** The dates of one Schedule found due, dealt with up to `until`; answers whether a run was queued. */
+  private dealWith(schedule: Schedule, { count, first, latest }: DueDates, until: number, now: number, from: TickSource): boolean {
     // Dealt with only after what may fail (the history, the «Missed» line), or the date would be lost; and right before
     // its run is queued, which cannot fail: a mark that fails queues nothing, so a date never gets a second run.
     const handled = (): void => {
-      this.deps.store.markHandled(schedule.id, latest)
+      this.deps.store.markHandled(schedule.id, until)
       this.reasons.delete(schedule.id)
     }
     // A try after a failed one comes from the timer: the reason is the one its first try found.
@@ -649,7 +769,7 @@ export class ScheduleScheduler {
     try {
       const before = this.deps.store.list().find((each) => each.id === scheduleId)
       if (before === undefined || before.paused !== null) return
-      if (failuresInRow(this.deps.store.history(scheduleId), before.resumedAt) < FAILURES_TO_PAUSE) return
+      if (failuresInRow(this.deps.store.history(scheduleId), before.resumedAt, this.deps.now()) < FAILURES_TO_PAUSE) return
       this.deps.store.pause(scheduleId, { kind: 'failures' })
       this.log(`[schedules] ${scheduleId}: paused after ${FAILURES_TO_PAUSE} failed runs`)
       this.deps.runs.tell(scheduleId, { kind: 'paused-after-failures' }, line.id)

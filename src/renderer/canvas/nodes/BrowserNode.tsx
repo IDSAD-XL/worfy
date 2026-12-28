@@ -87,20 +87,25 @@ function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; ur
   // would settle its profile by the rule for old Browsers (browserProfileChoice).
   const screenReadOnly = useReadOnly()
   const readOnly = screenReadOnly ?? (noProfile ? 'Choose a profile first' : null)
-  /** What is being typed, while the bar has the focus; null otherwise. */
+  /** What was typed and not sent, while the bar has the focus; null otherwise. A navigation of the page does not touch it. */
   const [draft, setDraft] = useState<string | null>(null)
-  /** The address sent last and the Node's address then: shown until the Node's address changes. */
+  /**
+   * The address sent last and the Node's address then: shown until the Node's address changes, or main has answered.
+   * Gone from then on, so a page that comes back to the older address shows that one (worfy-polish ticket 536).
+   */
   const [sent, setSent] = useState<{ address: string; over: string | null } | null>(null)
   const [invalid, setInvalid] = useState(false)
-  const shown = sent !== null && sent.over === url ? sent.address : url
+  if (sent !== null && sent.over !== url) setSent(null)
+  const shown = sent?.address ?? url
 
   const go = (input: HTMLInputElement) => {
-    const next = addressUrl(draft ?? '')
+    const next = addressUrl(draft ?? shown ?? '')
     if (next === null) {
       setInvalid(true)
       return
     }
-    setSent({ address: next, over: url })
+    const now = { address: next, over: url }
+    setSent(now)
     setDraft(null)
     input.blur()
     // The page is drawn elsewhere: main sends it there (`framesOf` — its Project).
@@ -108,6 +113,8 @@ function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; ur
     else navigateBrowserPage(id, next)
     const kept = next === url ? Promise.resolve() : ops.apply({ op: 'patchData', id, data: { url: next } })
     void kept.then((refused) => {
+      // The Node has main's answer: the bar shows the Node again, also when the page went on to another address meanwhile.
+      setSent((last) => (last === now ? null : last))
       // An address main refused is not in the Node: awake, the page would open the old one.
       if (asleepIn !== null && typeof refused !== 'string') wakeBrowser(asleepIn, id)
     })
@@ -127,14 +134,15 @@ function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; ur
       title={readOnly ?? undefined}
       onFocus={(event) => {
         if (readOnly !== null) return
-        setDraft(event.currentTarget.value)
-        event.currentTarget.select()
+        if (draft === null) event.currentTarget.select()
       }}
       onChange={(event) => {
         setInvalid(false)
         setDraft(event.currentTarget.value)
       }}
-      onBlur={() => {
+      onBlur={(event) => {
+        // The window lost the focus, not the bar: what was typed waits for the person to come back.
+        if (document.activeElement === event.currentTarget) return
         setDraft(null)
         setInvalid(false)
       }}

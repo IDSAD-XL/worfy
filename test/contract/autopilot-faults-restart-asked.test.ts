@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { onJournalLine, reopenRun } from '../../src/main/autopilot/journal'
 import type { Autopilot, AutopilotDeps, RunJournalLike } from '../../src/main/autopilot/run'
-import { resumableAfter, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { formatJournalLine, journalFileName, type JournalEvent, type SuspendCause } from '../../src/shared/autopilot/journal'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import { checkRecovery } from '../autopilot-invariants'
@@ -947,7 +947,7 @@ describe('a Run a restart cut off before its first Wave, given the Tickets of a 
     expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01'] }])
     // The state in this app and the journals for the next one say the same.
     expect(await autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [1, 2] })
-    expect(resumableAfter([h.journal(1), h.journal(2)])).toMatchObject({ epic: EPIC, resumable: ['01', '02'] })
+    expect(leftOvers([h.journal(1), h.journal(2)])[0]).toMatchObject({ epic: EPIC, resumable: ['01', '02'] })
   })
 
   it('a Run of another Epic takes none of them, though it has a claimed Ticket of the same number', async () => {
@@ -1210,6 +1210,28 @@ describe('a far wait for the Limits a restart overtook (worfy-polish ticket 315)
     const { autopilot } = await startApp(h)
     await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the start')
     expect(autopilot.state(PROJECT)).toMatchObject({ waitingFor: 'limits', limitsWindow: 'seven_day' })
+    await autopilot.forceStop(PROJECT)
+  })
+
+  it('the 7-day window was reset early while worfy was closed: the Run goes on at once; refused still, it waits', async () => {
+    const { h } = await farWait()
+    await leave(h)
+    let free = false
+    const { limits } = depsOf(h)
+    const refusedAt = h.clock.now
+    const state = limits!.state
+    depsOf(h).limits = { ...limits!, state: (projectId) => (free ? { windows: { seven_day: { utilization: 0.1, resetsAt: null, status: null, receivedAt: refusedAt + 1_000, source: 'usage' } } } : state(projectId)) }
+    const first = await startApp(h)
+    await until(() => first.autopilot.state(PROJECT).status === 'waiting', 'the wait after the first start')
+    h.clock.advance(60_000)
+    await settled()
+    expect(first.autopilot.state(PROJECT).status).toBe('waiting')
+    await leave(h)
+    free = true
+    const { autopilot } = await startApp(h)
+    await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the second start')
+    h.clock.advance(60_000)
+    await waveSent(h, 2)
     await autopilot.forceStop(PROJECT)
   })
 

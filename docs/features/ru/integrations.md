@@ -244,6 +244,12 @@ Accounts.» Записи, которые Project ещё держит об Integr
   различал их.
 - Tool, чей вход сервис отверг, отвечает «Sign-in needed: <метка>. Ask the user to sign in in worfy.», а не молчит.
   Обновлённый access token Restart Session не требует.
+- Tool Integration может работать до 10 минут, одинаково в Session Claude Code и Codex; сервис по адресу, который 5 минут
+  совсем ничего не присылает, считается оборванным соединением. Когда связь с сервисом обрывается до ответа, агент узнаёт
+  об этом сразу: «<метка>: the connection to the service was cut before its answer. The service may have run the call all
+  the same: check before you repeat it.» Второе предложение стоит после каждой такой ошибки, `fetch failed` и `terminated`
+  тоже, кроме запроса, который точно не ушёл: имя host-а не нашлось, host отказал в соединении или открывал его слишком
+  долго.
 - Refresh, на который сервис не смог ответить (5xx, оборванное соединение, страница 403 от proxy или VPN, страница без
   token-а), — не отвергнутый вход; отвергнутый — только отказ OAuth (`invalid_grant`, `invalid_client`,
   `unauthorized_client`). Tool отвечает «<метка>: the sign-in could not be refreshed: … The sign-in is kept; try again
@@ -311,6 +317,13 @@ Run идёт дальше по своим правилам ошибок.
   получают свои ответы, и оно закрывается после последнего из них. worfy шлёт вызов повторно, только когда сервис
   ответил, что забыл session (404), то есть вызова не выполнял. Любой другой неудачный вызов сервис мог выполнить, и
   повторять ли его, решает агент.
+- **Оборванный ответ кончает свой вызов.** Сервис может отвечать потоком событий. Если поток оборван или закрыт до ответа,
+  неудачей кончается только этот вызов, и чтение списка tool-ов тоже. Если сервис давал событиям id, worfy сначала просит
+  продолжить с последнего; вызов кончается, когда сервис не продолжает потоки или не принимает вход, после двух неудачных
+  попыток подряд (ошибка HTTP, redirect на другой origin, нет соединения) или когда продолженный поток закончился ни с чем.
+- **Codex ждёт столько же, сколько worfy.** Codex прекращает вызов tool-а через 60 секунд, если ему не сказано другое,
+  поэтому сервер каждой Integration он получает с пределом 11 минут — на минуту больше, чем worfy ждёт сервис. Codex
+  спрашивает о вызовах как раньше. Вызов, который агент отменил, пока worfy ещё читает список tool-ов, до сервиса не доходит.
 - **Сервер, который запустил worfy, кончается вместе со своим соединением.** Когда Integration удалена, когда новое
   соединение заняло место прежнего (после последнего вызова на прежнем) и когда сервер не прошёл `initialize`, worfy
   закрывает его ввод и даёт ему несколько секунд, чтобы закончить. Сервер, который после этого ещё работает, убивается
@@ -431,6 +444,7 @@ Run идёт дальше по своим правилам ошибок.
 | Вход по token-у, token аккаунта `gh` | `src/main/integrations/auth/tokens.ts` |
 | Вход OAuth, listener и страница браузера, окно входа, Sign out; как входит строка из plugin-ов Claude (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | Proxy, фильтр, цена | `src/main/integrations/proxy.ts` |
+| Конец запроса, чей поток оборвался до ответа | `src/main/integrations/cut-answers.ts` |
 | Имена серверов; имена, которые файлы Claude Code дают его собственным серверам; ответы «Always allow» вместе с их сервером | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
 | Какие Integration-ы получает Session: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | Integration-ы Session Claude Code | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
@@ -473,9 +487,11 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/unit/sign-in-windows.test.ts` | Каждый список окон в main обходит окна входа. |
 | `test/unit/integration-server-name.test.ts` | Slug метки, часть id при совпадении, имена, которые список времён до имён не отдаёт никому, «Jira 2» рядом с единственной «Jira», занятое имя Claude Code. |
 | `test/contract/integrations-proxy.test.ts` | Две Integration-ы на одном адресе, каждая со своими данными, одно общее соединение, секрет stdio-сервера в окружении, отменённые вызовы, ошибка HTTP на один вызов рядом с вызовом, который ещё идёт, сменённый секрет, скрытый секрет, который сервис повторил в ответе. |
+| `test/contract/integrations-cut-answer.test.ts` | Поток сервиса, который кончился до ответа: оборван или закрыт, вызов кончается сразу, один и без повтора, открытие соединения и список tool-ов тоже; поток с id событий продолжается и кончает вызов, только когда продолжить его нельзя; какие ошибки говорят, что сервис мог выполнить вызов. |
+| `test/contract/mcp-http.test.ts` | Endpoint worfy для Codex: token-ы, края transport-а, отмена, которая пришла, пока читается список tool-ов, и отмена id, занятого дважды. |
 | `test/contract/integrations-quit.test.ts` | Quit ждёт, пока не кончатся stdio-серверы: сервер, который продолжает работать после закрытия своего stdin, с собственным процессом, сервер, который ещё открывается, сервер, который кончается сам; после начала Quit ни один сервер не запускается. Пока worfy работает: Remove одной Integration из двух, в том числе пока её соединение открывается, соединение, заменённое после неудачного вызова рядом с идущим, сервер, который не прошёл `initialize`, Quit во время Remove; какие процессы убиваются, pid, занятый снова, пропускается. |
 | `test/contract/integrations-claude-session.test.ts` | Session Claude Code получает ровно свои включённые Integration-ы рядом с `worfy-canvas`, список Profile-а не тронут, Autopilot, Turn off for this Session, источник и метка строки; две метки с одним slug-ом: имя после Restart, когда одна выключена, «Always allow» не доходит до другой, строка с Restart; сервер Claude Code с именем Integration, известный до старта, после него или добавленный позже: после Restart о его tool-ах спрашивают, с одной строкой о причине. |
-| `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, ни одного token-а там, где его видит Codex или лог. |
+| `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server, фильтр на endpoint-е, предел Codex на время tool-а, ни одного token-а там, где его видит Codex или лог. |
 | `test/unit/integrations-section.test.tsx` | Строки каждого статуса, фильтр Tools и его цена, галочки, меню «…», подтверждение Remove, Add integration, закрытая через Esc, нажатие мимо или Cancel, неудача после закрытия, «two tool sets» и «Add as integration», Linked machine; строки входа, который идёт, с тремя кнопками, закрытый или неудавшийся вход возвращает прежнюю строку, Test сохранённого token-а; On in, Off here, «Off: not allowed for …»; Accounts скрыт при одном аккаунте и All, виден при двух или при ограничении; подсказка один раз; фокус на On in, когда All убирает строку; tooltip-ы Off here и Autopilot. |
 | `test/unit/add-integration-dialog.test.tsx` | Каталог без Slack, «Use in this Project», уникальная Label, поля token-а, причина, когда token аккаунта gh предложить нельзя, Custom server по http и stdio; поиск, который остаётся виден, пока прокручивается одна область под ним, две группы, пометка «from Claude plugins», строка на host-е списка worfy не дважды, адрес у строки из plugin-ов Claude и его нет у строк worfy; форма строки из plugin-ов Claude спрашивает main до Add, её полный адрес с «Plugin page», её поле token-а, причина, «No sign-in» без поля token-а для публичного сервера, отвергнутый вход называет другие способы; вопрос над заполненной формой, здесь и в Rename, Choose tools и окне token-а; группа «claude.ai only» с аккаунтом Project-а и Browse Claude Marketplace, ничего из этого в Project-е на Codex, шаг Add to claude.ai и что открылось. |
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai против замены Claude Code: `claude mcp add --web` с папкой аккаунта Project-а (у первого аккаунта — без неё), install link при отказе и без binary, страница, которую называет Claude Code, когда принял `--web`, запуск, остановленный на пределе (SIGTERM, затем SIGKILL), отказ для Project-а на Codex, для Project-а, чьего аккаунта уже нет, и для сервиса не из «claude.ai only», аккаунт, который называет подсказка. |

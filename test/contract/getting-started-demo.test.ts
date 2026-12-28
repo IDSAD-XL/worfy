@@ -108,6 +108,8 @@ interface Options {
   connect?: (real: ConnectScript) => ConnectScript
   /** The home folder handed to the code; the test's own by default. */
   home?: string
+  /** The pages of a Project that may lose something when another one opens; none by default. */
+  leaving?: DemoDeps['leaving']
   /** Wraps the opening of the Orchestrator, e.g. to make it fail. */
   open?: (real: DemoDeps['openOrchestrator']) => DemoDeps['openOrchestrator']
 }
@@ -154,6 +156,7 @@ async function app(options: Options = {}) {
     git: demoGit(scriptEnvironment()),
     connect: options.connect ? options.connect(recorded) : recorded,
     projects,
+    leaving: options.leaving ?? (() => Promise.resolve([])),
     openOrchestrator: options.open ? options.open(realOpen) : realOpen,
     state,
     // What a creation cut short left is removed in test/contract/getting-started-remove.test.ts.
@@ -351,6 +354,41 @@ describe('gettingStarted.createDemo', () => {
     expect(again).toEqual(first)
     expect(existsSync(join(home, 'worfy-demo-2'))).toBe(false)
     expect(connectCalls).toEqual([['--no-qmd']])
+  })
+
+  it('leaves the Project on screen while one of its pages may hold unsaved changes: the demo is made, listed and recorded, and the window opens it (worfy-polish ticket 536)', async () => {
+    const theirs = join(scratch, 'their-repo')
+    mkdirSync(theirs)
+    await run('git', ['init', '-q', theirs])
+    let unsaved = true
+    const asked: { projectId: string; made: boolean }[] = []
+    const { createDemo, projects, projectsFile, state } = await app({
+      leaving: (projectId) => {
+        // Asked at the end: the person may type into the page while the demo is made.
+        asked.push({ projectId, made: projects.list().length === 2 })
+        return Promise.resolve(unsaved ? ['a page'] : [])
+      },
+    })
+    const added = await projects.add(theirs)
+    if (added.status !== 'added') throw new Error('not added')
+    const own = added.project.id
+
+    const first = await createDemo()
+    expect(first).toEqual({ ok: true, projectId: expect.any(String) as string, path: join(home, 'worfy-demo'), waits: true })
+    if (!first.ok) return
+    expect(asked).toEqual([{ projectId: own, made: true }])
+    expect(projectsFile()).toMatchObject({ projects: [{ id: own }, { id: first.projectId, localOnly: true }], activeId: own })
+    expect(state.demo()).toMatchObject({ projectId: first.projectId })
+
+    // The demo that is there already, in the list and taken out of it.
+    expect(await createDemo()).toEqual(first)
+    projects.remove(first.projectId)
+    expect(await createDemo()).toEqual(first)
+    expect(projectsFile()).toMatchObject({ projects: [{ id: own }, { id: first.projectId, localOnly: true }], activeId: own })
+
+    unsaved = false
+    expect(await createDemo()).toEqual({ ok: true, projectId: first.projectId, path: first.path })
+    expect(projectsFile().activeId).toBe(first.projectId)
   })
 
   it('creates the demo again after its folder was deleted by hand, replacing its own old Profile', async () => {

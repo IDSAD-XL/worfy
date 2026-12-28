@@ -1,6 +1,6 @@
 // Find in the Session view (⌘F, Ctrl+F on Windows and Linux; worfy-ui ticket 26): the matches of the
 // rows (src/renderer/session/transcript-find.ts) — case ignored, Cyrillic, several in one message, in
-// a folded «N tools» line, which opens, and in closed thinking, which opens too — the keys of the
+// a step of a line of icons, which opens, and in closed thinking, which opens too — the keys of the
 // bar on each system and with a Russian layout, Esc, Enter and Shift+Enter, the paint of the matches
 // (the CSS Custom Highlight API, stubbed here: jsdom has none), and the matches main finds in the
 // part of the file before the rows, which the bar goes to by loading earlier windows. What is counted
@@ -22,7 +22,7 @@ import { joinPastAndLive, keepsTurnBeforeResume } from '../../src/renderer/sessi
 import { setView } from '../../src/renderer/session/navigation'
 import { SessionFind } from '../../src/renderer/session/SessionFind'
 import { Transcript } from '../../src/renderer/session/Transcript'
-import { EARLIER_NOT_LOADED, extendAnswer, extensionTypes, FIND_DEBOUNCE_MS, HIGHLIGHT, pastSettled, rowMatches, startingMatch, useTranscriptFind, type FindSource, type RowMatch } from '../../src/renderer/session/transcript-find'
+import { EARLIER_NOT_LOADED, extendAnswer, extensionTypes, FIND_DEBOUNCE_MS, findItems, HIGHLIGHT, pastSettled, rowMatches, startingMatch, useTranscriptFind, type FindSource, type RowMatch } from '../../src/renderer/session/transcript-find'
 
 const prompt = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text })
 const answer = (text: string): AgentEvent => ({ type: 'text', text, messageId: 'm', parentToolUseId: null, synthetic: false })
@@ -74,13 +74,13 @@ afterEach(() => {
 })
 
 /** The Session view's transcript with its find bar, as SessionView.tsx and ExternalSessionPanel.tsx put them together. */
-function View({ events, hideTools = false, source, firstIndex = 0, product = false }: { events: readonly AgentEvent[]; hideTools?: boolean; source?: FindSource; firstIndex?: number; product?: boolean }) {
+function View({ events, compact = false, source, firstIndex = 0, product = false }: { events: readonly AgentEvent[]; compact?: boolean; source?: FindSource; firstIndex?: number; product?: boolean }) {
   const log = useRef<HTMLDivElement>(null)
-  const find = useTranscriptFind({ events, firstIndex, hideTools, product, source, log })
+  const find = useTranscriptFind({ events, firstIndex, compact, product, source, log })
   return (
     <section>
       <SessionFind find={find} />
-      <Transcript events={events} firstIndex={firstIndex} hideTools={hideTools} find={find.transcript} logRef={log} />
+      <Transcript events={events} firstIndex={firstIndex} compact={compact} find={find.transcript} logRef={log} />
     </section>
   )
 }
@@ -121,17 +121,18 @@ describe('the matches of the rows', () => {
     expect(rowMatches(items, '', false)).toEqual([])
   })
 
-  it("finds a tool's name and its line, not its result; inside a folded line it names the line to open", () => {
+  it("finds a tool's name and its line, not its result; inside a line of icons it names the step to open", () => {
     const events = [toolUse('t1', 'Bash', { command: 'grep zebra src' }), toolResult('t1', 'zebra.ts'), toolUse('t2', 'Edit', { file_path: 'zebra.ts' }), toolResult('t2', 'no', true)]
     const items = foldTranscript(events, extensionTypes)
     expect(rowMatches(items, 'zebra', false).map((match) => [match.part, match.reveal])).toEqual([
       ['e0:t1:line', null],
       ['e0:t2:line', null],
     ])
-    // With tools hidden, Bash folds into «1 tool»; Edit with its error stays in sight.
-    expect(rowMatches(items, 'zebra', true).map((match) => [match.part, match.reveal])).toEqual([
-      ['e0:t1:line', 'tools:t1'],
-      ['e0:t2:line', null],
+    // Compact: both calls are steps of one row; each opens by itself.
+    const compact = rowMatches(findItems(events, 0, false, true), 'zebra', false)
+    expect(compact.map((match) => [match.row, match.part, match.reveal])).toEqual([
+      ['e0', 'e0:t1:line', 'step:e0'],
+      ['e0', 'e0:t2:line', 'step:e2'],
     ])
   })
 
@@ -231,23 +232,37 @@ describe('the find bar', () => {
     expect(painted(HIGHLIGHT.all)).toHaveLength(3)
   })
 
-  it('opens a folded «N tools» line and a closed thinking row when the current match is inside', async () => {
-    const events = [prompt('go'), thinking('the okapi is shy'), toolUse('t1', 'Bash', { command: 'echo okapi' }), toolResult('t1'), toolUse('t2', 'Read', { file_path: 'a.ts' }), toolResult('t2'), answer('done')]
-    render(<View events={events} hideTools />)
-    const line = screen.getByRole('button', { name: /2 tools/ })
-    const thought = screen.getByRole('button', { name: /Thinking/ })
-    expect(line.getAttribute('aria-expanded')).toBe('false')
-    expect(thought.getAttribute('aria-expanded')).toBe('false')
+  it('opens the step of a line of icons the current match is in, with its text shown, and again on ⌘F after the reader closed it', async () => {
+    const events = [prompt('go'), thinking('the okapi is shy'), toolUse('t1', 'Read', { file_path: 'a.ts' }), toolResult('t1'), toolUse('t2', 'Bash', { command: 'pnpm lint' }), toolResult('t2'), toolUse('t3', 'Bash', { command: 'echo okapi' }), toolResult('t3'), answer('done')]
+    render(<View events={events} compact />)
+    const icon = (name: string) => screen.getAllByTestId('work-step').find((each) => each.getAttribute('aria-label') === name)!
+    const expanded = () => screen.getAllByTestId('work-step').filter((each) => each.getAttribute('aria-expanded') === 'true')
+    expect(expanded()).toEqual([])
     await press({ key: 'f', metaKey: true })
     await type('okapi')
-    // The newest match is in the Bash call, folded: its line opens.
+    // The newest match is in the second of the two commands under one icon.
     expect(count()).toBe('2 of 2')
-    expect(line.getAttribute('aria-expanded')).toBe('true')
-    expect(thought.getAttribute('aria-expanded')).toBe('false')
+    expect(expanded()).toEqual([icon('2 terminal steps')])
     expect(painted(HIGHLIGHT.current)).toEqual(['okapi'])
+    fireEvent.click(icon('2 terminal steps'))
+    expect(expanded()).toEqual([])
+    await press({ key: 'f', metaKey: true })
+    expect(expanded()).toEqual([icon('2 terminal steps')])
     await key({ key: 'Enter' })
     expect(count()).toBe('1 of 2')
-    expect(thought.getAttribute('aria-expanded')).toBe('true')
+    expect(expanded()).toEqual([icon('Thinking')])
+    expect(painted(HIGHLIGHT.current)).toEqual(['okapi'])
+  })
+
+  it('leaves every step open when the reader opened them all, and opens the closed one the match is in', async () => {
+    render(<View events={[prompt('go'), thinking('the okapi is shy'), toolUse('t1', 'Read', { file_path: 'a.ts' }), toolResult('t1'), answer('done')]} compact />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show every step' }))
+    expect(screen.getByTestId('work-steps').children).toHaveLength(2)
+    expect(screen.queryByText('the okapi is shy')).toBeNull()
+    await press({ key: 'f', metaKey: true })
+    await type('okapi')
+    expect(screen.getByTestId('work-steps').children).toHaveLength(2)
+    expect(painted(HIGHLIGHT.current)).toEqual(['okapi'])
   })
 
   it('opens the row again on each step and each ⌘F, even to the same match the reader closed it on', async () => {
@@ -366,8 +381,8 @@ describe('a Subagent whose Agent call is before the rows', () => {
     // Its own row is drawn, as the call is not among the events…
     expect(items.map((item) => item.kind)).toEqual(['subagent', 'text'])
     // …and counted only when the rows start at the start of the file.
-    expect(rowMatches(items, 'zebra', false, false)).toHaveLength(1)
-    expect(rowMatches(items, 'zebra', false, true)).toHaveLength(0)
+    expect(rowMatches(items, 'zebra', false)).toHaveLength(1)
+    expect(rowMatches(items, 'zebra', true)).toHaveLength(0)
     expect(eventMatches(toolUse('toolu_a', 'Agent', { description: 'Find the zebra', prompt: 'go' }), 'zebra')).toBe(1)
     expect(eventMatches(started, 'zebra')).toBe(0)
     reply = () => ({ ok: true, value: { found: true, hits: [{ offset: 10, count: 1 }], total: 1, skipped: 0 } })

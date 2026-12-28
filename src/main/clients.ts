@@ -89,6 +89,9 @@ export function isWindowId(id: ClientId): id is number {
 /** The id rule of a client without a window: "<kind>:<name>", kind in lower case, no spaces. */
 const WINDOWLESS_ID = /^[a-z][a-z0-9-]*:\S+$/
 
+/** The kind of the client the chat of the Assistant calls with (src/main/assistant/calls/client.ts): the person's own, on this Machine. */
+export const ASSISTANT_CLIENT_KIND = 'assistant'
+
 /** Whether `id` is a valid id of a client without a window. */
 export function isWindowlessId(id: ClientId): id is string {
   return typeof id === 'string' && WINDOWLESS_ID.test(id)

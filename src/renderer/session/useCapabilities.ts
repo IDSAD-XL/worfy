@@ -15,9 +15,10 @@ const lastFound = new Map<string, Capabilities>()
 
 /**
  * The capabilities of a Session's Vendor (`agent.capabilities`): undefined until main has answered for the Session
- * once, Claude Code's when it cannot. `refresh` asks again: a live agent may list more (its models' effort levels).
+ * once, Claude Code's when it cannot. `refresh` asks again: a live agent may list more (its models' effort levels); so
+ * does a change of `of`.
  */
-export function useCapabilities(sessionId: string | null): { capabilities: Capabilities | undefined; refresh: () => void } {
+export function useCapabilities(sessionId: string | null, of: string | null = null): { capabilities: Capabilities | undefined; refresh: () => void } {
   const [found, setFound] = useState<{ sessionId: string; capabilities: Capabilities } | null>(null)
   const refresh = useCallback(() => {
     if (sessionId === null) return
@@ -29,7 +30,7 @@ export function useCapabilities(sessionId: string | null): { capabilities: Capab
       setFound({ sessionId, capabilities })
     })
   }, [sessionId])
-  useEffect(refresh, [refresh])
+  useEffect(refresh, [refresh, of])
   if (found !== null && found.sessionId === sessionId) return { capabilities: found.capabilities, refresh }
   return { capabilities: sessionId === null ? undefined : lastFound.get(sessionId), refresh }
 }

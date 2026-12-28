@@ -1,6 +1,6 @@
 {
   "who": "Hi, I’m Assistant — worfy’s own agent on this {machine}. I look after all the Projects of this {machine}; the Projects of a Linked machine I only read.",
-  "what": "I tell you what waits for you and why: a Session that went quiet or asks something, an Autopilot run that stopped, a red main branch, a PR or a message that needs you. On my own I only do a short fixed list of internal steps, like continuing a Session after the Limits reset; everything else I propose, and it starts on your click. Ask me anything about worfy: I answer from its feature pages, and say so when there is none.",
+  "what": "I tell you what waits for you and why: a Session that went quiet or asks something, an Autopilot run that stopped, a red main branch, a PR or a message that needs you. On my own I only do a short fixed list of internal steps, like continuing a Session after the Limits reset; everything else I propose, and it starts on your click. Here in the chat I do what you ask: I read and change files, run commands, use GitHub, the web and your skills, and show you first what goes out or cannot be undone. Ask me anything about worfy too: I answer from its feature pages, and say so when there is none.",
   "unread": "I could not read your claude.ai connectors just now. I read Slack and Jira only through them, never with a token of yours: connect them in {where}, and tell me.",
   "connectedOne": "I see {list} connected in claude.ai, so I need no tokens from you.",
   "connectedMany": "I see {list} connected in claude.ai, so I need no tokens from you.",

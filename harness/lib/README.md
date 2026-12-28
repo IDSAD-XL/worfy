@@ -10,12 +10,17 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   `workflow.ci_batch_run`, `workflow.ci_check` and `cross_machine_gate` by; `bin/profile-set` checks
   the profile a write leaves with them, so it never writes one `bin/profile` calls broken.
 - `tickets-place.cjs` — by the profile, where the tickets are (`tickets.root` inside the repository, or the folder outside
-  git: Silent mode, a root outside it), the base branch (`worktree.base`, else origin/HEAD), and `ticketOfBranch`, the
-  ticket a branch names by the template `tickets.branch`: `bin/land` takes them from here.
+  git: Silent mode, a root outside it), the base branch (`worktree.base` in every spelling the worfy app reads, else
+  origin/HEAD), and `ticketOfBranch`, the ticket a branch names by the template `tickets.branch`: `bin/land` takes them
+  from here, and `hooks/guard.mjs` the base branch, which no agent pushes into.
+- `github-remote.cjs` — the GitHub repository a git remote names, also by a name of the ssh config
+  (`git@github.com-work:<owner>/<repo>`), which `ssh -G` resolves: `bin/ticket mark` and `bin/review-history` read origin
+  by it.
 - `protected-areas.cjs` — the protected areas of the guard hook: the hard-deny areas of worfy's approval policy (the
   secrets and settings of the home folder, the Claude Code and Codex folders of `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the
   Vendor accounts, `%APPDATA%`, worfy's data folder, the Harness home) by the same ids, the places
-  inside them that stay open (the memory and plans of Claude Code, the Cards folders, the Session's TMPDIR), the
+  inside them that stay open (the memory and plans of Claude Code, the Cards folders, the Session's TMPDIR, the default
+  Workflow folder of a Silent project), the
   `.git/hooks/` and `.git/config` check and the programs of the os-settings rule; `hooks/guard.mjs` stops a write
   there in any permission mode (a refusal in a Session no person is at and on Codex, `ask` in a manual Claude Code
   Session), and `test/contract/guard-policy-parity.test.ts` of the worfy repository holds the list

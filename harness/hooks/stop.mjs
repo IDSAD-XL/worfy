@@ -6,11 +6,13 @@
 // Self-limit: it blocks at most MAX_BLOCKS times per session. Without that,
 // a red state the model cannot fix (a broken environment,
 // missing dependencies) turns into an endless loop, and a headless run of
-// `claude -p` simply goes silent. The counter is cleared by a green gate run.
+// `claude -p` simply goes silent. The counter is cleared by a green gate run. A counter that cannot
+// be written (a full disk, a folder of another user) limits nothing, so then red does not hold the turn.
 //
 // Messages to the model go through additionalContext: the turn is not held, but the model
 // gets an extra turn to answer them. So each such message is said
-// at most once per session per repository ("once" files in stop-blocks).
+// at most once per session per repository ("once" files in stop-blocks); when such a file cannot be
+// written, only on a Stop that no Stop hook brought about (stop_hook_active of the input).
 //
 // The worktree tag, the repository path the registry knows and the state folder come from
 // gate-paths.mjs, as the gate's own do: otherwise one would not find the markers the other left.
@@ -94,11 +96,14 @@ function matching(dir, prefix, suffix) {
     return names.filter((n) => n.length >= prefix.length + suffix.length && n.startsWith(prefix) && n.endsWith(suffix)).sort()
 }
 
-// Writes an empty file, as `: >file`; a failure is left alone, as in the shell.
-function touch(p) {
+// Writes `text` into the file; whether it was written.
+function wrote(p, text) {
     try {
-        fs.writeFileSync(p, "")
-    } catch {}
+        fs.writeFileSync(p, text)
+        return true
+    } catch {
+        return false
+    }
 }
 
 // The context for the model without blocking the turn. Control characters other than tab and line
@@ -166,6 +171,10 @@ function main(input) {
     const note = (s) => {
         notes += (notes ? " " : "") + s
     }
+    // Whether the note of the file `p` is still to be said: the first time in the session. With the file
+    // not written the next Stop would not know, and each note costs the model a turn that ends in one more
+    // Stop: then it is said only on a Stop that no Stop hook brought about.
+    const firstTime = (p) => !exists(p) && (wrote(p, "") || payload?.stop_hook_active !== true)
     const flushNotes = () => {
         if (notes) say(`${notes} This is not a green result — say "not verified", not "done".`, codex)
         return 0
@@ -228,9 +237,7 @@ function main(input) {
             // the gate run. The resolver now finds it — drop the marker silently, otherwise
             // the model would hear "not verified" about a project that is already registered.
             if (kind === "unregistered" && resolved && key) continue
-            const once = path.join(counterDir, `${owner}__nokey-${kind}__${rtag}`)
-            if (exists(once)) continue
-            touch(once)
+            if (!firstTime(path.join(counterDir, `${owner}__nokey-${kind}__${rtag}`))) continue
             note(`The quality gate exited with code 3 (not verified): ${msg}`)
         }
     }
@@ -267,16 +274,18 @@ function main(input) {
             count = Number.parseInt(fs.readFileSync(counter, "utf8"), 10) || 0
         } catch {}
         count += 1
-        try {
-            fs.writeFileSync(counter, `${count}\n`)
-        } catch {}
+        if (!wrote(counter, `${count}\n`)) {
+            // the next Stop would count from the start again, and the turn would never end
+            if (payload?.stop_hook_active !== true)
+                note(`The quality gate is red, and the turn is not held on it: the count of the blocks cannot be written (${counterDir}). Do not describe this work as verified — say plainly that the gate fails.`)
+            if (notes) say(notes, codex)
+            return 0
+        }
 
         if (count > MAX_BLOCKS) {
             // Enough hammering, but the unverified state must be named out loud —
             // once per session per tree, not on every turn.
-            const giveup = path.join(counterDir, `${owner}__redgiveup__${key}-${tag}`)
-            if (!exists(giveup)) {
-                touch(giveup)
+            if (firstTime(path.join(counterDir, `${owner}__redgiveup__${key}-${tag}`))) {
                 note(`The quality gate is still red and was not cleared in ${MAX_BLOCKS} attempts. Do not describe this work as verified — say plainly that the gate fails.`)
             }
             if (notes) say(notes, codex)
@@ -292,7 +301,7 @@ function main(input) {
         const shown = process.platform === "win32" ? gate.replaceAll("\\", "/") : gate
         const what = readOnly
             ? `You edit no file, so do not fix it: say in your answer that the gate is red, where it failed and that the work is not verified, then finish.`
-            : `Run \`node "${shown}" fast </dev/null; echo "EXIT=$?"\` and fix what it points to before finishing. If it cannot be fixed here, say so instead of reporting the work as done.`
+            : `Run \`node "${shown}" fast </dev/null; echo "EXIT=$?"\` and fix what it points to before finishing. If it answers "nothing ran" (the changes are gone), put \`GATE_SCOPE=all\` before \`node\`: only a run that checks something clears red. If it cannot be fixed here, say so instead of reporting the work as done.`
         process.stderr.write(`The quality gate is red (failed at ${failedAt}). ${what}${notes ? ` Also: ${notes}` : ""}\n`)
         return 2
     }
@@ -301,9 +310,7 @@ function main(input) {
         // Do not block: an unavailable Docker or unbuilt dependencies cannot be fixed
         // by the model. But this must not pass silently either — otherwise "not verified"
         // turns into "done".
-        const once = path.join(counterDir, `${owner}__unv__${key}-${tag}`)
-        if (!exists(once)) {
-            touch(once)
+        if (firstTime(path.join(counterDir, `${owner}__unv__${key}-${tag}`))) {
             let text = ""
             try {
                 text = flat(unverifiedMarker)

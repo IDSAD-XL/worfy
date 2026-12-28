@@ -137,15 +137,19 @@ let useGate: Promise<string | null>
 let departing: boolean
 /** While set, the worktree of a run cannot be made, for this. */
 let noWorktree: Error | null
+/** How long the Mac slept: both clocks go on then, and vi.setSystemTime moves only the wall clock. */
+let slept: number
 /** What the scheduler wrote to the log. */
 let logged: string[]
 
 /** The store the scheduler sees; `over` replaces some of its calls (a write that fails). */
-function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled' | 'putRun' | 'history'>> = {}): ConstructorParameters<typeof ScheduleScheduler>[0]['store'] {
+function storeFor(over: Partial<Pick<ScheduleStore, 'markHandled' | 'takeBack' | 'giveBack' | 'putRun' | 'history'>> = {}): ConstructorParameters<typeof ScheduleScheduler>[0]['store'] {
   return {
     list: () => store.list(),
     stateOf: (schedule) => store.stateOf(schedule),
     markHandled: (id, until) => store.markHandled(id, until),
+    takeBack: (id, until) => store.takeBack(id, until),
+    giveBack: (id, until) => store.giveBack(id, until),
     putRun: (id, line) => store.putRun(id, line),
     pause: (id, reason) => store.pause(id, reason),
     history: (id) => store.history(id),
@@ -211,6 +215,7 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
       }
     },
     now: () => Date.now(),
+    steady: () => performance.now() + slept,
     onChange: (listener) => {
       store.on('changed', listener)
       return () => store.off('changed', listener)
@@ -232,7 +237,7 @@ function scheduleAt(createdAt: number, over: Partial<ScheduleFields> = {}): stri
 const history = (id: string): ScheduledRun[] => store.history(id)
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
   root = mkdtempSync(join(tmpdir(), 'worfy-scheduler-'))
   store = new ScheduleStore(join(root, 'schedules'), { now: () => Date.now() })
   sessions = []
@@ -247,6 +252,7 @@ beforeEach(() => {
   departing = false
   noWorktree = null
   logged = []
+  slept = 0
 })
 
 afterEach(() => {
@@ -392,7 +398,7 @@ describe('ScheduleScheduler: a run at its date', () => {
     expect(scheduledRunsInFlight() - before).toBe(0)
   })
 
-  it('a Once is Finished after its run, and the scheduler waits for nothing more', async () => {
+  it('a Once is Finished after its run, and the scheduler starts nothing more', async () => {
     const id = scheduleAt(DATE - HOUR, { rule: ONCE })
     startScheduler()
     await vi.advanceTimersByTimeAsync(HOUR)
@@ -401,7 +407,581 @@ describe('ScheduleScheduler: a run at its date', () => {
     expect(store.stateOf(store.get(id))).toBe('Finished')
     await vi.advanceTimersByTimeAsync(48 * HOUR)
     expect(starts).toHaveLength(1)
+    // The hourly look stays: a clock set back may give it its date again (worfy-polish ticket 528).
+    expect(vi.getTimerCount()).toBe(1)
+    store.pause(id, { kind: 'user' })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// worfy-polish ticket 528. The clock is ahead for a while and then set right; a run ends as soon as it started.
+describe('ScheduleScheduler: the clock was ahead and is set back', () => {
+  const DAY = 24 * HOUR
+  /** Passes `ms`, ending each run that started meanwhile. */
+  async function pass(ms: number): Promise<void> {
+    for (let left = ms; left > 0; left -= 10 * MINUTE) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 10 * MINUTE))
+      for (const session of sessions) if (!session.closed) session.emit(turnEnd())
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  }
+  const datesOf = (id: string): number[] => starts.filter(([schedule]) => schedule === id).map(([, , date]) => date)
+
+  it('ten days ahead for two hours: the next real dates run, each once, and Next says the next one', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(2 * HOUR)
+    vi.setSystemTime(DATE - HOUR)
+    starts = []
+    await pass(HOUR)
+    expect(store.nextOf(store.get(id))).toBe(DATE + DAY)
+    await pass(2 * DAY)
+    expect(datesOf(id)).toEqual([DATE, DATE + DAY, DATE + 2 * DAY])
+  })
+
+  it('a date that comes between the clock set right and the next look is caught up, not lost', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    // The looks are an hour apart: set right 10 minutes after one and 20 before the date, the next one comes 30 past it.
+    await pass(HOUR + 10 * MINUTE)
+    vi.setSystemTime(DATE - 20 * MINUTE)
+    starts = []
+    await pass(HOUR)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+  })
+
+  it('three hours ahead over an hourly rule: no date gets two runs, whichever clock it ran by, and those that passed while the clock was ahead are «Missed»', async () => {
+    const id = scheduleAt(DATE, { rule: HOURLY })
+    startScheduler()
+    await pass(HOUR)
+    vi.setSystemTime(Date.now() + 3 * HOUR)
+    await pass(2 * HOUR)
+    vi.setSystemTime(Date.now() - 3 * HOUR)
+    await pass(8 * HOUR)
+    const first = DATE + 20 * MINUTE
+    expect([...datesOf(id)].sort((a, b) => a - b)).toEqual([0, 3, 4, 5, 6, 7, 8, 9, 10].map((hour) => first + hour * HOUR))
+    // The third of them was still to come once the clock was right: it ran then, as above.
+    expect(history(id).filter((line) => line.outcome?.kind === 'missed').map(({ plannedAt, outcome }) => [plannedAt, outcome])).toEqual([[first + HOUR, { kind: 'missed', reason: 'Mac asleep', count: 3 }]])
+  })
+
+  it('a clock set right just after the run it was early for: the date gets no second run', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    startScheduler()
+    vi.setSystemTime(DATE - 5 * MINUTE)
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+    vi.setSystemTime(DATE - 2 * HOUR)
+    await pass(HOUR)
+    expect(store.nextOf(store.get(id))).toBe(DATE + DAY)
+    await pass(5 * HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+    expect(store.nextOf(store.get(id))).toBe(DATE + DAY)
+  })
+
+  it('dates that passed while worfy was closed, one of them run by the clock that was ahead: that one is neither run again nor counted as Missed', async () => {
+    const id = scheduleAt(DATE, { rule: HOURLY })
+    const first = DATE + 20 * MINUTE
+    startScheduler()
+    vi.setSystemTime(DATE + 3 * HOUR)
+    await pass(20 * MINUTE)
+    expect(datesOf(id)).toEqual([first + 3 * HOUR])
+    scheduler?.stop()
+    vi.setSystemTime(DATE)
+    startScheduler()
+    scheduler?.stop()
+    vi.setSystemTime(first + 2 * HOUR + 10 * MINUTE)
+    startScheduler()
+    await pass(20 * MINUTE)
+    expect(datesOf(id)).toEqual([first + 3 * HOUR, first + 2 * HOUR])
+    expect(history(id).filter((line) => line.outcome?.kind === 'missed').map(({ outcome }) => outcome)).toEqual([{ kind: 'missed', reason: 'worfy closed', count: 2 }])
+    await pass(HOUR)
+    expect(datesOf(id)).toHaveLength(2)
+    expect(store.nextOf(store.get(id))).toBe(first + 4 * HOUR)
+  })
+
+  it('a date that waits its turn as the clock is set back gets one run', async () => {
+    const slow = scheduleAt(DATE - 3 * HOUR, { name: 'slow' })
+    const id = store.create(fields(), { kind: 'form' }).id
+    startScheduler()
+    let open!: () => void
+    startGate = new Promise((done) => (open = done))
+    vi.setSystemTime(DATE - 5 * MINUTE)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(datesOf(slow)).toHaveLength(1)
+    expect(datesOf(id)).toEqual([])
+    vi.setSystemTime(DATE - 2 * HOUR)
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    startGate = null
+    open()
+    await pass(HOUR)
+    expect(datesOf(slow)).toHaveLength(1)
+    expect(datesOf(id)).toEqual([DATE])
+  })
+
+  it('a Once missed by a clock ten days ahead is Active again and runs at its date; one that ran stays Finished', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR, { rule: ONCE })
+    startScheduler()
+    vi.setSystemTime(DATE + 10 * DAY)
+    await pass(HOUR)
+    expect(store.stateOf(store.get(id))).toBe('Finished')
+    vi.setSystemTime(DATE - 2 * HOUR)
+    // Alone and Finished: the hourly look finds its mark in the future.
+    await pass(HOUR)
+    expect(store.stateOf(store.get(id))).toBe('Active')
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+    vi.setSystemTime(DATE - 3 * HOUR)
+    scheduler?.stop()
+    startScheduler()
+    await pass(6 * HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+    expect(store.stateOf(store.get(id))).toBe('Finished')
+  })
+
+  it('a change of the time zone and of summer time moves no date and starts none twice', async () => {
+    const zone = process.env.TZ
+    try {
+      process.env.TZ = 'Europe/Berlin'
+      // 07:40 in Berlin on 28 March 2027, just after the clock went forward there.
+      const changed = Date.parse('2027-03-28T05:40:00Z')
+      const id = scheduleAt(changed - 26 * HOUR)
+      startScheduler()
+      await pass(20 * HOUR)
+      process.env.TZ = 'America/Los_Angeles'
+      await pass(30 * HOUR)
+      expect(datesOf(id)).toEqual([changed - 23 * HOUR, changed, changed + DAY])
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+
+  it('a clock that is right never takes a date back: one skipped at its time is not tried again', async () => {
+    const id = scheduleAt(DATE - HOUR, { projectId: PAUSED_PROJECT, rule: HOURLY })
+    const back = vi.spyOn(store, 'takeBack')
+    startScheduler()
+    await pass(5 * HOUR)
+    expect(back).not.toHaveBeenCalled()
+    const planned = history(id).map((line) => line.plannedAt)
+    expect(planned).toHaveLength(5)
+    expect(new Set(planned).size).toBe(5)
+  })
+
+  it('the 2 hours of a run under way count from the look after the clock was set right, not to the time of the clock that was ahead', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    startScheduler()
+    vi.setSystemTime(DATE + 10 * DAY - 5 * MINUTE)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(sessions).toHaveLength(1)
+    vi.setSystemTime(DATE - 6 * HOUR)
+    await vi.advanceTimersByTimeAsync(HOUR + RUN_LIMIT_MS + 2 * MINUTE)
+    expect(sessions[0]?.interrupted).toBe(true)
+    expect(history(id).some((line) => line.outcome?.kind === 'timed-out')).toBe(true)
+  })
+
+  it('failures stamped after now do not count', () => {
+    const line = (endedAt: number): ScheduledRun => ({ id: 'x', plannedAt: 0, kind: 'scheduled', startedAt: 0, endedAt, outcome: { kind: 'error', reason: 'x' }, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+    expect(failuresInRow([line(3), line(90), line(80)], 0, 10)).toBe(1)
+    expect(failuresInRow([line(3), line(2), line(1)], 2, 10)).toBe(1)
+  })
+})
+
+// worfy-polish ticket 528, round 2: one measure of the jump for all Schedules, in both directions.
+describe('ScheduleScheduler: the clock is set anew', () => {
+  const DAY = 24 * HOUR
+  async function pass(ms: number, end: Record<string, unknown> = {}): Promise<void> {
+    for (let left = ms; left > 0; left -= 10 * MINUTE) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 10 * MINUTE))
+      for (const session of sessions) if (!session.closed) session.emit(turnEnd(end))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+  }
+  const FAILS = { isError: true, error: 'boom', subtype: 'error_during_execution' }
+  const datesOf = (id: string): number[] => starts.filter(([schedule]) => schedule === id).map(([, , date]) => date)
+  const errors = (id: string): number => history(id).filter((line) => line.outcome?.kind === 'error').length
+
+  it('set back: a date before the next look is caught up for every Schedule, not for the first alone', async () => {
+    const one = scheduleAt(DATE - 3 * HOUR, { name: 'one' })
+    const two = store.create(fields({ name: 'two' }), { kind: 'form' }).id
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(HOUR + 10 * MINUTE)
+    vi.setSystemTime(DATE - 20 * MINUTE)
+    starts = []
+    await pass(3 * HOUR)
+    expect(starts).toEqual([[one, 'catch-up', DATE], [two, 'catch-up', DATE]])
+  })
+
+  it('set back: a change of another Schedule before the next look loses no date', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    const other = store.create(fields({ name: 'other' }), { kind: 'form' }).id
+    store.pause(other, { kind: 'user' })
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(HOUR + 10 * MINUTE)
+    vi.setSystemTime(DATE - 20 * MINUTE)
+    starts = []
+    await pass(30 * MINUTE)
+    store.update(other, { name: 'renamed' })
+    await pass(3 * HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+  })
+
+  it('set back: a mark that cannot be written is moved at the next try, from the same look', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    let full = false
+    startScheduler(storeFor({
+      takeBack: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.takeBack(schedule, until)
+      },
+    }))
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(HOUR + 10 * MINUTE)
+    vi.setSystemTime(DATE - 20 * MINUTE)
+    starts = []
+    full = true
+    await pass(HOUR)
+    expect(starts).toEqual([])
+    full = false
+    await pass(10 * MINUTE)
+    expect(datesOf(id)).toEqual([DATE])
+  })
+
+  it.each<[string, () => string]>([
+    ['before the Schedule was made', () => scheduleAt(DATE + HOUR)],
+    ['of the time of a pause', () => {
+      const id = scheduleAt(DATE - 20 * DAY)
+      store.pause(id, { kind: 'user' })
+      vi.setSystemTime(DATE + HOUR)
+      store.resume(id)
+      return id
+    }],
+    ['the Schedule skipped', () => {
+      const id = scheduleAt(DATE - HOUR)
+      store.putRun(id, { id: '00000000-0000-4000-8000-000000000001', plannedAt: DATE, kind: 'scheduled', startedAt: null, endedAt: DATE, outcome: { kind: 'skipped', reason: 'Limits' }, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+      store.markHandled(id, DATE)
+      return id
+    }],
+  ])('worfy starts with a clock that is behind, which is then set right: a date %s does not run', async (_what, make) => {
+    for (const behind of [90 * MINUTE, 30 * DAY]) {
+      starts = []
+      const id = make()
+      const before = history(id).length
+      const { handledUntil, resumedAt } = store.get(id)
+      vi.setSystemTime(DATE - behind)
+      startScheduler()
+      expect(store.get(id).handledUntil).toBe(DATE - behind)
+      await pass(10 * MINUTE)
+      vi.setSystemTime(DATE + 90 * MINUTE)
+      await pass(2 * HOUR)
+      expect([datesOf(id), history(id).length, items]).toEqual([[], before, []])
+      expect(store.get(id)).toMatchObject({ handledUntil, takenBack: [] })
+      expect(store.get(id).resumedAt).toBe(resumedAt)
+      await pass(DAY)
+      expect(datesOf(id)).toEqual([DATE + DAY])
+      scheduler?.stop()
+      store.remove(id)
+    }
+  })
+
+  it('the same over a restart of worfy while the clock is behind', async () => {
+    scheduleAt(DATE + HOUR)
+    vi.setSystemTime(DATE - 90 * MINUTE)
+    startScheduler()
+    scheduler?.stop()
+    vi.setSystemTime(DATE + 90 * MINUTE)
+    startScheduler()
+    await pass(2 * HOUR)
+    expect(starts).toEqual([])
+  })
+
+  it('behind for a while with worfy open: no date before it runs again, and none after it is lost', async () => {
+    const id = scheduleAt(DATE - HOUR, { rule: HOURLY })
+    startScheduler()
+    await pass(4 * HOUR)
+    const ran = datesOf(id)
+    vi.setSystemTime(Date.now() - 150 * MINUTE)
+    await pass(10 * MINUTE)
+    vi.setSystemTime(Date.now() + 150 * MINUTE)
+    await pass(2 * HOUR)
+    expect(ran).toHaveLength(4)
+    expect(datesOf(id)).toEqual([...ran, ran[3]! + HOUR, ran[3]! + 2 * HOUR])
+    expect(history(id).some((line) => line.outcome?.kind === 'missed')).toBe(false)
+  })
+
+  it.each<[string, (id: string) => void]>([
+    ['made', () => undefined],
+    ['resumed', (id) => {
+      store.pause(id, { kind: 'user' })
+      store.resume(id)
+    }],
+    ['given another rule', (id) => void store.update(id, { rule: { ...DAILY, byHour: [7, 15] } })],
+  ])('a Schedule %s by a clock that is behind: the dates the clock then jumps over do not run', async (_what, act) => {
+    vi.setSystemTime(DATE - 3 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    const id = store.create(fields(), { kind: 'form' }).id
+    act(id)
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    await pass(HOUR)
+    expect(starts).toEqual([])
+    expect(store.get(id).handledUntil).toBeGreaterThan(DATE)
+  })
+
+  // The click is the first change of a Schedule since the clock was set right: it brings the look.
+  it.each<[string, (id: string) => string]>([
+    ['made', () => store.create(fields(), { kind: 'form' }).id],
+    ['resumed', (id) => store.resume(id).id],
+    ['given another rule', (id) => store.update(id, { rule: ONCE }).id],
+    ['accepted anew', (id) => store.accept(id, fields(), { kind: 'form' }).id],
+  ])('a Schedule %s after the clock was set right and before the next look: its next date runs', async (what, act) => {
+    const before = scheduleAt(DATE - 5 * HOUR)
+    if (what === 'resumed') store.pause(before, { kind: 'user' })
+    if (what === 'made') store.remove(before)
+    // It is DATE - 1 hour, and the clock is 3 hours behind.
+    vi.setSystemTime(DATE - 4 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE - 50 * MINUTE)
+    await vi.advanceTimersByTimeAsync(20 * MINUTE)
+    const id = act(before)
+    expect(store.get(id).handledUntil).toBe(DATE - 30 * MINUTE)
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(store.get(id).handledUntil).toBe(DATE - 30 * MINUTE)
+    await pass(HOUR)
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+  })
+
+  it('a click by the clock that was right does not move when the clock comes back to it', async () => {
+    const other = scheduleAt(DATE - 5 * HOUR, { name: 'other', projectId: PAUSED_PROJECT })
+    vi.setSystemTime(DATE - 2 * HOUR)
+    startScheduler()
+    await pass(HOUR)
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(50 * MINUTE)
+    vi.setSystemTime(DATE - 50 * MINUTE)
+    store.update(other, { name: 'renamed' })
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([DATE])
+  })
+
+  it('a click by the clock that was behind moves once, though the mark of another Schedule cannot be written for a while', async () => {
+    const stuck = scheduleAt(DATE + HOUR, { name: 'stuck' })
+    vi.setSystemTime(DATE - 5 * HOUR)
+    let full = true
+    startScheduler(storeFor({
+      giveBack: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.giveBack(schedule, until)
+      },
+    }))
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(3 * HOUR + 30 * MINUTE)
+    // Behind by 3 hours: DATE + 90 minutes, and the click was at DATE - 2 hours.
+    vi.setSystemTime(DATE + 90 * MINUTE)
+    await pass(3 * HOUR)
+    expect(store.get(id).handledUntil).toBe(DATE)
+    full = false
+    await pass(10 * MINUTE)
+    expect(store.get(stuck)).toMatchObject({ handledUntil: DATE + HOUR, takenBack: [] })
+    expect(datesOf(stuck)).toEqual([])
+  })
+
+  it('a click whose mark cannot be moved at once is moved at the next try, by the same jump', async () => {
+    vi.setSystemTime(DATE - 3 * HOUR)
+    let full = true
+    startScheduler(storeFor({
+      markHandled: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.markHandled(schedule, until)
+      },
+    }))
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + HOUR)
+    await pass(2 * HOUR)
+    full = false
+    await pass(10 * MINUTE)
+    expect(store.get(id).handledUntil).toBe(DATE + 50 * MINUTE)
+    expect(starts).toEqual([])
+  })
+
+  it('a mark kept from a clock ten days ahead does not hide the one of a clock that is behind after it', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR, { projectId: PAUSED_PROJECT })
+    startScheduler()
+    vi.setSystemTime(DATE - 3 * HOUR + 10 * DAY)
+    await pass(HOUR)
+    vi.setSystemTime(DATE - 2 * HOUR)
+    await pass(4 * HOUR)
+    const skipped = history(id).filter((line) => line.plannedAt === DATE)
+    expect(skipped).toHaveLength(1)
+    scheduler?.stop()
+    vi.setSystemTime(DATE - 2 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + 3 * HOUR)
+    await pass(2 * HOUR)
+    expect(history(id).filter((line) => line.plannedAt === DATE)).toEqual(skipped)
+    expect(store.get(id).takenBack).toHaveLength(1)
+  })
+
+  it('a date the clock jumps over is caught up for a Schedule that waited for it before', async () => {
+    const id = scheduleAt(DATE - 4 * HOUR)
+    vi.setSystemTime(DATE - 3 * HOUR)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + 2 * HOUR)
+    await pass(HOUR)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+  })
+
+  it('on waking a jump ahead moves no mark of a click: the date slept through is caught up, though the steady clock stood', async () => {
+    startScheduler()
+    const id = scheduleAt(DATE - HOUR)
+    scheduler?.suspend()
+    vi.setSystemTime(DATE + HOUR)
+    scheduler?.resume()
+    await pass(10 * MINUTE)
+    expect(starts).toEqual([[id, 'catch-up', DATE]])
+  })
+
+  it('a date only skipped, or run by hand, by a clock that was ahead runs at its time', async () => {
+    const skipped = scheduleAt(DATE - 3 * HOUR, { projectId: PAUSED_PROJECT })
+    const byHand = store.create(fields({ name: 'by hand' }), { kind: 'form' }).id
+    startScheduler()
+    vi.setSystemTime(DATE - 5 * MINUTE)
+    await pass(HOUR)
+    expect(history(skipped)).toHaveLength(1)
+    // What a click at the very moment of the date leaves: a line with no date of the rule.
+    const line = history(byHand)[0]!
+    store.putRun(byHand, { ...line, kind: 'run now' })
+    vi.setSystemTime(DATE - 2 * HOUR)
+    starts = []
+    await pass(4 * HOUR)
+    expect(history(skipped).map(({ plannedAt }) => plannedAt)).toEqual([DATE, DATE])
+    expect(datesOf(byHand)).toEqual([DATE])
+  })
+
+  it('a Resume by a clock that was ahead starts the count anew also once the clock is right', async () => {
+    const id = scheduleAt(DATE - 4 * DAY)
+    startScheduler()
+    await pass(3 * DAY + 10 * MINUTE, FAILS)
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+    const real = Date.now()
+    vi.setSystemTime(real + 10 * DAY)
+    store.resume(id)
+    await pass(10 * MINUTE)
+    vi.setSystemTime(real + 10 * MINUTE)
+    await pass(2 * DAY, FAILS)
+    expect(errors(id)).toBe(5)
+    expect(store.get(id).paused).toBeNull()
+    await pass(DAY, FAILS)
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('failures by a clock that was ahead do not add to one by the right clock', async () => {
+    const id = scheduleAt(DATE - 3 * HOUR)
+    startScheduler()
+    vi.setSystemTime(DATE + 10 * DAY - HOUR)
+    await pass(26 * HOUR, FAILS)
+    expect(errors(id)).toBe(2)
+    vi.setSystemTime(DATE - HOUR)
+    await pass(2 * HOUR, FAILS)
+    expect(errors(id)).toBe(3)
+    expect(store.get(id).paused).toBeNull()
+  })
+
+  it('a Schedule made by a clock that was ahead, after the last look: a date before that does not run once the clock is right', async () => {
+    const ahead = 10 * DAY
+    scheduleAt(DATE - 3 * HOUR, { name: 'other', rule: HOURLY })
+    vi.setSystemTime(DATE + ahead - 25 * MINUTE)
+    startScheduler()
+    await pass(35 * MINUTE)
+    const id = store.create(fields(), { kind: 'form' }).id
+    await pass(5 * MINUTE)
+    vi.setSystemTime(DATE + 15 * MINUTE)
+    await pass(2 * HOUR)
+    expect(datesOf(id)).toEqual([])
+  })
+
+  it('set right, but the former mark cannot be written: nothing runs until it is', async () => {
+    const id = scheduleAt(DATE + HOUR)
+    vi.setSystemTime(DATE - 90 * MINUTE)
+    let full = true
+    startScheduler(storeFor({
+      giveBack: (schedule, until) => {
+        if (full) throw new Error('ENOSPC')
+        return store.giveBack(schedule, until)
+      },
+    }))
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + 90 * MINUTE)
+    await pass(2 * HOUR)
+    full = false
+    await pass(10 * MINUTE)
+    expect(starts).toEqual([])
+    expect(store.get(id)).toMatchObject({ handledUntil: DATE + HOUR, takenBack: [] })
+  })
+
+  it('set back twice before it is right: the first mark holds again', async () => {
+    const id = scheduleAt(DATE + HOUR)
+    vi.setSystemTime(DATE - 90 * MINUTE)
+    startScheduler()
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE - 4 * HOUR)
+    await pass(HOUR)
+    vi.setSystemTime(DATE + 90 * MINUTE)
+    await pass(2 * HOUR)
+    expect(starts).toEqual([])
+    expect(store.get(id).handledUntil).toBe(DATE + HOUR)
+  })
+
+  it.each<[string, (id: string) => void]>([
+    ['resumed', (id) => {
+      store.pause(id, { kind: 'user' })
+      store.resume(id)
+    }],
+    ['given another rule', (id) => void store.update(id, { rule: { ...DAILY, byHour: [7, 15] } })],
+    ['accepted anew', (id) => void store.accept(id, fields(), { kind: 'form' })],
+  ])('a Schedule taken back and then %s: the click counts, not the former mark', async (_what, act) => {
+    const id = scheduleAt(DATE - 20 * MINUTE)
+    // It is DATE - 10 minutes, and the clock is 3 hours behind.
+    vi.setSystemTime(DATE - 10 * MINUTE - 3 * HOUR)
+    startScheduler()
+    await pass(20 * MINUTE)
+    act(id)
+    await pass(10 * MINUTE)
+    vi.setSystemTime(DATE + 20 * MINUTE)
+    await pass(HOUR)
+    expect(starts).toEqual([])
+  })
+
+  it('a correction of half a minute right after a date brings it no second line', async () => {
+    const id = scheduleAt(DATE - HOUR, { projectId: PAUSED_PROJECT })
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(history(id)).toHaveLength(1)
+    vi.setSystemTime(DATE - 30_000)
+    store.update(id, { name: 'renamed' })
+    await pass(HOUR)
+    expect(history(id)).toHaveLength(1)
+  })
+
+  it('a small correction of the clock moves nothing', async () => {
+    scheduleAt(DATE - HOUR)
+    const back = vi.spyOn(store, 'takeBack')
+    startScheduler()
+    await pass(HOUR)
+    vi.setSystemTime(Date.now() - 30_000)
+    await pass(HOUR)
+    expect(back).not.toHaveBeenCalled()
+    expect(starts).toHaveLength(1)
   })
 })
 
@@ -478,8 +1058,9 @@ describe('ScheduleScheduler: worfy was closed, the Mac slept', () => {
   it('a timer that comes long after its date (a sleep without the event) is a catch-up, not a run on time', async () => {
     const id = scheduleAt(DATE - HOUR)
     startScheduler()
-    // The clock jumps past the date and the timer fires late.
+    // Both clocks went on in the sleep, and the timer fires late.
     vi.setSystemTime(DATE + HOUR)
+    slept += 2 * HOUR
     await vi.advanceTimersByTimeAsync(HOUR)
     expect(starts).toEqual([[id, 'catch-up', DATE]])
   })

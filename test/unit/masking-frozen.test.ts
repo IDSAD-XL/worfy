@@ -35,10 +35,16 @@ function shownLater(text: string, finds: readonly Found[], later: readonly strin
   return later.map((each) => masker.text(each).replace(PLACEHOLDER, ''))
 }
 
+/**
+ * Whether `find` is what main took for an email in the password of a URL: `7Wz2@example.com` of `://app:Kq9x@7Wz2@example.com`.
+ * The password is hidden whole now (worfy-polish ticket 532), and the half of it with the host behind it is no value.
+ */
+const isEndOfUrl = (text: string, { start, type }: Found): boolean => type === 'EMAIL' && /:\/\/[^\s/:]*:\S*[@/']\S*$/.test(text.slice(0, start))
+
 /** The later texts that show more of a value main finds in `text` than after the finds of main. A `rest` is no value by itself: `{`. */
 function shownInNext(text: string): string[] {
   const finds = findFrozen(text, CATEGORIES, OWN_WORDS)
-  const later = finds.filter(({ rest }) => rest !== true).map(({ start, end }) => `then login with ${text.slice(start, end)} please`)
+  const later = finds.filter((find) => find.rest !== true && !isEndOfUrl(text, find)).map(({ start, end }) => `then login with ${text.slice(start, end)} please`)
   const [before, now] = [shownLater(text, finds, later), shownLater(text, findAllValues(text, CATEGORIES, OWN_WORDS), later)]
   return later.filter((_, index) => (now[index] ?? '').length > (before[index] ?? '').length)
 }

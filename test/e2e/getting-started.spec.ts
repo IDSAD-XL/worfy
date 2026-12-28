@@ -24,7 +24,7 @@ import { ms } from '../time-scale'
 // it reaches the Canvas and the toolbar, and First run, the Command palette and Settings open over it
 // (a toast below it: getting-started-done.spec.ts). Collapsed, it is a pill that a restart keeps.
 // In the Session view it stands under the Session's header and the place of its ⌘F find bar
-// (owner's decision Q22): Hide tools, Interrupt and the find bar are not covered.
+// (owner's decision Q22): Detailed, Interrupt and the find bar are not covered.
 //
 // Screenshots of the panel in both themes (steps 1–2 marked; step 4 with its hint; all six marked;
 // the pill; the smallest window; the whole window in the Session view and on the Canvas) go to the
@@ -254,13 +254,13 @@ test('Getting started: the panel in the top right corner, the demo created, the 
     expect(messagesSent(agentLog)).toEqual([])
 
     // In the Session view the panel stands under the Session's header (owner's decision Q22): at
-    // 1280 px Hide tools, Interrupt and the ⌘F find bar are not covered — the point at the centre of
+    // 1280 px Detailed, Interrupt and the ⌘F find bar are not covered — the point at the centre of
     // each hits the control itself. On the Canvas it is back under the toolbar.
     await expect.poll(async () => (await viewport(window)).width).toBe(1280)
     const session = sessionViewOf(window)
     await expectInCorner(window, 'session')
     const inSession = (testId: string): string => `.w-shell__view[data-view="session"] [data-testid="${testId}"]`
-    expect(await hitsAtCentre(window, inSession('session-hide-tools'))).toBe(true)
+    expect(await hitsAtCentre(window, inSession('session-detailed'))).toBe(true)
     expect(await hitsAtCentre(window, inSession('session-interrupt'))).toBe(true)
     await window.keyboard.press('ControlOrMeta+f')
     const find = session.getByTestId('session-find')

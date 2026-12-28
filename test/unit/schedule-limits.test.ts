@@ -8,10 +8,10 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { appLimits, LimitsTracker } from '../../src/main/agent/limits'
 import { mayStart, type KnownLimits } from '../../src/main/schedules/limits'
-import { LIMITS_STATUS_TTL_MS } from '../../src/main/agent/limits-gate'
+import { limitsCheck, LIMITS_STATUS_TTL_MS } from '../../src/main/agent/limits-gate'
 import { codexLimitWindows } from '../../src/main/vendors/codex/limits'
 import type { RateLimitSnapshot } from '../../src/main/vendors/codex/protocol/ts/v2/RateLimitSnapshot'
-import type { LimitWindowState } from '../../src/shared/agent/limits'
+import { limitUpdatesFromUsage, type LimitWindowState } from '../../src/shared/agent/limits'
 import type { Schedule } from '../../src/shared/schedules/schedule'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
@@ -183,6 +183,51 @@ describe('as the Limits check of an automatic call (src/main/agent/limits-gate.t
     expect(mayStart(claude(), known(both, { week: 85 }))).toEqual({ ok: false, window: '7-day', share: 90, threshold: 85 })
     const sooner = { five_hour: { utilization: 0.9, resetsAt: inHours(4) }, seven_day: { utilization: 0.9, resetsAt: inHours(1) } }
     expect(mayStart(claude(), known(sooner, { week: 85 }))).toEqual({ ok: false, window: '5-hour', share: 90, threshold: 80 })
+  })
+})
+
+// worfy-polish ticket 528: the store as the app fills it, asked by a Schedule and by the check of the Assistant's calls.
+describe('a week that was refused', () => {
+  const RESETS = NOW + 100 * HOUR
+  const tracker = (now: () => number): LimitsTracker => {
+    const dir = join(root, String(++made))
+    mkdirSync(dir)
+    return new LimitsTracker({ dataDir: dir, now })
+  }
+  const refuse = (limits: LimitsTracker): void => limits.recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', resetsAt: RESETS / 1000, utilization: 1 } })
+  const answers = (limits: LimitsTracker, now: number) => [mayStart(claude(), { limits, settings: {}, now }).ok, limitsCheck(limits.snapshot(), 'on-demand', now).ok]
+  const usage = (percent: number) => ({ rate_limits: { five_hour: { utilization: 3, resets_at: new Date(NOW + 4 * HOUR).toISOString() }, seven_day: { utilization: percent, resets_at: new Date(RESETS).toISOString() } } })
+
+  it('and reset early, with the same reset time, lets a Schedule and the Assistant go at once', () => {
+    let now = NOW
+    const limits = tracker(() => now)
+    refuse(limits)
+    expect(answers(limits, now)).toEqual([false, false])
+    now += HOUR
+    limits.record(limitUpdatesFromUsage(usage(20), now))
+    expect(answers(limits, now)).toEqual([true, true])
+    refuse(limits)
+    expect(answers(limits, now)).toEqual([false, false])
+  })
+
+  it('holds them on while only the 5-hour window is free, for an old answer and for one without a share', () => {
+    let now = NOW
+    const limits = tracker(() => now)
+    refuse(limits)
+    limits.record(limitUpdatesFromUsage(usage(20), NOW - 1))
+    now += HOUR
+    limits.recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: (NOW + 4 * HOUR) / 1000, utilization: 0.04, unifiedWindows: { seven_day: { resetsAt: RESETS / 1000 } } } })
+    expect(answers(limits, now)).toEqual([false, false])
+  })
+
+  it('told by a clock ten days ahead, is told anew once the clock is right, not ten days later', () => {
+    let now = NOW + 240 * HOUR
+    const limits = tracker(() => now)
+    const share = (utilization: number): void => limits.recordSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization } })
+    share(0.99)
+    now = NOW
+    share(0.1)
+    expect(limits.snapshot().windows.five_hour).toMatchObject({ utilization: 0.1, receivedAt: NOW })
   })
 })
 

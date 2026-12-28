@@ -1,7 +1,7 @@
 // A side question in the Session view (worfy-polish ticket 181; src/renderer/session/side-questions.ts,
 // SideQuestions.tsx): `/btw <question>` in the input field is asked by agent.sideQuestion, never sent as a message, and
 // its answer stands over the field until it is dismissed, outside the transcript.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment } from '../../src/shared/agent/attachments'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -86,7 +86,7 @@ const layout = (...nodes: LayoutNode[]): Layout => ({ nodes, viewport: { x: 0, y
 async function mount() {
   const { SessionPanel } = await import('../../src/renderer/session/SessionView')
   render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={[]} />)
-  await screen.findByText('claude-opus-5-5')
+  await waitFor(() => expect(screen.getByTestId('picker-model').title).toContain('claude-opus-5-5'))
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Orchestrator' })
 }
 

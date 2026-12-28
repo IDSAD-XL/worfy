@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeAction } from '../../src/renderer/projects/read-only'
 import { HINT_ATTRIBUTE } from '../../src/renderer/theme/kit/hint'
 import { HintTooltips, Tooltip, TOOLTIP_DELAY_MS } from '../../src/renderer/theme/kit/Tooltip'
-import { KIT_POPUP_ATTRIBUTE, escapeBelongsToPopup } from '../../src/renderer/theme/open-layers'
+import { KIT_POPUP_ATTRIBUTE } from '../../src/renderer/theme/open-layers'
 import { LAYERS } from '../../src/renderer/theme/layers'
 
 const HINT = 'Mini gives this Machine read-only access'
@@ -132,8 +132,6 @@ describe('<Tooltip> around an icon button', () => {
     await hover(button())
     expect(tooltip()).not.toBeNull()
     const field = screen.getByRole('textbox', { name: 'Message' })
-    // The chat field would not hold its Esc back for a tooltip (theme/open-layers.ts).
-    expect(escapeBelongsToPopup(field)).toBe(false)
     expect(escapeIn(field)).toEqual({ reachedWindow: true, defaultPrevented: false })
     await flush()
     expect(tooltip()).toBeNull()
@@ -302,7 +300,6 @@ describe('the hint of an aria-disabled write action (writeAction, HintTooltips)'
     await flush(TOOLTIP_DELAY_MS + 100)
     expect(tooltip()).not.toBeNull()
     const field = screen.getByRole('textbox', { name: 'Message' })
-    expect(escapeBelongsToPopup(field)).toBe(false)
     expect(escapeIn(field)).toEqual({ reachedWindow: true, defaultPrevented: false })
     expect(onEscape).toHaveBeenCalledTimes(1)
     await flush()

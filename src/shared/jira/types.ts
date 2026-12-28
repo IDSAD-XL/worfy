@@ -8,10 +8,10 @@ import { jiraContextSchema } from './context'
 /** The id of an issue: digits. It names the folder of a Jira link, since a key changes when an issue moves. */
 export const jiraIdSchema = z.string().regex(/^[1-9]\d{0,18}$/u, 'an id of a Jira issue is digits')
 
-/** `PROJ-210`. Nothing else ever goes into JQL. */
+/** `PROJ-210`. Of an answer of Jira nothing else ever goes into JQL. */
 export const jiraKeySchema = z.string().max(100).regex(/^[A-Z][A-Z0-9_]*-[1-9]\d*$/u, 'a Jira key is PROJ-123')
 
-/** What the field «Key or link» named: a key, and the site when it was an address. */
+/** What the field «Key, link or words» named: a key, and the site when it was an address. */
 export interface JiraRef {
   key: string
   /** The host of the address; null for a key alone. */

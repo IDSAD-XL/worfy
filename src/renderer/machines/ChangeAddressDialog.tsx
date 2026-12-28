@@ -18,6 +18,8 @@ export interface MachineDialogFrameProps {
   onClose: () => void
   /** The control that gets the focus when the window opens; the window itself without one. */
   initialFocus?: () => HTMLElement | null
+  /** Whether a click outside closes the window; true by default. */
+  closeOnBackdrop?: boolean
   children: ReactNode
 }
 
@@ -26,10 +28,10 @@ export interface MachineDialogFrameProps {
  * outside close it, as "Link a machine" does; Tab stays inside, and the focus goes back to what
  * opened it. Its layer is above Settings (MACHINE_WINDOW_LAYER).
  */
-export function MachineDialogFrame({ title, testId, onClose, initialFocus, children }: MachineDialogFrameProps) {
+export function MachineDialogFrame({ title, testId, onClose, initialFocus, closeOnBackdrop, children }: MachineDialogFrameProps) {
   const titleId = useId()
   return (
-    <Dialog open onClose={onClose} labelledBy={titleId} className="w-machine-dialog" style={dialogStyles.dialog} layer={MACHINE_WINDOW_LAYER} initialFocus={initialFocus} data-testid={testId}>
+    <Dialog open onClose={onClose} labelledBy={titleId} className="w-machine-dialog" style={dialogStyles.dialog} layer={MACHINE_WINDOW_LAYER} initialFocus={initialFocus} closeOnBackdrop={closeOnBackdrop} data-testid={testId}>
       <h2 id={titleId} style={dialogStyles.title}>
         {title}
       </h2>

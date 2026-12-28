@@ -473,6 +473,16 @@ upbase up-slash '"feature/dev"' feature/dev "a branch with a slash and no such r
 upbase up-long '"up/team/dev"' dev "a branch of the remote up/team, not team/dev of the remote up"
 upbase up-whole '"upstream/dev"' upstream/dev "a branch of that whole name before the one of the remote"
 upbase up-xhead '"fix/xHEAD"' fix/xHEAD "a branch whose name ends in HEAD"
+# worktree.base written in full names one branch: under refs/heads the local one, under refs/remotes that of the remote.
+upbase up-dev '"refs/heads/develop"' develop "a local branch in full"
+upbase up-dev '"refs/remotes/origin/develop"' develop "the branch of an origin that is not here, in full"
+upbase up-whole '"refs/heads/upstream/dev"' upstream/dev "a local branch in full, its name begins with the remote's"
+upbase up-whole '"refs/remotes/upstream/dev"' dev "a branch of the remote in full, not the local one of that whole name"
+nprofile '"local-green"' '"refs/heads/upstream/develop"'
+npf "$T/up-dev"
+[ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch upstream/develop" ] \
+    && ok "no origin, local-green, base refs/heads/upstream/develop, only develop here -> BLOCKED: no local branch upstream/develop" \
+    || bad "no origin, base refs/heads/upstream/develop: exit $rc, out: ${out:0:600}"
 nprofile '"local-green"' null
 npf "$T/up-none"
 [ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch develop" ] \
@@ -497,6 +507,17 @@ npf "$T/live"
 [ "$rc" -eq 0 ] && [ "$last" = GO ] && [[ "$out" == *"origin/main: $live_sha "* ]] && [[ "$out" != *"origin: none"* ]] && [ "$lines" -le 20 ] \
     && ok "origin answers, local-green -> fetched: the commit pushed after the last fetch is the base $live_sha" \
     || bad "live origin, local-green: exit $rc, want origin/main: $live_sha, out: ${out:0:600}"
+for base in refs/heads/main refs/remotes/origin/main; do
+    nprofile '"local-green"' "\"$base\""
+    npf "$T/live"
+    [ "$rc" -eq 0 ] && [ "$last" = GO ] && [[ "$out" == *"origin/main: $live_sha "* ]] && [[ "$out" != *"no local branch"* ]] \
+        && ok "origin answers, worktree.base $base -> base origin/main" || bad "live origin, base $base: exit $rc, out: ${out:0:600}"
+done
+git -C "$T/live" update-ref refs/remotes/upstream/dev HEAD
+nprofile '"pr-green-ci"' '"refs/remotes/upstream/dev"'
+npf "$T/live"
+[ "$rc" -eq 0 ] && [ "$last" = GO ] && printf '%s\n' "$out" | grep -q "^upstream/dev: $(git -C "$T/live" rev-parse --short HEAD) " \
+    && ok "origin answers, worktree.base refs/remotes/upstream/dev -> base upstream/dev" || bad "live origin, base refs/remotes/upstream/dev: exit $rc, out: ${out:0:600}"
 # The demo repository of the eval case for pr-green-ci: no remote, worktree.base "main".
 nprofile '"pr-green-ci"' '"main"'
 npf "$NR"
@@ -513,6 +534,54 @@ npf "$NR"
 [ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no remote origin, and workflow.finish is not set: add the remote or set workflow.finish to local-green" ] \
     && [[ "$out" != *"fetch failed"* ]] && [ "$lines" -le 20 ] \
     && ok "no origin, no workflow.finish -> BLOCKED with one reason naming both facts" || bad "no origin, no finish: exit $rc, out: ${out:0:600}"
+
+# 4g. A fork: origin is the fork, the base is upstream/main. The remote the base names is fetched, the main branch is
+# main, and what to run names that remote, with the path of a tree in quotes when it has a space.
+git init -q --bare -b main "$T/up.git"
+newrepo "$T/up-seed" main "first"
+git -C "$T/up-seed" push -q "$T/up.git" main 2>/dev/null
+git clone -q "$T/up.git" "$T/fork repo" 2>/dev/null
+git -C "$T/fork repo" remote add upstream "$T/up.git" && git -C "$T/fork repo" fetch -q upstream
+git init -q --bare -b main "$T/fork.git" && git -C "$T/fork repo" remote set-url origin "$T/fork.git" && git -C "$T/fork repo" push -q origin main 2>/dev/null
+git -C "$T/fork repo" worktree add -q -b work "$T/fork-work" 2>/dev/null
+git -C "$T/up-seed" commit -q --allow-empty -m "second" && git -C "$T/up-seed" push -q "$T/up.git" main 2>/dev/null
+up_sha="$(git -C "$T/up-seed" rev-parse --short HEAD)"
+printf '{"repos":[{"key":"f1","match":"%s","profile":"n","pm":"npm"},{"key":"f2","match":"%s","profile":"n","pm":"npm"}]}\n' \
+    "$T/fork repo" "$T/fork-work" >"$T/fork.json"
+n_json="$(cat "$T/n.json")"; cp "$T/fork.json" "$T/n.json"
+nprofile '"pr-green-ci"' '"upstream/main"'
+npf "$T/fork-work"
+[ "$rc" -eq 0 ] && [[ "$out" == *"upstream/main: $up_sha "* ]] && [[ "$out" == *"branch work: behind upstream/main by 1"* ]] \
+    && [[ "$out" == *"main is behind upstream/main by 1 — catch up: git -C \"$T/fork repo\" pull --ff-only upstream main"* ]] \
+    && ok "base upstream/main: upstream is fetched, main is counted from it, the hint names both" \
+    || bad "base upstream/main: exit $rc, want $up_sha, out: ${out:0:900}"
+npf "$T/fork repo"
+[ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: working on a stale main (behind by 1)" ] && [[ "$out" == *"catch up: git pull --ff-only upstream main"* ]] \
+    && ok "base upstream/main, main checked out here and behind it -> BLOCKED" || bad "fork, stale main: exit $rc, out: ${out:0:900}"
+git -C "$T/fork repo" checkout -q --detach
+npf "$T/fork-work"
+[[ "$out" == *"catch up: git fetch upstream main:main (main is not checked out anywhere)"* ]] \
+    && ok "base upstream/main, main checked out nowhere -> the hint fetches from upstream" || bad "fork, main nowhere: exit $rc, out: ${out:0:900}"
+# origin is fetched as before: its branches claim ADR and migration numbers.
+git -C "$T/up-seed" push -q "$T/fork.git" main:claims 2>/dev/null
+npf "$T/fork-work"
+git -C "$T/fork-work" rev-parse -q --verify refs/remotes/origin/claims >/dev/null \
+    && ok "base upstream/main: origin is fetched too" || bad "fork: origin not fetched, out: ${out:0:900}"
+git -C "$T/fork repo" config remote.upstream.url "$T/gone.git"
+npf "$T/fork-work"
+[ "$rc" -eq 1 ] && [[ "$last" == "BLOCKED: fetch of upstream failed: "* ]] \
+    && ok "base upstream/main and upstream does not answer -> BLOCKED: fetch of upstream failed" || bad "fork, dead upstream: exit $rc, out: ${out:0:900}"
+# Two remotes, one named like the first part of the other: the longer one is the remote of the base.
+git -C "$T/fork repo" config remote.upstream.url "$T/up.git"
+for r in up up/team; do
+    git -C "$T/fork repo" config "remote.$r.url" "$T/up.git"
+    git -C "$T/fork repo" config "remote.$r.fetch" "+refs/heads/*:refs/remotes/$r/*"
+done
+nprofile '"pr-green-ci"' '"up/team/main"'
+npf "$T/fork-work"
+[ "$rc" -eq 0 ] && [[ "$out" == *"up/team/main: $up_sha "* ]] && [[ "$out" == *"git fetch up/team main:main "* ]] \
+    && ok "base up/team/main beside a remote up -> the remote is up/team" || bad "remote up/team: exit $rc, out: ${out:0:900}"
+printf '%s\n' "$n_json" >"$T/n.json"
 
 # 5. A broken profile (invalid JSON) — exit 2, not GO.
 printf '{broken' >"$T/profiles/t/profile.json"

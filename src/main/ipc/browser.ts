@@ -19,6 +19,7 @@ import { session, webContents, type WebContents } from 'electron'
 import {
   browserControlHold,
   browserControlList,
+  browserLeaving,
   browserLivesList,
   browserPicture,
   browserScreen,
@@ -44,6 +45,7 @@ import { browserScreencasts } from '../browser/screencast'
 import { clientOf, isWindowId, onNewDocument, type Client, type ClientId, type NavigatingClient } from '../clients'
 import { toEveryWindow } from '../broadcast'
 import { layoutStore } from '../layout/store'
+import { projectStore } from '../projects/store'
 import { browserProfileDeleted } from '../mcp/browser-server'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -133,6 +135,12 @@ export default [
     return {}
   }),
   defineHandler(browserLivesList, ({ projectId }, { event }) => ({ projectId, lives: liveBrowsers().lives(projectId, callerOf(event).id) })),
+  defineHandler(browserLeaving, async ({ projectId, to, here }, { event }) => {
+    const from = projectId ?? projectStore().active()?.id
+    const window = callerOf(event).id
+    if (from === undefined || from === to) return { browsers: [] }
+    return { browsers: await liveBrowsers().leaving(from, here && isWindowId(window) ? window : undefined) }
+  }),
   defineHandler(browserWake, ({ projectId, nodeId }, { event }) => {
     // From a Linked machine: only a window of this Machine can draw the page it wakes.
     if (!isWindowId(callerOf(event).id) && !liveBrowsers().shownHere(projectId)) throw new ControlError(NOT_SHOWN)

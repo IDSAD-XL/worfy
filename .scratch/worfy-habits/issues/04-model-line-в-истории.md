@@ -53,9 +53,10 @@ Masking дописывает строку `MODEL_LINE` (`src/main/agent/session/
 - [ ] Свой mutant (вырез из любого места текста, а не из конца) — test красный.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
-- [ ] (вручную) Владелец: Session с замаскированным значением, закрыть и открыть заново — в чате нет фразы «Values
+- [x] (вручную) Владелец: Session с замаскированным значением, закрыть и открыть заново — в чате нет фразы «Values
       written as ‹TYPE_N› were hidden…».
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-28: Delegated by the owner 2026-12-09 (Q4: keep only what needs the owner); checked by an agent (worfy-guided-acceptance 01), not by the owner, on 17d054100: test/unit/masking-model-line-history.test.ts:56,61,146,175 (a reopened transcript has no such line); test/unit/masking-model-line-echo.test.tsx:22,34; vitest of the cited files EXIT=0 · mac dev · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
 
 ## Test-ы
 

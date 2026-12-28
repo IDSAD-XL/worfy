@@ -89,6 +89,8 @@ describe('the Update check', () => {
     expect((await check({}, { rolledBackFrom: HEAD })).available?.quiet).toBe(true)
     expect((await check({}, { rolledBackFrom: HEAD, manual: true })).available?.quiet).toBe(false)
     expect((await check({}, { rolledBackFrom: RUNNING })).available?.quiet).toBe(false)
+    // A copy without worfy-stable.json knows its commit by the short SHA alone (worfy-polish ticket 531).
+    expect((await check({}, { rolledBackFrom: HEAD.slice(0, 7) })).available?.quiet).toBe(true)
   })
 
   it.each(['headOfMain', 'ciOk', 'compare', 'packageVersion'] as const)('is skipped with the reason when %s is not answered', async (skip) => {

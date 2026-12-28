@@ -176,7 +176,10 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   to, else `main`, else `master`; of the local branches `main` comes first. `worktree.base: origin/HEAD` names none. A named
   branch of `origin` that is not here gives way to `origin/HEAD`, and is fetched beside it: once it has come, it is the one read.
   It is not asked for after a fetch of the branch read has failed, but where the server answers that it has no such branch any
-  more; the fetch asks git for its untranslated messages (`LC_ALL=C`) to know that answer. The Profile is read once, as the watch of the Project starts: a new `worktree.base` counts after a restart of worfy.
+  more; the fetch asks git for its untranslated messages (`LC_ALL=C`) to know that answer. A new `worktree.base`,
+  `workflow.finish` or `tickets.root` counts within a few seconds, without a restart: worfy looks at the Profile's `profile.json` every 2 s, and
+  when it says something else, the watch of the Project is made anew and the windows get what changed. While a changed Profile
+  is gone or does not answer (broken JSON, say), the one before it holds; it is asked again when its file changes, or after 10 s, 30 s, 60 s and then every 5 minutes.
   The remote is dropped from `worktree.base` by the repository's own list of remotes, so a branch `feature/main` is not
   `main`. The notice about unsaved changes, unsaved edits of an Epic, the local merges of Run history and Work track take the
   main branch by the same rule; Work track and the path of a Ticket also read that of another remote, and take the local one
@@ -358,6 +361,8 @@ copy, and `sources/epics.ts` turns the copy into Nodes. The same hub serves the 
   `test/e2e/code-story.spec.ts`: "Check yourself" and the read marks — the answer hidden until answered, its links to the
   steps, the marks by Ticket and step, and both kept across a restart with the repository untouched.
 - `test/contract/workflow-watch-retry.test.ts`: retries of the layout.
+- `test/contract/workflow-profile-change.test.ts`: over the real Harness scripts, `worktree.base`, `workflow.finish` and `tickets.root`
+  changed while the Project is watched, and a Profile that is broken, gone or does not answer.
 - `test/contract/workflow-read-from-main.test.ts`, `test/contract/canvas-workflow-from-main.test.ts`,
   `test/contract/docs-first-read-retry.test.ts`, `test/contract/workflow-fetch-guard.test.ts`: the read from the main
   branch, the canvas tools' read, the documents after a failed first read, and the fetch guard of the tests (the URL
@@ -490,7 +495,7 @@ which writes the form as it stands then; after "Reset to default" it resets, and
 Harness without the editor's script shows the Harness line with its Update, as the version popover of the footer does. A commit that failed in the Harness home's git
 leaves the write in place, with a warning.
 
-**A notification** comes when a Ticket starts to wait for a person, that is, its `Waits:` is `owner` or a Machine's name, and no worfy window of the Machine that shows it has focus. Its
+**A notification** comes when a Ticket starts to wait for a person, that is, its `Waits:` is `owner` or a Machine's name in a Ticket that is neither `open` nor `done`, and no worfy window of the Machine that shows it has focus. Its
 title is `<epic> NN is waiting for you`, its text the blocked reason or `<epic> NN — <title>`, and a click opens the board of
 the Project. `team` and `agent` give none, and neither do other transitions such as red CI. One wait notifies at most once: a wait that begins while a worfy window has focus gives no notification later, and another wait of the same Ticket within 10 s of its last notification gives none. A wait
 already there when worfy first reads the Project gives none.
@@ -671,7 +676,8 @@ rail. The automatic Binding applies again. A launch Binding is not removed by th
 stays with the Node, as the user bound the Node; "Remove binding" then removes it, also from a menu opened before `/clear`
 ended, and the next `/clear` does not bring it back. A launch Binding stays with the conversation it was made for, and so do
 the Bindings of that conversation's Subagents: the new one is bound by its own work, and the manual Binding is stronger than
-a claim of the new conversation too. The conversation before keeps its Bindings in the history. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
+a claim of the new conversation too. The conversation before keeps its Bindings in the history. A Wave of "Run wave" that
+waits in the queue is bound as its turn begins, so behind a `/clear` its Binding names the conversation the Wave runs in. An Orchestrator Session started anew begins without the Binding of the one before: "New Orchestrator
 Session", Autopilot's next Wave, another Vendor or account of the Project.
 
 **The Session rail** has a Binding block: the target with its title, and the reason. "Show on Canvas" centres the Epic's frame.
@@ -698,7 +704,8 @@ binds and removes as here.
 - **The forms a signal reads.**
   - A claim is `ticket claim <epic> <NN>` or `<epic>/<NN>` as a word of a Bash command, with any path before `ticket`.
     It counts from the call. When its tool result carries the refusal `ticket claim` prints for that Ticket because
-    another branch holds it (a line `<Ticket file>: already claimed … by branch …`), the claim before it counts again:
+    another branch holds it (a line `<Ticket file>: already claimed … by branch …`) or because the Ticket is done
+    (`<Ticket file>: Status: done … — the ticket is closed`), the claim before it counts again:
     with several claims in one command, the last one not refused. The exit code of the command is not read: it is
     that of the command's last part, not of the claim.
   - A branch names a Ticket by that Ticket's `Branch:` line when exactly one Ticket has it, else by `<epic>/<NN>[-<slug>]`.

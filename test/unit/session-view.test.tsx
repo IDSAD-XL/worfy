@@ -2,7 +2,7 @@
 // renderer's event store, the input field's keys and prompt history, its pickers and queue chip
 // (composer/, ticket 19), the rail made of files in rail/, and opening the view by a double click
 // on the Orchestrator's Node.
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -277,6 +277,10 @@ const view = (overrides: Partial<OrchestratorView> = {}): OrchestratorView => ({
   ...overrides,
 })
 
+/** A picker under the input field, by its testid, and what it is set to. */
+const picker = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
+const value = (testId: string) => picker(testId).getAttribute('data-value')
+
 const DEFAULTS = { model: null, effort: null, permissionMode: 'bypassPermissions' } as const
 const MODELS = [
   { value: null, displayName: 'Default (recommended)', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
@@ -459,6 +463,28 @@ describe('the event store: limits, queue and settings', () => {
     expect(store.useSessionLogs.getState().logs['sdk-1']?.modelPick).toBeNull()
   })
 
+  it('keeps a pick of the permission mode the Session has not named yet across `renamed`; a mode it names, under the new id already or later, ends it', async () => {
+    const store = await import('../../src/renderer/session/store')
+    const status: AgentEvent = { type: 'status', status: null, permissionMode: 'plan' }
+    const picked: AgentEvent = { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'acceptEdits' } }
+    const given = (id: string) => store.useSessionLogs.getState().logs[id]?.modeGiven === true
+    store.acceptAgentEvent({ sessionId: 'pending-1', event: { type: 'settings', settings: DEFAULTS } })
+    expect(given('pending-1')).toBe(false)
+    store.acceptAgentEvent({ sessionId: 'pending-1', event: picked })
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } })
+    expect(given('sdk-1')).toBe(true)
+    // An empty name is none.
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { ...status, permissionMode: '' } })
+    expect(given('sdk-1')).toBe(true)
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: status })
+    expect(given('sdk-1')).toBe(false)
+    store.acceptAgentEvent({ sessionId: 'pending-2', event: { type: 'settings', settings: DEFAULTS } })
+    store.acceptAgentEvent({ sessionId: 'pending-2', event: picked })
+    store.acceptAgentEvent({ sessionId: 'sdk-2', event: status })
+    store.acceptAgentEvent({ sessionId: 'sdk-2', event: { type: 'renamed', from: 'pending-2' } })
+    expect(given('sdk-2')).toBe(false)
+  })
+
   it('on `renamed`, an init already under the new id outranks a pick made under the old one', async () => {
     const store = await import('../../src/renderer/session/store')
     const init: AgentEvent = { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-sonnet-4-5', permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] }
@@ -545,11 +571,11 @@ describe('MessageInput', () => {
     expect(field.value).toBe('typed')
   })
 
-  it('while the Session is busy, shows Interrupt (Escape too) and Return queues the message', async () => {
+  it('while the Session is busy, shows Interrupt (Escape is not its key) and Return queues the message', async () => {
     const { field, onSend, onInterrupt } = await mountInput({ busy: true })
     fireEvent.click(screen.getByTestId('input-interrupt'))
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(2)
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Return to queue')).toBeTruthy()
     expect(screen.getByTestId('input-send').getAttribute('aria-label')).toBe('Queue message')
     fireEvent.change(field, { target: { value: 'later' } })
@@ -605,8 +631,6 @@ describe('composer: pickers and queue (ticket 19)', () => {
   const modelsAsked = (): number => asked.filter((each) => each.channel === 'agent.models').length
   // The model and the permission mode are lists on the shared Select: a button that opens a
   // listbox. The effort is a button that opens a popover with a slider.
-  const picker = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId)
-  const value = (testId: string) => picker(testId).getAttribute('data-value')
   const list = (testId: string) => within(screen.getByTestId(`${testId}-list`))
   /** The rows of a Select, read from its open list. */
   const options = (testId: string) => {
@@ -647,7 +671,7 @@ describe('composer: pickers and queue (ticket 19)', () => {
     emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
     expect(value('picker-model')).toBe('sonnet')
     expect(picker('picker-model').textContent).toBe('ModelSonnet')
-    expect(picker('picker-model').title).toBe('Sonnet')
+    expect(picker('picker-model').title).toMatch(/^Sonnet\n/u)
     choose('picker-model', 'Default (recommended)')
     expect(asked).toContainEqual({ channel: 'agent.configure', input: { sessionId: 's', change: { model: null } } })
   })
@@ -715,7 +739,7 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(picker('picker-model').textContent).toBe('ModelOpus 5.5')
     emit('s', init('claude-opus-5-6'))
     expect(picker('picker-model').textContent).toBe('ModelOpus 5.6')
-    expect(picker('picker-model').title).toBe('Opus 5.6')
+    expect(picker('picker-model').title).toBe('Opus 5.6\nclaude-opus-5-6')
     // Only the picked alias's row is named by the running model; another alias keeps the SDK's label.
     expect(options('picker-model')).toEqual(['Default model', 'Opus 5.6', 'Opus 5.5 (1M context)', 'Sonnet 5.5'])
     // A suffix of the SDK's label stays; the `[1m]` suffix of the id is not part of the name.
@@ -840,6 +864,41 @@ describe('composer: pickers and queue (ticket 19)', () => {
     emit('s', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'plan' } })
     expect(value('picker-permissions')).toBe('plan')
     expect(picker('picker-permissions').title).toBe('Plan only')
+  })
+
+  // worfy-polish ticket 559: the header told the reported mode apart from the picked one; the picker shows the one in force.
+  it('shows the permission mode in force: the picked one until the Session reports another, which the tooltip tells from the pick', async () => {
+    await mountInput()
+    const shown = () => [value('picker-permissions'), picker('picker-permissions').title]
+    const left = ['plan', 'Plan only\nThe Session reports this mode; you picked Bypass permissions']
+    emit('s', { type: 'init', sdkSessionId: 's', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    expect(shown()).toEqual(['bypassPermissions', 'Bypass permissions'])
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    expect(shown()).toEqual(left)
+    // A status without a mode keeps the last one; so does a pick of another setting.
+    emit('s', { type: 'status', status: 'requesting', permissionMode: null })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, effort: 'low' } })
+    expect(shown()).toEqual(left)
+    // The mode picked before can be picked again: main gives it to the Session anew, and its settings say the same as before.
+    choose('picker-permissions', 'Bypass permissions')
+    expect(asked).toContainEqual({ channel: 'agent.configure', input: { sessionId: 's', change: { permissionMode: 'bypassPermissions' } } })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, effort: 'low' } })
+    expect(shown()).toEqual(['bypassPermissions', 'Bypass permissions'])
+    // A new pick stands over the report before it, and gives way to the next one.
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, permissionMode: 'acceptEdits' } })
+    expect(shown()).toEqual(['acceptEdits', 'Accept edits'])
+    emit('s', { type: 'status', status: null, permissionMode: 'default' })
+    expect(shown()).toEqual(['default', 'Ask before tools\nThe Session reports this mode; you picked Accept edits'])
+  })
+
+  it('shows a permission mode worfy does not offer under its own name, while the Session runs in it', async () => {
+    await mountInput()
+    emit('s', { type: 'status', status: null, permissionMode: 'dontAsk' })
+    expect(picker('picker-permissions').textContent).toBe('PermissionsdontAsk')
+    expect(options('picker-permissions')).toEqual(['Bypass permissions', 'Accept edits', 'Ask before tools', 'Plan only', 'dontAsk'])
+    emit('s', { type: 'status', status: null, permissionMode: 'plan' })
+    expect(options('picker-permissions')).toEqual(['Bypass permissions', 'Accept edits', 'Ask before tools', 'Plan only'])
   })
 
   it('the pickers are not native select elements, and are disabled until main answers the settings', async () => {
@@ -1015,7 +1074,7 @@ describe('the field «Week» in the header (worfy-limits-ledger ticket 10)', () 
     answers['orchestrator.view'] = () => ({ view: view(over) })
     const { SessionPanel } = await import('../../src/renderer/session/SessionView')
     render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={[]} />)
-    await screen.findByText('claude-opus-5-5')
+    await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
   }
 
   it('names the share of the week, not a price: «≈» and the share, the dollars in its tooltip «API-equivalent»', async () => {
@@ -1082,7 +1141,7 @@ describe('comments on the messages of a Session', () => {
     ensureAgentEvents()
     const panel = (id: string) => <SessionPanel projectId="alpha" projectName="alpha" nodeId={id} blocks={[]} />
     const { rerender } = render(panel(nodeId))
-    await screen.findByText('claude-opus-5-5')
+    await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
     emit(sessionId, text(ANSWER))
     /** Shows another Session of the Project, as a click on its Node does. */
     const show = async (id: string) => {
@@ -1337,8 +1396,9 @@ describe('SessionPanel', () => {
     const { collectRailBlocks: collect } = await import('../../src/renderer/session/rail/index')
     guard()
     render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={collect(blocks)} />)
-    if (fakeClock) await vi.waitFor(() => screen.getByText('claude-opus-5-5'))
-    else await screen.findByText('claude-opus-5-5')
+    const shown = () => expect(picker('picker-model').title).toContain('claude-opus-5-5')
+    if (fakeClock) await vi.waitFor(shown)
+    else await waitFor(shown)
   }
 
   it('shows the header facts, sends a message as a prompt row, and draws the answer and the cost', async () => {
@@ -1361,7 +1421,7 @@ describe('SessionPanel', () => {
     emit('pending-1', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
     emit('pending-1', text('| a | b |\n| - | - |\n| 1 | 2 |'))
     emit('pending-1', result())
-    expect(screen.getByTestId('session-permissions').textContent).toBe('bypass')
+    expect(picker('picker-permissions').title).toBe('Bypass permissions')
     expect(within(screen.getByTestId('transcript-text')).getByRole('table')).toBeTruthy()
     expect(screen.getByTestId('transcript-turn-done')).toBeTruthy()
   })
@@ -1425,17 +1485,6 @@ describe('SessionPanel', () => {
     }
   })
 
-  it('takes the permission mode from a later system/status', async () => {
-    await mountPanel()
-    emit('pending-1', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('bypass')
-    emit('pending-1', { type: 'status', status: null, permissionMode: 'plan' })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('plan')
-    // A status without a mode keeps the last one.
-    emit('pending-1', { type: 'status', status: 'requesting', permissionMode: null })
-    expect(screen.getByTestId('session-permissions').textContent).toBe('plan')
-  })
-
   it('a message that was not sent never enters the transcript or the history', async () => {
     delete answers['agent.send']
     await mountPanel()
@@ -1451,6 +1500,68 @@ describe('SessionPanel', () => {
     fireEvent.change(field, { target: { value: '' } })
     fireEvent.keyDown(field, { key: 'ArrowUp' })
     expect(field.value).toBe('')
+  })
+
+  // worfy-polish ticket 539: after «Stop Sessions and change» of the Project's account a message to the Orchestrator failed.
+  describe('a message to a Session that was closed', () => {
+    const type = async (name: string, message: string) => {
+      const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name })
+      fireEvent.change(field, { target: { value: message } })
+      await act(async () => {
+        fireEvent.keyDown(field, { key: 'Enter' })
+      })
+      return field
+    }
+    const given = (...channels: string[]) => asked.filter((each) => channels.includes(each.channel))
+
+    it('the Orchestrator is opened first, and the message goes to the Session it opened', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      answers['orchestrator.open'] = () => view({ sessionId: 'opened-2', state: 'starting', version: 2 })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', 'go on')
+      expect(asked.slice(before).filter((each) => ['orchestrator.open', 'agent.send'].includes(each.channel))).toEqual([
+        { channel: 'orchestrator.open', input: { projectId: 'alpha' } },
+        { channel: 'agent.send', input: { sessionId: 'opened-2', text: 'go on' } },
+      ])
+    })
+
+    it('one that does not open: the field says why and keeps the message, and nothing is sent', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      delete answers['orchestrator.open']
+      const field = await type('Message Orchestrator', 'go on')
+      expect(screen.getByRole('alert').textContent).toBe('no orchestrator.open')
+      expect(field.value).toBe('go on')
+      expect(given('agent.send')).toEqual([])
+    })
+
+    it('a Session Node is resumed first, as its Node on the Canvas does', async () => {
+      answers['orchestrator.view'] = () => ({ view: null })
+      const node = { projectId: 'alpha', nodeId: 'node-1', vendor: 'claude' as const, sessionId: 'live-1', sdkSessionId: 'live-1', state: 'closed' as const, error: null, cwd: '/p', model: 'claude-opus-5-5', version: 1 }
+      answers['sessions.start'] = () => ({ ...node, sessionId: 'pending-9', state: 'starting', version: 2 })
+      const guard = renderGuard()
+      const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+      const nodeSessions = await import('../../src/renderer/session/node-sessions')
+      guard()
+      nodeSessions.acceptSessionNodeView(node)
+      render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={[]} />)
+      await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
+      await type('Message Session', 'go on')
+      expect(given('sessions.start', 'agent.send')).toEqual([
+        { channel: 'sessions.start', input: { projectId: 'alpha', nodeId: 'node-1' } },
+        { channel: 'agent.send', input: { sessionId: 'pending-9', text: 'go on' } },
+      ])
+    })
+
+    it('a side question starts nothing', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', '/btw What broke?')
+      expect(asked.slice(before).map((each) => each.channel)).not.toContain('orchestrator.open')
+      expect(given('agent.send')).toEqual([])
+    })
   })
 
   // worfy-polish ticket 319: the field knows a lost answer by the error as the link gives it.
@@ -1497,36 +1608,41 @@ describe('SessionPanel', () => {
     expect(screen.getByRole('alert').textContent).toBe('Session pending-1 is closed')
   })
 
-  it('shows the effort worfy asked for in the header, and — while it is the model default', async () => {
+  // worfy-polish ticket 559: the header said again what the pickers under the input field show.
+  it('the header has no Model, Effort or Permissions, and one divider before Week, which stays', async () => {
     await mountPanel()
-    await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.controls')).toBe(true))
-    expect(screen.getByTestId('session-effort').textContent).toBe('—')
-    emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, effort: 'high' } })
-    expect(screen.getByTestId('session-effort').textContent).toBe('high')
+    const header = screen.getByRole('banner')
+    for (const label of ['Model', 'Effort', 'Permissions']) expect(within(header).queryByText(label), label).toBeNull()
+    expect(header.textContent).not.toContain('claude-opus-5-5')
+    expect(within(header).getByText('Week')).toBeTruthy()
+    expect(within(header).getByTestId('session-cost')).toBeTruthy()
+    const dividers = header.querySelectorAll('.w-session__divider')
+    expect(dividers).toHaveLength(1)
+    expect(dividers[0]!.nextElementSibling?.textContent).toMatch(/^Week/)
   })
 
-  // worfy-week ticket 12: after a pick in the model picker the header kept the model of the last
-  // system/init until the next turn, while the picker already showed the new one.
-  it('shows the model picked in the picker until the next system/init confirms which model it is', async () => {
+  // worfy-week ticket 12: a pick shows at once, and the Session runs the model before it until its next system/init.
+  it("the model picker's tooltip has the whole name of the model the Session runs on; after a pick, that the Session has not named it yet", async () => {
     const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'sdk-1', model, permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    const PICKED = 'Picked for the next turn: the Session will name the model then'
     await mountPanel()
-    const header = () => screen.getByTestId('session-model').textContent
+    const second = () => picker('picker-model').title.split('\n')[1]
     emit('pending-1', { type: 'settings', settings: DEFAULTS })
     emit('pending-1', init('claude-opus-5-5'))
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
     // A change of effort alone is no pick of a model.
     emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, effort: 'high' } })
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
     emit('pending-1', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
-    expect(header()).toBe('sonnet')
-    expect(screen.getByTestId('picker-model').getAttribute('data-value')).toBe('sonnet')
+    expect(second()).toBe(PICKED)
+    expect(value('picker-model')).toBe('sonnet')
     emit('pending-1', init('claude-sonnet-4-5'))
-    expect(header()).toBe('claude-sonnet-4-5')
-    // «Default (recommended)»: until init names the model it stands for, the header says default.
+    expect(second()).toBe('claude-sonnet-4-5')
+    // «Default (recommended)»: only the next init says which model it stands for.
     emit('pending-1', { type: 'settings', settings: DEFAULTS })
-    expect(header()).toBe('default')
+    expect(second()).toBe(PICKED)
     emit('pending-1', init('claude-opus-5-5'))
-    expect(header()).toBe('claude-opus-5-5')
+    expect(second()).toBe('claude-opus-5-5')
   })
 
   it('keeps the rows (and an opened Thinking) when the store drops the oldest events', async () => {
@@ -1536,12 +1652,13 @@ describe('SessionPanel', () => {
     store.acceptAgentEvent({ sessionId: 'pending-1', event: { type: 'thinking', text: 'a plan', messageId: 'm1', parentToolUseId: null } })
     for (let index = 2; index < store.KEEP_EVENTS; index += 1) store.acceptAgentEvent({ sessionId: 'pending-1', event: status })
     await mountPanel()
-    const toggle = within(screen.getByTestId('thinking')).getByRole('button')
-    fireEvent.click(toggle)
+    const toggle = () => screen.getByTestId('work-step')
+    expect(toggle().getAttribute('aria-label')).toBe('Thinking')
+    fireEvent.click(toggle())
     expect(screen.getByText('a plan')).toBeTruthy()
     emit('pending-1', status)
     expect(store.useSessionLogs.getState().logs['pending-1']?.first).toBe(1)
-    expect(within(screen.getByTestId('thinking')).getByRole('button').getAttribute('aria-expanded')).toBe('true')
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('a plan')).toBeTruthy()
   })
 
@@ -1613,7 +1730,7 @@ describe('SessionPanel', () => {
       guard()
       nodeSessions.acceptSessionNodeView({ projectId: 'alpha', nodeId: 'node-1', vendor, sessionId: 'thr-1', sdkSessionId: null, state: 'idle', error: null, cwd: '/p', model, version: 1 })
       render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={railBlocks.filter((block) => block.id === 'VendorRail')} />)
-      await vi.waitFor(() => expect(screen.getByTestId('session-model').textContent).toBe(model === '' ? '—' : model))
+      await vi.waitFor(() => expect(picker('picker-model').title).toBe(model === '' ? 'Default model' : `Default model\n${model}`))
     }
 
     it('a Codex Session: its answers are labelled «codex», the header and the rail show the Codex badge', async () => {
@@ -1628,8 +1745,8 @@ describe('SessionPanel', () => {
       expect(within(screen.getByTestId('session-rail')).getByTestId('vendor-rail-badge').textContent).toBe('Codex')
     })
 
-    // worfy-polish 52: the header of a Codex Session showed Model with no value and Effort «—» at Default.
-    it('a Codex Session header: the model init names, «—» for an empty one; at Default effort the model\'s default level, marked so', async () => {
+    // worfy-polish 52, and 559, which moved both from the header to the tooltips of the pickers.
+    it("a Codex Session's pickers: the model init names, none for an empty name; with no level picked the level Codex runs at by itself", async () => {
       const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'thr-1', model, permissionMode: 'full-access', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: '0.166.0', slashCommands: [] })
       answers['agent.models'] = () => ({
         models: [
@@ -1640,50 +1757,54 @@ describe('SessionPanel', () => {
       })
       // A view and an init with an empty model name: unknown, as none is — and the effort is Codex's default model's.
       await mountNode('codex', '')
-      const model = () => screen.getByTestId('session-model').textContent
-      const effort = () => screen.getByTestId('session-effort')
-      // The default level shows muted and marked (data-default), with no mark in its text, which would take the model's room.
-      const shown = () => `${effort().textContent ?? ''}, ${effort().dataset['default'] === 'true' ? 'default' : 'picked'}`
-      expect(model()).toBe('—')
+      const model = () => picker('picker-model').title
+      const effort = () => picker('picker-effort').title
+      const runsAt = (level: string) => `No level is picked: Codex runs at ${level}, its default for this Session`
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
-      await vi.waitFor(() => expect(shown()).toBe('medium, default'))
-      expect(effort().parentElement?.title).toBe("The default: no level is picked. The level Codex named when the Session started or resumed, or the model's default level")
-      expect(effort().parentElement?.title).not.toMatch(/Claude Code/)
+      await vi.waitFor(() => expect(effort()).toBe(runsAt('medium')))
+      expect(model()).toBe('Default (GPT-5.5)')
       emit('thr-1', init(''))
-      expect(model()).toBe('—')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)')
+      expect(effort()).toBe(runsAt('medium'))
+      const askedModels = () => asked.filter((each) => each.channel === 'agent.models').length
+      const before = askedModels()
       emit('thr-1', init('gpt-5.4'))
-      expect(model()).toBe('gpt-5.4')
-      await vi.waitFor(() => expect(shown()).toBe('low, default'))
-      // A level picked: that level, no default mark.
+      expect(model()).toBe('Default (GPT-5.5)\ngpt-5.4')
+      expect(effort()).toBe(runsAt('low'))
+      // Main is asked again: the row of the model the Session runs names the level it took when it started.
+      await vi.waitFor(() => expect(askedModels()).toBeGreaterThan(before))
+      // Another model picked, no init yet: its default level, though the Session has not run it.
+      emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.5', effort: null, permissionMode: 'bypassPermissions' } })
+      expect(effort()).toBe(runsAt('medium'))
+      emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.4', effort: null, permissionMode: 'bypassPermissions' } })
+      expect(effort()).toBe(runsAt('low'))
+      // A level picked: the button shows it, the tooltip whose word it is.
       emit('thr-1', { type: 'settings', settings: { model: 'gpt-5.4', effort: 'high', permissionMode: 'bypassPermissions' } })
-      expect(model()).toBe('gpt-5.4')
-      expect(shown()).toBe('high, picked')
-      expect(effort().parentElement?.title).toBe('The level worfy asked Codex for')
-      // Default picked again: «default» until the next init names the model, whose default level shows.
+      expect(effort()).toBe('The level worfy asked Codex for')
+      expect(value('picker-effort')).toBe('high')
+      // Default picked again: the level of the default model, whose name the next init says.
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
-      expect(model()).toBe('default')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)\nPicked for the next turn: the Session will name the model then')
+      expect(effort()).toBe(runsAt('medium'))
       emit('thr-1', init('gpt-5.5'))
-      expect(model()).toBe('gpt-5.5')
-      expect(shown()).toBe('medium, default')
+      expect(model()).toBe('Default (GPT-5.5)\ngpt-5.5')
+      expect(effort()).toBe(runsAt('medium'))
     })
 
-    it('a Codex Session whose model/list names no default level: Effort «—» at Default', async () => {
+    it('a Codex Session whose model/list names no default level: the tooltip of Effort says so and names none', async () => {
       answers['agent.models'] = () => ({ models: [] })
       await mountNode('codex')
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.models')).toBe(true))
-      expect(screen.getByTestId('session-effort').textContent).toBe('—')
+      expect(picker('picker-effort').title).toBe("No level is picked: Codex runs the model's default level")
     })
 
-    it('a Claude Code Session: Effort «—» at Default even when a model row names a default level, with the Claude Code tooltip', async () => {
-      answers['agent.models'] = () => ({ models: [{ value: null, displayName: 'Default', efforts: ['high'], defaultEffort: 'high' }] })
+    it('a Claude Code Session: the tooltip of Effort names no default level, even when a model row does', async () => {
+      answers['agent.models'] = () => ({ models: [{ value: null, displayName: 'Default model', efforts: ['high'], defaultEffort: 'high' }] })
       await mountNode('claude')
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'agent.models')).toBe(true))
-      expect(screen.getByTestId('session-effort').textContent).toBe('—')
-      expect(screen.getByTestId('session-effort').parentElement?.title).toBe('The level worfy asked for: Claude Code does not report the level it applies')
+      expect(picker('picker-effort').title).toBe('Claude Code does not report the effort it applies: this is the level worfy asked for')
     })
 
     it('a Claude Code Session: «claude», and the badge says Claude Code', async () => {
@@ -1730,7 +1851,7 @@ describe('SessionPanel', () => {
       })
       const view = render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={collect(blocks)} />)
       await vi.waitFor(() => expect(screen.getByTestId('session-vendor').textContent).toBe('Claude Code'))
-      if (kind === undefined) await vi.waitFor(() => expect(screen.getByTestId('session-model').textContent).toBe('claude-opus-5-5'))
+      if (kind === undefined) await vi.waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
       return view.container
     }
 
@@ -1765,10 +1886,10 @@ describe('SessionPanel', () => {
     // worfy-product-session ticket 19 (Q3, Q4 and Q5 of the owner's decisions of 2026-11-08): the header keeps
     // «Product Session», the topic, the Vendor, the state and the share of accepted advice; the chat has its
     // own heading; the input field keeps the text, Send, Interrupt and attaching.
-    it('the header of a Product Session has no Model, Effort, Permissions, Cost or Hide tools; the Vendor, the state and the advice stay', async () => {
+    it('the header of a Product Session has no Model, Effort, Permissions, Cost or Detailed; the Vendor, the state and the advice stay', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-hide-tools']) expect(within(header).queryByTestId(testId), testId).toBeNull()
+      for (const testId of ['session-cost', 'session-detailed']) expect(within(header).queryByTestId(testId), testId).toBeNull()
       for (const label of ['Model', 'Effort', 'Permissions', 'Week']) expect(within(header).queryByText(label), label).toBeNull()
       expect(within(header).getByTestId('session-vendor').textContent).toBe('Claude Code')
       expect(within(header).getByTestId('session-state').textContent).toBe('idle')
@@ -1777,15 +1898,16 @@ describe('SessionPanel', () => {
     })
 
     // worfy-product-session ticket 27 (Q3 of the owner's decisions of 2026-11-09): the prototype's violet label in
-    // place of the icon, the Session picker and Interrupt kept, no layout switch; no advice — no share and no divider.
-    it('the header of a Product Session carries the violet label, keeps the picker and Interrupt, and shows no share while there is no advice', async () => {
+    // place of the icon, Interrupt kept, no layout switch; no advice — no share and no divider. The Session picker went
+    // to the row of tabs over the view (worfy-polish ticket 552).
+    it('the header of a Product Session carries the violet label, keeps Interrupt, has no Session picker, and shows no share while there is no advice', async () => {
       answers['product.share'] = () => ({ mindMap: { accepted: 0, rejected: 0, pending: 0 }, critic: { accepted: 0, rejected: 0, pending: 0 }, skipped: [] })
       await mountKind('product')
       const header = screen.getByRole('banner')
       expect(within(header).getByTestId('product-session-label').textContent).toBe('Product Session')
       expect(header.querySelector('.w-session__icon')).toBeNull()
       expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
-      expect(within(header).getByTestId('session-picker')).toBeTruthy()
+      expect(within(header).queryByRole('combobox')).toBeNull()
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'product.share')).toBe(true))
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1795,25 +1917,12 @@ describe('SessionPanel', () => {
       expect(within(header).queryByText(/50 \/ 50|60 \/ 40/u)).toBeNull()
     })
 
-    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the picker shrank to an empty
-    // box. The picker keeps 140 px and names the Session in a kit tooltip; the share gives way first, its divider with
-    // it; the state chip keeps its word in an element of its own, which a narrow header hides from sight only.
-    it('a narrow Product Session header: the picker keeps 140 px and its name in a kit tooltip, the share gives way first, the chip keeps its word', async () => {
+    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the share of advice gives way
+    // first, its divider with it; the state chip keeps its word in an element of its own, which a narrow header hides
+    // from sight only. The widths are the e2e's (product-session.spec.ts, «a narrow Product Session header»).
+    it('a narrow Product Session header: the share gives way first, the chip keeps its word', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      const picker = within(header).getByTestId('session-picker')
-      // The 140 px floor is a rule of a Product Session's header (session.css), which jsdom does not apply: here only
-      // the class it hangs on; the e2e (product-session.spec.ts, «a narrow Product Session header») guards the width.
-      expect(picker.classList.contains('w-session__picker')).toBe(true)
-      expect(picker.closest('.w-session--product')).not.toBeNull()
-      expect(picker.style.minWidth).toBe('')
-      const name = picker.querySelector('.w-select__value')?.textContent ?? ''
-      expect(name).not.toBe('')
-      expect(picker.getAttribute('data-kit-hint')).toBe(name)
-      expect(picker.getAttribute('aria-description')).toBe(name)
-      expect(picker.hasAttribute('title')).toBe(false)
-      expect(picker.getAttribute('aria-label')).toBe('Session')
-
       await vi.waitFor(() => expect(within(header).getByTestId('product-session-accepted')).toBeTruthy())
       const share = within(header).getByTestId('product-session-advice')
       expect(share.classList.contains('w-session__advice')).toBe(true)
@@ -1895,18 +2004,20 @@ describe('SessionPanel', () => {
 
     // worfy-polish ticket 133 (owner 2026-11-20): the header's Interrupt stops the turn, so the field's line has no
     // Interrupt of its own; Send is an icon button named «Send» whose tooltip names the key.
-    it('a Product Session\'s field has no Interrupt during a turn: the header has it, Esc in the field still interrupts', async () => {
+    it('a Product Session\'s field has no Interrupt during a turn: the header has it, names no key, and Esc in the field interrupts nothing', async () => {
       await mountKind('product', 'busy')
       const input = screen.getByTestId('message-input')
       expect(within(input).queryByTestId('input-interrupt')).toBeNull()
       expect(within(input).queryByText('Interrupt')).toBeNull()
       const header = within(screen.getByRole('banner')).getByTestId<HTMLButtonElement>('session-interrupt')
       expect(header.disabled).toBe(false)
+      expect(header.textContent).toBe('Interrupt')
+      const interrupts = () => asked.filter((each) => each.channel === 'agent.interrupt')
+      const field = within(input).getByRole('textbox', { name: 'Message Product Session' })
+      for (let press = 0; press < 10; press++) fireEvent.keyDown(field, { key: 'Escape' })
+      expect(interrupts()).toEqual([])
       fireEvent.click(header)
-      expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'live-1' } })
-      const before = asked.filter((each) => each.channel === 'agent.interrupt').length
-      fireEvent.keyDown(within(input).getByRole('textbox', { name: 'Message Product Session' }), { key: 'Escape' })
-      expect(asked.filter((each) => each.channel === 'agent.interrupt').length).toBe(before + 1)
+      expect(interrupts()).toEqual([{ channel: 'agent.interrupt', input: { sessionId: 'live-1' } }])
     })
 
     it.each(['idle', 'busy'] as const)('a Product Session\'s Send (%s) is an icon button named «Send», its tooltip names the key; Return sends (queues during a turn)', async (state) => {
@@ -1955,10 +2066,10 @@ describe('SessionPanel', () => {
       expect(screen.getByTestId('message-input').querySelector('[data-item="McpServers"]')).toBeNull()
     })
 
-    it('a plain Session keeps its header facts, Hide tools, the input field\'s bar and no chat heading', async () => {
+    it('a plain Session keeps its header facts, Detailed, the input field\'s bar and no chat heading', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
-      for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-hide-tools', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
+      for (const testId of ['session-cost', 'session-detailed', 'session-vendor', 'session-state']) expect(within(header).getByTestId(testId), testId).toBeTruthy()
       expect(screen.queryByTestId('product-chat-head')).toBeNull()
       const input = screen.getByTestId('message-input')
       await vi.waitFor(() => expect(within(input).getByTestId<HTMLButtonElement>('picker-model').disabled).toBe(false))
@@ -1968,24 +2079,24 @@ describe('SessionPanel', () => {
       expect(input.querySelector('[data-item="Queue"]')).not.toBeNull()
     })
 
-    // worfy-agent-turn ticket 05: Transcript | Sequence beside Hide tools, which only the Transcript has.
-    it('a plain Session switches to Sequence and back: Hide tools is hidden while Sequence shows, Interrupt stays', async () => {
+    // worfy-agent-turn ticket 05: Transcript | Sequence beside Detailed, which only the Transcript has.
+    it('a plain Session switches to Sequence and back: Detailed is hidden while Sequence shows, Interrupt stays', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
       const switcher = within(header).getByTestId('session-mode')
       expect(within(switcher).getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
-      // Right of the facts, left of Hide tools and Interrupt.
-      const order = Array.from(header.querySelectorAll('[data-testid="session-mode"], [data-testid="session-hide-tools"], [data-testid="session-interrupt"]')).map((element) => element.getAttribute('data-testid'))
-      expect(order).toEqual(['session-mode', 'session-hide-tools', 'session-interrupt'])
+      // Right of the facts, left of Detailed and Interrupt.
+      const order = Array.from(header.querySelectorAll('[data-testid="session-mode"], [data-testid="session-detailed"], [data-testid="session-interrupt"]')).map((element) => element.getAttribute('data-testid'))
+      expect(order).toEqual(['session-mode', 'session-detailed', 'session-interrupt'])
       fireEvent.click(within(switcher).getByRole('button', { name: 'Sequence' }))
       expect(screen.getByTestId('sequence-view')).toBeTruthy()
-      expect(within(header).queryByTestId('session-hide-tools')).toBeNull()
+      expect(within(header).queryByTestId('session-detailed')).toBeNull()
       expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
       // The input field stays under the Sequence view.
       expect(screen.getByTestId('message-input')).toBeTruthy()
       fireEvent.click(within(switcher).getByRole('button', { name: 'Transcript' }))
       expect(screen.queryByTestId('sequence-view')).toBeNull()
-      expect(within(header).getByTestId('session-hide-tools')).toBeTruthy()
+      expect(within(header).getByTestId('session-detailed')).toBeTruthy()
     })
 
     it('a Product Session has no switch Transcript | Sequence', async () => {

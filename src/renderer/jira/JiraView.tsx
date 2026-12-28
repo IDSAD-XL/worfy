@@ -1,15 +1,16 @@
-// The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the groups
-// In work and Open epics (OpenEpics.tsx), on the right the Jira epic: its status, its stories, Start work or Unlink. Main
+// The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key, link or words» and the
+// groups In work and Open epics (OpenEpics.tsx), on the right the Jira epic: its status, its stories, Start work or Unlink. Main
 // reads Jira and keeps the files (src/main/jira/); nothing here writes into Jira. The words for a status are the team's
 // own. The part about Triage is TriagePart.tsx, «What the agents will get» ContextList.tsx, a long read with its Cancel
 // Reading.tsx.
 //
 // In a window on a Linked machine the view is closed until worfy-jira ticket 14, and calls no channel: `jira.*` would go
 // to this window's own Machine, not to the Project's (src/renderer/ipc.ts).
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { JiraScreen } from '../../shared/ipc/jira'
 import type { ProjectView } from '../../shared/ipc/projects'
+import { searchWords } from '../../shared/jira/open-epics'
 import { isJiraClosed, parseJiraRef, type JiraEpic, type JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { useNow } from '../limits/useLimits'
@@ -22,7 +23,7 @@ import { Dialog } from '../theme/kit/Dialog'
 import { dismissToast, showToast } from '../toast/toasts'
 import { ContextList } from './ContextList'
 import { JiraStateLine } from './JiraState'
-import { OpenEpics } from './OpenEpics'
+import { OpenEpics, type Search, type Whose } from './OpenEpics'
 import { ReadingLines } from './Reading'
 import { TriagePart } from './TriagePart'
 import { useReadings } from './useReadings'
@@ -30,9 +31,11 @@ import './jira.css'
 
 export function JiraView({ shown }: { shown: boolean }) {
   const project = activeProject(useProjects())
+  // One choice of the window, for every Project: the view stays mounted behind the others, and a new window has Mine again.
+  const [whose, setWhose] = useState<Whose>('mine')
   if (windowMachine() !== null) return <Closed text="Jira opens only on the machine of the Project for now. Open this Project in worfy there to see its Jira epics." />
   if (project === undefined) return <Closed text="Open a Project to see its Jira epics." />
-  return <ProjectJira key={project.id} project={project} shown={shown} />
+  return <ProjectJira key={project.id} project={project} shown={shown} whose={whose} onWhose={setWhose} />
 }
 
 function Closed({ text }: { text: string }) {
@@ -68,12 +71,31 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
 /** Failures that hold until Jira answers or the person signs in again; the others have a time of their own, or no pause. */
 const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
 
-function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean }) {
+/**
+ * What the field holds: an address without `https://`, as some browsers show it, gets it. Such a one has no space, and a
+ * dot or a port before its first `/`: `search/browse/filter` is words.
+ */
+const typedOf = (text: string): string => text.trim().replace(/^(?=[^/]*[.:])(?=[\w.-]+(?::\d+)?\/\S*$)/u, 'https://')
+
+/** Whether `ref`, as typedOf gives it, is meant as an address: it is never searched for as words. */
+const isAddress = (ref: string): boolean => /^https?:\/\//iu.test(ref)
+
+/** Why worfy cannot search for `text`, which names no issue; null when it can. */
+function searchProblem(text: string, off: boolean): string | null {
+  if (isAddress(text)) return 'worfy finds no issue in this address. Paste the whole address of its page, or type a key, such as PROJ-123.'
+  if (off) return 'To search Jira, this Project needs the Integration Jira and Confluence.'
+  const search = searchWords(text)
+  return 'problem' in search ? search.problem : null
+}
+
+function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView; shown: boolean; whose: Whose; onWhose: (whose: Whose) => void }) {
   const projectId = project.id
   const [screen, setScreen] = useState<Shown>()
   const [doing, setDoing] = useState<Doing | null>(null)
   const [text, setText] = useState('')
-  const [typo, setTypo] = useState(false)
+  /** What is wrong with the text of the field. */
+  const [typo, setTypo] = useState<string | null>(null)
+  const [search, setSearch] = useState<Search | null>(null)
   const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
   /** How many times the person closed the settings the view opened: the Integration or its sign-in may be another. */
   const [round, setRound] = useState(0)
@@ -175,18 +197,36 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     }
   }, [shown, projectId])
 
-  const open = (event: FormEvent): void => {
+  /** Opens the issue the field names, or searches for its words. */
+  const submit = (event: FormEvent): void => {
     event.preventDefault()
-    const ref = text.trim()
+    const ref = typedOf(text)
     const named = parseJiraRef(ref)
-    if (named === null) return setTypo(true)
-    void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
+    if (named !== null) return void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
+    const problem = searchProblem(ref, screen?.state.kind === 'no-integration')
+    setTypo(problem)
+    if (problem === null) setSearch({ words: ref })
+  }
+  /** Back to the list of before the search. What the person typed since stays. */
+  const clear = (): void => {
+    if (search === null) return
+    setSearch(null)
+    if (text.trim() === search.words) setText('')
+    field.current?.focus()
+  }
+  const onKey = (event: KeyboardEvent): void => {
+    // The Esc that ends a word of an input method is not for the search.
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || search === null) return
+    event.preventDefault()
+    clear()
   }
 
   if (screen === undefined) return <div className="w-jira" />
   const { epic, inWork, newer, missed, again = () => void refresh(true) } = screen
   const linked = epic !== null && inWork.some((row) => row.id === epic.id)
   const reads = epic !== null && readings.some(({ id }) => id === epic.id)
+  /** The field names an issue: the button opens it, and searches for anything else. */
+  const names = isAddress(typedOf(text)) || parseJiraRef(typedOf(text)) !== null
   const toSettings = (): void =>
     openIntegrations(project, () => {
       void refresh(true)
@@ -194,11 +234,12 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     })
   return (
     <div className="w-jira" ref={root}>
-      <section className="w-jira__list" aria-label="Jira epics">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc comes up from the field, or from a row or a button inside, and clears the search. */}
+      <section className="w-jira__list" aria-label="Jira epics" onKeyDown={onKey}>
         <h1 className="w-jira__title">Jira</h1>
-        <form className="w-jira-field" onSubmit={open}>
+        <form className="w-jira-field" onSubmit={submit}>
           <label className="w-jira__label" htmlFor={fieldId}>
-            Key or link
+            Key, link or words
           </label>
           <div className="w-jira-field__row">
             <input
@@ -210,20 +251,20 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
               placeholder="PROJ-123"
               autoComplete="off"
               spellCheck={false}
-              aria-invalid={typo}
-              aria-describedby={typo ? `${fieldId}-typo` : undefined}
+              aria-invalid={typo !== null}
+              aria-describedby={typo !== null ? `${fieldId}-typo` : undefined}
               onChange={(event) => {
                 setText(event.target.value)
-                setTypo(false)
+                setTypo(null)
               }}
             />
-            <Button aria-disabled={text.trim() === '' || doing === 'open'} onClick={open}>
-              Open
+            <Button aria-disabled={text.trim() === '' || (names && doing === 'open')} onClick={submit}>
+              {names ? 'Open' : 'Search'}
             </Button>
           </div>
-          {typo ? (
+          {typo !== null ? (
             <p id={`${fieldId}-typo`} className="w-jira-error" role="alert">
-              Type a key, such as PROJ-123, or paste the address of an issue.
+              {typo}
             </p>
           ) : null}
         </form>
@@ -240,9 +281,13 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             projectId={projectId}
             shown={shown}
             round={round}
+            whose={whose}
+            onWhose={onWhose}
+            search={search}
+            onClear={clear}
             inWork={inWork}
             opened={epic}
-            row={(issue, onOpen) => <Row key={issue.id} issue={issue} current={issue.id === epic?.id} now={now} onOpen={onOpen} />}
+            row={(issue, onOpen) => <Row key={issue.id} issue={issue} yours={issue.yours} current={issue.id === epic?.id} now={now} onOpen={onOpen} />}
             onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
             onSettings={toSettings}
             onEnded={(state) => {
@@ -305,13 +350,14 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   )
 }
 
-/** An epic of the list on the left. */
-function Row({ issue, current, now, onOpen }: { issue: JiraRow; current: boolean; now: number; onOpen: () => void }) {
+/** An epic of the list on the left; `yours`: how many of its issues are the person's, when it is there for them. */
+function Row({ issue, yours, current, now, onOpen }: { issue: JiraRow; yours?: number | undefined; current: boolean; now: number; onOpen: () => void }) {
   return (
     <li>
       <button type="button" className="w-jira-row" aria-current={current} onClick={onOpen}>
         <span className="w-jira-row__name">{issue.title}</span>
         <IssueMeta issue={issue} now={now} />
+        {yours === undefined ? null : <span className="w-jira-meta">{yours} of your issues</span>}
       </button>
     </li>
   )

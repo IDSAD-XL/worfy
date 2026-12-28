@@ -124,6 +124,31 @@ describe('agent.configure', () => {
     expect(h.ofType('settings')).toHaveLength(5)
   })
 
+  // worfy-polish ticket 559: the picker shows the mode Claude Code went to by itself, so the picked one can be picked again.
+  it('the same permission mode goes to a Claude Code that left it by itself, and the window hears of it; another setting does not take the mode back', async () => {
+    const scriptsDir = await mkdtemp(join(tmpdir(), 'worfy-controls-scripts-'))
+    try {
+      const turn = await readFile(join(fixtures, 'turn.jsonl'), 'utf8')
+      await writeFile(join(scriptsDir, 'plans.jsonl'), turn.replace('"status": "requesting"', '"status": "requesting", "permissionMode": "plan"'))
+      const h = await harness('plans', scriptsDir)
+      const id = await h.start()
+      await h.ok('agent.send', { sessionId: id, text: 'hello' })
+      await vi.waitFor(() => expect(h.results()).toBe(1))
+      expect(h.ofType('status').at(-1)).toMatchObject({ permissionMode: 'plan' })
+      await h.ok('agent.configure', { sessionId: id, change: { effort: 'low' } })
+      expect(controlCalls(h.calls)).toEqual([{ kind: 'applyFlagSettings', settings: { effortLevel: 'low' } }])
+      const settings = await h.ok('agent.configure', { sessionId: id, change: { permissionMode: 'bypassPermissions' } })
+      expect(settings).toEqual({ ...DEFAULT_SETTINGS, effort: 'low' })
+      expect(controlCalls(h.calls).slice(1)).toEqual([{ kind: 'setPermissionMode', mode: 'bypassPermissions' }])
+      expect(h.ofType('settings').slice(1)).toEqual([{ type: 'settings', settings }, { type: 'settings', settings }])
+      // It has the mode now: once more calls nothing.
+      await h.ok('agent.configure', { sessionId: id, change: { permissionMode: 'bypassPermissions' } })
+      expect(controlCalls(h.calls)).toHaveLength(2)
+    } finally {
+      await rm(scriptsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    }
+  })
+
   it('a Session resumed after a crash starts its new Claude Code with the settings', async () => {
     const h = await harness((request) => (request.resume === undefined ? 'crash' : 'turn'))
     const { sessionId: id } = await h.ok<{ sessionId: string }>('agent.start', { cwd })

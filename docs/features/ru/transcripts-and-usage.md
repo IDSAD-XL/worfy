@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `8a3ba848`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна
@@ -10,15 +10,15 @@
 
 ### Behaviour
 
-**Строки.** Prompt, текст Claude как markdown (streaming, пока он приходит; его ссылки выделены акцентным цветом и
+**Строки.** Когда включён Detailed (см. «Compact и Detailed» ниже): prompt, текст Claude как markdown (streaming, пока он приходит; его ссылки выделены акцентным цветом и
 открываются в браузере по умолчанию, как в [Projects](projects.md)), свёрнутый thinking, вызовы tools в одну строку с галочкой
 или ошибкой, Subagent, hook, который что-то сказал (и Stop hook Codex, пока он работает), notice, result и error. Строка
 показывает время: `HH:MM`, дату для другого дня (`Oct 4`) и год для другого года (`Dec 31 '25`). Полное время — в tooltip.
 Собственные сообщения пользователя (prompt и slash command) стоят у правого края, справа от них «you» и время, а правая
 сторона рамки — акцентного цвета; все остальные строки начинаются слева.
 
-**Длинный Transcript.** Он открывается на последних 4 MB файла, а «Load earlier» добавляет более старые окна спереди. До 150 строк
-рисуются все. Дальше рисуются только строки в зоне видимости и 1000 пикселей вокруг них, не больше 250. Renderer хранит 5000
+**Длинный Transcript.** Он открывается на последних 4 MB файла, а «Load earlier» добавляет более старые окна спереди. До 150 строк,
+по счёту Detailed, рисуются все. Дальше рисуются только строки в зоне видимости и 1000 пикселей вокруг них, не больше 250. Renderer хранит 5000
 последних live-событий Session.
 
 **Прошлое и live.** View Session с transcript-ом показывает сначала файл, а за ним live-события, причём ни один ход не повторяется
@@ -26,11 +26,29 @@
 пользователя. Файл читается с ним как с prompt-ом пользователя, поэтому сообщение остаётся на экране, когда view читает эту
 часть из файла: после перезапуска worfy или когда Autopilot снова запускает Orchestrator.
 
-**Hide tools.** Кнопка в шапке сворачивает вызовы tools в одну строку «N tools». Упавший вызов и вызов, запускающий Subagent, остаются
-на виду. Выбор хранится для каждой Session в local storage окна и следует за Session на её новый id.
+**Compact и Detailed.** Transcript открывается в виде Compact: всё, что агент делал между двумя сообщениями (thinking, вызовы
+tools, hooks, «Added by Claude Code»), — одна строка значков по порядку. Слева время первого шага, справа число шагов и сколько
+они заняли: `14 steps · 1 min 20 s`. Свой значок есть у чтения, правки, terminal, поиска, сети, skill, MCP, thinking, hook, текста
+Claude Code и любого другого tool-а; шаги одного вида подряд делят один значок с числом, `×5`. Tooltip значка называет шаг, его
+аргумент и длительность. Щелчок раскрывает шаг под строкой в том же виде, что и в Detailed, второй щелчок закрывает его;
+стрелка в начале строки раскрывает все шаги. Когда значки не помещаются, более старые становятся `+38` в начале, и щелчок по нему тоже
+раскрывает все шаги. С клавиатуры строка — одна остановка Tab: по ней ведут стрелки, Home и End, а Enter раскрывает. Find
+(⌘F) и «Show in Transcript» раскрывают шаг, к которому переходят; «Show in Transcript» раскрывает и подсвечивает один этот шаг, даже
+если его значок стоит за двадцать.
+
+Команда в фоне держит мигающий значок, пока не кончится её задача, в том числе после хода, а tooltip вместо времени говорит
+«running»; так же выглядит вызов без ответа, пока идёт его ход. У упавшего шага, а также у hook-а, который упал или
+заблокировал (кодом выхода или ответом в JSON), значок цвета ошибки, а под значками — строка с именем и
+началом ошибки: три последних, а на остальные — «N more failed». Сообщения, запросы разрешения, вопросы, карточки Subagent-ов,
+итог хода и compaction остаются своими строками. Карточки Subagent-ов стоят вместе: удачный hook или текст
+Claude Code между двумя из них уходит в строку перед карточками, а если её нет — в строку после них. Пока ход идёт, последняя
+строка говорит рядом с последним значком, что агент делает сейчас и сколько времени; там же стоит «Move to background».
+
+Кнопка «Detailed» в шапке рисует вместо этой строки отдельную строку на каждый шаг. Выбор хранится для каждой Session в local
+storage окна и следует за Session на её новый id. Чат Product Session шагов не показывает, поэтому и кнопки в нём нет.
 
 **Sequence.** Переключатель `Transcript | Sequence` в шапке Session view и read-only view, в том числе view Subagent-а,
-показывает один ход как sequence diagram вместо лога; пока он показан, Hide tools скрыт. В окне размера по умолчанию
+показывает один ход как sequence diagram вместо лога; пока он показан, «Detailed» скрыт. В окне размера по умолчанию
 переключатель показывает свои иконки, а названия — только в более широкой шапке. Ход длится от сообщения человека до его
 следующего сообщения. `‹ Prompt 5 of 6 · 3 turns ›` выбирает его, начиная с последнего, из сообщений, которые держит
 Transcript; пока у Transcript-а есть ещё не прочитанная ранняя часть, он пишет «of the last 6», а ‹ на первом читает эту
@@ -43,7 +61,7 @@ Transcript; пока у Transcript-а есть ещё не прочитанна�
 которая раскрывается по щелчку. Lifeline Subagent-а идёт от его старта до конца, с его шагами на ней; то, что пришло после
 следующего сообщения человека, стоит после линии, которая об этом говорит, а его отчёт отмечен. Compaction — полоса поперёк
 всех дорожек. Щелчок по шагу открывает его панель: tool, аргумент, начало, длительность и первая строка результата или
-ошибки, и «Show in Transcript», которая возвращает в лог и подсвечивает строку вызова. Текст — это текст событий, которые
+ошибки, и «Show in Transcript», которая возвращает в лог и подсвечивает вызов. Текст — это текст событий, которые
 показывает Transcript, включая placeholder-ы Masking. У Session, которой Claude Code ещё не дал имени, Sequence нет.
 
 Над схемой полоса **Where time went** делит время хода на Tools, Model, Subagents, Waiting for you и Compaction, у каждой
@@ -184,7 +202,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
 | Fold, строки, окно отрисовки | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Hide tools | `src/renderer/session/transcript-view.ts`, `src/renderer/session/HideToolsButton.tsx` |
+| Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
@@ -197,7 +215,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

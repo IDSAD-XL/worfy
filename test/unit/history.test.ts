@@ -2,7 +2,7 @@
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
+import { ANSWER_WAIT_MS, applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, named, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { carryBrowsers, nodePutBack } from '../../src/main/browser/carry'
@@ -117,6 +117,149 @@ describe('history: the stack', () => {
     agent({ op: 'remove', id: 'a' })
     expect(await history().redo()).toBe(false)
     expect(refusedText()).toBe('Redo did not finish: the Nodes it changed are no longer on the Canvas')
+  })
+
+  it('an undo asked for before main answered the last change waits for it and undoes that change, not the one before (worfy-polish ticket 536)', async () => {
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    const slow: Send = (op) => new Promise((resolve) => (answer = () => resolve(send(op))))
+    let first = true
+    const change = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    const undone = history().undo()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    answer()
+    expect(await undone).toBe(true)
+    await change
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(history().size).toBe(1)
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('so does an undo asked for while a deletion to the Trash waits (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    const node = nodeOf('b')!
+    const trash: TrashClient = {
+      put: () =>
+        new Promise((resolve) => {
+          answer = () => {
+            agent({ op: 'remove', id: 'b' })
+            resolve({ ok: true, value: { label: '1-00000000', trashedAt: 1, nodeId: 'b', kind: 'note', title: 'b', hasFiles: false } })
+          }
+        }),
+      restore: () => {
+        agent({ op: 'create', node })
+        return Promise.resolve({ ok: true, value: { label: '1-00000000', trashedAt: 1, nodeId: 'b', kind: 'note', title: 'b', hasFiles: false } })
+      },
+    }
+    const gone = trashRecorded(PROJECT, 'b', trash)
+    const undone = history().undo()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    answer()
+    expect([await gone, await undone]).toEqual([undefined, true])
+    expect(nodeOf('b')).toBeDefined()
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+  })
+
+  it('a change made after the undo was asked for does not hold it (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const undone = history().undo()
+    const later = applyRecorded(PROJECT, { op: 'move', id: 'b', x: 900, y: 0 }, { ...channel, send: async (op) => (await waiting, send(op)) })
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+    release()
+    await later
+    expect(nodeOf('b')).toMatchObject({ x: 900 })
+  })
+
+  it('an undo asked for while a gesture of several Nodes waits, its first Node refused, waits for the whole gesture (worfy-polish ticket 536)', async () => {
+    for (const [index, id] of ['a', 'b', 'c'].entries()) note(id, { x: index * 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    const answers: (() => void)[] = []
+    const entry = { label: '1-00000000', trashedAt: 1, nodeId: 'c', kind: 'note', title: 'c', hasFiles: false }
+    const gone = nodeOf('c')!
+    const trash: TrashClient = {
+      put: (_projectId, nodeId) =>
+        new Promise((resolve) =>
+          answers.push(() => {
+            if (nodeId === 'b') return resolve({ ok: false, error: 'the disk is full' })
+            agent({ op: 'remove', id: nodeId })
+            resolve({ ok: true, value: entry })
+          }),
+        ),
+      restore: () => {
+        agent({ op: 'create', node: gone })
+        return Promise.resolve({ ok: true, value: entry })
+      },
+    }
+    const removed = deleteToTrash(PROJECT, [nodeOf('b')!, nodeOf('c')!], trash)
+    const undone = history().undo()
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+    answers[0]!()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    // The refusal of the first has left the step of the move alone.
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    answers[1]!()
+    expect(await removed).toEqual(['the disk is full'])
+    expect(await undone).toBe(true)
+    expect(nodeOf('c')).toBeDefined()
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+  })
+
+  it('an undo waits a few seconds for main and then undoes nothing and says why; the presses after it wait no longer (worfy-polish ticket 536)', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => void vi.restoreAllMocks())
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    let first = true
+    const slow: Send = (op) => new Promise((resolve) => (answer = () => resolve(send(op))))
+    const change = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    const outcomes: StepOutcome[] = []
+    for (let press = 0; press < 3; press += 1) void history().undo().then((outcome) => outcomes.push(outcome))
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS - 1)
+    expect(outcomes).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcomes).toEqual([false, false, false])
+    expect(refusedText()).toBe('Undo did not finish: the last change is not saved yet')
+    // Neither the change that waits nor the one before it is touched, and both can be undone once main has answered.
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(history().size).toBe(1)
+    answer()
+    await change
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('a change that fails altogether does not hold the undo', async () => {
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    const lost = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: () => Promise.reject(new Error('the connection is gone')) })
+    const undone = history().undo()
+    await expect(lost).rejects.toThrow('the connection is gone')
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it("main's refusal for a Node no longer in the Layout says so in a sentence of its own (worfy-polish ticket 536)", () => {
+    note('a', { data: { text: 'Buy milk' } })
+    const words = (id: string): string => named(`The Layout has no Node with id ${id}`, { op: 'hide', id, hidden: true }, layout(), channel)
+    expect(words('gone')).toBe('The Node is no longer on the Canvas')
+    // The window has not heard yet that it went.
+    expect(words('a')).toBe('“Buy milk” is no longer on the Canvas')
   })
 
   it('the history of one Project is not the history of another', async () => {
@@ -640,6 +783,69 @@ describe('history: a drag of several Nodes (moveMany, ADR-0038)', () => {
   })
 })
 
+describe('history: the undo of one step a toast names (undoStep, worfy-polish 553)', () => {
+  beforeEach(() => {
+    note('a')
+    note('b', { x: 400 })
+  })
+
+  it('takes back that step alone, wherever it stands, and ⌘Z goes on with the rest', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await user({ op: 'move', id: 'b', x: 400, y: 500 })
+    expect(await history().undoStep(step)).toBeUndefined()
+    expect([nodeOf('a')?.y, nodeOf('b')?.y]).toEqual([0, 500])
+    expect(history().size).toBe(1)
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('b')?.y).toBe(0)
+  })
+
+  it('a step undone already is not undone again', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await history().undo()
+    sent = []
+    expect(await history().undoStep(step)).toBe(false)
+    expect(sent).toEqual([])
+  })
+
+  it("a refusal is main's reason, and the step stays for ⌘Z", async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    await user({ op: 'move', id: 'b', x: 400, y: 500 })
+    agent({ op: 'remove', id: 'a' })
+    expect(await history().undoStep(step)).toEqual(expect.any(String))
+    expect(history().size).toBe(2)
+    expect(history().latest).not.toBe(step)
+  })
+
+  it('on a read-only screen it sends nothing, says why, and the step stays for when it may again', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const { answerReadOnly } = await import('../../src/renderer/projects/read-only-now')
+    answerReadOnly(() => 'read-only access')
+    try {
+      expect(await history().undoStep(step)).toBe('read-only access')
+      expect(sent).toEqual([])
+      expect(history().latest).toBe(step)
+    } finally {
+      answerReadOnly(() => null)
+    }
+    expect(await history().undoStep(step)).toBeUndefined()
+    expect(nodeOf('a')?.y).toBe(0)
+  })
+
+  it('waits for the undo asked before it: a step ⌘Z has just taken back is not undone twice', async () => {
+    await user({ op: 'move', id: 'a', x: 0, y: 500 })
+    const step = history().latest!
+    sent = []
+    const [byKey, byToast] = await Promise.all([history().undo(), history().undoStep(step)])
+    expect([byKey, byToast]).toEqual([true, false])
+    expect(sent).toHaveLength(1)
+  })
+})
+
 describe('history: a group move one of whose Nodes is gone (worfy-polish 395)', () => {
   const tidyUp: LayoutOpInput = { op: 'moveMany', arrange: true, moves: [{ id: 'n', x: 0, y: 0 }, { id: 's', x: 300, y: 0 }, { id: 'b', x: 600, y: 0 }] }
   const xs = () => ['n', 's', 'b'].map((id) => nodeOf(id)?.x)
@@ -998,6 +1204,77 @@ describe('history: one gesture, one step', () => {
     expect(history().canRedo).toBe(false)
     expect(await history().undo()).toBe(true)
     expect(nodeOf('a')).toMatchObject({ x: 0 })
+  })
+
+  it('also when the gesture sends its next part after that step (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const slow: LayoutChannel = { send: async (op) => (await waiting, send(op)), layout: () => layout() }
+    let next: () => void = () => undefined
+    const other = new Promise<void>((resolve) => (next = resolve))
+    let sending: () => void = () => undefined
+    const second = new Promise<void>((resolve) => (sending = resolve))
+    const gesture = grouped(async (group) => {
+      await user({ op: 'move', id: 'a', x: 0, y: 200 }, group)
+      await other
+      const part = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 400 }, slow, group)
+      sending()
+      await part
+    })
+    await user({ op: 'move', id: 'b', x: 900, y: 0 })
+    next()
+    await second
+    expect(await history().undo()).toBe(true)
+    expect([nodeOf('a')?.y, nodeOf('b')?.x]).toEqual([200, 600])
+    release()
+    await gesture
+  })
+
+  it('⌘Z before a slow gesture has its first part waits as long as the gesture goes on once that part is taken, and undoes all of it (worfy-polish ticket 536)', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    note('a')
+    let quick = false
+    const slow: LayoutChannel = {
+      ...channel,
+      send: async (op) => {
+        if (!quick) await new Promise<void>((resolve) => setTimeout(resolve, ANSWER_WAIT_MS - 1000))
+        return send(op)
+      }
+    }
+    const gesture = grouped(async (group) => {
+      await applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 200 }, slow, group)
+      await applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 400 }, slow, group)
+      quick = true
+    })
+    const undone = history().undo()
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS * 4)
+    await gesture
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('⌘Z waits for a newer change, also when an older gesture sent its next part after it (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const gesture = grouped(async (group) => {
+      await user({ op: 'move', id: 'a', x: 0, y: 200 }, group)
+      await user({ op: 'move', id: 'a', x: 0, y: 400 }, group)
+      await waiting
+    })
+    let first = true
+    const slow: Send = async (op) => (await waiting, send(op))
+    const newer = applyRecorded(PROJECT, { op: 'move', id: 'b', x: 900, y: 0 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    await vi.waitFor(() => expect(nodeOf('a')).toMatchObject({ y: 400 }))
+    const undone = history().undo()
+    release()
+    expect(await undone).toBe(true)
+    await Promise.all([gesture, newer])
+    expect([nodeOf('a')?.y, nodeOf('b')?.x]).toEqual([400, 600])
   })
 
   it('a step recorded after its gesture closed is still a step', async () => {
