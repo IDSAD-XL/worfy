@@ -388,7 +388,7 @@ A Report has two more sums of the day, both without a name of anything:
 - **How many lines of worfy's Sessions were merged.** Once a day worfy looks at the merged pull requests it already knows from
   GitHub; it asks GitHub nothing more and fetches nothing. One counts when it went into the main branch of the repository, and a
   Session that worfy ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket. The main
-  branch is the one the Profile names, else the one the clone has from the server, else `main`, `master`, `trunk`, `develop` or
+  branch is the one the Profile names, else the one the clone has from the server, else `main`, `master`, `trunk`, `develop`, `development` or
   `dev`. A branch merged into another branch of work is counted once, with that one. Added and deleted lines are summed apart for code, tests and
   documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
   A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
