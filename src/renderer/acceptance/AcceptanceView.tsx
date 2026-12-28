@@ -33,6 +33,7 @@ import { currentPlatform } from '../platform'
 import { useLinked, useProjects, useReadOnly } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
+import { useKeptFocus } from '../theme/kept-focus'
 import { layerOf } from '../theme/open-layers'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
@@ -404,10 +405,15 @@ export function AcceptanceView() {
     // The focus in the list follows the selection, so Enter on it never selects the row left behind.
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus()
   }, [selected])
+  // A decision takes its buttons away, and its line in the Ticket the row: the selected row has the focus next, so ↑, ↓ and Tab go on from it.
+  useKeptFocus({
+    in: '.w-acc',
+    or: () => ['.w-acc-row[data-selected="true"]', '.w-acc-group__title button', '.w-acc__heading'].map((each) => frame.current?.querySelector<HTMLElement>(each)).find((each) => each != null),
+  })
   const empty = state !== null && state.groups.every((group) => group.rows.length === 0)
   return (
     <div ref={frame} className="w-acc" data-testid="acceptance-view">
-      <h1 className="w-acc__heading">Acceptance</h1>
+      <h1 className="w-acc__heading" tabIndex={-1}>Acceptance</h1>
       {error !== null ? <p className="w-acc-error">{error}</p> : null}
       {state === null && error === null ? <p className="w-acc-muted">Reading the Tickets…</p> : null}
       {empty ? <p className="w-acc-muted" data-testid="acceptance-empty">No check waits for you</p> : null}
