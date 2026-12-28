@@ -30,7 +30,10 @@ Needs you показывает всё, что ждёт ответа, даже е
 ## Готово, когда
 
 - [x] Test на пункты 1–5 и 7, красный без исправления; каждое подозрение подтверждено test-ом или записано в «Итог» с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/contract/autopilot-journal.test.ts test/contract/linked-texts.test.ts test/unit/project-panel-needs-you.test.tsx test/unit/question-card.test.tsx test/unit/waiting-requests.test.tsx --repeats 9` exit 0 (each file alone) · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/question-card.test.tsx` exit 0 · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
 - [x] `docs/features/` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 77480f058e8d0021745f69506fc10abfe3b5c212
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -49,7 +52,7 @@ Needs you показывает всё, что можно прочитать, д�
 3. **Подписи кнопок.** Слова, которые worfy написал целиком (`OWN_OPTION_LABELS`), не маскируются никогда. Подпись с чужим словом (`Always allow host …`) маскируется, а когда Masking её закрыть не
    может, говорит `Allow`, `Always allow` или `Deny`. Только по `kind`, как предлагал пункт, было мало: у Codex два отказа, `Decline` и `Decline and stop the turn`.
 4. **Ранний из двух запросов.** Окно спрашивает main один раз при каждом открытии Session, что бы у него уже ни было.
-5. **Ошибка под карточкой** видна, только пока запрос открыт, и без имени канала. Так же у карточки вопроса, у toast-а и в чате Assistant-а.
+5. **Ошибка под карточкой** видна, только пока запрос открыт, и без имени канала. Имени канала нет и у карточки вопроса, у toast-а и в чате Assistant-а.
 6. **Подозрения, все подтвердились:**
    - отказ `agent.requests`: окно спрашивает снова через 1, 2, 5 секунд, дальше каждые 10, а чат говорит «worfy could not read what the Session asks, so there are no buttons yet. It is trying again.»;
    - в Needs you у такого Ask стоит та же строка;
