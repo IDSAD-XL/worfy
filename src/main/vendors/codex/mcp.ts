@@ -510,9 +510,9 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
     if (endpoint === null) return null
     const servers = [...given.map((each) => each.server), ...integrations.map((each) => each.server)]
     const grant = endpoint.grant(servers)
+    const byName = new Map(integrations.map((each) => [each.name, each]))
     const config: Record<string, JsonValue> = {}
     // One key per server, not the whole `mcp_servers` table: the user's own servers stay as they are.
-    const byName = new Map(integrations.map((each) => [each.name, each]))
     for (const server of servers) {
       const more = server.name === CANVAS_SERVER_NAME ? CODEX_CANVAS_KEYS : byName.has(server.name) ? CODEX_INTEGRATION_KEYS : {}
       config[`mcp_servers.${server.name}`] = { url: grant.urls[server.name]!, bearer_token_env_var: MCP_TOKEN_ENV, ...more }
