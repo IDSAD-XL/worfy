@@ -25,10 +25,15 @@ Source: владелец 2026-12-28, снимок строки значков Se
 ## Готово, когда
 
 - [ ] В новой Session на Opus 5.6 размышление открывается с текстом (test на параметры запуска).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-autocompact.test.ts test/unit/agent-options.test.ts test/unit/assistant-chat-options.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] У кого размышления выключены, они не включаются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts test/unit/assistant-session-options.test.ts` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] Пустое размышление не показывается ни в Compact, ни в Detailed и не входит в число шагов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-compact.test.tsx test/unit/assistant-chat-steps.test.ts test/unit/assistant-chat-strip.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] Знак hook-а (молния) и рамка вызова с его hook-ами сделаны; спорный hook рамки не получает; ширина строки и `+N` считаются верно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-strip.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] Текст размышлений проходит Masking так же, как ответ, и находится поиском.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] CI green.
 - [ ] (manual) Владелец открывает Thinking в новой Session и видит текст.
   - needs: mac stable
@@ -39,3 +44,28 @@ Source: владелец 2026-12-28, снимок строки значков Se
 - `src/renderer/work-strip/` (`step-icons.tsx`, `steps.ts`, `WorkStrip.tsx`, `work-strip.css`)
 - `src/renderer/session/work-rows.ts`, `Transcript.tsx` (`ThinkingRow`), `fold.ts`
 - `docs/features/transcripts-and-usage.md`, `docs/features/ru/transcripts-and-usage.md`
+
+## Итог
+
+Thinking в новых Session-ах и в чате Assistant-а приходит с текстом, у hook-а знак — молния, вызов стоит в одной рамке со своими hook-ами.
+
+1. **Текст.** `showThinkingSummaries` добавляется к остальным flag settings и ничего из них не заменяет. `thinking` не передаётся. Одиночные запросы и пробуждения Assistant-а не изменились.
+2. **Пустой блок** пропускает `foldTranscript`, поэтому его нет в Compact, в Detailed, в поиске и в числе шагов. В Detailed он больше не разрывает группу вызовов.
+3. **Молния** — один контур `BOLT` в `step-icons.tsx`, его берёт и `assistant/icons.tsx`.
+4. **Чей hook.** Файл transcript-а пишет id вызова в `toolUseID`, это поле теперь читается. Fixture с таким hook-ом именно о вызове в репозитории нет, поэтому id, которого нет среди вызовов, рамки не даёт. Live-hook идёт по имени tool-а к открытым вызовам последнего ответа модели. Пока работает Subagent, live-hook ничей: у Subagent-а свои вызовы с теми же именами.
+5. **Порядок в рамке** — как на картинке владельца: hook-и до вызова, вызов, hook-и после, хотя в потоке оба приходят после вызова. Чтобы строка не росла, значок hook-а в рамке уже (18 px вместо 22). Там, где и этого мало (несколько hook-ов у вызова, разные вызовы сразу), в рамке стоят вызовы и один значок на все hook-и.
+6. **Одинаковые вызовы подряд** делят рамку, в том числе те, у которых hook-ов нет. Упавший вызов начинает свою рамку, упавший hook внутри рамки остаётся отдельным значком.
+7. **`+N`** прячет рамку целиком. Только последняя рамка, если не помещается одна, теряет первые значки.
+8. **Codex.** Имя его hook-а — id запуска без имени tool-а, поэтому рамок в Session Codex нет, остальное как было.
+9. **Вторая Machine пары** получает размышление Assistant-а как «…» вместо пустого текста, иначе новый fold его бы убрал.
+
+Где строка всё же длиннее, чем раньше: hook без вызова сразу после рамки раньше сливался с соседним hook-ом, теперь стоит сам, как просит ticket.
+
+Что не различить: hook с `async: true`, который закончился во время следующего вызова того же tool-а, попадёт в рамку этого вызова.
+
+qmd: решения о строке значков — в 559 и 558; ADR о связи hook-ов с вызовами нет.
+
+Не проверено: e2e, окно приложения, настоящий Claude Code, Windows.
+
+![Светлая тема](../evidence/579-strip-light.png)
+![Тёмная тема](../evidence/579-strip-dark.png)
