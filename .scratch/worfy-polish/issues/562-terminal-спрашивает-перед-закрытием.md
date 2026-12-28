@@ -28,10 +28,13 @@ Source: ответ владельца 2026-12-28 на вопрос 4 («да, и
 - [ ] zsh, bash и Windows: команда идёт — вопрос, не идёт — закрытие сразу; contract test на каждом, bash и zsh настоящие, Windows в своём CI.
 - [ ] ⌘Z и ⇧⌘Z: `Keep it` оставляет Terminal, шаг и порядок истории; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
 - [ ] Команда кончилась при открытом Dialog; Terminal закрыли с другой машины при открытом Dialog; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
 - [ ] main не отвечает — вопрос через 1 с, окно не висит; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
 - [ ] Снимки Dialog-а в обеих темах.
 - [ ] `docs/features/terminal.md` и русская страница. CI PR-а зелёный.
 
@@ -51,11 +54,14 @@ Terminal, в котором идёт команда, больше не закр�
 4. **Кто отвечает.** Новый канал `terminal.running`. Окно ждёт 1 секунду, потом говорит «A command may be running.».
    - zsh: текущая команда известна из OSC 633, строкой, как её набрали. Команда, начатая с пробела, не показывается: окно говорит только, что команда идёт.
    - bash и другие shell-ы macOS и Linux: группа процессов в foreground терминала против группы shell-а. Имя процесса, как предлагал ticket, не годится: `bash script.sh` зовётся так же, как shell.
+   - Команда из `$(...)` остаётся в группе самого shell-а, как и вспомогательные процессы темы prompt-а в bash. Их различает режим терминала: в prompt-е shell читает клавиши сам. Функция, цикл, `eval` и pipeline дают команде свою группу.
+   - После `exec zsh`, в том числе через alias, отвечает список процессов: новый shell идёт без integration.
    - Windows: дочерние процессы PowerShell; для Git Bash `ps.exe` того же Git, потому что родителя программы Git в Windows часто уже нет.
-5. **Команда в фоне (пункт 4).** Узнать оказалось дёшево: в prompt-е zsh сообщает pid-ы своих job-ов, main проверяет, что они живы. Считаются `cmd &` и остановленные через Ctrl+Z. Job, отпущенный через `&!` или `disown`, не считается: так запускают себя вспомогательные процессы тем prompt-а.
-6. **Агенты.** Среди canvas tools нет ни одного, который убирает Node, менять там нечего. Убрать Terminal может только Assistant (`layout.apply` remove, `trash.put`, `terminal.close`). Такой вызов получает отказ с причиной, когда команда идёт или, возможно, идёт; проверка повторяется при Accept.
+5. **Команда в фоне (пункт 4).** Узнать оказалось дёшево: в prompt-е zsh сообщает pid-ы своих job-ов, main проверяет, что они живы. Считаются `cmd &` и остановленные через Ctrl+Z. Job, отпущенный через `&!` или `disown`, не считается: так запускают себя вспомогательные процессы тем prompt-а. Не считается и то, что старше первой строки, набранной в Terminal: это запустили startup-файлы. Job строки, начатой с пробела, считается, но без текста команды.
+6. **Несколько закрытий подряд.** Жесты на разных Terminal не мешают друг другу: пустой закрывается, вопросы о занятых идут по очереди. Новый жест заменяет прежний, только когда они о том же Terminal или когда вопрос уже на экране.
+7. **Агенты.** Среди canvas tools нет ни одного, который убирает Node, менять там нечего. Убрать Terminal может только Assistant (`layout.apply` remove, `trash.put`, `terminal.close`). Такой вызов получает отказ с причиной, когда команда идёт или, возможно, идёт; проверка повторяется при Accept.
 
-Не видно того, что shell кроме zsh делает сам, без процесса: `read` в bash, cmdlet в PowerShell. Если helper на Windows не успел за секунду, окно спрашивает и в пустом prompt-е.
+Не видно того, что shell кроме zsh делает сам, без процесса: `read` в bash, cmdlet в PowerShell. Не видна и команда внутри `$(...)` у widget-а zsh, например поиск по истории через fzf: в prompt-е она неотличима от процесса темы. На Windows процесс, который оставил startup-файл, считается командой. Если helper на Windows не успел за секунду, окно спрашивает и в пустом prompt-е.
 
 Из прошлых решений: worfy-polish/536 подтвердил, что ⌘Z после «New terminal» завершает shell без вопроса, и записал это в `terminal.md`. Теперь страница, README и тема Guide говорят про вопрос.
 
