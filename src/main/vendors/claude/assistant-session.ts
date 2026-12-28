@@ -132,7 +132,7 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
  * the SDK, the app and the server load much of main.
  */
 export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) => {
-  const [{ query }, { app }, { agentEnv }, { mkdirSync, realpathSync }, { dataRoot }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { existsSync, mkdirSync, realpathSync }, { dataRoot, harnessHome }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
@@ -160,6 +160,6 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
   if (full === null) return query({ prompt, options: assistantSessionOptions(input) })
   const { assistantChatOptions } = await import('./assistant-chat-options')
   // Claude Code compares a deny rule with the path it was given and with the real one.
-  const dataFolders = [...new Set([dataRoot(), realpathSync.native(dataRoot())])]
-  return query({ prompt, options: assistantChatOptions({ ...input, ...full, dataFolders }) })
+  const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
+  return query({ prompt, options: assistantChatOptions({ ...input, ...full, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) })
 }

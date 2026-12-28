@@ -46,6 +46,8 @@ export interface AssistantRun {
   text: string | null
   /** Why the user's message got no answer, where worfy can tell. */
   trouble?: Trouble | null
+  /** A tool ran for the user's message: what it did stays, also without an answer. */
+  acted?: boolean
 }
 
 export interface AssistantSessionsOptions {
@@ -140,13 +142,13 @@ export class AssistantSessions {
    */
   async wake(wake: AssistantWake, message?: string, onNew?: NewSessionListener): Promise<AssistantRun> {
     if (message === undefined) return this.lane.run(() => this.run(wake))
-    const { sessionId, played, began } = await this.chat.message(wake, message, onNew)
+    const { sessionId, played, began, acted } = await this.chat.message(wake, message, onNew)
     const run = { sessionId, wakeId: wake.id, reason: wake.reason }
     if (played === null) return { ...run, outcome: 'stopped', text: null }
     const { limits, now } = this.options.chat
     const text = played.result?.event.text ?? null
     // The Chat may run gh (worfy-polish ticket 556): a token of GitHub it reads does not go on into the window and its file.
-    return { ...run, outcome: outcomeOf(played), text: text === null ? null : withoutGithubTokens(text), trouble: troubleOf(played, began, limits(), now()) }
+    return { ...run, outcome: outcomeOf(played), text: text === null ? null : withoutGithubTokens(text), trouble: troubleOf(played, began, limits(), now()), acted }
   }
 
   /** The user's next message starts a new conversation. */

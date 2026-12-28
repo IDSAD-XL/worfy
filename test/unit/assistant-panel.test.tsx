@@ -177,6 +177,15 @@ describe('the Chat that may do everything (worfy-polish ticket 556)', () => {
     expect(screen.queryByTestId('assistant-question')).toBeNull()
   })
 
+  it('a question marks the tab of the chat, whichever tab is open', () => {
+    useAssistant.setState({ tab: 'waits' })
+    const { rerender } = render(<AssistantPanel view={view({ questions: [question] })} />)
+    expect(within(screen.getByRole('tab', { name: /^Chat/u })).getByTestId('assistant-chat-asks').textContent).toBe('1')
+    expect(screen.queryByTestId('assistant-question')).toBeNull()
+    rerender(<AssistantPanel view={view()} />)
+    expect(screen.queryByTestId('assistant-chat-asks')).toBeNull()
+  })
+
   it('says so when the question was over before the click', async () => {
     ipc.invoke.mockResolvedValue({ ok: true, value: { answered: false } })
     render(<AssistantPanel view={view({ questions: [question] })} />)

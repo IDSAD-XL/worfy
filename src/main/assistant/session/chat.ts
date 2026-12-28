@@ -24,6 +24,7 @@ import { costSinceLast } from '../../agent/turn-cost'
 import type { AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import type { AssistantWake } from '../wake/planner'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
+import { chatWorkStarted } from './chat-work'
 import { chatMay, type ChatFreedomSource, type ChatMay } from './freedom'
 import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
 import { memoryChanges, memoryDigests, type MemoryView } from './memory'
@@ -90,6 +91,8 @@ export interface ChatAnswer {
   played: Played | null
   /** Whether that one took the message (`init`). */
   began: boolean
+  /** Whether it called a tool: what that did stays, also when no answer came. */
+  acted: boolean
 }
 
 /**
@@ -137,6 +140,9 @@ function contextOf(message: SdkRecord): number | null {
   return tokens === 0 ? null : tokens
 }
 
+/** Whether `message` calls a tool: the model's, or one of its agents'. */
+const callsTool = (message: SdkRecord): boolean => message.type === 'assistant' && isRecord(message.message) && Array.isArray(message.message.content) && message.message.content.some((block) => isRecord(block) && block.type === 'tool_use')
+
 /** The tokens a compaction left, when `message` says one was made; null for any other message. */
 function compactedTo(message: SdkRecord): number | null {
   if (message.type !== 'system' || message.subtype !== 'compact_boundary') return null
@@ -167,11 +173,13 @@ export class AssistantChat {
   message(wake: AssistantWake, text: string, onNew?: NewSessionListener): Promise<ChatAnswer> {
     const talk = this.talk
     this.messages += 1
+    const over = chatWorkStarted()
     return this.options.lane.run(async () => {
       try {
         return await this.answer(talk, wake, text, onNew)
       } finally {
         this.messages -= 1
+        over()
         this.arm()
       }
     })
@@ -217,7 +225,7 @@ export class AssistantChat {
   }
 
   private async answer(talk: Talk, wake: AssistantWake, text: string, onNew: NewSessionListener | undefined): Promise<ChatAnswer> {
-    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false }
+    if (this.options.lane.stopped) return { sessionId: talk.conversation?.sessionId ?? this.options.newId(), played: null, began: false, acted: false }
     const resumed = talk.conversation !== null
     const until = this.options.now() + this.options.timeLimitMs
     const turn = (start: ChatPromptInput['start']): Promise<Turn> => this.turn(talk, wake, text, start, until, onNew)
@@ -247,6 +255,7 @@ export class AssistantChat {
     const sessionId = before?.sessionId ?? options.newId()
     const { news, newsLeftOut } = this.state
     let began = false
+    let acted = false
     let told = false
     let compacted = false
     let known: Record<string, string> = {}
@@ -281,6 +290,7 @@ export class AssistantChat {
             if (start !== null) onNew?.({ lost: start === 'lost' })
             else if (before?.rights === undefined && may?.rights === 'everything') onNew?.({ lost: false, doesMore: true })
           }
+          acted ||= callsTool(message)
           const left = compactedTo(message)
           if (left !== null) {
             // Claude Code compacted a full context by itself: the memory it was told is a summary's words now.
@@ -295,7 +305,7 @@ export class AssistantChat {
       },
     )
     options.freedom?.over()
-    return { sessionId: talk.conversation?.sessionId ?? sessionId, began, played }
+    return { sessionId: talk.conversation?.sessionId ?? sessionId, began, acted, played }
   }
 
   /** Notes a call of the conversation at what it cost since the last one. */

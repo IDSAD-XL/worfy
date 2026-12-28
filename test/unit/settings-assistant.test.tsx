@@ -203,6 +203,7 @@ describe('Settings → Assistant: General', () => {
     const choice = within(row).getByRole('combobox', { name: 'What the chat may do' })
     expect(choice.textContent).toContain('Everything')
     expect(row.textContent).toContain('Assistant’s own wakes never have this')
+    expect(row.textContent).toContain('Masking does not work in this chat: what you write and what it reads goes to the model as it is.')
     fireEvent.click(choice)
     fireEvent.click(screen.getByRole('option', { name: 'Only worfy’s own data' }))
     await waitFor(() => expect(sent('appSettings.set')).toEqual([{ assistant: { chat: 'own-data' } }]))

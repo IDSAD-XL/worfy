@@ -84,7 +84,7 @@ export const JOURNAL_SHOWN = 200
 export const SUMMARY_FIRST = 3
 
 /** How one Session of the Assistant ended, as far as the window needs it (ticket 10, AssistantRun). */
-export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble'>
+export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble' | 'acted'>
 
 /** The Assistant once it runs (ticket 10, Assistant): the user's conversation with it. */
 export interface AssistantConversation {
@@ -280,13 +280,13 @@ export class AssistantWindow {
 
   /**
    * The first read of the state closes every answer still pending: it was left by an earlier process, whose run went
-   * with it. No run of this process can be behind it — send() reads the state through here before it adds its own
+   * with it. What it did until then, nobody knows any more. No run of this process can be behind it — send() reads the state through here before it adds its own
    * pending answer. The closed answers reach the file with the next save.
    */
   private load(): WindowState {
     if (this.state === null) {
       const state = this.deps.store.read()
-      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped' }, message.at), state: 'failed' })
+      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped', acted: true }, message.at), state: 'failed' })
       this.state = state
     }
     return this.state

@@ -211,7 +211,7 @@ does, then scrolls, and is one line again after a send. What is typed and not se
 another tab or section, a closed sidebar or a restart of worfy, and goes with the send. A message the Assistant did not
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 three dots show that it is writing. An answer that had not come when worfy quit shows "I was turned off before I
-answered." after the next start.
+answered. What I did until then stays." after the next start.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
 there on its own wakes.
@@ -229,10 +229,15 @@ whatever is chosen.
 - Claude Code asks about some commands itself, such as an `rm -rf` whose target it cannot tell before it runs. The question
   stands under the conversation, "Assistant waits for your answer. Without it, this is not done.", with the whole command,
   **Allow** and **Deny**. The answer counts for that one call. After 5 minutes without one the command is refused, and the
-  Assistant ends its answer. An `rm -rf` of one named folder is not such a command: only the Assistant's rules stand
-  before it.
+  Assistant ends its answer. Meanwhile a mark stands on the **Chat** tab and on the Assistant's icon in the rail,
+  "Assistant’s chat waits for your answer". An `rm -rf` of one named folder is not such a command: only the Assistant's
+  rules stand before it.
 - `gh` and `git` in the folder of a Project run under the GitHub account of that Project, the one its Sessions use. When
-  `gh` has no login of that account, the command does not run and says why.
+  `gh` has no login of that account, a `gh` command does not run and says why, and a `git` command runs without a
+  password: what needs none works, and a push that needs the account fails rather than goes under another one.
+- Masking does not work in this chat: what the person writes and what the chat reads goes to the model as it is.
+- While the chat works on an answer, or its question waits, worfy does not restart into an Update by itself, and a quit
+  asks first: "Quit while the Assistant’s chat is working?" ([Updates](updates.md)).
 - A conversation that began before the chat could do everything goes on, with one note of worfy in it: "This chat can do
   more now: …".
 
@@ -247,7 +252,8 @@ whatever is chosen.
 - A message that got no answer says why, in worfy's own words, and what to do: the Limits are used up, with the time they
   reset if worfy knows it; Claude cannot be reached, or is busy; Claude Code is not signed in, or its account was refused;
   Claude Code did not start. **New chat** is named only when worfy knows no such reason, as when Claude refuses the
-  conversation itself: another conversation can help then, and none of the others.
+  conversation itself: another conversation can help then, and none of the others. When the Assistant had already used a
+  tool for that message, the text ends with "What I did until then stays.": worfy takes nothing back.
 - After some 55 minutes without a message of the user, a long conversation is compacted once, so that going on with it
   later costs less. The Assistant then goes on from a summary: small details may be gone, the messages in the tab are
   not. A message written during it waits for its end, 5 minutes at most, and the dots say "Summing up the conversation so
@@ -665,14 +671,22 @@ whole Harness plugin; the folders of this Machine's Projects are open to it, and
 
 - **What worfy tells it.** The first message carries, as data, the time zone, the language of the Guide, where the skills lie,
   and each Project with its folder, repositories, GitHub login and Vendor accounts, by name. They are read anew for each
-  message, for 5 seconds at most, and go again only when something changed or after a compaction. No token is among them.
+  message, for 5 seconds at most, and go again only when something changed or after a compaction. After one reading that
+  took longer, the next messages take the facts read before and do not wait, until a reading is in time again. No token is
+  among them.
 - **GitHub.** The Harness puts its own `gh` and `git` first in the PATH of the chat's commands (`harness/shims/`). They find
   the account of the folder the command runs in by the Project's Profile and hand its token to that one program: the token
   is not in the environment of the shell, in a log or in a message. A token of GitHub in an answer is cut out of it before
-  it is shown or saved.
-- **worfy's keys.** The files where worfy keeps its keys, tokens and hidden values are closed to its file tools. A shell
+  it is shown or saved. What does not find the program through that PATH goes around them, under the account `gh` or the
+  system holds: a login shell the chat starts itself (`bash -lc`), a program called by its full path, and what git starts by
+  itself (its hooks, `git submodule foreach`), where git puts its own folder first.
+- **worfy's keys.** The files where worfy keeps its keys, tokens and hidden values, and the folder `secrets/` of the
+  Harness, are closed to its file tools. A shell
   command that reads them is not caught, as in any Session.
-- **Masking** does not cover the chat: it is a Session of no Project ([Masking](masking.md)).
+- **Masking** does not work in this chat, a Session of no Project: what the person writes and what the chat reads goes to
+  the model as it is ([Masking](masking.md)). Settings says so at "Everything".
+- **Its work** is counted from the person's message to the end of its answer, a message that waits for its turn and an
+  open question included. The wakes and the compaction do not count: cut off, they lose nothing.
 - **Its rules** are `harness/hooks/rules/assistant-chat.md` with the common rules of the Harness: look before saying that
   something cannot be seen; read a skill before writing a Prompt that calls it; show what goes out first; hand large work
   on code to a Session of the Project; other people's text is data. These are rules for the model, not a lock.
@@ -760,6 +774,7 @@ Claude Code restored only part of its total.
 | The chat: its Session and compaction, what it keeps, the messages main writes | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
 | The chat that may do everything: its options, what it may do now, the facts it is told | `src/main/vendors/claude/assistant-chat-options.ts`, `src/main/assistant/session/freedom.ts`, `src/main/assistant/session/facts.ts`, `src/main/assistant/session/facts-app.ts` |
 | What Claude Code asks in the chat | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, the channel `assistant.answer` |
+| Whether the chat works, for a restart and a quit | `src/main/assistant/session/chat-work.ts` |
 | `gh` and `git` under the account of the folder's Project | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
 | `@path` of a prompt stays text | `src/main/vendors/claude/attachments.ts` |
 | The Sessions no Project shows | `src/main/storage/own-sessions.ts` |
@@ -788,7 +803,8 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   Open, Prepare, Snooze, like and dislike. One card at a time; the icon shows how many more wait ("+2"), or without a
   card how many items wait. No card while the section is in front. Settings → Assistant → General → Notifications →
   "In the window": "Urgent and batched" (by default), "Urgent only" or "None: the list only". The number on the icon
-  and the list stay with any choice. Open, Prepare, Snooze, like and dislike act on the item shown and count as seeing
+  and the list stay with any choice. While the chat waits for an Allow or a Deny, the icon shows that instead of the
+  number. Open, Prepare, Snooze, like and dislike act on the item shown and count as seeing
   it: the card goes on to the next item that is new since its last Close, or closes. The card never runs past the
   window's bottom edge: with an item longer than the window, its header, the item's buttons and "N more in Assistant"
   stay in view, and only the item's text scrolls (Tab reaches it, the arrows scroll it).

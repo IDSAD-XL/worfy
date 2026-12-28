@@ -205,8 +205,8 @@ each Project and the reason, in every window. When no window is open, worfy open
 Cancel or Esc leaves worfy open. While the question stands, its list follows: another Canvas that cannot be written joins it,
 one that is written leaves it. A press of "Quit and lose the changes" counts for the Canvases you saw in the list; when one
 more cannot be written by then, the question stays, with the new list. When worfy writes every Canvas after all while the question stands, the question closes by
-itself and worfy stays open too. A shutdown of the system does not ask. A restart into an Update asks or waits, see
-[Updates](updates.md). Removing the Project asks first, see [Projects](projects.md). A window
+itself and worfy stays open too. A shutdown of the system does not ask. The same question names the
+[Assistant's](assistant.md) chat while it works. A restart into an Update asks or waits, see [Updates](updates.md). Removing the Project asks first, see [Projects](projects.md). A window
 on a Linked machine shows no such toast and no such question.
 
 **Camera.** Pan and zoom are saved per Project and per Machine, shared by all windows, and are saved only when they

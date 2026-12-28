@@ -4,7 +4,8 @@
 // conversation, again when something of it changed, and after a compaction (chat.ts); a login is a name, never a token.
 //
 // They are read anew for each message, in facts-app.ts. A Profile that takes long holds the person's message no longer
-// than FACTS_WAIT_MS: it goes with what was read before, and what is read then comes with the next message.
+// than FACTS_WAIT_MS: it goes with what was read before, and what is read then comes with the next message. After such a
+// wait (a Project on a disk that does not answer) the next messages do not wait again while there are earlier facts.
 import { createHash } from 'node:crypto'
 
 export interface RepositoryFacts {
@@ -57,25 +58,32 @@ export function factsLines(facts: ChatFacts, again: boolean): string[] {
 
 /**
  * Reads the facts with `gather`, one reading at a time, and answers within `waitMs`: the ones just read, else the last
- * ones, else null.
+ * ones, else null. Once a reading took longer, the last ones are answered at once until a reading is in time again.
  */
 export function factsReader(gather: () => Promise<ChatFacts>, log: (message: string, error: unknown) => void, waitMs: number = FACTS_WAIT_MS): () => Promise<ChatFacts | null> {
   let last: ChatFacts | null = null
   let reading: Promise<ChatFacts | null> | null = null
+  let slow = false
   const read = async (): Promise<ChatFacts | null> => {
+    const began = performance.now()
     try {
       last = await gather()
     } catch (error) {
       log('[assistant] what worfy tells the chat of the Projects was not read', error)
     } finally {
       reading = null
+      slow = performance.now() - began > waitMs
     }
     return last
   }
   return async () => {
     reading ??= read()
+    if (slow && last !== null) return last
     let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), waitMs)))
+    const late = new Promise<null>((done) => (timer = setTimeout(() => {
+      slow = true
+      done(null)
+    }, waitMs)))
     const facts = await Promise.race([reading, late])
     clearTimeout(timer)
     return facts ?? last

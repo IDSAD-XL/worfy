@@ -765,7 +765,7 @@ describe('the conversation', () => {
     const w = world({}, { store: left })
     expect(w.window.view().conversation.map((message) => [message.id, message.state, message.text])).toEqual([
       ['old-1', 'done', 'Why did the Orchestrator stop?'],
-      ['old-2', 'failed', 'I was turned off before I answered.'],
+      ['old-2', 'failed', 'I was turned off before I answered. What I did until then stays.'],
     ])
     // An answer of this process stays pending while its run goes on; the closed one is saved with the next change.
     w.assistant = { said: [], answer: () => new Promise(() => undefined) }

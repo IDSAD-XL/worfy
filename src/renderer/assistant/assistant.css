@@ -147,6 +147,11 @@
   color: var(--assistant-text);
   font-weight: 700;
 }
+/* A question of the chat that waits for Allow or Deny: the colour of what waits for the person. */
+.w-asst-tabs__count--asks {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
 
 .w-asst-body {
   flex: 1;

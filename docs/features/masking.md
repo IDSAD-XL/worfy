@@ -513,6 +513,9 @@ this version, the table counts as an old one.
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").
 - **The name of an image, and of a file that goes by its own path.** An image goes under its name. A file of the Project
   goes by its path there, its name included, when it is not text or nothing in its text is hidden.
+- **The Assistant's chat that may do everything.** With "What the chat may do" on "Everything" Masking does not work in
+  the [Assistant's](assistant.md) chat, a Session of no Project: what the person writes there and what the chat reads goes
+  to the model as it is.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **Images.** Text on a screenshot or a photo is not read.

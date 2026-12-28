@@ -88,7 +88,7 @@ const CHAT_RIGHTS_OPTIONS: readonly SelectOption<AssistantChatRights>[] = [
 ]
 /** What each choice means; both say when it holds. */
 const CHAT_RIGHTS_TEXT: Readonly<Record<AssistantChatRights, string>> = {
-  everything: 'Files, commands, the web, GitHub as each Project’s account, your skills and MCP servers. Assistant’s own wakes never have this. Holds from your next message.',
+  everything: 'Files, commands, the web, GitHub as each Project’s account, your skills and MCP servers. Assistant’s own wakes never have this. Masking does not work in this chat: what you write and what it reads goes to the model as it is. Holds from your next message.',
   'own-data': 'It reads what worfy knows and proposes; no files, commands or web. Holds from your next message.',
 }
 

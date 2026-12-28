@@ -10,7 +10,9 @@
 //    does the write that saves the last of the Canvases (canvasesChanged, worfy-polish ticket 476): nothing is left to agree
 //    to, and what the person asked for is not made without their yes. While it stands, the window lists the Canvases as
 //    they are now, and a yes is to the list the person saw: with another Canvas unsaved by then the question stays, with
-//    the new list (worfy-polish ticket 478).
+//    the new list (worfy-polish ticket 478). The same question names the chat of the Assistant while it answers or its own
+//    question waits (chatWorks, worfy-polish ticket 556): what it does is no call of a Session, so the grace below would
+//    not see it. Once the chat is done, and no Canvas is left either, the question ends as that write ends it.
 // 1. Departing (depart): the registry sends nothing more — a message waits in its Session's queue, and the end
 //    of a turn sends nothing from it — while the turns under way run on (SessionRegistry.depart). Every Autopilot
 //    Run gets the cycle's `suspend`: it starts no Wave, and its waits (the Limits, a retry, the budget, the Start
@@ -239,6 +241,8 @@ export interface QuitGraceDeps extends QuitSteps {
   unsaved?(): QuitQuestion['canvases']
   /** The Canvases whose last write failed, without a new one; none unless given. */
   stillUnsaved?(): QuitQuestion['canvases']
+  /** Whether the chat of the Assistant is at work, which a quit cuts off (src/main/assistant/session/chat-work.ts); never unless given. */
+  chatWorks?(): boolean
   /** Shows the window «Quitting worfy» in every window; null closes it. */
   show(view: QuitGraceView): void
   /** The coordinator lets the quit go: the app quits again (app.quit()), and beforeQuit no longer holds it. */
@@ -263,7 +267,7 @@ export class QuitGrace {
   private endWait: (() => void) | null = null
   private viewValue: QuitGraceView = null
   /** The question that waits for the person; null while none does. */
-  private question: { action: QuitQuestion['action']; canvases: QuitQuestion['canvases']; settle: (lose: boolean) => void } | null = null
+  private question: { action: QuitQuestion['action']; canvases: QuitQuestion['canvases']; chat: boolean; settle: (lose: boolean) => void } | null = null
   /** A yes is being checked: the Canvases are written once more, and what changes meanwhile is not the end of the question. */
   private checking = false
   /** The person agreed to the loss, and the quit comes again. */
@@ -283,8 +287,8 @@ export class QuitGrace {
 
   /**
    * The app's `before-quit`, registered first: a quit the coordinator has not let go is held (preventDefault)
-   * and led through the steps, as a quit by a person (`quit`), after the question when a Canvas is not saved. Once let
-   * go, the quit passes.
+   * and led through the steps, as a quit by a person (`quit`), after the question when a Canvas is not saved or the
+   * Assistant's chat works. Once let go, the quit passes.
    */
   beforeQuit(event: { preventDefault(): void }): void {
     if (this.stage === 'released') return
@@ -304,13 +308,13 @@ export class QuitGrace {
     })
   }
 
-  /** Whether the question about a Canvas that is not saved waits for the person: worfy does not quit yet. */
+  /** Whether the question about what a quit would lose waits for the person: worfy does not quit yet. */
   get asking(): boolean {
     return this.question !== null
   }
 
   /**
-   * Whether "Restart now" of an Update, or its roll back, may go on: true when every Canvas is saved, else the person's
+   * Whether "Restart now" of an Update, or its roll back, may go on: true when it would lose nothing, else the person's
    * answer. No while a quit is under way or asks its own question: it does not turn into a restart.
    */
   mayLeave(action: 'restart' | 'rollback'): Promise<boolean> {
@@ -330,7 +334,7 @@ export class QuitGrace {
       this.checking = true
       const canvases = this.unsaved()
       this.checking = false
-      if (canvases.some(({ projectId }) => !known.has(projectId))) return this.ofCanvases(question, canvases)
+      if (canvases.some(({ projectId }) => !known.has(projectId))) return this.follow(question, canvases)
     }
     this.question = null
     this.setView(null)
@@ -342,18 +346,42 @@ export class QuitGrace {
    * left it goes, as one nobody answered.
    */
   canvasesChanged(): void {
+    this.lookAgain()
+  }
+
+  /** The Assistant's chat began to work, or is done: the question says so, and goes when nothing else is left to ask. */
+  chatChanged(): void {
+    this.lookAgain()
+  }
+
+  private lookAgain(): void {
     const { question } = this
     if (question === null || this.checking) return
     const canvases = this.deps.stillUnsaved?.() ?? []
-    if (canvases.length === 0) this.answer(false)
-    else this.ofCanvases(question, canvases)
+    if (canvases.length === 0 && !this.chatWorks()) this.answer(false)
+    else this.follow(question, canvases)
   }
 
-  /** The question stands on, about `canvases`; the windows hear of it when the list is another one. */
-  private ofCanvases(question: NonNullable<QuitGrace['question']>, canvases: QuitQuestion['canvases']): void {
-    if (JSON.stringify(canvases) === JSON.stringify(question.canvases)) return
-    question.canvases = canvases
-    this.setView({ stage: 'asking', action: question.action, canvases })
+  /** The question stands on, about `canvases` and the chat as it is now; the windows hear of it when that is something else. */
+  private follow(question: NonNullable<QuitGrace['question']>, canvases: QuitQuestion['canvases']): void {
+    const chat = this.chatWorks()
+    if (chat === question.chat && JSON.stringify(canvases) === JSON.stringify(question.canvases)) return
+    Object.assign(question, { canvases, chat })
+    this.showQuestion(question)
+  }
+
+  private showQuestion({ action, canvases, chat }: NonNullable<QuitGrace['question']>): void {
+    this.setView({ stage: 'asking', action, canvases, ...(chat ? { chat: true as const } : {}) })
+  }
+
+  /** Whether the Assistant's chat works; no when that cannot be told: it holds no quit. */
+  private chatWorks(): boolean {
+    try {
+      return this.deps.chatWorks?.() === true
+    } catch (error) {
+      console.error('[quit] could not tell whether the chat of the Assistant works', error)
+      return false
+    }
   }
 
   /** Writes every Canvas and answers those it could not; none when that cannot be told: it holds no quit. */
@@ -366,14 +394,15 @@ export class QuitGrace {
     }
   }
 
-  /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */
+  /** Asks about the Canvases that cannot be written and the Assistant's chat at work, while no question stands; null when there is neither. */
   private ask(action: QuitQuestion['action']): Promise<boolean> | null {
     const canvases = this.unsaved()
-    if (canvases.length === 0) return null
+    const chat = this.chatWorks()
+    if (canvases.length === 0 && !chat) return null
     let settle: (lose: boolean) => void = () => undefined
     const answer = new Promise<boolean>((done) => (settle = done))
-    this.question = { action, canvases, settle }
-    this.setView({ stage: 'asking', action, canvases })
+    this.question = { action, canvases, chat, settle }
+    this.showQuestion(this.question)
     return answer
   }
 

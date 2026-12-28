@@ -33,7 +33,7 @@ const input: AssistantSessionOptionsInput = {
 }
 const gate = (events: AgentEvent[] = []) => new PermissionGate((event) => void events.push(event), () => undefined)
 const full = (chat: 'new' | 'resume' = 'new') =>
-  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'] }, dataFolders: ['/data'] })
+  assistantChatOptions({ ...input, chat, freedom: { asker: gate(), directories: ['/code/shop', '/code/site'] }, dataFolders: ['/data'], harnessHomes: ['/home/someone/.claude/worfy-harness'] })
 
 /** What a wake started Claude Code with before ticket 556, word for word. */
 const WAKE = {
@@ -122,8 +122,8 @@ describe('the Chat that may do everything', () => {
   })
 
   it("closes worfy's own keys and tokens to its file tools, by path", () => {
-    expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Bash(gh auth token:*)']) } })
-    expect(secretFileRules(['C:\\Users\\someone\\AppData\\worfy (dev)'], 'win32')).toContain('Read(//c/Users/someone/AppData/worfy ?dev?/link/secrets.json*)')
+    expect(full().settings).toMatchObject({ permissions: { deny: expect.arrayContaining(['Read(//data/link/secrets.json*)', 'Edit(//data/integrations/.secrets.json*)', 'Read(//data/masking/store.json*)', 'Read(//home/someone/.claude/worfy-harness/secrets/**)', 'Edit(//home/someone/.claude/worfy-harness/secrets/**)', 'Bash(gh auth token:*)']) } })
+    expect(secretFileRules(['C:\\Users\\someone\\AppData\\worfy (dev)'], ['C:\\Users\\someone\\.claude\\worfy-harness'], 'win32')).toEqual(expect.arrayContaining(['Read(//c/Users/someone/AppData/worfy ?dev?/link/secrets.json*)', 'Read(//c/Users/someone/.claude/worfy-harness/secrets/**)']))
   })
 })
 

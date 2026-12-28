@@ -52,7 +52,7 @@ main process. Плановая проверка на экране ничего �
 |---|---|---|
 | «New worfy <version> available» | Update, Later | Available update, пока «Update automatically» выключен |
 | «worfy <version> ready» | Restart now, Later; пока что-то работает — Restart when idle, Restart now, Later | Сборка готова. Кнопки меняются на месте, когда работа начинается или кончается |
-| «worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
+| «worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
 | «Update failed» | Show log | Сборка упала; если нет git, node или pnpm: «Update failed: git, node and pnpm are needed, and <tool> was not found». Один раз на упавшую сборку: перезапуск, который застаёт ту же упавшую сборку, ничего не показывает. Когда причину знает сам worfy, например полный диск, текст — «Update failed: <reason>»; у сборки, которая не смогла начаться, нет ни log-а, ни кнопки |
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
@@ -73,8 +73,8 @@ available.», «Building worfy <version>…» или «worfy <version> is ready.
 для собранного Update — «Restart now», и пока что-то работает, рядом с ней «Restart when idle». Во время сборки строка
 добавляет шаг и время с начала сборки, например «Building worfy <version>… 2/3 Installing dependencies · 3:12», а «Show
 log» открывает log сборки на этот момент. Если проверка, которую запустил «Check now», была пропущена, под строкой видна
-причина. Пока «Restart when idle» ждёт, под строкой видно «worfy restarts when no Session is working, no request waits
-for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub
+причина. Пока «Restart when idle» ждёт, под строкой видно «worfy restarts when no Session and no chat with the
+Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub
 answers», а её кнопка «Restart when idle» неактивна; «Restart now» остаётся активной. В строке «Update
 automatically» переключатель, в «Roll back to previous version» — кнопка «Roll back» (см. ниже). Где Update выключен,
 блока нет.
@@ -236,7 +236,9 @@ worfy. Когда начался перезапуск в Update, ни одна �
 popover-е, Settings или Command palette, — или на границе Wave, когда включён тот переключатель (выше). «Restart now» предлагается всегда; пока что-то работает, рядом стоит «Restart when idle».
 Ничего не работает, когда ни одна Session не в ходе (busy или ждёт разрешения), ни у одной Session нет background task
 или запроса, который ждёт человека, ни одно сообщение в очереди Session не уходит само (такое ждёт до 30 секунд отчёта
-background task; придержанная очередь не считается), не идёт ни один scheduled run и ни один run Autopilot не в работе. Scheduled run
+background task; придержанная очередь не считается), не идёт ни один scheduled run, ни один run Autopilot не в работе и
+чат [Assistant-а](assistant.md) не занят сообщением: его ответ, который ещё не пришёл, и его вопрос, который ждёт Allow, —
+работа, а собственные пробуждения Assistant-а — нет. Scheduled run
 ([Schedules](schedules.md)) идёт от своей даты до своего конца, в том числе пока ни одна его Session не в ходе: создаётся
 его worktree (медленный `git fetch` занимает до 2 минут), стартует или закрывается его Session, убирается его worktree. У
 каждого из этих шагов свой предел, а у run-а — его 2 часа, так что ожидание кончается; run, который кончился с Needs you,
@@ -275,6 +277,13 @@ Update, нажатие получает отказ, который об этом
 вопрос закрывается сам, как если бы вы нажали Cancel: то, о чём вы просили, не делается, поэтому нажмите ещё раз, а
 перезапуск, который ждал, ждёт дальше. На диске, который отказывает в записи любому файлу worfy, перезапуск в Update невозможен
 вообще: `restart.json` тоже не записать.
+
+Тот же вопрос называет и чат [Assistant-а](assistant.md). Когда «Restart now» нажат, пока чат занят сообщением, каждое окно
+спрашивает «Restart while the Assistant’s chat is working?»: его ответ оборвётся, сделанное до этого останется, а шаг, на
+котором он стоит, может остаться сделанным наполовину. «Restart anyway» перезапускает; Cancel или Esc оставляет чат работать.
+Если не сохранён и Canvas, один вопрос говорит о том и о другом. Когда чат закончил, пока вопрос на экране, а несохранённых
+Canvas нет, вопрос закрывается сам, и то, о чём вы просили, не делается. Выход спрашивает то же: «Quit while the Assistant’s
+chat is working?»; при выключении системы вопроса нет.
 
 Прямо перед перезапуском worfy снова спрашивает сравнение GitHub, впереди ли сборка commit-а, который запущен сейчас:
 запущенная копия могла смениться с начала сборки. Сборка, которая совпадает с этим commit-ом, отстаёт от него, разошлась
@@ -411,7 +420,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | Файл состояния `update/state.json` | `src/main/update/state.ts` |
 | «Update automatically»: какой Update собирается и ожидание тихого `main` | `src/main/update/auto.ts` |
 | Clone, сборка, `build.log`, недостающие инструменты | `src/main/update/build.ts` |
-| Работает ли что-нибудь и есть ли несохранённый Canvas | `src/main/update/idle.ts` |
+| Работает ли что-нибудь и есть ли несохранённый Canvas | `src/main/update/idle.ts`, для чата Assistant-а `src/main/assistant/session/chat-work.ts` |
 | Вопрос о несохранённом Canvas при «Restart now» и при откате | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | «Restart now», «Restart when idle», откат, итог последнего перезапуска | `src/main/update/restart.ts` |
 | «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |

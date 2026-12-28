@@ -34,6 +34,7 @@ vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original
 
 const { composeAssistant } = await import('../../src/main/assistant/session/runner')
 const { appAssistantWindow, followAssistantRuns, startAssistantWindow } = await import('../../src/main/assistant/window/app')
+const { appChatQuestions } = await import('../../src/main/assistant/session/question')
 const { ASSISTANT_OFF } = await import('../../src/main/assistant/window/view')
 const { removeTree } = await import('../../src/main/storage/remove')
 
@@ -125,6 +126,33 @@ describe('the compaction of the conversation in the app (worfy-polish ticket 371
       stop()
     }
     expect(app.compacting.size).toBe(0)
+  })
+})
+
+describe('a question of Claude Code in the chat of the app (worfy-polish ticket 556)', () => {
+  it('reaches the view and the windows that follow the section, and the answer given there reaches Claude Code', async () => {
+    const stop = startAssistantWindow()
+    const heard = vi.fn()
+    const unsubscribe = appAssistantWindow().subscribe(heard)
+    try {
+      await new Promise((done) => setTimeout(done, 0))
+      heard.mockClear()
+      const asked = appChatQuestions().asker.ask({ toolName: 'Bash', toolUseId: 'toolu_1', input: { command: 'rm -rf *' }, remember: null, signal: new AbortController().signal, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'deny', kind: 'deny', label: 'Deny' }] } as never)
+      await vi.waitFor(() => expect(heard).toHaveBeenCalled())
+      const [question] = appAssistantWindow().view().questions!
+      const deny = question!.options.find((option) => option.kind === 'deny')!.id
+      expect(appAssistantWindow().answerQuestion(question!.requestId, deny)).toBe(true)
+      expect(await asked).toBe(deny)
+      expect(appAssistantWindow().view()).not.toHaveProperty('questions')
+    } finally {
+      unsubscribe()
+      stop()
+    }
+    heard.mockClear()
+    void appChatQuestions().asker.ask({ toolName: 'Bash', toolUseId: 'toolu_2', input: {}, remember: null, signal: new AbortController().signal, options: [{ id: 'deny', kind: 'deny', label: 'Deny' }] } as never)
+    await Promise.resolve()
+    expect(heard).not.toHaveBeenCalled()
+    appChatQuestions().cancel()
   })
 })
 

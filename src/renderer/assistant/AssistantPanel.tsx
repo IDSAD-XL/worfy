@@ -573,6 +573,7 @@ export function AssistantPanel({ view }: { view: AssistantView }): ReactElement 
           <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
+            {each.tab === 'chat' && (view.questions?.length ?? 0) > 0 ? <span className="w-asst-tabs__count w-asst-tabs__count--asks" title="Waits for your answer" aria-label="waits for your answer" data-testid="assistant-chat-asks">{view.questions?.length}</span> : null}
           </button>
         ))}
       </div>

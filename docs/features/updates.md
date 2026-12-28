@@ -49,7 +49,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 |---|---|---|
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
-| "worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
+| "worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
 | "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
@@ -70,8 +70,8 @@ available.", "Building worfy <version>…" or "worfy <version> is ready.". Its b
 or, for a built Update, "Restart now", and while something works "Restart when idle" next to it. While it builds, the line adds the step and the time since
 the build began, for example "Building worfy <version>… 2/3 Installing dependencies · 3:12", and "Show log" opens the log
 of the build so far. A check that "Check now" ran and that was skipped shows
-its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session is working, no
-request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
+its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session and no
+chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
 holds the switch, and "Roll back to previous version" the button "Roll back" (see below). Where Update is off, the block
 is not there.
 
@@ -220,7 +220,9 @@ again by itself: the next new commit of `main` is built as usual, and "Update wo
 version popover, Settings or the Command palette, or at a Wave boundary when that switch is on (above). "Restart now" is always offered; while something works, "Restart when idle"
 stands next to it. Nothing works when no Session is in a turn (busy or waiting for a permission), no Session has a
 background task or a request that waits for the person, no message in a Session's queue goes by itself (one that waits up to
-30 seconds for the report of a background task; a held queue does not count), no scheduled run is under way and no Autopilot run is at work. A scheduled run
+30 seconds for the report of a background task; a held queue does not count), no scheduled run is under way, no Autopilot run is at work and the
+[Assistant's](assistant.md) chat works on no message: an answer of it that has not come and its question that waits for Allow are
+work, its own wakes are not. A scheduled run
 ([Schedules](schedules.md)) is under way from its date to its end, also while no Session of it is in a turn: its worktree
 is made (a slow `git fetch` takes up to 2 minutes), its Session starts or closes, its worktree is put away. Each of these
 steps has its limit and the run its 2 hours, so the wait ends; a run that ended Needs you is over, and its Session counts
@@ -253,6 +255,12 @@ boundary then goes on, but a "Restart when idle" pressed before is gone. The rol
 place, and the restart is not made; no restart comes by itself while a question stands. Once worfy
 has written every Canvas after all, the question closes by itself, as if you had pressed Cancel: what you asked for is not
 made, so press it again, and a restart that waits goes on. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
+
+The same question names the [Assistant's](assistant.md) chat. When "Restart now" is pressed while it works on a message, every window asks
+"Restart while the Assistant’s chat is working?": its answer would be cut off, what it did until then stays, and the step it is
+at may stay half done. "Restart anyway" restarts; Cancel or Esc leaves the chat at work. When a Canvas is not saved either, one
+question says both. When the chat is done while the question stands, and no Canvas is left, the question closes by itself, and
+what you asked for is not made. A quit asks the same, "Quit while the Assistant’s chat is working?"; a shutdown of the system does not.
 
 Right before the restart worfy asks GitHub's comparison again whether the build is ahead of the commit that runs now: the
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or
@@ -388,8 +396,8 @@ updates its own Stable copy.
 | The state file `update/state.json` | `src/main/update/state.ts` |
 | "Update automatically": which Update gets built, and the wait for a quiet `main` | `src/main/update/auto.ts` |
 | The clone, the build, `build.log`, the missing tools | `src/main/update/build.ts` |
-| Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts` |
-| The question of "Restart now" and of the roll back about a Canvas that is not saved | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
+| Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts`, for the Assistant's chat `src/main/assistant/session/chat-work.ts` |
+| The question of "Restart now" and of the roll back about a Canvas that is not saved, and about the Assistant's chat at work | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |

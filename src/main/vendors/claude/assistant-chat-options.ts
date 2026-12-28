@@ -11,7 +11,7 @@
 // - What is left out, as the chat has no place for it: questions with options and plans (CHAT_DISALLOWED_TOOLS) — the
 //   model asks in its text — and work behind the answer (CHAT_ENV): a Claude Code of the Chat ends with its answer, so a
 //   command in the background or a timer of its own would be lost without a word.
-// - The files where worfy keeps its keys and tokens are denied by path (secretFileRules), for Read and Edit of Claude
+// - The files where worfy and its Harness keep their keys and tokens are denied by path (secretFileRules), for Read and Edit of Claude
 //   Code; a shell command that reads them is not caught, as in any Session.
 // - `@path` in the prompt stays text here too (attachments.ts): the prompt carries what other people wrote. The switch is a
 //   narrower one, since the wide one takes the lists of skills and tools away as well
@@ -71,6 +71,8 @@ export interface AssistantChatOptionsInput extends AssistantSessionOptionsInput 
   freedom: ChatFreedom
   /** worfy's data folder, by every path it is known by (its real one too). */
   dataFolders: readonly string[]
+  /** The Harness home, by every path it is known by: its `secrets` folder holds keys the evals and the scheduled runs use. */
+  harnessHomes: readonly string[]
 }
 
 /** Where worfy keeps keys, tokens and what Masking took out, under its data folder; `*`: the copies set aside too. */
@@ -91,14 +93,20 @@ function rulePath(path: string, platform: NodeJS.Platform): string {
   return `/${posix.replace(/[\\*?![\]{}()]/gu, '?')}`
 }
 
-/** The deny rules over worfy's own secrets: each file, and the temporary one it is written through (`.<name>…`). */
-export function secretFileRules(dataFolders: readonly string[], platform: NodeJS.Platform): string[] {
-  return dataFolders.flatMap((folder) =>
+const denied = (path: string): string[] => ['Read', 'Edit'].map((tool) => `${tool}(${path})`)
+
+/**
+ * The deny rules over the secrets of worfy and its Harness: each file, the temporary one it is written through
+ * (`.<name>…`), and the `secrets` folder of the Harness home whole.
+ */
+export function secretFileRules(dataFolders: readonly string[], harnessHomes: readonly string[], platform: NodeJS.Platform): string[] {
+  const files = dataFolders.flatMap((folder) =>
     SECRET_FILES.flatMap((file) => {
       const at = file.lastIndexOf('/') + 1
-      return [file, `${file.slice(0, at)}.${file.slice(at)}`].flatMap((name) => ['Read', 'Edit'].map((tool) => `${tool}(${rulePath(folder, platform)}/${name})`))
+      return [file, `${file.slice(0, at)}.${file.slice(at)}`].flatMap((name) => denied(`${rulePath(folder, platform)}/${name}`))
     }),
   )
+  return [...files, ...harnessHomes.flatMap((home) => denied(`${rulePath(home, platform)}/secrets/**`))]
 }
 
 /**
@@ -134,7 +142,7 @@ export function assistantChatOptions(input: AssistantChatOptionsInput): Options 
     settings: {
       ...(typeof conversation.settings === 'object' ? conversation.settings : {}),
       // A token of GitHub printed by its own command would stand in the conversation.
-      permissions: { deny: [...secretFileRules(input.dataFolders, input.runtime.platform), 'Bash(gh auth token:*)'] },
+      permissions: { deny: [...secretFileRules(input.dataFolders, input.harnessHomes, input.runtime.platform), 'Bash(gh auth token:*)'] },
     },
     settingSources: ['user'],
     systemPrompt: { type: 'preset', preset: 'claude_code', append: input.instructions, snapshot: false },

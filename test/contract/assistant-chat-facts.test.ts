@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { gatherChatFacts } from '../../src/main/assistant/session/facts-app'
 import { removeTestTree } from '../remove'
 
@@ -26,8 +26,10 @@ vi.mock('../../src/main/workflow/profile', async (original) => ({
   readProfileFolder: ({ root }: { root: string }) => Promise.resolve(root.endsWith('shop') ? { dir: join(at.root, 'profile'), reason: null } : { dir: null, reason: 'none' }),
 }))
 
-at.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-chat-facts-')))
-afterAll(() => removeTestTree(at.root))
+beforeEach(() => {
+  at.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-chat-facts-')))
+})
+afterEach(() => removeTestTree(at.root))
 
 const git = (folder: string, ...args: string[]): void => void execFileSync('git', ['-C', folder, ...args], { windowsHide: true })
 
@@ -64,6 +66,7 @@ it('names each Project with its folder, repositories, GitHub login and Vendor ac
 })
 
 it('names the folder of the skills only a Project has', async () => {
+  at.projects = ['shop', 'notes'].map((name) => ({ id: name, name, path: join(at.root, name) }))
   const skills = join(at.root, 'profile', 'state', 'human-review', '.claude', 'skills')
   mkdirSync(join(skills, 'human-review'), { recursive: true })
   writeFileSync(join(skills, 'human-review', 'SKILL.md'), '---\nname: human-review\n---\n')

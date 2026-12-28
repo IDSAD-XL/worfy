@@ -25,7 +25,7 @@ LOG="$TP/ran.log"
 # Both stubs log their name, GH_TOKEN and arguments and exit with $FAKE_EXIT.
 cat >"$TP/bin/git" <<EOF
 #!/usr/bin/env bash
-printf '%s\n' "git token=\${GH_TOKEN-none} \$*" >>"$LOG"
+printf '%s\n' "git token=\${GH_TOKEN-none}\${GIT_TERMINAL_PROMPT:+ askpass=\${GIT_ASKPASS-unset} prompt=\$GIT_TERMINAL_PROMPT} \$*" >>"$LOG"
 exit "\${FAKE_EXIT:-0}"
 EOF
 cat >"$TP/bin/gh" <<EOF
@@ -49,7 +49,7 @@ console.log(found)
 EOF
 chmod +x "$TP/bin/gh" "$TP/bin/git"
 export PATH="$SHIMS:$TP/bin:$PATH" CLAUDE_PROFILE_BIN="$T/profile.mjs"
-unset GH_TOKEN GITHUB_TOKEN WORFY_SESSION_KIND
+unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS GIT_TERMINAL_PROMPT WORFY_SESSION_KIND
 # Behind the shims must be the stubs, never a real program.
 if [ "$(command -v gh)" != "$SHIMS/gh" ] || [ "$(PATH="${PATH#*:}" command -v gh)" != "$TP/bin/gh" ]; then
     echo "REFUSED: gh in PATH is not the shim over the stub: the test would reach a real gh" >&2
@@ -77,6 +77,12 @@ in_folder shop/api gh api user; expect "gh in a folder of that Project" 0 "gh to
 in_folder blog gh pr list; expect "gh in another Project, whose account is JSON-quoted" 0 "gh token=${MARK}_blog-org pr list"
 in_folder plain bash -c 'cd ../shop && gh pr view 7'; expect "gh after cd in the same command" 0 "gh token=${MARK}_shop-org pr view 7"
 in_folder shop gh pr comment 7 --body 'two  words; $(touch pwned) *'; expect "the arguments reach gh as they are" 0 "gh token=${MARK}_shop-org pr comment 7 --body two  words; \$(touch pwned) *"
+for call in '-R acme/shop pr view 7' '--repo=acme/shop pr view 7'; do
+    in_folder shop gh $call; expect "gh $call: the account of the Project" 0 "gh token=${MARK}_shop-org $call"
+done
+for call in --version --help -h; do
+    in_folder unsigned gh $call; expect "gh $call: no account" 0 "gh token=none $call"
+done
 [ ! -e "$TP/shop/pwned" ] && ok "nothing in the arguments is run" || bad "an argument was run"
 FAKE_EXIT=4 in_folder shop gh pr list; expect "the exit code of gh is kept" 4 "gh token=${MARK}_shop-org pr list"
 
@@ -93,11 +99,16 @@ in_folder broken gh pr list; expect "a profile that cannot be read" 0 "gh token=
 grep -q 'could not be read' "$TP/err" && ok "a profile that cannot be read: said on stderr" || bad "a profile that cannot be read: silent"
 
 # 4. The account is named and there is no token of it: the command does not run under another one.
-for call in 'gh pr merge 7' 'git push origin main'; do
+for call in 'gh pr merge 7' 'gh -R acme/shop pr comment 7' 'gh --repo=acme/shop pr merge 7'; do
     in_folder unsigned $call; expect "no login of the account: $call" 1 ""
     grep -q 'nobody-here' "$TP/err" && grep -q 'gh auth login' "$TP/err" && ok "no login of the account: $call: stderr names it and what to do" || bad "no login of the account: '$(cat "$TP/err")'"
 done
 in_folder unsigned gh auth status; expect "gh auth goes through, to put the login right" 0 "gh token=none auth status"
+# git has no password then and may not ask for one, also not with a token of the user's environment: what needs none works.
+export GH_TOKEN=user-own
+in_folder unsigned git push origin main; expect "no login of the account: git push" 0 "git token=none askpass= prompt=0 -c credential.helper= push origin main"
+grep -q 'nobody-here' "$TP/err" && grep -q 'without a password' "$TP/err" && ok "no login of the account: git push: stderr says so" || bad "no login of the account: git push: '$(cat "$TP/err")'"
+unset GH_TOKEN
 in_folder unsigned git status; expect "git that stays on the machine goes on" 0 "git token=none status"
 in_folder odd gh pr list; expect "a value that is not a login" 1 ""
 [ ! -e "$TP/odd/pwned" ] && ok "a value that is not a login is not run" || bad "the account was run"
@@ -110,10 +121,18 @@ in_folder plain git -C "$TP" -C shop -c a.b=push fetch; expect "git -C twice, an
 in_folder plain git --git-dir=../blog/.git fetch; expect "git --git-dir" 0 "git token=${MARK}_blog-org --git-dir=../blog/.git fetch"
 in_folder shop git remote update; expect "git remote update" 0 "git token=${MARK}_shop-org remote update"
 in_folder shop git send-all; expect "a command git does not list, an alias" 0 "git token=${MARK}_shop-org send-all"
-for call in 'log --oneline' 'commit -m push' 'remote -v' '--version' '-c push.default=current status'; do
+in_folder shop git submodule update --init; expect "git submodule update" 0 "git token=${MARK}_shop-org submodule update --init"
+for call in 'log --oneline' 'commit -m push' 'submodule status' fsck show-branch 'check-attr -a x' count-objects 'remote -v' '--version' '-c push.default=current status'; do
     in_folder shop git $call; expect "git $call: no account" 0 "git token=none $call"
 done
 in_folder plain git clone https://github.com/acme/shop; expect "git clone in a folder of no Project" 0 "git token=none clone https://github.com/acme/shop"
+
+# The real git: the helpers of the configuration, gh's of github.com too, give nothing once the empty one stands before the command.
+REAL_GIT="$(PATH="${PATH#*:}"; PATH="${PATH#*:}" command -v git)"
+printf '[credential]\n\thelper = "!echo password=%s_helper #"\n[credential "https://github.com"]\n\thelper = "!echo password=%s_host #"\n' "$MARK" "$MARK" >"$TP/gitconfig"
+fill() { printf 'protocol=https\nhost=github.com\nusername=x\n\n' | env GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1 GIT_ASKPASS= GIT_TERMINAL_PROMPT=0 "$REAL_GIT" "$@" credential fill 2>/dev/null; }
+fill | grep -q "$MARK" && ok "the real git asks the helpers of the configuration" || bad "the real git: the test's helpers are not asked"
+fill -c credential.helper= | grep -q "$MARK" && bad "the real git: a helper is asked past the empty one" || ok "the real git: the empty helper leaves none to ask"
 
 # 6. Two copies of the shims in one PATH (worfy moved between two starts of the Session) end at the real program.
 mkdir -p "$TP/other"
