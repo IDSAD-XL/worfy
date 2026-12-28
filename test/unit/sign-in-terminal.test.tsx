@@ -95,6 +95,17 @@ describe('the Terminal Node of a sign-in', () => {
     expect([...main.listeners.values()].filter(({ channel }) => channel === 'terminal.exit')).toEqual([])
   })
 
+  it('pressed twice, it opens one Terminal; pressed again later, another', async () => {
+    const main = preload()
+    const { openAccountSignInTerminal } = await import('../../src/renderer/settings/sign-in-terminal')
+    const opened = () => main.calls.filter((call) => call.channel === 'vendors.openSignInTerminal').length
+    expect(await Promise.all([openAccountSignInTerminal('a1b2c3d4e5f60708'), openAccountSignInTerminal('a1b2c3d4e5f60708')])).toEqual([undefined, undefined])
+    expect(opened()).toBe(1)
+    expect(ops.filter(({ op }) => op.op === 'create')).toHaveLength(1)
+    await Promise.all([openAccountSignInTerminal('a1b2c3d4e5f60708'), openAccountSignInTerminal('0011223344556677')])
+    expect(opened()).toBe(3)
+  })
+
   it('a shell main could not open: the Node is removed at once, and nothing is left listening', async () => {
     const main = preload()
     main.open = { ok: false, error: 'vendors.openSignInTerminal failed: no Vendor account abcd1234 on this Machine' }
