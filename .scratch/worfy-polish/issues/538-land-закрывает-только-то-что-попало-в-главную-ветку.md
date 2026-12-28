@@ -25,8 +25,11 @@ Ticket не становится done, пока его кода нет на гл
 ## Готово, когда
 
 - [ ] Пункты 1–7: test, красный без исправления, с временным HOME, временными репозиториями и stub вместо `gh`.
+  - evidence: test-run pass · `land-base.test.sh, wave-gate-merge.test.sh, gate-scope.test.sh, ticket-lock.test.sh, stop-gate-cycle.test.sh, preflight.test.sh, ticket-header.test.sh` exit 0 · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
 - [ ] Пункт 1: test на stacked PR, на PR, чью base сменили между чтением и merge, и на `worktree.base` вида `origin/release/2.0`.
+  - evidence: test-run pass · `bash harness/bin/tests/land-base.test.sh` exit 0 · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
+  - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0; the other suspicions are in the result section · mac - · 959c98e8ed865681d94fb93246ba883a2d050d77
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде
