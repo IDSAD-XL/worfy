@@ -1,7 +1,8 @@
 # 568: Новая Orchestrator Session не теряет сообщения очереди, и остатки 539
 
 Type: task
-Status: open
+Status: done 2026-12-28T21:11Z
+PR: #3633
 Blocked by: 539
 Source: review worfy-polish/539 (PR #3581), находки уровня low вне ticket-а, 2026-12-28
 
@@ -32,9 +33,11 @@ Source: review worfy-polish/539 (PR #3581), находки уровня low вн
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-states.test.ts` exit 0 · mac - · 558c55190a0e8befa272edd345d26bd00effd4cb
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-drop.test.tsx` exit 0 · mac - · 558c55190a0e8befa272edd345d26bd00effd4cb
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 558c55190a0e8befa272edd345d26bd00effd4cb
+  - evidence: review pass · PR #3628 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] `docs/features/sessions.md`, `workflow.md` и русские страницы говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 558c55190a0e8befa272edd345d26bd00effd4cb
+  - evidence: review pass · PR #3628 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

@@ -1,7 +1,8 @@
 # 570: Schedule не запускается лишний раз после поправки часов
 
 Type: task
-Status: open
+Status: done 2026-12-28T21:11Z
+PR: #3633
 Blocked by: 528
 Source: review worfy-polish/528 (PR #3562), находки уровня low, 2026-12-28
 
@@ -20,9 +21,11 @@ Source: review worfy-polish/528 (PR #3562), находки уровня low, 202
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 0 · mac - · 119da48b794f3c835239fd54565d5ebcd68047ca
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts` exit 0 · mac - · 149f91d4c9db3f1a352d6dc52139b4609611e074
+  - evidence: review pass · PR #3625 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Пункты 3–4: test на каждый.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-queue.test.ts test/contract/autopilot-faults-restart-asked.test.ts test/unit/canvas-actions.test.tsx test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-queue.test.ts` exit 0 · mac - · 119da48b794f3c835239fd54565d5ebcd68047ca
+  - evidence: review pass · PR #3625 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Фраза о часах в `docs/features/schedules.md` и на русской странице верна. CI PR-а зелёный.
 
 ## Где в коде

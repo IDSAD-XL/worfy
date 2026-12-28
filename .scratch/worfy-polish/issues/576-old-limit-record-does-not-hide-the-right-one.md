@@ -1,7 +1,8 @@
 # 576: Устаревшая запись о лимите не затирает верную
 
 Type: task
-Status: open
+Status: done 2026-12-28T21:11Z
+PR: #3633
 Blocked by: None — can start immediately
 Source: review ticket-а 534 (сутки и время в видах worfy), 2026-12-28
 
@@ -28,12 +29,15 @@ worfy узнаёт об использованной доле лимита из 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits.test.ts` exit 0 · mac - · 119da48b794f3c835239fd54565d5ebcd68047ca
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits.test.ts` exit 0 · mac - · 149f91d4c9db3f1a352d6dc52139b4609611e074
+  - evidence: review pass · PR #3625 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Test через хранилище лимитов и решение Autopilot-а: порог держится после такой записи.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits.test.ts` exit 0 · mac - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits.test.ts` exit 0 · mac - · 149f91d4c9db3f1a352d6dc52139b4609611e074
+  - evidence: review pass · PR #3625 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Страница `docs/features/` о лимитах верна (en и ru), если её слова затронуты.
   - evidence: commit pass · docs: which record of the Limits does not count (worfy-polish 576) · - - · 7cc3d6649bc38d2ea700ef4fa4e355242e313f66
   - evidence: commit pass · docs: which record of the Limits does not count (worfy-polish 576), second review · - - · 149f91d4c9db3f1a352d6dc52139b4609611e074
+  - evidence: review pass · PR #3625 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 
 ## Где в коде
 

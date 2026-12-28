@@ -1,7 +1,8 @@
 # 562: Terminal спрашивает перед закрытием, когда в нём идёт команда
 
 Type: task
-Status: open
+Status: done 2026-12-28T21:11Z
+PR: #3633
 Blocked by: None — can start immediately
 Source: ответ владельца 2026-12-28 на вопрос 4 («да, и то и другое»): закрытие Terminal и ⌘Z сразу после его создания спрашивают, когда в нём идёт команда
 
@@ -26,16 +27,21 @@ Source: ответ владельца 2026-12-28 на вопрос 4 («да, и
 ## Готово, когда
 
 - [ ] zsh, bash и Windows: команда идёт — вопрос, не идёт — закрытие сразу; contract test на каждом, bash и zsh настоящие, Windows в своём CI.
+  - evidence: review pass · PR #3626 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] ⌘Z и ⇧⌘Z: `Keep it` оставляет Terminal, шаг и порядок истории; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
+  - evidence: review pass · PR #3626 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Команда кончилась при открытом Dialog; Terminal закрыли с другой машины при открытом Dialog; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
+  - evidence: review pass · PR #3626 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] main не отвечает — вопрос через 1 с, окно не висит; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 196310cbce4301414829573e1ed90279eecbc29e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/close-question.test.tsx test/unit/history.test.ts` exit 0 · mac - · 3d3ad9cf21c09eb26411746bd118511fa58c5d80
+  - evidence: review pass · PR #3626 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] Снимки Dialog-а в обеих темах.
+  - evidence: review pass · PR #3626 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] `docs/features/terminal.md` и русская страница. CI PR-а зелёный.
 
 ## Где в коде

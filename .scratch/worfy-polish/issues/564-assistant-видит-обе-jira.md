@@ -1,7 +1,8 @@
 # 564: Assistant видит все подключённые Jira
 
 Type: task
-Status: open
+Status: done 2026-12-28T21:11Z
+PR: #3633
 Blocked by: 533
 Source: ответ владельца 2026-12-28 на вопрос 6: «если у нас две джиры (например две работы), то у ассистента должен быть доступ к обеим, но это конечно же должно настраиваться»
 
@@ -24,22 +25,28 @@ Source: ответ владельца 2026-12-28 на вопрос 6: «если
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · fd34efe39dc5be448e7a0838c23d63704298b6ef
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 94904aee2380b0b91211f50d28c0ef3ddcce7647
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [x] Сбой одного сайта: второй проверен, пропущенное первого приходит после починки; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · fd34efe39dc5be448e7a0838c23d63704298b6ef
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 94904aee2380b0b91211f50d28c0ef3ddcce7647
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [x] Одинаковый ключ на двух сайтах — два пункта; старые записи без сайта не рассказаны повторно; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · fd34efe39dc5be448e7a0838c23d63704298b6ef
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 94904aee2380b0b91211f50d28c0ef3ddcce7647
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [x] Выключенный сайт не получает запросов; включённый снова не присылает всё за время паузы, а начинает с последних суток; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · fd34efe39dc5be448e7a0838c23d63704298b6ef
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 94904aee2380b0b91211f50d28c0ef3ddcce7647
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [x] Project с двумя Integration-ами спрашивает сайт один раз и помнит его; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-project-site.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-project-site.test.ts` exit 0 · mac - · 94904aee2380b0b91211f50d28c0ef3ddcce7647
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [x] Снимки Settings и выбора у Project-а в обеих темах; элементы — свои (`theme/Select.tsx`, `theme/kit/`).
+  - evidence: review pass · PR #3619 · - - · c0573a821aece46f840f9fd326237a815eafda3e
 - [ ] `docs/features/assistant.md`, `integrations.md`, русские страницы. CI PR-а зелёный.
 
 ## Где в коде
