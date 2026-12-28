@@ -726,7 +726,7 @@ of the epic, so a secret keeps its placeholder; two texts of one epic are masked
 | The files `answers.json` and `plans/<Epic>.json` | `src/main/jira/store.ts` |
 | The channels `jira.researchStart`, `jira.researchAgain`, `jira.decide`; the others are those of Triage | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
 
-Tests: `test/unit/jira-plan-state.test.ts`, `test/unit/jira-scoping-screen.test.tsx`, `test/contract/jira-decisions.test.ts`,
+Tests: `test/unit/jira-plan-state.test.ts`, `test/unit/jira-moved.test.ts`, `test/unit/jira-scoping-screen.test.tsx`, `test/contract/jira-decisions.test.ts`,
 `test/contract/jira-research.test.ts`, `test/contract/jira-history.test.ts`, `test/unit/jira-scoping.test.ts` and
 `test/unit/jira-scoping-view.test.tsx`. What a real model answers is measured by hand:
 `evals-history/jira-scoping/run.mjs research`.

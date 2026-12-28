@@ -3,7 +3,7 @@
 // test/unit/jira-plan-state.test.ts, main's side in test/contract/jira-decisions.test.ts.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetOwnWords } from '../../src/renderer/jira/own-words'
+import { forgetOwnWords, ownWordsOf } from '../../src/renderer/jira/own-words'
 import { TriagePart } from '../../src/renderer/jira/TriagePart'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PlanChange } from '../../src/shared/jira/plan-state'
@@ -733,10 +733,26 @@ describe('own words that are not saved yet', () => {
     main.decisions = { ...main.decisions, answers: main.decisions.answers.map((each) => ({ ...each, answer: { kind: 'other', text: 'With ‹SECRET_1›.' } })) }
     release()
     await settle()
+    // The window does not hold what was typed any longer.
+    expect(ownWordsOf(ONE)).toEqual({})
     await view()
     await ask(4)
     expect(field()?.value).toBe('With ‹SECRET_1›.')
     expect(decide().textContent).toContain('Saved.')
+  })
+
+  it('that were typed after Save are not taken away when main has kept the ones before', async () => {
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await write(4, 'The one of the owner.')
+    await press(button('Save'))
+    fireEvent.change(field()!, { target: { value: 'The one of the owner, or a new one.' } })
+    release()
+    await settle()
+    expect(main.decisions.revision).toBe(1)
+    expect(field()?.value).toBe('The one of the owner, or a new one.')
+    expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «The one of the owner.»')
   })
 
   it('of a question that Research took away open nothing', async () => {

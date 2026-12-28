@@ -25,6 +25,10 @@ import { defaultProjectSettings } from '../../src/shared/projects/action-templat
 import { action, question, researchAnswer, type AnswerQuestion } from '../fixtures/jira/research-answer'
 import { JIRA_TOKEN, OTHER_SITE, SITE, startFakeJira, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+/** An epic of a hundred stories takes more than the second waitFor has. */
+const WAIT = { timeout: ms(10_000) }
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
 
@@ -126,7 +130,7 @@ const until = (what: (now: TriageView) => boolean): Promise<TriageView> =>
     const now = await view()
     if (!what(now)) throw new Error(`not yet: ${JSON.stringify(now)}`)
     return now
-  })
+  }, WAIT)
 const ended = async () => {
   const now = await until(({ run }) => run === null || run.kind !== 'running')
   if (now.run !== null) throw new Error(JSON.stringify(now.run))
@@ -828,8 +832,8 @@ describe('an issue has another key in Jira', () => {
     await call('jira.field', { id: '20000', field: 'customfield_10101', on: false })
     await decidedAll()
     move(KEYS)
-    // The page only that field links is not even read.
-    jira.issues[1]!.fields = { Notes: `${HIDDEN_FIELD} ${SITE.url}/wiki/spaces/SHOP/pages/5`, Other: 'Nor this one.' }
+    // The pages only these fields link are not even read.
+    jira.issues[1]!.fields = { Notes: `${HIDDEN_FIELD} ${SITE.url}/wiki/spaces/SHOP/pages/5`, Other: `Nor this one. ${SITE.url}/wiki/spaces/SHOP/pages/6` }
     await again()
     expect(settingsOf().fieldsOff?.['example.atlassian.net/OPS']?.toSorted()).toEqual([FIELD, 'customfield_10101'])
     expect(jira.calls.map(({ tool }) => tool)).not.toContain('getConfluenceContent')
@@ -850,7 +854,7 @@ describe('an issue has another key in Jira', () => {
       return researchAnswer({ questions: [] })
     }
     await call('jira.researchAgain')
-    await vi.waitFor(() => expect(asked.research).toHaveLength(length + 1))
+    await vi.waitFor(() => expect(asked.research).toHaveLength(length + 1), WAIT)
     move(KEYS)
     await call('jira.open', { ref: 'OPS-1' })
     const before = files()
@@ -880,7 +884,7 @@ describe('the site of Jira has another address', () => {
     await call('jira.field', { field: FIELD, on: false })
     await researched()
     await call('jira.startWork', { id: '20000', url: `${SITE.url}/browse/ST-9` })
-    await vi.waitFor(async () => expect(((await call('jira.triage', { id: '20000' })) as TriageView).result).not.toBeNull())
+    await vi.waitFor(async () => expect(((await call('jira.triage', { id: '20000' })) as TriageView).result).not.toBeNull(), WAIT)
     // Another site of the same sign-in stands beside it.
     jira.sites = [OTHER_SITE, { ...SITE, url: NEW }]
     jira.issues[1]!.description = 'A new text.'
