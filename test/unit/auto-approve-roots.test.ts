@@ -101,6 +101,28 @@ describe('roots and hard areas on made-up paths', () => {
     expect(kind('/tmp/demo/harness/bin/x', 'read')).toBe('outside')
   })
 
+  // worfy-polish ticket 526: agents of a Silent mode Project write its Tickets and specs there.
+  it('the default Workflow folder of a Silent mode Project in the Harness home is not hard, and no root either', () => {
+    const projects = '/tmp/demo/harness/projects'
+    for (const path of [`${projects}/shop/workflow/spec.md`, `${projects}/shop/workflow/a/b/01.md`, `${projects}/shop/workflow`]) expect(kind(path), path).toBe('outside')
+    expect(kind(`${projects}/shop/workflow/a/01.md`, 'delete')).toBe('outside')
+    expect(kind(`${projects}/shop/workflow/spec.md`, 'read')).toBe('outside')
+    for (const path of ['shop/profile.json', 'shop/rules.md', 'shop', 'workflow', 'workflow/x', 'shop/workflow-old/x', 'shop/x/workflow/y', 'shop/map/workflow']) expect(kind(`${projects}/${path}`), path).toBe('hard:harness-home')
+    for (const path of ['/tmp/demo/harness/workflow/x', '/tmp/demo/harness/projects', '/tmp/demo/harness/gate/config.json']) expect(kind(path), path).toBe('hard:harness-home')
+    for (const path of ['shop/workflow', 'shop']) expect(kind(`${projects}/${path}`, 'delete'), path).toBe('hard:harness-home')
+    // Case: one name on macOS and Windows, two on Linux.
+    expect(kind(`${projects}/shop/Workflow/x`)).toBe('hard:harness-home')
+    expect(kind(`${projects}/shop/Workflow/x`, 'write', rootsOf({ ...base, platform: 'darwin' }))).toBe('outside')
+  })
+
+  it('the Harness home inside ~/.claude: its Workflow folders are not hard, another hard area in one is', () => {
+    const inside = rootsOf({ ...base, harnessHome: '/home/someone/.claude/worfy-harness', otherSessions: ['/home/someone/.claude/worfy-harness/projects/shop/workflow/other'] })
+    expect(kind('/home/someone/.claude/worfy-harness/projects/shop/workflow/spec.md', 'write', inside)).toBe('outside')
+    expect(kind('/home/someone/.claude/worfy-harness/projects/shop/profile.json', 'write', inside)).toBe('hard:harness-home')
+    expect(kind('/home/someone/.claude/projects/shop/workflow/spec.md', 'write', inside)).toBe('hard:claude-home')
+    expect(kind('/home/someone/.claude/worfy-harness/projects/shop/workflow/other/a.ts', 'write', inside)).toBe('hard:other-session')
+  })
+
   it('hard-denies a delete of a folder that holds a hard area, while a write there is only outside', () => {
     expect(kind('/home/someone', 'delete')).toBe('hard:claude-home')
     expect(kind('/home', 'delete')).toBe('hard:claude-home')
@@ -346,6 +368,23 @@ describe('on disk: links and globs', () => {
     expect(kind(at('realhome', '.npmrc'), 'write', linked)).toBe('hard:npmrc')
     expect(kind(at('realhome', '.config', 'gh', 'hosts.yml'), 'write', linked)).toBe('hard:gh-config')
     expect(kind(at('realhome', 'notes.txt'), 'write', linked)).toBe('outside')
+  })
+
+  it('a link or a .. out of a Workflow folder in the Harness home is hard, also to a file that is not there yet', () => {
+    const shop = at('hh', 'projects', 'shop')
+    mkdirSync(join(shop, 'workflow', 'tickets'), { recursive: true })
+    writeFileSync(join(shop, 'profile.json'), '{}')
+    link(shop, join(shop, 'workflow', 'up'))
+    link(at('hh', 'projects', 'fresh'), join(shop, 'workflow', 'dangling'))
+    const silent = rootsOf({ ...base, platform: process.platform, worktrees: [at('wt')], scratch: null, runTemp: null, scratchpad: null, home: at('home'), dataDir: null, harnessHome: at('hh'), otherSessions: [], otherWorktrees: [], fs: undefined })
+    expect(kind(join(shop, 'workflow', 'tickets', '01.md'), 'write', silent)).toBe('outside')
+    expect(kind(join(shop, 'workflow', 'tickets', '*'), 'delete', silent)).toBe('outside')
+    expect(kind(join(shop, 'workflow', 'up', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
+    // where a link to nothing leads cannot be told: refused as any link is
+    expect(kind(join(shop, 'workflow', 'dangling', 'profile.json'), 'write', silent)).toBe('symlink-on-path')
+    expect(kind(join(shop, 'workflow', '*'), 'delete', silent)).toBe('hard:harness-home')
+    expect(kind(raw('hh', 'projects', 'shop', 'workflow', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
+    expect(kind(raw('hh', 'projects', 'shop', 'workflow', 'tickets', '..', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
   })
 
   it('finds the top of the repository of a folder', () => {
