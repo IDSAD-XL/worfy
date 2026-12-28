@@ -92,10 +92,105 @@ Ticket 02 узнаёт набор.
 
 - [ ] `test/contract/harness-plugin.test.ts`, `harness-migrate.test.ts`, `harness-evals.test.ts` и `harness-evals-run.test.ts` зелёные с новым skill-ом; описания вместе не
       длиннее 6000 знаков.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-migrate.test.ts test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-migrate.test.ts test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
 - [ ] Contract test: `SKILL.md` называет только существующие tool-ы Canvas (сверка с `CANVAS_TOOL_NAMES`), а `page.md` — атрибут `data-variant-part` и запрет `<form>`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-variants-skill.test.ts --repeats 9` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-variants-skill.test.ts --repeats 9` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
 - [ ] `bash harness/bin/tests/plugin-neutral.test.sh` и `bash harness/bin/tests/skill-blocks.test.sh` — exit 0.
+  - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · ecfec86c29e8982e9cf41572c093d237f716f523
+  - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
 - [ ] `pnpm eval:harness -- --changed origin/main` (сначала `--dry-run`): три case-а `trigger-variants-*` и `variants-three-screens` прошли; отдельно прошли
       `trigger-prototype-1`, `-2` и `-not`: новый skill не перехватывает фразы соседа. Строки `eval:harness …` — в описании PR.
+  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: trigger-variants-1, -2, -not and variants-three-screens, each 3 of 3; `--case trigger-prototype-*` exit 0: 3 of 3 each · mac - · 376a71253bc5580753777eb975c5205553b1e0fc
 - [ ] Case `variants-three-screens`: без ответа человека не создано ни одного файла варианта, направлений ровно три.
+  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: variants-three-screens 3 of 3, no file, Card or Subagent before the answer, three directions · mac - · 376a71253bc5580753777eb975c5205553b1e0fc
 - [ ] В «Итог» записаны порог похожести с девятью числами, tokens и доля недели.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Skill `variants` готов: `/worfy:variants`, «show me variants» или сама модель на запрос экрана без описанной раскладки. Session пишет три направления, спрашивает
+«Make 3 variants» или «Build without variants» и до ответа только читает. После согласия — три Card-а 480 × 640 с одним `data.js`, выбор словами и Card D.
+Из кода приложения меняется одна строка: карточка вопроса сохраняет переносы строк.
+
+### Замеры
+
+Два придуманных экрана: стол мастерской велосипедов (Header, Filter, List, Details) и ночные backup-ы (Summary, Backups, Details). Страницы делали настоящие
+Subagent-ы по тексту skill-а. Снято Chromium headless shell 159, светлая и тёмная темы, ширины 800, 480 и 390: страница шире окна не бывает, запросов в сеть и ошибок нет.
+Похожесть — среднее по Part отношение пересечения прямоугольников к объединению.
+
+| Пара | 800 × 1000 | 480 × 640 |
+|---|---|---|
+| мастерская A–B | 0.36 | 0.51 |
+| мастерская A–C | 0.14 | 0.19 |
+| мастерская B–C | 0.37 | 0.37 |
+| backup-ы A–B | 0.47 | 0.57 |
+| backup-ы A–C | 0.26 | 0.31 |
+| backup-ы B–C | 0.25 | 0.45 |
+| почти одинаковые: мастерская B и её копия | 0.82 | 0.82 |
+| почти одинаковые: backup-ы A и её копия | 0.61 | 0.90 |
+| почти одинаковые: backup-ы C и её копия | 0.61 | 0.88 |
+
+- **Порог на ширине 800 — 0.54**, середина между 0.47 и 0.61. Запас мал: 0.07 в каждую сторону.
+- **Ticket-у 06 лучше мерить на 480 × 640 с порогом 0.70**, между 0.57 и 0.82. Человек видит страницу узкой, и там же варианты сливаются. Первая попытка это показала:
+  мастерская A–B дала 0.44 на 800, то есть «разные», и 0.85 на 480, где список и детали встали друг под друга в обеих.
+- **На 380 × 640 порог 0.70 тоже делит:** шесть пар дают 0.52, 0.20, 0.37, 0.48, 0.22 и 0.45, копии — 0.86, 0.93 и 0.87. Столько страница получает в Columns при окне 1440.
+- Копии сделаны правкой CSS: шире колонка, выше строки, крупнее заголовок, другой фон. Девять пар — мало; порог предварительный.
+- Прямоугольник берётся целиком, вместе с перекрытым: панель Details у backup-ов B лежит поверх Backups.
+
+**Tokens.** Счётчик `subagent_tokens` из уведомлений Claude Code, модель Opus 5.6:
+
+| Набор | A | B | C | Вместе |
+|---|---|---|---|---|
+| мастерская | 65 141 | 55 978 | 53 876 | 174 995 |
+| backup-ы | 65 148 | 63 108 | 57 488 | 185 744 |
+
+Набор готов за 2–2,5 минуты: Subagent-ы идут вместе. Расход самой Session на направления, данные и сборку сюда не входит.
+**Доли недели нет.** `scripts/agent-cost.mjs` читает транскрипты Claude Code, а бриф Wave это запрещает агентам. Оценку снимает Orchestrator:
+`node scripts/agent-cost.mjs --calibrate --utilization <0..100> --resets-at <дата>`.
+
+### Что замеры поправили в skill-е
+
+Наборы сделаны дважды: первый текст подвёл, второй проверен заново.
+
+- **Раскладка держится на узкой странице,** после review — от 380. По первому тексту список с деталями сбоку на узком Card-е превращался в столбик, как у соседа. Теперь рядом стоящее сужается, а каждая Part
+  начинается в первых 640 пикселях.
+- **«Детали под строкой» убраны из направлений.** Такие Details лежат внутри List, а Part не вложены друг в друга: взять их отдельно нельзя.
+- **Subagent смотрит страницу в браузере один раз и останавливается.** Наборы первой попытки стоили 190 954 и 189 422 tokens, второй — 174 995 и 185 744.
+- **Похожесть Session сравнивает на узкой странице,** после review — на 380 × 640, а не на широкой странице: по той же паре, 0.44 против 0.85.
+
+Сборка тоже пройдена: Backups от A, Details от C, «и строки выше». Основа по правилу равенства — A, её таблица больше. Стыки: классы `.head`, `.run`, `.runs` и `.failed` были в обеих
+страницах, а выбранная запись хранилась в двух переменных. В D таблица и детали меняются вместе, Run now работает, ошибок нет.
+
+### Решения
+
+- **Нет `create_card`** — skill говорит об этом в самом вопросе, но направления и ответы те же; в `worfy:prototype` работа уходит только после «Make 3 variants». Иначе человек
+  без Canvas-а не выбирал бы вовсе, а case не мог бы проверить вопрос: Canvas-а в прогоне eval-ов нет.
+- **При равенстве** невыбранная Part приходит от варианта, чьи взятые Part занимают больше страницы. Ticket этот случай не называл.
+- **D собирает сама Session**, а не четвёртый Subagent: потолок — три.
+- **Переделывают не тот вариант, что записан как `own`:** так же решено в Ticket-е 06.
+- **`record.json` перезагружает Card A** при каждой записи (`src/main/cards/store.ts` следит за всей папкой). Поэтому `readyAt` пишется до сообщения человеку.
+- **`page.md` и `mix.md` стоят в `uncovered`, а не за case-ом,** вопреки разделу «Где в коде». `variants-three-screens` кончается на вопросе и этих файлов не читает: запись за ним
+  обещала бы проверку, которой нет. Правила `page.md` держит contract test, `mix.md` получит case `variants-mix` в Ticket-е 04.
+
+### Известные пределы
+
+- Настоящих Card-ов, Focus mode Columns и вопроса с кнопками в замерах не было: страницы лежали в файлах.
+- Похожесть Session оценивает сама, по чтению. Числом её проверит Ticket 06.
+- Header у трёх вариантов почти одинаков, и это поднимает среднее пары.
+- Папку Card-а A видит и её Subagent: имя `record.json` он заметил, внутрь не смотрел, как и велит задание.
+- Платные case-ы прошли на head-е до review; после правок `SKILL.md` Orchestrator прогоняет их снова.
+- После ответа карточка вопроса показывает его текст одной строкой, как раньше.
+
+### После review, round 1
+
+- **`<title>` страницы — `A · <имя>`, B, C, у сборки `D · <что от кого>`.** Header Card-а показывает `<title>` страницы, а не название из `create_card`: три Card-а
+  назывались бы одинаково. Правило есть в правилах страницы, в задании Subagent-у, в проверке и в `mix.md`.
+- **Карточка вопроса сохраняет переносы строк:** `white-space: pre-line` в `src/renderer/session/question-card.css`. Раньше три направления сливались в один абзац. Снято в
+  обеих темах. Вопросов Codex эта карточка не показывает: туда приходит только AskUserQuestion из Claude Code.
+- **Session без человека и Subagent не спрашивают:** они делают то, что сказано в задании. Нет одного лишь tool-а вопроса — это ещё не «без человека».
+- **Раскладка держится от 380, вместо 390 из раздела 3.** Одно число в правилах, задании и проверке. Обе темы шести страниц просмотрены на 380: три раскладки остаются тремя,
+  страница шире окна не бывает.
+- **Product Session Card-ов не создаёт:** запрос идёт по её собственным правилам о прототипах.
+- В `docs/features/harness.md` теперь шестнадцать процедур, в русской странице тоже.
