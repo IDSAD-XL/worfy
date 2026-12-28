@@ -931,6 +931,19 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     expect(run(wake, wed(18), () => ANSWER)).toEqual([])
   })
 
+  it('an item escalated while the Session that tells of it runs, and held by the daily limit, is told with its answer', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    const stands = arrive()
+    const message = wake.userMessage()
+    for (let n = 0; n < ASSISTANT_DAILY_WAKE_LIMIT; n++) ledger.noteWake(`w${n}`, true)
+    expect(wake.escalate(stands.id)).toMatchObject({ type: 'held' })
+    answered(wake, message)
+    expect(store.read()?.escalated).toEqual([])
+    expect(run(wake, thu(18), () => ANSWER)).toEqual([])
+  })
+
   it('an answer to a message that carried nothing ends the wait of the others at once', () => {
     const wake = planner()
     wake.evaluate()

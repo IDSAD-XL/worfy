@@ -91,7 +91,8 @@ describe('the conversation of the section in the app', () => {
     expect(running.woke).toEqual([{ reason: 'user', message: 'What waits for me?' }])
     await new Promise((done) => setTimeout(done, 0))
     const saved = JSON.parse(readFileSync(join(temp, 'assistant', 'window.json'), 'utf8')) as { conversation: { who: string; text: string; state: string }[] }
-    expect(saved.conversation.map((message) => [message.who, message.text, message.state])).toEqual([
+    // The last two: the section of the file keeps the messages of an earlier pass.
+    expect(saved.conversation.slice(-2).map((message) => [message.who, message.text, message.state])).toEqual([
       ['you', 'What waits for me?', 'done'],
       ['assistant', 'Two Sessions wait for you.', 'done'],
     ])
@@ -131,6 +132,10 @@ describe('the compaction of the conversation in the app (worfy-polish ticket 371
 
 describe("the Assistant's share of the week in the app (worfy-limits-ledger ticket 10, Q8 (a))", () => {
   it('the section and Settings → Assistant take it from the last calibration of the Limits ledger, counting the calls since', async () => {
+    // The usage ledger and the calibration begin anew at each pass, over a folder of its own.
+    vi.resetModules()
+    vi.stubEnv('WORFY_DATA_DIR', mkdtempSync(join(temp, 'share-')))
+    const { appAssistantWindow } = await import('../../src/main/assistant/window/app')
     const { noteCalibration } = await import('../../src/main/usage/last-calibration')
     const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
     const { appAssistantSettings } = await import('../../src/main/assistant/settings/app')

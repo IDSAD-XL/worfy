@@ -586,15 +586,22 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 
 An item is told to the Assistant once: it counts as told when a Session answered the wake, or the user's message, that
 carried it. A new event in it makes it wait again. After any other end its items wait again, and so does the morning wake:
-- The Limits refused: until they reset. No network, a service or sign-in that failed, a Session that broke off or ran out of
-  time, worfy closed during the wake: an hour. The next message of the user takes at once the items that the Limits, the
-  network, the service or the sign-in held back.
-- An item on which three wakes broke for another reason counts as told, with a line in the log; a new event in it wakes the
-  Assistant again. An item a Session broke on goes with no message of the user.
+
+- **A cause outside the items**: the Limits refused, no network, a service or sign-in that failed, Claude Code that did not
+  start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
+  counts only when its Session answers or breaks. The next message of the user takes these items at once.
+- **The Session broke off or ran out of time.** An hour later its items go one by one, for one of them may be the reason;
+  once one broke a Session alone, the others go together again. An item that broke three Sessions alone counts as told,
+  with a line in the log; a new event in it wakes the Assistant again. When other items broke Sessions too and none
+  answered since, the cause is not in the item: none is given up, and they wait as after an outside cause. An item a
+  Session broke on goes with no message of the user.
+- **worfy was closed during the wake.** That is no failure: the items go once worfy runs again.
+
+An answer to any wake or message ends the wait at once. An item that came after the failure does not wait with the others.
 
 Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
 Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
-items of one Project cannot be read, that Project alone is left out, and what the Assistant was told of it stays. While the settings of a
+items of one Project cannot be read, that Project alone is left out, what the Assistant was told of it stays, and worfy looks again each minute. While the settings of a
 Project cannot be read, the items of its own rules wait; they go within an hour after worfy can read them. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
 for the batch.
 
@@ -602,7 +609,7 @@ for the batch.
 limit. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
 only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily limit of automatic wakes", 1 to 200),
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
-midnight. A wake counts once it goes, also when its Session fails to start or gives no answer. What a request of the
+midnight. A wake counts once it goes, also when its Session gives no answer; the tries after an outside cause are the exception. What a request of the
 Assistant, of Summary or of a check of a source is told of the Limits, a refusal above all, holds the next wake too.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
@@ -666,7 +673,7 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
 **Reading the items.** `items_list` answers one page at a time: 20 short records by default, at most 50, urgent first,
 then the newest, this Machine's items before the Linked machines'. A short record is the item's id, Project, source,
 kind, state, urgency, duty, times, its subject (a PR's number, a Session's id) and its title cut to 300 characters. Each
-answer carries `total` and `nextCursor`. The filters are `ids` (up to 50), `project`, `kind` and `state` (open by
+answer carries `total` and `nextCursor`, and `notRead` with the Projects whose items could not be read now. The filters are `ids` (up to 50), `project`, `kind` and `state` (open by
 default). With `ids` and `full: true` it answers the whole items: their text, link and the text of each action; `ids`
 also finds an item no duty shows, such as a Session that ended its turn. An answer stays under 20 000 characters, well
 below the 50 000 characters over which Claude Code saves a tool's result to a file and shows the model only its start:
