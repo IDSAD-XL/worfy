@@ -91,8 +91,8 @@ const zero = (): DutyCounters => Object.fromEntries(DUTY_COUNTERS.map((name) => 
 /** The text of the Session that fixes the red CI of the main branch: main writes it, not the Assistant. */
 function fixText(item: AttentionItem): string {
   const [, repo = '', branch = 'main'] = /^ci:(.+)@([^@]+)$/u.exec(item.subject.id) ?? []
-  const cause = item.pr === undefined ? 'its last commit' : `${item.pr.repo}#${item.pr.number} (${item.pr.title})`
-  return `The CI of the ${branch} branch of ${repo} is red since ${cause}. Find the check that fails and its cause, fix it on a new branch and open a PR.`
+  const since = item.pr === undefined ? '' : ` since ${item.pr.repo}#${item.pr.number} (${item.pr.title})`
+  return `The CI of the ${branch} branch of ${repo} is red${since}. Find the check that fails and its cause, fix it on a new branch and open a PR.`
 }
 
 /** The text of an action on an item, `wait` being the Limits wait of the item's Session; null when the action does not fit the item. */

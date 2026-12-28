@@ -151,6 +151,19 @@ const slack = (revision = '1'): AttentionEvent =>
     at: T0 - 58 * MIN,
   })
 
+/** A change of a Jira issue: its id stays and its time moves on, where a Slack id holds the time itself. */
+const jira = (revision: string): AttentionEvent =>
+  event({
+    source: 'jira',
+    id: 'SHOP-7',
+    revision,
+    subject: { kind: 'message', id: 'jira:SHOP-7', label: 'teammate A' },
+    kind: 'message',
+    text: 'SHOP-7 moved to Review',
+    message: { source: 'jira', id: 'SHOP-7', author: 'teammate A', at: revision, url: 'https://acme.atlassian.net/browse/SHOP-7', concernsUser: true, urgent: false, project: 'shop-api', ticket: 'SHOP-7' },
+    at: T0 - 58 * MIN,
+  })
+
 /** The view once the coalesced change listeners ran. */
 async function settled(w: World): Promise<AssistantView> {
   await Promise.resolve()
@@ -269,11 +282,11 @@ describe('the speech card closes as a whole (worfy-polish 161)', () => {
 
   it('a told item that turns urgent is not told any more', () => {
     const w = world()
-    w.core.ingest(slack())
+    w.core.ingest(jira('2026-11-24T09:02:00.000Z'))
     const [item] = w.window.view().items
     w.window.cardClosed([item!])
     expect(told(w.window.view())).toHaveLength(1)
-    const urgent = slack('2')
+    const urgent = jira('2026-11-24T09:12:00.000Z')
     w.core.ingest({ ...urgent, message: { ...urgent.message!, urgent: true } })
     const view = w.window.view()
     expect(view.items[0]?.urgent).toBe(true)
@@ -418,13 +431,14 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
   })
 
   it('Snooze until something changes wakes the item when a new event is glued into it', () => {
-    expect(w.window.snooze(id, 'change')).toBeNull()
+    const issue = w.core.ingest(jira('2026-11-24T09:02:00.000Z'))!.id
+    expect(w.window.snooze(issue, 'change')).toBeNull()
     w.clock.now = T0 + 3 * HOUR
     w.window.tick()
-    expect(w.window.view().snoozed.map((item) => item.id)).toEqual([id])
-    w.core.ingest({ ...slack('2'), text: 'Teammate A: the release moved to 16:00' })
+    expect(w.window.view().snoozed.map((item) => item.id)).toEqual([issue])
+    w.core.ingest({ ...jira('2026-11-24T09:12:00.000Z'), text: 'SHOP-7 moved to Done' })
     w.window.tick()
-    expect(w.window.view().items.find((item) => item.id === id)?.state).toBe('new')
+    expect(w.window.view().items.find((item) => item.id === issue)?.state).toBe('new')
   })
 
   it('Snooze to the next work hours, from inside them, is the start of the next work day', () => {

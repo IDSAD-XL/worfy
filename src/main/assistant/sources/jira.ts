@@ -26,6 +26,14 @@ export const JIRA_READ_TOOLS = Object.freeze(['atlassianUserInfo', 'getAccessibl
 export const JIRA_SEARCH_OVERLAP_MS = 5 * 60_000
 
 /**
+ * How much further back than the changes wanted the JQL goes, on top of the overlap. Its `-Nm` counts from the moment of the
+ * search by Jira's clock, while the check counts from its own start by this computer's: the seconds or minutes until the
+ * call searches, and a computer whose clock is behind, would cut the oldest changes off. The call leaves out what is older
+ * than the time it is told. Decided without the owner (worfy-polish 533).
+ */
+export const JIRA_SEARCH_MARGIN_MS = 10 * 60_000
+
+/**
  * The fields the search asks for besides the change history (`expand "changelog"`): what an item needs, so the search
  * alone shows what changed and no issue needs a read of its own.
  */
@@ -47,17 +55,17 @@ export function isJiraConnector(name: string): boolean {
   return /^claude\.ai .*\b(?:atlassian|jira)\b/iu.test(name)
 }
 
-/** What the call looks for: the changes in the user's issues since `since`, from `since` less the overlap. */
+/** What the call looks for, on every Jira site the user's sign-in reaches: the changes in the user's issues since `since`, from `since` less the overlap. */
 export function jiraTask({ since, now }: { since: number; now: number }): string {
   const from = since - JIRA_SEARCH_OVERLAP_MS
   // Minutes before the search runs, not a date: a JQL date is read in the time zone of the user's Jira profile.
-  const minutes = Math.max(1, Math.ceil((now - from) / 60_000))
+  const minutes = Math.max(1, Math.ceil((now - from + JIRA_SEARCH_MARGIN_MS) / 60_000))
   return [
-    `Report what changed in the user's Jira issues since ${new Date(since).toISOString()} (it is ${new Date(now).toISOString()} now).`,
+    `Report what changed in the user's Jira issues since ${new Date(from).toISOString()} (it is ${new Date(now).toISOString()} now).`,
     'The user’s issues are those the user is assigned to, reported or watches, and those whose comments mention the user.',
     `Use at most ${JIRA_TURN_BUDGET} turns, the answer included; make the calls that do not wait for each other together, in one turn.`,
-    'Turn 1: call atlassianUserInfo and getAccessibleAtlassianResources together, in one turn, for the user’s account id and the cloud id and address of the Jira site.',
-    'Turn 2: make both searches together, in one turn, with searchJiraIssuesUsingJql, each with',
+    'Turn 1: call atlassianUserInfo and getAccessibleAtlassianResources together, in one turn, for the user’s account id and the cloud id and address of each Jira site.',
+    'Turn 2: make both searches together, in one turn, on each of those sites, with searchJiraIssuesUsingJql, each with',
     `fields ${JIRA_SEARCH_FIELDS.join(', ')}, expand "changelog" and maxResults 50: \`(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND updated >= -${minutes}m ORDER BY updated ASC\``,
     `and \`comment ~ "accountid:<the user’s account id>" AND updated >= -${minutes}m ORDER BY updated ASC\`; if Jira refuses that second search, go on without it.`,
     'Turn 3, only when a search has more pages: their next pages, together.',
@@ -69,7 +77,7 @@ export function jiraTask({ since, now }: { since: number; now: number }): string
     'id — the issue key and the change: "<KEY>#comment-<comment id>", "<KEY>#change-<history id>" or "<KEY>#created";',
     'author — who made the change;',
     'time — when it was made, ISO 8601 with a colon in its offset: Jira writes +0200, the answer writes +02:00;',
-    'link — the issue’s https address on the site, <site>/browse/<KEY>, for a comment with ?focusedCommentId=<comment id>;',
+    'link — the issue’s https address on its own site, <site>/browse/<KEY>, for a comment with ?focusedCommentId=<comment id>;',
     'text — what changed, in at most two sentences;',
     'ticket — the issue key;',
     'urgent — the issue blocks others or has the highest priority, or the change asks the user for something due today.',
@@ -82,6 +90,7 @@ export const JIRA_RECIPE: ConnectorRecipe = Object.freeze({
   kind: 'jira',
   isConnector: isJiraConnector,
   readTools: JIRA_READ_TOOLS,
+  overlapMs: JIRA_SEARCH_OVERLAP_MS,
   task: jiraTask,
 })
 
