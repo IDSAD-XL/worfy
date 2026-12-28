@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { leftOvers, readCheckpoint, runCheckpoint, type RunCheckpoint } from '../../src/shared/autopilot/checkpoint'
-import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
+import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields, type TicketStatusState } from '../../src/shared/autopilot/journal'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'autopilot-faults')
 const RUN = '2026-11-03T10-00-00-000Z-a1b2c3'
@@ -629,7 +629,7 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
 
 describe('the mark of Unknown side effects of a Ticket that is done (worfy-polish 567)', () => {
   const MERGE = ['gh pr merge 41']
-  const status = (epic: string, state: string) => line(epic, { kind: 'ticket-status', ticket: '01', state })
+  const status = (epic: string, state: TicketStatusState) => line(epic, { kind: 'ticket-status', ticket: '01', state })
   /** A Run of `demo` that left 01 to a person, with `lines` before its end. */
   const first = (...lines: string[]): JournalEvent[] => {
     second = 0
@@ -649,7 +649,7 @@ describe('the mark of Unknown side effects of a Ticket that is done (worfy-polis
   })
 
   it('stays over any other status, and over the Ticket of that number of another Epic', () => {
-    for (const state of ['open', 'claimed', 'blocked']) expect(marked([first(status('demo', state))])).toEqual(['demo/01'])
+    for (const state of ['open', 'claimed', 'blocked'] as const) expect(marked([first(status('demo', state))])).toEqual(['demo/01'])
     expect(marked([first(status('other', 'done'))])).toEqual(['demo/01'])
   })
 })

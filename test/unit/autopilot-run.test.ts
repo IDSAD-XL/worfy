@@ -3866,11 +3866,11 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
     return { s, journals, statusLines, marksRead: () => leftOvers(journals.map((each) => each.events)).flatMap((left) => (left.marks ?? []).map((mark) => `${left.epic}/${mark.ticket}`)) }
   }
   /** A run of demo that left 01 to a person; `claim`: its journal knows by which claim it has the Ticket. */
-  const markedRun = (claim = true) => [
-    { kind: 'run-started' } as const,
+  const markedRun = (claim = true): JournalEventFields[] => [
+    { kind: 'run-started' },
     ...(claim ? [{ kind: 'ticket-status', ticket: '01', state: 'claimed', statusAt: CLAIM } as const] : []),
-    { kind: 'unknown-side-effects', ticket: '01', actions: ACTIONS } as const,
-    { kind: 'run-stopped', reason: 'no-ready-wave' } as const,
+    { kind: 'unknown-side-effects', ticket: '01', actions: ACTIONS },
+    { kind: 'run-stopped', reason: 'no-ready-wave' },
   ]
   const MARK = [{ epic: EPIC, ticket: 1, actions: ACTIONS }]
   const marksShown = (s: StandIn) => s.autopilot.state(PROJECT).unknownSideEffects ?? []
@@ -3962,7 +3962,7 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
   })
 
   /** A run of demo that a restart cut off with 01 and 02 in work, each with an external call without a result. */
-  const cutOff = [{ kind: 'run-started' } as const, { kind: 'wave-started', wave: 1, tickets: ['01', '02'] } as const, { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null } as const]
+  const cutOff: JournalEventFields[] = [{ kind: 'run-started' }, { kind: 'wave-started', wave: 1, tickets: ['01', '02'] }, { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null }]
   const heldTickets = () => Promise.resolve([1, 2].map((ticket) => ({ ticket, actions: ACTIONS })))
   for (const how of ['Resume', 'Discard'] as const)
     it(`${how} of a cut-off run: a Ticket of its Wave that is done by now gets no mark`, async () => {
@@ -4017,11 +4017,11 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
   })
 
   it('a run of another Epic tells the claims of demo that no journal knows, a marked Ticket\'s too, and each once', async () => {
-    const forced = [
-      { kind: 'run-started' } as const,
-      { kind: 'wave-started', wave: 1, tickets: ['01', '02'] } as const,
-      { kind: 'unknown-side-effects', ticket: '01', actions: ACTIONS } as const,
-      { kind: 'run-stopped', reason: 'user-force-stop', tickets: ['01', '02'] } as const,
+    const forced: JournalEventFields[] = [
+      { kind: 'run-started' },
+      { kind: 'wave-started', wave: 1, tickets: ['01', '02'] },
+      { kind: 'unknown-side-effects', ticket: '01', actions: ACTIONS },
+      { kind: 'run-stopped', reason: 'user-force-stop', tickets: ['01', '02'] },
     ]
     const { s, statusLines } = world([forced])
     inWork(s, 2)
