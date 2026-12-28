@@ -2,7 +2,11 @@
 // is in neither the text nor the key, whatever form it is written in; what worfy says of itself stays. The people are
 // invented (test/insights-people.ts). The Russian texts are input: names and titles of a Russian-speaking person.
 import { describe, expect, it } from 'vitest'
-import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
+import { SLACK_CONNECTOR } from '../../src/main/assistant/sources/slack'
+import { Cleaner, withoutConnectorNames, type PrivateNames } from '../../src/main/insights/clean'
+import { mcpToolName } from '../../src/main/vendors/claude/connector-check'
+import { keyWords } from '../../src/shared/insights/fingerprint'
+import { TEXT_MAX, type OutboxReport } from '../../src/shared/insights/schema'
 import { linesOf, LINUX, MAC, secretsOf, USERS, WINDOWS, WINDOWS_USERS } from '../insights-people'
 import { ms } from '../time-scale'
 
@@ -159,6 +163,109 @@ describe('a line worfy writes', () => {
     ['of a program that is not there', NOBODY, 'spawn /opt/tamsin tools/git ENOENT', 'spawn <path> ENOENT'],
     ['of a program that may not run', NOBODY, 'spawn /opt/tamsin tools/git EACCES', 'spawn <path> EACCES'],
   ])('%s', (_what, names, text, cleaned) => expect(clean(text, names).replace(/:7001/, ':<n>')).toBe(cleaned))
+})
+
+// The person names a connector in claude.ai, after the company as a rule (worfy-polish ticket 586). The lines are those of
+// the checks of the sources (src/main/assistant/sources, src/main/vendors/claude/connector-check.ts).
+describe('the name of a claude.ai connector', () => {
+  const ACME = 'claude.ai Acme Jira'
+  const lines = (name: string): readonly string[] => [
+    `the jira check: its connector ${name} is needs-auth: connect it in claude.ai \u2192 Settings \u2192 Connectors`,
+    `the jira check: Claude Code did not start ${name}`,
+    `the jira check: the call gave no answer (${name} is pending)`,
+    `the call was refused before the model: the context holds ${mcpToolName(name, 'createIssue')}, which is not a read tool of ${name}`,
+    `the call was refused before the model: the tools of ${name} take 9120 tokens, over 9000`,
+    `the call was refused before the model: Claude Code gave no address for ${name}`,
+    `${name} has no address Claude Code can allow it by`,
+    `${name} has no read tool the recipe names`,
+    `Claude Code did not list its connector ${name}: check the network`,
+    `the jira check: ${name}: the call did not end in its time; claude.ai Tamsin Bakery: its connector gives no Jira site`,
+  ]
+
+  it.each([
+    ['of Jira', ACME, '<jira>'],
+    ['of Atlassian', 'claude.ai Atlassian of Voigt', '<jira>'],
+    ['of Slack', SLACK_CONNECTOR, '<slack>'],
+    ['of another service', 'claude.ai Voigt Payroll', '<other>'],
+    ['with a colon, brackets and a verb in it', 'claude.ai Voigt (Tamsin, 2026) has Payroll', '<other>'],
+    ['in another script', 'claude.ai \u041f\u0435\u043a\u0430\u0440\u043d\u044f Jira', '<jira>'],
+    ['in quotes', 'claude.ai "Voigt" Jira', '<jira>'],
+  ])('is its kind in the Report: %s', (_what, name, kind) => {
+    const cleaner = new Cleaner(named({ project: ['Acme'] }), APP)
+    for (const line of lines(name)) {
+      const { text, key } = cleaner.clean(line)
+      for (const cleaned of [text, key]) {
+        expect(cleaned, line).not.toMatch(/acme|voigt|tamsin|payroll|2026|\p{Script=Cyrillic}/iu)
+        expect(cleaned, line).toContain(kind)
+      }
+    }
+  })
+
+  it('leaves the words of worfy around it', () => {
+    expect(lines(ACME).map((line) => clean(line))).toEqual([
+      'the jira check: its connector claude.ai <jira> is needs-auth: connect it in claude.ai \u2192 Settings \u2192 Connectors',
+      'the jira check: Claude Code did not start claude.ai <jira>',
+      'the jira check: the call gave no answer (claude.ai <jira> is pending)',
+      'the call was refused before the model: the context holds mcp__claude_ai_<jira>__createIssue, which is not a read tool of claude.ai <jira>',
+      'the call was refused before the model: the tools of claude.ai <jira> take 9120 tokens, over 9000',
+      'the call was refused before the model: Claude Code gave no address for claude.ai <jira>',
+      'claude.ai <jira> has no address Claude Code can allow it by',
+      'claude.ai <jira> has no read tool the recipe names',
+      'Claude Code did not list its connector claude.ai <jira>: check the network',
+      'the jira check: claude.ai <jira>: the call did not end in its time; claude.ai <other>: its connector gives no Jira site',
+    ])
+    // What worfy says of claude.ai itself names no connector.
+    for (const line of ['Claude Code listed no claude.ai connector for it: check the network, or connect it in claude.ai \u2192 Settings \u2192 Connectors', 'listing the claude.ai connectors failed (timeout)']) expect(clean(line)).toBe(line)
+  })
+
+  it('gives one fingerprint whatever the person called it', () => {
+    const keys = (name: string): string[] => lines(name).map((line) => keyWords(new Cleaner(NOBODY, APP).clean(line).key))
+    expect(keys('claude.ai Voigt Holding Jira of May')).toEqual(keys(ACME))
+    expect(keys('claude.ai \u041f\u0435\u043a\u0430\u0440\u043d\u044f Jira')).toEqual(keys(ACME))
+  })
+
+  it('goes from a Report that waits with the old text, and only from its texts', () => {
+    const report: OutboxReport = {
+      v: 1,
+      id: '6d0f7c1e-0000-4000-8000-000000000001',
+      day: '2026-12-28',
+      app: { build: 700, version: '0.4.0', platform: 'darwin', osMajor: 25, arch: 'arm64', vendors: ['claude'] },
+      errors: [
+        {
+          fingerprint: '0123456789abcdef',
+          kind: 'log',
+          label: 'assistant',
+          template: 'the tools of claude.ai Acme Jira take <n> tokens, over <n>',
+          functions: [],
+          count: 3,
+          firstBuild: 700,
+          lastBuild: 700,
+          // One of an earlier worfy that knew the Project named as the company.
+          examples: ['its connector claude.ai <project> Jira is needs-auth: connect it', `${'x'.repeat(TEXT_MAX - 12)} claude.ai A`],
+          context: ['the context holds mcp__claude_ai_Acme_Jira__createIssue, which', 'claude.ai Slack is pending'],
+        },
+      ],
+      unlabelled: 0,
+      usage: {},
+      code: { added: { code: 0, tests: 0, docs: 0 }, deleted: { code: 0, tests: 0, docs: 0 }, branches: 0, tickets: 0 },
+    }
+    const cleaned = withoutConnectorNames(report)
+    expect(cleaned).toEqual({
+      ...report,
+      errors: [
+        {
+          ...report.errors[0]!,
+          template: 'the tools of claude.ai <jira> take <n> tokens, over <n>',
+          examples: ['its connector claude.ai <jira> is needs-auth: connect it', `${'x'.repeat(TEXT_MAX - 12)} claude.ai <other>`.slice(0, TEXT_MAX)],
+          context: ['the context holds mcp__claude_ai_<jira>__createIssue, which', 'claude.ai <slack> is pending'],
+        },
+      ],
+    })
+    // Cleaned already, it stays as it is; a group without lines of the log gets none.
+    expect(withoutConnectorNames(cleaned)).toEqual(cleaned)
+    const { context: _context, ...group } = report.errors[0]!
+    expect(withoutConnectorNames({ ...report, errors: [group] }).errors[0]).not.toHaveProperty('context')
+  })
 })
 
 describe('secrets', () => {

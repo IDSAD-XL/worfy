@@ -13,6 +13,7 @@
 //
 //   quoted texts      from the first quote to the last one of its kind; nothing else is looked for in them
 //   secrets, ids      what Masking finds with every category, and what it leaves on purpose: a key or an email cut short
+//   connectors        of claude.ai, which the person names there: the kind of the service stays (worfy-polish ticket 586)
 //   names             of names.ts: Projects, branches, Epics, the person, the machines, and the own words of Masking
 //   paths             absolute, relative, `<owner>/<repo>`; also words in another script than Latin
 //   hosts, documents, handles, keys of issues, long ids
@@ -20,7 +21,10 @@
 // The frames of a stack are read apart: one in worfy's own code stays without the folder worfy lies in, for its functions
 // and places are worfy's; one in Node stays; of any other only that it was there.
 import { CATEGORIES, VALUE_TYPES } from '../../shared/masking/categories'
+import { TEXT_MAX, type OutboxReport } from '../../shared/insights/schema'
 import { findAllValues } from '../../shared/masking/pairs'
+import { isJiraConnector } from '../assistant/sources/jira'
+import { slackRecipe } from '../assistant/sources/slack'
 import { WORFY_WORDS } from './worfy-words'
 
 /** What a name is of: the tag that stands for it. */
@@ -149,6 +153,48 @@ function replaced(text: string, spans: readonly Span[], by: (span: Span) => stri
     from = span.end
   }
   return written + text.slice(from)
+}
+
+// ---- connectors of claude.ai ----
+
+/** A name behind `claude.ai `, `claude.ai Acme Jira`; not one that is hidden already, nor what worfy says of claude.ai itself. */
+const CONNECTOR = /claude\.ai (?!<(?:jira|slack|other)>|\u2192 Settings|connector for it:|connectors failed \()/g
+/** What worfy writes behind such a name. Behind any other word the name may go on, up to the end of a value. */
+const AFTER_CONNECTOR = /(?: is (?:connected|failed|needs-auth|pending|disabled|unknown)(?![\w-])| has no (?:address Claude Code|read tool the recipe)| take (?:\d|<n>)|; claude\.ai )/g
+/** The name as Claude Code writes it in the name of a tool, `mcp__claude_ai_Acme_Jira__search`: without two `_` in a row. */
+const CONNECTOR_OF_TOOL = /claude_ai_(?!<)((?:(?!__)[\w-])+)/dg
+
+/** The kind of the connector `name`, by the functions the Assistant finds its sites with. */
+const connectorTag = (name: string): string => (isJiraConnector(name) ? '<jira>' : slackRecipe.isConnector(name) ? '<slack>' : '<other>')
+
+function byConnector(text: string): Span[] {
+  const spans: Span[] = []
+  for (const { 0: before, index } of text.matchAll(CONNECTOR)) {
+    const start = index + before.length
+    AFTER_CONNECTOR.lastIndex = start
+    const end = Math.min(endOfValue(text, start), AFTER_CONNECTOR.exec(text)?.index ?? text.length)
+    spans.push({ start, end, tag: connectorTag(before + text.slice(start, end)) })
+  }
+  for (const match of text.matchAll(CONNECTOR_OF_TOOL)) {
+    const [start, end] = match.indices![1]!
+    spans.push({ start, end, tag: connectorTag(`claude.ai ${match[1]!.replaceAll('_', ' ')}`) })
+  }
+  return united(spans)
+}
+
+/**
+ * `report`, which waits to be sent, with no name of a connector in its texts: one an earlier worfy wrote may have it. Its
+ * fingerprints stay. The sending asks this before each Report (worfy-insights ticket 05).
+ */
+export function withoutConnectorNames(report: OutboxReport): OutboxReport {
+  const hidden = (text: string): string => replaced(text, byConnector(text), ({ tag }) => tag).slice(0, TEXT_MAX)
+  const errors = report.errors.map((group) => ({
+    ...group,
+    template: hidden(group.template),
+    examples: group.examples.map(hidden),
+    ...(group.context === undefined ? {} : { context: group.context.map(hidden) }),
+  }))
+  return { ...report, errors }
 }
 
 // ---- what a pattern knows ----
@@ -385,10 +431,12 @@ export class Cleaner {
   /** A text without frames, as `job` needs it. */
   private hidden(text: string, job: Job): string {
     const quotes = quoted(text, job)
-    const rest = without(text, quotes)
+    const unquoted = without(text, quotes)
+    const connectors = byConnector(unquoted)
+    const rest = without(unquoted, connectors)
     const names = byName(rest, this.names, job)
     const hiding = job === 'text' ? names : names.filter(({ start, end }) => !WORFY_WORDS.has(rest.slice(start, end).toLowerCase()))
-    const values = [...quotes, ...hiding, ...byMasking(rest), ...byPattern(rest), ...byPath(rest, this.folder, names), ...byHash(rest, names)]
+    const values = [...connectors, ...quotes, ...hiding, ...byMasking(rest), ...byPattern(rest), ...byPath(rest, this.folder, names), ...byHash(rest, names)]
     return replaced(text, united(values), ({ tag }) => tag)
   }
 }
