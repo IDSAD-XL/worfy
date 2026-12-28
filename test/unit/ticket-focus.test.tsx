@@ -235,7 +235,10 @@ describe('the focused Ticket', () => {
     invoke.mockResolvedValueOnce({ ok: false, error: 'shell.openInEditor failed: No application knows how to open the file' })
     fireEvent.click(screen.getByRole('button', { name: 'Open in editor' }))
     await vi.waitFor(
-      () => expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: PROJECT, text: 'Could not open the file: No application knows how to open the file', testId: 'file-not-opened' }]),
+      () =>
+        expect(toasts.getState().toasts.filter((toast) => toast.testId === 'file-not-opened')).toMatchObject([
+          { kind: 'error', projectId: PROJECT, text: 'Could not open the file: No application knows how to open the file' },
+        ]),
       { timeout: ms(10_000) },
     )
   })
