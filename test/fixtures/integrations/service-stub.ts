@@ -50,6 +50,11 @@ export interface ServiceStubOptions {
   answer?: (tool: string, args: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>
   /** Fails a request that has a session or opens one, in place of its answer; undefined lets it through. */
   refuse?: (method: string, tool: string | undefined) => StubRefusal | undefined
+  /**
+   * Writes the answer to a request itself, a stream of events for one (worfy-polish ticket 544): asked for each request of
+   * an open session and for `initialize`, and for a GET, whose `method` is `GET`; false leaves it to the stub.
+   */
+  own?: (asked: { method: string; tool: string | undefined; id: number | string | undefined }, response: ServerResponse, request: IncomingMessage) => boolean
 }
 
 /** An HTTP error, an error of the protocol, or `drop`: the connection is cut with no answer. */
@@ -157,6 +162,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
       const authorization = request.headers.authorization ?? ''
       const bearer = /^Bearer (.+)$/u.exec(authorization)?.[1]
       const dataset = bearer === undefined || revoked.has(bearer) ? undefined : options.bearer[bearer]
+      if (request.method === 'GET' && options.own?.({ method: 'GET', tool: undefined, id: undefined }, response, request) === true) return
       if (request.method === 'GET') return json(response, 405, { error: 'method not allowed' })
       if (request.method === 'DELETE') {
         const session = request.headers['mcp-session-id']
@@ -182,6 +188,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
         response.writeHead(202)
         return response.end()
       }
+      if (options.own?.({ method: message.method, tool: message.params?.name, id: message.id }, response, request) === true) return
       const refusal = options.refuse?.(message.method, message.params?.name)
       if (refusal === 'drop') return void request.socket.destroy()
       if (refusal !== undefined) {
