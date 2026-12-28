@@ -988,7 +988,7 @@ describe('the site of Jira has another address', () => {
     texts('renamed.atlassian.net')
     await again()
     expect(asked.reader).toHaveLength(1)
-    jira.issues[2]!.description = `Another text: ${SITE.url}/browse/ST-4, ${NEW}/browse/ST-4, export@example.atlassian.net, export@renamed.atlassian.net.`
+    jira.issues[2]!.description = `Another text: ${SITE.url}/browse/ST-4, ${NEW}/browse/ST-4, export@${new URL(SITE.url).host}, export@${new URL(NEW).host}.`
     await again()
     expect(asked.reader).toHaveLength(2)
     for (const { prompt } of [...asked.reader, ...asked.research]) expect(prompt).not.toMatch(/(?:example|renamed)\.atlassian\.net/u)
@@ -1013,7 +1013,7 @@ describe('the site of Jira has another address', () => {
     writeFileSync(kept('snapshot.json'), textOf('snapshot.json').replace(`"site":"${SITE.url}"`, `"site":"${NEW}"`))
     expect(settingsOf().site.url).toBe(SITE.url)
     // Another text, so that the Reader is asked once more.
-    writeFileSync(kept('snapshot.json'), textOf('snapshot.json').replace('See ', `Write to export@renamed.atlassian.net, or `))
+    writeFileSync(kept('snapshot.json'), textOf('snapshot.json').replace('See ', `Write to export@${new URL(NEW).host}, or `))
     await call('jira.researchStart')
     await ended()
     expect(asked.reader).toHaveLength(2)
