@@ -6,7 +6,7 @@ import console from 'node:console'
 import { createRequire } from 'node:module'
 import { basename, join, relative } from 'node:path'
 import process from 'node:process'
-import { DATA } from './copy/data.mjs'
+import { COPY_BUILD, DATA } from './copy/data.mjs'
 
 const HERE = import.meta.dirname
 const SCRATCH = join(HERE, '..', '..')
@@ -82,6 +82,6 @@ console.log(`${checks.length} recipes, ${order.length} checks, ${broken} broken`
 if (broken > 0) process.exit(1)
 if (!process.argv.includes('--check')) {
   // «<» is escaped, so no text of a Ticket closes the script element.
-  const data = JSON.stringify({ order: order.map(({ recipe, today, ref }) => ({ recipe, today, ref })), checks }, null, 1).replaceAll('<', '\\u003c')
+  const data = JSON.stringify({ order: order.map(({ recipe, today, ref }) => ({ recipe, today, ref })), checks, copy_build: COPY_BUILD }, null, 1).replaceAll('<', '\\u003c')
   writeFileSync(join(HERE, 'index.html'), readFileSync(join(HERE, 'page.html'), 'utf8').replace('/*DATA*/', () => data))
 }

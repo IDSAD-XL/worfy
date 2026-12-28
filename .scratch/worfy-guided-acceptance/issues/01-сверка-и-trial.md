@@ -83,6 +83,7 @@ results 02.4, 02.5, 11.5* · throughput 41.8 · ticket-path 08.4* · ui 03.4, 03
 
 - [ ] У каждого из 48 пунктов один исход; у «Доказан» — test и exit code; сумма исходов 48.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 22 files named in the result section exit 0 (51 files, 1940 passed); e2e read, green in run 52197535365 · mac - · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts test/unit/health-rail-button.test.tsx test/unit/settings-health.test.tsx test/contract/asks-hub.test.ts test/unit/show-archived-node.test.tsx` exit 0 · mac - · 9578d387d93a7c02c9899df4f413c0ffda89ef66
 - [ ] В «Итоге» число пунктов «Глаза» и решение по Ticket-у 06: строится или нет.
   - evidence: commit pass · worfy-guided-acceptance/01: 48 manual checks compared with the tests, ten check recipes for the trial · - - · 24ae9f7122f70b1b5b1b6949d7e715e75214d2fa
 - [ ] `ticket evidence` пишет строки, `needs:` изменён только у «Доказан»; `evidence-check --changed` — exit 0.
@@ -107,27 +108,30 @@ results 02.4, 02.5, 11.5* · throughput 41.8 · ticket-path 08.4* · ui 03.4, 03
 
 Состояние на 2026-12-28: сверка сделана, recipe-ы и страница готовы, trial с владельцем не начат. База — `17d054100` (кандидат batch 58, в main его ещё не было).
 
-### 1. Сверка: 11 + 13 + 24 = 48
+### 1. Сверка: 9 + 15 + 24 = 48
 
-**Доказан — 11.** Строка доказательства стоит под каждым пунктом, `needs:` там теперь `mac`. Проверял агент, не владелец, и это написано в строке. Unit и
+**Правило для «Доказан»:** названный test показывает ровно то, что написано в «Должно быть», и в том же состоянии. Вид и указатель, проверенные чтением текста CSS или с
+выдуманными размерами в jsdom, — это «Глаза».
+
+**Доказан — 9.** Строка доказательства стоит под каждым пунктом, `needs:` там теперь `mac`. Проверял агент, не владелец, и это написано в строке. Unit и
 contract — `node scripts/vitest-electron.mjs` на `17d054100`: exit 0, 51 файл, 1940 passed, 8 skipped (среди них 22 названных файла). e2e агент не запускал: прочитал
-test-ы и взял результат зелёного push run-а main `52197535365` на `71e350647`, jobs macos-e2e. Между ним и базой из e2e-файлов менялись только два файла Autopilot.
+test-ы и взял результат зелёного push run-а main `52197535365` на `71e350647`, jobs macos-e2e. Между ним и базой из e2e-файлов менялись только два файла Autopilot. После
+review добавлен test `test/contract/health-github-access.test.ts:332`: рабочий `GH_TOKEN` при пустом `github.account`, этого случая не было; его строка доказательства — на
+commit-е с этим test-ом.
 
 | Пункт | Test |
 |---|---|
 | acceptance 10.3 | `test/e2e/acceptance.spec.ts:121`, `test/unit/acceptance-view.test.tsx:264`, `test/unit/acceptance-stable-line.test.ts:160` |
-| auth-check 10.2 | `test/contract/health-github-access.test.ts:102`, `:277`, `:320`, `:430`, `test/unit/health-rail-button.test.tsx:78` |
+| auth-check 10.2 | `test/contract/health-github-access.test.ts:332` (токен работает), `:165` (не работает), `test/unit/health-rail-button.test.tsx:78` |
 | auth-check 10.3 | `test/e2e/pr-inbox.spec.ts:860` |
 | auth-check 10.4 | `test/contract/first-run-checks.test.ts:717`, `test/contract/codex-account.test.ts:531`, `test/contract/codex-session-gh-token.test.ts:114` |
-| epic-overview 15.2 | `test/e2e/epic-overview.spec.ts:93`, `:238`, `test/unit/epic-overview-tickets.test.tsx:156`, `:215` |
+| epic-overview 15.2 | `test/e2e/epic-overview.spec.ts:93` (двойной щелчок, вкладка Spec), `:238` (открывает вкладку Tickets), `test/unit/epic-overview-tickets.test.tsx:156`, `:215` |
 | habits 04.7 | `test/unit/masking-model-line-history.test.ts:56`, `:146`, `:175`, `test/unit/masking-model-line-echo.test.tsx:22` |
-| polish 75.9 | `test/unit/show-archived-node.test.tsx:319`, `test/unit/session-read-only-resume.test.tsx:144`, `test/e2e/new-product-session.spec.ts:101` |
-| polish 191.3 | `test/unit/transcript-latest.test.tsx:96`, `:117`, `:200` |
-| polish 206.5 | `test/unit/transcript-actions.test.tsx:72`, `:127`, `:328`, `:360`, `test/unit/session-fork.test.tsx:322` |
-| polish 220.6 | `test/unit/project-panel-needs-you.test.tsx:1168`, `:1208`, `:1234` |
+| polish 75.9 | `test/unit/show-archived-node.test.tsx:322` (условие: открыт Session view; с Canvas щелчок ведёт к Node), `test/unit/session-read-only-resume.test.tsx:144`, `test/e2e/new-product-session.spec.ts:101` |
+| polish 220.6 | `test/unit/project-panel-needs-you.test.tsx:1168`, `:1208`, `:1234`, `test/contract/asks-hub.test.ts:845` |
 | results 11.5 | `test/unit/project-panel-pinned.test.tsx:154`, `:195` |
 
-**Глаза — 13.** В этих пунктах не изменено ничего.
+**Глаза — 15.** В этих пунктах не изменено ничего.
 
 | Пункт | Ближайший test | Чего он не видит |
 |---|---|---|
@@ -139,6 +143,8 @@ test-ы и взял результат зелёного push run-а main `521975
 | auth-check 10.34 | `test/unit/settings-health.test.tsx:1330` | мешает ли сжатая колонка detail |
 | habits 10.2 | `test/unit/transcript-hooks.test.tsx`, `test/unit/transcript-find.test.ts:47` | пункт в нынешнем тексте не выполнен, см. находку 2 |
 | polish 75.10 | `test/e2e/new-product-session.spec.ts:101` | подпись «Resuming…»: её нет ни в одном test-е |
+| polish 191.3 | `test/unit/transcript-latest.test.tsx:96`, `:117`, `:200` | доказано: когда стрелка есть, отметка новых, возврат к слежению. Не видно: сама прокрутка и вид стрелки, размеры в jsdom выдуманы |
+| polish 206.5 | `test/unit/transcript-actions.test.tsx:72`, `:127`, `:328`, `:360`, `test/unit/session-fork.test.tsx:322` | доказано: две иконки под сообщением, Copy копирует, Fork открывает новую Session. Не видно: появляются ли они под мышью и не дёргается ли текст, это прочитано из текста CSS |
 | polish 221.6 | `test/unit/project-panel-results.test.tsx:412`, `test/unit/hover-shape.test.ts:133` | классы и правила проверены порознь, указатель на плитку никто не наводит |
 | polish 222.4 | `test/unit/kit-menu.test.tsx:398`, `test/unit/project-panel-pinned.test.tsx:290` | вид меню More; неактивный Pin a Card бывает только в окне Linked machine |
 | product-session 26.5 | `test/e2e/product-session.spec.ts:459` | в пункте прямо «взгляд владельца» |
@@ -159,9 +165,9 @@ test-ы и взял результат зелёного push run-а main `521975
 
 ### 2. Ticket 06 — строится
 
-«Глаза» — 13 при пороге 10. **Но запас мнимый.** У Check copy Codex выключен, а Machine одна, поэтому целиком в ней видны восемь: agent-turn 03.4, 05.4, 13.2, polish
-75.10, 221.6, product-session 26.5, 27.6, ui 03.4. Видны частью: agent-activity 11.4 (нужен ещё Codex), auth-check 10.34 (нужен Codex), polish 222.4 (нужна Linked machine).
-Agent-turn 13.3 и habits 10.2 сперва ждут решения о находках. По правилу Ticket строится; стоит ли он восьми пунктов, лучше спросить владельца вместе с итогом trial-а.
+«Глаза» — 15 при пороге 10. **Но запас мнимый.** У Check copy Codex выключен, а Machine одна, поэтому целиком в ней видны десять: agent-turn 03.4, 05.4, 13.2, polish
+75.10, 191.3, 206.5 (новое сообщение и Fork в копии никто не пробовал), 221.6, product-session 26.5, 27.6, ui 03.4. Видны частью: agent-activity 11.4 (нужен ещё Codex), auth-check 10.34 (нужен Codex), polish 222.4 (нужна Linked machine).
+Agent-turn 13.3 и habits 10.2 сперва ждут решения о находках. По правилу Ticket строится; стоит ли он десяти пунктов, лучше спросить владельца вместе с итогом trial-а.
 
 ### 3. Что нашлось
 
@@ -173,7 +179,9 @@ Agent-turn 13.3 и habits 10.2 сперва ждут решения о нахо�
    Это проверка 8, поэтому владельцу до ответа не говорить.
 4. product-session 26.6 и resource-planner 12.4 до сих пор читаются как Failed, хотя их rework-и (PR #2188 и #2186) влиты: они ждут Pass владельца.
 5. Script `harness/skills/owner-check/record.cjs`, который пишет Fail и rework Ticket, не покрыт ни одним test-ом, есть только платный eval.
-6. На базе красный `test/unit/hover-shape.test.ts:164` (`src/renderer/jira/jira.css:737`). Orchestrator знает, правка едет с batch 58.
+6. **Guide, Topic Vendors, RU:** на схеме «Under the hood» подпись «Драйвер Claude Code» выходит за рамку своего блока, в light и в dark: `trial/pictures/guide-vendors-ru-light.jpg` и
+   `…-dark.jpg`. Это картинки проверки 3, поэтому владельцу до ответа не говорить.
+7. `test/unit/hover-shape.test.ts:164` был красным на `17d054100`; исправлен в batch 58, он влит в эту ветку.
 
 ### 4. Recipe-ы и страница
 
@@ -197,8 +205,13 @@ Agent-turn 13.3 и habits 10.2 сперва ждут решения о нахо�
 4. Пока копия открыта: `lsof -p <pid>` не показывает файлов настоящей папки данных worfy, `~/.claude` и `~/.codex`.
 5. Записать, что показали Link, уведомления и Keychain. После — снова пункт 1.
 
-Stable copy сейчас собрана из `725e1ff1b`, это раньше базы recipe-ов. В нужных экранах между ними отличаются два файла, `src/renderer/agent-turn/sequence.ts` и
-`src/renderer/session/fold.ts`. Строка `written_for` называет базу, поэтому сборку копии надо записать рядом с ответом.
+Stable copy сейчас собрана из `725e1ff1b`, это раньше базы recipe-ов (`written_for`). В нужных экранах между ними отличаются два файла, `src/renderer/agent-turn/sequence.ts` и
+`src/renderer/session/fold.ts`. Сборку копии называют страница и текст Copy answers. Обновилась Stable до trial-а — поправить `COPY_BUILD` в `trial/copy/data.mjs` и заново
+запустить `trial/build-page.mjs`.
+
+**Чем записывать ответ. Решение принял Orchestrator 2026-12-28, не владелец.** Вторая копия — это сборка Stable с другими данными. Поэтому для вида и поведения ответ владельца
+пишется как `stable` с sha сборки копии: `--platform mac --copy stable --sha 725e1ff1b9606e42a62fdfe9745b6c2be57c26f8`, и `needs: mac stable` им закрыт. На живую модель, аккаунты,
+вторую машину и настоящие данные правило не распространяется.
 
 ### 5. Порядок и таблица
 

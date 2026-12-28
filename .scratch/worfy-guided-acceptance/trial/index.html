@@ -460,7 +460,7 @@ textarea { width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; b
    "look": [
     {
      "do": "Прочитай отмеченный пункт",
-     "see": "Codex на Machine не запускали — строки о его входе нет. Папка ~/.codex есть, а входа нет — точка жёлтая. Yes — согласен. Something is wrong — нужно иначе."
+     "see": "Сборка без Codex или Codex на Machine не запускали — строки о его входе нет. Папка ~/.codex есть, а входа нет — точка жёлтая. Yes — согласен. Something is wrong — нужно иначе."
     }
    ],
    "prepared": [
@@ -540,12 +540,13 @@ textarea { width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; b
     }
    ]
   }
- ]
+ ],
+ "copy_build": "725e1ff1b"
 }</script>
 <script>
 'use strict'
 // Written by build-page.mjs from recipes/*.json; edit page.html and the recipes, not index.html.
-const { order: ORDER, checks: CHECKS } = JSON.parse(document.getElementById('data').textContent)
+const { order: ORDER, checks: CHECKS, copy_build: COPY_BUILD } = JSON.parse(document.getElementById('data').textContent)
 const KEY = 'worfy-guided-acceptance-trial'
 const ICON = {
   pictures: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M3 13l4-4 3 3 2-2 3 3"/></svg>',
@@ -591,7 +592,7 @@ function checkView() {
   const head = `<div><p class="muted">${esc(c.ref)}</p><h2>${esc(c.title)}</h2></div>`
   const words = S.words[c.id] || ''
   const side = S.wrong
-    ? `<div class="scroll">${head}<div><div class="sub"><label for="w">What is wrong?</label></div><textarea id="w" placeholder="Своими словами">${esc(words)}</textarea></div><div class="prep">Уйдёт агенту вместе с номером проверки и сборкой ${esc(c.written_for)}.</div></div>
+    ? `<div class="scroll">${head}<div><div class="sub"><label for="w">What is wrong?</label></div><textarea id="w" placeholder="Своими словами">${esc(words)}</textarea></div><div class="prep">Уйдёт агенту вместе с номером проверки и сборкой копии ${esc(COPY_BUILD)}.</div></div>
         <div class="answer"><button class="btn primary big" data-act="save" id="save" ${words.trim() ? '' : 'disabled'}>Save and go on</button><button class="btn" data-act="back">Back to the check</button></div>`
     : `<div class="scroll">${head}<div><div class="sub"><span>Look here</span></div><ol class="look">${c.look.map((l, i) => `<li><span class="num">${i + 1}</span><div><b>${esc(l.do)}</b><span class="see">${esc(l.see)}</span></div></li>`).join('')}</ol></div>
         <div><div class="sub"><span>Prepared by the agent</span></div><div class="prep"><ul>${c.prepared.map((p) => `<li><span>·</span><span>${esc(p)}</span></li>`).join('')}</ul><div class="not">${esc(c.not_real)} Nobody has judged the result yet: that is your answer.</div></div></div>
@@ -609,7 +610,7 @@ function betweenView() {
   return `<div class="bar"><h1>Acceptance: trial</h1><div class="grow"></div><button class="btn" data-act="later">Finish later</button></div><div class="queue"><div class="col"><div class="hero"><div class="grow"><h2>Next is a check done today’s way</h2>${today.map((o) => `<p class="muted">${ORDER.indexOf(o) + 1}. ${esc(o.today)} · ${esc(o.ref)}</p>`).join('')}<p class="muted">Агент прочитает пункт в чате. Когда ответишь ему, вернись сюда.</p></div><button class="btn primary big" data-act="on">Go on to check ${place(c)}</button></div></div></div>`
 }
 
-const asText = () => CHECKS.map((c) => `${place(c)}. ${c.ref}: ${S.result[c.id] ? LABEL[S.result[c.id]] : 'Not answered'}${S.result[c.id] === 'wrong' ? ` — ${S.words[c.id]}` : ''}`).join('\n')
+const asText = () => `Build of the copy: ${COPY_BUILD}\n${CHECKS.map((c) => `${place(c)}. ${c.ref}: ${S.result[c.id] ? LABEL[S.result[c.id]] : 'Not answered'}${S.result[c.id] === 'wrong' ? ` — ${S.words[c.id]}` : ''}`).join('\n')}`
 function summaryView() {
   const n = count('yes') + count('wrong')
   return `<div class="bar"><h1>Acceptance: trial</h1><div class="grow"></div><button class="btn" data-act="later">Back to the list</button></div><div class="queue"><div class="col">

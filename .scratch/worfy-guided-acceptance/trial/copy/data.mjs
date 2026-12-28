@@ -5,6 +5,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const PROJECT = 'sample-0000000a'
+/** The build the copy is made of, the `commit` of worfy-stable.json: the answers of the page name it. */
+export const COPY_BUILD = '725e1ff1b'
 // New ids on every start: a Session of an earlier copy is never taken for this one.
 const ORCHESTRATOR = randomUUID()
 const PRODUCT = randomUUID()
