@@ -3,7 +3,7 @@
 // src/main/layout/store.ts called directly as later parts of main (MCP tools) will call it, and a
 // temporary WORFY_DATA_DIR. main is the only writer of layout.json (ADR-0003).
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -557,6 +557,35 @@ describe('layout store: what an older version kept and this one drops (ADR-0037)
     } finally {
       info.mockRestore()
     }
+  })
+})
+
+describe('savedNodes: the Nodes for the work of the start-up (worfy-polish ticket 521)', () => {
+  it('are those of layout.json, read without the store, and those of the store once it holds the Layout', async () => {
+    const { savedNodes } = await import('../../src/main/layout/store')
+    const read = () => savedNodes(PROJECT, join(dataDir, PROJECT))?.map((node) => node.id) ?? null
+    expect(read()).toBeNull()
+    writeFileSync(layoutFile(), JSON.stringify({ nodes: [{ id: 'saved', kind: 'note', x: 0, y: 0, w: 220, h: 120, data: { text: 'x' } }], viewport: { x: 0, y: 0, zoom: 1 } }))
+    expect(read()).toEqual(['saved'])
+    expect(store.peek(PROJECT)).toBeUndefined()
+    // Held, with a change that is not on the disk yet.
+    await applied(note('held', { x: 900 }))
+    expect(onDisk().nodes.map((node) => node.id)).toEqual(['saved'])
+    expect(read()).toEqual(['saved', 'held'])
+  })
+
+  it('are not known of a file that does not parse, which stays as it is; one the system refuses throws', async () => {
+    const { savedNodes } = await import('../../src/main/layout/store')
+    const read = () => savedNodes(PROJECT, join(dataDir, PROJECT))
+    for (const text of ['{"nodes":', '{"nodes":[{"id":7}]}']) {
+      writeFileSync(layoutFile(), text)
+      expect(read()).toBeNull()
+      expect(readdirSync(join(dataDir, PROJECT))).toEqual(['layout.json'])
+    }
+    // A folder in its place: a read of it is refused on every system.
+    unlinkSync(layoutFile())
+    mkdirSync(layoutFile())
+    expect(read).toThrow(/EISDIR|EPERM|EACCES/)
   })
 })
 

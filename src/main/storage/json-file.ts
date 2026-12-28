@@ -59,6 +59,16 @@ export function setAsidesOf(file: string): string[] {
   return names.filter((name) => name.startsWith(prefix)).sort().reverse()
 }
 
+/** When `file` was last set aside, in ms since the epoch: -Infinity when it never was, Infinity for a name that does not tell. */
+export function lastSetAside(file: string): number {
+  const last = setAsidesOf(file)[0]
+  if (last === undefined) return -Infinity
+  // As fileTime wrote it, maybe with the number of asideName behind it.
+  const [, day, hour, minute, second, milli] = /\.unreadable-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z/u.exec(last) ?? []
+  const at = Date.parse(`${day}T${hour}:${minute}:${second}.${milli}Z`)
+  return Number.isNaN(at) ? Infinity : at
+}
+
 /** The pauses before each further try of readAgain, in ms: 150 in all, for main stands still meanwhile. */
 const AGAIN_MS = [10, 20, 40, 80]
 

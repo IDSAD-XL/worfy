@@ -3,7 +3,8 @@
 // WORFY_DATA_DIR. A deleted Card moves with its files and data to <Project data folder>/trash/<label>/
 // and comes back from there; entries older than three days are deleted when the app starts; nothing
 // outside WORFY_DATA_DIR is ever touched (ADR-0005).
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -705,7 +706,69 @@ describe('trash: a crash in the middle of a deletion (worfy-polish ticket 521)',
     }
   })
 
+  it('files the system does not let worfy look at are not taken for gone: the entry with the only copy stays', () => {
+    const dir = join(scratch, 'live')
+    mkdirSync(dir)
+    fill(dir, 'card')
+    const { own, trash } = startOver(dir, NOW)
+    const { label } = trash.put(PROJECT, 'n1')
+    const entry = join(dir, 'trash', label)
+    // Its Node is on the Canvas, so the entry goes once its files are back in their place.
+    own.apply(PROJECT, { op: 'create', node: node('card') })
+    const real = fs.lstatSync
+    const look = vi.spyOn(fs, 'lstatSync').mockImplementation(((path: string, options?: never) => {
+      if (String(path).startsWith(join(entry, 'card'))) throw Object.assign(new Error(`EIO: i/o error, lstat '${path}'`), { code: 'EIO' })
+      return real(path, options)
+    }) as typeof fs.lstatSync)
+    syncBuiltinESMExports()
+    try {
+      expect(trash.purge(PROJECT)).toEqual({ removed: [], putBack: [], refused: [{ label, error: expect.objectContaining({ code: 'EIO' }) }] })
+      expect(() => trash.restore(PROJECT, label)).toThrow('EIO')
+    } finally {
+      look.mockRestore()
+      syncBuiltinESMExports()
+    }
+    expect(trash.purge(PROJECT).putBack).toEqual([label])
+    expect(inPlace(dir, 'card')).toBe(true)
+  })
+
+  it.each(['cannot be read now', 'was set aside after the deletion'])('an old entry with files stays while the Layout %s: whether its Node was still on the Canvas is not known; one without files goes', (how) => {
+    const dir = join(scratch, 'live')
+    mkdirSync(dir)
+    fill(dir, 'card')
+    const { own, trash } = startOver(dir, NOW)
+    own.apply(PROJECT, { op: 'create', node: { ...node('card'), id: 'n2', kind: 'note', x: 900, data: { text: 'x' } } })
+    const card = trash.put(PROJECT, 'n1')
+    const words = trash.put(PROJECT, 'n2')
+    const lost = how.startsWith('was')
+    /** The purge of a start at `now`, over a Layout with no Nodes, or none that reads. */
+    const purgeAt = (now: number, nodes: LayoutNode[] | null) =>
+      new TrashStore({ dataDirOf: () => dir, cardPaths: (_projectId, cardId) => ({ folder: join(dir, 'cards', cardId), data: join(dir, 'card-data', `${cardId}.json`) }), layout: own, nodes: () => nodes, now: () => now }).purge(PROJECT)
+    const aside = (at: number): string => join(dir, `layout.json.unreadable-${new Date(at).toISOString().replace(/[:.]/gu, '-')}-1`)
+    if (lost) writeFileSync(aside(NOW + 1000), '{"nodes":')
+    expect(purgeAt(NOW + 4 * DAY, lost ? [] : null)).toEqual({ removed: [words.label], putBack: [], refused: [{ label: card.label, error: expect.objectContaining({ message: expect.stringContaining('layout.json cannot be read, or was set aside after this deletion') as string }) }] })
+    expect(existsSync(join(dir, 'trash', card.label, 'card', 'index.html'))).toBe(true)
+    // One set aside before the deletion says nothing against it.
+    if (lost) renameSync(aside(NOW + 1000), aside(NOW - 1000))
+    expect(purgeAt(NOW + 4 * DAY, []).removed).toEqual([card.label])
+  })
+
+  it('a Restore of an entry whose file is neither in it nor in its place says which, and puts nothing back', () => {
+    const dir = join(scratch, 'live')
+    mkdirSync(dir)
+    fill(dir, 'card')
+    const { own, trash } = startOver(dir, NOW)
+    const { label } = trash.put(PROJECT, 'n1')
+    unlinkSync(join(dir, 'trash', label, 'card-data.json'))
+    expect(() => trash.restore(PROJECT, label)).toThrow(`"card-data.json" of entry ${label} is neither in the Trash nor in its place`)
+    expect(existsSync(join(dir, 'cards', 'n1'))).toBe(false)
+    expect(existsSync(join(dir, 'trash', label, 'card', 'index.html'))).toBe(true)
+    expect(own.get(PROJECT).layout.nodes).toEqual([])
+  })
+
   it('the start of the app puts back what a crash cut, tells every window, and does not read the Layout for its archive', async () => {
+    // The clean-up of the start in beforeEach is over first: left waiting, it would do the work of the one under test.
+    await new Promise((done) => setTimeout(done, 0))
     makeCard('c1')
     layout.flushAll()
     const before = snapshot(cardDir('c1'))
