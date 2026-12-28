@@ -684,6 +684,14 @@ describe('the agreement of one Machine', () => {
     expect(agreement.agreed()).toBe(false)
     await says({ version: 7 })
     expect(agreement.agreed()).toBe(true)
+    // Off and on again: the record says the same but for its version.
+    for (const on of [false, true]) {
+      disk.on = on
+      agreement.settingsChanged()
+    }
+    expect(agreement.agreed()).toBe(false)
+    await says({ version: 9 })
+    expect(agreement.agreed()).toBe(true)
     agreement.unlinked('pc')
     expect(agreement.agreed()).toBe(false)
   })
