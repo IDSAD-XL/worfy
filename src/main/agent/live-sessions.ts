@@ -53,17 +53,22 @@
 // a queue again: a second restart during the pause loses nothing. Of an Orchestrator that works again its queue stays,
 // held, in a record apart, until the lift gives it back. When the app quits, `stop` comes before the registry
 // closes the Sessions, so the closing does not empty the file: it keeps the Sessions cut off by the quit.
-import { readFileSync } from 'node:fs'
+//
+// The file is never written over what this build could not read (read, worfy-polish ticket 521). One that is damaged or of
+// another version is set aside, and one with a single record that does not read is kept in a copy, both as every state file
+// is (json-file.ts); the other records go on. A file the system refuses is not known: nothing is written there until it was
+// read. That read, and a write the disk refused, are tried again by themselves (tryAgain), with no further change.
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { attachmentLines, messageText } from '../../shared/agent/attachments'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessionsFile, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, liveSessionsIn, liveSessionsListsSchema, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
+import { copyAside, readAgain, readJsonFile } from '../storage/json-file'
 import { interruptIn, type QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
 import type { YesEnd } from './session/types'
@@ -77,7 +82,7 @@ export const CONTINUED_WINDOW_MS = 60 * 60_000
 
 /**
  * The pauses before each new try of a write the disk refuses while a "yes" waits for it (beforeYes), ten seconds in all;
- * from the pause REMOVE_FROM on a file that cannot be written is removed.
+ * from the pause REMOVE_FROM on a file that cannot be written is removed. Without a "yes" (tryAgain) the last one repeats.
  */
 export const YES_PAUSES_MS = [100, 200, 400, 800, 1_500, 3_000, 4_000] as const
 const REMOVE_FROM = 1
@@ -171,7 +176,14 @@ interface Slot {
   written: string | null
   underWay: string | null
   writing: Promise<void> | null
+  /** How many a "yes" wait for this file: they make the tries of a write that failed. */
+  yes: number
+  /** Why the last write failed; the log says it once for one reason. */
+  problem: string | null
 }
+
+/** What the log tells one failure from another by: an error's own text names a new temporary file each time. */
+const reasonOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? String(error)
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
@@ -269,7 +281,11 @@ export class LiveSessions {
   private readonly left = new Map<string, LiveSession[]>()
   /** The queues of scheduled runs the run before left there, those that nobody has yet (runQueue). */
   private readonly leftRuns = new Map<string, LiveSession[]>()
+  /** The Projects whose file the system refuses to read, with the reason: nothing is written there (read). */
+  private readonly unread = new Map<string, string>()
   private readonly slots = new Map<string, Slot>()
+  /** The tries under way of what a Project's disk refused, one row of them a Project (tryAgain). */
+  private readonly trying = new Map<string, symbol>()
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
   private readonly fs: LiveSessionsFs
@@ -326,27 +342,54 @@ export class LiveSessions {
 
   /**
    * The records the run before left in the Project's file and continuity.ts has not decided on yet: read from the file
-   * the first time, before anything is written there. None for a Project that is not in the list.
+   * the first time, before anything is written there. None for a Project that is not in the list, nor while the system
+   * refuses the file.
    */
   before(projectId: string): readonly LiveSession[] {
-    const known = this.left.get(projectId)
-    if (known !== undefined) return known
-    let file: string
+    this.read(projectId)
+    return this.left.get(projectId) ?? []
+  }
+
+  /** The Project's file; null for a Project that is not in the list. */
+  private fileOf(projectId: string): string | null {
     try {
-      file = join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE)
+      return join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE)
     } catch {
-      return []
+      return null
     }
-    let left: LiveSession[] = []
-    let runs: LiveSession[] = []
+  }
+
+  /**
+   * Reads what the run before left in the Project's file, once. What this build cannot read is on the disk under another
+   * name before it is taken as read, as the next write replaces the file; a refusal of the system, of that copy too, leaves
+   * the Project unread.
+   */
+  private read(projectId: string): void {
+    if (this.left.has(projectId)) return
+    const file = this.fileOf(projectId)
+    if (file === null) return
+    const load = (): ReturnType<typeof liveSessionsIn> & { aside: string | null } => {
+      const found = liveSessionsIn(readJsonFile(file, liveSessionsListsSchema) ?? { version: LIVE_SESSIONS_VERSION, sessions: [] })
+      return { ...found, aside: found.refused.length === 0 ? null : copyAside(file) }
+    }
+    let found: ReturnType<typeof load>
     try {
-      ;({ sessions: left, runs } = parseLiveSessionsFile(readFileSync(file, 'utf8'), (line) => console.warn(`[agent] ${line} (${projectId})`)))
+      // main waits for it once: each event of a Session asks again.
+      found = readAgain(load, { wait: !this.unread.has(projectId) })
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be read; no Session of it is continued`, error)
+      const problem = reasonOf(error)
+      if (this.unread.get(projectId) !== problem) console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be read; no Session of it is continued, and it is not written until it can be read`, error)
+      this.unread.set(projectId, problem)
+      if (!this.trying.has(projectId)) void this.tryAgain(projectId)
+      return
     }
-    this.left.set(projectId, left)
-    this.leftRuns.set(projectId, runs)
-    return left
+    this.left.set(projectId, found.sessions)
+    this.leftRuns.set(projectId, found.runs)
+    this.unread.delete(projectId)
+    if (found.aside === null) return
+    console.warn(`[agent] ${found.refused.length} of the records in ${LIVE_SESSIONS_FILE} of ${projectId} could not be read and are left out; the file with them is kept as ${found.aside}: ${found.refused.join('; ')}`)
+    // Written without them now: the next start would make one more copy.
+    this.schedule(projectId, true)
   }
 
   /** The Sessions of scheduled runs of the Project with a message of a person the run before left, which nobody has yet. */
@@ -399,9 +442,12 @@ export class LiveSessions {
 
   /**
    * The Nodes whose record of the run before still waits: for continuity.ts or a scheduled run to decide on it, for the
-   * lift of a pause, or for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts).
+   * lift of a pause, or for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts). Throws
+   * while the file cannot be read, so that it archives nothing then: a start drops the record of an archived Node.
    */
   waitingNodes(projectId: string): ReadonlySet<string> {
+    this.read(projectId)
+    if (this.unread.has(projectId)) throw new Error(`${LIVE_SESSIONS_FILE} of ${projectId} cannot be read: which Nodes wait is not known`)
     return new Set([...[...this.before(projectId), ...this.runQueues(projectId)].map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
   }
 
@@ -470,6 +516,11 @@ export class LiveSessions {
    * tried once more, so that a file removed for a "yes" (beforeYes) is there for the next start.
    */
   stop(): void {
+    // The last chance to read a file, and to add the records of this run to what it holds.
+    for (const projectId of [...this.unread.keys()]) {
+      this.unread.delete(projectId)
+      this.schedule(projectId)
+    }
     this.stopping.abort()
     for (const cleanup of this.cleanups.splice(0)) cleanup()
     for (const [projectId, slot] of this.slots) if (slot.wanted !== slot.written) slot.writing ??= this.drain(projectId, slot)
@@ -503,31 +554,45 @@ export class LiveSessions {
 
   /** Whether the Project's file no longer has `named`: a write that fails is tried again, then the file removed too. */
   private async forgotten(projectId: string, slot: Slot, named: string, over: AbortSignal): Promise<boolean> {
-    for (let tried = 0; ; tried++) {
-      if (slot.writing !== null) await slot.writing
-      if (slot.written?.includes(named) !== true) {
-        // Removed, and not written yet: that goes on beside the "yes".
-        if (slot.written === null) void this.writeAgain(projectId, slot)
-        return true
+    slot.yes += 1
+    try {
+      for (let tried = 0; ; tried++) {
+        if (slot.writing !== null) await slot.writing
+        if (slot.written?.includes(named) !== true) return true
+        const ms = YES_PAUSES_MS[tried]
+        if (ms === undefined) {
+          console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`)
+          return false
+        }
+        await pause(ms, over)
+        if (over.aborted) return false
+        slot.writing ??= this.drain(projectId, slot, tried >= REMOVE_FROM)
       }
-      const ms = YES_PAUSES_MS[tried]
-      if (ms === undefined) {
-        console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`)
-        return false
-      }
-      await pause(ms, over)
-      if (over.aborted) return false
-      slot.writing ??= this.drain(projectId, slot, tried >= REMOVE_FROM)
+    } finally {
+      slot.yes -= 1
+      // Removed and not written yet, or still as it was: that goes on beside the "yes", from the first pause on.
+      if (slot.yes === 0 && slot.wanted !== slot.written) void this.tryAgain(projectId)
     }
   }
 
-  /** Tries for a while to write a file that was removed: until then a crash would lose every record of the Project. */
-  private async writeAgain(projectId: string, slot: Slot): Promise<void> {
-    for (const ms of YES_PAUSES_MS) {
-      await pause(ms, this.stopping.signal)
-      if (this.stopped || slot.written !== null) return
-      slot.writing ??= this.drain(projectId, slot)
-      await slot.writing
+  /**
+   * Tries again, with pauses, what the disk refused of a Project, until it is done or worfy quits: to read its file, or to
+   * write it. Until then a crash would lose the records the file does not hold. A new row of tries takes the place of the one before.
+   */
+  private async tryAgain(projectId: string): Promise<void> {
+    const row = Symbol(projectId)
+    this.trying.set(projectId, row)
+    for (let tried = 0; ; tried++) {
+      await pause(YES_PAUSES_MS[tried] ?? YES_PAUSES_MS[YES_PAUSES_MS.length - 1]!, this.stopping.signal)
+      if (this.stopped || this.trying.get(projectId) !== row) return
+      if (this.unread.has(projectId)) this.schedule(projectId)
+      const slot = this.slots.get(projectId)
+      if (slot !== undefined && slot.yes === 0 && slot.wanted !== slot.written) await (slot.writing ??= this.drain(projectId, slot))
+      const waits = this.unread.has(projectId) || (slot !== undefined && slot.yes === 0 && slot.wanted !== slot.written)
+      // A Project taken out of the list has no file any more.
+      if (waits && this.fileOf(projectId) !== null) continue
+      if (this.trying.get(projectId) === row) this.trying.delete(projectId)
+      return
     }
   }
 
@@ -697,9 +762,11 @@ export class LiveSessions {
   /** Writes the Project's file when it should hold something else; `always`: also when this run has no record of its own yet. */
   private schedule(projectId: string, always = false): void {
     if (this.stopped) return
-    const slot = this.slots.get(projectId) ?? { wanted: null, written: null, underWay: null, writing: null }
+    const slot = this.slots.get(projectId) ?? { wanted: null, written: null, underWay: null, writing: null, yes: 0, problem: null }
     this.slots.set(projectId, slot)
     const { sessions, runs } = this.records(projectId)
+    // What the file holds is not known: a write would lose it.
+    if (!this.left.has(projectId)) return
     // The file of the run before stays until this run has a record to write there.
     const left = [...this.before(projectId), ...this.runQueues(projectId)]
     if (!always && slot.wanted === null && [...sessions, ...runs].every((record) => left.includes(record))) return
@@ -728,8 +795,10 @@ export class LiveSessions {
         await this.write(projectId, slot)
       })
     } catch (error) {
-      // The next change tries again.
-      console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be written`, error)
+      const problem = reasonOf(error)
+      if (slot.problem !== problem) console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be written`, error)
+      slot.problem = problem
+      if (slot.yes === 0 && !this.stopped && !this.trying.has(projectId)) void this.tryAgain(projectId)
     } finally {
       slot.underWay = null
       slot.writing = null
@@ -742,6 +811,7 @@ export class LiveSessions {
       slot.underWay = text
       await writeAtomically(this.fs, join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE), text)
       slot.written = text
+      slot.problem = null
     }
   }
 }

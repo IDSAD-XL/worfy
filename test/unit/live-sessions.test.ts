@@ -1,9 +1,9 @@
-// live-sessions.json (worfy-continuity ticket 03): the reader of src/shared/agent/live-sessions.ts — a good file,
-// an unknown version, broken JSON, an empty file — and the watcher of src/main/agent/live-sessions.ts over a fake
-// registry: a write that crashes halfway leaves the file as it was and no temporary file; changes made while a
+// live-sessions.json (worfy-continuity ticket 03): the watcher of src/main/agent/live-sessions.ts over a fake
+// registry: a file it cannot read — of another version, broken JSON, one bad record, one the system refuses — is never
+// written over (worfy-polish ticket 521); a write that crashes halfway leaves the file as it was and no temporary file; changes made while a
 // write runs wait for it and end in the latest state; a resumed Session keeps its record through its rename.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,12 +11,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveSessions, TOUCH_MS, withUndecided, YES_PAUSES_MS, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessions, parseLiveSessionsFile, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { giveRunSession, markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import type { SessionAccount } from '../../src/shared/vendors/account'
+import { parseLiveSessions, parseLiveSessionsFile } from '../live-sessions'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const RUN = '2026-11-18T01-02-03-004Z-abc123'
 
@@ -31,49 +33,6 @@ const record: LiveSession = {
   lastEventAt: 1_000,
   continuedAt: [],
 }
-
-describe('parseLiveSessions', () => {
-  it('reads the records of a file of its version, and logs nothing', () => {
-    const log = vi.fn()
-    const text = JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record, { ...record, nodeId: 'orchestrator', kind: 'orchestrator', runId: RUN }] })
-    expect(parseLiveSessions(text, log)).toEqual([record, { ...record, nodeId: 'orchestrator', kind: 'orchestrator', runId: RUN }])
-    expect(log).not.toHaveBeenCalled()
-  })
-
-  it('no file: no records, nothing logged', () => {
-    const log = vi.fn()
-    expect(parseLiveSessions(null, log)).toEqual([])
-    expect(log).not.toHaveBeenCalled()
-  })
-
-  it('a version it does not know: no records, one line in the log', () => {
-    const log = vi.fn()
-    expect(parseLiveSessions(JSON.stringify({ version: LIVE_SESSIONS_VERSION + 1, sessions: [record] }), log)).toEqual([])
-    expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0]?.[0]).toContain(`version ${LIVE_SESSIONS_VERSION + 1}`)
-  })
-
-  it('broken JSON: no records, one line in the log', () => {
-    const log = vi.fn()
-    const text = JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] })
-    expect(parseLiveSessions(text.slice(0, text.length / 2), log)).toEqual([])
-    expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0]?.[0]).toContain('not JSON')
-  })
-
-  it('an empty file: no records, one line in the log', () => {
-    const log = vi.fn()
-    expect(parseLiveSessions('', log)).toEqual([])
-    expect(log).toHaveBeenCalledTimes(1)
-    expect(log.mock.calls[0]?.[0]).toContain('empty')
-  })
-
-  it('a record out of the format: no records, one line in the log', () => {
-    const log = vi.fn()
-    expect(parseLiveSessions(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [{ ...record, state: 'closed' }] }), log)).toEqual([])
-    expect(log).toHaveBeenCalledTimes(1)
-  })
-})
 
 /** The registry as the watcher sees it: events and inputs a test sends, Sessions a test names. */
 class FakeRegistry {
@@ -104,7 +63,14 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 
-afterEach(() => {
+/** Every watcher of the test: one whose disk refused goes on trying until it is stopped. */
+const watchers: LiveSessions[] = []
+
+afterEach(async () => {
+  for (const live of watchers.splice(0)) {
+    live.stop()
+    await live.settled()
+  }
   vi.restoreAllMocks()
   removeTestTree(dir)
 })
@@ -132,6 +98,7 @@ function watcher(fs: LiveSessionsFs = realFs) {
     now: () => now,
     fs,
   })
+  watchers.push(live)
   return { registry, live }
 }
 
@@ -448,7 +415,7 @@ describe('what the run before left, until it is decided on (worfy-polish ticket 
     expect(recordsOf()).toEqual([other])
   })
 
-  it('a file that cannot be read leaves nothing, and a Project that is not in the list is asked for again', () => {
+  it('a file the system refuses leaves nothing, and a Project that is not in the list is asked for again', () => {
     mkdirSync(fileOf())
     expect(watcher().live.before('p1')).toEqual([])
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'), expect.anything())
@@ -507,6 +474,212 @@ describe('what the run before left, until it is decided on (worfy-polish ticket 
       expect(withUndecided([cutOff], [aside]).map(texts)).toEqual([['old', 'aside']])
       expect(withUndecided([{ ...cutOff, queue: queue(false) }], [run])).toEqual([run])
     })
+  })
+})
+
+describe('a file of the run before this build cannot read (worfy-polish ticket 521)', () => {
+  const QUEUED = 'rename the table orders_old'
+  const queued: LiveSession = { ...record, queue: { items: [{ text: QUEUED, files: [], images: [] }], held: false } }
+  const good = { version: LIVE_SESSIONS_VERSION, sessions: [queued] }
+  const names = (): string[] => readdirSync(join(dir, 'p1')).sort()
+  const asides = (): string[] => names().filter((name) => name.startsWith(`${LIVE_SESSIONS_FILE}.unreadable-`))
+  const textOf = (name: string): string => readFileSync(join(dir, 'p1', name), 'utf8')
+  /** Another Node of the Project, node-9, begins a turn: the watcher writes the file. */
+  const works = ({ registry, live }: ReturnType<typeof watcher>, state: 'busy' | 'idle' = 'busy'): void => {
+    registry.sessions.set('s9', { sdkId: 'sdk-9', unattended: false })
+    live.node(nodeView('s9', 'node-9'))
+    registry.state('s9', state)
+  }
+  const nodesIn = (): string[] => recordsOf().map((each) => each.nodeId)
+
+  it.each([
+    ['of another version, a newer build after Roll back', JSON.stringify({ ...good, version: LIVE_SESSIONS_VERSION + 1 })],
+    ['of no version', JSON.stringify({ sessions: [queued] })],
+    ['damaged at its end', JSON.stringify(good, null, 2).slice(0, -3)],
+    ['with no list of records', JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: { first: queued } })],
+  ])('%s is set aside whole before the next turn writes the file; the log names it, never its text', async (_what, text) => {
+    writeFileSync(fileOf(), text)
+    const made = watcher()
+    expect(made.live.before('p1')).toEqual([])
+    works(made)
+    await made.live.settled()
+    expect(nodesIn()).toEqual(['node-9'])
+    expect(asides()).toHaveLength(1)
+    expect(textOf(asides()[0]!)).toBe(text)
+    const said = vi.mocked(console.warn).mock.calls.flat().map(String).join('\n')
+    expect(said).toContain(asides()[0])
+    expect(said).not.toContain('orders_old')
+  })
+
+  it.each(['sessions', 'runs'] as const)('one record it does not know in `%s` costs none of the others, and stays in a copy of the file, made once', async (list) => {
+    const strange = { ...queued, nodeId: 'node-3', state: 'dreaming' }
+    const text = JSON.stringify({ ...good, runs: [], [list]: [strange, { ...queued, nodeId: 'node-2' }] })
+    writeFileSync(fileOf(), text)
+    const first = watcher()
+    expect([...first.live.before('p1'), ...first.live.runQueues('p1')].map((each) => each.nodeId)).toEqual(list === 'sessions' ? ['node-2'] : ['node-1', 'node-2'])
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`1 of the records .* is kept as ${asides()[0]}`)))
+    expect(vi.mocked(console.warn).mock.calls.flat().join()).not.toContain('orders_old')
+    works(first)
+    await first.live.settled()
+    expect(asides().map(textOf)).toEqual([text])
+    expect(readFileSync(fileOf(), 'utf8')).toContain('node-2')
+    first.live.stop()
+    // The file has no such record any more, also when no Session of that start worked.
+    const second = watcher()
+    second.live.before('p1')
+    expect(asides()).toHaveLength(1)
+  })
+
+  it('a start that only read a file with such a record leaves the next one nothing to set aside', async () => {
+    writeFileSync(fileOf(), JSON.stringify({ ...good, sessions: [queued, { nodeId: 7 }] }))
+    const first = watcher()
+    expect(first.live.before('p1')).toEqual([queued])
+    await first.live.settled()
+    first.live.stop()
+    expect(watcher().live.before('p1')).toEqual([queued])
+    expect(asides()).toHaveLength(1)
+  })
+
+  // The system refuses the read itself: a mode keeps nobody out on Windows, nor root anywhere.
+  describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('that the system refuses', () => {
+    const refuse = (): void => chmodSync(fileOf(), 0o000)
+    const allow = (): void => chmodSync(fileOf(), 0o600)
+
+    it('is not written while it is refused, and read with no further change once it is not: its queue stays beside the new record', async () => {
+      writeFileSync(fileOf(), JSON.stringify(good))
+      refuse()
+      const made = watcher()
+      expect(made.live.before('p1')).toEqual([])
+      works(made)
+      await made.live.settled()
+      expect(() => made.live.waitingNodes('p1')).toThrow('cannot be read')
+      expect(console.warn).toHaveBeenCalledTimes(1)
+      allow()
+      expect(textOf(LIVE_SESSIONS_FILE)).toBe(JSON.stringify(good))
+      await vi.waitFor(() => expect(nodesIn()).toEqual(['node-1', 'node-9']), { timeout: ms(5_000) })
+      expect(recordsOf()[0]?.queue.items.map((item) => item.text)).toEqual([QUEUED])
+      expect([...made.live.waitingNodes('p1')]).toEqual(['node-1'])
+      expect(asides()).toEqual([])
+      made.live.stop()
+    })
+
+    it('a refusal of a moment is waited out: the records are there at the first question', () => {
+      writeFileSync(fileOf(), JSON.stringify(good))
+      refuse()
+      // The first pause between two tries is when the other program lets the file go.
+      const wait = vi.spyOn(Atomics, 'wait').mockImplementation(() => (allow(), 'timed-out'))
+      expect(watcher().live.before('p1')).toEqual([queued])
+      expect(wait).toHaveBeenCalledTimes(1)
+      expect(console.warn).not.toHaveBeenCalled()
+    })
+
+    it('the quit is its last chance: read then, the records of both runs are in the file; refused still, it is as it was', async () => {
+      writeFileSync(fileOf(), JSON.stringify(good))
+      refuse()
+      const made = watcher()
+      works(made)
+      allow()
+      made.live.stop()
+      await made.live.settled()
+      expect(nodesIn()).toEqual(['node-1', 'node-9'])
+
+      writeFileSync(fileOf(), JSON.stringify(good))
+      refuse()
+      const again = watcher()
+      works(again)
+      again.live.stop()
+      await again.live.settled()
+      allow()
+      expect(textOf(LIVE_SESSIONS_FILE)).toBe(JSON.stringify(good))
+    })
+
+    it('a damaged file that cannot be put aside is not written over either', async () => {
+      writeFileSync(fileOf(), 'half of ' + QUEUED)
+      chmodSync(join(dir, 'p1'), 0o500)
+      const made = watcher()
+      try {
+        works(made)
+        await made.live.settled()
+      } finally {
+        chmodSync(join(dir, 'p1'), 0o700)
+      }
+      expect(names().map(textOf)).toEqual(['half of ' + QUEUED])
+      await vi.waitFor(() => expect(nodesIn()).toEqual(['node-9']), { timeout: ms(5_000) })
+      expect(asides().map(textOf)).toEqual(['half of ' + QUEUED])
+      made.live.stop()
+    })
+  })
+})
+
+describe('a write the disk refuses with no "yes" waiting for it (worfy-polish ticket 521)', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => void vi.useRealTimers())
+  const full = () => {
+    const disk = { full: true, tries: 0 }
+    const fs: LiveSessionsFs = {
+      ...realFs,
+      writeFile: async (file, text) => {
+        disk.tries += 1
+        if (disk.full) throw Object.assign(new Error(`ENOSPC: no space left on device, open '${file}'`), { code: 'ENOSPC' })
+        await realFs.writeFile(file, text)
+      },
+    }
+    return { disk, made: watcher(fs) }
+  }
+  const queueOne = ({ registry, live }: ReturnType<typeof watcher>): void => {
+    live.node(nodeView('s1'))
+    registry.queue('s1', ['the only copy'])
+  }
+  const pass = async (live: LiveSessions, ms: number): Promise<void> => {
+    await live.settled()
+    await vi.advanceTimersByTimeAsync(ms)
+    await live.settled()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('is tried again by itself, also long after, until the disk takes it; the log says it once', async () => {
+    const { disk, made } = full()
+    queueOne(made)
+    for (const ms of [...YES_PAUSES_MS, 4_000, 4_000]) await pass(made.live, ms)
+    expect(disk.tries).toBe(1 + YES_PAUSES_MS.length + 2)
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    disk.full = false
+    await pass(made.live, 4_000)
+    expect(recordsOf()[0]?.queue.items.map((item) => item.text)).toEqual(['the only copy'])
+    const { tries } = disk
+    await pass(made.live, 60_000)
+    expect(disk.tries).toBe(tries)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('no try goes on after the quit, nor for a Project taken out of the list', async () => {
+    const quit = full()
+    queueOne(quit.made)
+    await quit.made.live.settled()
+    quit.made.live.stop()
+    await pass(quit.made.live, 0)
+    expect(vi.getTimerCount()).toBe(0)
+
+    let listed = true
+    let sink: EventSink = () => undefined
+    const live = new LiveSessions({
+      observe: (given) => ((sink = given), () => undefined),
+      observeInput: () => () => undefined,
+      session: () => null,
+      dirOf: (projectId) => {
+        if (!listed) throw new Error('not in the list')
+        return join(dir, projectId)
+      },
+      fs: { ...realFs, writeFile: () => Promise.reject(new Error('refused')) },
+    })
+    live.node(nodeView('s1'))
+    sink('s1', { type: 'queue', items: [{ id: 'q', text: 'x' }], paused: false })
+    await live.settled()
+    expect(vi.getTimerCount()).toBe(1)
+    listed = false
+    await pass(live, YES_PAUSES_MS[0])
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
@@ -1132,11 +1305,12 @@ describe('the calls that wait for a permission (worfy-polish ticket 504)', () =>
       withdrawn.at.over.abort()
       await vi.advanceTimersByTimeAsync(0)
       expect(withdrawn.at.may).toBe('cancel')
-      // No try goes on for it.
-      expect(vi.getTimerCount()).toBe(0)
       await withdrawn.live.settled()
       expect(withdrawn.disk.tries).toBe(tries)
+      // No try goes on for it but those of the write itself, in one row.
+      expect(vi.getTimerCount()).toBe(1)
       withdrawn.live.stop()
+      await vi.advanceTimersByTimeAsync(0)
 
       const stopped = await allowing((disk) => (disk.locked = true))
       await pass(stopped.live, YES_PAUSES_MS[0])

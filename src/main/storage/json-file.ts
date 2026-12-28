@@ -100,9 +100,11 @@ function setAside(file: string, now: Date): string {
   return target
 }
 
-/** Keeps a copy of `file` as if it was set aside: a part of it cannot be read, and the next write would lose it. */
-export function copyAside(file: string): void {
-  copyFileSync(file, asideName(file, new Date()))
+/** Keeps a copy of `file` as if it was set aside: a part of it cannot be read, and the next write would lose it. Answers the copy's name. */
+export function copyAside(file: string): string {
+  const target = asideName(file, new Date())
+  copyFileSync(file, target)
+  return basename(target)
 }
 
 /**
