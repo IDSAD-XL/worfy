@@ -13,8 +13,6 @@ const GOES_ALONE = 'A command goes alone: send what is in the field first, or cl
 export interface ApartMessagesProps {
   /** The key of the field's draft. */
   draft: string
-  /** What parts two texts in a field of one line; none: an empty line. */
-  between?: string
   /** Joins its Masking choices to the field's; none on the Canvas, whose field has no Masking. */
   onPutBack?: InputMasking['putBack']
   /** On a Node: the smaller text, and the Node's own inset. */
@@ -35,7 +33,7 @@ export function ApartMessages({ compact = false, ...rest }: ApartMessagesProps) 
 }
 
 /** The message that waits under the key `from`. */
-function ApartMessage({ from: key, draft, between, onPutBack }: ApartMessagesProps & { from: string }) {
+function ApartMessage({ from: key, draft, onPutBack }: ApartMessagesProps & { from: string }) {
   const [text] = useDraft(key)
   const { chips } = useAttachments(key)
   const doubted = useMayBeSent(key)
@@ -43,7 +41,7 @@ function ApartMessage({ from: key, draft, between, onPutBack }: ApartMessagesPro
   const joins = mayJoin(text, typed)
   const putBack = () => {
     onPutBack?.(readDraftMasking(key), { ...whereBack(draft, text, false), files: chips.length > 0 })
-    putApartBack(key, between)
+    putApartBack(key)
   }
   const names = chips.map(({ attachment }) => attachment.name).join(', ')
   return (

@@ -820,7 +820,7 @@ describe('a send while Resume is on its way', () => {
     await vi.waitFor(() => expect(called('agent.send')).toHaveLength(1))
     fireEvent.change(input(), { target: { value: 'and the tests' } })
     await act(async () => refuse())
-    await vi.waitFor(() => expect(input().value).toBe('deploy it and the tests'))
+    await vi.waitFor(() => expect(input().value).toBe('deploy it\n\nand the tests'))
     expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is closed')
   })
 
@@ -847,7 +847,7 @@ describe('a send while Resume is on its way', () => {
       fireEvent.change(input(), { target: { value: 'typed' } })
       await answer(0, 'The Session is closed')
       await answer(1, 'The Session is closed')
-      expect(input().value).toBe('the first the second typed')
+      expect(input().value).toBe('the first\n\nthe second\n\ntyped')
     })
 
     it('files of a message that may have been sent are marked beside another text, also when the Node is made again', async () => {
@@ -888,7 +888,7 @@ describe('a send while Resume is on its way', () => {
       expect(sentNames(1)).toEqual([])
       fireEvent.change(input(), { target: { value: 'and the tests' } })
       fireEvent.click(screen.getByTestId('apart-message-back'))
-      expect(input().value).toBe('deploy it and the tests')
+      expect(input().value).toBe('deploy it\n\nand the tests')
       expect(chips()).toHaveLength(1)
       expect(screen.queryByTestId('apart-message')).toBeNull()
     })
@@ -1132,12 +1132,12 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     await mountRunning()
     fireEvent.change(input(), { target: { value: 'typed' } })
     await click(screen.getByTestId('session-node-close'))
-    await vi.waitFor(() => expect(input().value).toBe('then the docs\nand the tests then the notes typed'))
+    await vi.waitFor(() => expect(input().value).toBe('then the docs\nand the tests\n\nthen the notes\n\ntyped'))
     expect(chips().map((chip) => chip.getAttribute('data-kind'))).toEqual(['image', 'file'])
     // In the storage at once: main has them no more.
-    expect(localStorage.getItem(`worfy.draft:node:${PROJECT.id}/${NODE}`)).toBe('then the docs\nand the tests then the notes typed')
+    expect(localStorage.getItem(`worfy.draft:node:${PROJECT.id}/${NODE}`)).toBe('then the docs\nand the tests\n\nthen the notes\n\ntyped')
     await submit()
-    await vi.waitFor(() => expect(sentTexts()).toEqual(['then the docs\nand the tests then the notes typed']))
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['then the docs\nand the tests\n\nthen the notes\n\ntyped']))
     // The image's bytes are read back from main's copy first.
     expect((called('agent.send')[0] as { attachments: Attachment[] }).attachments).toMatchObject([{ name: 'a.png', data: 'AAAA' }, { name: 'b.txt' }])
   })
@@ -1206,6 +1206,14 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     await click(screen.getByTestId('session-node-close'))
     await click(screen.getByTestId('end-tasks-confirm'))
     expect(called('sessions.close')).toHaveLength(2)
+    await answer({ ok: true, value: { messages: [] } })
+  })
+
+  it('Close without a question takes no second press either: one that came late would name a Session that is gone', async () => {
+    const answer = holdClose()
+    await mountRunning()
+    for (let press = 0; press < 2; press += 1) await click(screen.getByTestId('session-node-close'))
+    expect(called('sessions.close')).toHaveLength(1)
     await answer({ ok: true, value: { messages: [] } })
   })
 

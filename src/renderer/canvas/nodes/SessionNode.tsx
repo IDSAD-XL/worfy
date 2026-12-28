@@ -227,9 +227,6 @@ const productSessionLabel = (title: string): string => {
 /** What a Product Session's Node is called before its Session has an id, where a plain one says «New session». */
 const NEW_PRODUCT_SESSION = 'New Product Session'
 
-/** The field of a Node has one line: a space parts the texts in it. */
-const BETWEEN = ' '
-
 /** A drag that carries files, not text or a Node. */
 const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
 
@@ -686,7 +683,7 @@ function LiveSessionNode({
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
     const back = whereBack(draftId, text, lost)
-    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier, between: BETWEEN })
+    const marked = giveBack(back, { text, chips: attached, turn: outgoing.turn, lost, earlier })
     outgoing.settle()
     if (!failure.named) setProblem(!lost ? failure.problem : text !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
@@ -765,9 +762,9 @@ function LiveSessionNode({
     void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
       setClosing(false)
       setAsksToEnd(false)
-      if (result.ok) returnQueue(draftId, result.value?.messages.map(({ text, attachments }) => ({ text, chips: attachments.map(({ attachment, ref }) => chipOf({ attachment, ref })) })) ?? waiting, BETWEEN)
+      if (result.ok) returnQueue(draftId, result.value?.messages.map(({ text, attachments }) => ({ text, chips: attachments.map(({ attachment, ref }) => chipOf({ attachment, ref })) })) ?? waiting)
       else {
-        if (LINK_LOST_ANSWER.test(result.error)) returnQueue(draftId, waiting, BETWEEN, true)
+        if (LINK_LOST_ANSWER.test(result.error)) returnQueue(draftId, waiting, true)
         setProblem(result.error)
       }
     })
@@ -913,7 +910,7 @@ function LiveSessionNode({
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
-      <ApartMessages draft={draftId} between={BETWEEN} compact />
+      <ApartMessages draft={draftId} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
         {/* Several lines when a message of the Session view's field came back from the queue: one line would lose their ends. */}
         <textarea

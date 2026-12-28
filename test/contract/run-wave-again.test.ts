@@ -513,6 +513,13 @@ describe('A Wave that comes back with the queue of before a restart (worfy-polis
     expect(w.bound.filter(([, epic]) => epic === 'alpha')).toHaveLength(1)
   })
 
+  it('the click puts the mark on the message that waits, so the next run of worfy knows it', async () => {
+    const w = await world()
+    await w.run()
+    await w.run('beta')
+    expect(w.session().queued().items).toMatchObject([{ text: BETA, wave: 'beta' }])
+  })
+
   it('taken out of the queue it is never bound, and the next click sends', async () => {
     const w = await world()
     await givenBack(w)
