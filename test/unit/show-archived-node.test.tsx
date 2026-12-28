@@ -468,6 +468,22 @@ describe('a Node main does not bring back (worfy-polish ticket 542)', () => {
     expect(useCanvasRequests.getState().focus).toBeNull()
   })
 
+  it('Resume in the Session view: the Session opens there all the same, and a toast says why its Node stays hidden', async () => {
+    main.nodes = [sessionNode({ archived: null, hidden: true })]
+    refusal = 'layout.apply: Mini is unreachable'
+    const navigation = await import('../../src/renderer/session/navigation')
+    navigation.setView('session')
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    acceptLayoutState(state())
+    render(<HistoryPopover project={LIST.projects[0]!} onClose={() => undefined} />)
+    const resume = within(await screen.findByTestId('history-session')).getByTestId('history-resume')
+    await waitFor(() => expect(resume).not.toHaveProperty('disabled', true))
+    fireEvent.click(resume)
+    await waitFor(() => expect(navigation.useNavigation.getState().opened[PROJECT_ID]).toEqual({ nodeId: 'node-s', projectId: PROJECT_ID }))
+    expect(await said()).toEqual([['error', PROJECT_ID, 'Could not show the Session on the Canvas: Mini is unreachable']])
+  })
+
   it.each([
     ['archived', () => [sessionNode()]],
     ['of a Session with no Node yet', () => []],

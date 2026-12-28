@@ -907,8 +907,12 @@ describe('"Check yourself" of a Code story (worfy-polish ticket 542)', () => {
     const off = await draw(true)
     expectInactive(off)
     expectInactive(screen.getByRole('button', { name: 'Check' }))
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to question 1' }).readOnly).toBe(true)
+    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to question 1' })
+    expect(field.readOnly).toBe(true)
     fireEvent.click(off)
+    // Text typed before the level became read-only: the keys check it no more than the button does.
+    fireEvent.change(field, { target: { value: 'They add.' } })
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true })
     await act(async () => undefined)
     expect(screen.queryByTestId('self-check-answer')).toBeNull()
     expect(fake.sent.filter((channel) => channel === 'stories.selfCheck' || channel === 'stories.markRead')).toEqual([])
