@@ -94,6 +94,8 @@
   background: var(--selected);
 }
 .w-acc-row:focus-visible,
+.w-acc__heading:focus-visible,
+.w-by-use:focus-visible,
 .w-acc-group__title button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -237,4 +239,81 @@
   min-height: 17px;
   font-size: var(--text-12);
   color: var(--text-muted);
+}
+
+/* ── Accept by use (ByUse.tsx): the cards above the panes ── */
+.w-acc--by-use {
+  overflow: hidden auto;
+}
+.w-acc--by-use > .w-acc__panes {
+  flex: 1 0 440px;
+}
+.w-by-use-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.w-by-use {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+.w-by-use__title {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.w-by-use .w-acc-pane__subtitle {
+  margin-bottom: 0;
+}
+.w-by-use__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-by-use__items li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.w-by-use__items .w-choice__text,
+.w-by-use__stays {
+  overflow-wrap: anywhere;
+}
+.w-by-use__stays {
+  min-width: 0;
+  padding: 3px 0;
+}
+.w-by-use__ref {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.w-by-use__reason {
+  color: var(--text-muted);
+}
+.w-by-use__wrong {
+  flex: none;
+  padding-block: 3px;
+  font-size: inherit;
+  line-height: inherit;
+}
+.w-by-use__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }

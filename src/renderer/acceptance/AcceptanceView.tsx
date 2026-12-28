@@ -12,15 +12,16 @@
 // names the platform of the window's Machine and the commit of its build, from its `hello` (`linked.state`); an item
 // whose `needs:` names another platform shows the build of the Linked machine of that platform, or that none is
 // connected (src/shared/acceptance/linked-build.ts). A worfy there without the Acceptance view is told to be updated.
+//
+// Above the panes stand the cards of "Accept by use" (ByUse.tsx, worfy-guided-acceptance ticket 08); with one, the whole
+// view scrolls and the panes keep a height of their own.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { linkedBuildLine, linkedCommit, olderWorfyText, type BuildMachine } from '../../shared/acceptance/linked-build'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { MAIN_WAITS_FOR_CI, NO_UPDATE_CHECK, UPDATE_NOT_HERE, type AcceptanceGroupName, type AcceptanceItemRow, type AcceptanceRow, type AcceptanceSent, type AcceptanceStable, type AcceptanceTicket } from '../../shared/ipc/acceptance'
 import { MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform, type OwnerCheckVerdict } from '../../shared/projects/action-templates'
-import type { EvidenceItem } from '../../shared/workflow/types'
 import { evidenceCommitOf } from '../../shared/workflow/evidence'
-import { markdownText } from '../../shared/markdown/visible-text'
 import { ticketPrsOf, type WorkflowModel } from '../../shared/workflow/types'
 import { useProjectRepos } from '../canvas/badges/use-checks'
 import { ticketTitle } from '../canvas/epic-layout'
@@ -40,8 +41,10 @@ import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
 import { evidenceRepoOf, ticketPrUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { ByUseCards } from './ByUse'
+import { plainText, shownText } from './item-text'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
-import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
+import { GROUP_TITLES, jumped, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
 import './acceptance.css'
 
 /** Why Fail is inactive with an empty comment. */
@@ -66,17 +69,9 @@ function listKey(event: KeyboardEvent, frame: HTMLElement | null): 1 | -1 | null
   const target = event.target
   if (target instanceof Element && target !== document.body && target !== document.documentElement && !frame.contains(target)) return null
   if (target instanceof HTMLElement && (target.isContentEditable || target.closest('textarea, input, select, [role="listbox"]') !== null || layerOf(target) !== null)) return null
+  // The keys of a card of "Accept by use" move no row below it.
+  if (target instanceof Element && target.closest('.w-by-use-list') !== null) return null
   return event.key === 'ArrowDown' ? 1 : -1
-}
-
-/** The item's text without the manual mark it starts with: the pane says "manual" itself. Sent as it is, never so. */
-function shownText(item: EvidenceItem): string {
-  return item.manual ? item.text.replace(/^\([^)]*\)\s*/, '') : item.text
-}
-
-/** The item as plain text, without the manual mark and the markdown markers: the list row and the Evidence matrix. */
-function plainText(item: EvidenceItem): string {
-  return markdownText(shownText(item)).replace(/\s+/g, ' ').trim()
 }
 
 /** The short line under a row of the list: the item's text, the Ticket's reason, or the words of the last fail. */
@@ -378,11 +373,13 @@ function TicketPane({ ticket }: { ticket: AcceptanceTicket }) {
 }
 
 export function AcceptanceView() {
-  const { state, error: failed, selected } = useAcceptance()
+  const { state, error: failed, selected, jump } = useAcceptance()
   const elsewhere = useWindowMachineName()
   // A worfy on the window's Linked machine older than the view has no `acceptance.get`: say to update it there.
   const error = failed === null || elsewhere === null ? failed : (olderWorfyText('acceptance.get', failed, elsewhere) ?? failed)
   const frame = useRef<HTMLDivElement>(null)
+  const cards = state?.byUse ?? []
+  const withCards = cards.length > 0
   const row = (state?.groups ?? []).flatMap((group) => group.rows).find((each) => rowKey(each) === selected)
   // The model of the selected row's Project, kept while the rows of that Project are walked, and open only while the view
   // is on screen: an open model fetches the Project's main branch (src/main/workflow/watch.ts).
@@ -401,21 +398,31 @@ export function AcceptanceView() {
   }, [])
   useEffect(() => {
     const item = frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]')
-    item?.scrollIntoView?.({ block: 'nearest' })
+    // With cards above the panes the view scrolls as a whole: it opens on them, and only a row the owner chose, or came to by a decision, moves it.
+    if (jump || !withCards) item?.scrollIntoView?.({ block: 'nearest' })
+    if (jump) jumped()
     // The focus in the list follows the selection, so Enter on it never selects the row left behind.
-    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus()
-  }, [selected])
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus({ preventScroll: true })
+  }, [selected, jump, withCards])
   // A decision takes its buttons away, and its line in the Ticket the row: the selected row has the focus next, so ↑, ↓ and Tab go on from it.
   useKeptFocus({
-    in: '.w-acc',
+    // Not of the cards above: ByUseCards sends the focus on from card to card itself.
+    in: '.w-acc__panes',
     or: () => ['.w-acc-row[data-selected="true"]', '.w-acc-group__title button', '.w-acc__heading'].map((each) => frame.current?.querySelector<HTMLElement>(each)).find((each) => each != null),
   })
   const empty = state !== null && state.groups.every((group) => group.rows.length === 0)
   const unread = state?.unread ?? []
   return (
-    <div ref={frame} className="w-acc" data-testid="acceptance-view">
-      <h1 className="w-acc__heading" tabIndex={-1}>Acceptance</h1>
+    <div ref={frame} className={withCards ? 'w-acc w-acc--by-use' : 'w-acc'} data-testid="acceptance-view">
+      <h1 className="w-acc__heading" tabIndex={-1}>
+        Acceptance
+      </h1>
       {error !== null ? <p className="w-acc-error">{error}</p> : null}
+      <ByUseCards
+        cards={cards}
+        focusWords={() => frame.current?.querySelector<HTMLElement>('.w-acc-decision__words')?.focus()}
+        focusList={() => (frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]') ?? frame.current?.querySelector<HTMLElement>('.w-acc__heading'))?.focus()}
+      />
       {state === null && error === null ? <p className="w-acc-muted">Reading the Tickets…</p> : null}
       {unread.map(({ projectId, projectName, reason }) => (
         <p key={projectId} className="w-acc-error" data-testid="acceptance-unread">

@@ -43,6 +43,8 @@ export interface AcceptanceStore {
   error: string | null
   /** The key of the selected row (rowKey); null before there is one. */
   selected: string | null
+  /** The owner chose the row (a click, an arrow, focusAcceptance) or came to it by a decision, and the view has not scrolled to it yet. A row selected in place of one that went is not chosen. */
+  jump: boolean
   /** The groups the owner opened (In work, Older) or closed. */
   open: Readonly<Record<AcceptanceGroupName, boolean>>
   /** Rows whose decision main has not answered yet: their Pass and Fail are inactive, so no second one goes. */
@@ -73,7 +75,7 @@ export const GROUP_TITLES: Readonly<Record<AcceptanceGroupName, string>> = {
 /** In work and Older stay closed until the owner opens them (spec, "Groups"). */
 const OPEN: Readonly<Record<AcceptanceGroupName, boolean>> = { ready: true, update: true, waits: true, failed: true, work: false, older: false }
 
-export const useAcceptanceStore = create<AcceptanceStore>(() => ({ state: null, error: null, selected: null, open: OPEN, sending: {}, sentHere: {}, refused: {}, lost: {}, typed: {} }))
+export const useAcceptanceStore = create<AcceptanceStore>(() => ({ state: null, error: null, selected: null, jump: false, open: OPEN, sending: {}, sentHere: {}, refused: {}, lost: {}, typed: {} }))
 
 const ticketKey = ({ projectId, epic, num }: AcceptanceRow['ticket']): string => `${projectId}\n${epic}\n${num}`
 
@@ -278,7 +280,7 @@ export function useAcceptanceKnown(): boolean {
 }
 
 export function selectRow(key: string): void {
-  useAcceptanceStore.setState({ selected: key })
+  useAcceptanceStore.setState({ selected: key, jump: true })
 }
 
 /** ↑ (-1) or ↓ (1) along the shown rows; stops at the ends. */
@@ -305,10 +307,15 @@ export function focusAcceptance(target: { projectId: string; epic: string; num: 
   for (const group of state?.groups ?? []) {
     const row = group.rows.find((each) => each.ticket.projectId === target.projectId && each.ticket.epic === target.epic && each.ticket.num === target.num && (target.item === undefined || (each.kind === 'item' && each.item.index === target.item)))
     if (row === undefined) continue
-    useAcceptanceStore.setState((store) => ({ open: { ...store.open, [group.group]: true }, selected: rowKey(row) }))
+    useAcceptanceStore.setState((store) => ({ open: { ...store.open, [group.group]: true }, selected: rowKey(row), jump: true }))
     return true
   }
   return false
+}
+
+/** The view has shown the row the owner chose. */
+export function jumped(): void {
+  useAcceptanceStore.setState({ jump: false })
 }
 
 /** Where the owner checked: the platform, the copy and its commit (`-` when not known). */
@@ -358,7 +365,7 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
     const sentHere = marked === null && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
     const typed = !result.ok ? unsent : typedFor(store, row)?.words.trim() === words ? withWords(store, row, '') : store.typed
-    return { ...rest, sentHere, typed, selected: store.selected === key ? next : store.selected }
+    return { ...rest, sentHere, typed, ...(store.selected === key ? { selected: next, jump: true } : {}) }
   })
 }
 

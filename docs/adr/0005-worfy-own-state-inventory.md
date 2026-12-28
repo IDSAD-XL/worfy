@@ -423,3 +423,11 @@ worfy ничего не пишет в репозитории Project-ов — н
   (`silence`). В `assistant/window.json` у сообщения новые необязательные поля `waiting` и `steps`; версия worfy старше этой их
   не замечает и папку не читает. Linked machine пары получает по каналу `assistantHome.steps` только имя, состояние и время шага,
   без команд и вывода, и у себя их не хранит.
+- 2026-12-28 — `worfy-guided-acceptance` Ticket 08: два новых файла. `<WORFY_DATA_DIR>/stable-builds.json` — какими сборками Stable
+  copy пользовались и в какие местные дни: commit и дни, когда окно worfy получало фокус. Пишет только упакованная Stable copy,
+  `src/main/acceptance/stable-builds.ts` через `src/main/storage/json-file.ts`, раз в день на сборку; дни старше 90 удаляются, если worfy пользовались в
+  последние 30 дней; дни неверных часов остаются и не считаются.
+  Файл испорчен — отложен рядом, счёт с начала; задним числом история не заполняется. `<Project data folder>/acceptance-by-use.json` —
+  ответы «Not yet» на карточки «Accept by use»: Epic, день, с которого карточка может вернуться, и номера Ticket-ов, сделанных к
+  тому времени; пишет только `src/main/acceptance/not-yet-store.ts`. Текста пунктов и слов владельца в обоих нет. Что Epic есть
+  в сборке, worfy читает из git и нигде не хранит.

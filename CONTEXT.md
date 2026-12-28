@@ -184,6 +184,10 @@ _Avoid_: AI review, LLM review, ревью ллмкой, auto review, human revi
 Вид ручных пунктов Ticket-ов всех Project-ов Machine, которые ждут проверки владельца, и Ticket-ов, которые ждут его решения, с их Evidence и Stable copy; решение Pass или Fail уходит Orchestrator-у Project-а, и строку `owner-check` в Ticket пишет skill `owner-check` Harness-а, не worfy. Вкладка Acceptance окна, её tooltip — «Checks that wait for you». Не Human review: та Stage ждёт решения ревью на GitHub до merge, Acceptance читает Evidence ручных пунктов, обычно после merge ([страница Feature](docs/features/acceptance.md)).
 _Avoid_: приёмка (как имя вида), review queue, inbox; accepted (так говорят о принятом владельцем spec-е Epic-а)
 
+**Accept by use**:
+Предложение владельцу одним щелчком закрыть проверки Epic-а самой worfy, который не меньше 14 дней в его Stable copy, при использовании worfy не меньше чем в 7 из них, без Fail и без открытой доработки. Карточка в виде Acceptance; сама worfy ничего не закрывает, а в строке `owner-check` всегда стоит «accepted by use, not checked» — это не проверка. Пункты о другой машине, решении, безопасности, деньгах, ручной подготовке и потере данных остаются владельцу ([страница Feature](docs/features/acceptance.md)).
+_Avoid_: автоприёмка, auto-accept, принято по умолчанию
+
 **Delegated check**:
 Строка `owner-check` под ручным пунктом Ticket-а, которую Orchestrator пишет по поручению владельца после своей проверки; в самой строке сказано, что проверку поручил владелец, на какой копии и что именно проверено. Отличает её от проверки владельца только этот текст: вид Acceptance показывает её так же.
 _Avoid_: автоприёмка, самоприёмка, auto-accept

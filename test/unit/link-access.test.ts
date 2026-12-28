@@ -136,6 +136,8 @@ describe('the initial marks', () => {
     }
     // The Health check report of this Machine and its changes (worfy-auth-check ticket 03).
     expect(local).toEqual(expect.arrayContaining(['firstRun.health', 'firstRun.reportChanged']))
+    // "Accept by use" speaks of the days worfy was used on this Machine (worfy-guided-acceptance ticket 08).
+    expect(local).toEqual(expect.arrayContaining(['acceptance.byUseAccept', 'acceptance.byUseNotYet']))
   })
 
   // worfy-link ticket 11: "Add project" on a Linked machine runs every step of the connection on
