@@ -72,7 +72,7 @@ afterEach(() => {
 
 /**
  * The launcher over the Orchestrator's Session, which plays `played`; `replace` starts another Session in its place.
- * `ownWord` — the Project's Masking replaces that word, and the "Run wave" template has it.
+ * `ownWord` — the Project's Masking replaces that word, and both templates have it.
  */
 async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?: string) {
   const releases = new FakeReleases()
@@ -92,7 +92,7 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
   const view = (): OrchestratorView => ({ projectId: PROJECT, nodeId: 'o', sessionId: session.id, state: session.state, error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
   const deps: LaunchDeps = {
     projectRoot: () => scratch,
-    settings: () => ({ actionTemplates: { ...DEFAULT_ACTION_TEMPLATES, gateQueue: GATE, ...(ownWord === undefined ? {} : { runWave: `/epic-wave {tickets} {epic} for ${ownWord}` }) } }),
+    settings: () => ({ actionTemplates: { ...DEFAULT_ACTION_TEMPLATES, gateQueue: GATE, ...(ownWord === undefined ? {} : { runWave: `/epic-wave {tickets} {epic} for ${ownWord}`, gateQueue: `${GATE} for ${ownWord}` }) } }),
     branch: () => Promise.resolve('main'),
     workflow: (root) => Promise.resolve({ root, epics: [], tickets: [ticket('alpha'), ticket('beta')], error: null, branchErrors: [] }),
     sessions: { create: () => { throw new Error('no Session Node here') } },
@@ -385,6 +385,14 @@ describe('Process gate queue again while the last one is under way (worfy-polish
     w.endTurn()
     await w.idle()
     await expect(w.gate()).rejects.toThrow('The last gate queue still has background tasks at work: "Look into the flaky test" and 1 more. Wait for them to end, or ask the Orchestrator to stop them')
+  })
+
+  it('a text Masking changed is known in the queue', async () => {
+    const w = await world(undefined, 'Zorblax')
+    w.session().send('Look at the flaky test')
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()[0]).not.toContain('Zorblax')
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('queued'))
   })
 
   it('a refusal by the role holds nothing: the next click asks again', async () => {
