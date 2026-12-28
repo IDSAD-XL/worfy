@@ -4,8 +4,10 @@
 // dragged ones do, also when a Layout arrives; at its end they land as dropped Nodes do, clear of the others, in one
 // operation and one step of ⌘Z (`land` of Canvas.tsx).
 //
-// A series ends NUDGE_REST_MS after its last press, and at once with any other key — the ⌘ of ⌘Z, so main has answered by
-// the Z and the undo finds its step — a press of the mouse, the window losing the focus, or the Canvas going away with its Project.
+// A series ends NUDGE_REST_MS after its last press, and at once with any other key — the ⌘ of ⌘Z, so the move is sent
+// before the undo, which waits for main's answer to it (History.after) — a press of the mouse, the window losing the
+// focus, or the Canvas going away with its Project. While a button of the mouse is down the arrows move nothing: a drag
+// has the Node then, and a series beside it would later take the Node away from where it was dropped.
 //
 // Only an arrow pressed on the Node itself, or on the rectangle around a selection, moves Nodes: React Flow also hears
 // the arrows of a menu or a button inside a Node, and those are the control's own. A locked Node, a pinned one and a
@@ -41,6 +43,8 @@ export function useArrowNudge({ wrapper, flow, setNodes, mayMove, land }: ArrowN
   const pressed = useRef<{ own: boolean } | null>(null)
   const series = useRef<Series>(new Map())
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /** Whether a button of the mouse is down. */
+  const held = useRef(false)
   // The listeners and the timer outlive the render they were made in.
   const latest = useRef({ mayMove, land })
   useLayoutEffect(() => {
@@ -78,7 +82,7 @@ export function useArrowNudge({ wrapper, flow, setNodes, mayMove, land }: ArrowN
         if (event.key !== 'Shift') end()
         return
       }
-      const own = event.target instanceof Element && MOVES.some((name) => (event.target as Element).classList.contains(name)) && wrapper.current?.contains(event.target) === true
+      const own = !held.current && event.target instanceof Element && MOVES.some((name) => (event.target as Element).classList.contains(name)) && wrapper.current?.contains(event.target) === true
       if (!own) end()
       const now = { own }
       pressed.current = now
@@ -87,13 +91,34 @@ export function useArrowNudge({ wrapper, flow, setNodes, mayMove, land }: ArrowN
         if (pressed.current === now) pressed.current = null
       }, 0)
     }
+    const onDown = () => {
+      held.current = true
+      end()
+    }
+    const onUp = () => {
+      held.current = false
+    }
+    // The release over the page of a Browser is that page's: the next move back here tells of it.
+    const onMove = (event: PointerEvent) => {
+      if (event.buttons === 0) held.current = false
+    }
+    const onBlur = () => {
+      held.current = false
+      end()
+    }
     window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('pointerdown', end, true)
-    window.addEventListener('blur', end)
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onUp, true)
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('pointerdown', end, true)
-      window.removeEventListener('blur', end)
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onUp, true)
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('blur', onBlur)
     }
   }, [end, wrapper])
 

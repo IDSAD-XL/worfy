@@ -182,6 +182,7 @@ const shownAt = (id: string): string => flowNode(id).style.transform
 const endSeries = () =>
   act(async () => {
     window.dispatchEvent(new Event('pointerdown'))
+    window.dispatchEvent(new Event('pointerup'))
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
@@ -314,6 +315,69 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     expect(shownAt('n')).toBe('translate(5px,0px)')
     await endSeries()
     expect(sent).toEqual([{ op: 'move', id: 'n', x: 5, y: 0 }])
+  })
+
+  it('an arrow pressed while the mouse drags the Node moves nothing: the Node is saved once, where it was dropped', async () => {
+    const { sent } = await open('arrows-0009', [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    const mouse = (type: string, at: number, target: EventTarget = window) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: PANE_ORIGIN + at, clientY: PANE_ORIGIN + 5 })
+      // d3-drag reads the window of the event, which jsdom does not take from the init.
+      Object.defineProperty(event, 'view', { value: window })
+      return act(async () => void target.dispatchEvent(event))
+    }
+    await act(async () => void flowNode('n').dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    await mouse('mousedown', 5, flowNode('n'))
+    await mouse('mousemove', 7)
+    await mouse('mousemove', 87)
+    await presses('n', 'ArrowDown', 2)
+    await mouse('mousemove', 327)
+    expect(sent).toEqual([])
+    await act(async () => void window.dispatchEvent(new Event('pointerup')))
+    await mouse('mouseup', 327)
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 320, y: 0 }])
+    await new Promise((resolve) => setTimeout(resolve, NUDGE_REST_MS + 200))
+    expect(sent).toHaveLength(1)
+    expect(shownAt('n')).toBe('translate(320px,0px)')
+    // The button is up: the keys move the Node again, from there.
+    await presses('n', 'ArrowDown', 1)
+    await endSeries()
+    expect(sent.at(-1)).toEqual({ op: 'move', id: 'n', x: 320, y: 5 })
+  })
+
+  it.each([
+    ['the release goes to another program', () => new Event('blur')],
+    ['the system takes the pointer away', () => new Event('pointercancel')],
+    ['a page of a Browser hears the release', () => Object.defineProperty(new Event('pointermove'), 'buttons', { value: 0 })],
+  ])('a button whose release the window did not hear does not keep the arrows off: %s', async (name, over) => {
+    const { sent } = await open(`arrows-0010-${name.length}`, [node('n', 'note', 0, { text: '' })])
+    await select('n')
+    await act(async () => void window.dispatchEvent(new Event('pointerdown')))
+    await presses('n', 'ArrowRight', 1)
+    expect(shownAt('n')).toBe('translate(0px,0px)')
+    await act(async () => void window.dispatchEvent(over()))
+    await presses('n', 'ArrowRight', 1)
+    await endSeries()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 5, y: 0 }])
+  })
+
+  it('an arrow pressed on the rectangle around a selection moves the whole selection', async () => {
+    const { sent } = await open('arrows-0011', [node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' })])
+    // A rectangle drawn over both Notes, from the empty plane: React Flow then puts its box around the selection.
+    const pane = document.querySelector('.react-flow__pane')!
+    const pointer = (type: string, at: { x: number; y: number }) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.x, clientY: at.y })
+      return act(async () => void pane.dispatchEvent(Object.assign(event, { pointerType: 'mouse', isPrimary: true, pointerId: 1 })))
+    }
+    await pointer('pointerdown', { x: 150, y: 150 })
+    await pointer('pointermove', { x: 500, y: 300 })
+    await pointer('pointermove', { x: 900, y: 400 })
+    await pointer('pointerup', { x: 900, y: 400 })
+    const rect = document.querySelector('.react-flow__nodesselection-rect')
+    expect(rect).not.toBeNull()
+    await press(rect!, 'ArrowDown')
+    await endSeries()
+    expect(sent).toEqual([{ op: 'moveMany', moves: [{ id: 'n', x: 0, y: 5 }, { id: 'm', x: 400, y: 5 }] }])
   })
 
   it("a move main refuses puts the Node back at main's place", async () => {

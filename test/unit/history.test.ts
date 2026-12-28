@@ -166,6 +166,21 @@ describe('history: the stack', () => {
     expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
   })
 
+  it('a change made after the undo was asked for does not hold it (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const undone = history().undo()
+    const later = applyRecorded(PROJECT, { op: 'move', id: 'b', x: 900, y: 0 }, { ...channel, send: async (op) => (await waiting, send(op)) })
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+    release()
+    await later
+    expect(nodeOf('b')).toMatchObject({ x: 900 })
+  })
+
   it('a change that fails altogether does not hold the undo', async () => {
     note('a')
     await user({ op: 'move', id: 'a', x: 50, y: 50 })
@@ -1063,6 +1078,32 @@ describe('history: one gesture, one step', () => {
     expect(history().canRedo).toBe(false)
     expect(await history().undo()).toBe(true)
     expect(nodeOf('a')).toMatchObject({ x: 0 })
+  })
+
+  it('also when the gesture sends its next part after that step (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const slow: LayoutChannel = { send: async (op) => (await waiting, send(op)), layout: () => layout() }
+    let next: () => void = () => undefined
+    const other = new Promise<void>((resolve) => (next = resolve))
+    let sending: () => void = () => undefined
+    const second = new Promise<void>((resolve) => (sending = resolve))
+    const gesture = grouped(async (group) => {
+      await user({ op: 'move', id: 'a', x: 0, y: 200 }, group)
+      await other
+      const part = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 400 }, slow, group)
+      sending()
+      await part
+    })
+    await user({ op: 'move', id: 'b', x: 900, y: 0 })
+    next()
+    await second
+    expect(await history().undo()).toBe(true)
+    expect([nodeOf('a')?.y, nodeOf('b')?.x]).toEqual([200, 600])
+    release()
+    await gesture
   })
 
   it('a step recorded after its gesture closed is still a step', async () => {
