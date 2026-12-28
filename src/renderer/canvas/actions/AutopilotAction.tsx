@@ -253,14 +253,14 @@ function settleEdits(state: AutopilotState): void {
   })
 }
 
-/** Keeps an edit of the run's queue that waits for the end of the Wave (`add` or `remove` one Epic), or drops a waiting addition (`unadd`). */
-function noteEdit(state: AutopilotState, kind: 'add' | 'remove' | 'unadd', epic: string): void {
+/** Keeps an edit of the run's queue that waits for the end of the Wave (`add` or `remove` one Epic), or drops the one of the Epic that waits (`drop`). */
+function noteEdit(state: AutopilotState, kind: 'add' | 'remove' | 'drop', epic: string): void {
   useAutopilotStore.setState(({ edits }) => {
     const own = edits[state.projectId] ?? { run: state.run ?? null, add: [], remove: [] }
     const without = (list: readonly string[]) => list.filter((each) => each !== epic)
-    const changed =
-      kind === 'add' ? { ...own, add: [...without(own.add), epic] } : kind === 'remove' ? { ...own, remove: [...without(own.remove), epic] } : { ...own, add: without(own.add) }
-    return { edits: { ...edits, [state.projectId]: changed } }
+    const add = kind === 'add' ? [...without(own.add), epic] : kind === 'drop' ? without(own.add) : own.add
+    const remove = kind === 'remove' ? [...without(own.remove), epic] : kind === 'drop' ? without(own.remove) : own.remove
+    return { edits: { ...edits, [state.projectId]: { ...own, add, remove } } }
   })
 }
 
@@ -475,7 +475,7 @@ function queueToast(projectId: string, kind: 'info' | 'success' | 'error', text:
 }
 
 /**
- * "Add to queue" and "Remove from queue" of "⋯": `autopilot.queue` with one Epic. The state main answers is taken;
+ * "Add to queue", "Remove from queue" and "Keep in queue" of "⋯": `autopilot.queue` with one Epic. The state main answers is taken;
  * an edit it does not show made waits for the end of the Wave and is kept (noteEdit) with the toast "… · applies
  * after this Wave". Resolves to main's refusal, which an error toast says too.
  */
@@ -486,14 +486,19 @@ async function editQueue(projectId: string, edit: AutopilotQueueEdit): Promise<s
     queueToast(projectId, 'error', reason)
     return reason
   }
-  // A waiting addition taken back: main dropped it, and the queue never had it.
-  const takenBack = edit.remove !== undefined && (useAutopilotStore.getState().edits[projectId]?.add.includes(edit.remove) ?? false)
+  // A waiting addition taken back: main dropped it, and the queue never had it. Or a waiting removal: the Epic never left.
+  const waiting = useAutopilotStore.getState().edits[projectId] ?? NO_EDITS
+  const takenBack = edit.remove !== undefined && waiting.add.includes(edit.remove)
+  const kept = edit.add !== undefined && waiting.remove.includes(edit.add)
   take(result.value)
   // The newest state: an `autopilot.changed` with the change made may have come before this answer.
   const state = useAutopilotStore.getState().byProject[projectId] ?? result.value
   const queue = (state.queue ?? []).map((each) => each.epic)
   if (edit.add !== undefined) {
-    if (queue.includes(edit.add)) queueToast(projectId, 'success', `Added ${edit.add} to the queue`)
+    if (kept && queue.includes(edit.add)) {
+      noteEdit(state, 'drop', edit.add)
+      queueToast(projectId, 'success', `${edit.add} stays in the queue`)
+    } else if (queue.includes(edit.add)) queueToast(projectId, 'success', `Added ${edit.add} to the queue`)
     else {
       noteEdit(state, 'add', edit.add)
       queueToast(projectId, 'info', `Added ${edit.add} to the queue · ${AFTER_THIS_WAVE}`)
@@ -501,7 +506,7 @@ async function editQueue(projectId: string, edit: AutopilotQueueEdit): Promise<s
   }
   if (edit.remove !== undefined) {
     if (takenBack) {
-      noteEdit(state, 'unadd', edit.remove)
+      noteEdit(state, 'drop', edit.remove)
       queueToast(projectId, 'success', `${edit.remove} will not join the queue`)
     } else if (!queue.includes(edit.remove)) queueToast(projectId, 'success', `Removed ${edit.remove} from the queue`)
     else {
@@ -515,6 +520,7 @@ async function editQueue(projectId: string, edit: AutopilotQueueEdit): Promise<s
 /** The titles of the queue's items of "⋯". */
 const addToQueueTitle = (epic: string, running: string): string => `Run ${epic} after the queue of the Autopilot over ${running}: it joins the end of the queue between Waves`
 const removeFromQueueTitle = (epic: string): string => `Take ${epic} out of the Autopilot queue before it starts: between Waves`
+const keepInQueueTitle = (epic: string): string => `Leave ${epic} at its place in the Autopilot queue: it does not leave after this Wave`
 const QUEUE_FULL_TITLE = `The queue holds ${MAX_QUEUE_EPICS} Epics at most`
 const RUN_ALL_ACCEPTED_TITLE = 'Autopilot over the accepted Epics, one after another: the Start Autopilot window lists them first'
 
@@ -833,7 +839,7 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
     disabled: readOnly !== null || pending === 'force',
     run: () => stop(projectId, 'force'),
   }
-  // The queue of the Project's run (ticket 17): "Add to queue" or "Remove from queue" while it goes on; "Run all
+  // The queue of the Project's run (ticket 17): "Add to queue", "Remove from queue" or "Keep in queue" while it goes on; "Run all
   // accepted" while none does. Not on a frame drawn only for its Run history.
   const queueItems: ActionMenuItem[] = []
   // The frame of an Epic with nothing left keeps Run history alone.
@@ -854,6 +860,14 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
       testId: 'action-queue-remove',
       disabled: readOnly !== null,
       run: () => editQueue(projectId, { remove: epic.epic }),
+    })
+  } else if (edit === 'keep') {
+    queueItems.push({
+      label: 'Keep in queue',
+      title: readOnly ?? keepInQueueTitle(epic.epic),
+      testId: 'action-queue-keep',
+      disabled: readOnly !== null,
+      run: () => editQueue(projectId, { add: epic.epic }),
     })
   } else if (edit === null && !running) {
     const usable = model !== undefined && model.error === null ? model : null

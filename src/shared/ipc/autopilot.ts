@@ -546,13 +546,14 @@ export function queueTitle(state: QueueView, edits: QueueEdits): string | null {
 
 /**
  * What "⋯" of the frame of `epic` offers for the queue of the Project's run (worfy-autopilot-queue ticket 17):
- * `add` for an Epic outside it, `remove` for one not started or whose adding waits; nothing for the Epic running
- * or finished, a removal that waits, without a run that goes on, and once a Stop was asked (main refuses then).
+ * `add` for an Epic outside it, `remove` for one not started or whose adding waits, `keep` for one whose removal
+ * waits (worfy-polish ticket 570); nothing for the Epic running or finished, without a run that goes on, and once a
+ * Stop was asked (main refuses then).
  */
-export function queueAction(state: QueueView | undefined, epic: string, edits: QueueEdits): 'add' | 'remove' | null {
+export function queueAction(state: QueueView | undefined, epic: string, edits: QueueEdits): 'add' | 'remove' | 'keep' | null {
   if (state === undefined || state.status === 'stopped' || state.stopping === true) return null
   if (edits.add.includes(epic)) return 'remove'
-  if (edits.remove.includes(epic)) return null
+  if (edits.remove.includes(epic)) return 'keep'
   const entry = (state.queue ?? []).find((each) => each.epic === epic)
   if (entry === undefined) return state.epic === epic ? null : 'add'
   return entry.status === 'next' ? 'remove' : null

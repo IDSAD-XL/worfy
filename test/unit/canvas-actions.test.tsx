@@ -1055,6 +1055,37 @@ describe('the entries into Run history on the Epic frame (worfy-flight-recorder 
     await screen.findByRole('button', { name: 'Stop autopilot' })
     expect(menuItems()).toEqual(['Force stop', 'Run history'])
   })
+
+  it('"Keep in queue" takes back a removal that waits for the end of the Wave, and "Remove from queue" is there again (worfy-polish ticket 570)', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const said = () => toasts.getState().toasts.map((toast) => toast.text)
+    const queue = [
+      { epic: 'other', status: 'running' as const },
+      { epic: 'demo', status: 'next' as const },
+      { epic: 'third', status: 'next' as const },
+    ]
+    // Main during a Wave: the queue stays as it is until the Wave ends.
+    const inner = (globalThis as unknown as { worfy: WorfyBridge }).worfy
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...inner,
+      invoke: (channel, input) => (channel === 'autopilot.queue' ? (calls.push({ channel, input }), Promise.resolve({ ok: true, value: autopilot }) as never) : inner.invoke(channel, input)),
+    }
+    await shown({ epic: 'other', status: 'running', wave: 1, run: RUN, queue })
+    const choose = async (name: string) => {
+      fireEvent.click(await screen.findByTestId('action-autopilot-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+    }
+    await choose('Remove from queue')
+    await vi.waitFor(() => expect(said()).toEqual(['Removed demo from the queue \u00b7 applies after this Wave']))
+    expect(menuItems()).toEqual(['Keep in queue', 'Run history'])
+    await choose('Keep in queue')
+    await vi.waitFor(() => expect(said()).toEqual(['demo stays in the queue']))
+    expect(calls.filter((call) => call.channel === 'autopilot.queue').map((call) => call.input)).toEqual([
+      { projectId: PROJECT, remove: 'demo' },
+      { projectId: PROJECT, add: 'demo' },
+    ])
+    expect(menuItems()).toEqual(['Remove from queue', 'Run history'])
+  })
 })
 
 describe('Autopilot status line hint (ticket 32, ADR-0034)', () => {
