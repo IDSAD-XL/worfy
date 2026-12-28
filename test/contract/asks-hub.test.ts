@@ -988,6 +988,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
 
     // Done: the Answer comes.
     h.tasks = []
+    h.sessions.find((each) => each.sessionId === 'p1')!.state = 'idle'
     h.session('p1', { type: 'background_tasks_changed', tasks: [] })
     await pass(SECOND)
     const asking = ['Answer', 'onboarding: Three questions before the map: 1. Who signs in first? 2. Which plan is the default?', T0 + 5 * SECOND, { kind: 'session', sessionId: 'p1' }, false]
@@ -1006,6 +1007,43 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.nodesChanged(ALPHA)
     await pass(SECOND)
     expect(answer()).toEqual([])
+  })
+
+  it('a Product Session that works on the report of its Subagent asks for no answer until that turn ends, though nobody wrote to it (worfy-polish ticket 543)', async () => {
+    const h = standIns()
+    h.views = [{ projectId: ALPHA, nodeId: 'node-p', vendor: 'claude', kind: 'product', sessionId: 'p1', sdkSessionId: 'p1', state: 'busy', error: null, cwd: projects[0]!.path, model: null, version: 1 }]
+    const session = { sessionId: 'p1', sdkSessionId: 'p1', cwd: projects[0]!.path, state: 'busy' }
+    h.sessions.push(session)
+    const { window } = await start(h)
+    const answer = () => (window.sent.at(-1)?.asks ?? []).filter((ask) => ask.kind === 'product-session').map((ask) => ask.text)
+    const turns = (state: string): void => {
+      session.state = state
+      h.session('p1', { type: 'state', state, error: null })
+    }
+
+    h.session('p1', { type: 'prompt', text: 'Plan the onboarding', at: T0 })
+    h.tasks = [{ taskId: 'task-1', taskType: 'local_agent', description: 'Read the old flow' }]
+    h.session('p1', { type: 'result', subtype: 'success', isError: false, error: null, text: 'A Subagent reads the old flow.', at: T0 + 5 * SECOND })
+    turns('idle')
+    await pass(SECOND)
+    expect(answer()).toEqual([])
+
+    // The Subagent is done, and the turn with its report begins by itself: an `init`, no `prompt`.
+    h.tasks = []
+    h.session('p1', { type: 'background_tasks_changed', tasks: [] })
+    h.session('p1', { type: 'init', sdkSessionId: 'p1', model: 'claude-opus-5-5' })
+    turns('busy')
+    await pass(2 * SECOND)
+    expect(answer()).toEqual([])
+    // Nor while a permission request of that turn waits: the request is its own Ask.
+    turns('needs_permission')
+    await pass(2 * SECOND)
+    expect(answer()).toEqual([])
+
+    h.session('p1', { type: 'result', subtype: 'success', isError: false, error: null, text: 'The old flow has four steps. Which one goes?', at: T0 + 60 * SECOND })
+    turns('idle')
+    await pass(2 * SECOND)
+    expect(answer()).toEqual(['No topic yet: The old flow has four steps. Which one goes?'])
   })
 
   it('the text and the end of a turn of a Session that is no Product Session build nothing (ticket 08)', async () => {
