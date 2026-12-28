@@ -8,8 +8,7 @@
 import { Fragment, useEffect, useRef, type ReactElement } from 'react'
 import { summaryBlocks, type SummaryBlock, type SummaryLabel, type SummaryWords } from '../../shared/assistant/summary-marks'
 import type { AssistantView, SummaryProblem } from '../../shared/assistant/window'
-import { useSidebarScope } from '../shell/sidebar-scope'
-import { useSidebarVisibility } from '../shell/sidebar-visibility'
+import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Chip, type Status } from '../theme/Chip'
 import { momentText } from './format'
 import { Icon, Spark } from './icons'
@@ -59,8 +58,7 @@ function reasonText(problem: SummaryProblem): string {
  * window is hidden: a text is written only then. The sidebar keeps a section it does not show mounted, only hidden (shell/Sidebar.tsx).
  */
 function useShown(): void {
-  const { visible } = useSidebarVisibility()
-  const inFront = useSidebarScope((state) => state.section === ASSISTANT_SECTION) && visible
+  const inFront = useSectionOnScreen(ASSISTANT_SECTION)
   useEffect(() => {
     if (!inFront) return
     const tell = (): void => showSummary(document.visibilityState === 'visible')

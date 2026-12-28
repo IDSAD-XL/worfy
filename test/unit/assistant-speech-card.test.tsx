@@ -296,20 +296,18 @@ describe('the speech card at a collapsed sidebar', () => {
   })
   afterEach(() => button.remove())
 
-  it('follows the icon as the rail moves up, and «N more» opens the sidebar, in the open one it does not switch it', async () => {
+  it('follows the icon as the rail moves up, and «N more» shows the list', async () => {
     main.closedOnce = true
     main.items = [item('a'), item('b')]
     useAssistant.setState({ view: null, tab: 'journal', focus: null, closed: [], gone: [], prepare: null })
-    const expand = vi.fn()
-    const { rerender } = render(<AssistantSpeech sidebar="visible" onExpand={expand} />)
+    const { rerender } = render(<AssistantSpeech sidebar="visible" />)
     await settle()
     expect(card()?.style.top).toBe('84px')
     top = 60
-    rerender(<AssistantSpeech sidebar="collapsed" onExpand={expand} />)
+    rerender(<AssistantSpeech sidebar="collapsed" />)
     expect(card()?.style.top).toBe('54px')
     expect(card()?.style.left).toBe('51px')
     fireEvent.click(screen.getByRole('button', { name: /1 more in Assistant/u }))
-    expect(expand).toHaveBeenCalledTimes(1)
     expect(useAssistant.getState().tab).toBe('waits')
   })
 })

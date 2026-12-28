@@ -9,6 +9,7 @@ import type { RatingTarget } from '../../shared/ipc/assistant'
 import { hasPreloadBridge, invoke, readableReason, subscribe } from '../ipc'
 import type { ScheduleDraft } from '../schedules/schedule-form'
 import { showSidebarSection } from '../shell/sidebar-scope'
+import { openSidebar } from '../shell/sidebar-visibility'
 import { showToast } from '../toast/toasts'
 import { stillClosed } from './speech'
 
@@ -135,9 +136,10 @@ export function followAssistant(): () => void {
   }
 }
 
-/** Shows the Assistant's section on its list (a clicked notification, «N more in Assistant»). */
+/** Shows the Assistant's section on its list, and opens the sidebar for it (a clicked notification, «Meet Assistant», «N more in Assistant»). */
 export function revealAssistant(tab: AssistantTab = 'waits'): void {
   showSidebarSection(ASSISTANT_SECTION)
+  openSidebar()
   useAssistant.setState({ tab })
 }
 

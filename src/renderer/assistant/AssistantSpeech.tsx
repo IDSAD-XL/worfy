@@ -60,8 +60,8 @@ function escapeForCard(event: KeyboardEvent): boolean {
   return useAssistant.getState().prepare === null
 }
 
-/** `sidebar`: how much of the sidebar is on screen, as the shell knows it (AppShell.tsx); `onExpand` opens a collapsed one. */
-export function AssistantSpeech({ sidebar, onExpand }: { sidebar: SidebarState; onExpand?: () => void }): ReactElement | null {
+/** `sidebar`: how much of the sidebar is on screen, as the shell knows it (AppShell.tsx). */
+export function AssistantSpeech({ sidebar }: { sidebar: SidebarState }): ReactElement | null {
   const view = useAssistant((state) => state.view)
   const closed = useAssistant((state) => state.closed)
   const tab = useAssistant((state) => state.tab)
@@ -86,11 +86,6 @@ export function AssistantSpeech({ sidebar, onExpand }: { sidebar: SidebarState; 
   // 161), with the count of events the card showed of it. The items stay in the list, in their state; the card speaks
   // again only of what comes after.
   const close = () => closeCard(queue)
-  // «N more» promises the list: a collapsed sidebar opens to show it.
-  const showList = () => {
-    revealAssistant()
-    if (sidebar === 'collapsed') onExpand?.()
-  }
   useEffect(() => {
     if (card === null) return
     const onKey = (event: KeyboardEvent) => {
@@ -146,7 +141,7 @@ export function AssistantSpeech({ sidebar, onExpand }: { sidebar: SidebarState; 
               <div className="w-asst-say__body w-asst-say__body--backlog">Close this, and the card tells only of what comes next.</div>
             )}
             {card.kind === 'backlog' || card.more > 0 ? (
-              <button type="button" className="w-asst-say__more" onClick={showList}>
+              <button type="button" className="w-asst-say__more" onClick={() => revealAssistant()}>
                 <Spark size={12} />
                 <span>{card.kind === 'backlog' ? <><b>{card.count} waiting</b> in Assistant — the number on its icon</> : <><b>{card.more} more</b> in Assistant — the number on its icon</>}</span>
                 <Icon name="chevr" size={12} />
