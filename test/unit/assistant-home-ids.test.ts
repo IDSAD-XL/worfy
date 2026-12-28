@@ -80,7 +80,7 @@ const window: WindowState = {
   notices: { told: [OWN_2, FAR_2] },
 }
 
-const wake: WakeState = { since: 1, delivered: { [OWN]: 1, [FAR]: 2 }, escalated: [OWN_2, FAR_2], lastWakeAt: 3, morningDay: '2026-12-28', pendingSince: { [OWN_2]: 4, [FAR_2]: 5 } }
+const wake: WakeState = { since: 1, delivered: { [OWN]: 1, [FAR]: 2 }, escalated: [OWN_2, FAR_2], lastWakeAt: 3, morningDay: '2026-12-28', pendingSince: { [OWN_2]: 4, [FAR_2]: 5 }, underWay: [{ id: 'urgent-3', at: 3, items: { [OWN]: { events: 2, since: 3 }, [FAR]: { events: 3, since: null } }, escalated: [OWN, FAR], morningDay: null }], again: { [OWN_2]: { tries: 1, notBefore: 6 }, [FAR_2]: { tries: 0, notBefore: 7 } } }
 
 describe('what a Machine keeps, turned to the other one of the pair', () => {
   it('there and back it is as it was, in each file that moves', () => {
@@ -130,6 +130,7 @@ describe('what a Machine keeps, turned to the other one of the pair', () => {
     expect(turned.card?.told).toEqual({ [own]: { events: 1, urgent: false }, [far]: { events: 2, urgent: true } })
     expect(turned.notices?.told).toEqual([idOn(MAC, digestOf(OWN_2)), pcItems[1]!.id])
     expect(toPc.wake(wake)).toMatchObject({ delivered: { [own]: 1, [far]: 2 }, escalated: turned.notices?.told, pendingSince: { [idOn(MAC, digestOf(OWN_2))]: 4, [pcItems[1]!.id]: 5 } })
+    expect(toPc.wake(wake)).toMatchObject({ underWay: [{ items: { [own]: { events: 2 }, [far]: { events: 3 } }, escalated: [own, far] }], again: { [idOn(MAC, digestOf(OWN_2))]: { tries: 1 }, [pcItems[1]!.id]: { tries: 0 } } })
   })
 
   it('a screen: a Project, an item named by its digest already, and where Open leads', () => {

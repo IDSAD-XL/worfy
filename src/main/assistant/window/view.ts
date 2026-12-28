@@ -58,6 +58,7 @@ import {
 } from '../../../shared/assistant/window'
 import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked } from '../../agent/session/masking'
+import { ScopeReads } from '../core/scope-reads'
 import { digestOf } from '../home/ids'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText } from './no-answer'
@@ -268,10 +269,11 @@ export class AssistantWindow {
   private readonly marking = new Set<string>()
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
-  /** The scopes whose items tick() could not read the last time, for one line in the log each. */
-  private readonly unreadable = new Set<string | null>()
+  private readonly reads: ScopeReads
 
-  constructor(private readonly deps: AssistantWindowDeps) {}
+  constructor(private readonly deps: AssistantWindowDeps) {
+    this.reads = new ScopeReads((message, error) => deps.log?.(message, error))
+  }
 
   /**
    * The first read of the state closes every answer still pending: it was left by an earlier process, whose run went
@@ -343,7 +345,7 @@ export class AssistantWindow {
   private allItems(): AttentionItem[] {
     const core = this.deps.core()
     if (core === null) return []
-    return this.scopes().flatMap((scope) => core.items(scope))
+    return this.reads.all(core, this.scopes())
   }
 
   private find(itemId: string): AttentionItem {
@@ -377,6 +379,11 @@ export class AssistantWindow {
 
   private away(id: string): boolean {
     return this.deps.core()?.away?.(id) ?? false
+  }
+
+  /** Whether an item missing from allItems() may be there all the same: its Machine cannot be asked, or its file not read. */
+  private mayBeThere(id: string): boolean {
+    return this.away(id) || this.reads.missed(id)
   }
 
   /**
@@ -451,7 +458,7 @@ export class AssistantWindow {
       if (shown.has(item.id)) told[item.id] = { events: shown.get(item.id) ?? item.events, urgent: isUrgentItem(item) }
       else if (before[item.id] !== undefined) told[item.id] = before[item.id]!
     }
-    for (const [id, mark] of Object.entries(before)) if (told[id] === undefined && this.away(id)) told[id] = mark
+    for (const [id, mark] of Object.entries(before)) if (told[id] === undefined && this.mayBeThere(id)) told[id] = mark
     this.save((state) => void (state.card = { told }))
   }
 
@@ -464,7 +471,7 @@ export class AssistantWindow {
   keepNoticed(ids: readonly string[]): void {
     const told = new Set([...this.noticed(), ...ids])
     const present = new Set(this.allItems().map((item) => item.id))
-    const kept = [...told].filter((id) => present.has(id) || this.away(id))
+    const kept = [...told].filter((id) => present.has(id) || this.mayBeThere(id))
     this.save((state) => void (state.notices = { told: kept }))
   }
 
@@ -745,7 +752,7 @@ export class AssistantWindow {
     const waits = (id: string): boolean => this.marking.has(id) || this.away(id)
     const read = new Map<string | null, readonly AttentionItem[] | null>()
     const itemsOf = (scope: string | null): readonly AttentionItem[] | null => {
-      if (!read.has(scope)) read.set(scope, this.readScope(core, scope))
+      if (!read.has(scope)) read.set(scope, this.reads.items(core, scope))
       return read.get(scope) ?? null
     }
     const { snoozes } = this.load()
@@ -768,19 +775,6 @@ export class AssistantWindow {
     for (const item of due) this.wake(item, now)
     this.dropSnoozes(over)
     this.confirmSnoozes(confirmed)
-  }
-
-  /** The items of `scope`; null when they cannot be read now. */
-  private readScope(core: WindowCore, scope: string | null): readonly AttentionItem[] | null {
-    try {
-      const items = core.items(scope)
-      this.unreadable.delete(scope)
-      return items
-    } catch (error) {
-      if (!this.unreadable.has(scope)) this.deps.log?.(`[assistant] the snoozes of ${scope ?? 'the Machine'} wait: its items could not be read`, error)
-      this.unreadable.add(scope)
-      return null
-    }
   }
 
   private wake(item: AttentionItem, now: number): void {
@@ -1008,11 +1002,19 @@ export class AssistantWindow {
     })
   }
 
+  /** The pending answer ends in any case: a file that cannot be written has it with the next save. */
   private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state'>): void {
-    this.save((state) => {
+    const edit = (state: WindowState): void => {
       const message = state.conversation.find((each) => each.id === id)
       if (message !== undefined) Object.assign(message, change, { at: this.deps.now() })
-    })
+    }
+    try {
+      this.save(edit)
+    } catch (error) {
+      this.deps.log?.('[assistant] an answer in the chat was not kept in the file of the section', error)
+      edit(this.load())
+      this.changed()
+    }
   }
 
   /**

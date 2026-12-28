@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Assistant, AssistantRun } from '../../src/main/assistant/session/runner'
+import type { WakeLoopOptions } from '../../src/main/assistant/wake/loop'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 import type { LimitsState } from '../../src/shared/agent/limits'
 
@@ -45,7 +46,7 @@ afterAll(() => {
 /** Ticket 10's Assistant over stand-ins: each wake answers at once, and `woke` keeps what each Session was given. */
 function runningAssistant(): { assistant: Assistant; woke: { reason: string; message: string | undefined }[] } {
   const woke: { reason: string; message: string | undefined }[] = []
-  let onWake: (wake: AssistantWake) => void = () => undefined
+  let onWake: WakeLoopOptions['onWake'] = () => undefined
   const assistant = composeAssistant({
     sessions: {
       newChat: () => undefined,
@@ -63,7 +64,7 @@ function runningAssistant(): { assistant: Assistant; woke: { reason: string; mes
         escalate: () => null,
         userMessage: () => {
           const wake: AssistantWake = { type: 'wake', id: 'user-1', reason: 'user', at: 0, items: [] }
-          onWake(wake)
+          onWake(wake, () => undefined)
           return wake
         },
         stop: () => undefined,

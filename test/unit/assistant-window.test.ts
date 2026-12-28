@@ -390,6 +390,43 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     stop()
   })
 
+  it('a Project whose items cannot be read costs the section nothing else, and what is kept of them stays (worfy-polish 519)', () => {
+    const log = vi.fn()
+    let broken = false
+    const file = memoryWindowState()
+    const w: World = world({}, { log, store: file, core: () => ({ items: (scope) => (broken && scope === SHOP ? raise() : w.core.items(scope)), mark: (scope, id, state) => w.core.mark(scope, id, state), subscribe: (listener) => w.core.subscribe(listener) }) })
+    const raise = (): never => {
+      throw new Error('assistant-items.json: EACCES')
+    }
+    const [own, shop] = [w.core.ingest(question())!, w.core.ingest(runStopped())!]
+    w.window.cardClosed([{ id: shop.id }])
+    w.window.keepNoticed([shop.id])
+    broken = true
+    expect(w.window.view().items.map((item) => item.id)).toEqual([own.id])
+    expect(w.window.openItems().map((item) => item.id)).toEqual([own.id])
+    w.window.cardClosed([{ id: own.id }])
+    w.window.keepNoticed([own.id])
+    expect(log).toHaveBeenCalledTimes(1)
+    broken = false
+    expect(w.window.view().items.map((item) => [item.id, item.cardSeen])).toEqual(expect.arrayContaining([[own.id, true], [shop.id, true]]))
+    expect(w.window.noticed()).toEqual([shop.id, own.id])
+  })
+
+  it('an answer the file of the section does not take ends the wait in the chat all the same (worfy-polish 519)', async () => {
+    const file = memoryWindowState()
+    let full = false
+    const log = vi.fn()
+    const w = world({}, { log, store: { read: () => file.read(), write: (state) => (full ? raise() : file.write(state)) } })
+    const raise = (): never => {
+      throw new Error('no space')
+    }
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'answered', text: 'Two wait.' }) }
+    w.window.send('What waits?')
+    full = true
+    await vi.waitFor(() => expect(w.window.view().conversation.map(({ text, state }) => [text, state])).toEqual([['What waits?', 'done'], ['Two wait.', 'done']]))
+    expect(log).toHaveBeenCalledTimes(1)
+  })
+
   it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {
     const file = memoryWindowState()
     let full = false

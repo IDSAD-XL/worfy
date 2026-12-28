@@ -14,16 +14,16 @@ import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
-import { appJoinedCore, appJoinedItems } from '../home/joined-app'
+import { appJoinedAway, appJoinedCore, appJoinedItems } from '../home/joined-app'
 import type { PowerEvents } from '../schedule/scheduler'
-import { fileWakeStore, onResume, onSettingsChange, runWakeLoop, WAKE_FILE, type WakeLoop } from './loop'
-import { WakePlanner, type AssistantWake } from './planner'
+import { fileWakeStore, onResume, onSettingsChange, runWakeLoop, WAKE_FILE, type WakeLoop, type WakeLoopOptions } from './loop'
+import { WakePlanner } from './planner'
 
 /**
  * Starts the decision to wake over the app's attention core and follows the system's wake (`power`: Electron's
  * powerMonitor); null while the core is not running.
  */
-export function startAssistantWake(onWake: (wake: AssistantWake) => void, power: PowerEvents): WakeLoop | null {
+export function startAssistantWake(onWake: WakeLoopOptions['onWake'], power: PowerEvents): WakeLoop | null {
   const core = appJoinedCore()
   if (core === null) return null
   const limits = appLimits()
@@ -32,7 +32,7 @@ export function startAssistantWake(onWake: (wake: AssistantWake) => void, power:
     now: appNow,
     items: () => appJoinedItems(core),
     visible: (items) => duties.visible(items),
-    away: (id) => core.away(id),
+    away: (id) => appJoinedAway(core, id),
     workHours: () => workHoursOf(appSettingsStore().get()),
     limits: () => limits.snapshot(),
     ledger: appAssistantUsage(),
