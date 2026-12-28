@@ -6,8 +6,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { continueText, LimitsWait, type VendorUsage } from '../../src/main/autopilot/limits-wait'
 import { codexLimitWindows } from '../../src/main/vendors/codex/limits'
-import type { LimitWindow } from '../../src/shared/agent/limits'
-import { RATE_LIMITED, RECHECK_MS } from '../../src/shared/autopilot/resume-at'
+import type { LimitsState, LimitWindow, LimitWindowState } from '../../src/shared/agent/limits'
+import { RATE_LIMITED, RECHECK_MS, type LimitsHit } from '../../src/shared/autopilot/resume-at'
 
 const NOW = 1_793_000_000_000
 
@@ -63,6 +63,80 @@ describe('LimitsWait: what refused since the wait began (worfy-polish ticket 425
     wait.passed()
     wait.plan(RATE_LIMITED)
     expect(wait.resume()).toBe(continueText(NOW, NOW, true))
+  })
+})
+
+// worfy-polish ticket 528: the timer is the real one (wallTimer), which looks at the clock every minute.
+describe('LimitsWait: a wait that is over before its time', () => {
+  const MINUTE = 60_000
+  const RESET = NOW + 5 * 60 * MINUTE
+  const window = (over: Partial<LimitWindowState> = {}): LimitWindowState => ({ utilization: 1, resetsAt: RESET / 1000, status: 'rejected', receivedAt: NOW, source: 'sdk', ...over })
+  const free = (over: Partial<LimitWindowState> = {}): LimitWindowState => window({ utilization: 0.2, status: null, receivedAt: Date.now(), source: 'usage', ...over })
+
+  /** A wait after `hit` (a refusal of the 5-hour window), over the Limits `windows`; `fired`: its continuation. */
+  function waiting(windows: LimitsState['windows'], hit: LimitsHit = { window: 'five_hour', resetsAt: RESET / 1000 }) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW })
+    const state: LimitsState = { windows }
+    const wait = new LimitsWait({ state: () => state, observeSession: () => () => undefined, send: () => undefined })
+    const plan = wait.plan(hit)
+    if (!('at' in plan)) throw new Error(`no wait: ${plan.kind}`)
+    const fired = vi.fn()
+    wait.wait(plan.at, fired)
+    return { state, wait, fired }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('goes on within a minute once the refused window was reset early, with that moment as its end', async () => {
+    const { state, wait, fired } = waiting({ five_hour: window() })
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+    state.windows = { five_hour: free() }
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
+    expect(wait.until).toBe(NOW + 11 * MINUTE)
+    await vi.advanceTimersByTimeAsync(24 * 60 * MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, () => LimitsState['windows']]>([
+    ['the window is refused still', () => ({ five_hour: window({ receivedAt: Date.now() }) })],
+    ['another window is refused', () => ({ five_hour: free(), seven_day: window({ resetsAt: RESET / 1000 + 86_400 }) })],
+    ['nothing newer than the refusal came', () => ({ five_hour: free({ receivedAt: NOW }) })],
+    ['nothing is known of the window any more', () => ({})],
+  ])('waits on while %s', async (_why, windows) => {
+    const { state, fired } = waiting({ five_hour: window() })
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    state.windows = windows()
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+  })
+
+  it('a window whose reset has come is no early reset: the margin after it holds', async () => {
+    const { state, fired } = waiting({ five_hour: window() })
+    vi.setSystemTime(RESET)
+    state.windows = { five_hour: free() }
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2 * MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refusal the store never knew ends by its time alone', async () => {
+    const { state, fired } = waiting({})
+    state.windows = { five_hour: free({ receivedAt: NOW + MINUTE }) }
+    await vi.advanceTimersByTimeAsync(10 * MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+  })
+
+  it('a try again set by a clock ten days ahead goes once the clock is right, not ten days later', async () => {
+    const { fired } = waiting({}, { window: null, resetsAt: null })
+    await vi.advanceTimersByTimeAsync(5 * MINUTE)
+    expect(fired).not.toHaveBeenCalled()
+    vi.setSystemTime(NOW - 10 * 24 * 60 * MINUTE)
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(fired).toHaveBeenCalledTimes(1)
   })
 })
 
