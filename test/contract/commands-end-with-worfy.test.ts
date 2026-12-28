@@ -88,7 +88,7 @@ describe('a command that never answers', () => {
   it('gets no signal once its own process has ended and only a child of it holds the pipe: the number may be another process`s', { timeout: ms(60_000) }, async () => {
     const [held, stop] = [join(root, 'held'), join(root, 'stop')]
     const child = `const fs = require('node:fs'); setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(0) }, 50); setTimeout(() => process.exit(0), 60_000); fs.writeFileSync(${JSON.stringify(held)}, process.argv[1])`
-    const wrapper = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}, String(process.pid)], { stdio: 'inherit', windowsHide: true }).unref()`
+    const wrapper = `require('node:child_process').spawn(${JSON.stringify(scriptNode())}, ['-e', ${JSON.stringify(child)}, String(process.pid)], { stdio: 'inherit', windowsHide: true }).unref()`
     const tool: Tool = { binary: scriptNode(), command: 'codex', product: 'Codex', env: process.env }
     const run = runTool(tool, ['-e', wrapper], ms(50_000))
     try {
