@@ -20,7 +20,8 @@
 // - the password of a `user:pass@` URL, with a user or without, up to its last `@` (URL_PASSWORD of command-forms.ts);
 // - a PEM private key block;
 // - after all these, the forms of src/shared/masking/command-forms.ts: another
-//   scheme of `Authorization:`, `curl -uuser:pass` and `-su`, `curl -U user:pass`, a quoted password of curl and mysql, a
+//   scheme of `Authorization:`, `curl -uuser:pass` and `-su`, `curl -U user:pass`, a quoted password of curl and mysql,
+//   the password of `sshpass -p` and `redis-cli -a`, a
 //   value with an escaped character, `"token":"…"` of JSON, escaped too. They only hide more of what the patterns above left.
 //
 // It errs on the side of hiding: a command that only looks like a secret loses a word, a secret that
@@ -34,10 +35,12 @@ import {
   ESCAPED_VALUES,
   JSON_VALUES,
   MYSQL_QUOTED_PASSWORD,
+  namesTool,
+  TOOL_PASSWORD,
   URL_PASSWORD,
 } from '../masking/command-forms'
 import { CODE_WITH_DIGIT, COUNT, DOTTED_IDENTIFIER, isLiteral, isNameOrFolder, isWordPass, plausibleSecret, SEPARATORS, trimEnd } from '../masking/detectors'
-import { FILE_OR_VERSION_OR_TIME } from '../masking/words'
+import { FILE_NAME, FILE_OR_VERSION_OR_TIME } from '../masking/words'
 
 export const REDACTED = '[redacted]'
 
@@ -60,17 +63,32 @@ const MAYBE_SECRET_NAME = /(?:^|_)PASS$|_PWD$|PASSPHRASE/i
 
 /**
  * Whether `value`, which reads as code, is a secret all the same, as Masking takes it in a line `NAME=value`: a key of parts
- * joined by dots with a digit in it (`hvs.CAES1a`), and, where `brackets` may be a part of a password, `Kq9x[7Wz2`. Not
- * `process.env.TOKEN2`, `tokens[0]`, `$((n+1))`.
+ * joined by dots with a digit in it (`hvs.CAES1a`), where `brackets` may be a part of a password `Kq9x[7Wz2`, and where a
+ * `brace` may start one `{Kq9x7Wz2`. Not `process.env.TOKEN2`, `tokens[0]`, `$((n+1))`.
  */
-function isKeyLikeCode(value: string, brackets: boolean): boolean {
+function isKeyLikeCode(value: string, brackets: boolean, brace: boolean): boolean {
   const bare = trimEnd(value, SEPARATORS)
   if (bare.length < 4 || !/\d/.test(bare) || /\s/.test(bare) || !isLiteral(bare) || CODE_WITH_DIGIT.test(value)) return false
+  // One `{` at its start: `{{x1}}` and `{PW1}` are references, and `{passed:12` is an object.
+  if (brace && /^\{(?!\{|\w+:)/.test(value)) return isLiteral(value)
   return DOTTED_IDENTIFIER.test(bare) || (brackets && /^[^$<{`].*[()[\]]/.test(value))
 }
 
 /** Whether `value` adds to the count `name` itself: `pass=pass+1`, `((pass=pass+1))`, `pass=$pass+1`. */
-const isSumOfName = (name: string, value: string): boolean => new RegExp(String.raw`^\$?${name}[+*/-]\d{1,5}$`).test(value)
+function isSumOfName(name: string, value: string): boolean {
+  const sum = value.startsWith('$') ? value.slice(1) : value
+  return sum.startsWith(name) && /^[+*/-]\d{1,5}$/.test(sum.slice(name.length))
+}
+
+/** A word of a path of code, with a number behind it: `count2`, `sha256`, `V2`. A key has its digits and letters mixed. */
+const WORD_OF_PATH = /^(?:[A-Za-z]?[a-z]*|[A-Z]+)\d{0,3}$/
+/** Whether `path` is one of code: `test2.spec`, `result.oauth2Token`. */
+const isPath = (path: string): boolean => DOTTED_IDENTIFIER.test(path) && path.split(/[._$]+|(?<=[a-z])(?=[A-Z])|(?<=\d)(?=[A-Z][a-z])/).every((word) => WORD_OF_PATH.test(word))
+/** Whether `value` is an expression with a path of code in it: `stats.p95`, `result.count2+1`. */
+function isExpression(value: string): boolean {
+  const parts = value.split(/[+*/%-]/)
+  return parts.some(isPath) && parts.every((part) => /^\d{0,5}$/.test(part) || /^[A-Za-z_]+$/.test(part) || isPath(part))
+}
 
 /**
  * Whether `raw`, a value with its quotes, looks like a secret behind `name`: no reference, no count, no word of code. In lower
@@ -81,9 +99,11 @@ function mayBeSecret(name: string, raw: string): boolean {
   // A bare value takes in the end of the inline code it stands in: `DB_PASS=$PW`.
   const value = quoted ? raw.slice(1, -1) : raw.replace(/(?<=.)`.*$/, '')
   const environment = name === name.toUpperCase()
-  if (!plausibleSecret(value, quoted) && !isKeyLikeCode(value, environment || quoted)) return false
+  if (!plausibleSecret(value, quoted) && !isKeyLikeCode(value, environment || quoted, environment && !quoted)) return false
   // `(PASS=1024/1024)`: the marks behind a bare value are no part of it.
   const bare = quoted ? value : trimEnd(value, SEPARATORS)
+  // `pass=test2.spec.ts`, `pass=stats.p95`: `pass` alone counts tests too. After `db_pass=` such a value is a password.
+  if (/^pass$/i.test(name) && (FILE_NAME.test(bare) || (!quoted && isExpression(bare)))) return false
   if (isNameOrFolder(name, bare) || isWordPass(name, bare, quoted, environment) || isSumOfName(name, bare)) return false
   return environment || (/\d/.test(value) && !/\s/.test(value))
 }
@@ -187,7 +207,7 @@ function hideTails(text: string, result: string): string {
 function isSecretHeader(value: string, isArgument: boolean): boolean {
   const quoted = value.startsWith('"')
   const inner = quoted ? value.slice(1, -1) : value
-  if (isKeyLikeCode(inner, false)) return true
+  if (isKeyLikeCode(inner, false, !quoted)) return true
   if (!plausibleSecret(inner, quoted)) return false
   // `max-token: 4096, then`: the mark behind a count is no part of it.
   const bare = value.replace(/[.,;]{1,3}$/, '')
@@ -198,7 +218,7 @@ function isSecretHeader(value: string, isArgument: boolean): boolean {
 function isSecretOption(separator: string, value: string): boolean {
   const quoted = /^["']/.test(value)
   const inner = quoted ? value.slice(1, -1) : value
-  if (isKeyLikeCode(inner, false)) return true
+  if (isKeyLikeCode(inner, false, !quoted)) return true
   return plausibleSecret(inner, quoted) && (quoted || separator === '=' || !/^(?:--.*|[A-Za-z_]+[`.,:;!?)\]|]{0,4})$/.test(value))
 }
 
@@ -229,7 +249,7 @@ export function redactSecrets(text: string): string {
   result = result.replace(USER_OPTION, (_match, option: string, quote: string, user: string) => `${option}${quote}${user}:${REDACTED}${quote}`)
   result = result.replace(MYSQL_PASSWORD, (_match, head: string) => `${head}${REDACTED}`)
   result = hideTails(text, result)
-  for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...JSON_VALUES]) {
+  for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...(namesTool(text) ? [TOOL_PASSWORD] : []), ...JSON_VALUES]) {
     result = result.replace(pattern, (...match) => {
       const { name, value } = match.at(-1) as { name?: string; value: string }
       return name === undefined || isSecret(name, `"${value}"`) ? match[0].slice(0, -value.length) + REDACTED : match[0]

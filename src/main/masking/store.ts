@@ -61,6 +61,7 @@ const tableSchema = z.object({
   rests: z.record(z.string(), z.array(z.string())).optional(),
   sought: z.array(z.string()).optional(),
   byHand: z.array(z.string()).optional(),
+  copies: z.array(z.string()).optional(),
   /** Epoch milliseconds of the last save; 0 when unknown. */
   savedAt: z.number().default(0),
   /** The model of the Session has not had MODEL_LINE from worfy yet: see lineDue. */
@@ -391,6 +392,17 @@ export class MaskingStore {
       dropped.push(session)
     }
     return dropped
+  }
+
+  /** The folders of the masked copies of attached files the tables note (PlaceholderTableSnapshot.copies). Throws when the file cannot be read. */
+  copies(): Set<string> {
+    const copies = new Set<string>()
+    for (const key of new Set([...this.secrets.keys(), ...this.held.keys()])) {
+      const entry = sessionOf(key) === null ? undefined : this.entry(key)
+      // Few tables have any, and a table may be long: only those are read.
+      if (entry?.includes('"copies":') === true) for (const copy of parsed(entry, tableSchema)?.copies ?? []) copies.add(copy)
+    }
+    return copies
   }
 
   /** The Nodes whose last Session with a table is `session`. */

@@ -237,6 +237,21 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     expect(shown(first)).toEqual({ '‹EMAIL_1›': ALICE })
   })
 
+  it('an own word met in a link first is shown and sent as it is written, in the next Session too (worfy-polish ticket 571)', async () => {
+    const client = 'Caf\u00e9 Zorblax'
+    const h = app(vendor, { masking: { level: 'secrets', ownWords: [client] } })
+    await h.orchestrators.open(PROJECT)
+    const first = h.orchestrator()
+    const link = `open https://example.com/?q=${encodeURIComponent(client)}`
+    expect(await h.turn(first, () => first.send(link))).toBe(withLine('open https://example.com/?q=\u2039WORD_1\u203a'))
+    expect(paste(first, `call ${client}`)).toBe('call \u2039WORD_2\u203a')
+    await h.orchestrators.newConversation(PROJECT)
+    const next = h.orchestrator()
+    expect(shown(next)).toEqual({ '\u2039WORD_1\u203a': encodeURIComponent(client), '\u2039WORD_2\u203a': client })
+    expect(await h.turn(next, () => next.send(`call ${client}`))).toBe(withLine('call \u2039WORD_2\u203a'))
+    expect(await h.turn(next, () => next.send(link))).toBe('open https://example.com/?q=\u2039WORD_1\u203a')
+  })
+
   it('a draft passes a Session nothing was masked in', async () => {
     const h = app(vendor)
     await h.orchestrators.open(PROJECT)

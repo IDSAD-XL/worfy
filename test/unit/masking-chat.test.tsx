@@ -11,6 +11,8 @@ import { Transcript } from '../../src/renderer/session/Transcript'
 import { maskedParts, unmask } from '../../src/renderer/session/transcript-view'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { maskText } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 
 const KEY = ['sk', 'ant', 'api03', 'Q7mZ'.repeat(12)].join('-')
 const EMAIL = 'anna.made-up@example.com'
@@ -238,6 +240,30 @@ describe('the chat of a Session with masked values', () => {
       fireEvent.click(toggle()!)
       await act(async () => void fireEvent.click(copy()))
       expect(written).toEqual([`deploy with ${KEY}`, `deploy with ${KEY_PH}`])
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+})
+
+describe('an own word written as in a URL (worfy-polish ticket 571)', () => {
+  const CLIENT = 'Caf\u00e9 Zorblax'
+  const texts = [`open https://example.com/?q=${encodeURIComponent(CLIENT)}`, `call ${CLIENT} now`]
+  it.each([
+    ['the encoded one first', texts],
+    ['the plain one first', texts.toReversed()],
+  ])('is shown and copied as each message had it, %s', async (_order, sent) => {
+    const values = new PlaceholderTable()
+    const events = sent.map((text) => prompt(maskText(text, { level: 'secrets', ownWords: [CLIENT] }, values).text))
+    table = values.snapshot().values
+    const written: string[] = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => Promise.resolve(void written.push(text)) } })
+    try {
+      render(<Transcript events={events} sessionId="s1" masking={SESSION} />)
+      await waitFor(() => expect(masked()).toHaveLength(2))
+      expect(screen.getAllByTestId('transcript-prompt').map((each) => sent.find((text) => each.textContent?.includes(text)))).toEqual(sent)
+      for (const button of screen.getAllByRole('button', { name: 'Copy' })) await act(async () => void fireEvent.click(button))
+      expect(written).toEqual(sent)
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard')
     }

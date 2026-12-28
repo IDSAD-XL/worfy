@@ -49,6 +49,17 @@ export const CURL_PASSWORD = curlPassword(String.raw`${FLAGS}u[^\S\n]{0,8}`)
 export const CURL_PROXY_PASSWORD = curlPassword(String.raw`(?:${FLAGS}U[^\S\n]{0,8}|--proxy-user(?:=|[^\S\n]{1,8}))`)
 /** `mysql -p'password'`, `mysql -p"password"`. */
 export const MYSQL_QUOTED_PASSWORD = new RegExp(String.raw`\b(?:mysql(?:dump|admin)?|mariadb(?:-dump)?)\b${ARGUMENTS}-p${OPEN}(?<value>${PASSWORD})`, 'dg')
+/** The options of sshpass that may stand before `-p`: none after its command begins, so the port of `sshpass -e ssh -p 22` is none. */
+const SSHPASS_OPTIONS = String.raw`(?:[^\S\n]{1,8}(?:-[vV]|-P[^\S\n]{0,8}(?:"[^"\n]{0,64}"|'[^'\n]{0,64}'|[^\s'"]{1,64}))){0,4}`
+/** What follows an option in prose, not in quotes: marks alone (`-p, -f`), or after a space one of these words (`-p is insecure`). Any other word may be a password. */
+const PROSE = String.raw`(?:[!#-&(-/:-@[\]^_{-~\u2013\u2014\u2026]{1,512}(?![^\s'"])|(?<=\s)(?:is|to|and|or|with|for)(?=[,.;:!?)]{0,8}(?:[\s'"]|$)))`
+/** `sshpass -p password ssh …`, `sshpass -ppassword`, `redis-cli -a password`, `redis-cli --pass password`, quoted too; not `sshpass -p` in backticks or in prose. */
+export const TOOL_PASSWORD = new RegExp(
+  String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?(?:sshpass${SSHPASS_OPTIONS}[^\S\n]{1,8}-v?p[^\S\n]{0,8}|redis-cli(?=\s)${ARGUMENTS}(?:-a|--pass)[^\S\n]{1,8})(?!${'`'}|${PROSE})(?:${OPEN})?(?<value>${PASSWORD})`,
+  'dg',
+)
+/** Whether TOOL_PASSWORD may find anything in `text`: few texts name these commands, and the look for one costs a pass over the text. */
+export const namesTool = (text: string): boolean => /sshpass|redis-cli/.test(text)
 
 /**
  * `Authorization: ApiKey …`: the word after a scheme of these names, or after one with a capital letter when the word has
