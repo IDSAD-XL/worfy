@@ -180,9 +180,10 @@ out="$(cd "$R" && GATE_SCOPE=all node "$GATE" full </dev/null 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ] && [[ "$out" == *"[gate] red (full): t/.:check"* ]]; then ok "a red run repeated with no change is red again, not a cache hit"
 else bad "a red run repeated with no change: rc=$rc, out: ${out:0:300}"; fi
 verdict "a red run repeated with no change -> outcome red, exit 2" "$R" '.outcome == "red" and .exit == 2 and .profile == "full"'
+# A green fast here would leave the marker: the red is of a full on this commit (stop-gate-cycle.test.sh).
 mode ok; touched
-out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
-verdict "a later green run overwrites red with green" "$R" '.outcome == "green" and .exit == 0 and .profile == "fast"'
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" full </dev/null 2>&1)"; rc=$?
+verdict "a later green run overwrites red with green" "$R" '.outcome == "green" and .exit == 0 and .profile == "full"'
 if [ ! -e "$STATE/red-t-$(tag "$R")" ]; then ok "a later green run removes the red marker"; else bad "the red marker is left after a green run"; fi
 # The output of a script is read to its last line, however long it is: 2 MB here, and only the
 # last line says that a tool is missing.

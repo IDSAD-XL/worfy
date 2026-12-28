@@ -50,7 +50,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { codexAgent, isCodexInput, READ_ONLY_AGENTS } from "./codex-input.mjs"
-import { gateStateDir, isLinkedWorktree, repositoryRoot, worktreeRoot, worktreeTag } from "./gate-paths.mjs"
+import { gateStateDir, headOf, isLinkedWorktree, isRedFull, readRedMarker, repositoryRoot, worktreeRoot, worktreeTag } from "./gate-paths.mjs"
 import { FIRST_BYTE_MS, firstByteWait, readStdin } from "./hook-stdin.mjs"
 
 const MAX_BLOCKS = 2
@@ -292,16 +292,12 @@ function main(input) {
             return 0
         }
 
-        let failedAt = ""
-        try {
-            failedAt = fs.readFileSync(redMarker, "utf8").replace(/\n+$/, "")
-        } catch {}
-        // The command the model runs, with / on Windows too: it reads the same in Git Bash and PowerShell.
-        const gate = path.join(here, "gate.mjs")
-        const shown = process.platform === "win32" ? gate.replaceAll("\\", "/") : gate
+        const marker = readRedMarker(redMarker)
+        const failedAt = marker?.at ?? ""
+        const { run, wide } = gateCommand(path.join(here, "gate.mjs"), isRedFull(marker, headOf(repo)) ? "full" : "fast")
         const what = readOnly
             ? `You edit no file, so do not fix it: say in your answer that the gate is red, where it failed and that the work is not verified, then finish.`
-            : `Run \`node "${shown}" fast </dev/null; echo "EXIT=$?"\` and fix what it points to before finishing. If it answers "nothing ran" (the changes are gone), put \`GATE_SCOPE=all\` before \`node\`: only a run that checks something clears red. If it cannot be fixed here, say so instead of reporting the work as done.`
+            : `Run ${run} and fix what it points to before finishing. If it answers "nothing ran" (the changes are gone), ${wide}: only a run that checks something clears red. If it cannot be fixed here, say so instead of reporting the work as done.`
         process.stderr.write(`The quality gate is red (failed at ${failedAt}). ${what}${notes ? ` Also: ${notes}` : ""}\n`)
         return 2
     }
@@ -320,6 +316,19 @@ function main(input) {
     }
 
     return flushNotes()
+}
+
+// The command that runs `gate` with `profile`, and how it takes every package. On Windows an agent has PowerShell, Git
+// Bash or both, and one command does not work in the other: `<` is an error in PowerShell. The path has / there: both read it.
+export function gateCommand(gate, profile, platform = process.platform) {
+    const program = `node "${platform === "win32" ? gate.replaceAll("\\", "/") : gate}" ${profile}`
+    const bash = `\`${program} </dev/null; echo "EXIT=$?"\``
+    const wide = "put `GATE_SCOPE=all` before `node`"
+    if (platform !== "win32") return { run: bash, wide }
+    return {
+        run: `\`$null | ${program}; "EXIT=$LASTEXITCODE"\` in PowerShell (in Git Bash ${bash})`,
+        wide: `put \`$env:GATE_SCOPE = "all"; \` before it in PowerShell (in Git Bash ${wide})`,
+    }
 }
 
 // The start of the session in whole epoch seconds: the birth time of its transcript, given the

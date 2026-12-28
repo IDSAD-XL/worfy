@@ -13,7 +13,8 @@
 // live both inside the repository and next to it (acme-review, acme-hotfix).
 //
 // The main rule: «nothing ran» is not «green». The red marker
-// is removed only by a run that actually checked something.
+// is removed only by a run that actually checked something, and the one a `full` left only by a
+// green `full` or by a green run on another commit (isRedFull in gate-paths.mjs).
 //
 // A warning is not a verdict. After the scope line the gate prints one line per file that the
 // diff from the merge-base took over 1000 lines:
@@ -199,7 +200,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { cachedTimes, cacheTimeRecord, playwrightFailures, pruneLogs, runLogDir, stepLine, timingLine, writeScriptLog, writeTimings } from "./gate-log.mjs"
-import { endedBySignal, firstWritten, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag, writeStamps } from "./gate-paths.mjs"
+import { endedBySignal, firstWritten, gateConfigFile, gateStateDir, harnessHome, isRedFull, readRedMarker, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag, writeStamps } from "./gate-paths.mjs"
 import { git as GIT } from "./eval-env.cjs"
 
 const WINDOWS = process.platform === "win32"
@@ -1122,10 +1123,15 @@ async function main() {
     const short = mb.slice(0, 8)
 
     // A run that checks nothing leaves red as it is, and with the changes thrown away the same run answers so
-    // for ever: the way out is named. Above the verdict line, which stays the last.
+    // for ever: the way out is named. Above the verdict line, which stays the last. Where the run took every package
+    // already, a wider scope is no way out.
+    const redOfFull = () => PROFILE !== "full" && isRedFull(readRedMarker(redMarker), head)
     const nothingRan = (reason) => {
         writeVerdict("none", 0, reason)
-        if (fs.existsSync(redMarker)) say(`[gate] warning: this worktree is still red from an earlier run, and only a run that checks something clears it: run the gate with GATE_SCOPE=all`)
+        if (fs.existsSync(redMarker)) {
+            const ways = [redOfFull() && "the profile full", !scopeWhy && "GATE_SCOPE=all"].filter(Boolean).join(" and ")
+            say(`[gate] warning: this worktree is still red from an earlier run, and only a run that checks something clears it${ways ? `: run the gate with ${ways}` : `; this run took every package and found no script of the profile ${PROFILE}`}`)
+        }
         say("[gate] nothing ran (" + PROFILE + "): " + reason + ". This is not green.")
         return 0
     }
@@ -1316,7 +1322,8 @@ async function main() {
             if (above.length) report += `--- Playwright failures above the last 40 lines (from the full output):\n${above.join("\n")}\n`
             report += saved.has(name) ? `--- full output (${outLines.length} lines): ${path.join(logDir, name)}\n` : `--- full output: not saved, ${logDir} could not be written\n`
         }
-        writeMarker(redMarker, `${utcNow()}\n`)
+        // The red of a `full` on this commit stays the one named: a green `fast` would clear a red `fast`.
+        if (!redOfFull()) writeMarker(redMarker, `${utcNow()}${head ? ` ${PROFILE} ${head}` : ""}\n`)
         writeVerdict("red", 2, "")
         // After the verdict file: the records wait for their modules, and a signal meanwhile may
         // only cut the output short (see `settle`), never leave a red run without its verdict.
@@ -1340,7 +1347,8 @@ async function main() {
         // Clear only on the result of a check that actually checked something:
         // a fresh run or a cache entry written by a green run of the same content.
         // Otherwise a red state could be washed away by editing a document.
-        remove(redMarker)
+        const stillRed = redOfFull()
+        if (!stillRed) remove(redMarker)
         remove(unverifiedMarker)
         // The "could not verify" marker an error of the gate or a crashed resolver left in this
         // tree and session: a green run has shown that the gate works here now.
@@ -1349,10 +1357,11 @@ async function main() {
         try {
             blocks = fs.readdirSync(BLOCKS)
         } catch {}
-        for (const name of blocks) if (name.endsWith(`__${KEY}-${tag}`)) remove(path.join(BLOCKS, name))
+        if (!stillRed) for (const name of blocks) if (name.endsWith(`__${KEY}-${tag}`)) remove(path.join(BLOCKS, name))
         writeVerdict("green", 0, "")
         // The line «[gate] green (<profile>): …» is the only sign of green, and
         // on a cache hit it is printed too, marked «(cache)».
+        if (stillRed) say(`[gate] warning: this worktree is still red: the profile full failed on this commit, and ${PROFILE} does not run all of it; run the gate with the profile full`)
         if (timing) say(timing)
         if (!ran) say("[gate] green (" + PROFILE + "):" + cached + " (cache)")
         else if (cached) say("[gate] green (" + PROFILE + "):" + ran + " (cache:" + cached + ")")
