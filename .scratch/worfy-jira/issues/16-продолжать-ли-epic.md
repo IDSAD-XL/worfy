@@ -1,7 +1,14 @@
 # 16: Продолжать ли Epic после первого настоящего разбора
 
 Type: grilling
-Status: open
+Status: blocked 2026-12-28T04:16Z
+Blocked reason: the owner goes through a real epic of their own on Stable: Triage, Research, the screen with answers
+Waits: owner
+Question: Продолжать ли Epic Jira после разбора вашего настоящего epic-а?
+Options:
+- Продолжать (рекомендую, если разбор изменил хотя бы одно решение)
+- Продолжать, но сначала исправить названное
+- Остановиться на разборе
 Who: owner
 Blocked by: 09
 Source: [spec.md](../spec.md), «Чего мы не знаем»; «Риски»; «Решения Orchestrator-а»; «Wave-ы» («Остановка»)
