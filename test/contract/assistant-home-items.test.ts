@@ -227,6 +227,7 @@ async function pair() {
           assistantHomeHandlers({
             now: pc.now,
             record: () => pc.record,
+            servesPair: () => true,
             core: () => (served.running ? pc.core : null),
             projects: () => pc.projects,
             followProjects: (listener) => {

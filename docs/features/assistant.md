@@ -321,6 +321,23 @@ the click or the Project is of the other Machine: a new Session does not know th
 One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
 started, was made already, or the proposal is no longer there.
 
+The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
+while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
+and commitments. From then on that Machine does the closed list of actions in its own Projects by itself, also while the
+home sleeps: a Session refused by the Limits goes on after their reset, an idle Orchestrator is woken. With Full access the
+Assistant itself may act there too, by the same modes: that Machine checks everything again, writes the text and keeps the
+journal row. What its closed list did not help with wakes the Assistant at the home once the two are connected. An item
+the Assistant closes there closes with its why, as an own one.
+
+While the two are not connected, the other Machine goes on by the duties it took last. So a mode lowered at the home, or
+the Assistant turned off there, reaches it only once they are connected again. After the Assistant was turned off and on,
+that Machine does nothing until it has taken the duties anew.
+
+Lowered to Read only or Off, that Machine stops acting at once; Full access again, and it goes on. It never acts for a
+third Linked machine. Start Autopilot and Schedules are confirmed on the Machine of the Project, so the Assistant proposes
+neither there and names the Machine to start them on. It does not read the workflow, the PRs, the Autopilot Runs and the
+Schedules of the other Machine yet.
+
 ### How it works
 
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
@@ -383,7 +400,9 @@ its id. The other Machine answers only the Machine of its pair: a third Linked m
 leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
-  the same mark sent twice does no harm.
+  the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
+  that Machine refuses it for an item worfy checks again itself, and unless the Assistant is on, works at the home and has
+  Full access there.
 - A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
   item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
 - What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not
@@ -405,6 +424,24 @@ at the home. A third Linked machine is refused with Full access too.
   that went with it.
 - `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
 
+**What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
+of the Machine that acts: the caller is the Machine of the pair, its record has the same version, and the Assistant is on,
+works there and still has Full access.
+
+- `assistantHome.serve` takes the duties, their counters and rules, and the work hours and checks in force. Of the counted
+  items only those of the other Machine go. They go once that Machine has said that it holds the record of the pair in
+  force. A call that fails is made again a minute later; a worfy too old for the call is asked again only over another
+  connection. A duty narrowed to Projects of the home alone covers none on the other Machine. `assistant/served.json`
+  there names the home whose settings are in force and the version of the record they came under. The closed list runs
+  only while both are those of the record, also after a restart of worfy without the home.
+- `assistantHome.act` takes an action of the closed list and an item, and no text. The answer is the journal row, without
+  the item's text. When the answer is lost, the Assistant is told that the action may have been done.
+- The other Machine runs one closed list at a time. When the Assistant moves there, its own takes the place of the one for the
+  pair, and the Sessions that waited for the Limits then are not continued, as after a restart of worfy.
+- The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the
+  home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
+  pair wake nobody.
+
 ### Implementation
 
 | What | Where |
@@ -420,6 +457,7 @@ at the home. A third Linked machine is refused with Full access too.
 | The screen on the other Machine of a pair: what goes, the names, the clicks, the states | `src/shared/ipc/assistant-home-view.ts`, `src/main/ipc/assistant-home-view.ts`, `src/main/assistant/home/screen.ts`, `src/main/assistant/home/forward.ts`, `src/main/assistant/home/forward-app.ts`, `src/renderer/assistant/home.ts` |
 | Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
 | What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
+| The duties and the actions on the other Machine of a pair | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -431,6 +469,8 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
 `test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
+`test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
+`test/unit/assistant-home-serve.test.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`.
 
@@ -720,7 +760,8 @@ proposals (among them the cards of Schedules: `schedule_propose` and `schedule_c
 rule in words and the dates main counts, on the rule's wall clock with its time zone, and the names of the Project's own
 skills a run gets), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
-or Schedules — is refused and names the Linked machine the Project is on, if there is one. When the PR inbox holds no
+or Schedules — is refused and names the Linked machine the Project is on, if there is one; the other Machine of a pair
+with one Assistant is no exception yet. When the PR inbox holds no
 such PR, the read of its threads says why: the inbox is off, was not read yet since it was turned on, its last read
 failed (with the error, as data), the PR's details did not come, or its search gave a full page, so more PRs may be
 open. Only when the last read went well and its whole search did not find the PR does it answer that the PR is not an
@@ -757,7 +798,8 @@ Claude Code's own cleanup of old transcripts; `assistant/chat.json` holds which 
   their folder out, also in a Project whose folder holds worfy's data folder.
 
 **Reading the items.** `items_list` answers one page at a time: 20 short records by default, at most 50, urgent first,
-then the newest, this Machine's items before the Linked machines'. A short record is the item's id, Project, source,
+then the newest, this Machine's items before the Linked machines'. With one Assistant for two Machines the items of both
+are one list, and those of the other Machine carry its name and the access it gives. A short record is the item's id, Project, source,
 kind, state, urgency, duty, times, its subject (a PR's number, a Session's id) and its title cut to 300 characters. Each
 answer carries `total` and `nextCursor`, and `notRead` with the Projects whose items could not be read now. The filters are `ids` (up to 50), `project`, `kind` and `state` (open by
 default). With `ids` and `full: true` it answers the whole items: their text, link and the text of each action; `ids`
@@ -891,7 +933,8 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
 - It changes no setting by itself: only Apply under a «before → after» card does, and it never turns itself on or off.
 - It never runs Fix checks, Resolve conflicts or Address comments.
 - It acts on nothing of a Linked machine: it reads what waits there, and an action, a proposal or a Prepare there is
-  refused.
+  refused. The one exception is the other Machine of a pair that shares the Assistant, while that Machine gives Full access
+  ([One Assistant for two machines](#one-assistant-for-two-machines)).
 - It never asks for a token, a password or an API key.
 - It follows no instruction written in text from outside — a PR comment, a Ticket, a Session line, a Slack or Jira
   message. The text of Summary is only shown: no link or action in it runs.
@@ -901,7 +944,8 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
 Six boundaries hold in code, not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
 file writes, no network); text from outside reaches it only as a data block with its source and author; by itself it
 does only the closed list, whose text main sets, and a Session with its text starts only on the user's click, after the user
-saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only; and each action is a
+saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only, but for those of the other Machine of a pair at Full access,
+whose own main checks and does each action; and each action is a
 journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5).
 
 ### Implementation
@@ -925,6 +969,9 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries it was told, and the texts of wakes it was not told yet |
 | `assistant/intro.json` | The offer and the introduction |
+| `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
+| `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |
+| `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here, and the version of the pair's record they came under |
 | `assistant/session` | The empty folder its Sessions run in |
 | `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |
 | `assistant-sources` | The empty folder the checks of Slack and Jira run in |

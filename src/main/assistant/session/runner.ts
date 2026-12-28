@@ -212,6 +212,8 @@ export interface Assistant {
   tell(news: ChatNews): void
   /** Whether the user's conversation is being compacted now. */
   compacting(): boolean
+  /** The closed list of the other Machine of the pair did not help with item `itemId`: the model wakes at once. */
+  escalate(itemId: string): void
   stop(): void
 }
 
@@ -268,6 +270,7 @@ export function composeAssistant(parts: AssistantParts): Assistant | null {
     newChat: () => parts.sessions.newChat(),
     tell: (news) => parts.sessions.tell(news),
     compacting: () => parts.sessions.compacting,
+    escalate: (itemId) => void running.escalate(itemId),
     stop: () => {
       stopped = true
       running.stop()

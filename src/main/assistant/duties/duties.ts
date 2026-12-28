@@ -34,8 +34,9 @@ import {
   type ProjectRule,
   type ShownItem,
 } from '../../../shared/assistant/duties'
+import type { DutyMemory, DutyState } from '../../../shared/assistant/duty-memory'
 import { ATTENTION_KEEP_DAYS } from '../core/attention-core'
-import { assistantMemorySchema, type AssistantMemory, type DutyState, type MemoryStore } from './memory'
+import { assistantMemorySchema, withoutSessionPart, type AssistantMemory, type MemoryStore } from './memory'
 
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
@@ -118,6 +119,7 @@ function proposalText(action: DutyAction, item: AttentionItem, wait: SessionLimi
 export class Duties {
   private memory: AssistantMemory | undefined
   private readonly listeners = new Set<() => void>()
+  private readonly savedListeners = new Set<() => void>()
   /** The Projects whose rules could not be read at the last call of visible(). */
   private readonly unread = new Set<string>()
 
@@ -141,6 +143,7 @@ export class Duties {
     const oldest = this.options.now() - ATTENTION_KEEP_DAYS * DAY
     memory.items = Object.fromEntries(Object.entries(memory.items).filter(([, counted]) => counted.shownAt >= oldest))
     this.options.store.write(memory)
+    for (const listener of [...this.savedListeners]) listener()
   }
 
   private state(id: string): DutyState {
@@ -194,6 +197,33 @@ export class Duties {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
+  }
+
+  /** Follows every write of the duties, their counters too, which onChange() does not tell of; answers the function that stops it. */
+  onSaved(listener: () => void): () => void {
+    this.savedListeners.add(listener)
+    return () => void this.savedListeners.delete(listener)
+  }
+
+  /**
+   * What the duties are for the other Machine of the pair (worfy-assistant-home ticket 04). A scope that reads as All
+   * Projects here (scopeOf) goes without its Projects: the other Machine cannot tell that they are no more.
+   */
+  shared(): DutyMemory {
+    const memory = structuredClone(withoutSessionPart(this.load()))
+    for (const state of Object.values(memory.duties)) if (this.scopeOf(state) === 'all') delete state.projects
+    return memory
+  }
+
+  /**
+   * Takes the duties of the home of the pair in place of these, in memory and in the file; the proposals, commitments and
+   * answers of this Machine stay. What the file refuses throws, and nothing changes.
+   */
+  replace(memory: DutyMemory): void {
+    const next = assistantMemorySchema.parse(withoutSessionPart(memory))
+    this.options.store.write(next)
+    this.memory = next
+    this.tell()
   }
 
   /**
@@ -253,7 +283,7 @@ export class Duties {
   }
 
   private tell(): void {
-    for (const listener of [...this.listeners]) listener()
+    for (const listener of [...this.listeners, ...this.savedListeners]) listener()
   }
 
   /** The rules drawn from dislikes, oldest first. */

@@ -5,7 +5,7 @@
 // Linked machine is refused, whatever its access.
 import { z } from 'zod'
 import { actionJournalLineSchema } from '../assistant/actions'
-import { attentionItemSchema, attentionStateSchema } from '../assistant/attention'
+import { attentionItemSchema, attentionStateSchema, ITEM_CLOSE_WHY_MAX } from '../assistant/attention'
 import { projectRuleSchema } from '../assistant/duties'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -44,11 +44,14 @@ export const MARK_STATES = ['new', 'seen', 'snoozed', 'dismissed'] as const
 
 /**
  * Changes the state of an item from `from` to `to`, and answers its state after that. An item in another state than `from`
- * stays as it is: so the same mark sent twice, after a lost answer, changes nothing the second time.
+ * stays as it is: so the same mark sent twice, after a lost answer, changes nothing the second time. `closed` is the
+ * Assistant's (`item_close` of worfy-app), with its why: only for an item worfy cannot check again itself.
  */
 export const assistantHomeMark = invokeChannel(
   'assistantHome.mark',
-  z.object({ itemId: z.string().min(1).max(100), from: attentionStateSchema, to: z.enum(MARK_STATES) }),
+  z
+    .object({ itemId: z.string().min(1).max(100), from: attentionStateSchema, to: z.enum([...MARK_STATES, 'closed']), why: z.string().min(1).max(ITEM_CLOSE_WHY_MAX).optional() })
+    .refine(({ to, why }) => (to === 'closed') === (why !== undefined), 'why goes with closed, and with nothing else'),
   z.object({ state: attentionStateSchema }),
   'project',
   'write',

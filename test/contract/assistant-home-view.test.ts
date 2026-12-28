@@ -319,7 +319,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   const modules = {
     './assistant.ts': () => Promise.resolve(own1),
     './assistant-home.ts': () =>
-      Promise.resolve(assistantHomeHandlers({ now, record: () => machine.record, core: () => core, projects: () => projects, followProjects: () => () => undefined, rules: () => [], journal: () => journal, followJournal: (listener) => (took.add(listener), () => void took.delete(listener)), sessions: () => masking.sessions })),
+      Promise.resolve(assistantHomeHandlers({ now, record: () => machine.record, servesPair: () => false, core: () => core, projects: () => projects, followProjects: () => () => undefined, rules: () => [], journal: () => journal, followJournal: (listener) => (took.add(listener), () => void took.delete(listener)), sessions: () => masking.sessions })),
     './assistant-home-view.ts': () =>
       Promise.resolve(
         assistantHomeViewHandlers({
