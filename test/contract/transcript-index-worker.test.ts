@@ -232,6 +232,8 @@ describe('the Subagents and Binding signals the worker reads (worfy-perf ticket 
           expect(session, path).toEqual(await oldBindings.session(path))
           signals += session.subagents.length
           expect(await bindings.file(path, false), path).toEqual(await oldBindings.file(path, false))
+          // The branches of the Session end with the one its Binding goes by (worfy-insights ticket 03).
+          expect((await bindings.branches(path)).at(-1) ?? null, path).toBe(session.session.gitBranch)
           // Asked again with nothing changed: the answer kept, not a copy.
           const again = await reader.session(path)
           expect(again.files).toBe(tree.files)
