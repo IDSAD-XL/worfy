@@ -72,6 +72,36 @@ describe('resumeAt', () => {
     }
   })
 
+  // worfy-polish ticket 583.
+  it('a reported reset already past, its window known to have room, does not wait for another refused window either', () => {
+    const hit = { window: 'five_hour', resetsAt: S(NOW - H) }
+    const opus = win(S(NOW + 96 * H), 'rejected')
+    for (const more of [{}, { farReset: 'wait' as const }]) {
+      for (const room of [win(S(NOW + 4 * H), 'allowed'), win(null, 'allowed'), { ...win(S(NOW + 4 * H)), utilization: 0.02 }]) {
+        expect(resumeAt({ hit, limits: limits({ five_hour: room, seven_day_opus: opus }), now: NOW, since: NOW, ...more })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+      }
+    }
+    // Nothing known of its window now, or known used up: the refused one is waited for, as before.
+    for (const five_hour of [win(S(NOW - H), 'allowed'), win(null, 'rejected'), win(null)]) {
+      expect(resumeAt({ hit, limits: limits({ five_hour, seven_day_opus: opus }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+    }
+    // A refusal that named no reset has not told that its window is over.
+    expect(resumeAt({ hit: { ...hit, resetsAt: null }, limits: limits({ five_hour: win(null, 'allowed'), seven_day_opus: opus }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+  })
+
+  // worfy-polish ticket 583.
+  it('refused again by its text alone after such a try, it waits by the reset known for the window', () => {
+    const hit = { window: 'seven_day', resetsAt: S(NOW - H), byText: true as const }
+    const state = limits({ seven_day: win(S(NOW + 72 * H), 'allowed'), five_hour: win(S(NOW + 3 * H), 'allowed') })
+    const again = { limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true as const }
+    expect(resumeAt({ hit, limits: state, now: NOW, since: NOW, farReset: 'wait' })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+    expect(resumeAt({ hit, ...again, farReset: 'wait' })).toEqual({ kind: 'at', at: NOW + 72 * H + RESUME_MARGIN_MS, resetsAt: NOW + 72 * H, window: 'seven_day', far: true })
+    expect(resumeAt({ hit, ...again })).toMatchObject({ kind: 'give-up' })
+    expect(resumeAt({ hit: { ...hit, window: 'five_hour' }, ...again })).toEqual({ kind: 'at', at: NOW + 3 * H + RESUME_MARGIN_MS, resetsAt: NOW + 3 * H, window: 'five_hour' })
+    // An event of the turn told the reset that has passed: the refusal is of that window, whatever was tried.
+    expect(resumeAt({ hit: { window: 'seven_day', resetsAt: S(NOW - H) }, ...again, farReset: 'wait' })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+  })
+
   it('with no reset time anywhere checks again after RECHECK_MS, never past the limit', () => {
     const state = limits({ five_hour: win(S(NOW - H), 'rejected') })
     expect(resumeAt({ hit: { window: null, resetsAt: null }, limits: state, now: NOW, since: NOW })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })

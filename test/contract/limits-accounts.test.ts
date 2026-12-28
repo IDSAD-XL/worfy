@@ -181,6 +181,59 @@ describe('the Limits wait of an Autopilot run', () => {
   })
 })
 
+// worfy-polish ticket 583: the Session goes on under the account it was started under.
+describe('the Project moves to another account during a wait', () => {
+  const HOUR = 3_600_000
+  const waitOn = (limits: LimitsByAccount, clock: () => number, asked: string[] = []) => {
+    // The Project names Work by now; the Session that waits runs under the first account.
+    const deps = projectLimitsDeps(limits, () => WORK)
+    const looks: (() => boolean)[] = []
+    const wait = new LimitsWait(
+      {
+        ...deps,
+        waiting: () => ({ ...limits.forAccounts((vendor) => firstVendorAccountId(vendor)), refresh: (_older, vendor) => (asked.push(`waiting ${vendor}`), Promise.resolve()) }),
+        observeSession: () => () => undefined,
+        send: () => undefined,
+        now: clock,
+        schedule: (_at, _fire, sooner) => (looks.push(sooner!), () => undefined),
+      },
+      'project',
+    )
+    return { wait, over: () => looks.at(-1)!() }
+  }
+
+  it('waits by the window of the account it began on, and news of the other account do not end it', () => {
+    let now = NOW
+    const limits = new LimitsByAccount({ dataDir, now: () => now, watch: null, accounts: () => ACCOUNTS })
+    open.push(limits)
+    limits.of(null).recordSdkMessage(rejected(RESET_WORK))
+    const { wait, over } = waitOn(limits, () => now)
+    const plan = wait.plan({ window: 'five_hour', resetsAt: null })
+    expect(plan).toMatchObject({ kind: 'at', at: RESET_WORK * 1000 + RESUME_MARGIN_MS })
+    wait.wait(RESET_WORK * 1000 + RESUME_MARGIN_MS, () => undefined)
+    const free = [{ window: 'five_hour', state: { utilization: 0.1, resetsAt: RESET_WORK, status: 'allowed', receivedAt: NOW + 1000, source: 'sdk' } }]
+    now += 1000
+    limits.of(WORK).record(free)
+    expect(over()).toBe(false)
+    limits.of(null).record(free)
+    expect(over()).toBe(true)
+  })
+
+  it('on Codex it reads the windows of that account anew, and waits on while one of them is used up', async () => {
+    const limits = limitsByAccount()
+    const window: LimitWindow = { vendor: 'codex', id: 'primary', label: '5h', usedPercent: 100, windowMinutes: 300, resetsAt: (NOW + HOUR) / 1000, state: 'reached', receivedAt: NOW, source: 'read' }
+    limits.of(null).setWindows('codex', [window])
+    limits.of(WORK).setWindows('codex', [{ ...window, usedPercent: 1, state: 'ok' }])
+    const asked: string[] = []
+    const { wait } = waitOn(limits, () => NOW, asked)
+    const usage = { refresh: (_older: number, vendor?: string, projectId?: string) => (asked.push(`${projectId} ${vendor}`), Promise.resolve()) }
+    expect(await wait.stillRefused('codex', usage)).toEqual({ window: 'primary', resetsAt: window.resetsAt })
+    expect(asked).toEqual(['waiting codex'])
+    // The budget of the next Wave, a new Session, still reads the Project's account.
+    expect(wait.windowsOf('codex')[0]?.usedPercent).toBe(1)
+  })
+})
+
 describe('the Limits of two Codex accounts', () => {
   const CODEX_WORK = 'codexwork0000example'
   const CODEX_ACCOUNTS: VendorAccount[] = [...ACCOUNTS, { id: CODEX_WORK, vendor: 'codex', label: 'Work', folder: '/accounts/codex-work', signIn: null, addedAt: '2026-12-01T00:00:00.000Z' }]

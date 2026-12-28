@@ -9,7 +9,8 @@
 //   `{five_hour: {used_percentage, resets_at}, seven_day: {...}}`), which
 //   scripts/statusline-bridge.mjs copies into <WORFY_DATA_DIR>/statusline-limits.json;
 // - the answer of the SDK's usage request (src/main/agent/limits-usage.ts), which main asks at most
-//   every 30 minutes when the two passive sources above have nothing fresh:
+//   every 30 minutes when the two passive sources above have nothing fresh, and once a minute while the
+//   status line names another window than the known one (leavesDoubt):
 //   `rate_limits.{five_hour, seven_day}.{utilization 0..100, resets_at ISO 8601}`.
 //
 // All are read leniently into per-window updates; a newer update replaces the older one of the
@@ -47,6 +48,12 @@ export const limitWindowStateSchema = z.object({
    * draw the numbers of before the lift (mergeLimits, worfy-polish ticket 570). Absent for any other window.
    */
   liftedUntil: z.number().optional(),
+  /**
+   * The reset (Unix seconds) of the window a live source replaced by this one, which resets earlier: another plan or
+   * account. Until then a status line that names it is of an old terminal (mergeLimits, worfy-polish ticket 583). Absent
+   * otherwise.
+   */
+  replacedReset: z.number().optional(),
 })
 export type LimitWindowState = z.infer<typeof limitWindowStateSchema>
 
@@ -286,7 +293,8 @@ function clean(state: LimitWindowState): LimitWindowState {
  * here (worfy-daily ticket 05). An update without a status keeps the known one in the same window
  * (keepKnownStatus): the status line bridge has no status, and an SDK `allowed_warning` must not
  * vanish when the bridge writes (worfy-daily ticket 26); a refusal goes by afterRefusal. An update of a window that
- * ended before the known one changes nothing, however late it came (ofAnEarlierWindow). A word that the plan has no such window
+ * ended before the known one changes nothing, however late it came (ofAnEarlierWindow), nor does a status line of the
+ * window a live source replaced (ofTheReplacedWindow); leavesDoubt tells of such a one. A word that the plan has no such window
  * (`absentAt`) removes the window known before it, and data received before that word is dropped;
  * data received after it brings the window back. Returns `state` itself when nothing changed.
  */
@@ -304,10 +312,10 @@ export function mergeLimits(state: LimitsState, updates: readonly LimitUpdate[])
       absent = { ...absent, [window]: update.absentAt }
       continue
     }
-    if (known !== undefined && known.receivedAt > update.state.receivedAt) continue
+    if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) continue
     if (absentAt !== undefined && absentAt > update.state.receivedAt) continue
-    if (known !== undefined && ofAnEarlierWindow(known, update.state)) continue
-    const next = keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state)))
+    if (known !== undefined && (ofAnEarlierWindow(known, update.state) || ofTheReplacedWindow(known, update.state))) continue
+    const next = keepReplaced(known, keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state))))
     if (known !== undefined && sameWindow(known, next)) continue
     windows = { ...windows, [window]: next }
     if (absentAt !== undefined) absent = Object.fromEntries(Object.entries(absent).filter(([id]) => id !== window))
@@ -353,7 +361,7 @@ function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowS
  * - from the status line, which a terminal draws anew with its own last answer (worfy-polish ticket 570): a reset more
  *   than SAME_WINDOW_RESET_GAP_S before the known one, or any numbers while a lifted refusal would have lasted. The known
  *   one counts whoever told it: after a new window began, the first terminal that has its numbers hides the live source.
- * The usage request asks about a window the status line no longer keeps fresh.
+ * The usage request tells whether the window of the status line is the one of now (leavesDoubt).
  */
 function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
   const live = LIVE_SOURCES.includes(next.source)
@@ -376,6 +384,51 @@ function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): 
   if (known === undefined || next.status === 'rejected' || beganSince(known, next)) return next
   const until = known.status === 'rejected' ? refusedUntil(known) : known.liftedUntil
   return until === undefined || until <= next.receivedAt ? next : { ...next, liftedUntil: until }
+}
+
+const isLive = ({ source }: LimitWindowState): boolean => LIVE_SOURCES.includes(source)
+
+/** Whether two reset times (Unix seconds) are of two windows. */
+const apart = (a: number, b: number): boolean => Math.abs(a - b) > SAME_WINDOW_RESET_GAP_S
+
+/**
+ * Whether `next`, an answer of the usage request stamped when it was asked, counts over `known`, a status line that came
+ * while it was on its way (worfy-polish ticket 583): it names another window, still on as the status line came. A
+ * terminal draws its own last answer, so with an old one drawing all the time no answer would ever count.
+ */
+function answersMeanwhile(known: LimitWindowState, next: LimitWindowState): boolean {
+  if (next.source !== 'usage' || isLive(known) || known.resetsAt === null || next.resetsAt === null) return false
+  return apart(known.resetsAt, next.resetsAt) && next.resetsAt * 1000 > known.receivedAt
+}
+
+/** Whether `next` is a status line of the window a live source replaced by one that resets earlier (LimitWindowState.replacedReset). */
+function ofTheReplacedWindow(known: LimitWindowState, next: LimitWindowState): boolean {
+  if (isLive(next) || known.replacedReset === undefined || next.resetsAt === null) return false
+  return known.replacedReset * 1000 > next.receivedAt && !apart(next.resetsAt, known.replacedReset)
+}
+
+/** `next`, with the reset of the window it replaces, or of one replaced before it, while that is ahead and later than its own. */
+function keepReplaced(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
+  if (known === undefined) return next
+  const laterThanNext = (reset: number | null | undefined): reset is number =>
+    reset !== null && reset !== undefined && reset * 1000 > next.receivedAt && (next.resetsAt === null || reset - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+  if (isLive(next) && next.resetsAt !== null && laterThanNext(known.resetsAt)) return { ...next, replacedReset: known.resetsAt }
+  return laterThanNext(known.replacedReset) ? { ...next, replacedReset: known.replacedReset } : next
+}
+
+/**
+ * Whether a status line among `updates` was left out of `state`, what mergeLimits made of them, although it names another
+ * window that is still on at `now` (ms): the plan or the account may have changed, or an old terminal draws. Only the
+ * usage request can tell (worfy-polish ticket 583; LimitsRefresher asks it).
+ */
+export function leavesDoubt(state: LimitsState, updates: readonly LimitUpdate[], now: number): boolean {
+  return updates.some((update) => {
+    if ('absentAt' in update || isLive(update.state)) return false
+    const { resetsAt, receivedAt } = update.state
+    const known = state.windows[update.window]
+    if (resetsAt === null || resetsAt * 1000 <= Math.max(receivedAt, now) || known === undefined || known.resetsAt === null) return false
+    return known.receivedAt <= receivedAt && apart(known.resetsAt, resetsAt)
+  })
 }
 
 /** How long a status without a reset time counts after it came: it may belong to a window that no longer blocks. */
@@ -441,7 +494,7 @@ function stampedAt(window: LimitWindowState, to: number): LimitWindowState {
 }
 
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {
-  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil
+  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil && a.replacedReset === b.replacedReset
 }
 
 // ---------------------------------------------------------------------------------------------

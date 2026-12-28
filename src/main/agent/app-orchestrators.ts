@@ -69,14 +69,15 @@ import { boundaryMessageOver, boundaryWaits, forgetWaveContinued, heldWaves, hol
 import { accountForGh, harnessScriptCommand, readGithubAccount } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
 import type { WorkflowHub } from '../workflow/watch'
-import { wallTimer } from '../autopilot/limits-wait'
+import { wallTimer, type WaitingLimits } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
 import { allPreviousGone, claudeTranscript, CONTINUE_WITHIN_MS, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
-import { appProjectLimits, appSessionAccount } from './project-limits'
+import { appProjectAccountOf, appSessionAccount, projectLimitsOf, type ProjectAccountOf } from './project-limits'
 import { agentEnv } from './env'
+import { appAccountLimits } from './limits'
 import { refreshAppUsage } from './limits-usage'
 import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
@@ -347,6 +348,22 @@ export function sharedOrchestrators(): Orchestrators {
   return shared
 }
 
+/**
+ * The Limits a wait of the Project's Orchestrator goes by: of the account its Session runs under (runsUnder), for the
+ * Vendor it runs on, whatever account the Project names by then (worfy-polish ticket 583); of the Project's for another.
+ */
+export function appOrchestratorLimits(projectId?: string): WaitingLimits {
+  const accountOf: ProjectAccountOf = (id, vendor) => {
+    const orchestrators = sharedOrchestrators()
+    const running = orchestrators.runsOn(id) === vendor ? orchestrators.runsUnder(id) : null
+    return running?.account ?? appProjectAccountOf(id, vendor)
+  }
+  return {
+    ...projectLimitsOf(appAccountLimits(), accountOf, projectId),
+    refresh: (olderThanMs, vendor) => refreshAppUsage(olderThanMs, vendor, projectId, projectId === undefined ? undefined : accountOf(projectId, vendor as VendorId)),
+  }
+}
+
 let continuer: OrchestratorContinue | null = null
 
 /**
@@ -380,11 +397,11 @@ export function sharedOrchestratorContinue(): OrchestratorContinue {
       },
       paused: (projectId) => projectStore().paused(projectId),
       observePause: (listener) => projectStore().onChange(() => listener()),
-      // The Limits of the Project's account (worfy-accounts ticket 07), as a run reads them.
-      limits: (projectId) => appProjectLimits(projectId).snapshot(),
+      // The Limits of the account the Orchestrator runs under, as a run's wait reads them.
+      limits: (projectId) => appOrchestratorLimits(projectId).snapshot(),
       // Codex: the windows read anew before a continuation after the Limits, as a run does (ipc/autopilot.ts).
-      windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
-      usage: { refresh: (olderThanMs, vendor, projectId) => refreshAppUsage(olderThanMs, vendor, projectId) },
+      windows: (vendor, projectId) => appOrchestratorLimits(projectId).windowsOf(vendor),
+      usage: { refresh: (olderThanMs, vendor = 'claude', projectId) => appOrchestratorLimits(projectId).refresh(olderThanMs, vendor) },
       ...continuePauseSeam(process.env),
     })
     app.on('will-quit', () => made.stop())

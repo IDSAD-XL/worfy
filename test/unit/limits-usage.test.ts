@@ -84,6 +84,7 @@ class Store {
   recorded: LimitUpdate[][] = []
   /** Every setWindows call: the Vendor and its windows (null: forgotten). */
   vendorWindows: [string, readonly LimitWindow[] | null][] = []
+  observeDoubts?: (listener: () => void) => () => void
   setWindows(vendor: string, windows: readonly LimitWindow[] | null): void {
     this.vendorWindows.push([vendor, windows])
   }
@@ -298,6 +299,108 @@ describe('LimitsRefresher', () => {
     read.mockImplementation(() => Promise.resolve(answer(10, 20)))
     await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS)
     expect(store.state.windows.seven_day).toMatchObject({ utilization: 0.2, status: null })
+  })
+
+  // worfy-polish ticket 583: the status line named another window than the known one, and was left out.
+  describe('a doubt of the store', () => {
+    const doubting = (): (() => void) => {
+      store.state = both(START, 'sdk')
+      let told: () => void = () => undefined
+      store.observeDoubts = (listener) => {
+        told = listener
+        return () => (told = () => undefined)
+      }
+      start()
+      return () => told()
+    }
+
+    it('asks at once, however fresh the windows are; more of them ask once a minute, the last one too', async () => {
+      const doubt = doubting()
+      doubt()
+      doubt()
+      await settle()
+      expect(read).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(10_000)
+      for (let i = 0; i < 40; i++) doubt()
+      await vi.advanceTimersByTimeAsync(49_999)
+      expect(read).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(read).toHaveBeenCalledTimes(2)
+      // Nothing doubted since: nothing asked.
+      await vi.advanceTimersByTimeAsync(5 * MINUTE)
+      expect(read).toHaveBeenCalledTimes(2)
+      doubt()
+      expect(read).toHaveBeenCalledTimes(3)
+    })
+
+    it('a failed ask is not repeated by itself, and a doubt after it waits its minute', async () => {
+      read.mockImplementation(() => Promise.reject(new Error('no answer')))
+      const doubt = doubting()
+      doubt()
+      await vi.advanceTimersByTimeAsync(5000)
+      doubt()
+      await vi.advanceTimersByTimeAsync(54_999)
+      expect(read).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(read).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(10 * MINUTE)
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('an ask that hangs is not doubled; the doubt asks a minute later, after it is over', async () => {
+      let finish: (value: unknown) => void = () => undefined
+      read.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+      const doubt = doubting()
+      doubt()
+      doubt()
+      await vi.advanceTimersByTimeAsync(3 * MINUTE + 1000)
+      expect(read).toHaveBeenCalledTimes(1)
+      finish(answer(10, 8))
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('another ask meanwhile answers the doubt that waits', async () => {
+      const doubt = doubting()
+      doubt()
+      await vi.advanceTimersByTimeAsync(10_000)
+      doubt()
+      await refresher!.refreshIfOlder(-1)
+      expect(read).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(5 * MINUTE)
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('a clock set back does not hold the ask longer than a minute', async () => {
+      const doubt = doubting()
+      doubt()
+      await settle()
+      vi.setSystemTime(START - 24 * 60 * MINUTE)
+      doubt()
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('stop() ends it: no timer is left, and a late doubt asks nothing', async () => {
+      const doubt = doubting()
+      doubt()
+      await settle()
+      doubt()
+      refresher!.stop()
+      expect(vi.getTimerCount()).toBe(0)
+      doubt()
+      await vi.advanceTimersByTimeAsync(5 * MINUTE)
+      expect(read).toHaveBeenCalledTimes(1)
+    })
+
+    it('without an ask of its own (the fake agent) it does nothing', async () => {
+      let told: () => void = () => undefined
+      store.observeDoubts = (listener) => ((told = listener), () => undefined)
+      refresher = new LimitsRefresher({ limits: store, log, now: Date.now })
+      refresher.start()
+      told()
+      expect(vi.getTimerCount()).toBe(1)
+    })
   })
 
   it('a refused window is asked about at every tick, however fresh the passive sources are', async () => {

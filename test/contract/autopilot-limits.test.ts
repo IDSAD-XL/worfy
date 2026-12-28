@@ -1612,10 +1612,41 @@ describe('LimitsWait', () => {
     expect(subject.hitOf(serverError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S })
     subject.turnStarted()
     expect(subject.hitOf(serverError)).toBeNull()
-    expect(subject.hitOf(limitsError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S })
+    expect(subject.hitOf(limitsError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S, byText: true })
     listener!({ status: 'allowed', window: 'five_hour', resetsAt: RESET_S })
     expect(subject.hitOf(serverError)).toBeNull()
     expect(subject.hitOf(limitsError)).toEqual({ window: null, resetsAt: null })
+  })
+
+  // worfy-polish ticket 583.
+  it('refused by the text alone with a `rejected` left from before: one try after 30 minutes, then the reset known for the window; a turn that goes through starts over', () => {
+    let listener: ((status: SessionLimitsStatus) => void) | null = null
+    let now = START_MS
+    const known = { utilization: 0.1, resetsAt: S(START_MS + 5 * 3_600_000), status: null, receivedAt: START_MS, source: 'usage' }
+    const subject = new LimitsWait({
+      state: () => ({ windows: { five_hour: known } }),
+      observeSession: (_isSession, each) => {
+        listener = each
+        return () => undefined
+      },
+      send: () => undefined,
+      now: () => now,
+      schedule: () => () => undefined,
+    })
+    subject.watch(() => true)
+    subject.turnStarted()
+    listener!({ status: 'rejected', window: 'five_hour', resetsAt: S(START_MS - 60_000) })
+    const refused = () => {
+      subject.turnStarted()
+      return subject.plan(subject.hitOf({ isError: true, interrupted: false, message: "You've hit your limit · resets 3pm" })!)
+    }
+    const atReset = { kind: 'at', at: known.resetsAt * 1000 + RESUME_MARGIN_MS, resetsAt: known.resetsAt * 1000, window: 'five_hour' }
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    now += RECHECK_MS
+    subject.resume()
+    expect(refused()).toEqual(atReset)
+    subject.passed()
+    expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
   })
 
   it('knows only its last wait as current, and none once it is cancelled or resumed', () => {

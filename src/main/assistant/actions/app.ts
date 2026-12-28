@@ -12,6 +12,7 @@ import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
 import { sharedRegistry } from '../../agent/app-registry'
 import { appAccountLimits } from '../../agent/limits'
 import { appClaudeAccountOfCwd, appProjectLimits } from '../../agent/project-limits'
+import type { Session } from '../../agent/session'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
@@ -67,8 +68,9 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   }
   const projects = projectStore()
   const registry = sharedRegistry()
-  // The Limits of the account of a Session's Project, by the folder it runs in (worfy-accounts ticket 07).
-  const sessionLimits = (sessionId?: string) => appAccountLimits().of(sessionId === undefined ? null : liveSession(sessionId, (session) => appClaudeAccountOfCwd(session.info().cwd)))
+  // The Limits of the account a Session runs under (worfy-polish ticket 583); of its Project's, by the folder it runs in, when it records none or is of another Vendor.
+  const claudeAccountOf = (session: Session): string | null => (registry.vendorOf(session) === 'claude' ? session.account?.account : undefined) ?? appClaudeAccountOfCwd(session.info().cwd)
+  const sessionLimits = (sessionId?: string) => appAccountLimits().of(sessionId === undefined ? null : liveSession(sessionId, claudeAccountOf))
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).

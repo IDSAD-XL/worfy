@@ -3,10 +3,15 @@
 // LimitsTracker, next to the two passive sources (src/main/agent/limits.ts). The ask is skipped
 // while the passive sources keep the windows fresh.
 //
+// Sooner, but once a minute at most (DOUBT_REFRESH_MS), it asks when the store left out a status line that names another
+// window than the known one (LimitsTracker.observeDoubts, worfy-polish ticket 583): the person moved to another plan or
+// account, or an old terminal draws last week's numbers, and only the answer tells which. A failed ask changes nothing
+// and is not repeated by itself.
+//
 // The ask itself is the Limits probe of the Claude driver (src/main/vendors/claude/limits.ts): a
 // short-lived Claude Code process that spends no model tokens and leaves no Session behind. A missing
 // method, an answer without rate limits (an API key, Bedrock, Vertex) or a failure is logged once at
-// debug level and the Limits stay with the passive sources; the next try is the next tick, never a
+// debug level and the Limits stay with the passive sources; the next try is the next tick or doubt, never a
 // loop.
 //
 // The same refresher polls the other Vendors (worfy-multi-vendor ticket 21): Codex, through the poll of
@@ -29,6 +34,9 @@ const CLAUDE_VENDOR = 'claude'
 /** How often the usage is asked, and how fresh the data must be for an ask to be skipped. */
 export const USAGE_REFRESH_MS = 1_800_000
 
+/** The least time between an ask and the next one for a doubt of the store, however many terminals draw. */
+export const DOUBT_REFRESH_MS = 60_000
+
 /**
  * One ask: the SDK's answer, null when there is none to give; throws on a failure. `signal` aborts
  * when the app quits: the ask then closes its process at once.
@@ -43,6 +51,8 @@ export interface LimitsStore {
   setWindows(vendor: string, windows: readonly LimitWindow[] | null): void
   /** The windows of a Vendor other than Claude as last read (LimitsTracker.windowsOf); without it refreshIfOlder always polls. */
   windowsOf?(vendor: string): readonly LimitWindow[] | null
+  /** Calls `listener` when only an ask can tell which window is on (LimitsTracker.observeDoubts); answers the unsubscribe. */
+  observeDoubts?(listener: () => void): () => void
 }
 
 /**
@@ -77,6 +87,10 @@ export class LimitsRefresher {
   private readonly intervalMs: number
   private readonly log: (message: string, error?: unknown) => void
   private timer: ReturnType<typeof setInterval> | null = null
+  private unobserve: (() => void) | null = null
+  /** When the last ask began (ms), and the timer of the one a doubt waits for (doubt). */
+  private askedAt: number | null = null
+  private doubtTimer: ReturnType<typeof setTimeout> | null = null
   /** The ask in flight, if any: a second caller waits for it instead of asking again. */
   private running: Promise<void> | null = null
   private stopped = false
@@ -99,6 +113,7 @@ export class LimitsRefresher {
     // At start any fresh data counts, the usage recorded by the last run of the app included.
     void this.check(false)
     void this.pollVendors()
+    if (this.options.read !== undefined) this.unobserve = this.options.limits.observeDoubts?.(() => this.doubt()) ?? null
     this.timer = setInterval(() => {
       void this.check(true)
       void this.pollVendors()
@@ -110,7 +125,33 @@ export class LimitsRefresher {
     this.stopped = true
     if (this.timer !== null) clearInterval(this.timer)
     this.timer = null
+    this.unobserve?.()
+    this.unobserve = null
+    this.dropDoubt()
     this.quit.abort()
+  }
+
+  /** The store left out a status line only an ask can judge: asks now, or once DOUBT_REFRESH_MS have passed since the last ask. */
+  private doubt(): void {
+    if (this.stopped || this.doubtTimer !== null) return
+    // The clock may have been set back since: never longer than the pause itself.
+    const left = this.askedAt === null ? 0 : Math.min(this.askedAt + DOUBT_REFRESH_MS - this.now(), DOUBT_REFRESH_MS)
+    if (left <= 0 && this.running === null) void this.ask()
+    else this.askLater(left <= 0 ? DOUBT_REFRESH_MS : left)
+  }
+
+  private askLater(delay: number): void {
+    this.doubtTimer = setTimeout(() => {
+      this.doubtTimer = null
+      if (this.running === null) void this.ask()
+      else this.askLater(DOUBT_REFRESH_MS)
+    }, delay)
+    this.doubtTimer.unref?.()
+  }
+
+  private dropDoubt(): void {
+    if (this.doubtTimer !== null) clearTimeout(this.doubtTimer)
+    this.doubtTimer = null
   }
 
   /**
@@ -187,6 +228,8 @@ export class LimitsRefresher {
 
   /** One ask; `running` holds it until it is over. */
   private ask(): Promise<void> {
+    // This ask answers a doubt that waits for its minute, too.
+    this.dropDoubt()
     const ask = this.askOnce().finally(() => {
       this.running = null
     })
@@ -197,6 +240,7 @@ export class LimitsRefresher {
   private async askOnce(): Promise<void> {
     // The answer counts as of the ask: a refusal that came while it was on its way is newer than it (worfy-polish ticket 528).
     const askedAt = this.now()
+    this.askedAt = askedAt
     try {
       const answer = await this.options.read!(this.quit.signal)
       if (this.stopped) return
@@ -345,11 +389,11 @@ let appAccountOf: ((projectId: string, vendor: string) => string) | null = null
 
 /**
  * The app's refresher's refreshIfOlder: one usage ask when a window is older than `maxAgeMs`, of the account of
- * `projectId` for the Vendor (worfy-accounts ticket 07); of the first account when no Project is named. Resolves at
- * once while no refresher runs (the fake agent, vitest, before the start).
+ * `projectId` for the Vendor (worfy-accounts ticket 07), or of `named`, the one a Session runs under; of the first
+ * account when neither is given. Resolves at once while no refresher runs (the fake agent, vitest, before the start).
  */
-export function refreshAppUsage(maxAgeMs: number, vendor?: string, projectId?: string): Promise<void> {
-  const account = projectId === undefined || appAccountOf === null ? null : appAccountOf(projectId, vendor ?? CLAUDE_VENDOR)
+export function refreshAppUsage(maxAgeMs: number, vendor?: string, projectId?: string, named?: string): Promise<void> {
+  const account = named ?? (projectId === undefined || appAccountOf === null ? null : appAccountOf(projectId, vendor ?? CLAUDE_VENDOR))
   if (account !== null && appAccountRefreshers !== null && !VENDOR_IDS.some((each) => firstVendorAccountId(each) === account)) return appAccountRefreshers.refreshIfOlder(account, maxAgeMs, vendor)
   return appRefresher === null ? Promise.resolve() : appRefresher.refreshIfOlder(maxAgeMs, vendor)
 }

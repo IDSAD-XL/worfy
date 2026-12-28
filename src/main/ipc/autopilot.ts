@@ -48,7 +48,7 @@ import {
   type AutopilotState,
 } from '../../shared/ipc/autopilot'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
-import { autopilotStateForLinked, heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
+import { appOrchestratorLimits, autopilotStateForLinked, heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry, tellLiveSessions } from '../agent/app-registry'
 import { openRunApproval, sweepRunTemps } from '../agent/auto-approve/run-approval'
 import { sendToClients } from '../agent/client-events'
@@ -309,6 +309,8 @@ export function sharedAutopilot(): Autopilot {
       state: (projectId) => appProjectLimits(projectId).snapshot(),
       // A run on another Vendor than Claude reads that Vendor's windows (worfy-multi-vendor ticket 38).
       windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
+      // The wait itself goes by the account the refused Orchestrator runs under (worfy-polish ticket 583).
+      waiting: (projectId) => appOrchestratorLimits(projectId),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener),
       send: (sessionId, text, run) => {
         // The run's own message, not a person's (worfy-polish ticket 279), and of which run (ticket 298).
