@@ -272,7 +272,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       }
       case 'subagent': {
         if (event.phase === 'finished') agents.delete(event.taskId)
-        else if (event.taskType !== 'local_bash') agents.add(event.taskId)
+        else if (event.ambient !== true && event.taskType !== 'local_bash') agents.add(event.taskId)
         // A Bash call of a Subagent that Claude Code reports as a task of its own (`local_bash`, a call of ~3 s or longer)
         // is no Subagent: no row of its own, at its start or its end (worfy-agent-activity ticket 05). One of the main
         // thread, run in the background, stays on its call's row.

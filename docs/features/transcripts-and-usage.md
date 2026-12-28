@@ -34,11 +34,12 @@ older ones become `+38` at the start, and a click on that opens every step too. 
 arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to; "Show in Transcript" opens and lights that one step alone, also where its icon stands for twenty.
 
 **A call and its hooks.** The icon of a hook is a bolt. A tool call and the hooks that ran for it stand in one thin frame: the hooks
-before the call, the call, the hooks after it, with the hooks quieter. Like calls in a row share one frame and its numbers. Where
-several hooks would make the line longer than it is without frames, the frame has one icon for all of them, after the calls. A
+before the call, the call, the hooks after it, with the hooks quieter. Like calls in a row share one frame and its numbers. A call
+without a hook of its own is never in a frame. It stands beside it, so the line may be an icon longer than without frames. Where
+several hooks before and after their calls would take still more room, the frame has one icon for all of them, after the calls. A
 transcript file names the call of a hook. A live hook names only its tool, so it goes to the open call of that tool, and to all
 of them when the agent made several at once. A hook stands by itself when its call is not certain: it names no tool, the calls do not
-stand together, or a Subagent is at work, whose own calls have hooks too. So do the hooks of no call, such as SessionStart and Stop,
+stand together, or a Subagent is at work, whose own calls have hooks too (a housekeeping task, such as a live-update watcher, does not count). So do the hooks of no call, such as SessionStart and Stop,
 and every hook of a Codex Session, whose name tells no tool. A failed step keeps its own icon and colour in a frame.
 
 **Thinking.** A Session of Claude Code and the Assistant's chat ask for a summary of the thinking (`showThinkingSummaries`), since

@@ -100,13 +100,28 @@ describe('the calls a hook ran for', () => {
     const [started, ended] = (['started', 'finished'] as const).map((phase): AgentEvent => ({ type: 'subagent', phase, taskId: 'k1', toolUseId: 'a1', description: null, subagentType: null, status: null, summary: null, taskType: phase === 'started' ? 'local_agent' : null }))
     expect(owners([call('t1', 'Bash', 'm1'), hook('SessionStart', { hookName: 'SessionStart:Bash' }), hook('Stop'), of('PreToolUse', 'Read'), hook('PreToolUse', { hookName: 'guard.mjs' }), hook('PreToolUse', { hookName: 'preToolUse:0:/hooks.json' })])).toEqual(['SessionStart -', 'Stop -', 'PreToolUse -', 'PreToolUse -', 'PreToolUse -'])
     expect(owners([started!, call('t1', 'Bash', 'm1'), of('PreToolUse', 'Bash'), ended!, of('PostToolUse', 'Bash')])).toEqual(['PreToolUse -', 'PostToolUse t1'])
-    // A command in the background is no Subagent.
+    // A command in the background is no Subagent, nor is a task that works for nobody.
+    expect(owners([{ ...started!, ambient: true } as AgentEvent, call('t1', 'Bash', 'm1'), of('PreToolUse', 'Bash')])).toEqual(['PreToolUse t1'])
     expect(owners([call('t1', 'Bash', 'm1'), { ...started!, toolUseId: 't1', taskType: 'local_bash' } as AgentEvent, of('PostToolUse', 'Bash')])).toEqual(['PostToolUse t1'])
   })
 
   it('a hook read from a file names its call', () => {
     const named = (toolUseId: string): AgentEvent => hook('PreToolUse', { hookName: 'guard.mjs', toolUseId })
     expect(owners([call('t1', 'Bash', 'm1'), call('t2', 'Bash', 'm1'), named('t2'), named('gone')])).toEqual(['PreToolUse t2', 'PreToolUse -'])
+  })
+
+  it('of three calls made at once the one without a hook stands beside the frame, live and read from a file', () => {
+    const calls = [call('t1', 'Bash', 'm1'), call('t2', 'Bash', 'm1'), call('t3', 'Read', 'm1')]
+    const answers = ['t1', 't2', 't3'].map((id) => toolResult(id))
+    const live = [...calls, of('PreToolUse', 'Bash'), of('PreToolUse', 'Bash'), ...answers, of('PostToolUse', 'Bash'), of('PostToolUse', 'Bash')]
+    const file = [...calls, ...['t1', 't2'].map((toolUseId) => hook('PreToolUse', { hookName: 'guard.mjs', toolUseId })), ...answers, ...['t1', 't2'].map((toolUseId) => hook('PostToolUse', { hookName: 'lint.mjs', toolUseId }))]
+    for (const events of [live, file]) {
+      render(<Transcript events={timed(...events)} compact />)
+      const frame = screen.getByRole('group', { name: '2 terminal steps with 4 hooks' })
+      expect(within(frame).getAllByTestId('work-step').map((icon) => `${icon.dataset['kind']}${icon.textContent}`)).toEqual(['terminal×2', 'hook×4'])
+      expect(frame.contains(screen.getByRole('button', { name: 'Read' }))).toBe(false)
+      cleanup()
+    }
   })
 
   it('in the chat: the call, with its hooks before and after it, in a frame', () => {

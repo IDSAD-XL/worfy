@@ -72,13 +72,13 @@ export function toolKind(name: string): StepKind {
   return Object.hasOwn(TOOL_KINDS, name) ? TOOL_KINDS[name]! : 'other'
 }
 
-/** Each run of steps of one kind as one icon; a failed step never hides among those that went well. */
-export function groupSteps(steps: readonly WorkStep[]): StepGroup[] {
+/** Each run of steps of one kind as one icon; a failed step never hides among those that went well. `own`: steps that join only each other. */
+export function groupSteps(steps: readonly WorkStep[], own?: ReadonlySet<WorkStep>): StepGroup[] {
   const groups: (StepGroup & { steps: WorkStep[] })[] = []
   for (const step of steps) {
     const failed = step.state === 'error'
     const last = groups.at(-1)
-    if (last !== undefined && last.kind === step.kind && last.failed === failed) last.steps.push(step)
+    if (last !== undefined && last.kind === step.kind && last.failed === failed && own?.has(step) === own?.has(last.steps[0]!)) last.steps.push(step)
     else groups.push({ id: step.id, kind: step.kind, failed, steps: [step] })
   }
   return groups
@@ -139,10 +139,15 @@ function unitsOf(steps: readonly WorkStep[]): Unit[] {
   return units
 }
 
+/** `unit` as it stands in the line: in a frame with its hooks, alone without one. */
+const frameOf = ({ calls, before, after }: Unit): StepFrame[] =>
+  before.length + after.length === 0 ? plain(groupSteps(calls)) : [{ id: calls[0]!.id, framed: true, groups: [...groupSteps(before), ...groupSteps(calls), ...groupSteps(after)] }]
+
 /**
- * The line as its frames. Calls of a kind in a row share one, with the hooks of all of them. The line gets no longer than
- * the same icons without frames, but for the frames' own borders: where hooks before and after their call, or calls made
- * at once whose hooks came in a heap, would take more room, those calls stand in one frame with one icon for their hooks.
+ * The line as its frames. Calls of a kind in a row share one, with the hooks of all of them; a call without a hook of its own
+ * stands beside it, also when that takes one more icon. Where hooks before and after their calls would take more room than
+ * the same icons without frames (a call with many hooks, calls made at once whose hooks came in a heap), those calls stand
+ * in one frame with one icon for their hooks.
  */
 export function frameSteps(steps: readonly WorkStep[]): StepFrame[] {
   const units: Unit[] = []
@@ -150,7 +155,7 @@ export function frameSteps(steps: readonly WorkStep[]): StepFrame[] {
   let kind: string | undefined
   for (const unit of unitsOf(steps)) {
     const [group, ...others] = groupSteps(unit.calls)
-    const own = others.length > 0 ? undefined : `${group!.kind} ${group!.failed}`
+    const own = others.length > 0 ? undefined : `${group!.kind} ${group!.failed} ${hooked(unit)}`
     if (own !== undefined && own === kind) join(units.at(-1)!, unit)
     else units.push(unit)
     kind = own
@@ -164,26 +169,33 @@ export function frameSteps(steps: readonly WorkStep[]): StepFrame[] {
       mixed.push(units[at]!)
       to = Math.max(to, units[at]!.to)
     }
-    if (!mixed.some(hooked)) {
-      frames.push(...mixed.flatMap((unit) => plain(groupSteps(unit.calls))))
+    const apart = mixed.flatMap(frameOf)
+    const owners = mixed.filter(hooked)
+    const came = steps.slice(mixed[0]!.from, to + 1)
+    if (iconsWidth(apart) <= iconsWidth(plain(groupSteps(came, new Set(owners.flatMap(({ calls }) => calls)))))) {
+      frames.push(...apart)
       continue
     }
-    const apart = mixed.flatMap((unit): StepFrame[] => (!hooked(unit) ? plain(groupSteps(unit.calls)) : [{ id: unit.calls[0]!.id, framed: true, groups: [...groupSteps(unit.before), ...groupSteps(unit.calls), ...groupSteps(unit.after)] }]))
-    const came = steps.slice(mixed[0]!.from, to + 1)
-    const asTheyCame = groupSteps(came)
-    if (iconsWidth(apart) <= iconsWidth(plain(asTheyCame))) frames.push(...apart)
-    else if (mixed.some((unit) => NO_CALL.has(unit.calls[0]!.kind))) frames.push(...plain(asTheyCame))
-    else {
-      const calls = groupSteps(came.filter((step) => step.kind !== 'hook'))
-      const hooks = [false, true].flatMap((failed) => groupSteps(came.filter((step) => step.kind === 'hook' && (step.state === 'error') === failed)))
-      frames.push({ id: calls[0]!.id, framed: true, groups: [...calls, ...hooks] })
-    }
+    const first = mixed.indexOf(owners[0]!)
+    const hooks = new Set(owners.flatMap(({ before, after }) => [...before, ...after]))
+    const inOrder = came.filter((step) => hooks.has(step))
+    const calls = owners.flatMap((unit) => unit.calls)
+    frames.push(
+      ...mixed.slice(0, first).flatMap(frameOf),
+      { id: calls[0]!.id, framed: true, groups: [...groupSteps(calls), ...[false, true].flatMap((failed) => groupSteps(inOrder.filter((step) => (step.state === 'error') === failed)))] },
+      ...mixed.slice(first).filter((unit) => !hooked(unit)).flatMap(frameOf),
+    )
   }
-  return frames
+  // Icons alone that stand side by side now join as ever.
+  return frames.reduce<StepFrame[]>((line, frame) => {
+    const last = line.at(-1)
+    const [group] = frame.groups
+    const [before] = last?.groups ?? []
+    if (last === undefined || last.framed || frame.framed || before!.kind !== group!.kind || before!.failed !== group!.failed) line.push(frame)
+    else line[line.length - 1] = { ...last, groups: [{ ...before!, steps: [...before!.steps, ...group!.steps] }] }
+    return line
+  }, [])
 }
-
-/** Steps that are no call of a tool. */
-const NO_CALL: ReadonlySet<StepKind> = new Set(['thinking', 'hook', 'added'])
 
 // ── what fits ───────────────────────────────────────────────────────────────
 

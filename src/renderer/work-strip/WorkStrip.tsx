@@ -6,7 +6,7 @@
 //
 // It gets the steps and knows nothing of where they come from (steps.ts): the Session view passes those of its transcript.
 // What is open belongs to the caller, which may keep it while the line is off the screen, or open a step for find.
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { hintProps } from '../theme/kit/hint'
 import { StepIcon } from './step-icons'
 import { countText, firstShown, frameName, frameSteps, groupHint, groupName, groupWidth, iconWidth, moreWidth, stepsWord, stripName, workTime, type StepFrame, type StepKind, type WorkStep } from './steps'
@@ -90,8 +90,30 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
 
   // One Tab stop for the line; the arrows go along it.
   const [stop, setStop] = useState(ALL_STOP)
-  const tabbed = (stop === MORE_STOP && hidden > 0) || shown.some((group) => group.id === stop) ? stop : ALL_STOP
-  const stopProps = (id: string) => ({ 'data-strip-stop': id, tabIndex: id === tabbed ? 0 : -1, onFocus: () => setStop(id) })
+  // The icon that holds the step it was on: a hook that comes may join the icons anew.
+  const held = shown.find((group) => group.steps.some((step) => step.id === stop))
+  const tabbed = held?.id ?? (stop === MORE_STOP && hidden > 0 ? stop : ALL_STOP)
+  const toolbar = useRef<HTMLDivElement>(null)
+  /** The stop with the focus, till the person takes it elsewhere: React tells of no blur when it removes the element itself. */
+  const focused = useRef<HTMLElement | null>(null)
+  const stopProps = (id: string) => ({
+    'data-strip-stop': id,
+    tabIndex: id === tabbed ? 0 : -1,
+    onFocus: () => setStop(id),
+  })
+  const onFocus = (event: FocusEvent<HTMLElement>): void => {
+    focused.current = event.target.closest<HTMLElement>('[data-strip-stop]')
+  }
+  const onBlur = (): void => {
+    focused.current = null
+  }
+  useLayoutEffect(() => {
+    if (focused.current === null || focused.current.isConnected) return
+    focused.current = null
+    const stops = Array.from(toolbar.current?.querySelectorAll<HTMLElement>('[data-strip-stop]') ?? [])
+    const next = held?.id ?? (hidden > 0 ? MORE_STOP : ALL_STOP)
+    stops.find((each) => each.dataset['stripStop'] === next)?.focus()
+  })
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const stops = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-strip-stop]'))
@@ -115,7 +137,7 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
   return (
     <div className="w-work" data-testid="work-strip" data-live={live || undefined}>
       <div className="w-work__line">
-        <div className="w-work__toolbar" role="toolbar" aria-label={stripName(steps)} onKeyDown={onKeyDown}>
+        <div className="w-work__toolbar" ref={toolbar} role="toolbar" aria-label={stripName(steps)} onKeyDown={onKeyDown} onFocus={onFocus} onBlur={onBlur}>
           <button
             type="button"
             className="w-work__all"
