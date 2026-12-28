@@ -29,7 +29,8 @@ import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { appAssistantHome } from '../home/app'
-import { appJoinedCore, appJoinedProjects, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
+import { appHomeForward, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
+import { appJoinedCore, appJoinedProjects, appNodeOf, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
 import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
@@ -43,9 +44,6 @@ import { AssistantWindow, type AssistantConversation } from './view'
 
 /** How often the section looks again without a change: snoozes that fall due, the journal, the usage, the work hours. */
 export const WINDOW_LOOK_MS = 60_000
-
-/** The Vendor of a prepared Session: Claude Code, whose skills the prepared texts name. */
-const PREPARED_VENDOR = 'claude'
 
 let shared: AssistantWindow | null = null
 let sharedReveal: AssistantReveal<Client> | null = null
@@ -98,7 +96,12 @@ export function appAssistantWindow(): AssistantWindow {
     projects: appJoinedProjects,
     elsewhere: assistantWorksElsewhere,
     proposals: appProposals(),
-    journal: () => actionJournalFile(actionJournalPath(dataRoot()), appNow).lines(),
+    // What was done on the other Machine of the pair too, by time.
+    journal: () => {
+      const own = actionJournalFile(actionJournalPath(dataRoot()), appNow).lines()
+      const there = appPartnerItems().journal()
+      return there.length === 0 ? own : [...own, ...there].sort((a, b) => a.at - b.at)
+    },
     record: (line) => actionJournalFile(actionJournalPath(dataRoot()), appNow).append(line),
     usage: () => {
       const ledger = appAssistantUsage()
@@ -114,12 +117,13 @@ export function appAssistantWindow(): AssistantWindow {
     },
     store: windowStateFile(windowStatePath(dataRoot())),
     assistant: runningAssistant,
-    nodeOf: (projectId, sessionId) => sharedNodeSessions().list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? null,
+    nodeOf: appNodeOf,
     start: (projectId, text) => {
       const view = sharedNodeSessions().create(projectId, undefined, PREPARED_VENDOR)
       sharedRegistry().get(view.sessionId).send(text)
       return { nodeId: view.nodeId, sessionId: view.sessionId }
     },
+    startThere: appStartThere,
     log: (message, error) => console.warn(message, error),
     linked: () => appLinkedWaits().snapshot(),
     summaryText: () => appAssistantSummary()?.view() ?? { shown: null, writing: false, problem: null },
@@ -178,6 +182,7 @@ export function startAssistantWindow(): () => void {
   const stopLook = window.subscribe(look)
   const stopLinked = followLinkedWaits(appLinkedWaits(), window)
   const stopPartner = startPartnerItems()
+  const stopForward = startHomeForward()
   const stopSummary = startAssistantSummary(window)
   const timer = setInterval(() => {
     try {
@@ -188,6 +193,7 @@ export function startAssistantWindow(): () => void {
     window.changed()
     void appLinkedWaits().refresh()
     appPartnerItems().look()
+    appHomeForward().look()
   }, WINDOW_LOOK_MS)
   timer.unref?.()
   look()
@@ -199,6 +205,7 @@ export function startAssistantWindow(): () => void {
     stopCompacting()
     stopLinked()
     stopPartner()
+    stopForward()
     stopSummary()
   }
 }

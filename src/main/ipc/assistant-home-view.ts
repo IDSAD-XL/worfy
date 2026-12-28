@@ -1,0 +1,188 @@
+// Handlers of `assistantHome.open` and `.do` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home ticket 03;
+// ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does here. Each asks
+// pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's (`open` is `read`,
+// `do` is `write`). The screen is that of the section, masked and named for the way out (../assistant/home/screen.ts).
+//
+// - After each change the caller gets the whole screen, SCREEN_SPACING_MS apart at least, the last one at the end; the
+//   chat in it only when it is another than it got last.
+// - `do` runs the handler of the channel `assistant.<op>` itself, on the input its schema passed, so a click there is a
+//   click here. The errors of a handler may quote the chat or a source: through redactSecrets, then by the link adapter
+//   through errorTextForLinked.
+// - The tab Summary: the caller counts as one window that shows it, until it says it does not, or is gone.
+import { NOT_THIS_MACHINE, type AssistantWindow } from '../assistant/window/view'
+import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, type HomeOp, type SentScreen } from '../../shared/ipc/assistant-home-view'
+import { redactSecrets } from '../../shared/terminal-ai/redact'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
+import { appAssistantHome } from '../assistant/home/app'
+import { pairCaller } from '../assistant/home/caller'
+import { channelOf } from '../assistant/home/forward'
+import { appSelf } from '../assistant/home/forward-app'
+import { outward, turn } from '../assistant/home/ids'
+import { isHomeHere, type HomeRecord } from '../assistant/home/record'
+import { homeScreen, turnInput, turnScreen } from '../assistant/home/screen'
+import { hiddenIn, hiddenRefusal } from '../assistant/home/start-there'
+import { appAssistantSummary } from '../assistant/summary/app'
+import type { SummaryTeller } from '../assistant/summary/teller'
+import { appAssistantWindow } from '../assistant/window/app'
+import type { LinkSender } from '../link/ipc-adapter'
+import assistantModule from './assistant'
+import { defineHandler, emit, type HandlerContext, type HandlerModule } from './index'
+
+/** The least time between two screens sent to one client, in ms. */
+export const SCREEN_SPACING_MS = 1_000
+
+/** The Assistant works on the Machine that asks, or on its way there. */
+export const NOT_HERE = 'The Assistant does not work on this Machine'
+
+export interface AssistantHomeViewDeps {
+  /** This Machine. */
+  self(): { id: string; name: string }
+  record(): HomeRecord | null
+  section(): AssistantWindow
+  sessions(): MaskedSessions
+  summary(): Pick<SummaryTeller, 'open' | 'close' | 'again'> | null
+  /** The handlers of `assistant.*`. */
+  operations(): HandlerModule
+  /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
+  later?(run: () => void, ms: number): () => void
+}
+
+/** What a client of the other Machine got last, and what waits for it. */
+interface Follower {
+  chat: string | null
+  /** Cancels the pause after a screen; null: none. */
+  pause: (() => void) | null
+  dirty: boolean
+}
+
+const laterByTimeout = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms)
+  timer.unref()
+  return () => clearTimeout(timer)
+}
+
+/** One count for every client: a later screen has a higher number over any connection of this process. */
+let sent = 0
+
+export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerModule {
+  const followers = new WeakMap<LinkSender, Follower>()
+
+  const caller = (event: HandlerContext['event']): LinkSender => {
+    const record = deps.record()
+    const client = pairCaller(event, record)
+    if (record === null || !isHomeHere(record)) throw new Error(NOT_HERE)
+    return client
+  }
+
+  const screenFor = (follower: Follower): SentScreen => {
+    const { conversation, ...rest } = linkedAnswer(deps.sessions(), (textsOf) => homeScreen(deps.section(), textsOf))
+    const chat = JSON.stringify(conversation)
+    const news = chat !== follower.chat
+    follower.chat = chat
+    return { n: ++sent, screen: turnScreen(news ? { ...rest, conversation } : rest, outward(deps.self().id)) }
+  }
+
+  const rest = (client: LinkSender, follower: Follower): void => {
+    follower.dirty = false
+    follower.pause = (deps.later ?? laterByTimeout)(() => {
+      follower.pause = null
+      if (follower.dirty) send(client, follower)
+    }, SCREEN_SPACING_MS)
+  }
+
+  const send = (client: LinkSender, follower: Follower): void => {
+    const record = deps.record()
+    // The pair may have ended, be another one, or have its home there, over the same connection.
+    if (client.isDestroyed() || record?.partner !== client.machineId || !isHomeHere(record)) return
+    rest(client, follower)
+    try {
+      emit(client, assistantHomeChanged, screenFor(follower))
+    } catch (error) {
+      // Its chat may not have gone.
+      follower.chat = null
+      console.warn('[assistant] the screen was not sent to the other Machine', error)
+    }
+  }
+
+  const follow = (client: LinkSender): Follower => {
+    const known = followers.get(client)
+    if (known !== undefined) return known
+    const follower: Follower = { chat: null, pause: null, dirty: false }
+    followers.set(client, follower)
+    if (client.isDestroyed()) return follower
+    const unsubscribe = deps.section().subscribe(() => {
+      if (follower.pause !== null) follower.dirty = true
+      else send(client, follower)
+    })
+    client.once('destroyed', () => {
+      unsubscribe()
+      follower.pause?.()
+      deps.summary()?.close(client)
+    })
+    return follower
+  }
+
+  /** The names of this Machine for the ids of a click there: of what the other Machine was shown, an item that is gone from the list by a line of the journal too. */
+  const named = (partner: string) => {
+    const { items, lines } = deps.section().sources({ shared: true })
+    return turn({ from: partner, to: deps.self().id, items: [...lines.map((line) => ({ id: line.item, revision: '' })), ...items] })
+  }
+
+  const run = async (op: HomeOp, input: unknown, client: LinkSender, context: HandlerContext): Promise<unknown> => {
+    const channel = channelOf(op)
+    const parsed = channel.input.safeParse(input)
+    if (!parsed.success) throw new Error('invalid input')
+    const turned = turnInput(op, parsed.data, named(client.machineId))
+    if (op === 'summary') {
+      const { op: what } = turned as { op: 'open' | 'close' | 'again' }
+      follow(client)
+      if (what === 'again') deps.summary()?.again()
+      else deps.summary()?.[what](client)
+      return {}
+    }
+    if (op === 'start') {
+      const { projectId, text } = turned as { projectId: string; text: string }
+      const project = deps.section().sources({ shared: true }).projects.find((each) => each.id === projectId)
+      if (project === undefined) throw new Error(NOT_THIS_MACHINE)
+      // The user read the text as it went there: with the names of its hidden values.
+      if (project.machine === undefined && hiddenIn(text)) throw new Error(hiddenRefusal(deps.self().name))
+    }
+    const handler = deps.operations().find((each) => each.channel.name === channel.name)
+    if (handler === undefined) throw new Error(`${channel.name} has no handler`)
+    const answer = channel.output.parse(await handler.handle(turned, context)) as Record<string, unknown>
+    const names = outward(deps.self().id)
+    if (op === 'start') return { ...answer, projectId: names.project(answer.projectId as string), ...(typeof answer.problem === 'string' ? { problem: redactSecrets(answer.problem) } : {}) }
+    const rule = op === 'rate' ? (answer.rule as { id: string; text: string } | null) : null
+    return rule === null ? answer : { rule: { id: rule.id, text: redactSecrets(rule.text) } }
+  }
+
+  return [
+    defineHandler(assistantHomeOpen, (_input, { event }) => {
+      const client = caller(event)
+      const follower = follow(client)
+      // Whole: the caller asks when it has nothing, or does not know what it has.
+      follower.chat = null
+      follower.pause?.()
+      rest(client, follower)
+      return screenFor(follower)
+    }),
+    defineHandler(assistantHomeDo, async ({ op, input }, context) => {
+      const client = caller(context.event)
+      try {
+        return { value: await run(op, input, client, context) }
+      } catch (error) {
+        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)), { cause: error })
+      }
+    }),
+  ]
+}
+
+export default assistantHomeViewHandlers({
+  self: appSelf,
+  record: () => appAssistantHome().record(),
+  section: appAssistantWindow,
+  sessions: sharedRegistry,
+  summary: appAssistantSummary,
+  operations: () => assistantModule,
+}) satisfies HandlerModule

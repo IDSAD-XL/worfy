@@ -10,6 +10,7 @@
 // - A mark changes the snapshot only once the other Machine confirmed it. A read that began before that and ends after it
 //   may not know of it, so it is not taken, and another one follows.
 import { z } from 'zod'
+import type { ActionJournalLine } from '../../../shared/assistant/actions'
 import type { AttentionItem, AttentionState } from '../../../shared/assistant/attention'
 import type { ProjectRule } from '../../../shared/assistant/duties'
 import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, partnerItemsSchema, type MARK_STATES, type PartnerItemsAnswer } from '../../../shared/ipc/assistant-home'
@@ -100,6 +101,19 @@ export class PartnerItems {
   rules(projectId: string): ProjectRule[] {
     const file = this.known()
     return file?.snapshot.rules.find((each) => idOn(file.partner, each.projectId) === projectId)?.rules ?? []
+  }
+
+  /** What was done about the items of the other Machine, oldest first, under this Machine's names. */
+  journal(): ActionJournalLine[] {
+    const file = this.known()
+    if (file === null) return []
+    const on = (id: string): string => idOn(file.partner, id)
+    return file.snapshot.journal.map((line) => ({ ...line, item: on(line.item), projectId: line.projectId === null ? null : on(line.projectId), duty: line.duty === null ? null : dutyWith(line.duty, on) }))
+  }
+
+  /** When the snapshot was read, by the clock of the other Machine; null without one. */
+  readAt(): number | null {
+    return this.known()?.snapshot.readAt ?? null
   }
 
   /** Whether what is known here of `id`, an item or a Project of the other Machine, may be old. */

@@ -5,19 +5,19 @@
 // Session an item is about, else by the detectors of its Project, a line cut for the list being masked whole and cut
 // again; and through redactSecrets, which knows the shapes of secrets of a Project with Masking off too.
 import type { ActionJournalLine } from '../../shared/assistant/actions'
-import { ITEM_CLOSE_WHY_MAX, ITEM_LINE_MAX, type AttentionItem, type AttentionState, type SourceMessage } from '../../shared/assistant/attention'
+import { ITEM_CLOSE_WHY_MAX, type AttentionItem, type AttentionState, type SourceMessage } from '../../shared/assistant/attention'
 import type { ProjectRule } from '../../shared/assistant/duties'
 import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, type PartnerItemsAnswer } from '../../shared/ipc/assistant-home'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions } from '../agent/client-events'
-import { cutMasked, NOT_SHOWN } from '../agent/session/masking'
 import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS } from '../assistant/actions/journal'
 import { appAttentionCore } from '../assistant/core/app'
 import { appAssistantHome } from '../assistant/home/app'
 import { pairCaller } from '../assistant/home/caller'
 import { digestOf } from '../assistant/home/ids'
 import type { HomeRecord } from '../assistant/home/record'
+import { cut, journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from '../assistant/home/texts'
 import { ITEM_GONE } from '../assistant/window/view'
 import { appNow } from '../clock'
 import type { LinkSender } from '../link/ipc-adapter'
@@ -31,7 +31,7 @@ export interface AssistantHomeDeps {
   /** The record of the pair (src/main/assistant/home/). */
   record(): HomeRecord | null
   /** The attention core; null while it does not run. */
-  core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; subscribe(listener: () => void): () => void } | null
+  core(): { items(scope: string | null): readonly AttentionItem[]; mark(scope: string | null, id: string, state: AttentionState): void; subscribe(listener: (scope: string | null) => void): () => void } | null
   projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
   /** Told after each change of the list of Projects. */
   followProjects(listener: () => void): () => void
@@ -42,14 +42,7 @@ export interface AssistantHomeDeps {
   sessions(): MaskedSessions
 }
 
-type Hide = (text: string) => string
 type OwnProject = ReturnType<AssistantHomeDeps['projects']>[number]
-
-/** `text`, masked already, cut to `max` with a mark of the cut. */
-const cut = (text: string, max: number): string => (text.length > max ? `${cutMasked(text, max - 1)}…` : text)
-
-/** The line of an item, or of the journal about it: made from the whole text, for a value the cut splits is not known by its piece. */
-const lineOf = (text: string, whole: string | undefined, hide: Hide): string => (whole === undefined ? hide(text) : cut(hide(whole), ITEM_LINE_MAX))
 
 const messageOf = (message: SourceMessage, hide: Hide): SourceMessage => ({
   source: message.source,
@@ -103,17 +96,8 @@ function ruleOf(rule: ProjectRule, hide: Hide): ProjectRule {
   }
 }
 
-/** The Session a line of the journal is about: of its item, or of the item's id once the item is gone (attention-core.ts). */
-const sessionOf = (line: ActionJournalLine, item: AttentionItem | undefined): string | null => {
-  if (item !== undefined) return item.subject.kind === 'session' ? item.subject.id : line.sessionId
-  const [, kind, id] = line.item.split('|')
-  return kind === 'session' && id !== undefined ? id : line.sessionId
-}
-
 function journalLineOf(line: ActionJournalLine, item: AttentionItem | undefined, hide: Hide): ActionJournalLine {
   const { itemText, text, detail, reason } = line
-  // The line was cut for the list and what it was cut from is gone, or tells of a later event: a value split by the cut may stand at its end.
-  const lost = itemText !== null && itemText.length >= ITEM_LINE_MAX && itemText !== item?.text
   return {
     at: line.at,
     action: line.action,
@@ -122,7 +106,7 @@ function journalLineOf(line: ActionJournalLine, item: AttentionItem | undefined,
     duty: line.duty,
     projectId: line.projectId,
     itemKind: line.itemKind,
-    itemText: itemText === null ? null : lost ? NOT_SHOWN : lineOf(itemText, itemText === item?.text ? item.whole : undefined, hide),
+    itemText: journalItemText(itemText, item, hide),
     mode: line.mode,
     sessionId: line.sessionId,
     outcome: line.outcome,
@@ -153,7 +137,19 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       // The pair may have ended, or be another one, over the same connection.
       if (!client.isDestroyed() && deps.record()?.partner === client.machineId) emit(client, assistantHomeItemsChanged, {})
     }
-    const stops = [core.subscribe(changed), deps.followProjects(changed)]
+    // Not for an item of no Project, nor of a Project local to this Machine: neither is in the answer, and the event alone would tell of it.
+    const itemsChanged = (scope: string | null): void => {
+      if (scope !== null && shared().some((project) => project.id === scope)) changed()
+    }
+    const list = (): string => JSON.stringify(shared().map((project) => [project.id, project.name]))
+    let told = list()
+    const projectsChanged = (): void => {
+      const now = list()
+      if (now === told) return
+      told = now
+      changed()
+    }
+    const stops = [core.subscribe(itemsChanged), deps.followProjects(projectsChanged)]
     client.once('destroyed', () => {
       for (const stop of stops) stop()
     })
@@ -181,7 +177,7 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
     return {
       readAt: deps.now(),
       projects: projects.map(({ id, name }) => ({ id, name })),
-      items: [...items.values()].map(({ item, project }) => itemOf(item, hideOf(item.subject.kind === 'session' ? item.subject.id : null, project))),
+      items: [...items.values()].map(({ item, project }) => itemOf(item, hideOf(sessionOfItem(item), project))),
       rules: projects.flatMap((project) => {
         const rules = rulesOf(project)
         return rules === null ? [] : [{ projectId: project.id, rules: rules.map((rule) => ruleOf(rule, hideOf(null, project))) }]
@@ -190,7 +186,7 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
         const project = line.projectId === null ? undefined : byId.get(line.projectId)
         if (project === undefined || line.at < oldest) return []
         const item = items.get(line.item)?.item
-        return [journalLineOf(line, item, hideOf(sessionOf(line, item), project))]
+        return [journalLineOf(line, item, hideOf(sessionOfLine(line, item), project))]
       }),
     }
   }

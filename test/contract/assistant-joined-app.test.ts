@@ -214,7 +214,7 @@ it('the Machine where the Assistant does not work shows no items of the other on
   const mac = await start(PC)
   connect()
   await vi.waitFor(() => expect(app.asked).toContain(`${LAPTOP} assistant.waiting`))
-  expect([mac.window.view().items, app.asked.filter((asked) => asked.includes('assistantHome'))]).toEqual([[], []])
+  expect([mac.window.view().items, app.asked.filter((asked) => asked.includes('assistantHome.items'))]).toEqual([[], []])
 })
 
 it('the Machine where the Assistant does not work leaves its snoozed items alone, and gives its items to the home alone', async () => {

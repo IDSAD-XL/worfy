@@ -2,13 +2,14 @@
 // accepted: an item with its reason, its source and its duty, its buttons — Open, Prepare, Snooze, Dismiss — and like and
 // dislike; the card of an item a dislike just hid, with the rule and Undo; like and dislike on any message; and what waits
 // on a Linked machine, read-only (worfy-assistant ticket 18).
-import { useState, type ReactElement } from 'react'
+import { useContext, useState, type ReactElement } from 'react'
 import type { LinkedMachineWaits } from '../../shared/assistant/linked'
 import type { Rating, SnoozeChoice, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
 import { Markdown } from '../markdown/Markdown'
 import { Menu, MenuItem, MenuSeparator } from '../theme/kit/Menu'
 import { itemIcon, shortTime } from './format'
+import { HomeContext, itemNote, machineNameOf, useActs } from './home'
 import { Icon, Spark } from './icons'
 import { openItem } from './open'
 import { closeCard, itemAction, prepareItem, rate, snoozeItem, undoDislike, type GoneItem } from './useAssistant'
@@ -32,6 +33,7 @@ export function AssistantWords({ text }: { text: string }): ReactElement {
 
 /** Like and dislike of a message of the Assistant; a second press takes the rating back. */
 export function RateButtons({ target, rating, item, from }: { target: RatingTarget; rating: Rating | null; item?: WindowItem; from?: 'say' }): ReactElement {
+  const acts = useActs(target.id)
   const press = (next: Rating) => {
     void rate(target, rating === next ? null : next, item)
     // On the card, like or dislike is the answer to it: main keeps the item as told by the card, and the card goes on to
@@ -40,10 +42,10 @@ export function RateButtons({ target, rating, item, from }: { target: RatingTarg
   }
   return (
     <span className="w-asst-rate">
-      <button type="button" className="w-asst-rate__button" data-rate="like" aria-label="Like" title="Like: more like this" aria-pressed={rating === 'like'} onClick={() => press('like')}>
+      <button type="button" className="w-asst-rate__button" data-rate="like" aria-label="Like" aria-pressed={rating === 'like'} {...acts(() => press('like'), 'Like: more like this')}>
         <Icon name="up" />
       </button>
-      <button type="button" className="w-asst-rate__button" data-rate="dislike" aria-label="Dislike" title="Dislike: stop items like this" aria-pressed={rating === 'dislike'} onClick={() => press('dislike')}>
+      <button type="button" className="w-asst-rate__button" data-rate="dislike" aria-label="Dislike" aria-pressed={rating === 'dislike'} {...acts(() => press('dislike'), 'Dislike: stop items like this')}>
         <Icon name="down" />
       </button>
     </span>
@@ -58,10 +60,26 @@ const SNOOZE: readonly { choice: SnoozeChoice; label: string }[] = [
 
 function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): ReactElement {
   const [open, setOpen] = useState(false)
+  const acts = useActs(item.id)(() => undefined)
   const pick = (choice: SnoozeChoice) => {
     void snoozeItem(item.id, choice)
     // Snooze on the card counts as seeing the item (review round 2): told by the card, so waking it tells no more.
     if (from === 'say') closeCard([item])
+  }
+  const face = (
+    <>
+      <Icon name="clock" />
+      Snooze
+      <Icon name="chev" size={12} />
+    </>
+  )
+  // Inactive: a button with its reason, and no menu.
+  if (acts['aria-disabled'] !== undefined) {
+    return (
+      <button type="button" className="w-asst-button" data-action="snooze" {...acts}>
+        {face}
+      </button>
+    )
   }
   return (
     <Menu
@@ -71,9 +89,7 @@ function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): React
       className="w-asst-menu"
       trigger={
         <button type="button" className="w-asst-button" data-action="snooze">
-          <Icon name="clock" />
-          Snooze
-          <Icon name="chev" size={12} />
+          {face}
         </button>
       }
     >
@@ -93,44 +109,54 @@ function SnoozeButton({ item, from }: { item: WindowItem; from?: 'say' }): React
   )
 }
 
-/** The buttons of an item: in the list, or on the speech card (`say`), which has no Dismiss and closes once used. */
-export function ItemActions({ item, from }: { item: WindowItem; from?: 'say' }): ReactElement {
+/** Open of an item; nothing for one that leads nowhere. It changes nothing, so it works while the other buttons do not. */
+function OpenButton({ item, used }: { item: WindowItem; used?: () => void }): ReactElement | null {
+  if (item.open === null) return null
+  return (
+    <button
+      type="button"
+      className="w-asst-button"
+      data-action="open"
+      onClick={() => {
+        used?.()
+        void openItem(item)
+      }}
+    >
+      <Icon name="open" />
+      Open
+    </button>
+  )
+}
+
+/**
+ * The buttons of an item: in the list, or on the speech card (`say`), which has no Dismiss and closes once used. Open alone
+ * (`openOnly`) while the Assistant that would do the rest cannot be asked.
+ */
+export function ItemActions({ item, from, openOnly = false }: { item: WindowItem; from?: 'say'; openOnly?: boolean }): ReactElement | null {
+  const acts = useActs(item.id)
   // Open and Prepare on the card count as seeing the item: main keeps it as told by the card (worfy-polish 161).
   const used = () => {
     if (from === 'say') closeCard([item])
   }
+  if (openOnly) return item.open === null ? null : <div className="w-asst-actions"><OpenButton item={item} /></div>
   return (
     <div className="w-asst-actions">
       {item.state === 'snoozed' ? (
-        <button type="button" className="w-asst-button" data-action="wake" onClick={() => void itemAction(item.id, 'wake')}>
+        <button type="button" className="w-asst-button" data-action="wake" {...acts(() => void itemAction(item.id, 'wake'))}>
           <Icon name="bell" />
           Wake now
         </button>
       ) : null}
-      {item.open !== null ? (
-        <button
-          type="button"
-          className="w-asst-button"
-          data-action="open"
-          onClick={() => {
-            used()
-            void openItem(item)
-          }}
-        >
-          <Icon name="open" />
-          Open
-        </button>
-      ) : null}
+      <OpenButton item={item} used={used} />
       {item.prepare !== null ? (
         <button
           type="button"
           className="w-asst-button w-asst-button--assistant"
           data-action="prepare"
-          title="See the exact text of the Session before it starts"
-          onClick={() => {
+          {...acts(() => {
             used()
             prepareItem(item)
-          }}
+          }, 'See the exact text of the Session before it starts')}
         >
           <Icon name="doc" />
           Prepare
@@ -138,7 +164,7 @@ export function ItemActions({ item, from }: { item: WindowItem; from?: 'say' }):
       ) : null}
       {item.state !== 'snoozed' ? <SnoozeButton item={item} {...(from === undefined ? {} : { from })} /> : null}
       {from === undefined ? (
-        <button type="button" className="w-asst-button w-asst-button--ghost" data-action="dismiss" onClick={() => void itemAction(item.id, 'dismiss')}>
+        <button type="button" className="w-asst-button w-asst-button--ghost" data-action="dismiss" {...acts(() => void itemAction(item.id, 'dismiss'))}>
           Dismiss
         </button>
       ) : null}
@@ -163,7 +189,17 @@ export function ItemHead({ item }: { item: WindowItem }): ReactElement {
   )
 }
 
-/** The chips of an item: urgent, its Project, the duty that raised it, until when it is snoozed. */
+/** The chip of the Machine an item or a line of the journal is of, when it is of the other one of the pair. */
+export function MachineChip({ id }: { id: string }): ReactElement | null {
+  const name = machineNameOf(id, useContext(HomeContext))
+  return name === null ? null : (
+    <span className="w-asst-chip w-asst-chip--machine" data-testid="assistant-machine" title={`Of a Project on ${name}`}>
+      {name}
+    </span>
+  )
+}
+
+/** The chips of an item: urgent, its Machine and Project, the duty that raised it, until when it is snoozed. */
 export function ItemMeta({ item }: { item: WindowItem }): ReactElement {
   return (
     <div className="w-asst-meta">
@@ -173,6 +209,7 @@ export function ItemMeta({ item }: { item: WindowItem }): ReactElement {
           Urgent
         </span>
       ) : null}
+      <MachineChip id={item.id} />
       {item.projectName !== null ? <span className="w-asst-chip w-asst-chip--project w-mono">{item.projectName}</span> : null}
       {item.duty !== null ? (
         <span className="w-asst-chip w-asst-chip--duty" title="The duty that raised it">
@@ -207,14 +244,21 @@ export function ItemSource({ item }: { item: WindowItem }): ReactElement {
   )
 }
 
-/** One item of the list; dimmed while its Machine cannot be asked, for it is then as it was last known. */
-export function ItemCard({ item, focus }: { item: WindowItem; focus: boolean }): ReactElement {
+/** One item of the list; dimmed while its Machine cannot be asked, for it is then as it was last known, and it says since when. */
+export function ItemCard({ item, focus, openOnly }: { item: WindowItem; focus: boolean; openOnly?: boolean }): ReactElement {
+  const note = itemNote(item, useContext(HomeContext))
   return (
     <article className="w-asst-item" data-testid="assistant-item" data-item-id={item.id} data-urgent={item.urgent ? '' : undefined} data-focus={focus ? '' : undefined} data-unavailable={item.unavailable === true ? '' : undefined}>
       <ItemHead item={item} />
       <ItemMeta item={item} />
       <ItemSource item={item} />
-      <ItemActions item={item} />
+      {note === null ? null : (
+        <div className="w-asst-source" data-testid="assistant-item-note">
+          <Icon name="clock" size={12} />
+          <span>{note}</span>
+        </div>
+      )}
+      <ItemActions item={item} {...(openOnly === undefined ? {} : { openOnly })} />
       {item.rating === 'like' && item.duty !== null ? (
         <div className="w-asst-note">
           <span className="w-asst-avatar w-asst-avatar--small">
@@ -231,6 +275,7 @@ export function ItemCard({ item, focus }: { item: WindowItem; focus: boolean }):
 
 /** An item a dislike just hid: the rule that hides such items now, and Undo. */
 export function GoneCard({ gone }: { gone: GoneItem }): ReactElement {
+  const acts = useActs(gone.item.id)
   return (
     <div className="w-asst-gone" data-testid="assistant-gone" data-item-id={gone.item.id}>
       <span className="w-asst-avatar w-asst-avatar--small">
@@ -240,7 +285,7 @@ export function GoneCard({ gone }: { gone: GoneItem }): ReactElement {
         <b>Removed “{gone.item.title}”.</b> I won’t show items like this{gone.item.duty === null ? '' : ` from ${gone.item.duty.title}`}. New rule in my memory:
         <span className="w-asst-rule w-mono">{gone.rule.text}</span>
         <div className="w-asst-actions">
-          <button type="button" className="w-asst-button" data-action="undo" onClick={() => void undoDislike(gone)}>
+          <button type="button" className="w-asst-button" data-action="undo" {...acts(() => void undoDislike(gone))}>
             <Icon name="undo" />
             Undo
           </button>

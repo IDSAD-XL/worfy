@@ -32,6 +32,8 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
   const [text, setText] = useState(request.text)
   const [editing, setEditing] = useState(false)
   const [starting, setStarting] = useState(false)
+  /** A Session was made, and its text may not be in it: the text stays to be copied, and nothing starts a second one. */
+  const [made, setMade] = useState(false)
   const titleId = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -44,9 +46,13 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
     if (!starting) closeOrAsk()
   }
   const start = () => {
-    if (text.trim() === '' || starting) return
+    if (text.trim() === '' || starting || made) return
     setStarting(true)
-    void startPrepared(request, text).then((started) => (started ? done() : setStarting(false)))
+    void startPrepared(request, text).then((outcome) => {
+      if (outcome === 'started') return done()
+      setStarting(false)
+      setMade(outcome === 'textless')
+    })
   }
   return (
     <Dialog open onClose={close} closeOnBackdrop={!edited} labelledBy={titleId} className="w-asst-prepare" backdropTestId="assistant-prepare-backdrop" data-testid="assistant-prepare">
@@ -106,14 +112,20 @@ function PrepareWindow({ request }: { request: PrepareRequest }): ReactElement {
         ) : (
           <>
             <span className="w-asst-prepare__hint">
-              Nothing starts until you press Start.
-              <br />
-              The Session gets exactly this text.
+              {made ? (
+                'The Session is on the Canvas. Check it, and send this text there if it has none.'
+              ) : (
+                <>
+                  Nothing starts until you press Start.
+                  <br />
+                  The Session gets exactly this text.
+                </>
+              )}
             </span>
             <Button ref={cancelButton} aria-disabled={starting} onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" icon={<Icon name="term" />} disabled={text.trim() === '' || starting} onClick={start}>
+            <Button variant="primary" icon={<Icon name="term" />} disabled={text.trim() === '' || starting || made} onClick={start}>
               Start Session
             </Button>
           </>

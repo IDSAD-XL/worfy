@@ -2,6 +2,7 @@
 // over the app's link and assistant/partner-items.json, and the joined core and the joined list of Projects over the app's
 // attention core and Projects. startAssistantWindow() (../window/app.ts) starts the reads.
 import { join } from 'node:path'
+import { sharedNodeSessions } from '../../agent/app-node-sessions'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService, onAppLinkStart } from '../../link/service'
 import { projectStore } from '../../projects/store'
@@ -12,6 +13,7 @@ import { appAttentionCore } from '../core/app'
 import type { WindowCore } from '../window/view'
 import { appAssistantHome } from './app'
 import { joinedCore, joinedProjects, type JoinedProject } from './joined-core'
+import type { HomeLinkState } from './forward'
 import { followPartnerItems, partnerFileSchema, PartnerItems, type PartnerItemsDeps } from './partner-items'
 import { isHomeHere } from './record'
 
@@ -28,6 +30,22 @@ export function partnerItemsFile(file: string): PartnerItemsDeps['store'] {
   }
 }
 
+/** What the link knows of Machine `id`. A Machine that has not said how it shares its Projects counts as open: a call then says. */
+export function appLinkTo(id: string): HomeLinkState {
+  const machine = appRemoteCalls()?.machines().find((each) => each.id === id)
+  return {
+    name: appLinkService()?.linkedMachines().find((each) => each.id === id)?.name ?? 'The other machine',
+    online: machine?.online ?? false,
+    access: machine?.sharing === 'no' ? 'off' : machine?.readOnly === true ? 'read' : 'all',
+    epoch: machine?.epoch ?? 0,
+    build: machine?.build,
+  }
+}
+
+/** The Node of a live Session of a Project of this Machine; null when it has none on the Canvas. */
+export const appNodeOf = (projectId: string, sessionId: string): string | null =>
+  sharedNodeSessions().list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? null
+
 let shared: PartnerItems | undefined
 
 /** The items of the other Machine of the pair in the running app; creating it reads no disk. */
@@ -40,8 +58,8 @@ export function appPartnerItems(): PartnerItems {
       return record !== null && isHomeHere(record) ? record.partner : null
     },
     link: (id) => {
-      const machine = appRemoteCalls()?.machines().find((each) => each.id === id)
-      return { name: appLinkService()?.linkedMachines().find((each) => each.id === id)?.name ?? 'The other machine', online: machine?.online ?? false, refuses: machine?.sharing === 'no', epoch: machine?.epoch ?? 0 }
+      const { name, online, access, epoch } = appLinkTo(id)
+      return { name, online, refuses: access === 'off', epoch }
     },
     call: callOn,
     store: partnerItemsFile(partnerItemsPath(dataRoot())),
@@ -57,7 +75,8 @@ export function appJoinedCore(): Required<WindowCore> | null {
 
 /** The Projects of this Machine and of the other one of the pair. */
 export function appJoinedProjects(): JoinedProject[] {
-  return joinedProjects(projectStore().list(), appPartnerItems())
+  const partner = appAssistantHome().record()?.partner
+  return joinedProjects(projectStore().list(), appPartnerItems(), partner !== undefined && appLinkTo(partner).access === 'all')
 }
 
 /** Every item of both Machines. */
