@@ -638,6 +638,35 @@ describe('trash: a crash in the middle of a deletion (worfy-polish ticket 521)',
     expect(ends).toEqual([...ends.slice(0, -1).map(() => 'Canvas'), 'Trash'])
   })
 
+  it('a Restore cut before its Node was on the Canvas keeps the entry, however old: once more, it brings everything back', () => {
+    const dir = join(scratch, 'live')
+    mkdirSync(dir)
+    fill(dir, 'card')
+    const { own, trash } = startOver(dir, NOW)
+    const { label } = trash.put(PROJECT, 'n1')
+    own.flush(PROJECT)
+    const crashes: string[] = []
+    const crash = () => {
+      const copy = join(scratch, `cut-restore-${crashes.length}`)
+      cpSync(dir, copy, { recursive: true })
+      crashes.push(copy)
+    }
+    startOver(dir, NOW, (from, to) => {
+      renameSync(from, to)
+      crash()
+    }).trash.restore(PROJECT, label)
+    // After the first file, and after both, the Node on no Canvas yet.
+    expect(crashes).toHaveLength(2)
+    for (const copy of crashes) {
+      const late = startOver(copy, NOW + 4 * DAY)
+      expect(late.trash.purge(PROJECT)).toEqual({ removed: [], putBack: [], refused: [{ label, error: expect.objectContaining({ message: expect.stringContaining('a crash cut its Restore short') as string }) }] })
+      expect(late.trash.restore(PROJECT, label).label).toBe(label)
+      expect(inPlace(copy, 'card')).toBe(true)
+      expect(late.own.get(PROJECT).layout.nodes.map((each) => each.id)).toEqual(['n1'])
+      expect(late.trash.purge(PROJECT)).toEqual({ removed: [], putBack: [], refused: [] })
+    }
+  })
+
   it('one the first start after it cannot put back stays whole, however old, and the next one puts it back', () => {
     const dir = join(scratch, 'live')
     mkdirSync(dir)
@@ -761,9 +790,12 @@ describe('trash: a crash in the middle of a deletion (worfy-polish ticket 521)',
     const { label } = trash.put(PROJECT, 'n1')
     unlinkSync(join(dir, 'trash', label, 'card-data.json'))
     expect(() => trash.restore(PROJECT, label)).toThrow(`"card-data.json" of entry ${label} is neither in the Trash nor in its place`)
+    expect(() => trash.restore(PROJECT, label)).toThrow(`in trash/${label}, until 3 days after the deletion`)
     expect(existsSync(join(dir, 'cards', 'n1'))).toBe(false)
     expect(existsSync(join(dir, 'trash', label, 'card', 'index.html'))).toBe(true)
     expect(own.get(PROJECT).layout.nodes).toEqual([])
+    own.flush(PROJECT)
+    expect(startOver(dir, NOW + 4 * DAY).trash.purge(PROJECT).removed).toEqual([label])
   })
 
   it('the start of the app puts back what a crash cut, tells every window, and does not read the Layout for its archive', async () => {

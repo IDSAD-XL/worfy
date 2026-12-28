@@ -377,7 +377,7 @@ export class TrashStore {
       const from = join(dir, name)
       if (placeOf(from, this.deps.dataDirOf(projectId)) === 'free') {
         if (place === 'taken') return 'free'
-        if (place === 'free') throw new Error(`"${name}" of entry ${label} is neither in the Trash nor in its place, so the entry cannot be restored; what is left of it stays in worfy's data folder, in ${TRASH_DIR}/${label}`)
+        if (place === 'free') throw new Error(`"${name}" of entry ${label} is neither in the Trash nor in its place, so the entry cannot be restored; what is left of it stays in worfy's data folder, in ${TRASH_DIR}/${label}, until 3 days after the deletion`)
       }
       back.push({ from, to })
       return place
@@ -427,7 +427,8 @@ export class TrashStore {
    * Puts the files of a deletion a crash cut back to their Node (finishCut), then deletes the entries made more than
    * TRASH_KEEP_MS ago, but for one the Trash could not list, as its entry.json is missing or does not read: nobody saw that
    * it was there. It is named in `refused`, unless nothing is in it. So is one with files made before the Layout was lost:
-   * nobody can tell whether its Node was still on the Canvas. An entry that cannot be removed does not
+   * nobody can tell whether its Node was still on the Canvas. So is one whose Restore a crash cut before its Node was on
+   * the Canvas: restoring it once more ends that. An entry that cannot be removed does not
    * end it (worfy-windows ticket 44): the entry is named in `refused` with what its removal threw,
    * and the entries after it are still deleted — on every system, Windows too. The next purge
    * finds the entry again.
@@ -462,6 +463,9 @@ export class TrashStore {
         if (entry === undefined && !holdsNothing(dir)) throw new Error(`its ${ENTRY_FILE} is missing or cannot be read, so the Trash never showed it`)
         if (entry !== undefined && this.filesOf(projectId, dir, entry).some(({ from }) => nodeCardFiles.there(from)) && (labelTime(label) <= lostAt || onCanvas() === null))
           throw new Error(`${LAYOUT_FILE} cannot be read, or was set aside after this deletion: whether a crash cut it short is not known, and its files may be the only copy`)
+        // Its Node is in no Layout yet: the entry alone knows it, and has the files that did not move.
+        if (entry !== undefined && this.filesOf(projectId, dir, entry).some(({ from, to }) => !nodeCardFiles.there(from) && placeOf(to, this.deps.dataDirOf(projectId)) === 'taken'))
+          throw new Error('a crash cut its Restore short: some of its files are back in their place, its Node is not; restore it from the Trash once more')
         this.fs.removeTree(dir)
         done.removed.push(label)
       } catch (error) {
