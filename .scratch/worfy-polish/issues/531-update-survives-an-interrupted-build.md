@@ -25,12 +25,15 @@ Source: поиск ошибок 2026-12-28, область «update», head `17d
 
 - [ ] Пункт 1: test с настоящим git, убитым во время checkout и во время первого clone; следующая сборка проходит. Замок живого процесса не удаляется.
   - evidence: test-run pass · `pnpm test test/contract/update-build.test.ts test/unit/update-left-process.test.ts` exit 0 · mac - · decb522a8c82d1154319afb372412a496f8550f3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-build.test.ts test/unit/update-left-process.test.ts` exit 0 · mac - · 69bb4bb6149cb615052a7567c6edb42aa2deffa6
 - [ ] Пункт 2: test на копию, запущенную после начала копирования; прежняя копия цела, повтор проходит.
   - evidence: test-run pass · `pnpm test test/unit/install-stable-update.test.ts test/unit/update-restart-late.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · decb522a8c82d1154319afb372412a496f8550f3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/install-stable-update.test.ts test/unit/update-restart-late.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 69bb4bb6149cb615052a7567c6edb42aa2deffa6
 - [ ] Пункт 3: test, красный без исправления.
   - evidence: test-run pass · `pnpm test test/unit/update-harness-lag.test.ts` exit 0, red without the fix · mac - · decb522a8c82d1154319afb372412a496f8550f3
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `pnpm test test/unit/update-check.test.ts test/unit/update-restart-late.test.ts test/unit/install-stable-functions.test.ts test/contract/update-build.test.ts` exit 0 · mac - · decb522a8c82d1154319afb372412a496f8550f3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-check.test.ts test/unit/update-restart-late.test.ts test/unit/install-stable-functions.test.ts test/contract/update-build.test.ts` exit 0 · mac - · 69bb4bb6149cb615052a7567c6edb42aa2deffa6
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде
