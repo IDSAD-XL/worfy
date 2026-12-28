@@ -332,9 +332,18 @@ An Orchestrator relaunched meanwhile hands a waiting message to its new Session 
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.
 
-**Closing.** The user cannot close a Session in `busy`: "The Session is in a turn: Interrupt it before closing". Closing a live
-Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node resumes it first, and
-so does a file dropped on it.
+**Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
+is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a
+turn that only waits for the user's answer ends with the Session. The Node has Interrupt in both states. Live background
+tasks end with the agent's process, so Close asks first: "2 background tasks of this Session are still running, and closing
+it would end them." **Close anyway** closes, so a task that hangs keeps no Session open; when more tasks live by then than the
+question named, it is refused with the new number. "New Orchestrator Session" follows the same rule. worfy's own closes
+do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
+of Codex that work after the turn, so there Close asks nothing.
+
+Closing a live Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node, or in
+its Session view, resumes it first, and so does a file dropped on the Node. The process of a closed Session may live on for some
+seconds: the new one starts once it has exited, and the message waits for it.
 
 **Resume.** Only a finished Session continues, because two processes must not write one transcript. It continues in the
 folder its transcript records, or in the Project root when none is recorded. The refusals have these labels:
@@ -832,7 +841,9 @@ them asks anything or holds the action back.
   went to the 1-hour cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. After a
   model switch, until the next response: `New model, nothing cached yet: …`. The Orchestrator's line has the button
   "New Orchestrator Session · starts with ≈30K": the first response of the Orchestrator's latest Session, else of the
-  Project's latest Session. No line while a turn runs. An Interrupt before the agent has started is no response: the line
+  Project's latest Session. While background tasks of the Orchestrator live, such as the agents of a Wave, the line says
+  `2 background tasks run: no new Session now` in place of the button. A start that main refuses leaves its reason in the line.
+  No line while a turn runs. An Interrupt before the agent has started is no response: the line
   comes back as it was.
 - On the Auto-continue countdown, when the cache is gone by the time the continuation goes:
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
@@ -884,7 +895,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   end of its answer: worfy builds none for them, and their processes start without `WORFY_STATUS_BY_APP`.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
-  the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
+  the history; the Orchestrator starts again with a clean context." It is refused while a turn works and while Autopilot runs, and
+  asks first while background tasks live, such as the agents of a Wave: **Start anyway** ends them (see Closing). The
   old Session stays in the history, and the cost starts from zero.
 - When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts. The start
   waits while worfy looks for the model and the last status block in the transcript, so it reads no further back than the
@@ -895,7 +907,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   and the old one stays in the history. The permission mode moves to its equivalent on the new Vendor: Bypass
   permissions and Full access, Accept edits and Auto, Ask before tools and Read only (Plan only becomes Read only). The
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
-  resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
+  and the next start of worfy resume the old Session, while "New Orchestrator Session" starts a new one there, as its name
+  says, and leaves the old one in the history. A change of the Project's Vendor account works the same way: a saved Session of another
   account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
   Codex Orchestrator shows its model from its first answer after a start, not from its transcript; its status block is
   the one worfy builds from the start.
@@ -1025,7 +1038,7 @@ for a process also asks the system.
 | Codex Sessions of the Project in the history and on the Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
 | Process environment | `src/main/agent/env.ts` |
 | Queue, permissions, saved settings | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
-| Rules of Resume and closing | `src/main/agent/resume.ts` |
+| Rules of Resume and closing | `src/main/agent/resume.ts`; the question: `src/renderer/session/EndTasksQuestion.tsx`; the wait for a closed process: `src/main/agent/session/registry.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: the calls that can be moved, the buttons, the call to the agent | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
@@ -1118,6 +1131,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
+- `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
+  "New Orchestrator Session" during a turn and with live background tasks, and the start that waits for a closed process.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`: the
   lines before a cache loss and the hooks they read.

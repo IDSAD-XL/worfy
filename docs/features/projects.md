@@ -633,7 +633,7 @@ holds worfy up. Removing the Project from the list does not end its pause.
   only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
   "Stop Sessions and change" stops exactly those, then writes the account; a stopped Orchestrator does not start again by
-  itself, and its next start uses the new account. The Limits a Claude Code Session reports count for the account
+  itself: a message in its Session view starts it, and its next start uses the new account. The Limits a Claude Code Session reports count for the account
   it was started under, whatever the Project names by then. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. An account
   picked and not changed yet is an edit like the others: it stays through the Integrations tab, closing asks first, and
