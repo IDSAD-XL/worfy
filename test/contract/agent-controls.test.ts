@@ -874,7 +874,7 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     const conversation = session.sdkId
     const started = Date.now()
     await session.stopWork(100)
-    // Shorter than any wait of the Session itself: HALT_TURN_MS for a turn, EXIT_WAIT_MS for the exit of a process.
+    // A stop that waited HALT_TURN_MS for the turn, or EXIT_WAIT_MS for the old process, would take at least this long.
     expect(Date.now() - started).toBeLessThan(EXIT_WAIT_MS)
     await vi.waitFor(() => expect(session.state).toBe('idle'))
     expect(starts()).toBe(2)
