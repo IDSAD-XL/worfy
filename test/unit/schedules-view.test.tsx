@@ -158,6 +158,59 @@ const press = (name: string, button: string): void => {
 const text = (name: string, part: string): string => within(card(name)).getByTestId(`schedule-${part}`).textContent ?? ''
 const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
 
+describe('opened on one Schedule, from a line of Needs you (worfy-polish ticket 543)', () => {
+  it('goes to its card and puts the focus there, once: a later list leaves the focus where the person took it', async () => {
+    list = [schedule(1), schedule(2), schedule(3, { projectId: DOCS, state: 'Needs Accept' })]
+    await view()
+    const { openSchedules } = await import('../../src/renderer/schedules/open')
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const scrolled: (string | undefined)[] = []
+    for (const each of screen.getAllByRole('article')) each.scrollIntoView = () => void scrolled.push(each.dataset.schedule)
+    act(() => openSchedules(uuid(3)))
+    expect(useNavigation.getState().view).toBe('schedules')
+    expect(document.activeElement).toBe(card('schedule 3'))
+    expect(scrolled).toEqual([uuid(3)])
+    expect(screen.getAllByRole('article').map((each) => each.dataset.asked)).toEqual([undefined, undefined, 'true'])
+
+    within(card('schedule 1')).getByRole('button', { name: 'History' }).focus()
+    list = [...list, schedule(4)]
+    act(() => emit('schedules.changed', {}))
+    await screen.findByRole('article', { name: 'schedule 4' })
+    expect(document.activeElement).toBe(within(card('schedule 1')).getByRole('button', { name: 'History' }))
+    // The same line again goes there again.
+    act(() => openSchedules(uuid(3)))
+    expect(document.activeElement).toBe(card('schedule 3'))
+  })
+
+  it('waits for the list and for the view to be on screen; a Schedule that is gone takes no focus', async () => {
+    list = [schedule(1), schedule(2)]
+    let answer: () => void = () => undefined
+    const read = new Promise<void>((resolve) => (answer = resolve))
+    preload({ 'schedules.list': async () => {
+      await read
+      return { ok: true, value: { schedules: structuredClone(list), timeZone: machineZone } }
+    } })
+    const { SchedulesView } = await import('../../src/renderer/schedules/SchedulesView')
+    const { openSchedules, useAskedSchedule } = await import('../../src/renderer/schedules/open')
+    const { setView } = await import('../../src/renderer/session/navigation')
+    render(<SchedulesView />)
+    act(() => {
+      openSchedules(uuid(2))
+      setView('canvas')
+    })
+    await act(async () => answer())
+    await screen.findByRole('article', { name: 'schedule 2' })
+    expect(document.activeElement).toBe(document.body)
+    act(() => setView('schedules'))
+    expect(document.activeElement).toBe(card('schedule 2'))
+
+    card('schedule 2').blur()
+    act(() => openSchedules(uuid(9)))
+    expect(document.activeElement).toBe(document.body)
+    expect(useAskedSchedule.getState().waits).toBe(false)
+  })
+})
+
 describe('the list', () => {
   it('is by Project, the open one first, then in the order of the Projects; one whose Project is gone comes last', async () => {
     list = [schedule(1, { projectId: GONE }), schedule(2, { projectId: DOCS }), schedule(3), schedule(4, { projectId: DOCS })]

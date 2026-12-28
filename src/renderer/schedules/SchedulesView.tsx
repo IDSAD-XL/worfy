@@ -9,7 +9,9 @@ import type { ScheduledRun } from '../../shared/schedules/schedule'
 import { windowMachine } from '../ipc'
 import { useMachineName } from '../machines/useMachines'
 import { useProjects } from '../projects/useProjects'
+import { useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
+import { useAskedSchedule } from './open'
 import { ScheduleCard } from './ScheduleCard'
 import './schedules.css'
 import { useSchedules } from './useSchedules'
@@ -53,6 +55,16 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
     if (document.activeElement === document.body) deleted.current.next?.focus()
     deleted.current = null
   }, [schedules])
+  // The Schedule the view was opened on (open.ts). A view that is not on screen can neither scroll nor take the focus.
+  const asked = useAskedSchedule()
+  const shown = useNavigation((navigation) => navigation.view === 'schedules')
+  useEffect(() => {
+    if (!asked.waits || !shown || !read) return
+    const card = [...(view.current?.querySelectorAll<HTMLElement>('.w-sch-card') ?? [])].find((each) => each.dataset.schedule === asked.id)
+    card?.scrollIntoView?.({ block: 'nearest' })
+    card?.focus({ preventScroll: true })
+    useAskedSchedule.setState({ waits: false })
+  }, [asked, shown, read])
   const onDelete = (id: string): void => {
     const stops = [...(view.current?.querySelectorAll<HTMLElement>('.w-sch-card') ?? [])]
     deleted.current = { id, next: stops[stops.findIndex((card) => card.dataset.schedule === id) + 1] ?? view.current?.querySelector('h1') }
@@ -86,7 +98,7 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
             <section key={group.key} className="w-sch__project">
               <h2 className="w-sch__project-name">{group.name ?? 'Project not found'}</h2>
               {group.schedules.map((schedule) => (
-                <ScheduleCard key={schedule.id} schedule={schedule} timeZone={timeZone} projectName={group.name} onEdit={onEdit} onRemoveWorktree={onRemoveWorktree} onDelete={onDelete} />
+                <ScheduleCard key={schedule.id} schedule={schedule} asked={schedule.id === asked.id} timeZone={timeZone} projectName={group.name} onEdit={onEdit} onRemoveWorktree={onRemoveWorktree} onDelete={onDelete} />
               ))}
             </section>
           ))
