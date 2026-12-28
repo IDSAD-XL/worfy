@@ -35,7 +35,7 @@ import { basename, join } from 'node:path'
 import type { WebContents } from 'electron'
 import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, type AttachTarget } from '../agent/attachments'
-import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
+import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, NOT_SHOWN, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
 import { dropDraftImages, keepDraftImage, keepImages } from '../agent/draft-images'
 import { closeRefusal } from '../agent/resume'
 import type { McpActionAnswer, Session, SessionRegistry } from '../agent/session'
@@ -358,6 +358,14 @@ export function agentHandlers(
           return undefined
         }
       }
+      /** What became of a command, in words; it has been acted on, so a text that could not be masked for a Linked machine is no failure. */
+      const shownMessage = (message: string): string => {
+        try {
+          return forCaller(event, session, message, TEXT_SHAPE)
+        } catch {
+          return NOT_SHOWN
+        }
+      }
       // A message with attachments is no command: the files would have nowhere to go.
       const command = attached.length === 0 ? parseChatCommand(text) : null
       if (command !== null) {
@@ -370,7 +378,8 @@ export function agentHandlers(
               epic: firstEpic(command),
               message: error instanceof Error ? error.message : String(error),
             }))
-            if (answer !== null) return { autopilot: answer }
+            // A refusal may quote what a script of the Project wrote (worfy-polish ticket 523).
+            if (answer !== null) return { autopilot: { ...answer, message: shownMessage(answer.message) } }
             registry().noteInput(sessionId, 'sent a message')
             return give([])
           })
