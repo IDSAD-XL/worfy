@@ -16,7 +16,7 @@ import { ProjectSwitcher } from './ProjectSwitcher'
 import { collectExtensions, type ShellExtension } from './registry'
 import { pickSection, showSidebarSection, useRailBadge, useSidebarScope } from './sidebar-scope'
 import { SidebarResizeHandle } from './SidebarResizeHandle'
-import { SidebarToggle } from './sidebar-visibility'
+import { focusRailTab, SidebarToggle } from './sidebar-visibility'
 import { ViewZone, type ViewSwitch } from './ViewZone'
 
 // Each sidebar section is its own file, src/renderer/shell/sidebar/<Name>Section.tsx, with a
@@ -220,11 +220,6 @@ export function HealthRailButton() {
       </button>
     </Tooltip>
   )
-}
-
-/** Gives the keyboard focus to the icon of the section that is open, or was before the sidebar collapsed. */
-export function focusRailTab(within: ParentNode): void {
-  within.querySelector<HTMLElement>('[data-section-tab][tabindex="0"]')?.focus({ preventScroll: true })
 }
 
 export function SidebarView({ sections, onToggle, collapsed = false, resizable = false, views }: SidebarViewProps) {

@@ -94,9 +94,12 @@ const rail = () => within(screen.getByRole('navigation', { name: 'Sidebar' })).g
 const footer = () => within(screen.getByRole('contentinfo', { name: 'Footer' })).getByRole('group', { name: 'Views' })
 const pressed = () => screen.getAllByRole('button').filter((button) => button.dataset.viewButton !== undefined && button.getAttribute('aria-pressed') === 'true')
 
-function useLayout(viewButtons: ViewButtons | undefined): void {
+function sendSettings(viewButtons?: ViewButtons): void {
   revision.value += 1
   act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal: true, focus: inFocus.visible } }, revision: revision.value, ...(viewButtons === undefined ? {} : { viewButtons }) }))
+}
+function useLayout(viewButtons: ViewButtons | undefined): void {
+  sendSettings(viewButtons)
 }
 
 function views(over: Partial<ViewSwitch> = {}): ViewSwitch {
@@ -106,7 +109,7 @@ function views(over: Partial<ViewSwitch> = {}): ViewSwitch {
 /** Focus mode with the sidebar hidden whole: the one place without a rail (worfy-polish ticket 554). */
 function hideWhole(): void {
   inFocus.visible = false
-  useLayout(undefined)
+  sendSettings()
   act(() => setFocusActive(true))
   expect(screen.queryByRole('navigation', { name: 'Sidebar' })).toBeNull()
 }

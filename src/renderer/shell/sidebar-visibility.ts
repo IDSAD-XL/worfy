@@ -107,6 +107,11 @@ export function focusSidebarToggle(within: ParentNode): void {
   toggle?.focus({ preventScroll: true })
 }
 
+/** Gives the keyboard focus to the icon of the section that is open, or was before the sidebar collapsed. */
+export function focusRailTab(within: ParentNode): void {
+  within.querySelector<HTMLElement>('[data-section-tab][tabindex="0"]')?.focus({ preventScroll: true })
+}
+
 /** Whether `element` is off the page or in a part that is only hidden: the panel of a collapsed sidebar stays mounted. */
 export function outOfSight(element: Element): boolean {
   return !element.isConnected || element.closest('[hidden]') !== null
