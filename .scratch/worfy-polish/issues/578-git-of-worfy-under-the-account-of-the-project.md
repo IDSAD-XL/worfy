@@ -21,11 +21,16 @@ Source: владелец, 2026-12-28, снимок экрана Schedules: пе�
 
 ## Готово, когда
 
-- [x] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
-- [x] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
-- [x] Фоновый fetch и релизы идут под тем же аккаунтом.
-- [x] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
-- [x] Список всех вызовов git по сети с решением по каждому в «Итог».
+- [ ] Schedule в Project-е с `github.account`, который не активен в `gh`, готовит worktree-ы и начинает Session (test с подменой `gh` и git-сервером на этой машине, без сети).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+- [ ] Token не попадает в аргументы, log, ошибки, config и на другой host; есть test на каждый путь.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+- [ ] Фоновый fetch и релизы идут под тем же аккаунтом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+- [ ] Ошибка называет аккаунт и шаг, «Session not found» под таким запуском нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/git-under-project-account.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
+- [ ] Список всех вызовов git по сети с решением по каждому в «Итог».
+  - evidence: commit pass · the table of the git calls over the network in the ticket · - - · 4fe4ef8f4d6fe35a4f26db4fade6843c8efd64ee
 - [ ] CI green.
 
 ## Где в коде
