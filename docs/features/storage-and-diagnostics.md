@@ -386,13 +386,18 @@ A Report has two more sums of the day, both without a name of anything:
   not a refusal, not an error, and not what a window does by itself when it opens. A Terminal, a Browser and the work from a
   Linked machine count once a day, a review once a day for each pull request.
 - **How many lines of worfy's Sessions were merged.** Once a day worfy looks at the merged pull requests it already knows from
-  GitHub; it asks GitHub nothing more and fetches nothing. One counts when a Session that worfy ran on this computer in the last
-  35 days, or a Subagent of it, worked on its branch or its Ticket. Added and deleted lines are summed apart for code, tests and
+  GitHub; it asks GitHub nothing more and fetches nothing. One counts when it went into the main branch of the repository, and a
+  Session that worfy ran on this computer in the last 35 days, or a Subagent of it, worked on its branch or its Ticket. The main
+  branch is the one the Profile names, else the one the clone has from the server, else `main`, `master`, `trunk`, `develop` or
+  `dev`. A branch merged into another branch of work is counted once, with that one. Added and deleted lines are summed apart for code, tests and
   documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
+  A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
+  branch its folder is on that day.
 
 After a rebase merge only the last commit is counted, for GitHub names no other. A pull request whose commit is not on this
-computer yet waits up to seven days, and at most 20 of one Project count in a day. A Project worfy has not asked GitHub about
-since it started is left for the next day.
+computer yet waits up to seven days, and at most 20 of one Project count in a day. The day waits
+five minutes for GitHub's first answer, by the clock of the computer: when worfy quits earlier, it closes at the next start. The
+merged lines of a Project worfy has not asked GitHub about by then are left for the next day.
 
 The server that takes the Reports is in the folder `insights-server/` of the repository, not in the app: a Cloudflare Worker
 with a database. It is not deployed yet, and worfy does not send to it. It takes at most 64 KB at a time and 50 requests a day
