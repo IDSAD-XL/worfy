@@ -3,10 +3,12 @@
 // (Silent mode), one in Silent mode moves them back. The button opens a confirmation that says what moves from
 // which path to which, with the Workflow folder to use for Silent mode (empty — the default one beside the
 // Profile); the move itself is `profileEdit.move` (`bin/profile-set --move`), which EditProfile.tsx calls and
-// whose answer it shows. A Project of several repositories has no Full mode: it gets no button back.
+// whose answer it shows. A Profile that says `attribution: "on"` keeps the Claude attribution lines in Silent mode too
+// (ADR-0061): the confirmation says so and offers to turn them off with the move (ticket 546). A Project of several repositories has no Full mode: it gets no button back.
 import { useState, type CSSProperties } from 'react'
 import { isAbsolutePath } from '../../shared/paths'
 import type { ProfileMode } from '../../shared/ipc/profile-edit'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { fieldStyles } from './profile-fields'
 
 export interface MoveWorkflowProps {
@@ -18,19 +20,22 @@ export interface MoveWorkflowProps {
   folder: string | null
   /** The Project has several repositories: Full mode is not offered. */
   severalRepos: boolean
+  /** The Profile says `attribution: "on"` itself: Silent mode's own default, off, does not apply to it. */
+  attributionOn: boolean
   /** Why the move cannot start now (unsaved edits, another write running); null — it can. */
   blocked: string | null
   /** A move is running: the button says so. */
   moving: boolean
   /** The form is closed for now (a move or a Save runs, or the Profile is read again): no move starts. */
   locked: boolean
-  /** Runs the move: `folder` is the Workflow folder of Silent mode, null — the default one. */
-  onMove: (to: ProfileMode, folder: string | null) => Promise<void>
+  /** Runs the move: `folder` is the Workflow folder of Silent mode, null — the default one; `attributionOff`: turn the lines off with it. */
+  onMove: (to: ProfileMode, folder: string | null, attributionOff: boolean) => Promise<void>
 }
 
 const styles = {
   box: { gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', margin: '0 0 var(--space-2)' },
   confirm: { display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', border: '1px solid var(--border)', borderRadius: 'var(--radius-button)', background: 'var(--surface-raised)' },
+  confirmPart: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--space-1)' },
   row: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' },
   text: { margin: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
 } satisfies Record<string, CSSProperties>
@@ -50,11 +55,13 @@ function moveSummary(to: ProfileMode, repository: string, folder: string | null)
     : `${FILES} move from ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`} back into the repository ${repository}: one commit adds them to the repository, one removes them from the folder. ${SEEN_IN_MAIN} ${STOPS}`
 }
 
-export function MoveWorkflow({ mode, repository, folder: current, severalRepos, blocked, moving, locked, onMove }: MoveWorkflowProps) {
+export function MoveWorkflow({ mode, repository, folder: current, severalRepos, attributionOn, blocked, moving, locked, onMove }: MoveWorkflowProps) {
   const to: ProfileMode = mode === 'silent' ? 'full' : 'silent'
   const label = to === 'silent' ? 'Move to Silent mode…' : 'Move to Full mode…'
   const [open, setOpen] = useState(false)
   const [folder, setFolder] = useState('')
+  const [attributionOff, setAttributionOff] = useState(false)
+  const asksAttribution = to === 'silent' && attributionOn
   const chosen = folder.trim()
   const folderProblem = chosen !== '' && !isAbsolutePath(chosen) ? 'The Workflow folder must be an absolute path.' : null
   if (to === 'full' && severalRepos) {
@@ -67,9 +74,10 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
 
   const start = async (): Promise<void> => {
     if (locked || blocked !== null || folderProblem !== null) return
-    await onMove(to, to === 'silent' && chosen !== '' ? chosen : null)
+    await onMove(to, to === 'silent' && chosen !== '' ? chosen : null, asksAttribution && attributionOff)
     setOpen(false)
     setFolder('')
+    setAttributionOff(false)
   }
 
   return (
@@ -97,6 +105,14 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
                 </span>
               ) : null}
             </label>
+          ) : null}
+          {asksAttribution ? (
+            <div style={styles.confirmPart} data-testid="move-workflow-attribution">
+              <p style={styles.text}>This Profile sets Attribution to on, so commits and pull requests go on carrying the Claude attribution lines in Silent mode too.</p>
+              <Checkbox checked={attributionOff} onCheckedChange={setAttributionOff} disabled={locked}>
+                Turn the lines off
+              </Checkbox>
+            </div>
           ) : null}
           <div style={styles.row}>
             <button

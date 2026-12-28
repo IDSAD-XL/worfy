@@ -47,7 +47,10 @@ repository. An absolute path stays where it is. The Product Session folder moves
 `docs/product` in the repository and `product` in the Workflow folder; a workflow path that holds it moves it as it is. Their tracked files are copied to the other side and committed there, then removed with `git rm`
 and committed on the side they left. Each commit message says where the files went or came from. Only then does the
 Profile get `mode` and `workflow.folder`: Silent mode writes the folder's path, and Full mode writes `null`. The change is
-committed in the Harness home's git.
+committed in the Harness home's git. A Profile that says `attribution: "on"` itself, as each one connected in Full mode
+does, keeps the Claude attribution lines in Silent mode too, since a value in the Profile wins over the mode's default. The confirmation
+of a move to Silent mode says so and offers "Turn the lines off". Unticked, nothing changes and the answer says that the
+lines stay; ticked, `attribution` is set to `off` once the files have moved.
 The move is refused before anything is written, with the reason in the form's footer, when:
 - the Project is already in that mode;
 - the Project is over several repositories and the move is to Full mode;

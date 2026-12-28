@@ -783,6 +783,60 @@ describe('Edit profile', () => {
     expect(within(form).getByRole('button', { name: 'Move to Full mode…' })).toBeTruthy()
   })
 
+  describe('Move to Silent mode of a Profile that says attribution "on" (worfy-polish ticket 546)', () => {
+    const ON: ProfileEditRead = { ...READ, values: { ...VALUES, attribution: 'on' } } as ProfileEditRead
+    const moved = (lines?: object): Answer => ({ ok: true, value: { status: 'moved', mode: 'silent', folder: '/h/shop', files: 2, warning: null, ignored: [], recovered: null, qmd: [], ...(lines === undefined ? {} : { attributionLines: lines }) } })
+    const open = async (): Promise<HTMLElement> => {
+      const form = await openForm()
+      fireEvent.click(within(form).getByRole('button', { name: /^Move to/u }))
+      return form
+    }
+    const run = async (form: HTMLElement): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+      })
+    }
+
+    it('the confirmation says that the lines stay and offers to turn them off; left alone, nothing is asked for and the answer says it again', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: true, problem: null })
+      const form = await open()
+      expect(within(form).getByTestId('move-workflow-attribution').textContent).toContain('This Profile sets Attribution to on, so commits and pull requests go on carrying the Claude attribution lines in Silent mode too.')
+      expect(isTicked(within(form).getByRole('checkbox', { name: 'Turn the lines off' }))).toBe(false)
+      await run(form)
+      expect(calls('profileEdit.move')).toEqual([{ root: '/repos/shop', to: 'silent', folder: null, expected: FIXED_FP }])
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('Commits and pull requests still carry the Claude attribution lines: Attribution of this Profile is on.'))
+    })
+
+    it('ticked, the move turns them off', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: false, problem: null })
+      const form = await open()
+      fireEvent.click(within(form).getByRole('checkbox', { name: 'Turn the lines off' }))
+      await run(form)
+      expect(calls('profileEdit.move')).toEqual([{ root: '/repos/shop', to: 'silent', folder: null, expected: FIXED_FP, attribution: 'off' }])
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The Claude attribution lines are off now.'))
+    })
+
+    it('a write that failed is said with its reason', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: true, problem: 'disk full' })
+      const form = await open()
+      await run(form)
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The Claude attribution lines could not be turned off (disk full): set Attribution to off in this form.'))
+    })
+
+    it.each([
+      ['off, to Silent mode', READ],
+      ['absent, to Silent mode', { ...READ, values: { ...VALUES, attribution: null } } as ProfileEditRead],
+      ['on, to Full mode', { ...ON, fixed: { mode: 'silent', 'workflow.folder': '/w' } } as ProfileEditRead],
+    ])('attribution %s: no question', async (_what, value) => {
+      main.answers['profileEdit.read'] = [{ ok: true, value }]
+      const form = await open()
+      expect(within(form).queryByTestId('move-workflow-attribution')).toBeNull()
+    })
+  })
+
   it('Move to Full mode: the confirmation says when the Tickets show, and the answer names the main branch that lacks the commit', async () => {
     main.answers['profileEdit.read'] = [{ ok: true, value: SILENT_READ }, { ok: true, value: READ }]
     main.answers['profileEdit.move'] = { ok: true, value: { status: 'moved', mode: 'full', folder: null, files: 12, warning: null, ignored: [], recovered: null, qmd: [], notInMain: { branch: 'dev', main: 'origin/main' } } }
