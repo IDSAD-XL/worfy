@@ -25,7 +25,8 @@
 //    on the default settings if it went first.
 // 7. The record `demo` in getting-started.json (state.ts), in place of `creatingDemo`.
 // A failure from step 3 on undoes what this call did — `project-connect --remove`, the Project out
-// of the list, the folder — and the reason is the answer. A second call while one runs waits for it
+// of the list, the folder — and the reason is the answer. A demo that leaves the list closes its pages: here, and in
+// steps 1 and 2, the person is asked first when one may lose something (mayLeaveList). A second call while one runs waits for it
 // and gets the same answer (DemoCreator). A creation and a removal wait for each other (DemoQueue).
 //
 // Everything that reaches outside — the home and temporary folders, git, the Harness script, the
@@ -102,6 +103,11 @@ export interface DemoDeps {
   projects: Pick<ProjectStore, 'add' | 'remove' | 'select' | 'find' | 'list' | 'active'>
   /** The pages of the active Project that may lose something when the demo opens in its place. */
   leaving: LeavingPages
+  /**
+   * Whether Project `projectId` may leave the list, which closes its pages: when one of them may lose something, the
+   * person is asked. False: they stay.
+   */
+  mayClose: MayClose
   /** Opens the Project's Orchestrator as `orchestrator.open` does; a Node with no saved picks gets `firstSettings`. */
   openOrchestrator: (projectId: string, firstSettings: SessionSettings) => Promise<unknown>
   state: Pick<GettingStartedState, 'demo' | 'setDemo' | 'creatingDemo' | 'setCreatingDemo'>
@@ -117,6 +123,18 @@ export interface DemoDeps {
 
 /** A refusal whose message is the whole reason. */
 class Refusal extends Error {}
+
+/** Whether Project `projectId`, when it is in the list, may leave it (DemoDeps.mayClose). A question that fails locks nobody in. */
+async function mayLeaveList(deps: DemoDeps, projectId: string | null): Promise<boolean> {
+  if (projectId === null || deps.projects.find(projectId) === undefined) return true
+  return deps.mayClose(projectId).catch((error: unknown) => {
+    console.warn('[getting-started] the pages of the demo were not asked for unsaved changes', error)
+    return true
+  })
+}
+
+/** The answer when the person stays with the pages of a demo that has to go first. */
+const PAGES_STAY = 'Its Project in the list has a page with unsaved changes and stays as it is. Nothing was removed.'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const lastLine = (text: string): string => text.trim().split(/\r?\n/u).pop()?.trim() ?? ''
@@ -296,6 +314,7 @@ function namesFolder(match: string, folder: string): boolean {
  * (the user removed the demo's and connected their own) stays, and step 4 refuses on the name.
  */
 async function forget(deps: DemoDeps, record: Pick<DemoRecord, 'path' | 'profile'> & { projectId: string | null }): Promise<void> {
+  if (!(await mayLeaveList(deps, record.projectId))) throw new Refusal(PAGES_STAY)
   if (record.projectId !== null && deps.projects.find(record.projectId) !== undefined) deps.projects.remove(record.projectId)
   if (!(await profileIsOurs(deps, record))) {
     deps.state.setDemo(null)
@@ -392,6 +411,7 @@ async function clearUnfinished(deps: DemoDeps): Promise<void> {
   if (!existsSync(left.path)) return forget(deps, { ...left, profile: DEMO_PROFILE })
   // Nothing is deleted for a creation that the entry would refuse.
   if (await profileMissing(deps, left.path)) throw new Refusal(ENTRY_LEFT)
+  if (!(await mayLeaveList(deps, left.projectId))) throw new Refusal(PAGES_STAY)
   const result = await deps.removeUnfinished(left, await untouched(deps, creating))
   if (result.removed) return
   throw new Refusal(
@@ -410,14 +430,19 @@ interface Made {
   previousActiveId: string | null
 }
 
-/** Undoes what this call made, the last first; returns what could not be undone. */
+/**
+ * Undoes what this call made, the last first; returns what could not be undone. The person may have opened the demo
+ * while it was made and typed into a page there: when they stay, all of it stays, and the next creation removes it
+ * (clearUnfinished). Another Project they opened meanwhile stays on screen.
+ */
 async function undo(deps: DemoDeps, made: Made): Promise<string[]> {
+  if (!(await mayLeaveList(deps, made.projectId))) return ['the demo project stays as it is, with the page that has unsaved changes; the next "Create demo project" removes it first']
   const left: string[] = []
   if (made.projectId !== null) {
     try {
-      if (deps.projects.find(made.projectId) !== undefined) deps.projects.remove(made.projectId)
       const previous = made.previousActiveId
-      if (previous !== null && deps.projects.find(previous) !== undefined && deps.projects.active()?.id !== previous) deps.projects.select(previous)
+      if (previous !== null && deps.projects.find(previous) !== undefined && deps.projects.active()?.id === made.projectId) deps.projects.select(previous)
+      if (deps.projects.find(made.projectId) !== undefined) deps.projects.remove(made.projectId)
     } catch (error) {
       left.push(`the Project stays in the list (${messageOf(error)})`)
     }
@@ -531,6 +556,9 @@ export async function createDemo(deps: DemoDeps): Promise<CreateDemoResult> {
 /** The native dialog about a folder and the git worktrees elsewhere that lose their repository with it; true only for "Confirm". */
 export type ConfirmFolder = (folder: string, worktrees: readonly string[]) => Promise<boolean>
 
+/** The question before the demo leaves the list with a page that may lose something; true only for "Remove and lose the changes". */
+export type MayClose = (projectId: string) => Promise<boolean>
+
 /** The creations and the removals of the demo, one after another: each reads what the one before it left. */
 export class DemoQueue {
   private last: Promise<unknown> = Promise.resolve()
@@ -548,13 +576,13 @@ export class DemoCreator {
 
   /** `deps` is asked on each creation, so building the creator does no I/O. */
   constructor(
-    private readonly deps: (confirm: ConfirmFolder) => DemoDeps,
+    private readonly deps: (confirm: ConfirmFolder, mayClose: MayClose) => DemoDeps,
     private readonly queue: DemoQueue,
   ) {}
 
-  /** `confirm` asks before the folder of an unfinished creation goes with what the user put there. */
-  create(confirm: ConfirmFolder): Promise<CreateDemoResult> {
-    this.running ??= this.queue.run(() => createDemo(this.deps(confirm))).finally(() => {
+  /** `confirm` asks before the folder of an unfinished creation goes with what the user put there, `mayClose` before pages with unsaved changes close. */
+  create(confirm: ConfirmFolder, mayClose: MayClose): Promise<CreateDemoResult> {
+    this.running ??= this.queue.run(() => createDemo(this.deps(confirm, mayClose))).finally(() => {
       this.running = null
     })
     return this.running

@@ -48,7 +48,7 @@
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
 import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
 import { shownReason } from '../../shared/ipc/channels'
-import { stillInBatch } from '../../shared/layout/derived'
+import { otherNodeReason, stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
 import { kindLabel, nodeTitle } from '../find/search-index'
@@ -882,17 +882,23 @@ type NodeInput = Extract<LayoutOpInput, { op: 'create' }>['node']
 /**
  * Taking a Node away and bringing it back. What comes back is the Node as it was when it was last
  * taken away, read from the Layout at that moment: the text typed into a note after it was created
- * (patchData, not a step of its own) comes back with it.
+ * (patchData, not a step of its own) comes back with it. One whose Session got another Node since — not one of `before`,
+ * the Nodes there as it was taken — stays away, as from the Trash: the Session is on the Canvas once.
  */
-function takeAndBring(id: string, first: NodeInput, channel: LayoutChannel): { take(keep?: readonly string[]): Promise<SendAnswer>; bring(): Promise<SendAnswer> } {
+function takeAndBring(id: string, first: NodeInput, channel: LayoutChannel, before: readonly LayoutNode[] = []): { take(keep?: readonly string[]): Promise<SendAnswer>; bring(): Promise<SendAnswer> } {
   let kept: NodeInput = first
+  let beside = before.map((node) => node.id)
   return {
     take(keep) {
-      const now = nodeOf(channel.layout(), id)
-      if (now !== undefined) kept = now
+      const { nodes } = channel.layout()
+      const now = nodes.find((node) => node.id === id)
+      if (now !== undefined) [kept, beside] = [now, nodes.map((node) => node.id)]
       return channel.send(keeping({ op: 'remove', id }, keep))
     },
-    bring: () => channel.send({ op: 'create', node: kept }),
+    async bring() {
+      const { nodes } = (await channel.mainNow?.())?.layout ?? channel.layout()
+      return otherNodeReason(kept, nodes, beside) ?? channel.send({ op: 'create', node: kept })
+    },
   }
 }
 
@@ -1011,7 +1017,7 @@ async function sendAndRecord(projectId: string, op: LayoutOpInput, channel: Layo
     const node = takeAndBring(inverse.id, sent.node, left)
     both = { undo: node.take, redo: node.bring }
   } else if (sent.op === 'remove' && inverse.op === 'create') {
-    const node = takeAndBring(sent.id, inverse.node, left)
+    const node = takeAndBring(sent.id, inverse.node, left, before.nodes)
     both = { undo: node.bring, redo: node.take }
   } else if (sent.op === 'archive') {
     both = { undo: () => restoreBatch(left, sent), redo: (keep) => left.send(keeping(sent, keep)) }

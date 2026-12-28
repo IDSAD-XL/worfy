@@ -851,7 +851,8 @@ has. The first time, the row holds the Orchestrator, the Sessions that run and t
   Session. ⌃Tab and ⌃⇧Tab (Ctrl+Tab and Ctrl+Shift+Tab on Windows) go to the next and the previous tab, round the ends,
   from anywhere in the Session view, the message field too. Inside a terminal of a Snippet they stay with the shell.
 
-A Session whose Node you remove, archive or hide loses its tab, and when it was the one shown, its neighbour shows. After
+A Session whose Node you remove, archive or hide loses its tab, and when it was the one shown, its neighbour
+shows; if you were writing in its message field, the focus goes on in the neighbour's field. After
 Restore or ⌘Z it is in All Sessions again, not in the row. A tab whose transcript is gone from the disk closes by itself
 after a restart. The row and its order survive a restart; the window then starts on the Orchestrator, as before. On a
 Project of a Linked machine the row is kept on this Machine, and nothing is written on the other one.

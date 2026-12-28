@@ -1114,8 +1114,8 @@ Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`
 Settings are the settings of worfy itself on this Machine. The window opens from "Settings…" of the app menu (⌘,) and from
 the palette. It is modal, with its sections in a column on the left, under the headings of four groups: App, Agents,
 Workflow and Workspace. Each row has an icon before its name. The list scrolls under the search field when the rows are taller than the window.
-Esc or Close closes it, and the focus goes back where it was; over the unsaved edits of Pipeline it asks first
-([Workflow](workflow.md)). ↑ and ↓ move through the sections from one group into the next,
+Esc or Close closes it, and the focus goes back where it was; over the unsaved edits of Pipeline, or a label typed in
+Rename of [Vendors](vendors.md), it asks first ([Workflow](workflow.md)). ↑ and ↓ move through the sections from one group into the next,
 and Tab goes round the controls of the window. A group heading is a label: it takes no click and no focus. While it is
 open, ⌘K and ⌘↩ do nothing, and ⌘F goes to the search field. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
 Guide are one modal window of the app's own kit: the app behind it is hidden from a screen reader, the toasts are not, and
@@ -1156,7 +1156,7 @@ a letter typed on a section begins a search, and "Search settings" of the palett
 - **Nothing found** says "Nothing found for “…”", with a button that clears the search.
 - **Keys.** ↓ goes from the field to the section shown. Esc clears the field, and in an empty one closes the window. After
   the search is cleared, the section on screen stays, whole.
-- **Unsaved edits** of Pipeline keep the section on screen, whole, whatever is searched; leaving it asks first, as always.
+- **Unsaved edits** of Pipeline and of a label in Vendors keep the section on screen, whole, whatever is searched; leaving it asks first, as always.
 
 A change reaches every window of the Machine at once. When main cannot save it, the section says so with the reason, and the
 setting stays as it was. Most sections word it "Not saved: …".
@@ -1301,7 +1301,7 @@ the main files, the limits) and **Full page**.
 - **Closing.** Esc, Close or a click outside the window closes it, and the focus goes back where it was. While it is open, no
   key reaches a shortcut of the app.
 - **One modal window.** Opening the Guide closes Settings and Keyboard shortcuts, and either of them closes the Guide.
-  Settings ask first over the unsaved edits of Settings → Pipeline, and the Guide opens on "Discard edits".
+  Settings ask first over the unsaved edits of Settings → Pipeline or Vendors, and the Guide opens on "Discard edits".
 - **Language.** EN / RU in the header switches the Guide between English and Russian. The rest of worfy stays English.
   Until a choice is made, the Guide is Russian when the first language of the system is Russian, and English otherwise. The
   choice is a setting of the Machine and outlives a restart.

@@ -4,7 +4,7 @@
 // until worfy-accounts ticket 08 and opens here through the hook an e2e test also uses. The Terminal of a sign-in is a
 // stand-in (vi.mock): what main hands its pty is checked in test/contract/vendors-accounts-ipc.test.ts. With one
 // account per Vendor the view is as before: test/unit/settings-vendors.test.tsx. Made-up accounts of example.com only.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../src/shared/ipc/vendors'
@@ -205,6 +205,39 @@ describe('a Vendor with two accounts', () => {
     fireEvent.click(within(await accountRow(WORK.id)).getByRole('button', { name: 'Save' }))
     await waitFor(async () => expect(within(await accountRow(WORK.id)).getByTestId('vendor-account-label').textContent).toBe('Clients'))
     expect(callsOf(main, 'vendors.renameAccount')).toEqual([{ accountId: WORK.id, label: 'Clients' }])
+  })
+
+  it('a label typed and not saved is not lost: leaving the section asks, for each row by itself (worfy-polish ticket 574)', async () => {
+    preload([PERSONAL, WORK, CODEX_FIRST], { 'claude-first': SIGNED_IN_PERSONAL, [WORK.id]: SIGNED_IN_WORK })
+    const { closeSettings, openSettings, useSettingsUnsaved } = await import('../../src/renderer/settings/settings-window')
+    const { SettingsDialogView } = await import('../../src/renderer/settings/SettingsDialog')
+    const section = await import('../../src/renderer/settings/VendorsSection')
+    const { collectSections } = await import('../../src/renderer/settings/sections')
+    render(<SettingsDialogView sections={collectSections({ './VendorsSection.tsx': section })} />)
+    act(() => openSettings('VendorsSection'))
+    const edit = async (id: string, label: string) => {
+      const row = await accountRow(id)
+      fireEvent.click(within(row).getByRole('button', { name: 'Rename' }))
+      fireEvent.change(within(row).getByLabelText('Label'), { target: { value: label } })
+      return row
+    }
+    // The label as it was is no edit.
+    const work = await edit(WORK.id, 'Work')
+    expect(useSettingsUnsaved.getState().edits).toBeNull()
+    fireEvent.change(within(work).getByLabelText('Label'), { target: { value: 'Office' } })
+    const personal = await edit('claude-first', 'Home')
+    act(() => closeSettings())
+    expect(screen.getByRole('alertdialog').textContent).toContain('Close without saving your edits?')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(within(work).getByLabelText<HTMLInputElement>('Label').value).toBe('Office')
+    // One row given up, the other still holds its text.
+    fireEvent.click(within(personal).getByRole('button', { name: 'Cancel' }))
+    act(() => closeSettings())
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    fireEvent.click(within(work).getByRole('button', { name: 'Cancel' }))
+    act(() => closeSettings())
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('Remove asks first, says the folder stays, and removes', async () => {

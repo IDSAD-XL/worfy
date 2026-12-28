@@ -116,7 +116,9 @@ pages, and so does Esc; a click beside the question does nothing. "Leave and los
 no answer within half a second is named too, with the words that it did not answer. A page whose process crashed is not.
 Without a Live Browser in the Project nothing is asked and the change is as fast as before. Every way to another Project
 asks: the sidebar, the Command palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of
-Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". Closing the
+Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". When "Create demo
+project" has to take a demo out of the list first, or undo a failed one, a native dialog asks about its pages
+([Onboarding](onboarding.md)). Closing the
 window, quitting worfy and View ▸ Reload do not ask.
 
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its

@@ -49,7 +49,8 @@ folder.
 shows a list of them instead: the label, who the account was confirmed signed in as (`<email> · <organisation>`), and the
 state of its folder's sign-in now — `Signed in · <plan>`, `Not signed in`, or `Signed in as another account: …` when the
 folder holds a sign-in other than the confirmed one. Each account has "Sign in again", "Rename" and, for any but the first,
-"Remove". "Sign in again" opens a Terminal Node on the active Project's Canvas and types the command with the account's
+"Remove". A label typed in "Rename" and not saved is not lost: another section or a close of Settings asks first. "Sign in
+again" opens a Terminal Node on the active Project's Canvas and types the command with the account's
 folder in front of it, `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; in PowerShell
 `$env:CODEX_HOME = '<folder>'; codex login`; the first account has no such variable), so a shell profile that sets the
 variable itself does not win. The user signs in there and presses "Check again"; the Node goes when its shell ends.
