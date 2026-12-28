@@ -90,6 +90,8 @@ class Link {
   spoil: ((channel: string, payload: unknown) => unknown) | null = null
   /** A slow link: what says that an event is out of its Machine; null: each is at once. */
   slow: (() => void)[] | null = null
+  /** How many of the next events are too large for the connection: they do not go, and nothing says that they are out. */
+  tooLarge = 0
   readonly adapters = {} as Record<Side, Awaited<ReturnType<typeof createLinkIpc>>>
   readonly peers: Partial<Record<Side, LinkPeer>> = {}
   readonly changed: Record<Side, Set<() => void>> = { mac: new Set(), pc: new Set() }
@@ -100,6 +102,10 @@ class Link {
   peer(to: Side, machineId: string, push: (channel: string, payload: unknown) => void = () => undefined): LinkPeer {
     const id = to === 'mac' ? MAC : PC
     const deliver = (channel: string, payload: unknown, out: () => void): boolean => {
+      if (this.tooLarge > 0) {
+        this.tooLarge -= 1
+        return false
+      }
       push(channel, payload)
       if (this.slow === null) out()
       else this.slow.push(out)
@@ -551,6 +557,18 @@ describe('the same screen on both Machines', () => {
     expect(heard().length).toBe(before)
     mac.core.ingest(question('after', SHOP))
     await until(() => expect(pc.window.view().items).toHaveLength(7))
+  })
+
+  it('a screen too large for the connection is not taken as sent: the next one goes, with the chat', async () => {
+    const { link, mac, pc, until } = await pair()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stops.push(() => warn.mockRestore())
+    link.tooLarge = 1
+    mac.section.noteAssistantMessage('batch', 'Too much')
+    await until(() => expect(link.tooLarge).toBe(0))
+    expect(warn).toHaveBeenCalledTimes(1)
+    mac.core.ingest(question('next', SHOP))
+    await until(() => expect(pc.window.view()).toMatchObject({ items: { length: 3 }, conversation: [{ text: 'Too much' }] }))
   })
 
   it('without a pair a change of the link tells nobody; at the home, only one of the other Machine', async () => {
@@ -1026,6 +1044,23 @@ describe('the states of the screen on the other Machine', () => {
     mac.core.ingest(question('one more', SHOP))
     await until(() => expect(pc.window.view().items).toHaveLength(4))
     expect(asked()).toBe(before + 1)
+  })
+
+  it('a home that started anew counts its screens from the beginning: one unknown before that has nothing asked again', async () => {
+    const { link, mac, pc, until } = await pair()
+    link.spoil = (channel, payload) => (channel === 'assistantHome.changed' ? { n: (payload as { n: number }).n + 1_000_000, screen: {} } : payload)
+    mac.core.ingest(question('before', SHOP))
+    await until(() => expect(pc.window.view().home?.trouble?.kind).toBe('update'))
+    link.drop()
+    link.spoil = null
+    link.connect()
+    await until(() => expect(pc.window.view()).toMatchObject({ home: { online: true }, items: { length: 3 } }))
+    expect(pc.window.view().home?.trouble).toBeUndefined()
+    const asked = () => link.calls.filter((call) => call.channel === 'assistantHome.open').length
+    const before = asked()
+    mac.core.ingest(question('after', SHOP))
+    await until(() => expect(pc.window.view().items).toHaveLength(4))
+    expect(asked()).toBe(before)
   })
 
   it('a home whose worfy has no such channel yet is the one to update, also by a click', async () => {
