@@ -3,8 +3,8 @@
 //
 // - the Agent SDK's `rate_limit_event` (SDKRateLimitInfo). Ticket 06 saw it once per Session,
 //   before the first request, with `rate_limit_info.{status, rateLimitType, resetsAt}` and an
-//   undeclared `unifiedWindows.{five_hour, seven_day}.{utilization, resetsAt}`; `utilization` and
-//   `resetsAt` may be missing;
+//   undeclared `unifiedWindows.{five_hour, seven_day}.{utilization, resetsAt}`, in newer versions with a
+//   `status` of its own; `utilization` and `resetsAt` may be missing;
 // - the `rate_limits` object Claude Code passes to the status line command (2.1.284:
 //   `{five_hour: {used_percentage, resets_at}, seven_day: {...}}`), which
 //   scripts/statusline-bridge.mjs copies into <WORFY_DATA_DIR>/statusline-limits.json;
@@ -14,8 +14,9 @@
 //
 // All are read leniently into per-window updates; a newer update replaces the older one of the
 // same window, except that an update without a reset time keeps the one already known while it is
-// still ahead, and one without a status keeps the known status while the window is the same
-// (mergeLimits, the only place one update of a window replaces another). limitBars()
+// still ahead, and one without a status keeps the known status while the window is the same, except that
+// a share below 1 lifts a refusal (mergeLimits, the only place one update of a window replaces another;
+// keepKnownStatus, afterRefusal). limitBars()
 // turns the merged state into what the toolbar and the Session rail draw. Everything here is pure:
 // main keeps the state, the renderer draws it.
 import { z } from 'zod'
@@ -164,7 +165,9 @@ export function limitWindows(vendor: string, state: LimitsState): LimitWindow[] 
 
 const optNum = z.number().nullish().catch(null)
 const optStr = z.string().nullish().catch(null)
-const sdkWindow = z.object({ utilization: optNum, resetsAt: optNum }).nullish().catch(null)
+/** Only a status this build knows: a word it does not know must not take the place of a refusal. */
+const optStatus = z.enum(['allowed', 'allowed_warning', 'rejected']).nullish().catch(null)
+const sdkWindow = z.object({ utilization: optNum, resetsAt: optNum, status: optStatus }).nullish().catch(null)
 const sdkRateLimitEvent = z.object({
   type: z.literal('rate_limit_event'),
   rate_limit_info: z.object({
@@ -181,7 +184,7 @@ const orNull = <T>(value: T | null | undefined): T | null => value ?? null
 /**
  * The window updates in one SDK message; [] for any other message or a rate_limit_event whose
  * shape changed. `status` belongs to the window named by `rateLimitType`; the windows reported
- * only in `unifiedWindows` get their share and reset time without a status.
+ * only in `unifiedWindows` get their share, their reset time and the status given there, if any.
  */
 export function limitUpdatesFromSdk(message: unknown, receivedAt: number): LimitWindowUpdate[] {
   const parsed = sdkRateLimitEvent.safeParse(message)
@@ -194,7 +197,7 @@ export function limitUpdatesFromSdk(message: unknown, receivedAt: number): Limit
   for (const window of LIMIT_WINDOWS) {
     const reported = unified[window]
     if (reported === null || reported === undefined || window === primary) continue
-    windows.set(window, { utilization: orNull(reported.utilization), resetsAt: orNull(reported.resetsAt), status: null, receivedAt, source: 'sdk' })
+    windows.set(window, { utilization: orNull(reported.utilization), resetsAt: orNull(reported.resetsAt), status: orNull(reported.status), receivedAt, source: 'sdk' })
   }
   if (primary !== null) {
     const reported = (LIMIT_WINDOWS as readonly string[]).includes(primary) ? unified[primary as LimitWindowId] : null
@@ -277,7 +280,7 @@ function clean(state: LimitWindowState): LimitWindowState {
  * a refusal (`rejected`) may come without `resetsAt`, and Autopilot then waits by the time kept
  * here (worfy-daily ticket 05). An update without a status keeps the known one in the same window
  * (keepKnownStatus): the status line bridge has no status, and an SDK `allowed_warning` must not
- * vanish when the bridge writes (worfy-daily ticket 26). A word that the plan has no such window
+ * vanish when the bridge writes (worfy-daily ticket 26); a refusal goes by afterRefusal. A word that the plan has no such window
  * (`absentAt`) removes the window known before it, and data received before that word is dropped;
  * data received after it brings the window back. Returns `state` itself when nothing changed.
  */
@@ -327,12 +330,63 @@ export const SAME_WINDOW_RESET_GAP_S = 60 * 60
  * `next`, with the known status when `next` has none (the status line bridge never has one, the
  * SDK reports it for one window per event) and it is still the same window: the known reset time
  * is ahead of `next` and `next`'s reset time is within SAME_WINDOW_RESET_GAP_S of it. Without a
- * known reset time there is nothing to tell a new window by, and the status is dropped.
+ * known reset time there is nothing to tell a new window by, and the status is dropped. A refusal
+ * (`rejected`) has rules of its own: afterRefusal.
  */
 function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
   if (next.status !== null || known === undefined || known.status === null) return next
+  if (known.status === 'rejected') return afterRefusal(known, next)
   if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return next
   return Math.abs(next.resetsAt - known.resetsAt) <= SAME_WINDOW_RESET_GAP_S ? { ...next, status: known.status } : next
+}
+
+/** How long a status without a reset time counts after it came: it may belong to a window that no longer blocks. */
+export const LIMITS_STATUS_TTL_MS = 60 * 60 * 1000
+
+/**
+ * The sources whose share is of the moment it came: the headers of the answer just received (`sdk`) and the answer of the
+ * usage request, stamped when it was asked (`usage`). The status line is none: a terminal Session draws it anew with the
+ * numbers of its own last answer, which may be of before the refusal.
+ */
+const LIVE_SOURCES: readonly string[] = ['sdk', 'usage']
+
+/**
+ * What `next`, an update without a status, makes of a window the Vendor refused (worfy-polish ticket 528). While the
+ * refusal counts (its reset is ahead, or LIMITS_STATUS_TTL_MS without one), only this ends it:
+ * - a reset time more than SAME_WINDOW_RESET_GAP_S after the known one: a new window;
+ * - a share below 1 from a live source, whatever the reset time: the Limits were reset early, or the plan was raised.
+ * An update without a share, or with one of 1 and more, keeps the refusal. The status line says nothing about a refused
+ * window: its update is dropped whole, so the window grows old and the usage request asks about it.
+ */
+function afterRefusal(known: LimitWindowState, next: LimitWindowState): LimitWindowState {
+  const until = known.resetsAt !== null ? known.resetsAt * 1000 : known.receivedAt + LIMITS_STATUS_TTL_MS
+  if (until <= next.receivedAt) return next
+  if (known.resetsAt !== null && next.resetsAt !== null && next.resetsAt - known.resetsAt > SAME_WINDOW_RESET_GAP_S) return next
+  if (!LIVE_SOURCES.includes(next.source)) return known
+  if (next.utilization !== null && next.utilization < 1) return next
+  // Without any reset time the refusal keeps its own hour: an update that says nothing new must not make it longer.
+  if (next.resetsAt === null) return known
+  // An earlier reset time without a free share is of a window before this one.
+  const earlier = known.resetsAt !== null && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S
+  return { ...next, status: known.status, resetsAt: earlier ? known.resetsAt : next.resetsAt }
+}
+
+/** How far after the clock a stamp may be before the clock counts as set back: a file's time and the clock differ by a little. */
+export const CLOCK_SLACK_MS = 60_000
+
+/**
+ * `state` with no stamp after `now` (ms): one was made while the Machine's clock was ahead, and every update after the
+ * clock was set right would lose to it until that time comes. Returns `state` itself when there is none.
+ */
+export function limitsStampedBy(state: LimitsState, now: number): LimitsState {
+  const ahead = (at: number): boolean => at > now + CLOCK_SLACK_MS
+  const absent = state.absent ?? {}
+  if (!Object.values(state.windows).some((window) => ahead(window.receivedAt)) && !Object.values(absent).some(ahead)) return state
+  return {
+    ...state,
+    windows: Object.fromEntries(Object.entries(state.windows).map(([id, window]) => [id, ahead(window.receivedAt) ? { ...window, receivedAt: now } : window])),
+    ...(state.absent === undefined ? {} : { absent: Object.fromEntries(Object.entries(absent).map(([id, at]) => [id, ahead(at) ? now : at])) }),
+  }
 }
 
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {

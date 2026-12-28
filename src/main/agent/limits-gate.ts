@@ -11,10 +11,9 @@
 //   status left from long ago may belong to a window that no longer blocks
 //   (src/main/autopilot/limits-wait.ts says the same of a stale `rejected`).
 // - Unknown Limits let everything through.
-import type { LimitWindowState, LimitsState } from '../../shared/agent/limits'
+import { LIMITS_STATUS_TTL_MS, type LimitWindowState, type LimitsState } from '../../shared/agent/limits'
 
-/** How long a window without a reset time is counted after it came. */
-export const LIMITS_STATUS_TTL_MS = 60 * 60 * 1000
+export { LIMITS_STATUS_TTL_MS } from '../../shared/agent/limits'
 
 /** The share of the 5-hour window above which the automatic calls stop. */
 export const AUTOMATIC_SHARE_LIMIT = 0.8
