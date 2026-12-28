@@ -308,6 +308,8 @@ expect "written by the command: a heredoc, then another write of the file -> den
 expect "written by the command: a heredoc through sed -> deny" deny "$S" "sed s/x/y/ > $T/old.md <<'EOF'"$'\nFix\nEOF\n'"git commit -F $T/old.md" "$SPLIT"
 echo 'see HANDOFF' >"$T/traced.md"
 expect "written by the command: a heredoc appended to a file with a trace -> deny" deny "$S" "cat >> $T/traced.md <<'EOF'"$'\nFix\nEOF\n'"git commit -F $T/traced.md" 'HANDOFF'
+expect "written by the command: a clean heredoc appended to a file that is not there yet -> allow" allow "$S" "cat >> $T/new.md <<'EOF'"$'\nFix the button\nEOF\n'"git commit -F $T/new.md"
+expect "written by the command: a heredoc with a trace appended to a file that is not there yet -> deny" deny "$S" "cat >> $T/new.md <<'EOF'"$'\nTicket 05\nEOF\n'"git commit -F $T/new.md" 'Ticket 05'
 while IFS= read -r c; do
     expect "only read by the command: $c -> allow" allow "$S" "${c//@O/$T/old.md}"
 done <<'CASES'
