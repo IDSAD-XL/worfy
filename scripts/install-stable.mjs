@@ -161,7 +161,7 @@ const startOf = (text) => {
 export function readableListing(listing, pid = process.pid) {
   const own = listing.split('\n').map((line) => PS_LINE.exec(line)).find((match) => match !== null && Number(match[1]) === pid)
   if (own?.[2] === undefined || startOf(own[3]) === null) {
-    fail(`the list of processes ps printed could not be read (${own === undefined ? 'this process is not in it' : 'it does not say when this process started'}): whether the copy is running is not known`)
+    fail(`the list of processes ps printed could not be read (${own === undefined ? 'this process is not in it' : 'it does not say when this process started'}): whether the copy is running is not known, so it stays as it is. Try again`)
   }
   return listing
 }
@@ -696,11 +696,12 @@ export function markDeploy({ repo, commit, dirty, prebuilt, env }, exec = spawnS
 
 export function processListing(platform) {
   if (platform !== 'win32') {
-    // The start of a process is printed in the language of LC_TIME and in the time zone. LC_ALL would win over both
-    // variables below, so it goes. Not LC_ALL=C: `ps` would print the letters of a path outside ASCII as codes, and a copy
-    // under such a home folder would not be found in the list.
-    const env = { ...process.env, LC_TIME: 'C', LC_CTYPE: platform === 'darwin' ? 'UTF-8' : 'C.UTF-8', TZ: 'UTC' }
-    delete env.LC_ALL
+    // The start of a process is printed in the language of LC_TIME and in the time zone. Every other variable of the
+    // language goes: LC_ALL would win over both below, and with one this machine does not know `ps` takes none of them. Not
+    // LC_ALL=C: `ps` would print the letters of a path outside ASCII as codes, and a copy under such a home folder would not
+    // be found in the list.
+    const others = Object.entries(process.env).filter(([name]) => name !== 'LANG' && !name.startsWith('LC_'))
+    const env = { ...Object.fromEntries(others), LC_TIME: 'C', LC_CTYPE: platform === 'darwin' ? 'UTF-8' : 'C.UTF-8', TZ: 'UTC' }
     return readableListing(run('ps', ['-axo', 'pid=,ppid=,lstart=,command='], { env, maxBuffer: 64 * 1024 * 1024 }))
   }
   // Windows PowerShell prints in the console code page unless told otherwise: a path with letters

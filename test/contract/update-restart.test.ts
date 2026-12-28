@@ -609,6 +609,19 @@ describe('Restart when idle', () => {
       expect(spawned.map((each) => each.args.includes('--rollback'))).toEqual([false])
     })
 
+    it('the restart that stepped back leaves the place to the roll back: a "Restart now" under its dialog is refused', async () => {
+      previousCopy()
+      const { subject, answer, over } = await heldByRead()
+      const asked = deferred<boolean>()
+      const rollback = subject.rollback(() => asked.promise)
+      over()
+      await answer
+      expect(await subject.restart('now')).toMatchObject({ outcome: 'refused', reason: 'a roll back is under way' })
+      asked.resolve(true)
+      expect(await rollback).toEqual({ outcome: 'quitting' })
+      expect(spawned.map((each) => each.args.includes('--rollback'))).toEqual([true])
+    })
+
     it('"Roll back" does not step in before a "Restart now" that is under way', async () => {
       previousCopy()
       const env = deferred<Record<string, string>>()

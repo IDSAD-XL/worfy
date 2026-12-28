@@ -6,7 +6,8 @@
 // Every path lies in the temporary folder of the test (useStandInBuild), and the home of the script too. The real case
 // starts node under a name inside the stand-in copy, and ends only the pids it started.
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -150,7 +151,7 @@ describe('the list of `ps`', () => {
   const own = `  700     1 Mon Dec 28 10:20:00 2026     node`
 
   it('is refused with words when it does not say when this very process started: no program of the copy would be found in it', () => {
-    const unread = (listing: string, why: string): void => expect(() => readableListing(listing, 700)).toThrow(`the list of processes ps printed could not be read (${why}): whether the copy is running is not known`)
+    const unread = (listing: string, why: string): void => expect(() => readableListing(listing, 700)).toThrow(`the list of processes ps printed could not be read (${why}): whether the copy is running is not known, so it stays as it is. Try again`)
     const noStart = 'it does not say when this process started'
     expect(readableListing(`    1     0 Mon Dec 28 10:00:00 2026     /sbin/launchd\n${own}\n`, 700)).toContain(own)
     unread('    1     0 So. 27 Dez. 16:03:50 2026    /sbin/launchd\n  700     1 Mo. 28 Dez. 10:20:00 2026    node\n', noStart)
@@ -160,9 +161,22 @@ describe('the list of `ps`', () => {
     unread(own.replace('700', '701'), 'this process is not in it')
   })
 
+  it.skipIf(WINDOWS)('is looked through as soon as `ps` has printed it', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'worfy-ps-'))
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\necho "  ${process.pid}     1 Mo. 28 Dez. 10:20:00 2026    node"\n`, { mode: 0o755 })
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH ?? ''}`)
+    try {
+      expect(() => processListing(process.platform)).toThrow('the list of processes ps printed could not be read')
+    } finally {
+      vi.unstubAllEnvs()
+      removeTestTree(bin)
+    }
+  })
+
   it.skipIf(WINDOWS).each([
     { name: 'a German one', locale: { LC_ALL: 'de_DE.UTF-8' } },
     { name: 'C', locale: { LC_ALL: 'C' } },
+    { name: 'one this machine does not know', locale: { LC_ALL: undefined, LANG: 'en_XX.UTF-8', LC_COLLATE: 'en_XX.UTF-8' } },
     { name: 'none', locale: { LC_ALL: undefined, LC_CTYPE: undefined, LC_TIME: undefined, LANG: undefined } },
   ])('reads the same whatever the language of the environment is ($name): the dates, and the letters of a path outside ASCII', async ({ locale }) => {
     for (const [name, value] of Object.entries(locale)) vi.stubEnv(name, value)
