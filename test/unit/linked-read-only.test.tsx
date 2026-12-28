@@ -884,3 +884,39 @@ describe('the look of an inactive write action', () => {
     expect([holds(''), holds('true'), holds('false')]).toEqual([true, false, false])
   })
 })
+
+describe('"Check yourself" of a Code story (worfy-polish ticket 542)', () => {
+  it('read-only: its buttons are inactive with the hint and nothing goes to M, the screens read neither; Full access: the answer goes', async () => {
+    const { storySchema } = await import('../../src/shared/stories/schema')
+    const story = () =>
+      storySchema.parse({
+        kind: 'pr',
+        header: { title: 'Total', epic: 'shop', ticket: '01', pr: 1, language: 'en', commit: 'a'.repeat(40) },
+        steps: [{ kind: 'frame', frame: 'wrong', text: 'It drifted.', requirement: '[What](x.md#a)', fragments: [] }],
+        checkYourself: [{ question: 'Why cents?', answer: 'They add exactly.', lines: ['src/a.ts:1'] }],
+      })
+    const draw = async (readOnly: boolean) => {
+      await windowOn(M, readOnly, { 'stories.marks': { key: 'k', read: [], checks: [] }, 'stories.markRead': { kept: true }, 'stories.selfCheck': {} })
+      const { StoryView } = await import('../../src/renderer/stories/StoryView')
+      const { storyOwnCode } = await import('../../src/renderer/stories/open')
+      render(<StoryView story={story()} codeOf={storyOwnCode} projectId={PROJECT} />)
+      await waitFor(() => expect(fake.sent).toContain('stories.marks'))
+      fireEvent.click(screen.getAllByTestId('story-segment').at(-1)!)
+      return screen.getByRole('button', { name: "I don't know" })
+    }
+    const off = await draw(true)
+    expectInactive(off)
+    expectInactive(screen.getByRole('button', { name: 'Check' }))
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to question 1' }).readOnly).toBe(true)
+    fireEvent.click(off)
+    await act(async () => undefined)
+    expect(screen.queryByTestId('self-check-answer')).toBeNull()
+    expect(fake.sent.filter((channel) => channel === 'stories.selfCheck' || channel === 'stories.markRead')).toEqual([])
+    cleanup()
+
+    const on = await draw(false)
+    fireEvent.click(on)
+    await waitFor(() => expect(fake.sent).toEqual(expect.arrayContaining(['stories.selfCheck', 'stories.markRead'])))
+    expect(screen.getByTestId('self-check-answer')).toBeTruthy()
+  })
+})

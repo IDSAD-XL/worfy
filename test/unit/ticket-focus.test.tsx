@@ -18,6 +18,7 @@ import { requestFocus, useFocusState } from '../../src/renderer/focus/focus-stat
 import { FocusTileContext } from '../../src/renderer/focus/focus-tile'
 import { setView } from '../../src/renderer/session/navigation'
 import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
+import { ms } from '../time-scale'
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string }
 
@@ -225,6 +226,17 @@ describe('the focused Ticket', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open in editor' }))
     await vi.waitFor(() =>
       expect(toasts.getState().toasts).toMatchObject([{ kind: 'info', text: 'Shown in Explorer: not a document', testId: 'file-revealed' }]),
+    )
+  })
+
+  it('"Open in editor" says why the file did not open (worfy-polish ticket 542)', async () => {
+    render(inTile(<TicketNode {...propsOf(nodeOf(ticket()))} />))
+    await screen.findByRole('heading', { name: 'Что делаем' })
+    invoke.mockResolvedValueOnce({ ok: false, error: 'shell.openInEditor failed: No application knows how to open the file' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open in editor' }))
+    await vi.waitFor(
+      () => expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: PROJECT, text: 'Could not open the file: No application knows how to open the file', testId: 'file-not-opened' }]),
+      { timeout: ms(10_000) },
     )
   })
 

@@ -27,7 +27,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', async (importOriginal) => ({
   useWorkflow: () => ({ model: undefined, error: undefined, ...(tickets.unconfirmed ? { unconfirmed: true } : {}) }),
 }))
 
-const { removed } = vi.hoisted(() => ({ removed: vi.fn(() => Promise.resolve(undefined)) }))
+const { removed } = vi.hoisted(() => ({ removed: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }))
 
 // Every Session is bound by hand: its Node opens the menu on a right click.
 vi.mock('../../src/renderer/binding/store', async (importOriginal) => ({
@@ -162,6 +162,15 @@ describe('the menu of a Binding made by hand', () => {
     await flush()
     expect(removed.mock.calls).toEqual(calls)
     expect(screen.queryByTestId('binding-menu')).toBeNull()
+  })
+
+  it('"Remove binding" main refuses is a toast with the reason (worfy-polish ticket 542)', async () => {
+    removed.mockResolvedValueOnce('bindings.remove failed: The disk is full.')
+    await openMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove binding' }))
+    await flush()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: 'p1', text: 'Could not remove the Binding: The disk is full.', testId: 'binding-refused' }])
   })
 
   it('"Remove binding" waits while the Tickets are what an earlier visit of the Project left (worfy-polish ticket 506)', async () => {

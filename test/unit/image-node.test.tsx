@@ -397,7 +397,7 @@ describe('addImages: pasted and dropped files become image Nodes', () => {
     value: { ok: true, image: { file: `${String(n).repeat(32)}.png`, width, height, mime: 'image/png' } },
   })
 
-  function deps(answers: IpcResult<CanvasImageResult>[]) {
+  function deps(answers: IpcResult<CanvasImageResult>[], layoutRefusals: (string | undefined)[] = []) {
     const sent: { op: LayoutOpInput; group: unknown }[] = []
     const refused: string[] = []
     const read = vi.fn((file: File) => Promise.resolve(`data-of-${file.name}`))
@@ -407,7 +407,7 @@ describe('addImages: pasted and dropped files become image Nodes', () => {
       ops: {
         apply: (op, group) => {
           sent.push({ op, group })
-          return Promise.resolve()
+          return Promise.resolve(layoutRefusals.shift())
         },
       },
       store,
@@ -455,6 +455,13 @@ describe('addImages: pasted and dropped files become image Nodes', () => {
     expect(await addImages([file('logo.svg'), file('x.png')], { x: 0, y: 0 }, d.value)).toBe(0)
     expect(d.sent).toEqual([])
     expect(d.refused).toEqual(['logo.svg is an SVG image, which the canvas does not take: use a PNG, JPEG, GIF or WebP', 'x.png could not be added: the disk is full'])
+  })
+
+  it('a Node main refuses to create is said and not counted: the next image takes its place (worfy-polish ticket 542)', async () => {
+    const d = deps([stored(1), stored(2)], ['Mini is unreachable'])
+    expect(await addImages([file('a.png'), file('b.png')], { x: 0, y: 0 }, d.value)).toBe(1)
+    expect(d.refused).toEqual(['a.png could not be added: Mini is unreachable'])
+    expect(d.sent.map(({ op }) => op)).toMatchObject([{ node: { x: -200, y: -100 } }, { node: { x: -200, y: -100 } }])
   })
 
   it('a pasted image without a name is called "Pasted image"; a file that cannot be read is refused', async () => {

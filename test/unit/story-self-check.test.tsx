@@ -203,3 +203,77 @@ describe('the "read" marks: kept by main, by the Ticket and the step inside it',
     expect(calls('stories.markRead')).toHaveLength(0)
   })
 })
+
+describe('an answer main did not keep (worfy-polish ticket 542)', () => {
+  /** What main answers to `channel` from now on, in place of what it keeps. */
+  const answerWith = (channel: string, result: () => Promise<unknown>) => {
+    const before = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation((name: string, payload: unknown) => (name === channel ? result() : before(name, payload)))
+  }
+  const refusal = (channel: string) => () => Promise.resolve({ ok: false, error: `${channel} failed: The disk is full.` })
+  const openQuestions = () => {
+    fireEvent.click(segments().at(-1)!)
+    return within(shownScreen()).getAllByTestId('self-check-question')
+  }
+  const answerIn = (question: HTMLElement, text: string) => {
+    fireEvent.change(within(question).getByRole('textbox'), { target: { value: text } })
+    fireEvent.click(within(question).getByRole('button', { name: 'Check' }))
+  }
+  const fieldOf = (question: HTMLElement) => within(question).getByRole<HTMLTextAreaElement>('textbox')
+
+  it('the question comes back with the text and the reason, the focus in its field; Check sends it again', async () => {
+    answerWith('stories.selfCheck', refusal('stories.selfCheck'))
+    render(<StoryView story={prStory('pr-en', 'en')} codeOf={storyOwnCode} projectId="project-1" />)
+    await waitFor(() => expect(calls('stories.markRead')).toHaveLength(1))
+    const [first, second] = openQuestions()
+    answerIn(first!, 'Cents are whole.')
+    expect((await within(first!).findByTestId('self-check-refused')).textContent).toBe('The answer was not saved: The disk is full.')
+    expect(first!.dataset.answered).toBe('false')
+    expect(within(first!).queryByTestId('self-check-answer')).toBeNull()
+    expect(fieldOf(first!).value).toBe('Cents are whole.')
+    expect(document.activeElement).toBe(fieldOf(first!))
+    expect(within(second!).queryByTestId('self-check-refused')).toBeNull()
+
+    answerWith('stories.selfCheck', () => Promise.resolve({ ok: true, value: {} }))
+    fireEvent.click(within(first!).getByRole('button', { name: 'Check' }))
+    await within(first!).findByTestId('self-check-answer')
+    expect(calls('stories.selfCheck').map((call) => (call.answer as { answer: string }).answer)).toEqual(['Cents are whole.', 'Cents are whole.'])
+    expect(first!.dataset.answered).toBe('true')
+  })
+
+  it('the text is there too when the person left the screen before main refused', async () => {
+    let refuse = () => undefined as void
+    answerWith('stories.selfCheck', () => new Promise((resolve) => (refuse = () => resolve({ ok: false, error: 'stories.selfCheck: Mini did not answer in time' }))))
+    render(<StoryView story={prStory('pr-en', 'en')} codeOf={storyOwnCode} projectId="project-1" />)
+    await waitFor(() => expect(calls('stories.markRead')).toHaveLength(1))
+    answerIn(openQuestions()[0]!, 'Cents are whole.')
+    fireEvent.click(segments()[0]!)
+    await act(async () => refuse())
+    const [first] = openQuestions()
+    expect(fieldOf(first!).value).toBe('Cents are whole.')
+    expect(within(first!).getByTestId('self-check-refused').textContent).toBe('The answer was not saved: Mini did not answer in time')
+  })
+
+  it('main that could not say what it keeps is asked again: at the next screen, and at the next answer, which then is kept', async () => {
+    answerWith('stories.marks', refusal('stories.marks'))
+    render(<StoryView story={prStory('pr-en', 'en')} codeOf={storyOwnCode} projectId="project-1" />)
+    await waitFor(() => expect(calls('stories.marks')).toHaveLength(1))
+    await act(async () => undefined)
+    const [first] = openQuestions()
+    await waitFor(() => expect(calls('stories.marks')).toHaveLength(2))
+    await act(async () => undefined)
+    answerIn(first!, 'Cents are whole.')
+    // Nothing went to main under a key it has not named: the answer is not called kept.
+    expect((await within(first!).findByTestId('self-check-refused')).textContent).toBe('The answer was not saved: The disk is full.')
+    expect(calls('stories.marks')).toHaveLength(3)
+    expect(calls('stories.selfCheck')).toEqual([])
+
+    answerWith('stories.marks', () => Promise.resolve({ ok: true, value: kept }))
+    fireEvent.click(within(first!).getByRole('button', { name: 'Check' }))
+    await waitFor(() => expect(calls('stories.selfCheck')).toHaveLength(1))
+    expect(calls('stories.selfCheck')[0]).toMatchObject({ key: KEY, answer: { answer: 'Cents are whole.' } })
+    // The screens read meanwhile go too, each once.
+    expect(calls('stories.markRead').map((call) => call.mark)).toEqual([{ ticket: '04', step: 1 }, { screen: 'check-yourself' }])
+    expect(first!.dataset.answered).toBe('true')
+  })
+})

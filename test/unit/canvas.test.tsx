@@ -576,6 +576,9 @@ describe('dragging a Node on the Canvas (worfy-week ticket 06)', () => {
       expect(canvas.sent).toEqual([{ op: 'move', id: 'n', x: 16, y: 24 }])
       expect(canvas.layout().nodes.find((each) => each.id === 'n')).toMatchObject({ x: 0, y: 0 })
       await waitFor(() => expect(flowNode('n').style.transform).toBe('translate(0px,0px)'))
+      // And says why (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      await waitFor(() => expect(toasts.getState().toasts.filter(({ projectId }) => projectId === 'snap-refused-0000').map(({ kind, text }) => [kind, text])).toEqual([['error', 'Could not move the Node: main refuses move of “Note”']]))
     } finally {
       canvas.cleanup()
       quiet.mockRestore()
@@ -1229,6 +1232,9 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
       })
       expect((await screen.findByRole('alert')).textContent).toBe('main refuses pin of “Buy milk”')
+      // The toolbar says it itself: no toast says it again (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      expect(toasts.getState().toasts.filter(({ projectId }) => projectId === 'pin-refused-0000')).toEqual([])
     } finally {
       canvas.cleanup()
       quiet.mockRestore()
@@ -1321,6 +1327,10 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
       expect(canvas.sent.filter((op) => op.op === 'touch')).toEqual([{ op: 'touch', id: 's' }])
       expect(historyOf(id).size).toBe(0)
       expect(document.querySelector('[data-testid="binding-drop-target"]')).toBeNull()
+      // A Binding main refused is said, with what it was to (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      const said = toasts.getState().toasts.filter((toast) => toast.projectId === id)
+      expect(said.map(({ kind, text }) => [kind, text])).toEqual(answer === undefined ? [['error', `Could not bind to ${target ?? ''}: not in this test`]] : [])
     } finally {
       await activate(null)
       canvas.cleanup()
