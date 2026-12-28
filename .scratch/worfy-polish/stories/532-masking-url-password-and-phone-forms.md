@@ -12,11 +12,11 @@ Code story шёл к модели мимо Masking.
 
 ## 2. Пароль в адресе кончается там же, где у Node
 
-Code: `src/shared/masking/command-forms.ts:32-35` · key lines: 33
+Code: `src/shared/masking/command-forms.ts:38-41` · key lines: 39
 
 ```ts
 export const URL_PASSWORD = new RegExp(
-  String.raw`(?<=[A-Za-z0-9+.-])://(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,
+  String.raw`(?<=[A-Za-z0-9+.-])://(?!\[[0-9A-Fa-f.]*:)(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,
   'dg',
 )
 ```
@@ -25,11 +25,11 @@ export const URL_PASSWORD = new RegExp(
 - Почему здесь: Ticket просит одно правило на все места; выражение берут detector-ы, Terminal AI и journal прогона.
 - Без него: от `Kq9x@7Wz2` модель видела бы `7Wz2`.
 - Требование: [Что делаем, п. 1](../issues/532-masking-url-password-and-phone-forms.md#что-делаем), [п. 11](../issues/532-masking-url-password-and-phone-forms.md#добавлено-из-области-masking)
-- Риски и пробелы test-ов: порт с путём (`localhost:8080/@scope`) отличается от пароля только по цифрам в начале, поэтому пароль, который начинается как порт, с `/` после цифр остаётся видимым.
+- Риски и пробелы test-ов: в сомнении адрес остаётся читаемым: до пяти цифр, слово из букв одного регистра или ссылка перед `/` считаются портом (`localhost:PORT/@vite/client`), поэтому пароль вида `12345/x` остаётся видимым.
 
 ## 3. Пароль — два значения, а не одно
 
-Code: `src/shared/masking/detectors.ts:647-651` · key lines: 649
+Code: `src/shared/masking/detectors.ts:648-652` · key lines: 650
 
 ```ts
 function findUrlRests(text: string): Found[] {
@@ -47,20 +47,46 @@ function findUrlRests(text: string): Found[] {
 
 ## 4. Сколько цифр — телефон
 
-Code: `src/shared/masking/detectors.ts:904-905` · key lines: 905
+Code: `src/shared/masking/detectors.ts:928-929` · key lines: 929
 
 ```ts
 const isInternational = (digits: string): boolean =>
-  digits.length >= 10 && digits.length <= 15 && (digits.startsWith('1') ? /^1[2-9]\d{9}$/.test(digits) : !digits.startsWith('7') || digits.length === 11)
+  digits.length >= 10 && digits.length <= 15 && COUNTRY.test(digits) && (digits.startsWith('1') ? /^1[2-9]\d{9}$/.test(digits) : !digits.startsWith('7') || digits.length === 11)
 ```
 
-- Что делает: берёт от 10 до 15 цифр после `+`; с кодами 1 и 7 — ровно 11.
+- Что делает: берёт от 10 до 15 цифр после `+`, если они начинаются с действующего кода страны; с кодами 1 и 7 — ровно 11.
 - Почему здесь: Ticket просит не скрывать время, суммы и номера строк; время в секундах начинается с 1.
 - Без него: время в секундах со знаком `+` стало бы телефоном.
 - Требование: [Что делаем, п. 2](../issues/532-masking-url-password-and-phone-forms.md#что-делаем)
-- Риски и пробелы test-ов: телефон без `+` узнаётся слитно только для России, Украины и Беларуси; остальные такие номера видны.
+- Риски и пробелы test-ов: телефон без `+` узнаётся слитно только для России, Украины и Беларуси; сумма `+5512345678` начинается как код страны и скрыта.
 
-## 5. Свои слова: одна запись на все формы Unicode
+## 5. Телефон ничего не берёт у карты и адреса за ним
+
+Code: `src/shared/masking/detectors.ts:963-975` · key lines: 964
+
+```ts
+function otherValues(text: string, bareEnd: BareEnd): (start: number, end: number) => Found[] {
+  const all = [CARD, EMAIL, IP].flatMap((detector) => detector.find(text, bareEnd)).sort((a, b) => a.start - b.start)
+  let next = 0
+  return (start, end) => {
+    while (next < all.length && (all[next]?.end ?? 0) <= start) next++
+    const over: Found[] = []
+    for (let at = next; at < all.length && (all[at]?.start ?? end) < end; at++) {
+      const one = all[at]
+      if (one !== undefined && one.end > start) over.push(one)
+    }
+    return over
+  }
+}
+```
+
+- Что делает: находит карты, email и IPv4 раньше телефонов; телефон кончается перед тем, что начинается за ним.
+- Почему здесь: группы карты выглядят как продолжение телефона, поэтому граница известна только тому, кто уже нашёл карту.
+- Без него: из `+34 612 345 678 4111 1111 1111 1111` телефон забирал бы начало карты, и её остаток остался бы видимым.
+- Требование: [Что делаем, п. 2](../issues/532-masking-url-password-and-phone-forms.md#что-делаем)
+- Риски и пробелы test-ов: номер, который начинается сразу за `+` и сходится как карта, остаётся телефоном, если карта не длиннее его.
+
+## 6. Свои слова: одна запись на все формы Unicode
 
 Code: `src/shared/masking/words.ts:114-119` · key lines: 119
 
@@ -79,9 +105,9 @@ export const spellingPattern = (value: string): string[] =>
 - Требование: [Добавлено, п. 6](../issues/532-masking-url-password-and-phone-forms.md#добавлено-из-области-masking)
 - Риски и пробелы test-ов: похожие буквы разных алфавитов не приравниваются.
 
-## 6. Вопрос о story проходит Masking до запроса
+## 7. Вопрос о story проходит Masking до запроса
 
-Code: `src/main/stories/ask-masking.ts:39-49` · key lines: 42, 47
+Code: `src/main/stories/ask-masking.ts:40-50` · key lines: 43, 48
 
 ```ts
 export async function maskQuestion(root: string, read: () => ReadMaskingSettings, { request, material }: AskTexts, check: () => void): Promise<MaskedAsk> {
@@ -97,23 +123,24 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
 }
 ```
 
-- Что делает: маскирует story, diff, текст PR, вердикты, Ticket, строки и вопрос в одну таблицу, которая живёт, пока идёт вопрос; `open` возвращает значения в ответ.
+- Что делает: маскирует story, diff, текст PR, вердикты, Ticket, строки и вопрос в одну таблицу, которая живёт, пока идёт вопрос; `open` возвращает значения в ответ, каждое в том написании, что было.
 - Почему здесь: это запрос самого worfy, не сообщение Session, поэтому masker Session-а его не видит; взят masker текстов Jira, где два чтения и предел работы уже есть.
 - Без него: пароль из diff-а уходил бы модели, хотя в Project-е включён Masking.
 - Требование: [Добавлено, п. 9](../issues/532-masking-url-password-and-phone-forms.md#добавлено-из-области-masking)
 - Риски и пробелы test-ов: файлы, которые агент читает сам, не маскируются; сборка story (не вопрос) шлёт diff как есть.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - `password: string*` в одной строке скрыто, как и раньше: поправлена страница `docs/features/masking.md`.
 - Предел в 200 знаков и 1000 слов остался для слов, которые человек добавляет в Project settings.
 - Русская страница Masking: перевод делается отдельно.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей — exit 0, 4245 test-ов.
+- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей — exit 0, 4825 test-ов.
 - `bash harness/bin/tests/evidence-check.test.sh` — exit 0.
-- 17 mutant-ов новых правил, все красные.
+- 58 mutant-ов новых правил: 55 красных сразу, три после новых test-ов.
+- 57,6 MB `git log -p` и 9000 файлов node_modules против main: на «Secrets» одна новая находка, настоящий номер карты; ничего не пропало.
 - Время на 1 MB кода: 119 ms до, 125 ms после.
 
 ## Проверить себя
@@ -121,7 +148,7 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
 1. Почему пароль `Kq9x@7Wz2` хранится двумя значениями?
    - Ответ: прежний код скрывал `Kq9x` как целое значение и искал его в следующих текстах. Одно длинное значение перестало бы
      скрывать эту часть, когда она стоит отдельно.
-   - Строки: `src/shared/masking/detectors.ts:647-651`
+   - Строки: `src/shared/masking/detectors.ts:648-652`
 2. Что уйдёт модели, если настройки Masking нельзя прочитать?
    - Ответ: ничего. `mask` бросает ошибку до запроса, и вопрос заканчивается отказом с причиной.
-   - Строки: `src/main/stories/ask.ts:362-364`
+   - Строки: `src/main/stories/ask.ts:373-375`
