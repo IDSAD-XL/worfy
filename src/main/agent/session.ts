@@ -139,7 +139,7 @@
 // scheduled run — starts without it, so it is not one of the guard's variables (guardVariables).
 import { randomUUID } from 'node:crypto'
 import { messageText, type Attachment } from '../../shared/agent/attachments'
-import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
+import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, tasksWouldEnd, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
 import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
 import { quietSince, type QuietFacts, type Sleep } from '../../shared/agent/quiet'
@@ -246,9 +246,7 @@ export const allowAllNotStarted = (names: readonly string[]): string =>
  * live (ADR-0029, worfy-mcp-live ticket 13): their Restart would end the process, and the tasks with it.
  */
 export const restartWouldEndTasks = (count: number): string =>
-  count === 1
-    ? '1 background task of this Session is still running, and a Restart would end it. Try again once it finishes.'
-    : `${count} background tasks of this Session are still running, and a Restart would end them. Try again once they finish.`
+  `${tasksWouldEnd(count, 'a Restart')} Try again once ${count === 1 ? 'it finishes' : 'they finish'}.`
 /** How often it asks meanwhile. */
 const ALLOW_POLL_MS = 250
 /** The statuses of a row that is not a server of the Session's process. */
@@ -1718,6 +1716,11 @@ export class Session {
     )
   }
 
+  /** Whether exited() of this closed Session would still wait: a process of it lives, or is still being started. */
+  get leaving(): boolean {
+    return this.alive.size > 0 || this.pendingStarts.size > 0
+  }
+
   /** The pids of the Session's processes that live (exited()). */
   pids(): number[] {
     return [...this.alive].flatMap((child) => (child.pid === undefined ? [] : [child.pid]))
@@ -1869,6 +1872,14 @@ export class Session {
   /** The Session's state as the watch for quiet reads it: `busy` while a person is asked and the turn goes on without the answer. */
   private watchedState(): SessionState {
     return this.stateValue === 'needs_permission' && !this.turnWaits() ? 'busy' : this.stateValue
+  }
+
+  /**
+   * Whether the main thread works now, so closing the Session would cut a turn off (closeRefusal, resume.ts): `busy`, and
+   * `needs_permission` of a request it does not wait for — a Subagent's in the background (worfy-polish ticket 539).
+   */
+  get turnWorks(): boolean {
+    return this.watchedState() === 'busy'
   }
 
   /** `needs_permission` while a request is open during a turn, `busy` again once none is. */
