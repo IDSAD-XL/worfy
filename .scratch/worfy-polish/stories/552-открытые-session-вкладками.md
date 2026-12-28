@@ -171,14 +171,14 @@ Code: `src/renderer/session/SessionTabs.tsx:274-297` · key lines: 279, 283, 285
 
 ## 7. Доля принятых советов получила место
 
-Code: `src/renderer/session/session.css:217-250` · key lines: 221, 240, 242
+Code: `src/renderer/session/session.css:177-204` · key lines: 181, 200, 202
 
 ```css
 .w-session__advice {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex: 0 1000 auto;
+  flex: 0 10000000 auto;
   min-width: 0;
   overflow: hidden;
 }
@@ -200,12 +200,6 @@ Code: `src/renderer/session/session.css:217-250` · key lines: 221, 240, 242
 @container w-session-header (width < 760px) {
   .w-session__advice {
     display: none;
-  }
-
-  /* With the share gone, the title is left alone to shrink, and with its tiny weight (flex factors under 1 in sum
-     shrink by that fraction only) it pushed Interrupt out of the header. */
-  .w-session__title {
-    flex-shrink: 1;
   }
 }
 ```
