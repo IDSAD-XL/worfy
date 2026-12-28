@@ -28,6 +28,7 @@ import type { ScheduleView } from '../ipc/schedules'
 import type { ContinuedAfter } from '../autopilot/journal'
 import type { AutopilotStopReason } from '../autopilot/cycle'
 import { STOP_OUTCOMES } from '../flight-recorder/from-journal'
+import { roundWords } from '../polls/text'
 import { ticketNumberSchema, type Ticket } from '../workflow/types'
 
 // ── the contract ─────────────────────────────────────────────────────────────
@@ -332,8 +333,9 @@ const plainWords: AskWords = (_target, words) => clip(words((text) => text))
 /** How many lines of a Product Session's last message its Ask shows. */
 const PRODUCT_LINES = 3
 
-/** The first lines of a message that hold text, on one line. */
+/** The first lines of a message that hold text, on one line; a round of questions in words: «5 questions: Storage, Retries, …». */
 export const firstLines = (text: string): string =>
+  roundWords(text) ??
   text
     .split('\n')
     .map((line) => line.trim())

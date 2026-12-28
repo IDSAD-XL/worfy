@@ -579,6 +579,37 @@ or cancelled: it is there after a Subagent's window, another view or another Ses
 same. A window that reloads starts the card empty. When Masking could not check what was typed, the answer does not go, and
 the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
+**Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
+Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
+agent's advice. There are three ways to answer one: "Yes" takes the advice, an option button picks an option, and the
+field "In your own words" takes text. The last action replaces the one before it, and the same button takes it back;
+words typed before a button was pressed stay in the field, with a line that says they are not in the answer. An option is a
+button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
+points of its own under a point, a code block, facts the question does not choose among.
+Nothing is chosen in advance.
+
+"Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
+ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
+An answer typed in the input field works as before.
+
+| After that | The poll |
+|---|---|
+| Answered | Folds to its questions and the answers |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers |
+| The person wrote something else | "Answered in the chat", with "Open again" |
+| The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
+| A Session that does not run, a read-only screen | The questions with inactive buttons and the reason |
+
+A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
+window and another Machine show the same. What is filled in and not sent lives in the window until it reloads.
+
+When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
+for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
+the Session, in a Subagent's transcript and in a Codex Session. While the beginning of a long history is not loaded, worfy
+cannot tell whether the skill was called or the file was read there, and draws the poll; "Load earlier" can turn it into
+text. A poll is an answer in words, not a permission: a command still asks for its own. Why worfy reads the format of the skill:
+[ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
+
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
 for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
 shows a Session that is not closed, in any other state too, since a background task can wait for an answer while the
@@ -826,7 +857,7 @@ over unknown side effects names the calls without a result, with "Checked, inclu
 Schedule paused after three failed runs shows its last error, and Resume opens the Schedules view on its card. A Schedule that
 needs Accept is a Review line that opens the Schedules view on its card. A Product Session that ended its turn and waits for you
 (it does not work, nor does any of its Subagents or background tasks, and no message of yours came since) is an Answer line with its topic and
-the first lines of its last message that opens it; the Ask goes with your message or when its Node is archived. A turn
+the first lines of its last message (a round of questions in words: "5 questions: Storage, Retries, …") that opens it; the Ask goes with your message or when its Node is archived. A turn
 that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
 "N PRs need you" opens Pull requests, "N checks are ready" opens Acceptance on the first of them. An Ask of the Orchestrator
 itself is one line, and a click scrolls the conversation to its card; its Ask without a card (its Session in error)
@@ -1124,6 +1155,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1188,6 +1220,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
+- `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
+  `test/unit/poll-in-transcript.test.tsx`, `test/e2e/poll.spec.ts`: polls.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.

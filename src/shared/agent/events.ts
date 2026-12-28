@@ -374,6 +374,8 @@ export const agentEvent = z.discriminatedUnion('type', [
      * with a `title` (a Claude Session whose Harness did not load, worfy-harness-guarantees ticket 07).
      */
     action: z.enum(['open-health-check', 'open-health']).optional(),
+    /** On `user`: a message of worfy's own, as its `prompt` said (`own` there). A transcript does not tell. */
+    own: z.literal(true).optional(),
     /** The heading of a notice of worfy's own that stands as a block: `text` goes under it. */
     title: z.string().min(1).optional(),
     /** What "Copy details" under the notice copies; absent: no such button. */

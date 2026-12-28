@@ -8,7 +8,8 @@ import { visible } from '../../shared/visible'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { openEpicOverview } from '../epic-overview/open'
-import { Markdown, type EpicLinks } from '../markdown/Markdown'
+import type { EpicLinks } from '../markdown/Markdown'
+import { AgentText } from '../polls/Poll'
 import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, transcriptChips, useMindMapFocus, type MessageQuote, type NodeChip, type NodeRef } from '../product/node-chips'
 import { NodeChips } from '../product/NodeChips'
 import { useProjects } from '../projects/useProjects'
@@ -893,6 +894,9 @@ const Work = memo(
     sameWork(before.row, after.row),
 )
 
+/** What a poll of the message is known by; none while it is being written, and for Claude Code's own text (../polls/Poll.tsx). */
+const pollAnchor = (item: Extract<TranscriptItem, { kind: 'text' }>): string | undefined => (item.streaming || item.synthetic ? undefined : item.anchor)
+
 function Item({ item, props, product, number, asking = false, line = null, turn = false }: { item: TranscriptRow; props: TranscriptProps; product: boolean; number?: number; asking?: boolean; line?: AgentStatusLine | null; turn?: boolean }) {
   const assistant = props.assistantLabel ?? 'claude'
   // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
@@ -934,7 +938,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+          <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
         </div>
       </Message>
     )
@@ -964,7 +968,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
+            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
           {asking ? <DontAskAgain projectId={props.projectId} question={trailingQuestion(item.text) ?? ''} context={beforeQuestion(item.text)} /> : null}

@@ -130,6 +130,7 @@
 .w-question__name {
   font-size: var(--text-13);
   line-height: 17px;
+  overflow-wrap: anywhere;
 }
 
 .w-question__description {

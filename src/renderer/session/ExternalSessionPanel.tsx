@@ -13,6 +13,7 @@ import { invoke } from '../ipc'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
+import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
 import { StatusChip, type Status } from '../theme/primitives'
@@ -225,6 +226,15 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
     }
   }
 
+  // A round of questions of a Session of Claude Code is a poll here too, one that says where to answer it (../polls/Poll.tsx).
+  const polls = usePolls({
+    events: transcript.events,
+    whole: transcript.loaded && transcript.earlier === 0 && transcript.first === 0,
+    session: agentId === undefined && maskedVendor === UNNAMED_VENDOR ? `${projectId}/${sessionId}` : null,
+    sessionId: null,
+    refusal: readOnly ?? (line.action === 'resume' ? 'Resume this Session to answer' : line.action === 'open' ? 'Open this Session to answer' : line.text),
+  })
+
   let empty: string | null = null
   if (transcript.error !== undefined) empty = `The transcript could not be read: ${transcript.error}`
   else if (transcript.loaded && !transcript.found) empty = agentId === undefined ? 'No transcript of this Session yet' : 'No transcript of this Subagent yet'
@@ -299,6 +309,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 {empty}
               </div>
             ) : (
+              <PollsContext.Provider value={polls}>
               <div className="w-session__transcript-slot" hidden={sequence}>
               <Transcript
                 events={transcript.events}
@@ -317,6 +328,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 onJump={modes.onJump}
               />
               </div>
+              </PollsContext.Provider>
             )}
           </SnippetRuns>
           <div className="w-composer" style={styles.composer}>
