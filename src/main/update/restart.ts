@@ -51,6 +51,8 @@ export { sameCommit } from './same-commit'
 type Env = Readonly<Record<string, string | undefined>>
 
 const BUSY: RestartAnswer = { outcome: 'refused', reason: 'a Session is working or waits for your answer, or Autopilot, a scheduled run or a move of workflow files is under way', busy: true }
+/** Of the moment: the dialog of the roll back may still be answered with Cancel. */
+const ROLLING_BACK: RestartAnswer = { outcome: 'refused', reason: 'a roll back is under way', temporary: true }
 /** How a build that is not ahead of the running commit stands to it (aheadOfRunning). */
 const NOT_AHEAD = { behind: 'it is older than', identical: 'it is the same as', diverged: 'it has diverged from' } as const
 const QUITTING: RestartAnswer = { outcome: 'refused', reason: 'worfy is quitting' }
@@ -474,7 +476,10 @@ export class Restarts {
   /** The roll back to the previous copy, after `confirm` (the native dialog of spec R8) said yes, and the question about a Canvas. */
   rollback(confirm: (version: string) => Promise<boolean>): Promise<RestartAnswer> {
     if (this.quittingNow) return Promise.resolve(QUITTING)
-    if (this.inFlight !== null) return Promise.resolve({ outcome: 'refused', reason: 'a restart is under way' })
+    // The restart of a wish waits, for a read of the Harness up to two minutes: it steps back (installNow), and the wish
+    // tries again later as after any refusal of the moment, unless worfy has rolled back by then (worfy-polish ticket 575).
+    const waits = this.inFlight?.kind === 'install' && this.inFlight.untilIdle
+    if (this.inFlight !== null && !waits) return Promise.resolve({ outcome: 'refused', reason: 'a restart is under way' })
     const answer = this.rollbackAfter(confirm).finally(() => (this.inFlight = null))
     this.inFlight = { kind: 'rollback', answer, untilIdle: true }
     return answer
@@ -493,8 +498,7 @@ export class Restarts {
       if (!untilIdle) this.inFlight.untilIdle = false
       return this.inFlight.answer
     }
-    // Of the moment: its dialog may still be answered with Cancel.
-    if (this.inFlight !== null) return Promise.resolve({ outcome: 'refused', reason: 'a roll back is under way', temporary: true })
+    if (this.inFlight !== null) return Promise.resolve(ROLLING_BACK)
     const flight: Flight = { kind: 'install', answer: Promise.resolve(QUITTING), untilIdle }
     this.inFlight = flight
     flight.answer = this.installNow(flight).finally(() => {
@@ -514,6 +518,8 @@ export class Restarts {
     if (generation !== this.generation) return { outcome: 'cancelled' }
     await this.harnessRead(flight, generation)
     if (generation !== this.generation) return { outcome: 'cancelled' }
+    // A roll back asked for meanwhile took the place of this restart.
+    if (this.inFlight !== flight) return ROLLING_BACK
     // The restart that waits for nothing to work asks nobody: launch() looks at the Canvases with the work.
     if (!flight.untilIdle && this.options.mayLose !== undefined) {
       if (!(await this.options.mayLose('restart')) || generation !== this.generation) return { outcome: 'cancelled' }
@@ -529,7 +535,7 @@ export class Restarts {
   private async harnessRead(flight: Flight, generation: number): Promise<void> {
     const works = this.options.harnessWorks ?? harnessWorks
     const deadline = Date.now() + HARNESS_LIMIT_MS
-    while (flight.untilIdle && !this.quittingNow && generation === this.generation && Date.now() < deadline && works()) {
+    while (flight.untilIdle && this.inFlight === flight && !this.quittingNow && generation === this.generation && Date.now() < deadline && works()) {
       await new Promise((resolve) => setTimeout(resolve, HARNESS_LOOK_MS))
     }
   }

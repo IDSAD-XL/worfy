@@ -147,6 +147,24 @@ const RUNS_A_SCRIPT = /^-?(?:\/(?:(?! [-/]).)*\/|\S*\/)?(?:node[\d.]*|bun|deno|[
 /** The start of a process as `ps -o lstart=` prints it with LC_TIME=C: `Mon Dec 28 10:20:00 2026`. */
 const LSTART = '[A-Z][a-z]{2} [A-Z][a-z]{2} [ \\d]\\d \\d\\d:\\d\\d:\\d\\d \\d{4}'
 const PS_LINE = new RegExp(`^\\s*(\\d+)\\s+(?:(\\d+)\\s+)?(?:(${LSTART})\\s+)?(\\S.*)$`)
+/** That start in UTC (TZ=UTC), so that two compare as text; null when there is none, or it is no date. */
+const startOf = (text) => {
+  const at = new Date(`${text} UTC`)
+  return text === undefined || Number.isNaN(at.getTime()) ? null : at.toISOString()
+}
+
+/**
+ * The list `ps` printed, once it is known to be readable: the line of `pid`, a process that surely runs (this one), has
+ * its parent and its start. In another form, with the dates of another language for example, no line would show a program
+ * of the copy, and the copy would be replaced while it runs: that is a refusal (worfy-polish ticket 575).
+ */
+export function readableListing(listing, pid = process.pid) {
+  const own = listing.split('\n').map((line) => PS_LINE.exec(line)).find((match) => match !== null && Number(match[1]) === pid)
+  if (own?.[2] === undefined || startOf(own[3]) === null) {
+    fail(`the list of processes ps printed could not be read (${own === undefined ? 'this process is not in it' : 'it does not say when this process started'}): whether the copy is running is not known`)
+  }
+  return listing
+}
 
 /**
  * Every process of a list, as copyProcesses describes the list. `inside`: a process of the copy; `program`: its program
@@ -166,7 +184,7 @@ function processRows(platform, targets, listing, spell) {
       processes.push({
         pid: match === null ? null : Number(match[1]),
         ppid: match?.[2] === undefined ? null : Number(match[2]),
-        started: match?.[3] === undefined ? null : new Date(`${match[3]} UTC`).toISOString(),
+        started: startOf(match?.[3]),
         line: match === null ? line : `${match[1]} ${command}`,
         inside: program || (RUNS_A_SCRIPT.test(command) && needles.some((needle) => command.includes(needle))),
         program,
@@ -275,8 +293,9 @@ export function commandsOf(platform, targets, listing, worfy, spell = (path) => 
 
 /**
  * Which of `commands` (commandsOf) worfy left behind: they still run in this list, the same ones by pid, start and
- * program, and their parent is gone. Each as { pid, line, tree }; `tree` says that `taskkill /T` takes only what the
- * command started: Windows keeps the pid of a parent that is gone, and a process older than its "parent" is not its child.
+ * program, and their parent is gone. Each as { pid, line, tree }; `tree` says that `taskkill /T` takes only programs of
+ * the copy the command started. Not with a shell or another program below it: an agent may have started that, and it
+ * works on. Nor with a process older than its "parent": Windows keeps the pid of a parent that is gone, so it is no child.
  */
 export function leftBehind(platform, targets, listing, commands, spell = (path) => path) {
   const rows = processRows(platform, targets, listing, spell)
@@ -291,7 +310,7 @@ export function leftBehind(platform, targets, listing, commands, spell = (path) 
     for (const each of tree) {
       for (const child of rows) {
         if (child.ppid !== each.pid || child === each) continue
-        if (!startedAfter(child, each)) return false
+        if (!child.program || !startedAfter(child, each)) return false
         tree.add(child)
       }
     }
@@ -677,10 +696,12 @@ export function markDeploy({ repo, commit, dirty, prebuilt, env }, exec = spawnS
 
 export function processListing(platform) {
   if (platform !== 'win32') {
-    // The start of a process is printed in the language of LC_TIME and in the time zone. Not LC_ALL=C: `ps` would print
-    // the letters of a path outside ASCII as codes.
-    const { LC_ALL: all, ...env } = process.env
-    return run('ps', ['-axo', 'pid=,ppid=,lstart=,command='], { env: { ...env, ...(all ? { LANG: all, LC_CTYPE: all } : {}), LC_TIME: 'C', TZ: 'UTC' }, maxBuffer: 64 * 1024 * 1024 })
+    // The start of a process is printed in the language of LC_TIME and in the time zone. LC_ALL would win over both
+    // variables below, so it goes. Not LC_ALL=C: `ps` would print the letters of a path outside ASCII as codes, and a copy
+    // under such a home folder would not be found in the list.
+    const env = { ...process.env, LC_TIME: 'C', LC_CTYPE: platform === 'darwin' ? 'UTF-8' : 'C.UTF-8', TZ: 'UTC' }
+    delete env.LC_ALL
+    return readableListing(run('ps', ['-axo', 'pid=,ppid=,lstart=,command='], { env, maxBuffer: 64 * 1024 * 1024 }))
   }
   // Windows PowerShell prints in the console code page unless told otherwise: a path with letters
   // outside it would not match.
@@ -709,7 +730,7 @@ function processAlive(pid) {
 
 /**
  * Ends a command worfy left behind: SIGTERM, or SIGKILL when `hard`; on Windows, which has no SIGTERM for it, taskkill,
- * with what the command started when `tree`. Throws when the system refuses.
+ * with what the command started when `tree` (leftBehind). Throws when the system refuses.
  */
 function endProcess(platform, pid, { hard, tree }) {
   if (platform !== 'win32') process.kill(pid, hard ? 'SIGKILL' : 'SIGTERM')

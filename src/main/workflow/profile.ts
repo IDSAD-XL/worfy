@@ -382,7 +382,8 @@ export function endOnExit(child: ChildProcess): () => void {
 
 /**
  * SIGTERM to the process group of every Harness script that has not answered — the script and what
- * it started, or, when the script itself has exited, what still holds its pipes. Run on the 'exit'
+ * it started. Not when the script itself has ended and only what it left holds the pipes: its number may be another
+ * process's by then, and the group of that one would get the signal (worfy-polish ticket 575). Run on the 'exit'
  * of the process, Cmd+Q included: SIGTERM, not SIGKILL, so that a script can let go of what it holds
  * (qmd-collections releases refresh.lock on it), and process.kill is synchronous, as 'exit' needs. A
  * script that ignores SIGTERM outlives worfy: 'exit' cannot wait to send SIGKILL after it. On
@@ -391,10 +392,9 @@ export function endOnExit(child: ChildProcess): () => void {
  */
 export function killRunningHarnessScripts(): void {
   for (const child of runningScripts) {
-    const running = child.exitCode === null && child.signalCode === null
-    if (process.platform === 'win32') {
-      if (running) killTree(child)
-    } else if (child.pid !== undefined && !signalGroup(child.pid, 'SIGTERM') && running) child.kill('SIGTERM')
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) continue
+    if (process.platform === 'win32') killTree(child)
+    else if (!signalGroup(child.pid, 'SIGTERM')) child.kill('SIGTERM')
   }
   runningScripts.clear()
 }

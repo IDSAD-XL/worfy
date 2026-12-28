@@ -518,11 +518,11 @@ describe('Restart when idle', () => {
 
   describe('while the Harness is read or installed (worfy-polish ticket 575)', () => {
     /** The wish of a quiet worfy, held by the read; `reading` goes false with `over()`. */
-    async function heldByRead(): Promise<{ subject: Restarts; quit: ReturnType<typeof vi.fn>; answer: ReturnType<Restarts['restart']>; over: () => void }> {
+    async function heldByRead(overrides: Parameters<typeof restarts>[1] = {}): Promise<{ subject: Restarts; quit: ReturnType<typeof vi.fn>; answer: ReturnType<Restarts['restart']>; over: () => void }> {
       readyBuild()
       let reading = true
       const looks = vi.fn(() => reading)
-      const { restarts: subject, quit } = restarts(new FakeIdle(true), { harnessWorks: looks })
+      const { restarts: subject, quit } = restarts(new FakeIdle(true), { harnessWorks: looks, ...overrides })
       const answer = subject.restart('idle')
       await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(1), { timeout: ms(10_000) })
       expect(spawned).toEqual([])
@@ -578,6 +578,49 @@ describe('Restart when idle', () => {
       await answer
       expect(spawned).toHaveLength(1)
       expect(quit).toHaveBeenCalledTimes(1)
+    })
+
+    it('"Roll back" does not wait: its dialog comes at once, and worfy rolls back', async () => {
+      previousCopy()
+      const { subject, quit, answer } = await heldByRead()
+      const confirm = vi.fn(() => Promise.resolve(true))
+      expect(await subject.rollback(confirm)).toEqual({ outcome: 'quitting' })
+      expect(confirm).toHaveBeenCalledTimes(1)
+      await answer
+      expect(spawned.map((each) => each.args.includes('--rollback'))).toEqual([true])
+      expect(quit).toHaveBeenCalledTimes(1)
+    })
+
+    it('"Roll back" answered with Cancel: the restart that waited does not begin under the dialog, and comes after its pause', async () => {
+      previousCopy()
+      const pauses: (() => void)[] = []
+      const { subject, quit, answer, over } = await heldByRead({ timer: (run) => (pauses.push(run), () => undefined) })
+      const asked = deferred<boolean>()
+      const rollback = subject.rollback(() => asked.promise)
+      over()
+      expect(await answer).toEqual({ outcome: 'waiting' })
+      expect(subject.pending).toBe(true)
+      expect(spawned).toEqual([])
+      asked.resolve(false)
+      expect(await rollback).toEqual({ outcome: 'cancelled' })
+      expect(pauses).toHaveLength(1)
+      pauses[0]?.()
+      await vi.waitFor(() => expect(quit).toHaveBeenCalledTimes(1), { timeout: ms(10_000) })
+      expect(spawned.map((each) => each.args.includes('--rollback'))).toEqual([false])
+    })
+
+    it('"Roll back" does not step in before a "Restart now" that is under way', async () => {
+      previousCopy()
+      const env = deferred<Record<string, string>>()
+      readyBuild()
+      const { restarts: subject } = restarts(new FakeIdle(true), { env: () => env.promise })
+      const idle = subject.restart('idle')
+      const now = subject.restart('now')
+      expect(await subject.rollback(() => Promise.resolve(true))).toEqual({ outcome: 'refused', reason: 'a restart is under way' })
+      env.resolve(shellEnv())
+      expect(await now).toEqual({ outcome: 'quitting' })
+      await idle
+      expect(spawned.map((each) => each.args.includes('--rollback'))).toEqual([false])
     })
 
     it('a cancel during the wait: no restart', async () => {

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runTool, type Tool } from '../../src/main/harness/install'
+import { killRunningHarnessScripts } from '../../src/main/workflow/profile'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -81,6 +82,29 @@ describe('a command that never answers', () => {
     } finally {
       for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL')
       if (parent.exitCode === null) parent.kill('SIGKILL')
+    }
+  })
+
+  it('gets no signal once its own process has ended and only a child of it holds the pipe: the number may be another process`s', { timeout: ms(60_000) }, async () => {
+    const [held, stop] = [join(root, 'held'), join(root, 'stop')]
+    const child = `const fs = require('node:fs'); setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(0) }, 50); setTimeout(() => process.exit(0), 60_000); fs.writeFileSync(${JSON.stringify(held)}, process.argv[1])`
+    const wrapper = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(child)}, String(process.pid)], { stdio: 'inherit', windowsHide: true }).unref()`
+    const tool: Tool = { binary: scriptNode(), command: 'codex', product: 'Codex', env: process.env }
+    const run = runTool(tool, ['-e', wrapper], ms(50_000))
+    try {
+      await vi.waitFor(() => expect(existsSync(held) && readFileSync(held, 'utf8')).toMatch(/^\d+$/u), { timeout: ms(20_000) })
+      const pid = Number(readFileSync(held, 'utf8'))
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: ms(10_000) })
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+      try {
+        killRunningHarnessScripts()
+        expect(kill).not.toHaveBeenCalled()
+      } finally {
+        kill.mockRestore()
+      }
+    } finally {
+      writeFileSync(stop, '')
+      await run
     }
   })
 

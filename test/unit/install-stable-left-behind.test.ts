@@ -5,7 +5,7 @@
 //
 // Every path lies in the temporary folder of the test (useStandInBuild), and the home of the script too. The real case
 // starts node under a name inside the stand-in copy, and ends only the pids it started.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -37,12 +37,13 @@ interface Options {
   start: (command: string, args: string[]) => void
   end?: (platform: string, pid: number, how: Ending) => void
 }
-const { installStable, previousPaths, commandsOf, leftBehind, processListing, LEFT_GRACE_MS, LEFT_KILL_MS, WAIT_LIMIT_MS } = (await import(pathToFileURL(join(REPO, 'scripts', 'install-stable.mjs')).href)) as {
+const { installStable, previousPaths, commandsOf, leftBehind, processListing, readableListing, LEFT_GRACE_MS, LEFT_KILL_MS, WAIT_LIMIT_MS } = (await import(pathToFileURL(join(REPO, 'scripts', 'install-stable.mjs')).href)) as {
   installStable: (argv: string[], options: Options) => string
   previousPaths: (platform: string, target: string) => { copy: string; metadata: string }
   commandsOf: (platform: string, targets: string[], listing: string, worfy: number) => Commands
   leftBehind: (platform: string, targets: string[], listing: string, commands: Commands) => Left[]
   processListing: (platform: string) => string
+  readableListing: (listing: string, pid?: number) => string
   LEFT_GRACE_MS: number
   LEFT_KILL_MS: number
   WAIT_LIMIT_MS: number
@@ -134,10 +135,48 @@ describe('which processes are commands worfy left behind', () => {
     expect(left([[WORFY, 90, 10, `${WIN}\\worfy.exe`], [501, WORFY, 20, winCodex]])).toEqual([])
     expect(left([[501, WORFY, 21, winCodex]])).toEqual([])
     expect(left([[501, WORFY, 20, shell]])).toEqual([])
-    // What the command started goes with it; a process older than the command only had a parent of the same number.
-    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, shell], [512, 511, 22, shell]])).toMatchObject([{ tree: true }])
-    expect(left([[501, WORFY, 20, winCodex], [511, 501, 5, shell]])).toMatchObject([{ tree: false }])
-    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, shell], [512, 511, 5, shell]])).toMatchObject([{ tree: false }])
+    // Programs of the copy the command started go with it; a process older than the command only had a parent of the same number.
+    const tool = `${WIN}\\resources\\rg.exe`
+    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, tool], [512, 511, 22, tool]])).toMatchObject([{ tree: true }])
+    expect(left([[501, WORFY, 20, winCodex], [511, 501, 5, tool]])).toMatchObject([{ tree: false }])
+    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, tool], [512, 511, 5, tool]])).toMatchObject([{ tree: false }])
+    // What an agent started from a shell below it works on: the command alone is ended.
+    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, shell]])).toMatchObject([{ tree: false }])
+    expect(left([[501, WORFY, 20, winCodex], [511, 501, 21, tool], [512, 511, 22, shell], [513, 512, 23, winCodex]])).toMatchObject([{ tree: false }])
+  })
+})
+
+describe('the list of `ps`', () => {
+  const own = `  700     1 Mon Dec 28 10:20:00 2026     node`
+
+  it('is refused with words when it does not say when this very process started: no program of the copy would be found in it', () => {
+    const unread = (listing: string, why: string): void => expect(() => readableListing(listing, 700)).toThrow(`the list of processes ps printed could not be read (${why}): whether the copy is running is not known`)
+    const noStart = 'it does not say when this process started'
+    expect(readableListing(`    1     0 Mon Dec 28 10:00:00 2026     /sbin/launchd\n${own}\n`, 700)).toContain(own)
+    unread('    1     0 So. 27 Dez. 16:03:50 2026    /sbin/launchd\n  700     1 Mo. 28 Dez. 10:20:00 2026    node\n', noStart)
+    unread('  700     1 Mon Dec 99 99:99:99 2026     node\n', noStart)
+    unread('  700 node\n', noStart)
+    unread('', 'this process is not in it')
+    unread(own.replace('700', '701'), 'this process is not in it')
+  })
+
+  it.skipIf(WINDOWS).each([
+    { name: 'a German one', locale: { LC_ALL: 'de_DE.UTF-8' } },
+    { name: 'C', locale: { LC_ALL: 'C' } },
+    { name: 'none', locale: { LC_ALL: undefined, LC_CTYPE: undefined, LC_TIME: undefined, LANG: undefined } },
+  ])('reads the same whatever the language of the environment is ($name): the dates, and the letters of a path outside ASCII', async ({ locale }) => {
+    for (const [name, value] of Object.entries(locale)) vi.stubEnv(name, value)
+    const path = '/home/\u043f\u0443\u0442\u044c/worfy-stable.app/Contents/Resources/codex'
+    const child = spawn(scriptNode(), ['-e', 'setTimeout(() => {}, 60000); console.log("up")'], { argv0: path, stdio: ['ignore', 'pipe', 'ignore'] })
+    try {
+      await new Promise((resolve) => child.stdout.once('data', resolve))
+      const line = processListing(process.platform).split('\n').find((each) => each.trim().startsWith(`${child.pid ?? 0} `))
+      expect(line).toMatch(/^ *\d+ +\d+ +[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4} +\//u)
+      expect(line).toContain(`${path} -e`)
+    } finally {
+      vi.unstubAllEnvs()
+      child.kill('SIGKILL')
+    }
   })
 })
 

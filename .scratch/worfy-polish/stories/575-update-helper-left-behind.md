@@ -22,33 +22,32 @@ Code: `src/main/harness/install.ts:671-672` · key lines: 671, 672
 - Почему здесь: ticket называет `runTool` этого файла; так же поступили с командами первого запуска, «Add to claude.ai» и Codex app-server.
 - Без него: команда, которая не отвечает, живёт после выхода worfy без всякого предела.
 - Требование: [Что делаем](../issues/575-update-helper-left-behind.md#что-делаем)
-- Риски и пробелы test-ов: при падении worfy или SIGKILL список не срабатывает: этот случай держит установщик (шаги 4–6).
+- Риски и пробелы test-ов: при падении worfy или SIGKILL список не срабатывает. Команду упавшего worfy не завершает никто: Update ждёт её 120 секунд и называет в отказе.
 
 ## 3. Список умеет завершить и одиночный процесс
 
-Code: `src/main/workflow/profile.ts:392-400` · key lines: 397
+Code: `src/main/workflow/profile.ts:393-400` · key lines: 395, 397
 
 ```ts
 export function killRunningHarnessScripts(): void {
   for (const child of runningScripts) {
-    const running = child.exitCode === null && child.signalCode === null
-    if (process.platform === 'win32') {
-      if (running) killTree(child)
-    } else if (child.pid !== undefined && !signalGroup(child.pid, 'SIGTERM') && running) child.kill('SIGTERM')
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) continue
+    if (process.platform === 'win32') killTree(child)
+    else if (!signalGroup(child.pid, 'SIGTERM')) child.kill('SIGTERM')
   }
   runningScripts.clear()
 }
 ```
 
-- Что делает: шлёт SIGTERM группе процессов, а если группы с этим номером нет, одному процессу.
+- Что делает: шлёт SIGTERM группе процессов, а если группы с этим номером нет, одному процессу. Процесс, который уже завершился, пропускает: его номер мог достаться другому.
 - Почему здесь: ticket просит поставить новые команды на тот же список; скрипты Harness-а ведут свою группу, а `codex` и `claude` нет.
 - Без него: сигнал группе не дошёл бы ни до одной новой команды.
 - Требование: [Что делаем](../issues/575-update-helper-left-behind.md#что-делаем)
-- Риски и пробелы test-ов: на Windows test ещё не запускался, его запустит CI.
+- Риски и пробелы test-ов: то, что script оставил после своего конца, при выходе worfy не завершается. На Windows test запускает CI.
 
 ## 4. Чьи это команды
 
-Code: `scripts/install-stable.mjs:264-272` · key lines: 267, 271
+Code: `scripts/install-stable.mjs:282-290` · key lines: 285, 289
 
 ```js
   for (const each of rows) {
@@ -70,7 +69,7 @@ Code: `scripts/install-stable.mjs:264-272` · key lines: 267, 271
 
 ## 5. Тот ли это процесс теперь
 
-Code: `scripts/install-stable.mjs:300-302` · key lines: 301
+Code: `scripts/install-stable.mjs:319-321` · key lines: 320
 
 ```js
   return rows
@@ -86,7 +85,7 @@ Code: `scripts/install-stable.mjs:300-302` · key lines: 301
 
 ## 6. Сигнал
 
-Code: `scripts/install-stable.mjs:1195-1204` · key lines: 1197, 1199, 1204
+Code: `scripts/install-stable.mjs:1216-1225` · key lines: 1218, 1220, 1225
 
 ```js
     for (const { pid } of leftBehind(platform, [...spellings], list, commands, spell)) {
@@ -109,19 +108,19 @@ Code: `scripts/install-stable.mjs:1195-1204` · key lines: 1197, 1199, 1204
 
 ## 7. Перезапуск, который worfy делает сам, дожидается чтения
 
-Code: `src/main/update/restart.ts:529-535` · key lines: 532
+Code: `src/main/update/restart.ts:535-541` · key lines: 538
 
 ```ts
   private async harnessRead(flight: Flight, generation: number): Promise<void> {
     const works = this.options.harnessWorks ?? harnessWorks
     const deadline = Date.now() + HARNESS_LIMIT_MS
-    while (flight.untilIdle && !this.quittingNow && generation === this.generation && Date.now() < deadline && works()) {
+    while (flight.untilIdle && this.inFlight === flight && !this.quittingNow && generation === this.generation && Date.now() < deadline && works()) {
       await new Promise((resolve) => setTimeout(resolve, HARNESS_LOOK_MS))
     }
   }
 ```
 
-- Что делает: «Restart when idle» и перезапуск на границе Wave ждут, пока Harness читается или ставится, но не дольше 120 секунд. «Restart now» не ждёт, даже нажатый во время ожидания.
+- Что делает: «Restart when idle» и перезапуск на границе Wave ждут, пока Harness читается или ставится, но не дольше 120 секунд. «Restart now» и «Roll back» не ждут, даже нажатые во время ожидания.
 - Почему здесь: ticket называет чтение работой, но с пределом. Ожидание стоит в перезапуске, а не в признаке «ничего не работает», чтобы кнопки не менялись при каждом чтении.
 - Без него: свежий worfy обрывал бы своё же чтение, как в случае из ticket-а.
 - Требование: [Что делаем](../issues/575-update-helper-left-behind.md#что-делаем)
@@ -131,7 +130,8 @@ Code: `src/main/update/restart.ts:529-535` · key lines: 532
 
 - Программа, открытая в terminal-е, и worfy, открытый руками, получают прежний отказ и не завершаются.
 - Script копии под системным node или shell не завершается: это может быть идущий merge или gate.
-- Session-ы Claude Code на список не поставлены: при выходе их завершает Agent SDK.
+- Session-ы Claude Code на список не поставлены: их закрывает сам выход, а оставшийся процесс вне Windows завершает Agent SDK. На Windows зависший остаётся установщику.
+- Файла с pid-ами нет: команду от упавшего worfy следующий worfy не знает.
 
 ## 9. Как проверено
 
@@ -143,13 +143,13 @@ Code: `src/main/update/restart.ts:529-535` · key lines: 532
 ## Проверить себя
 
 ### 1. Почему недостаточно того, что worfy завершает свои команды сам?
-Ответ: при падении worfy или его принудительной остановке список не срабатывает. Тогда осиротевшую команду завершает установщик.
-Строки: `scripts/install-stable.mjs:1195-1204`
+Ответ: при выходе worfy успевает послать только SIGTERM. Команду, которая его не слушает, завершает установщик, потому что видел её под этим worfy.
+Строки: `scripts/install-stable.mjs:1216-1225`
 
 ### 2. Почему установщик запоминает команды, пока worfy ещё работает?
 Ответ: после выхода worfy родителя сироты уже не узнать, и команда worfy выглядит так же, как программа, которую человек оставил через `nohup`.
-Строки: `scripts/install-stable.mjs:264-272`
+Строки: `scripts/install-stable.mjs:282-290`
 
 ### 3. Что будет, если чтение Harness-а повисло на границе Wave?
 Ответ: worfy подождёт не дольше 120 секунд и всё равно перезапустится. Команду завершит его выход, а если не он, то установщик.
-Строки: `src/main/update/restart.ts:529-535`
+Строки: `src/main/update/restart.ts:535-541`
