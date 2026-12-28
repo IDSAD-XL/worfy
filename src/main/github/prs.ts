@@ -571,6 +571,14 @@ export class PrTracker {
     return current.running
   }
 
+  /** What the reads of `root` found so far, without a read: gh never runs for it. Null before the first answer. */
+  known(root: string): readonly TrackedPull[] | null {
+    const state = this.projects.get(root)
+    if (state === undefined || (state.running !== null && state.error === null && state.listed.length === 0)) return null
+    const pulls = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
+    return [...new Map(pulls.reverse().map((pull) => [pull.number, pull])).values()]
+  }
+
   /**
    * Runs another read-only gh command in `root` as the Project's account, as a read does (accountAuth):
    * the Deployments and deploy marks of the Stage (src/main/github/deployments.ts). It does not touch
