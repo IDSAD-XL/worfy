@@ -6,6 +6,9 @@
 // A section with a Save of its own says what it holds unsaved (useUnsavedEdits); every way out of it — another section,
 // the window closed, the Guide opened in its place — goes through `leave` below, and the window asks first
 // (worfy-polish ticket 448).
+//
+// The search of the window (worfy-polish ticket 555): the query is here, so that whoever opens a section from outside
+// (a link, Help ▸ Keyboard Shortcuts) also ends the search that may hide it.
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { followMenuCommand } from '../menu-command'
@@ -17,7 +20,21 @@ export interface SettingsWindowState {
   section: string | null
 }
 
+export interface SettingsSearchState {
+  /** What the search field holds; empty — no search. */
+  query: string
+  /** The section with unsaved edits the search did not find: it stays, whole, until the next query or section. */
+  kept: string | null
+  /** Where the focus goes on opening: the chosen section, or the search field ("Search settings" of the palette). */
+  startAt: 'section' | 'search'
+}
+
+const NO_SEARCH = { query: '', kept: null } as const
+
 export const useSettingsWindow = create<SettingsWindowState>(() => ({ open: false, section: null }))
+
+/** The search of the window; every way of opening it starts without one. */
+export const useSettingsSearch = create<SettingsSearchState>(() => ({ ...NO_SEARCH, startAt: 'section' }))
 
 /** The edits the section shown holds unsaved, another value after each one; null without any. */
 export const useSettingsUnsaved = create<{ edits: object | null }>(() => ({ edits: null }))
@@ -62,8 +79,16 @@ export const SETTINGS_LAYER = LAYERS.dialog
  * where it is.
  */
 export function openSettings(sectionId?: string): void {
-  if (!useSettingsWindow.getState().open) useSettingsWindow.setState({ open: true, section: sectionId ?? null })
-  else if (sectionId !== undefined) selectSection(sectionId)
+  if (!useSettingsWindow.getState().open) {
+    useSettingsSearch.setState({ ...NO_SEARCH, startAt: 'section' })
+    useSettingsWindow.setState({ open: true, section: sectionId ?? null })
+  } else if (sectionId !== undefined) selectSection(sectionId)
+}
+
+/** Opens the window with the focus in its search field: the palette's "Search settings". */
+export function openSettingsSearch(): void {
+  openSettings()
+  useSettingsSearch.setState({ startAt: 'search' })
 }
 
 /**
@@ -88,9 +113,26 @@ export function closeSettings(): void {
   leaveSettings(() => undefined)
 }
 
-/** Shows section `sectionId` in the open window; over unsaved edits of another one it asks first. */
+/**
+ * Shows section `sectionId` in the open window, whole: the search ends. Over unsaved edits of another section it asks
+ * first.
+ */
 export function selectSection(sectionId: string): void {
-  if (useSettingsWindow.getState().section !== sectionId) leave(() => useSettingsWindow.setState({ section: sectionId }))
+  showSection(sectionId, NO_SEARCH)
+}
+
+/** Shows section `sectionId` of the list the search left; over unsaved edits of another one it asks first. */
+export function selectFoundSection(sectionId: string): void {
+  showSection(sectionId, { kept: null })
+}
+
+function showSection(sectionId: string, search: Partial<SettingsSearchState>): void {
+  const show = (): void => {
+    useSettingsSearch.setState(search)
+    useSettingsWindow.setState({ section: sectionId })
+  }
+  if (useSettingsWindow.getState().section === sectionId) show()
+  else leave(show)
 }
 
 /**

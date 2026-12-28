@@ -704,7 +704,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 | Группа | Строки |
 |---|---|
 | Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, пока Update ждёт тишины |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Jira, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Jira, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Search settings; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -836,6 +836,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 | Find | Find on the Canvas, а также в Session | ⌘F | Ctrl+F |
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
+| Find | Search settings, в окне Settings | ⌘F | Ctrl+F |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
 | Session | Interrupt the turn | Esc | Esc |
@@ -973,9 +974,9 @@ machine, открывает Settings своей Machine.
 
 Settings — это настройки самого worfy на этой Machine. Окно открывается из «Settings…» меню приложения (⌘,) и из Command palette. Оно
 модальное, с разделами в колонке слева, под заголовками четырёх групп: App, Agents, Workflow и Workspace. У каждой строки
-перед именем стоит иконка. Колонка прокручивается, когда строки выше окна. Esc или Close закрывает его, и фокус
+перед именем стоит иконка. Список прокручивается под полем поиска, когда строки выше окна. Esc или Close закрывает его, и фокус
 возвращается туда, где был; при несохранённых правках Pipeline окно сначала спрашивает ([Workflow](workflow.md)). ↑ и ↓ ходят по разделам из одной группы в следующую, а Tab идёт по кругу по элементам окна.
-Заголовок группы — это подпись: он не принимает ни клика, ни фокуса. Пока оно открыто, ⌘K, ⌘F и ⌘↩ ничего не делают. Нажатие рядом с окном оставляет его открытым,
+Заголовок группы — это подпись: он не принимает ни клика, ни фокуса. Пока оно открыто, ⌘K и ⌘↩ ничего не делают, а ⌘F ставит фокус в поле поиска. Нажатие рядом с окном оставляет его открытым,
 как и нажатие на toast. Settings, Keyboard shortcuts и Guide — одно модальное окно из собственного набора компонентов приложения:
 приложение за ним скрыто от screen reader-а, toast-ы — нет, и они остаются над окном.
 
@@ -999,6 +1000,22 @@ Settings — это настройки самого worfy на этой Machine.
 | Workspace | Canvas | Автоматический архив завершённых Session-ов |
 | Workspace | Browser | Когда Live Browser засыпает |
 | Workspace | Integrations | Все Integration-ы Machine, их состояние и Project-ы, которые их используют, с Sign in, Sign out, Remove и Clean up: см. [Integrations](integrations.md#settings--integrations) |
+
+**Поиск.** Поле «Search settings» стоит над списком разделов. ⌘F (Ctrl+F) ставит в него фокус из любого места окна, буква,
+набранная на разделе, начинает поиск, а «Search settings» в Command palette открывает окно с фокусом в поле.
+
+- **Что находит.** Каждое слово запроса должно быть в имени настройки, её описании, имени раздела или в скрытых синонимах
+  («font size» находит Interface scale), без разницы регистра. Слово с опечаткой ничего не находит. Живые данные раздела,
+  например имена Linked machine или строки log-а, поиск не читает.
+- **Слева** остаются только разделы, где что-то найдено, под своими группами, у каждого — число найденных настроек. Раздел на
+  экране остаётся, пока в нём есть найденное; иначе показан первый найденный.
+- **Справа** в разделе видны только найденные настройки, и они работают как всегда. Раздел, найденный по своему имени, показан
+  целиком, как и Health, Shortcuts, Machines и Vendors: они не сложены из отдельных строк. В Assistant остаются только tab-ы
+  с найденным. Найденные слова выделены в разделе и в именах списка.
+- **Ничего не найдено**: надпись «Nothing found for “…”» и кнопка, которая очищает поиск.
+- **Клавиши.** ↓ ведёт из поля к показанному разделу. Esc очищает поле, а в пустом закрывает окно. После очистки раздел на
+  экране остаётся, целиком.
+- **Несохранённые правки** Pipeline держат раздел на экране целиком, что бы ни искали; уход из него, как всегда, спрашивает.
 
 Изменение сразу доходит до всех окон Machine. Когда main не может его сохранить, раздел говорит об этом с причиной, и настройка остаётся
 прежней. Большинство разделов пишет «Not saved: …».
@@ -1107,14 +1124,20 @@ Pipeline показывает Pipeline той Machine только для чте
 | Окно и его состояние | `src/renderer/settings/SettingsDialog.tsx`, `src/renderer/settings/settings-window.ts` |
 | Модальное окно, его фокус и клавиши приложения, пока оно открыто | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/kit/layer.ts` |
 | Список разделов, их группы и иконки: каждый `*Section.tsx` экспортирует `order`, `title`, `group` и `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
+| Поиск: что находит запрос, поле, выделение | `src/renderer/settings/search.ts`, `src/renderer/settings/SettingsSearch.tsx`, `src/renderer/settings/found-words.ts` |
 | Масштаб на `<html>` | `src/renderer/settings/interface-scale.ts` |
 
 Раздел — это один файл `src/renderer/settings/<Name>Section.tsx`, который экспортирует компонент по умолчанию, `order`, `title`, `group` и `icon`.
 Достаточно добавить файл: окно находит его через `import.meta.glob`, а файл без этих экспортов останавливает renderer с указанием своего
 пути. Строки используют `src/renderer/settings/controls.tsx`.
 
+Поиск не читает разделы с экрана: Health и другие запускают проверки, когда их рисуют. Каждый раздел экспортирует свои
+настройки как `searchRows`, и его строки берут имя и описание оттуда; `searchWords` — синонимы имени раздела, а `searchWhole`
+говорит, что найденный раздел показан целиком. `test/unit/settings-search-index.test.tsx` рисует каждый раздел и красный, если
+строки на экране нет в списке или наоборот.
+
 Главные test-ы: `test/contract/app-settings.test.ts`, `test/unit/use-app-settings.test.tsx`, `test/unit/settings-dialog.test.tsx`,
-`test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. У каждого раздела свой test, например
+`test/unit/settings-search.test.tsx`, `test/unit/settings-search-index.test.tsx`, `test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. У каждого раздела свой test, например
 `test/unit/settings-sessions.test.tsx`.
 
 ## worfy Guide

@@ -15,7 +15,7 @@ import { epicNodeId, ticketNodeId } from '../../src/shared/layout/derived'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { useFirstRun } from '../../src/renderer/shell/first-run-store'
-import { useSettingsWindow } from '../../src/renderer/settings/settings-window'
+import { useSettingsSearch, useSettingsWindow } from '../../src/renderer/settings/settings-window'
 import { MachineDialogs } from '../../src/renderer/machines/MachineDialogs'
 import { acceptLinkState } from '../../src/renderer/machines/useMachines'
 import type { LinkedMachineView, LinkState } from '../../src/shared/ipc/link'
@@ -412,6 +412,7 @@ describe('palette commands', () => {
       'health-check',
       'getting-started',
       'settings',
+      'settings-search',
       'shortcuts',
       'guide',
       // A row per Topic shown in every build (the build has not answered here), in the registry's
@@ -513,6 +514,19 @@ describe('palette commands', () => {
       expect(rankItems(buildCommands(context({ project })), 'settings')[0]?.id).toBe('settings')
       expect(await command!.run()).toBeUndefined()
       expect(useSettingsWindow.getState()).toEqual({ open: true, section: null })
+    }
+  })
+
+  it('has Search settings in the View group, with or without a Project, and running it opens the window at its search field (worfy-polish 555)', async () => {
+    for (const project of [context().project, undefined]) {
+      useSettingsWindow.setState({ open: false, section: null })
+      const commands = buildCommands(context({ project, readOnly: 'Mini gives this Machine read-only access' }))
+      const command = commands.find((each) => each.id === 'settings-search')
+      expect(command).toMatchObject({ group: 'View', title: 'Search settings' })
+      expect(command?.readOnly).toBeUndefined()
+      for (const query of ['search settings', 'find setting']) expect(rankItems(commands, query)[0]?.id).toBe('settings-search')
+      expect(await command!.run()).toBeUndefined()
+      expect([useSettingsWindow.getState().open, useSettingsSearch.getState().startAt]).toEqual([true, 'search'])
     }
   })
 

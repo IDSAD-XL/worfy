@@ -21,7 +21,7 @@ export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number]
  * Where an entry acts. Two entries of one place never share keys, and no entry shares the keys of an
  * `app` one, which acts everywhere in the window.
  */
-export type ShortcutScope = 'app' | 'canvas' | 'focus mode' | 'find bar' | 'session view' | 'composer' | 'slash menu' | 'comment' | 'terminal'
+export type ShortcutScope = 'app' | 'canvas' | 'focus mode' | 'find bar' | 'session view' | 'composer' | 'slash menu' | 'comment' | 'terminal' | 'settings window'
 
 export interface ShortcutKeys {
   /** ⌘ on macOS, Ctrl elsewhere. */
@@ -100,6 +100,7 @@ export const SHORTCUTS = {
   findNext: { id: 'find.next', title: 'Next match', group: 'Find', scope: 'find bar', keys: { key: 'Enter', macKey: 'Enter' } },
   findPrevious: { id: 'find.previous', title: 'Previous match', group: 'Find', scope: 'find bar', keys: { shift: true, key: 'Enter', macKey: 'Enter' } },
   findClose: { id: 'find.close', title: 'Close the find bar', group: 'Find', scope: 'find bar', keys: { key: 'Escape', name: 'Esc' } },
+  settingsSearch: { id: 'settings.search', title: 'Search settings, in the Settings window', group: 'Find', scope: 'settings window', keys: primary('F') },
 
   // Session: the window of a Subagent, the field of a Session and its slash menu.
   // While the Session view shows a Subagent: back to the Subagent or the Session that started it.

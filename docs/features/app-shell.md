@@ -757,7 +757,7 @@ row of the running command says "Running…" there too and does nothing until th
 | Group | Rows |
 |---|---|
 | Action | New session; New Product Session; a "New …" for each item of the Canvas menu; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, while an Update waits for the quiet |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Jira, with a Project; Library, with a Project; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Jira, with a Project; Library, with a Project; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Search settings; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>`, for each other Project |
 | Go to | Orchestrator; each Epic, Ticket and ADR; each Node of the Layout, except those worfy draws from the workflow and binding anchors |
 | Manual check | Each unchecked manual check of a Ticket. These rows appear only after typing |
@@ -890,6 +890,7 @@ primary key is Ctrl, where macOS has ⌘.
 | Find | Find on the Canvas, or in the Session | ⌘F | Ctrl+F |
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
+| Find | Search settings, in the Settings window | ⌘F | Ctrl+F |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
 | Session | Interrupt the turn | Esc | Esc |
@@ -1029,11 +1030,11 @@ Main tests: `test/contract/view-menu.test.ts`, `test/unit/menu-command.test.tsx`
 
 Settings are the settings of worfy itself on this Machine. The window opens from "Settings…" of the app menu (⌘,) and from
 the palette. It is modal, with its sections in a column on the left, under the headings of four groups: App, Agents,
-Workflow and Workspace. Each row has an icon before its name. The column scrolls when the rows are taller than the window.
+Workflow and Workspace. Each row has an icon before its name. The list scrolls under the search field when the rows are taller than the window.
 Esc or Close closes it, and the focus goes back where it was; over the unsaved edits of Pipeline it asks first
 ([Workflow](workflow.md)). ↑ and ↓ move through the sections from one group into the next,
 and Tab goes round the controls of the window. A group heading is a label: it takes no click and no focus. While it is
-open, ⌘K, ⌘F and ⌘↩ do nothing. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
+open, ⌘K and ⌘↩ do nothing, and ⌘F goes to the search field. A press beside the window leaves it open, and so does a press on a toast. Settings, Keyboard shortcuts and the
 Guide are one modal window of the app's own kit: the app behind it is hidden from a screen reader, the toasts are not, and
 they stay above the window.
 
@@ -1057,6 +1058,22 @@ they stay above the window.
 | Workspace | Canvas | The automatic archive of finished Sessions |
 | Workspace | Browser | When a Live Browser goes to sleep |
 | Workspace | Integrations | Every Integration of the Machine, its status and the Projects that use it, with Sign in, Sign out, Remove and Clean up: see [Integrations](integrations.md#settings--integrations) |
+
+**Search.** The field "Search settings" stands above the list of sections. ⌘F (Ctrl+F) goes to it from anywhere in the window,
+a letter typed on a section begins a search, and "Search settings" of the palette opens the window with the focus in it.
+
+- **What it finds.** Every word of the query has to be in the name of a setting, its description, the name of its section or
+  its hidden synonyms ("font size" finds Interface scale), whatever the case. A mistyped word finds nothing. The live
+  data of a section, such as the names of Linked machines or the lines of a log, is not searched.
+- **On the left** only the sections with something found stay, under their groups, each with its number of found settings.
+  The section on screen stays while it has something found; else the first found one is shown.
+- **On the right** the section shows only the found settings, and they work as always. A section found by its own name
+  shows whole, and so do Health, Shortcuts, Machines and Vendors, which are not made of rows that stand alone. In Assistant
+  only the tabs with something found stay. The found words are highlighted in the section and in the names of the list.
+- **Nothing found** says "Nothing found for “…”", with a button that clears the search.
+- **Keys.** ↓ goes from the field to the section shown. Esc clears the field, and in an empty one closes the window. After
+  the search is cleared, the section on screen stays, whole.
+- **Unsaved edits** of Pipeline keep the section on screen, whole, whatever is searched; leaving it asks first, as always.
 
 A change reaches every window of the Machine at once. When main cannot save it, the section says so with the reason, and the
 setting stays as it was. Most sections word it "Not saved: …".
@@ -1168,14 +1185,20 @@ settings are applied in worfy on the Machine of the Project.
 | The window and its state | `src/renderer/settings/SettingsDialog.tsx`, `src/renderer/settings/settings-window.ts` |
 | The modal window, its focus and the keys of the app while it is open | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/kit/layer.ts` |
 | The list of sections, their groups and icons: each `*Section.tsx` exports `order`, `title`, `group` and `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
+| The search: what a query finds, the field, the highlight | `src/renderer/settings/search.ts`, `src/renderer/settings/SettingsSearch.tsx`, `src/renderer/settings/found-words.ts` |
 | The scale on `<html>` | `src/renderer/settings/interface-scale.ts` |
 
 A section is one file `src/renderer/settings/<Name>Section.tsx` that default-exports a component and exports `order`,
 `title`, `group` and `icon`. Adding the file is all it takes: the window finds it with `import.meta.glob`, and a file without those exports stops
 the renderer with its path. The rows share `src/renderer/settings/controls.tsx`.
 
+The search reads no section on screen, because Health and others start checks when they are drawn. Each section exports its
+settings as `searchRows`, and its rows take their name and description from there; `searchWords` holds synonyms of the
+section's name, and `searchWhole` says that a found section shows whole. `test/unit/settings-search-index.test.tsx` draws every
+section and fails when a row on screen is not in the list or the other way round.
+
 Main tests: `test/contract/app-settings.test.ts`, `test/unit/use-app-settings.test.tsx`, `test/unit/settings-dialog.test.tsx`,
-`test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. Each section has its own
+`test/unit/settings-search.test.tsx`, `test/unit/settings-search-index.test.tsx`, `test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. Each section has its own
 test, such as `test/unit/settings-sessions.test.tsx`.
 
 ## worfy Guide

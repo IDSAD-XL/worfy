@@ -36,6 +36,7 @@ const sections = () =>
 
 const dialog = () => screen.getByRole('dialog', { name: 'Settings' })
 const rows = () => within(screen.getByRole('navigation', { name: 'Settings sections' })).getAllByRole('button')
+const searchField = () => screen.getByRole('searchbox', { name: 'Search settings' })
 const shownTitle = () => within(dialog()).getByRole('heading', { level: 2 }).textContent
 
 /** The page under the window: a button that had the focus before Settings opened. */
@@ -273,7 +274,7 @@ describe('Settings window', () => {
     const close = within(dialog()).getByRole('button', { name: 'Close' })
     close.focus()
     await pressTab()
-    expect(document.activeElement).toBe(rows()[0])
+    expect(document.activeElement).toBe(searchField())
     await pressTab(true)
     expect(document.activeElement).toBe(close)
   })
@@ -420,7 +421,7 @@ describe('Settings window: modal', () => {
       act(() => openSettings())
       loseFocus()
       expect(press(document.body, { key: 'Tab' }).defaultPrevented).toBe(true)
-      expect(document.activeElement).toBe(rows()[0])
+      expect(document.activeElement).toBe(searchField())
       loseFocus()
       press(document.body, { key: 'Tab', shiftKey: true })
       expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Close' }))
@@ -451,7 +452,7 @@ describe('Settings window: modal', () => {
     const { heard, stop } = listenBehind()
     try {
       act(() => openSettings())
-      for (const init of [{ key: 'k', metaKey: true }, { key: 'f', metaKey: true }, { key: 'Enter', metaKey: true }, { key: 'k', ctrlKey: true }]) {
+      for (const init of [{ key: 'k', metaKey: true }, { key: 'c', metaKey: true }, { key: 'Enter', metaKey: true }, { key: 'k', ctrlKey: true }]) {
         // Not prevented: copy, paste and undo in a field of a section still work.
         expect(press(rows()[0]!, init).defaultPrevented).toBe(false)
       }
@@ -517,7 +518,7 @@ describe('Settings window: modal', () => {
       press(under, { key: 'k', metaKey: true })
       expect(heard.capture).not.toHaveBeenCalled()
       expect(press(under, { key: 'Tab' }).defaultPrevented).toBe(true)
-      expect(document.activeElement).toBe(rows()[0])
+      expect(document.activeElement).toBe(searchField())
 
       // Above it (the list of a Select is at 3000): the focus stays, the keys go on to the page.
       const above = layer(3000)

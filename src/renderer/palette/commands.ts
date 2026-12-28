@@ -99,7 +99,7 @@ import { openLibrary } from '../results/library-store'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
 import { openAddHabit } from '../session/habits-asks'
 import { openOrchestrator, openSession, setView } from '../session/navigation'
-import { openHealthCheck, openSettings } from '../settings/settings-window'
+import { openHealthCheck, openSettings, openSettingsSearch } from '../settings/settings-window'
 import { openFirstRun } from '../shell/first-run-store'
 import type { ShellView } from '../shell/Toolbar'
 import { openView, VIEW_BUTTONS } from '../shell/views'
@@ -501,6 +501,18 @@ function viewCommands({ view, project, projects, layoutNodes, tagFilter }: Comma
     keys: ['settings', 'preferences', 'options'],
     run: () => {
       openSettings()
+      return undefined
+    },
+  })
+  // The same window with the focus in its search field (worfy-polish ticket 555).
+  commands.push({
+    id: 'settings-search',
+    group: 'View',
+    title: 'Search settings',
+    detail: 'Find a setting by its name or description',
+    keys: ['search settings', 'find setting'],
+    run: () => {
+      openSettingsSearch()
       return undefined
     },
   })
