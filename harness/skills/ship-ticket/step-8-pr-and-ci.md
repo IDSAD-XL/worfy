@@ -18,7 +18,7 @@ session that opens the PR itself writes it now. A PR that only adds or changes p
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create` when `F code_stories.pr` prints `on` and the story is not on the branch yet: where it lies, what it says, how `story-check` checks it.
 
 ```bash
-gh pr create --fill
+git push -u origin HEAD:<branch> && gh pr create --fill; echo "EXIT=$?"   # without a terminal gh pushes nothing itself
 gh pr view <N> --json mergeStateStatus
 ```
 
