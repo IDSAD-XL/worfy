@@ -20,8 +20,11 @@ resized by its handles, down to 360 by 200.
 address, also on the one the bar already shows. An address without `://` gets `https://`. A `scheme://`
 other than `http` or `https`, text with spaces, or an address that still makes no valid URL is refused and the bar is
 marked invalid. Esc leaves the bar as it was and does nothing else. A new Browser has no address and shows an empty
-page. The address a page reaches, by a link or by the bar, is kept
-in the Node, so the bar shows it and a restart opens it again. This is not a step of ⌘Z. Back and Forward are inactive
+page. The address a page reaches, by a link, a redirect or the bar, is kept
+in the Node, so the bar shows it and a restart opens it again. An address that gives no page, such as a download, leaves
+the page and the bar on the address before; one whose server refuses stays in the bar, over the error page. Text typed and
+not sent yet stays while the page moves on by itself, and while another app is in front; it goes with Esc or a click
+elsewhere. This is not a step of ⌘Z. Back and Forward are inactive
 at the ends of the page's history. All three are inactive while this window has no ready page of the Browser, which
 includes a frame that shows frames from another window.
 

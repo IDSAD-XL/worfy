@@ -3,6 +3,7 @@
 // main says it is within it again; «Unsaved changes» likewise. Drawn in React Flow in jsdom with the
 // real frame and the real store of lives (src/renderer/browser/lives.ts); main (ipc) is faked.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFollowBrowserLives } from '../../src/renderer/browser/lives'
@@ -53,6 +54,40 @@ const apply = async (op: LayoutOpInput): Promise<string | undefined> => {
   await new Promise((resolve) => setTimeout(resolve, 5))
   main.did.push(`${op.op} ${JSON.stringify('data' in op ? op.data : null)}`)
   return main.refused
+}
+
+const TYPES = { browser: BrowserNode }
+
+/** A Browser over a Layout of its own: `patchData` changes its address, as main's answer does; `setUrl` is a navigation the Browser layer writes. */
+function drawKept(applied: (op: LayoutOpInput, setUrl: (url: string) => void) => Promise<string | undefined>): { setUrl: (url: string) => void } {
+  const kept = { setUrl: (_url: string): void => undefined }
+  function Canvas() {
+    const [url, setUrl] = useState(ADDRESS)
+    kept.setUrl = setUrl
+    const [ops] = useState(() => ({ apply: (op: LayoutOpInput) => applied(op, setUrl) }))
+    const node: LayoutNode = { id: 'browser-1', kind: 'browser', x: 0, y: 0, w: 640, h: 440, hidden: false, locked: false, pinned: false, tags: [], data: { profile: PROFILE, url } }
+    return (
+      <LayoutOpsContext.Provider value={ops}>
+        <ReactFlowProvider>
+          <Lives />
+          <ReactFlow nodes={[{ id: node.id, type: 'browser', position: { x: 0, y: 0 }, data: { node } }]} edges={[]} nodeTypes={TYPES} />
+        </ReactFlowProvider>
+      </LayoutOpsContext.Provider>
+    )
+  }
+  render(
+    <div style={{ width: 800, height: 600 }}>
+      <Canvas />
+    </div>,
+  )
+  return kept
+}
+
+/** The address bar, once it can be typed in. */
+async function addressBar(): Promise<HTMLInputElement> {
+  const bar = await screen.findByLabelText<HTMLInputElement>('Address')
+  await waitFor(() => expect(bar.readOnly).toBe(false))
+  return bar
 }
 
 function drawBrowser(): void {
@@ -135,6 +170,63 @@ describe('the marks on the frame of a Live Browser', () => {
     // Tried now, and refused: it is no whole address.
     fireEvent.keyDown(address, { key: 'Enter' })
     expect(address.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('the address bar shows the address the page is on after Back to the one it was typed over (worfy-polish ticket 536)', async () => {
+    main.lives = [life({})]
+    const kept = drawKept((op, setUrl) => {
+      if (op.op === 'patchData') setUrl(op.data.url as string)
+      return Promise.resolve(undefined)
+    })
+    const bar = await addressBar()
+    act(() => bar.focus())
+    fireEvent.change(bar, { target: { value: 'bank.example' } })
+    fireEvent.keyDown(bar, { key: 'Enter' })
+    await waitFor(() => expect(bar.value).toBe('https://bank.example/'))
+    act(() => kept.setUrl(ADDRESS))
+    expect(bar.value).toBe(ADDRESS)
+  })
+
+  it('the address bar shows the Node again once main has answered, also when the page is back on the older address by then or main refused (worfy-polish ticket 536)', async () => {
+    main.lives = [life({})]
+    let answer: (refused: string | undefined) => void = () => undefined
+    // The Node never showed the new address in between: both changes came in one render, or main refused.
+    drawKept(() => new Promise((resolve) => { answer = resolve }))
+    const bar = await addressBar()
+    act(() => bar.focus())
+    fireEvent.change(bar, { target: { value: 'bank.example' } })
+    fireEvent.keyDown(bar, { key: 'Enter' })
+    expect(bar.value).toBe('https://bank.example/')
+    await act(async () => answer('refused'))
+    expect(bar.value).toBe(ADDRESS)
+  })
+
+  it('a navigation of the page changes an address bar nothing was typed in, and keeps what was typed; so does another window in front (worfy-polish ticket 536)', async () => {
+    main.lives = [life({})]
+    const kept = drawKept(() => Promise.resolve(undefined))
+    const bar = await addressBar()
+    act(() => bar.focus())
+    act(() => kept.setUrl('https://kept.example/next'))
+    expect(bar.value).toBe('https://kept.example/next')
+    fireEvent.change(bar, { target: { value: 'half an addr' } })
+    act(() => kept.setUrl('https://kept.example/last'))
+    expect(bar.value).toBe('half an addr')
+    // The whole window loses the focus: a blur event, and the bar is still the document's active element.
+    fireEvent.blur(bar)
+    fireEvent.focus(bar)
+    expect(bar.value).toBe('half an addr')
+    act(() => bar.blur())
+    expect(bar.value).toBe('https://kept.example/last')
+  })
+
+  it('Enter on the address as it is opens it again (worfy-polish ticket 536)', async () => {
+    main.lives = [life({ live: false })]
+    drawKept(() => Promise.resolve(undefined))
+    const bar = await addressBar()
+    act(() => bar.focus())
+    fireEvent.keyDown(bar, { key: 'Enter' })
+    await waitFor(() => expect(main.did).toEqual([WAKE]))
+    expect(bar.getAttribute('aria-invalid')).toBe('false')
   })
 
   it('«Unsaved changes» while its page has a beforeunload handler; no mark on an Asleep frame', async () => {
