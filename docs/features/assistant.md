@@ -180,7 +180,7 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 
 - It is written only while the Summary tab can be seen and something changed since the last text: an answer of the
   user, a new item or one that closed, the end of a turn or of a Run, a Ticket, a run of a Schedule. What an agent
-  writes while it still works is no change. With another tab, another section of the sidebar, a hidden sidebar or window, or nothing changed
+  writes while it still works is no change. With another tab, another section of the sidebar, a collapsed or hidden sidebar, a hidden window, or nothing changed
   there is no request.
 - A change marks the whole text "Updating…" at once, above it; the old text stays, muted with its labels, until the new one takes its place.
   The request goes 3 seconds after the last change, so several changes give one, 15 seconds after the first at the

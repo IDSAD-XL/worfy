@@ -1,13 +1,17 @@
-// Whether the sidebar is shown. The app settings keep two answers (src/shared/settings/app-settings.ts):
+// Whether the sidebar is open. The app settings keep two answers (src/shared/settings/app-settings.ts):
 // `sidebar.visible.normal` for the normal view and `sidebar.visible.focus` for focus mode. The one
 // that counts is the one of what the window shows now (focus/focus-state.ts), and a switch writes
-// that one alone: hiding the sidebar in focus mode leaves it shown on the Canvas. Like every app
+// that one alone: hiding the sidebar in focus mode leaves it open on the Canvas. Like every app
 // setting they outlive the window and are the same in every window of this Machine.
 //
-// Three things switch it, all through the same function: the button at the top of the sidebar, which
-// is in the toolbar while the sidebar is hidden (worfy-polish ticket 94), the same button in the focus
-// mode bar, and View ▸ Toggle Sidebar of the app menu (Cmd/Ctrl+B), which reaches the window as
-// `menu.command`.
+// What a `false` means differs (worfy-polish ticket 554): in the normal view the sidebar collapses to
+// its rail, so the sections' icons and their numbers stay on screen; in focus mode, which is for a clear
+// screen, it goes away whole.
+//
+// Four things switch it, all through the same function: the button at the top of the sidebar, which
+// is in the toolbar while the sidebar is collapsed (worfy-polish ticket 94), the icons of the rail in the
+// normal view (Sidebar.tsx), the same button in the focus mode bar, and View ▸ Toggle Sidebar of the app
+// menu (Cmd/Ctrl+B), which reaches the window as `menu.command`.
 import { createElement, useCallback, useEffect, type ReactElement } from 'react'
 import { create } from 'zustand'
 import { underFocusCover } from '../focus/cover'
@@ -46,14 +50,18 @@ function ask(mode: SidebarMode, visible: boolean): void {
     if (mine !== asks[mode]) return
     // Saved: the settings say it now, and a switch made in another window is followed again.
     if (refused === undefined) useAsked.setState({ [mode]: null })
-    else console.error(`appSettings.set failed, the sidebar stays ${visible ? 'shown' : 'hidden'} in this window only:`, refused)
+    else console.error(`appSettings.set failed, the sidebar stays ${visible ? 'open' : mode === 'focus' ? 'hidden' : 'collapsed'} in this window only:`, refused)
   })
 }
 
+/** How much of the sidebar is on screen: all of it, its rail alone (the normal view), or nothing (focus mode). */
+export type SidebarState = 'visible' | 'collapsed' | 'hidden'
+
 export interface SidebarVisibility {
-  /** Whether the sidebar is shown in what the window shows now. */
+  /** Whether the whole sidebar, its panel too, is shown in what the window shows now. */
   visible: boolean
-  /** Hides or shows it there, and saves that. */
+  state: SidebarState
+  /** Collapses or opens it there (hides or shows it, in focus mode), and saves that. */
   toggle: () => void
 }
 
@@ -67,7 +75,8 @@ export function useSidebarVisibility(): SidebarVisibility {
     const now = sidebarMode()
     ask(now, !(useAsked.getState()[now] ?? saved[now]))
   }, [saved])
-  return { visible: asked ?? saved[mode], toggle }
+  const visible = asked ?? saved[mode]
+  return { visible, state: visible ? 'visible' : mode === 'focus' ? 'hidden' : 'collapsed', toggle }
 }
 
 /**
@@ -86,11 +95,11 @@ export interface SidebarToggleProps {
   className: string
 }
 
-/** Marks the button for the shell, which gives it the focus when the sidebar goes away with the focus in it. */
+/** Marks the button for the shell, which gives it the focus when the button that had it goes away (AppShell.tsx). */
 export const SIDEBAR_TOGGLE_SELECTOR = '[data-sidebar-toggle]'
 
 /**
- * Gives the keyboard focus to the button on screen that hides or shows the sidebar: for a focus whose own element went
+ * Gives the keyboard focus to the button on screen that switches the sidebar: for a focus whose own element went
  * away with the sidebar. Not to one under focus mode's layer, where the toolbar is inert.
  */
 export function focusSidebarToggle(within: ParentNode): void {
@@ -98,16 +107,24 @@ export function focusSidebarToggle(within: ParentNode): void {
   toggle?.focus({ preventScroll: true })
 }
 
+/** Whether `element` is off the page or in a part that is only hidden: the panel of a collapsed sidebar stays mounted. */
+export function outOfSight(element: Element): boolean {
+  return !element.isConnected || element.closest('[hidden]') !== null
+}
+
 /**
  * For a window the shell draws while `open`. It gives the focus back to what opened it (theme/kit/Dialog.tsx); when that
- * went away meanwhile, with the Sidebar or with its row, the focus falls to the page. It goes then to the window that is
- * still open under this one, or without one to the button of the Sidebar.
+ * went away meanwhile, with the panel of the Sidebar or with its row, the focus falls to the page. It goes then to the
+ * window that is still open under this one, or without one to the button of the Sidebar.
  */
 export function useFocusAfterWindow(open: boolean): void {
   useEffect(() => {
     if (!open) return
     return () => {
-      if (document.activeElement !== document.body) return
+      const active = document.activeElement
+      // A row of a collapsed sidebar is on the page still, and may hold the focus until the next frame.
+      const lost = active === null || active === document.body || (active.closest('.w-sidebar') !== null && outOfSight(active))
+      if (!lost) return
       const under = [...document.querySelectorAll<HTMLElement>(`[${KIT_DIALOG_ATTRIBUTE}]`)].at(-1)
       if (under === undefined) focusSidebarToggle(document)
       else under.focus({ preventScroll: true })
@@ -115,9 +132,13 @@ export function useFocusAfterWindow(open: boolean): void {
   }, [open])
 }
 
-/** The button that hides and shows the sidebar: the same in the sidebar, in the toolbar and in the focus mode bar. */
+/**
+ * The button that switches the sidebar: the same in the sidebar, in the toolbar and in the focus mode bar. Its name
+ * says what a press does: the normal view collapses the sidebar to its rail, focus mode hides it whole.
+ */
 export function SidebarToggle({ visible, onToggle, className }: SidebarToggleProps): ReactElement {
-  const name = visible ? 'Hide sidebar' : 'Show sidebar'
+  const focusMode = useFocusState((state) => state.active)
+  const name = focusMode ? (visible ? 'Hide sidebar' : 'Show sidebar') : visible ? 'Collapse sidebar' : 'Expand sidebar'
   const button = createElement(
     'button',
     {

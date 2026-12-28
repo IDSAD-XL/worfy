@@ -90,7 +90,7 @@ folders in one process.
 Both windows then say `Linked with <name>`, and each Machine lists the other under Machines. The link works both ways,
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
-Hiding the sidebar (⌘B) leaves the window open with the address and the code typed in it.
+Collapsing the sidebar (⌘B) leaves the window open with the address and the code typed in it.
 
 **The addresses.** The window shows this Machine's local-network addresses and its Tailscale ones, which have a mark.
 While "Link through Tailscale" is off the server takes nobody over those: they come last, and the tooltip of the mark
