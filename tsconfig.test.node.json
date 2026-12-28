@@ -50,6 +50,8 @@
     "src/renderer/session/quote-comments.ts",
     "src/renderer/session/row-window.ts",
     "src/renderer/integrations/cost.ts",
+    "insights-server/src/**/*.ts",
+    "insights-server/test/d1.ts",
     "test/app-url.ts",
     "test/asar.ts",
     "test/live-sessions.ts",

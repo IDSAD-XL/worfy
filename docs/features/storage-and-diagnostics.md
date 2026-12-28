@@ -379,6 +379,11 @@ A text that could not be cleaned is left out, and so are the lines of a time whe
 words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
 different texts of one label are counted in a minute.
 
+The server that takes the Reports is in the folder `insights-server/` of the repository, not in the app: a Cloudflare Worker
+with a database. It is not deployed yet, and worfy does not send to it. It takes at most 64 KB at a time and 50 requests a day
+from one computer, keeps a Report for 90 days and the sums of a day for 400, and stores no IP address. What the developer does
+once by hand to start it is a numbered list in [its README](../../insights-server/README.md).
+
 #### A failed start
 
 The window is titled "worfy could not start". It has four parts: the step that failed and what that step was doing, the
@@ -603,6 +608,7 @@ neither write a line nor record a profile.
 | `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
 | `src/main/insights/clean.ts`, `src/main/insights/names.ts`, `src/main/insights/worfy-words.ts` | What is taken out of a text, where the names come from, and the words that are worfy's own. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
+| `insights-server/src/index.ts`, `insights-server/src/store.ts` | The server that takes the Reports: the checks of a request, and its database. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
 | `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
@@ -642,6 +648,7 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
 - `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on several computers, under names that are
   words of worfy's own, and in two builds; the limits.
+- `test/contract/insights-server.test.ts`: what the server takes, refuses, stores and deletes, over a stand-in for its database.
 - `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
 - `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
   before the first window.

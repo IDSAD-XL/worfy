@@ -1,4 +1,4 @@
-// scripts/check-cyrillic.mjs: no Cyrillic in the code of src/, scripts/, test/ and harness/. It has
+// scripts/check-cyrillic.mjs: no Cyrillic in the code of src/, scripts/, test/, harness/ and insights-server/. It has
 // two halves: an ESLint rule for the JS and TS files that `eslint .` reads, and a command for the
 // files ESLint does not read — shell scripts, extensionless scripts and the Markdown of harness/.
 // Comments are English everywhere. Cyrillic outside comments is allowed in test/fixtures/, in test
@@ -183,6 +183,14 @@ describe('the command (files ESLint does not read)', () => {
     const r = run(tree({ 'harness/hooks/a.sh': '#!/bin/bash\n# комментарий\necho ok\n' }))
     expect(r.lines).toEqual(['harness/hooks/a.sh:2'])
     expect(r.status).toBe(1)
+  })
+
+  it('reads insights-server/ as code: its scripts by the command, its TypeScript by the rule', async () => {
+    const files = { 'insights-server/deploy.sh': '#!/bin/bash\n# комментарий\n', 'insights-server/src/a.ts': "// Проба\nexport const a = 'да'\n" }
+    expect(run(tree(files)).lines).toEqual(['insights-server/deploy.sh:2'])
+    expect(await eslintErrors(tree(files))).toEqual(['insights-server/src/a.ts:1', 'insights-server/src/a.ts:2'])
+    const [result] = await new ESLint({ cwd: REPO }).lintText('// Проба\nexport const a = 1\n', { filePath: join(REPO, 'insights-server', 'src', 'zz-cyrillic-probe.ts') })
+    expect((result?.messages ?? []).filter((m) => m.ruleId === 'worfy/no-cyrillic').map((m) => m.line)).toEqual([1])
   })
 
   it('exits 0 on a clean tree and on the same line in test/fixtures/', () => {

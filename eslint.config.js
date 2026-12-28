@@ -26,9 +26,16 @@ const forbiddenLayers = {
   renderer: ['main', 'preload'],
   'card-runtime': ['main', 'preload'],
   shared: ['main', 'preload', 'renderer'],
+  // The insights server runs in the Workers runtime at Cloudflare (worfy-insights ticket 04): no Node module, and of the
+  // app only src/shared, the schema of the Reports.
+  'insights-server': ['main', 'preload', 'renderer', 'card-runtime'],
 }
 
+const serverDir = resolve(root, 'insights-server', 'src')
+
 const layerOf = (file) => {
+  const inServer = relative(serverDir, file)
+  if (!inServer.startsWith('..') && !isAbsolute(inServer)) return 'insights-server'
   const rel = relative(srcDir, file)
   if (rel.startsWith('..') || isAbsolute(rel)) return undefined
   return rel.split(sep)[0]
@@ -37,24 +44,25 @@ const layerOf = (file) => {
 const processBoundary = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep src/renderer, src/card-runtime and src/shared off Electron, Node and the main process' },
+    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared and insights-server/src off Electron, Node and the main process' },
     schema: [],
     messages: {
       electron:
-        "src/{{layer}} must not import '{{source}}': only src/main and src/preload run where Electron is available.",
-      node: "src/{{layer}} must not import the Node module '{{source}}': only src/main and src/preload run under Node.",
-      layer: "src/{{layer}} must not import from src/{{target}} ('{{source}}'): that crosses a process boundary.",
+        "{{place}} must not import '{{source}}': only src/main and src/preload run where Electron is available.",
+      node: "{{place}} must not import the Node module '{{source}}': only src/main and src/preload run under Node.",
+      layer: "{{place}} must not import from src/{{target}} ('{{source}}'): that crosses a process boundary.",
     },
   },
   create(context) {
     const layer = layerOf(context.filename)
     const forbidden = forbiddenLayers[layer]
     if (!forbidden) return {}
+    const place = layer === 'insights-server' ? 'insights-server/src' : `src/${layer}`
 
     const check = (sourceNode) => {
       if (!sourceNode || sourceNode.type !== 'Literal' || typeof sourceNode.value !== 'string') return
       const source = sourceNode.value
-      const data = { layer, source }
+      const data = { place, source }
       if (source === 'electron' || source.startsWith('electron/')) {
         context.report({ node: sourceNode, messageId: 'electron', data })
       } else if (source.startsWith('node:') || nodeBuiltins.has(source) || nodeBuiltins.has(source.split('/')[0])) {
@@ -91,8 +99,8 @@ export default defineConfig(
     // .claude/worktrees/ holds other tickets' checkouts: never lint them from here.
     // ZzVitestProbe* is a probe file an older discovery test left in src/ (ADR-0036).
     // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
-    // of the runs wrote, as they left it.
-    ignores: ['node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
+    // of the runs wrote, as they left it. .cloudflare/ is what `cf` generates in insights-server/.
+    ignores: ['**/.cloudflare/**', 'node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
   },
   {
     // Every file has the plugin, also one no local rule checks: its version is part of the key of the lint cache.
@@ -122,6 +130,12 @@ export default defineConfig(
     files: ['harness/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, ...globals.commonjs } },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['insights-server/src/**/*.ts'],
+    languageOptions: { globals: globals.serviceworker },
+    plugins: { worfy },
+    rules: { 'worfy/process-boundary': 'error' },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}', 'test/**/*.tsx'],
@@ -202,7 +216,7 @@ export default defineConfig(
   {
     // No Cyrillic in code (scripts/check-cyrillic.mjs says where it is allowed); the same script
     // checks the shell, extensionless and Markdown files ESLint does not read.
-    files: ['src/**', 'scripts/**', 'test/**', 'harness/**'],
+    files: ['src/**', 'scripts/**', 'test/**', 'harness/**', 'insights-server/**'],
     plugins: { worfy },
     rules: { 'worfy/no-cyrillic': 'error' },
   },
