@@ -5,7 +5,7 @@
 // rules from dislikes. Over the real renderer IPC client and a fake preload of this
 // Machine: a choice goes to main as its channel and its fields; what main keeps is checked in
 // test/contract/assistant-settings.test.ts and test/unit/assistant-settings-panel.test.ts.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -381,5 +381,25 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     expect(rule.textContent).toContain('Do not show Slack mention items in shop')
     fireEvent.click(within(rule).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(sent('assistant.forgetRule')).toEqual([{ ruleId: 'rule-1' }]))
+  })
+  // worfy-polish ticket 530.
+  it('Delete gives the focus to Delete of the next rule, and after the last one to the tab', async () => {
+    const rules = [1, 2].map((n) => ({ id: `rule-${n}`, text: `Rule ${n}`, duty: 'source:slack', createdAt: NOW }))
+    const shown = panel({ rules })
+    await mount(appSettings(), shown)
+    const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+    tab('Memory')
+    const deletes = (): HTMLElement[] => screen.queryAllByRole('button', { name: 'Delete' })
+    /** Main tells of the change, and the window reads its view again. */
+    const left = async (count: number): Promise<void> => {
+      shown.rules = rules.slice(rules.length - count)
+      act(() => useAssistant.setState({ view: { summary: {} } as never }))
+      await waitFor(() => expect(deletes()).toHaveLength(count))
+    }
+    act(() => deletes()[0]!.focus())
+    await left(1)
+    expect(document.activeElement).toBe(deletes()[0])
+    await left(0)
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Memory' }))
   })
 })
