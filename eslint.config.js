@@ -9,10 +9,12 @@ import jsxA11y from 'eslint-plugin-jsx-a11y'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 import { noCyrillic } from './scripts/check-cyrillic.mjs'
+import { lintVersion } from './scripts/eslint-cache-version.mjs'
 import { effectCleanup } from './scripts/eslint-effect-cleanup.mjs'
 import { ownFields } from './scripts/eslint-own-fields.mjs'
 
-const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), 'src')
+const root = dirname(fileURLToPath(import.meta.url))
+const srcDir = resolve(root, 'src')
 const nodeBuiltins = new Set(builtinModules)
 
 // Process boundaries (spec.md, the section on where things live). Code in these layers runs outside the main
@@ -80,8 +82,9 @@ const processBoundary = {
 // The message of the rule that keeps Base UI inside the kit (ADR-0106).
 const BASE_UI_ONLY_IN_KIT = 'Base UI is imported only under src/renderer/theme/kit/ (ADR-0106): take the kit wrapper instead.'
 
-// One plugin object for the local rules: flat config refuses a plugin name defined twice.
-const worfy = { rules: { 'process-boundary': processBoundary, 'no-cyrillic': noCyrillic, 'effect-cleanup': effectCleanup, 'own-fields': ownFields } }
+// One plugin object for the local rules: flat config refuses a plugin name defined twice. Its version voids the cache
+// of `pnpm lint` when a rule changes (scripts/eslint-cache-version.mjs).
+const worfy = { meta: { name: 'worfy', version: lintVersion(root) }, rules: { 'process-boundary': processBoundary, 'no-cyrillic': noCyrillic, 'effect-cleanup': effectCleanup, 'own-fields': ownFields } }
 
 export default defineConfig(
   {
@@ -90,6 +93,10 @@ export default defineConfig(
     // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
     // of the runs wrote, as they left it.
     ignores: ['node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
+  },
+  {
+    // Every file has the plugin, also one no local rule checks: its version is part of the key of the lint cache.
+    plugins: { worfy },
   },
   js.configs.recommended,
   tseslint.configs.recommended,
