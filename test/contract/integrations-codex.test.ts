@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
-import { IntegrationProxy } from '../../src/main/integrations/proxy'
+import { CALL_TIMEOUT_MS, IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import type { CanvasBinding } from '../../src/main/mcp/canvas-server'
 import { startMcpHttpEndpoint, type McpHttpEndpoint } from '../../src/main/mcp/http-server'
@@ -247,9 +247,18 @@ describe('a Codex Session of the Project', () => {
     const session = await startSession(resolver())
     expect(Object.keys(session.servers).sort()).toEqual(['jira-client-a', 'jira-client-b', 'linear', CANVAS_SERVER_NAME])
     for (const name of ['jira-client-a', 'jira-client-b', 'linear']) {
-      expect(session.servers[name]).toEqual({ url: `http://127.0.0.1:${endpoint.port}/mcp/${name}`, bearer_token_env_var: MCP_TOKEN_ENV })
+      expect(session.servers[name]).toMatchObject({ url: `http://127.0.0.1:${endpoint.port}/mcp/${name}`, bearer_token_env_var: MCP_TOKEN_ENV })
     }
     expect(session.token).not.toBe('')
+  })
+
+  it('Codex waits for a tool of an Integration longer than the proxy does, and asks about its calls as before', async () => {
+    const session = await startSession(resolver())
+    for (const name of ['jira-client-a', 'jira-client-b', 'linear']) {
+      const { tool_timeout_sec: wait, ...rest } = session.servers[name] as unknown as Record<string, unknown>
+      expect(wait).toBeGreaterThan(CALL_TIMEOUT_MS / 1000)
+      expect(Object.keys(rest).sort()).toEqual(['bearer_token_env_var', 'url'])
+    }
   })
 
   it('two Integrations on one address of the service are two names, each answering with its own data', async () => {
