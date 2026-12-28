@@ -186,6 +186,8 @@ silent|pushd +1; git commit
 silent|cd -; git commit
 silent|cd "\$UNKNOWN_DIR"; cd x; git commit
 CASES
+expect "folder: a cd inside ( … ) holds to its end -> deny" deny "$T/none" "(cd ~/s; (cd ~/f; ls); git commit -m 'Ticket 05')" 'Ticket 05'
+expect "folder: a cd inside ( … ) into another project holds to its end -> allow" allow "$S" "(cd ~/f; (cd ~/s; ls); git commit -m 'Ticket 05')"
 while IFS='|' read -r from c; do
     dir="$T/none"; [ "$from" = full ] && dir="$F"; [ "$from" = silent ] && dir="$S"
     expect "folder: from $from: $c -> allow" allow "$dir" "$c -m 'Ticket 05'"
