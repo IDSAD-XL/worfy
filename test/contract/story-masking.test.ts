@@ -208,10 +208,10 @@ describe('a story made with Masking on', () => {
   it('a text cut to the size of a request ends before the line that was cut: no half of a value goes', async () => {
     const cut = [...'x'.repeat(200)].map((_, at) => `line ${String(at)}`).join('\n')
     const { CUT_NOTE } = await import('../../src/main/stories/by-button')
-    const input: StoryInput = { kind: 'pr', header: { title: 'Cart', epic: null, ticket: null, pr: 212, language: 'en', commit: head }, diff, prText: `${cut}\ntoken: ${TOKEN.slice(0, 12)}${CUT_NOTE}`, ticket: null, verdicts: [] }
+    const input: StoryInput = { kind: 'pr', header: { title: 'Cart', epic: null, ticket: null, pr: 212, language: 'en', commit: head }, diff, prText: `${cut}\nAsk ${EMAIL.slice(0, 8)}${CUT_NOTE}`, ticket: null, verdicts: [] }
     await builder(() => ALL).build({ storyId: 's1', projectId: 'p1', folder: root, vendor: 'claude', input }, () => undefined)
     expect(requests[0]!.prompt).toContain('line 199')
-    expect(requests[0]!.prompt).not.toContain(TOKEN.slice(0, 12))
+    expect(requests[0]!.prompt).not.toContain(EMAIL.slice(0, 8))
   })
 
   it('files too many for a request are named and left out, the smaller ones given', async () => {
@@ -338,10 +338,12 @@ describe('a bad placeholder does not cost the story', () => {
   it('Stop during the repeat stops the build: nothing is kept', async () => {
     const making = maker(() => ALL)
     model = (_prompt, at) => {
-      if (at > 0) expect(making.stop('s1')).toBe(true)
-      return answer([step({ whyHere: 'for ‹SECRET_77›' })])
+      if (at === 1) expect(making.stop('s1')).toBe(true)
+      return answer([step({ whyHere: 'for ‹SECRET_77›' }), step({ whyHere: 'for ‹SECRET_78›' })])
     }
     expect((await making.make({ storyId: 's1', projectId: 'p1', target: PR }, () => undefined)).outcome).toEqual({ status: 'stopped' })
+    // The second step does not ask any more.
+    expect(requests).toHaveLength(2)
     expect(existsSync(storiesPath(dataDir))).toBe(false)
   })
 })
