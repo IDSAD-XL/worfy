@@ -1258,6 +1258,15 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
     expect(w.shown[0]!.note).toMatchObject({ projectRoot: ROOT, ticket: { epic: 'worfy-link', num: 16 } })
   })
 
+  it('a Ticket that already waited with a question and a check gives none at the first read after an Update, nor when a check of it is passed (worfy-polish ticket 565)', () => {
+    const w = waits()
+    const check = { index: 1, text: 'The list opens', checked: false, manual: true, needs: null, evidence: [], errors: [], line: 9, state: 'not-verified' as const, reason: 'no evidence' }
+    const both: Ticket = { ...owner('worfy-link', 16, 'acceptance'), question: 'Which store?', evidence: [check] }
+    w.notices.read(ROOT, model([both]))
+    w.notices.read(ROOT, delta([{ ...both, evidence: [{ ...check, checked: true }] }]))
+    expect(w.shown).toEqual([])
+  })
+
   it('a `Waits: owner` left in a Ticket set to open or done by hand gives none; blocked with it, it does (worfy-polish ticket 543)', () => {
     const w = waits()
     w.notices.read(ROOT, model([ticket('worfy-link', 16), ticket('worfy-link', 17)]))

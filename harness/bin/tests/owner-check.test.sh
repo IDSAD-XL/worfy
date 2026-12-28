@@ -222,6 +222,10 @@ for sh in "${SHELLS[@]}"; do
     closes 'somebody claimed' no 16 x 'Status: claimed 2026-11-20T00:00Z' 'Blocked by: 01'
     closes 'blocked on somebody else' no 17 x 'Status: blocked 2026-11-20T00:00Z' 'Blocked reason: a key' 'Waits: team' 'Blocked by: 01'
     closes 'whose blocker is not done' no 18 x 'Status: open' 'Blocked by: 01, 02'
+    # A Pass is no answer: `ticket done` would take the question out of the ticket.
+    closes 'with a question to the owner' no 20 x 'Status: blocked 2026-11-20T00:00Z' 'Blocked reason: two stores fit' 'Waits: owner' 'Question: Which store?' 'Blocked by: 01'
+    [[ "$out" == *"note: a-$sh 20 is not closed: its Question: still waits"* ]] && grep -qx 'Question: Which store?' "$I/20-accept.md" \
+        && ok "$sh: the question stays in the ticket, with a note" || bad "$sh: the question of the ticket: [$out]"$'\n'"$(cat "$I/20-accept.md")"
     # A ticket that cannot be closed stays open, with a note, and the decision is recorded all the same.
     closes 'without a "Blocked by:" line' no 19 x 'Status: open'
     [[ "$out" == *"note: a-$sh 19 is not closed: it has no \"Blocked by:\" line"* ]] && ok "$sh: a ticket without a Blocked by line gets a note" || bad "$sh: no note for a ticket without a Blocked by line: [$out]"

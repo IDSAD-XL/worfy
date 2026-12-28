@@ -90,6 +90,7 @@ describe('which Epic is offered', () => {
     ['an acceptance Ticket with a branch', [built(), acceptance({ branch: 'shop/02' })]],
     ['an acceptance Ticket somebody claimed', [built(), acceptance({ state: 'work' })]],
     ['an acceptance Ticket blocked on a team', [built(), acceptance({ state: 'blocked', waits: 'team' })]],
+    ['an acceptance Ticket that asks the owner a question', [built(), acceptance({ state: 'blocked', waits: 'owner', question: 'Does the Epic go on?' })]],
     ['an acceptance Ticket whose blocker is not done', [built(), acceptance({ blockedNums: [1, 3] }), ticket(3, 'open', [item(1, '(manual) The badge counts')], { blockedNums: [1] })]],
     ['a Ticket done only in its worktree branch', [built({ fromBranch: 'shop/01', mainState: 'open' } as Partial<Ticket>), acceptance()]],
     ['an open rework Ticket', [built(), acceptance(), ticket(3, 'open', [item(1, '(manual) The panel shows the list')], { slug: 'rework-01-item-1', title: 'Rework of shop 01, item 1' })]],

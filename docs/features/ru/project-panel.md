@@ -117,6 +117,10 @@ Project panel открывается на Work; после окна Subagent-а 
 | Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules, на этом Schedule |
 | Accept | Ready to check из Acceptance | Один Ask на всю группу, «N checks are ready» | Вид Acceptance, на первой из них |
 
+Ticket с `Question:` и с проверкой в Ready to check даёт обе строки: свой Question и проверку в «N checks are ready». Ответ
+убирает Question и оставляет проверку, Pass и Fail — наоборот. `Action:` или один `Blocked reason:` рядом с проверкой своей
+строки не даёт: чаще всего это и есть сама проверка.
+
 Вопросы и запросы разрешения идут первыми, старшие первыми. Update first, Failed, In work и Older из
 [Acceptance](acceptance.md) — не Ask-и.
 
@@ -197,7 +201,8 @@ Needs you, то же число, что показывает вкладка Work
 
 - pull request-ы, которым нужны вы, — один Ask, а не по одному на pull request;
 - Ticket считается, только когда он заблокирован и ждёт вас (`Waits: owner`); Ticket, который ждёт team или другую
-  Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline;
+  Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline. Его вопрос — один Ask, а его
+  проверки считаются вместе с остальными из Ready to check, одним Ask-ом на все;
 - вопросы и запросы разрешения Session-ов, Ask-и Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
   Ready to check из Acceptance в него входят.
 

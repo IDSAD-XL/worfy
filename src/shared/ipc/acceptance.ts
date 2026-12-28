@@ -1,6 +1,6 @@
 // The `acceptance` domain (worfy-acceptance ticket 01): the checks that wait for the owner in every Project of the
 // Machine, in one answer and in groups — the manual items of the Tickets' done sections that have no `[x]` and are not
-// verified, and the Tickets blocked with `Waits: owner` that have none. main keeps one service for all of it
+// verified, and the Tickets blocked with `Waits: owner` that have none, or a `Question:` beside them. main keeps one service for all of it
 // (src/main/acceptance/service.ts) over the workflow hub, which watches the Ticket files; the renderer only draws
 // what it is sent. Read-only (ADR-0002, ADR-0005); the main process side is src/main/ipc/acceptance.ts.
 import { z } from 'zod'
@@ -12,7 +12,8 @@ import { eventChannel, invokeChannel } from './channels'
  * The groups, in the order the owner sees them (spec, "Groups"):
  *   ready   — Ready to check: the item waits and its change can be looked at (merged, or the Ticket waits for the owner);
  *   update  — Update first: the same, but the Stable copy is older than the change (the row's `stable` line says so);
- *   waits   — Waits for you: a Ticket blocked with `Waits: owner` and no item waiting: a decision, not a check;
+ *   waits   — Waits for you: a Ticket blocked with `Waits: owner` that asks a `Question:` or has no item waiting: a
+ *             decision, not a check;
  *   failed  — Failed: a manual item whose last Evidence line is `fail`;
  *   work    — In work: the item waits, and the change is not merged;
  *   older   — Older: items of Tickets closed more than 14 days ago (spec Q1).
@@ -100,6 +101,8 @@ export const acceptanceItemRowSchema = z.object({
 export const acceptanceTicketRowSchema = z.object({
   kind: z.literal('ticket'),
   ticket: acceptanceTicketSchema,
+  /** The `Question:` line, whole; absent without one, and from a worfy of before worfy-polish ticket 565. */
+  question: z.string().optional(),
 })
 
 export const acceptanceRowSchema = z.discriminatedUnion('kind', [acceptanceItemRowSchema, acceptanceTicketRowSchema])

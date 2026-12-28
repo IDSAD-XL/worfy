@@ -129,6 +129,34 @@ describe('acceptanceQueue', () => {
     expect(row).toMatchObject({ kind: 'ticket', ticket: { blockedReason: 'choose a name' } })
   })
 
+  it('a Ticket that waits for the owner with a Question: and a check gives both: its row in Waits for you and the check in its group (worfy-polish ticket 565)', () => {
+    const question = 'Which name?'
+    const both = (num: number, extra: Partial<Ticket> = {}): Ticket => ticket('e', num, 'blocked', [item(1), item(2, { manual: false }), item(3, { state: 'failed', reason: null, evidence: [line('owner-check', 'fail')] })], { waits: 'owner', question, options: ['A', 'B'], ...extra })
+    const groups = queue([project('p', [both(1)])])
+    expect(shape(groups)).toEqual({ ready: ['p e 01.1'], update: [], waits: ['p e 01'], failed: ['p e 01.3'], work: [], older: [] })
+    expect(groups.find((group) => group.group === 'waits')!.rows[0]).toMatchObject({ kind: 'ticket', question })
+
+    // A Pass takes its check alone; the question goes with the wait, and the checks stay.
+    const passed = both(1, { evidence: [item(1, { checked: true }), item(3)] })
+    expect(shape(queue([project('p', [passed])]))).toMatchObject({ ready: ['p e 01.3'], waits: ['p e 01'] })
+    const answered = both(1, { state: 'open', statusRaw: 'open', waits: null, question: null, options: [] })
+    expect(shape(queue([project('p', [answered])]))).toEqual({ ready: [], update: [], waits: [], failed: ['p e 01.3'], work: ['p e 01.1'], older: [] })
+    // Of a Ticket that waits for nobody or for another person, a question left in the header is not the owner's.
+    expect(shape(queue([project('p', [both(1, { waits: null }), both(2, { waits: 'team' })])])).waits).toEqual([])
+  })
+
+  it('an Action: or a bare Blocked reason: beside a check is the check itself, and gives no row of its own (worfy-polish ticket 565)', () => {
+    const groups = queue([
+      project('p', [
+        ticket('e', 1, 'blocked', [item(1)], { waits: 'owner', action: 'Open the Acceptance view and pass item 1' }),
+        ticket('e', 2, 'blocked', [item(1)], { waits: 'owner', blockedReason: 'the checks wait for the owner', question: ' ' }),
+        ticket('e', 3, 'blocked', [], { waits: 'owner', action: 'Create the key' }),
+      ]),
+    ])
+    expect(shape(groups)).toMatchObject({ ready: ['p e 01.1', 'p e 02.1'], waits: ['p e 03'] })
+    expect(groups.find((group) => group.group === 'waits')!.rows[0]).not.toHaveProperty('question')
+  })
+
   it('a Waiting Ticket — blocked without Waits:, for a release or a date (worfy-polish ticket 220) — is not Waits for you, with a question or without', () => {
     const groups = queue([
       project('p', [

@@ -292,6 +292,20 @@ describe('Needs you in the Project panel', () => {
     expect(section()).toBeNull()
   })
 
+  it('a Ticket with a question and a check has its Question and the line of the checks, both counted; the answer takes the Question alone out (worfy-polish ticket 565)', async () => {
+    const asked = { ...ticketAsk(), form: 'question' as const, text: 'Which folder?' }
+    await mount([asked, checks(1)])
+    expect(within(section()!).getByRole('heading', { name: /Needs you/ }).textContent).toBe('Needs you 2')
+    expect(screen.getByRole('tab', { name: 'Work, 2 need you' })).toBeTruthy()
+    expect(lines().map((each) => [each.getAttribute('data-kind'), within(each).getAllByRole('button')[0]!.querySelector('.w-needs-you__verb')?.textContent])).toEqual([
+      ['ticket', 'Question'],
+      ['checks', 'Accept'],
+    ])
+    emit('asks.changed', listOf([{ ...asked, sent: { at: NOW, state: 'sent' } }, checks(1)]))
+    expect(screen.getByRole('tab', { name: 'Work, 1 need you' })).toBeTruthy()
+    expect(lines()).toHaveLength(2)
+  })
+
   it('a folded panel shows the number on its strip, and says it to a screen reader', async () => {
     screenState.collapsed = true
     await mount([question('s-1', 'q-1'), pullRequests(2)])

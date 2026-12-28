@@ -115,6 +115,10 @@ waits. The Asks, in the order of the list:
 | Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view, on that Schedule |
 | Accept | Ready to check of Acceptance | One Ask for the whole group, "N checks are ready" | The Acceptance view, on the first of them |
 
+A Ticket with a `Question:` and with a check in Ready to check gives both lines: its Question, and the check in "N checks
+are ready". The answer takes the Question away and leaves the check, Pass and Fail the other way round. Beside a check
+an `Action:` or a bare `Blocked reason:` gives no line of its own: most often it is the check itself.
+
 The questions and permission requests come first, the oldest first. Update first, Failed, In work and Older of
 [Acceptance](acceptance.md) are not Asks.
 
@@ -190,7 +194,8 @@ you" and "N waits", and it counts something else:
 
 - the pull requests that need you are one Ask, not one per pull request;
 - a Ticket counts only when it is blocked and waits for you (`Waits: owner`); a Ticket that waits for the team or for
-  another Machine is no longer in the number, and the dot of the Pipeline button still shows it;
+  another Machine is no longer in the number, and the dot of the Pipeline button still shows it. Its question is one,
+  and its checks count with those of Ready to check, which are one Ask together;
 - the questions and permission requests of Sessions, the Resume Asks, a Product Session that waits, the Schedules that
   wait for you and Ready to check of Acceptance are in it.
 

@@ -14,7 +14,7 @@
 //   Resume  a Session cut off by a restart             → that Session (Continue)
 //   Resume  a Ticket with «unknown side effects»       → Autopilot («Checked, include»)
 //   Resume  a Schedule paused after three failed runs  → the Schedules view
-//   Answer  a Ticket of the group Waits for you        → the Orchestrator, in the owner's words
+//   Answer  a Ticket of the group Waits for you        → the Orchestrator, in the owner's words (its checks are in the last)
 //   Answer  a Product Session that ended its turn      → its Session
 //   Review  the PRs of Needs my review, Needs my answer, Needs a fix: one Ask → the Pull requests view
 //   Review  a Schedule that needs Accept               → the Schedules view

@@ -301,16 +301,19 @@ export function toggleGroup(group: AcceptanceGroupName): void {
   })
 }
 
-/** Selects the row of `target` (its item, or the Ticket's first row) and opens its group. False when the queue has none. */
+/**
+ * Selects the row of `target` and opens its group: its item; without one, the Ticket's own row in Waits for you, else its
+ * first item. False when the queue has none.
+ */
 export function focusAcceptance(target: { projectId: string; epic: string; num: number; item?: number }): boolean {
   const { state } = useAcceptanceStore.getState()
-  for (const group of state?.groups ?? []) {
-    const row = group.rows.find((each) => each.ticket.projectId === target.projectId && each.ticket.epic === target.epic && each.ticket.num === target.num && (target.item === undefined || (each.kind === 'item' && each.item.index === target.item)))
-    if (row === undefined) continue
-    useAcceptanceStore.setState((store) => ({ open: { ...store.open, [group.group]: true }, selected: rowKey(row), jump: true }))
-    return true
-  }
-  return false
+  const rows = (state?.groups ?? []).flatMap(({ group, rows: all }) =>
+    all.filter(({ ticket }) => ticket.projectId === target.projectId && ticket.epic === target.epic && ticket.num === target.num).map((row) => ({ group, row })),
+  )
+  const found = target.item === undefined ? (rows.find(({ row }) => row.kind === 'ticket') ?? rows[0]) : rows.find(({ row }) => row.kind === 'item' && row.item.index === target.item)
+  if (found === undefined) return false
+  useAcceptanceStore.setState((store) => ({ open: { ...store.open, [found.group]: true }, selected: rowKey(found.row), jump: true }))
+  return true
 }
 
 /** The view has shown the row the owner chose. */

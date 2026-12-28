@@ -58,10 +58,18 @@ function statusTime(at: string | null | undefined): number | null {
 export const blockedOnOwner = (ticket: Ticket): boolean => ticket.state === 'blocked' && whoWaits({ blocked: true, waits: ticket.waits }) === 'owner'
 
 /**
- * A Ticket of the group Waits for you: blocked on the owner, with no manual item that waits (such a Ticket's items go
- * to the groups of checks). The Asks of the Project panel take it too (src/shared/asks/asks.ts).
+ * Whether a Ticket waits for the owner's answer to its `Question:`. Neither a Pass on its checks nor "Accept by use" answers
+ * it (by-use.ts; the skill owner-check leaves such a Ticket open).
  */
-export const waitsForYou = (ticket: Ticket): boolean => blockedOnOwner(ticket) && !(ticket.evidence ?? []).some(itemWaitsForOwner)
+export const asksQuestion = (ticket: Ticket): boolean => blockedOnOwner(ticket) && (ticket.question ?? '').trim() !== ''
+
+/**
+ * A Ticket of the group Waits for you: blocked on the owner, with a `Question:` or with no manual item that waits. One
+ * with both has its row here and its items in the groups of checks (worfy-polish ticket 565). An `Action:` or a bare
+ * `Blocked reason:` beside such an item is most often the check itself ("Open Acceptance and pass item 2"), so it gives no
+ * row of its own. The Asks of the Project panel take the same Tickets (src/shared/asks/asks.ts).
+ */
+export const waitsForYou = (ticket: Ticket): boolean => asksQuestion(ticket) || (blockedOnOwner(ticket) && !(ticket.evidence ?? []).some(itemWaitsForOwner))
 
 /** A Ticket done in the checkout: its change is merged. */
 const merged = (ticket: Ticket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
@@ -90,7 +98,8 @@ const ticketOf = (project: QueueProject, ticket: Ticket): AcceptanceTicket => ({
 
 /**
  * The queue of `projects`: every group of ACCEPTANCE_GROUPS in that order, an empty one too. Inside a group the rows
- * go by Project (in the order given), Epic, Ticket number and item number; a Ticket of Waits for you is one row.
+ * go by Project (in the order given), Epic, Ticket number and item number; a Ticket of Waits for you is one row, beside
+ * the rows of its items when it has both.
  */
 export function acceptanceQueue(projects: readonly QueueProject[], options: QueueOptions): AcceptanceGroup[] {
   const rows = new Map<AcceptanceGroupName, { order: [number, string, number, number]; row: AcceptanceRow }[]>(ACCEPTANCE_GROUPS.map((group) => [group, []]))
@@ -98,10 +107,11 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
     for (const ticket of project.model.tickets) {
       const items = ticket.evidence ?? []
       const waiting = items.filter(itemWaitsForOwner)
-      if (waiting.length === 0) {
-        if (waitsForYou(ticket)) rows.get('waits')!.push({ order: [at, ticket.epic, ticket.num, 0], row: { kind: 'ticket', ticket: ticketOf(project, ticket) } })
-        continue
+      if (waitsForYou(ticket)) {
+        const row: AcceptanceRow = { kind: 'ticket', ticket: ticketOf(project, ticket), ...(asksQuestion(ticket) ? { question: ticket.question! } : {}) }
+        rows.get('waits')!.push({ order: [at, ticket.epic, ticket.num, 0], row })
       }
+      if (waiting.length === 0) continue
       const prepared = items.filter((item) => !item.manual)
       let line: AcceptanceStable | null | undefined
       const stable = (): AcceptanceStable | null => (line === undefined ? (line = options.stable?.(project.projectId, ticket) ?? null) : line)

@@ -123,8 +123,9 @@ What its output means:
   it has no `PR:` and no `Branch:`, nobody claimed it, and its blockers are done. It goes into the same
   documents PR. A ticket it does not close is closed by the merge of its own PR: never run `ticket done`
   for it yourself. `note: … is not closed: …` — the ticket stays open for the reason named there
-  (`ticket done` refused, no `Blocked by:` line that reads, `epic-status` did not run), and the
-  decision itself is recorded: say so in the report.
+  (its `Question:` waits for the owner's answer, `ticket done` refused, no `Blocked by:` line that
+  reads, `epic-status` did not run), and the decision itself is recorded: say so in the report. A Pass
+  is no answer to the question: never answer it from the owner's words of a check.
 - `owner words: replaced by a stand-in: <rules>` — the words named a home folder with a user name, a
   machine, an email, an address, a token or a word of the personal list (the privacy check,
   `evidence-check`): the line has `<home>`, `<host>`, `<email>`, `<ip>`, `<uuid>`, `<token>` or

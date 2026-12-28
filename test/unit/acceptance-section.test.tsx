@@ -184,6 +184,18 @@ describe('the Acceptance section of the sidebar', () => {
     expect(calls.some((call) => call.channel === 'projects.select')).toBe(false)
   })
 
+  it('a Ticket with a question and a check is in both rows: each click selects its own row (worfy-polish ticket 565)', async () => {
+    const own: AcceptanceRow = { kind: 'ticket', ticket: ticket(DOCS, 'guide', 7, { state: 'blocked' }), question: 'Which colour?' }
+    const { acceptance } = await section(queue({ ready: [item(DOCS, 'guide', 7, 1)], waits: [own] }))
+    await waitFor(() => expect(rows()).toEqual([`${DOCS}: Ready to check1`, `${DOCS}: Waits for you1`]))
+    expect(badge()).toEqual({ tone: 'working', count: 1, label: '1 check ready to check' })
+    const [ready, waits] = screen.getAllByTestId('acceptance-section-row')
+    fireEvent.click(waits!)
+    expect(acceptance.useAcceptanceStore.getState().selected).toBe(`${DOCS}\nguide\n7`)
+    fireEvent.click(ready!)
+    expect(acceptance.useAcceptanceStore.getState().selected).toBe(`${DOCS}\nguide\n7\n1`)
+  })
+
   it('says "Nothing to check" with no row to check, and has no badge', async () => {
     await section(queue({ work: [item(SHOP, 'cart', 6, 1)] }))
     await screen.findByTestId('acceptance-section-empty')
