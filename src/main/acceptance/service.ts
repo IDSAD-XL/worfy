@@ -8,19 +8,17 @@
 // whose answers come later and compute the queue again, as does each tick, so a line asked again in time is seen.
 // A read of the Tickets that failed changes nothing: the checks of the last good read stay, as the Ticket Asks do
 // (src/main/asks/sources.ts). The Project is named with the reason (`unread`; worfy-polish tickets 543, 572): `kept` says
-// that it was read well before and its checks are of that read. A folder moved away or on a disk that went gives the hub
-// no event, so each tick looks whether the folders are there.
+// that it was read well before and its checks are of that read. So is one whose folder was moved or whose disk went: the hub
+// looks for that itself (`followFolder`; worfy-polish ticket 580).
 //
 // It also offers the Epics of worfy itself for "Accept by use" (worfy-guided-acceptance ticket 08): the rule is
 // src/shared/acceptance/by-use.ts, what the builds say comes from ./by-use.ts, the "Not yet" answers from ./not-yet-store.ts.
-import { stat } from 'node:fs/promises'
 import { BLOCK_TEXT, NOT_YET_DAYS, addDays, blockOf, dayOf, doneNums, offerOf, type ByUseBlock, type ByUseInput, type ByUseOffer, type ByUsePlatform } from '../../shared/acceptance/by-use'
 import { acceptanceQueue, itemWaitsForOwner, type QueueProject } from '../../shared/acceptance/queue'
 import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread, type ByUseCard, type ByUseItem } from '../../shared/ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
 import { linkPlatform } from '../link/messages'
-import { PROJECT_FOLDER_NOT_FOUND } from '../workflow/profile'
 import type { WorkflowHub, WorkflowSubscriber } from '../workflow/watch'
 import { BuildWalk, type AskedEpic, type ByUseProject, type ByUseSources } from './by-use'
 import { readNotYet, writeNotYet, type NotYet } from './not-yet-store'
@@ -119,10 +117,6 @@ interface Followed {
   model: WorkflowModel | null
   /** The open under way; null once it has ended. */
   opening: Promise<void> | null
-  /** The folder was not there at the last look, or since the last good read (`lookForFolders`). */
-  gone: boolean
-  /** A look at the folder is under way: one on a network disk may take long. */
-  looking: boolean
 }
 
 export class AcceptanceService {
@@ -390,29 +384,10 @@ export class AcceptanceService {
     }
     // A Stable copy line asks again after a while (a commit fetched since, an Update installed): each tick looks.
     if (left || this.stableLine !== null) this.compute()
-    this.lookForFolders()
-  }
-
-  /** Looks whether the folder of each Project read well is there; one not read yet has the hub looking for it. */
-  private lookForFolders(): void {
-    for (const [id, entry] of this.followed) {
-      if (entry.model === null || entry.looking) continue
-      entry.looking = true
-      const { model } = entry
-      void stat(entry.root)
-        .then((stats) => stats.isDirectory(), () => false)
-        .then((there) => {
-          entry.looking = false
-          // Left the list meanwhile, or read well since the look began: the answer is an old one.
-          if (this.followed.get(id) !== entry || entry.model !== model || entry.gone === !there) return
-          entry.gone = !there
-          this.compute()
-        })
-    }
   }
 
   private follow(project: AcceptanceProject): void {
-    const entry: Followed = { root: project.path, model: null, opening: null, gone: false, looking: false }
+    const entry: Followed = { root: project.path, model: null, opening: null }
     this.followed.set(project.id, entry)
     this.sent.set(project.id, readSentDecisions(this.sources.dataDir(project.id)))
     if (this.walk !== null) this.notYet.set(project.id, readNotYet(this.sources.dataDir(project.id)))
@@ -421,7 +396,6 @@ export class AcceptanceService {
     const take = (model: WorkflowModel): void => {
       if (model.error === null) {
         entry.model = model
-        entry.gone = false
         this.unread.delete(project.id)
       } else this.unread.set(project.id, model.error.message)
       this.compute()
@@ -471,7 +445,7 @@ export class AcceptanceService {
     const unread: AcceptanceUnread[] = []
     for (const project of this.sources.projects()) {
       const entry = this.followed.get(project.id)
-      const reason = entry?.gone === true ? `${PROJECT_FOLDER_NOT_FOUND}: ${entry.root}` : this.unread.get(project.id)
+      const reason = this.unread.get(project.id)
       const model = entry?.model
       if (reason !== undefined) unread.push({ projectId: project.id, projectName: project.name, reason, ...(model ? { kept: true } : {}) })
       if (!model) continue
