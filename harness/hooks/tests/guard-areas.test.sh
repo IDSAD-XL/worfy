@@ -163,6 +163,7 @@ mv @P/workflow @P/gone
 rm -rf @P/workflow/../map
 rm -f @P/workflow/*/../../profile.json
 rm -f @P/workflow/**/x
+rm -f @P/workflow/*a*b*c*d*e/x
 ln -s ../profile.json @P/workflow/link
 ln -s @P @P/workflow/link
 CASES

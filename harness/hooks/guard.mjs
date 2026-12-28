@@ -932,7 +932,8 @@ const silentCheck = () => {
             const dir = at.dir
             const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named), mayWrite: (file) => mayWriteText(seen, file) }
             const piped = /(^|[^|])\|&?\s*$/.test(flat.slice(0, words.at))
-            for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
+            const paths = new Set([...words, ...words.redirects].flatMap((x) => namedPaths(x, dir)))
+            for (const p of paths) named.add(p)
             // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
             if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setVar)
             else if (words[0] === "export") words.slice(1).forEach(setVar)
@@ -952,7 +953,7 @@ const silentCheck = () => {
                     setOnly(vars)
                 }
             }
-            seen.push(textWriter(words, w, dir, piped, flat.slice(words.at, words.end)))
+            seen.push(textWriter(words, w, dir, paths, piped, flat.slice(words.at, words.end)))
         }
     }
     read(cmd, startAt(base), "", 0, [])
@@ -1146,15 +1147,14 @@ function changeFolder(at, prog, args) {
 }
 
 // A text file a commit or a PR sends is read before any part of the command runs. Whether an earlier command may write it:
-//   textWriter(words, w, dir, piped, text)
+//   textWriter(words, w, dir, paths, piped, text)
 //                              what one command does with files: the paths it names, the words that may hold a script, and
 //                              writes — "none" (it only reads), "heredoc" or "append" (cat or tee write a heredoc, whose body
 //                              the checks take on their own) or "maybe"
 //   mayWriteText(seen, file)   the last that counts for {written, abs}, or null: no command before names it
 const ONLY_READS = /^(cat|ls|wc|head|tail|grep|rg|file|stat|less|more|test|\[|\[\[|echo|printf|cd|pushd|mkdir|rm|diff|cmp|jq|case|export|gh)$/
 const GIT_ONLY_READS = /^(add|commit|diff|status|log|show|push|fetch|branch|tag|rev-parse)$/
-function textWriter(words, w, dir, piped, text) {
-    const paths = new Set([...words, ...words.redirects].flatMap((x) => namedPaths(x, dir)))
+function textWriter(words, w, dir, paths, piped, text) {
     const written = new Set(words.writes.flatMap((x) => namedPaths(x, dir)))
     const prog = programName(w[0] ?? "")
     const scripts = words.filter((x) => /[\s("'`]/.test(x))
@@ -1789,7 +1789,7 @@ function expandPath(f) {
 // --flag=value word and of a key=@file field.
 function namedPaths(word, dir) {
     const out = []
-    for (const x of [word, word.replace(/^--?[\w-]+=/, ""), word.replace(/^[^=@]*=?@/, "")])
+    for (const x of new Set([word, word.replace(/^--?[\w-]+=/, ""), word.replace(/^[^=@]*=?@/, "")]))
         if (x && !/^-/.test(x)) out.push(path.resolve(dir, expandPath(x)))
     return out
 }
@@ -2010,7 +2010,7 @@ function bracesOf(word) {
     const todo = [word]
     while (todo.length && out.length + todo.length < 256) {
         const next = todo.pop()
-        const m = /\{([^{}]*,[^{}]*)\}/.exec(next)
+        const m = [...next.matchAll(/\{([^{}]*)\}/g)].find(([, inside]) => inside.includes(","))
         if (!m) out.push(next)
         else for (const part of m[1].split(",")) todo.push(next.slice(0, m.index) + part + next.slice(m.index + m[0].length))
     }
@@ -2027,7 +2027,8 @@ function matchesOf(file) {
             found = found.map((f) => path.join(f, part))
             continue
         }
-        if (part.includes("**")) return null
+        // `**` goes through folders, and a name with many stars would take long to match
+        if (part.includes("**") || part.split("*").length > 5) return null
         const re = new RegExp(`^${part.replace(/\[[^\]]*\]/g, "?").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "is")
         const next = []
         for (const f of found) {
