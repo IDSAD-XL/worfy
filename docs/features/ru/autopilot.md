@@ -81,10 +81,11 @@ Session человека после run-а. Затем проверки из с�
 [остаётся оборванным](autopilot-faults.md#после-перезапуска-приложения). keep-awake включается только при
 настоящем старте. **Stop** (и Force stop) на ожидающем run-е его отменяет:
 `start-cancelled`, Orchestrator не трогается. Так же и когда Stop приходит, пока идут проверки, в том числе после
-Start now, и что бы проверки ни ответили. **Start now** (канал `autopilot.startNow`) не ждёт: останавливает turn и
-background task-и Orchestrator-а, пишет их в journal как `tasks-killed` с причиной `start-now` и сразу запускает run.
-Проверки из списка выше идут и здесь, так что Start now тоже может закончить run с `start-refused`.
-Сообщения очереди run-у не уходят: они возвращаются в Session человека после run-а, придержанными, и тогда, когда worfy
+Start now, и что бы проверки ни ответили: до момента, когда Start now прерывает Orchestrator, Stop оставляет turn
+человека, его background task-и и очередь как есть. **Start now** (канал `autopilot.startNow`) не ждёт: останавливает
+turn и background task-и Orchestrator-а, пишет их в journal как `tasks-killed` с причиной `start-now` и сразу запускает
+run. Проверки из списка выше идут и здесь, так что Start now тоже может закончить run с `start-refused`. Сообщения
+очереди run-у не уходят: они возвращаются в Session человека после run-а, придержанными, и тогда, когда worfy
 закрывается во время run-а ([ADR-0099](../../adr/0099-run-waits-for-orchestrator.md)).
 
 На Canvas рядом со строкой состояния ожидающего run-а стоят **Start now** и **Cancel**. **Cancel** отменяет run сразу,
@@ -552,7 +553,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/contract/autopilot-journal.test.ts` | Файлы journal, строка, дописанная снаружи, отсутствие записи вне папки данных. |
 | `test/contract/autopilot-wiring.test.ts` | Связка `sharedAutopilot`: новая session на Wave, собственные продолжения run-а после ожидания с пометкой, что они от worfy, journal-ы всех Project-ов, прочитанные раньше, чем первый оборванный run пойдёт дальше. |
 | `test/e2e/autopilot.spec.ts` | Собранное приложение: run, ожидание Limits, бюджет, background task-и, Force stop, узкий круг исправления. |
-| `test/contract/autopilot-wait.test.ts` | Run, принятый, пока Orchestrator занят: ожидание его turn-а, очереди и task-ов, повторные проверки, Start now, Cancel. |
+| `test/contract/autopilot-wait.test.ts` | Run, принятый, пока Orchestrator занят: ожидание его turn-а, очереди и task-ов, повторные проверки, Start now, Cancel, в том числе пока Start now ещё раз спрашивает Vendor. |
 | `test/unit/autopilot-wait-line.test.ts` | Строка ожидающего run-а и остановленного run-а, чьи task-и ещё идут у человека. |
 | `test/contract/autopilot-prepare.test.ts` | `autopilot.prepare`: те же строки, что у просьбы, Orchestrator на Codex, занятый Orchestrator, Epic или Ticket, которого у Project-а нет. |
 | `test/unit/start-autopilot-modal.test.tsx` | Окно Start Autopilot: факты, Run mode по умолчанию, клавиши и фокус, Start when free, просьба агента и её обратный отсчёт. |

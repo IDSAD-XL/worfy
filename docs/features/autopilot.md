@@ -77,10 +77,12 @@ person's Session after the run. Then the checks above run again: a refusal at th
 `start-refused` and the reason, in the journal and as a notice in the Session that asked from a chat; a run continued
 after a restart of the app [stays cut off](autopilot-faults.md#after-a-restart-of-the-app) instead. keep-awake starts
 only with the real start. **Stop** (and Force stop) on a waiting run cancels it: `start-cancelled`, the Orchestrator
-untouched, also when it comes while the checks run, after Start now too, and whatever they answer. **Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background
-tasks, journals them as `tasks-killed` with the reason `start-now`, and starts the run at once. The checks above run
-first, so Start now can also end the run with `start-refused`. The messages of the queue
-are not sent to the run: they come back, held, to the person's Session after the run, also when worfy quits during it
+untouched, also when it comes while the checks run, after Start now too, and whatever they answer: up to the moment
+Start now interrupts the Orchestrator, a Stop leaves the person's turn, background tasks and queue as they are.
+**Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background tasks,
+journals them as `tasks-killed` with the reason `start-now`, and starts the run at once. The checks above run first, so
+Start now can also end the run with `start-refused`. The messages of the queue are not sent to the run: they come back,
+held, to the person's Session after the run, also when worfy quits during it
 ([ADR-0099](../adr/0099-run-waits-for-orchestrator.md)).
 
 On the Canvas the status line of a waiting run has **Start now** and **Cancel** beside it. **Cancel** cancels the run at
@@ -538,7 +540,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/contract/autopilot-journal.test.ts` | The journal files, a line appended from outside, no write outside the data folder. |
 | `test/contract/autopilot-wiring.test.ts` | The wiring of `sharedAutopilot`: a new session per Wave, the run's own continuations after a wait marked as worfy's, the journals of all Projects read before the first cut-off run goes on. |
 | `test/e2e/autopilot.spec.ts` | The built app: a run, the wait for the Limits, the budget, background tasks, Force stop, the narrow fix round. |
-| `test/contract/autopilot-wait.test.ts` | A run accepted while the Orchestrator is busy: the wait for its turn, queue and tasks, the checks again, Start now, Cancel. |
+| `test/contract/autopilot-wait.test.ts` | A run accepted while the Orchestrator is busy: the wait for its turn, queue and tasks, the checks again, Start now, Cancel, also while Start now asks the Vendor once more. |
 | `test/unit/autopilot-wait-line.test.ts` | The line of a waiting run, and of a stopped run whose tasks still run at the person's. |
 | `test/contract/autopilot-prepare.test.ts` | `autopilot.prepare`: the same lines as the ask, a Codex Orchestrator, a busy one, an Epic or Ticket the Project does not have. |
 | `test/unit/start-autopilot-modal.test.tsx` | The Start Autopilot window: the facts, the default Run mode, the keys and the focus, Start when free, the agent's ask and its countdown. |

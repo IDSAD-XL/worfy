@@ -3918,6 +3918,21 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
       expect(statusLines()).toEqual(['demo/01 done'])
     })
 
+  it('the Ticket is done, untold, as a Wave of its Epic ends: the mark goes, by the one line of the watch', async () => {
+    const { s, statusLines, marksRead } = world([markedRun()])
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    expect(marksShown(s)).toEqual(MARK)
+    done(s, 1)
+    s.emit(result())
+    await settle()
+    s.workflowChanged()
+    await settle()
+    expect(marksShown(s)).toEqual([])
+    expect(statusLines().filter((line) => line.startsWith('demo/01'))).toEqual(['demo/01 done'])
+    expect(marksRead()).toEqual([])
+  })
+
   it('the Ticket is done while the run waits for the Orchestrator: the mark goes, by one line', async () => {
     const { s, statusLines, marksRead } = world([markedRun()])
     let busy: unknown = { turn: true, queued: 0, tasks: [] }
