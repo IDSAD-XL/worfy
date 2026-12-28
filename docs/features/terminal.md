@@ -22,8 +22,9 @@ Terminal off the Canvas, and the ⇧⌘Z that would close or delete one again. F
 After "Keep it" the step stays in the history: the next ⌘Z asks again, and the presses of ⌘Z made before the answer are
 dropped.
 
-- A command counts wherever the line has it: in a function, a loop, a pipeline or `$(...)`. So does an editor that a key
-  opened at the prompt.
+- A command counts wherever the line has it: in a function, a loop, a pipeline or `$(...)`; only a program inside
+  `$(...)` in bash that takes the keys itself, as `$(vim)` or `$(fzf)`, is not seen. An editor that a key
+  opened at the prompt counts too.
 - A command in the background counts: a job started with `&` or stopped with Ctrl+Z. In zsh a job let go with `&!` or
   `disown` does not. Helpers that the startup files or a prompt theme started do not count either.
 - In zsh the window shows the line as it was typed. In other shells it shows the command of the process. A zsh line that

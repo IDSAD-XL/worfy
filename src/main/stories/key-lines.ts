@@ -1,8 +1,8 @@
 // The lines of a private key in a text that may show only a part of it (worfy-polish ticket 563). The rule is strict: a line hidden
 // here is hidden in the whole request, and code between a BEGIN and an END in quotes, as a check of a key has it, stays readable.
 
-/** What may stand before the text of a line: the mark of a diff, a line number, the indent, the quote of a string. */
-const BEFORE = String.raw`^[ \t>+*|-]{0,64}(?:[0-9]{1,6}[\t:|][ \t]{0,64})?`
+/** What may stand before the text of a line: the mark of a diff, a line number, the indent, the mark of a comment, the quote of a string. */
+const BEFORE = String.raw`^[ \t>+*|-]{0,64}(?:[0-9]{1,6}[\t:|][ \t]{0,64})?(?:(?:#|//)[ \t]{1,8})?`
 /** What may stand after it: a line end written as text, and what code puts behind a string. A bare line has no comma: a name would. */
 const LINE_END = String.raw`(?:\\{1,2}r)?(?:\\{1,2}n)?`
 const AFTER = String.raw`${LINE_END}(?:["'${'`'}][ \t]{0,64}[+,.;)\]\\]{0,4}|\\)?[ \t]{0,64}\r?$`

@@ -14,6 +14,7 @@ describe('keyLinesOf', () => {
     ['with the marks of a diff', [` ${ONE}`, `-${TWO}`, ` ${END}`]],
     ['with numbers in front', [`7\t${BEGIN}`, `8\t${ONE}`, `9\t${TWO}`]],
     ['in the strings of code', [`const key = '${BEGIN}\\n' +`, `  '${ONE}\\n' +`, `  "${TWO}\\r\\n",`]],
+    ['in a comment', [`+# ${BEGIN}`, `+# ${ONE}`, `+  // ${TWO}`]],
     ['with CRLF', [`${ONE}\r`, `${TWO}\r`, `${END}\r`]],
     ['below the fields of an encrypted key', [BEGIN, 'Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-128-CBC,00', '', ONE, TWO]],
   ])('base64 %s', (_, lines) => {

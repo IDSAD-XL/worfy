@@ -450,3 +450,9 @@ worfy ничего не пишет в репозитории Project-ов — н
   - Для счёта worfy читает git Project-а (`diff`, `check-attr`, `log`) и историю Session-ов так же, как для Binding-ов. В Project-ах ничего не пишется,
     `git fetch` и новых запросов к GitHub нет.
   - `merged.json` можно удалить в любой момент: счёт начнётся с текущего дня.
+- 2026-12-28 — `worfy-polish` Ticket 564: новый файл `<WORFY_DATA_DIR>/assistant/jira-sites.json` — сайты Jira из connectors claude.ai: id и адрес
+  каждого, включён ли он, до какого времени проверен, сколько проверок подряд не удалось и почему. Пишет только
+  `src/main/assistant/sources/jira-sites.ts`. Без файла все сайты снова включены, а проверка начинается с последних суток.
+- 2026-12-28 — `worfy-polish` Ticket-ы 570 и 576: у Schedule в `schedules/schedules.json` новое необязательное поле `clickedAt` — когда человек
+  последний раз создал, изменил или включил его; у окна в `limits.json` — `liftedUntil`, до какого времени длился бы снятый отказ. Файлы без этих
+  полей читаются как прежде.
