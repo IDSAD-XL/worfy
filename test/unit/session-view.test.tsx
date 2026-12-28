@@ -220,6 +220,11 @@ describe('prompt history', () => {
     expect(promptHistory([prompt('one'), text('a'), prompt('[Request interrupted by user]'), prompt('two')])).toEqual(['one', 'two'])
   })
 
+  // The field shows `\n` alone, and ↑ goes on only while it shows the message as the history has it (worfy-polish ticket 524).
+  it('gives a message with the line ends of the field', () => {
+    expect(promptHistory([prompt('one\r\ntwo\rthree')])).toEqual(['one\ntwo\nthree'])
+  })
+
   it('brings back the typed text of a message with attachments, not the lines naming them', () => {
     const sent = prompt('look\n\nAttached files: /data/1/notes.txt\n\nAttached images: shot.png')
     expect(promptHistory([prompt('one'), sent, prompt('Attached images: only.png')])).toEqual(['one', 'look'])

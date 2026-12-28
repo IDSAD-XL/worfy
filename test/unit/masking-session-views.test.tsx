@@ -4,9 +4,10 @@
 // worfy's temporary `pending-…` id — and its chat shows the real value. Rendered against a fake bridge: no main
 // process, no ~/.claude.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { ms } from '../time-scale'
 
 const PROJECT = 'alpha-0000000a'
 const ROOT = '/repo/alpha'
@@ -22,6 +23,12 @@ let answers: Record<string, (input: unknown) => unknown>
 const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, (payload: unknown) => void>()
 let nodes: unknown[]
+
+// The views are read and compiled once here: on a loaded machine that alone may take the whole time of the first test.
+beforeAll(async () => {
+  await import('../../src/renderer/session/SessionView')
+  await import('../../src/renderer/session/ExternalSessionPanel')
+}, ms(30_000))
 
 beforeEach(() => {
   vi.resetModules()
@@ -198,6 +205,9 @@ describe('the Session views and the chat they show', () => {
     act(() => handlers.get('agent.event')?.({ sessionId: 'pending-1', event: { type: 'notice', kind: 'user', text: 'sent in this run', at: 3000 } }))
     act(() => void fireEvent.keyDown(field, { key: 'ArrowDown' }))
     expect(field.value).toBe('sent in this run')
+    // Past the newest the field is empty again, and so is its draft: the next test finds none.
+    act(() => void fireEvent.keyDown(field, { key: 'ArrowDown' }))
+    expect(field.value).toBe('')
     expect(await find(KEY.slice(0, 12))).toBe('1 of 1')
     expect(await openNotes()).toEqual([`${WORKTREE}/notes.md`])
   })

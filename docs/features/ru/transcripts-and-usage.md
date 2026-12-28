@@ -130,7 +130,10 @@ machine main маскирует её на выходе. Каждое значе�
 пользователя, тексту Claude, thinking, имени tool и одной строке о нём, описанию Subagent-а, имени и выводу hook-а, notice и error.
 Весь вход и результат tool не ищутся. Считается текст, который показывает строка, поэтому вывод hook-а и добавленный notice считаются
 по первым 20 000 символам. Совпадения считаются от самых старых, как «1 of M». Подсвечено не больше 5000. Часть файла, ещё
-не загруженная, тоже считается.
+не загруженная, тоже считается. Masked values считаются такими, какими их показывает Transcript: находится настоящее значение,
+а не placeholder за ним, а с «As the model saw it» — наоборот. Ссылка и сообщение с комментариями к цитатам показывают
+placeholder-ы, поэтому там находятся они. Настоящие значения для этого никуда не уходят: для незагруженной части main берёт их из
+таблицы самой Session, а Linked machine находит только placeholder-ы.
 
 **Поиск по Project.** «In transcripts» в Command palette принимает от 3 до 200 символов. Он охватывает только сообщения пользователя
 и ответы агента — в transcript-ах Claude Code и в thread-ах Codex этого Project вместе — и отвечает максимум 20 совпадениями со
@@ -204,7 +207,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
-| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | Transcript thread-а Codex | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts`, `src/renderer/session/session-source.ts` |
@@ -215,7 +218,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

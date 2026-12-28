@@ -1159,7 +1159,9 @@ export function Transcript(props: TranscriptProps) {
   const [modelView, setModelView] = useState(false)
   const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
   const { onMasking } = props
-  useEffect(() => onMasking?.(masking), [onMasking, masking])
+  useEffect(() => {
+    onMasking?.(masking)
+  }, [onMasking, masking])
   // The names of the Project's Epics as links in the Orchestrator's answers (worfy-epic-overview ticket 13).
   const [epicLinks, setEpicLinks] = useState<EpicLinks | undefined>(undefined)
   const epicsOf = props.epicLinks === true ? props.projectId : undefined

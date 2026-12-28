@@ -238,7 +238,8 @@ this Session is still running, and a Restart would end it. Try again once it fin
 unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
 interrupts a quiet turn by itself. On a read-only screen both buttons show and do nothing.
 
-**Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages.
+**Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages,
+those sent before a restart of worfy too, as far back as the chat is loaded. A value a message was sent with as it is comes back as its placeholder.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
 attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
 a space in the one-line field of a Session Node on the Canvas. Two refused messages come back in the order they were sent,
@@ -647,6 +648,10 @@ A picture on the clipboard beside a text, as cells copied from a spreadsheet hav
 pasted. It is attached when the text only names it: the name, the path or the `file:` address of a copied file, an image
 copied from a page, whose HTML is a picture with no words, or one address and nothing else when the clipboard has no
 HTML. The comments on quotes and on lines take a paste by the same rule.
+
+Lines copied in Windows come in with the line ends of the field, so the caret and the next paste stand where they should; the
+same holds for every other text that gets into the field. ⌘Z (Ctrl+Z on Windows) takes a paste out, except one over 20 000 characters and one
+from the review sheet.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -1149,7 +1154,7 @@ for a process also asks the system.
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
+| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | A message not sent that waits beside its field | `src/renderer/session/ApartMessage.tsx` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
@@ -1228,6 +1233,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/unit/finished-sessions.test.tsx`: the group "Finished" of the sidebar, and a new Session that opens at once.
 - `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: the row of tabs,
   what is saved of it, its keys, and "All Sessions".
+- `test/unit/message-paste.test.tsx`: the line ends of a paste and of a draft, a paste put in as typed, ↑ and the values of Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and

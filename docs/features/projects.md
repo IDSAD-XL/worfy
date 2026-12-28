@@ -1000,7 +1000,10 @@ hidden in focus mode, it waits until the sidebar is shown and is carried out onc
 runs. Images are not loaded: the alt text is shown. `http://` and `https://` links open in the default browser, never in the
 window, and a relative link opens a file of the Project in the default editor. An absolute path opens the same way when it lies inside the Project, one of its
 worktrees, the Workflow folder or the Tickets root; elsewhere it opens nothing. A link to a file that is not a document asks first: open it, show it in the file
-manager or cancel. Any other link (`javascript:`, `file:`, `data:`, `mailto:`) is text and opens nothing.
+manager or cancel. Any other link (`javascript:`, `file:`, `data:`, `mailto:`) is text and opens nothing. A place
+after the file, as agents write it (`lib/store.ts:42`, `store.ts:42:7`, `C:\repo\store.ts:42-50`), is left out: the file opens at its start. In the chat of a
+Session that runs in a worktree a relative link opens the file of the worktree, and the one of the Project root when the worktree
+has none. A link that did not open says why next to itself.
 
 **Links in the text.** A bare `http://`, `https://` or `www.` address is a link too; punctuation and a closing quote or
 guillemet after it (`).`, `»`, `”`, `…`) stay outside the link, and an address inside a code span or a code block is not a

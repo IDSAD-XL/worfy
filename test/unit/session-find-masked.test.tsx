@@ -168,6 +168,8 @@ describe('find over masked values', () => {
 })
 
 describe('the work of find in a long transcript', () => {
+  let runs = 0
+
   it('parses a message once for all the letters typed, and none that cannot show the query', () => {
     const MESSAGES = 3000
     const events = Array.from({ length: MESSAGES }, (_, at) => says(`Answer ${at} of the run: mailed **${EMAIL_PH}**`, `m${at}`))
@@ -188,7 +190,8 @@ describe('the work of find in a long transcript', () => {
     // One look a query at each placeholder, and one more when the message is parsed.
     expect(looked).toBeLessThanOrEqual(MESSAGES * 7)
     // A new table is read anew; the texts without a placeholder are not.
-    const plain = findItems([says('no value here at all'), says(`with ${EMAIL_PH}`, 'm2')], 0, false)
+    // The texts are new in each run: the page's cache of texts without a value outlives a test.
+    const plain = findItems([says(`no value here at all ${(runs += 1)}`), says(`with ${EMAIL_PH}`, 'm2')], 0, false)
     parsed.texts = 0
     rowMatches(plain, 'al', false, new Map([[EMAIL_PH, 'alma@example.com']]))
     rowMatches(plain, 'al', false, new Map([[EMAIL_PH, 'olga-al@example.com']]))

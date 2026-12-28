@@ -5,8 +5,9 @@
 // neither the command nor an undo, so a stand-in types here, and ⌘Z itself is checked by hand. ↑ brings back a message
 // without the values Masking hides, and still knows where it is when «Load earlier» puts older messages before it.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { ms } from '../time-scale'
 
 const KEY = 'chat:p-00000001/node-1'
 const LINES = 'one\r\ntwo\rthree\r\nfour'
@@ -15,6 +16,8 @@ let values: Record<string, string>
 let masked: string[]
 let commands: string[]
 
+// The field is read and compiled once here: on a loaded machine that alone may take the whole time of the first test.
+beforeAll(async () => void (await import('../../src/renderer/session/MessageInput')), ms(30_000))
 beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
