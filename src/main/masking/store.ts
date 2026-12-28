@@ -422,30 +422,35 @@ async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
   return false
 }
 
-/** Whether `left` answers true for one of `homes`, asked in their order; throws when one of them cannot tell (tells). */
-async function inAny(homes: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
+/**
+ * Whether `left` answers true for one of `homes`, asked in their order; throws when one of them, or one of the `folders` in
+ * it that hold the history, cannot tell (tells).
+ */
+async function inAny(homes: readonly string[], folders: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
   for (const home of homes) if (await left(home)) return true
-  for (const home of homes) await tells(home)
+  for (const home of homes) if (await tells(home)) for (const folder of folders) await tells(join(home, folder))
   return false
 }
 
 /**
- * Throws for a home whose disk is not there: a link to it that leads nowhere, or no folder it lies in either (an unmounted
- * volume). Its history is there when the disk is back. A home that is there, or was deleted out of its folder, passes.
+ * Whether a folder is there; false for one deleted out of the folder it lay in. Throws for one whose disk is not there: a
+ * link to it that leads nowhere, or no folder it lies in either (an unmounted volume). Its history is there when the disk is back.
  */
-async function tells(home: string): Promise<void> {
+async function tells(folder: string): Promise<boolean> {
   try {
-    await stat(home)
+    await stat(folder)
+    return true
   } catch (error) {
-    const link = await lstat(home).catch(() => null)
-    if (link !== null || (await stat(dirname(home)).catch(() => null)) === null) throw error
+    const link = await lstat(folder).catch(() => null)
+    if (link !== null || (await stat(dirname(folder)).catch(() => null)) === null) throw error
+    return false
   }
 }
 
 /** Where each Vendor keeps the history of a Session; a new Vendor fails the typecheck here until it has its own. */
 const HISTORY_LEFT: Readonly<Record<VendorId, (homes: HistoryHomes, id: string) => Promise<boolean>>> = {
-  claude: (homes, id) => inAny(homes.claudeHomes, (home) => claudeTranscriptLeft(home, id)),
-  codex: (homes, id) => inAny(homes.codexHomes, (home) => codexRolloutLeft(home, id)),
+  claude: (homes, id) => inAny(homes.claudeHomes, ['projects'], (home) => claudeTranscriptLeft(home, id)),
+  codex: (homes, id) => inAny(homes.codexHomes, ['sessions', 'archived_sessions'], (home) => codexRolloutLeft(home, id)),
 }
 
 /** Whether `session` still has history on this machine: a transcript of Claude Code, a rollout of Codex. */

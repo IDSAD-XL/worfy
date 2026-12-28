@@ -1079,6 +1079,21 @@ describe('a table goes with the history of its Session', () => {
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, gone))).toEqual([CLAUDE_SESSION, CODEX_SESSION])
   })
 
+  it.each([
+    ['projects', CLAUDE_SESSION],
+    ['sessions', CODEX_SESSION],
+    ['archived_sessions', CODEX_SESSION],
+  ] as const)('a home that is there, whose `%s` is a link to a disk that is not, tells nothing either; without that folder it has no history (worfy-polish ticket 521)', async (folder, session) => {
+    const store = storeWith([session])
+    const home = join(root, 'home')
+    mkdirSync(home)
+    const homes = { claudeHomes: [home], codexHomes: [home] }
+    symlinkSync(join(root, 'Volumes', 'Backup'), join(home, folder), 'junction')
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([])
+    unlinkSync(join(home, folder))
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([session])
+  })
+
   it('keeps a table saved within the last hour, whose agent may not have written its transcript yet, and one whose check failed', async () => {
     const data = join(root, 'data')
     const fresh: MaskedSession = { vendor: 'claude', id: 'fresh-0001' }
