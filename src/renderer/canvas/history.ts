@@ -18,7 +18,9 @@
 // Such a step takes its place in the history when its first operation is recorded, not when the
 // gesture ends: a gesture that waits on main keeps its place below a gesture that started later.
 // An undo asked for while main has not answered the last operation yet waits for that answer (History.after),
-// so ⌘Z right after a change undoes that change and not the one before it (worfy-polish ticket 536).
+// so ⌘Z right after a change undoes that change and not the one before it (worfy-polish ticket 536). Of a gesture of
+// several operations it waits for the first one main takes, or for the end when main refuses them all. After
+// ANSWER_WAIT_MS it gives up: nothing is undone, and a toast says why.
 //
 // ⌘Z undoes only this screen's changes (worfy-link ticket 07, ADR-0053): a window of worfy, here or
 // on a Linked machine, is a screen with its own history. Each step remembers the Nodes it changes,
@@ -57,6 +59,9 @@ import { screenId } from './screen'
 
 /** How many steps can be undone. */
 export const HISTORY_DEPTH = 40
+
+/** How long an undo or a redo waits for main to answer the change sent before it; a Linked machine may be silent for 30 s. */
+export const ANSWER_WAIT_MS = 5000
 
 /**
  * main's answer to one operation: the reason it refused it, or, when it applied it, the revision of
@@ -123,8 +128,8 @@ export class History {
   }
 
   /**
-   * `change`, sent to main now, is recorded as a step of its own once main answers: an undo or a redo asked for before
-   * that waits for it, unless a newer change was sent meanwhile. An older one that still waits holds nothing.
+   * `change`, sent to main now, is in the history once it resolves: an undo or a redo asked for before that waits for it
+   * (ANSWER_WAIT_MS at most), unless a newer change was sent meanwhile. An older one that still waits holds nothing.
    */
   after<T>(change: Promise<T>): Promise<T> {
     this.latest = change.catch(() => undefined)
@@ -164,11 +169,17 @@ export class History {
   }
 
   private run(stack: () => HistoryStep[], direction: Direction, done: (step: HistoryStep) => void): Promise<StepOutcome> {
-    const { latest } = this
+    // From the press on, not from its turn: presses made while main is silent give up together.
+    const answered = inTime(this.latest)
     const next = this.queue.then(async () => {
-      await latest
+      const known = await answered
       // A read-only screen (worfy-link ticket 25) changes nothing; the steps stay for when it may again.
       if (readOnlyNow() !== null) return false
+      // The step below is not the one the person means, so nothing is undone.
+      if (!known) {
+        this.refused(direction, NOT_ANSWERED)
+        return false
+      }
       // Wait until the latest step is complete; another gesture may take the top meanwhile.
       for (let top = stack().at(-1); top?.complete !== undefined; ) {
         await top.complete
@@ -199,6 +210,19 @@ export class History {
 }
 
 type Direction = 'undo' | 'redo'
+
+/** Why an undo or a redo did nothing when main was silent for ANSWER_WAIT_MS. */
+const NOT_ANSWERED = 'the last change is not saved yet'
+
+/** True once `change` is over, false when it still goes on after ANSWER_WAIT_MS. `change` does not reject. */
+const inTime = (change: Promise<unknown>): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ANSWER_WAIT_MS)
+    void change.then(() => {
+      clearTimeout(timer)
+      resolve(true)
+    })
+  })
 
 const dropAll = (steps: readonly HistoryStep[]): void => {
   for (const step of steps) step.drop?.()
@@ -710,6 +734,10 @@ export class Group {
   private open = true
   private finish: () => void = () => undefined
   private readonly complete = new Promise<void>((resolve) => (this.finish = resolve))
+  private begun = false
+  private know: () => void = () => undefined
+  /** Resolves once its step is in the history, or the gesture is over without one. */
+  private readonly known = new Promise<void>((resolve) => (this.know = resolve))
 
   /** Takes the step unless the gesture is over or the step is of another Project. */
   add(projectId: string, step: HistoryStep): boolean {
@@ -718,25 +746,35 @@ export class Group {
     if (this.projectId !== projectId) return false
     this.steps.push(step)
     const history = historyOf(projectId)
-    if (this.steps.length === 1) history.push({ ...combine(this.steps), complete: this.complete })
-    else history.dropRedo()
+    if (this.steps.length === 1) {
+      history.push({ ...combine(this.steps), complete: this.complete })
+      this.know()
+    } else history.dropRedo()
     return true
   }
 
-  /** Whether its step is in the history: an undo that meets it there waits for the end of the gesture by itself. */
-  get recorded(): boolean {
-    return this.steps.length > 0
+  /**
+   * An operation of the gesture is sent to main. From the first one on an undo waits for the step of the gesture, also
+   * when main refuses that operation and the next ones are still to be sent; one that meets the step in the history
+   * waits for the end of the gesture by itself (`complete`). False once the gesture is over: the operation is on its own.
+   */
+  sends(projectId: string): boolean {
+    if (!this.open) return false
+    if (!this.begun) void historyOf(projectId).after(this.known)
+    this.begun = true
+    return true
   }
 
   close(): void {
     this.open = false
+    this.know()
     this.finish()
   }
 }
 
 /** Sends one change of the user (`send`); an undo asked for before main has answered waits for it (History.after). */
 function sendNow<T>(projectId: string, group: Group | undefined, send: () => Promise<T>): Promise<T> {
-  return group?.recorded === true ? send() : historyOf(projectId).after(send())
+  return group?.sends(projectId) === true ? send() : historyOf(projectId).after(send())
 }
 
 /**

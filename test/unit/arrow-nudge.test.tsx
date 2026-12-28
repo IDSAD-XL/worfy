@@ -3,7 +3,7 @@
 // arrives meanwhile; a locked, a pinned Node and the controls inside a Node are left alone.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { type ComponentType } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NUDGE_REST_MS } from '../../src/renderer/canvas/arrow-nudge'
 import { historyOf } from '../../src/renderer/canvas/history'
 import { isMac } from '../../src/renderer/platform'
@@ -189,32 +189,72 @@ const endSeries = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
+/**
+ * The timers of NUDGE_REST_MS, which end a series after its last press: they run only when the test says so (rest). In
+ * real time a loaded machine would end a series between two of its presses.
+ */
+const rests = new Map<unknown, () => void>()
+function holdRests(): void {
+  const { setTimeout: set, clearTimeout: clear } = globalThis
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== NUDGE_REST_MS) return set(run, delay, ...args)
+    const timer = set(() => undefined, 0)
+    rests.set(timer, run)
+    return timer
+  }) as typeof setTimeout)
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+    rests.delete(timer)
+    clear(timer)
+  })
+}
+/** The time after the last press is over. */
+const rest = () =>
+  act(async () => {
+    const due = [...rests.values()]
+    rests.clear()
+    for (const run of due) run()
+  })
+
+/** Counts the Canvases of this file: useLayout.ts and history.ts keep a Project's state for the next test, and for a repeat of the same one. */
+let opened = 0
+
 describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 536)', () => {
   let canvas: Awaited<ReturnType<typeof renderCanvas>> | undefined
+  beforeEach(holdRests)
   afterEach(() => {
     canvas?.cleanup()
     canvas = undefined
+    rests.clear()
+    vi.restoreAllMocks()
   })
-  const open = async (projectId: string, nodes: LayoutNodeInput[]) => (canvas = await renderCanvas(projectId, nodes))
+  const open = async (nodes: LayoutNodeInput[]) => {
+    opened += 1
+    const projectId = `arrows-${String(opened).padStart(8, '0')}`
+    canvas = await renderCanvas(projectId, nodes)
+    return { ...canvas, projectId }
+  }
 
   it('a series of presses is one move, sent by itself a moment after the last press; ⌘Z takes all of it back', async () => {
-    const { sent, layout } = await open('arrows-0000', [node('n', 'note', 0, { text: '' })])
+    const { sent, layout, projectId } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     await presses('n', 'ArrowRight', 3)
     await press(flowNode('n'), 'ArrowDown', { shiftKey: true })
     // On the screen at once; nothing is sent while the series goes on.
     expect(shownAt('n')).toBe('translate(15px,20px)')
     expect(sent).toEqual([])
-    await waitFor(() => expect(sent).toEqual([{ op: 'move', id: 'n', x: 15, y: 20 }]), { timeout: NUDGE_REST_MS * 10 })
+    // Each press starts the time again.
+    expect(rests.size).toBe(1)
+    await rest()
+    expect(sent).toEqual([{ op: 'move', id: 'n', x: 15, y: 20 }])
     expect(shownAt('n')).toBe('translate(15px,20px)')
-    expect(historyOf('arrows-0000').size).toBe(1)
-    await act(async () => void (await historyOf('arrows-0000').undo()))
+    expect(historyOf(projectId).size).toBe(1)
+    await act(async () => void (await historyOf(projectId).undo()))
     expect(layout().nodes[0]).toMatchObject({ x: 0, y: 0 })
     expect(shownAt('n')).toBe('translate(0px,0px)')
   })
 
   it('any other key but Shift ends the series at once: ⌘Z right after the arrows undoes them', async () => {
-    const { sent } = await open('arrows-0001', [node('n', 'note', 0, { text: '' })])
+    const { sent, projectId } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     await presses('n', 'ArrowRight', 2)
     await press(flowNode('n'), 'Shift')
@@ -222,14 +262,14 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     // The ⌘ of ⌘Z comes first, as from a keyboard: by the Z the step is in the history.
     await press(flowNode('n'), isMac() ? 'Meta' : 'Control')
     expect(sent).toEqual([{ op: 'move', id: 'n', x: 10, y: 0 }])
-    expect(historyOf('arrows-0001').size).toBe(1)
-    await act(async () => void (await historyOf('arrows-0001').undo()))
+    expect(historyOf(projectId).size).toBe(1)
+    await act(async () => void (await historyOf(projectId).undo()))
     expect(sent).toHaveLength(2)
     expect(shownAt('n')).toBe('translate(0px,0px)')
   })
 
   it('a press of the mouse, the window losing the focus and the Canvas going away save it at once', async () => {
-    const { sent, view } = await open('arrows-0002', [node('n', 'note', 0, { text: '' })])
+    const { sent, view } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     await presses('n', 'ArrowRight', 1)
     await endSeries()
@@ -244,7 +284,7 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
   })
 
   it('lands clear of a neighbour, on the screen and in the Layout alike', async () => {
-    const { sent, layout } = await open('arrows-0003', [node('n', 'note', 0, { text: '' }), node('m', 'note', 240, { text: '' })])
+    const { sent, layout, projectId } = await open([node('n', 'note', 0, { text: '' }), node('m', 'note', 240, { text: '' })])
     await select('n')
     await presses('n', 'ArrowRight', 10)
     await endSeries()
@@ -259,17 +299,17 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     await presses('n', 'ArrowRight', 2)
     await endSeries()
     expect(sent).toHaveLength(1)
-    expect(historyOf('arrows-0003').size).toBe(1)
+    expect(historyOf(projectId).size).toBe(1)
     expect(layout().nodes[0]).toMatchObject({ x: 24, y: 0 })
   })
 
   it('keeps its place while a Layout arrives in the middle of a series', async () => {
-    const { sent } = await open('arrows-0004', [node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
+    const { sent, projectId } = await open([node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     await select('n')
     await presses('n', 'ArrowRight', 4)
     // An agent moves the other Note.
-    act(() => acceptLayoutState(layoutState(9, [node('n', 'note', 0, { text: '' }), node('m', 'note', 1200, { text: '' })], 'arrows-0004')))
+    act(() => acceptLayoutState(layoutState(9, [node('n', 'note', 0, { text: '' }), node('m', 'note', 1200, { text: '' })], projectId)))
     await waitFor(() => expect(shownAt('m')).toBe('translate(1200px,0px)'))
     expect(shownAt('n')).toBe('translate(20px,0px)')
     await presses('n', 'ArrowRight', 1)
@@ -278,11 +318,11 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
   })
 
   it('a Node taken off the plane in the middle of a series is not moved', async () => {
-    const { sent } = await open('arrows-0005', [node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
+    const { sent, projectId } = await open([node('n', 'note', 0, { text: '' }), node('m', 'note', 900, { text: '' })])
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     await select('n')
     await presses('n', 'ArrowRight', 4)
-    act(() => acceptLayoutState(layoutState(9, [{ ...node('n', 'note', 40, { text: '' }), locked: true }, node('m', 'note', 900, { text: '' })], 'arrows-0005')))
+    act(() => acceptLayoutState(layoutState(9, [{ ...node('n', 'note', 40, { text: '' }), locked: true }, node('m', 'note', 900, { text: '' })], projectId)))
     await endSeries()
     expect(sent).toEqual([])
     expect(shownAt('n')).toBe('translate(40px,0px)')
@@ -290,7 +330,7 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
 
   it('moves a whole selection as one step; a locked and a pinned Node of it stay', async () => {
     const pinned = { ...node('p', 'note', 600, { text: '' }), y: 300, pinned: true }
-    const { sent, layout } = await open('arrows-0006', [node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' }), { ...node('l', 'note', 800, { text: '' }), locked: true }, pinned])
+    const { sent, layout, projectId } = await open([node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' }), { ...node('l', 'note', 800, { text: '' }), locked: true }, pinned])
     await select('n', 'm', 'l', 'p')
     const before = { l: shownAt('l'), p: shownAt('p') }
     await presses('n', 'ArrowDown', 2)
@@ -299,13 +339,13 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     await presses('n', 'ArrowDown', 1)
     await endSeries()
     expect(sent).toEqual([{ op: 'moveMany', moves: [{ id: 'n', x: 0, y: 15 }, { id: 'm', x: 400, y: 15 }] }])
-    expect(historyOf('arrows-0006').size).toBe(1)
+    expect(historyOf(projectId).size).toBe(1)
     expect({ l: shownAt('l'), p: shownAt('p') }).toEqual(before)
     expect(layout().nodes.find((each) => each.id === 'l')).toMatchObject({ x: 800, y: 0 })
   })
 
   it('an arrow pressed in a control inside the Node belongs to the control', async () => {
-    const { sent } = await open('arrows-0007', [node('n', 'note', 0, { text: '' })])
+    const { sent } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     // Selected and not active: the Canvas draws an active Node anew at every change, whatever else happens.
     await endSeries()
@@ -321,7 +361,7 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
   })
 
   it('an arrow pressed while the mouse drags the Node moves nothing: the Node is saved once, where it was dropped', async () => {
-    const { sent } = await open('arrows-0009', [node('n', 'note', 0, { text: '' })])
+    const { sent } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     const mouse = (type: string, at: number, target: EventTarget = window) => {
       const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: PANE_ORIGIN + at, clientY: PANE_ORIGIN + 5 })
@@ -339,7 +379,7 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     await act(async () => void window.dispatchEvent(new Event('pointerup')))
     await mouse('mouseup', 327)
     expect(sent).toEqual([{ op: 'move', id: 'n', x: 320, y: 0 }])
-    await new Promise((resolve) => setTimeout(resolve, NUDGE_REST_MS + 200))
+    await rest()
     expect(sent).toHaveLength(1)
     expect(shownAt('n')).toBe('translate(320px,0px)')
     // The button is up: the keys move the Node again, from there.
@@ -352,8 +392,8 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
     ['the release goes to another program', () => new Event('blur')],
     ['the system takes the pointer away', () => new Event('pointercancel')],
     ['a page of a Browser hears the release', () => Object.defineProperty(new Event('pointermove'), 'buttons', { value: 0 })],
-  ])('a button whose release the window did not hear does not keep the arrows off: %s', async (name, over) => {
-    const { sent } = await open(`arrows-0010-${name.length}`, [node('n', 'note', 0, { text: '' })])
+  ])('a button whose release the window did not hear does not keep the arrows off: %s', async (_name, over) => {
+    const { sent } = await open([node('n', 'note', 0, { text: '' })])
     await select('n')
     await act(async () => void window.dispatchEvent(new Event('pointerdown')))
     await presses('n', 'ArrowRight', 1)
@@ -365,7 +405,7 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
   })
 
   it('an arrow pressed on the rectangle around a selection moves the whole selection', async () => {
-    const { sent } = await open('arrows-0011', [node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' })])
+    const { sent } = await open([node('n', 'note', 0, { text: '' }), node('m', 'note', 400, { text: '' })])
     // A rectangle drawn over both Notes, from the empty plane: React Flow then puts its box around the selection.
     const pane = document.querySelector('.react-flow__pane')!
     const pointer = (type: string, at: { x: number; y: number }) => {
@@ -384,14 +424,13 @@ describe('the arrow keys on a selected Node of the Canvas (worfy-polish ticket 5
   })
 
   it("a move main refuses puts the Node back at main's place", async () => {
-    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { sent, refuse } = await open('arrows-0008', [node('n', 'note', 0, { text: '' })])
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { sent, refuse } = await open([node('n', 'note', 0, { text: '' })])
     refuse('move')
     await select('n')
     await presses('n', 'ArrowRight', 2)
     await endSeries()
     expect(sent).toHaveLength(1)
     await waitFor(() => expect(shownAt('n')).toBe('translate(0px,0px)'))
-    quiet.mockRestore()
   })
 })

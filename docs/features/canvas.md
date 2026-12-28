@@ -143,8 +143,9 @@ write from the window of another Linked machine worfy cannot tell, and asks. A L
 not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
-step clears redo. A group move or delete is one step. ⌘Z pressed before main has saved the last gesture waits for it and
-undoes that one. What an agent, main or another screen did is not in the history.
+step clears redo. A group move or delete is one step. ⌘Z pressed before main has saved the last gesture waits for it, 5
+seconds at most, and undoes that one; when main is silent for longer nothing is undone, and the toast says "Undo did not
+finish: the last change is not saved yet". What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
 Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and

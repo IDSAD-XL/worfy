@@ -112,11 +112,12 @@ Asleep Browser with a picture stays Asleep when a screen shows it again.
 **Leaving the Project.** Another Project on the screen closes the pages of the one before. So do the removal of the
 Project and the window's move to another Machine. Main asks the open pages first. When one has a `beforeunload` handler,
 "Leave with unsaved changes?" names each such Browser by its profile and address. "Stay" keeps the Project and the
-pages, and so does Esc; a click beside the question does nothing. "Leave and lose the changes" goes on. A page that gives no answer within half a second is named
-too, with the words that it did not answer. A page whose process crashed is not. Without a Live Browser in the Project
-nothing is asked and the change is as fast as before. Every way to another Project asks: the sidebar, the Command
-palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of Getting started. The last two
-ask once the new Project is ready: it is in the list then, also after "Stay". Closing the window, quitting worfy and View ▸ Reload do not ask.
+pages, and so does Esc; a click beside the question does nothing. "Leave and lose the changes" goes on. A page that gives
+no answer within half a second is named too, with the words that it did not answer. A page whose process crashed is not.
+Without a Live Browser in the Project nothing is asked and the change is as fast as before. Every way to another Project
+asks: the sidebar, the Command palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of
+Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". Closing the
+window, quitting worfy and View ▸ Reload do not ask.
 
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its
 Browsers sleep, main forgets them. The next first screen of the Project wakes its Browsers up to the limit, those it

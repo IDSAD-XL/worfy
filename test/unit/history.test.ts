@@ -2,7 +2,7 @@
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, named, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
+import { ANSWER_WAIT_MS, applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, named, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { carryBrowsers, nodePutBack } from '../../src/main/browser/carry'
@@ -179,6 +179,69 @@ describe('history: the stack', () => {
     release()
     await later
     expect(nodeOf('b')).toMatchObject({ x: 900 })
+  })
+
+  it('an undo asked for while a gesture of several Nodes waits, its first Node refused, waits for the whole gesture (worfy-polish ticket 536)', async () => {
+    for (const [index, id] of ['a', 'b', 'c'].entries()) note(id, { x: index * 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    const answers: (() => void)[] = []
+    const entry = { label: '1-00000000', trashedAt: 1, nodeId: 'c', kind: 'note', title: 'c', hasFiles: false }
+    const gone = nodeOf('c')!
+    const trash: TrashClient = {
+      put: (_projectId, nodeId) =>
+        new Promise((resolve) =>
+          answers.push(() => {
+            if (nodeId === 'b') return resolve({ ok: false, error: 'the disk is full' })
+            agent({ op: 'remove', id: nodeId })
+            resolve({ ok: true, value: entry })
+          }),
+        ),
+      restore: () => {
+        agent({ op: 'create', node: gone })
+        return Promise.resolve({ ok: true, value: entry })
+      },
+    }
+    const removed = deleteToTrash(PROJECT, [nodeOf('b')!, nodeOf('c')!], trash)
+    const undone = history().undo()
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+    answers[0]!()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    // The refusal of the first has left the step of the move alone.
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    answers[1]!()
+    expect(await removed).toEqual(['the disk is full'])
+    expect(await undone).toBe(true)
+    expect(nodeOf('c')).toBeDefined()
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+  })
+
+  it('an undo waits a few seconds for main and then undoes nothing and says why; the presses after it wait no longer (worfy-polish ticket 536)', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => void vi.restoreAllMocks())
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    let first = true
+    const slow: Send = (op) => new Promise((resolve) => (answer = () => resolve(send(op))))
+    const change = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    const outcomes: StepOutcome[] = []
+    for (let press = 0; press < 3; press += 1) void history().undo().then((outcome) => outcomes.push(outcome))
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS - 1)
+    expect(outcomes).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcomes).toEqual([false, false, false])
+    expect(refusedText()).toBe('Undo did not finish: the last change is not saved yet')
+    // Neither the change that waits nor the one before it is touched, and both can be undone once main has answered.
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(history().size).toBe(1)
+    answer()
+    await change
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
   })
 
   it('a change that fails altogether does not hold the undo', async () => {
@@ -1104,6 +1167,51 @@ describe('history: one gesture, one step', () => {
     expect([nodeOf('a')?.y, nodeOf('b')?.x]).toEqual([200, 600])
     release()
     await gesture
+  })
+
+  it('⌘Z before a slow gesture has its first part waits as long as the gesture goes on once that part is taken, and undoes all of it (worfy-polish ticket 536)', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    note('a')
+    let quick = false
+    const slow: LayoutChannel = {
+      ...channel,
+      send: async (op) => {
+        if (!quick) await new Promise<void>((resolve) => setTimeout(resolve, ANSWER_WAIT_MS - 1000))
+        return send(op)
+      }
+    }
+    const gesture = grouped(async (group) => {
+      await applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 200 }, slow, group)
+      await applyRecorded(PROJECT, { op: 'move', id: 'a', x: 0, y: 400 }, slow, group)
+      quick = true
+    })
+    const undone = history().undo()
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS * 4)
+    await gesture
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('⌘Z waits for a newer change, also when an older gesture sent its next part after it (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    let release: () => void = () => undefined
+    const waiting = new Promise<void>((resolve) => (release = resolve))
+    const gesture = grouped(async (group) => {
+      await user({ op: 'move', id: 'a', x: 0, y: 200 }, group)
+      await user({ op: 'move', id: 'a', x: 0, y: 400 }, group)
+      await waiting
+    })
+    let first = true
+    const slow: Send = async (op) => (await waiting, send(op))
+    const newer = applyRecorded(PROJECT, { op: 'move', id: 'b', x: 900, y: 0 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    await vi.waitFor(() => expect(nodeOf('a')).toMatchObject({ y: 400 }))
+    const undone = history().undo()
+    release()
+    expect(await undone).toBe(true)
+    await Promise.all([gesture, newer])
+    expect([nodeOf('a')?.y, nodeOf('b')?.x]).toEqual([400, 600])
   })
 
   it('a step recorded after its gesture closed is still a step', async () => {

@@ -123,7 +123,7 @@ Code: `src/renderer/canvas/arrow-nudge.ts:54-76` · key lines: 63, 75
 - Почему здесь: ticket требует записанный `move`, один шаг ⌘Z на серию и без наложения; у drag-а всё это уже есть.
 - Без него: Node стоял бы на новом месте только на экране и возвращался бы при следующем ответе main.
 - Требование: [Что делаем](../issues/536-browser-keeps-its-form-arrows-address.md#что-делаем)
-- Риски и пробелы test-ов: серия кончается через 0,7 с после последнего нажатия; почему именно столько, не записано. Orchestrator заперт и стрелками не двигается. Пока нажата кнопка мыши, серия не начинается: Node ведёт drag. ⌘Z сразу после стрелок ждёт ответа main (`History.after`) и отменяет именно их.
+- Риски и пробелы test-ов: серия кончается через 0,7 с после последнего нажатия; почему именно столько, не записано. Orchestrator заперт и стрелками не двигается. Пока нажата кнопка мыши, серия не начинается: Node ведёт drag. ⌘Z сразу после стрелок ждёт ответа main (`src/renderer/canvas/history.ts`), не дольше 5 с, и отменяет именно их; если main молчит дольше, не отменяется ничего.
 
 ## 6. Адрес, который правда открыт
 
@@ -169,7 +169,7 @@ Code: `src/main/layout/trash.ts:368-373` · key lines: 372, 373
 
 ## 9. Как проверено
 
-`leave-question.test.tsx` (50), `browser-sleep.test.ts` (46), `arrow-nudge.test.tsx` (14), `history.test.ts` (107), `trash.test.ts` (44), `canvas.test.tsx` (105) и остальные файлы затронутых модулей: exit code 0. `eslint .` и проверка типов: exit code 0. Пункты 2–5 красные на старом коде, 36 mutant-ов пойманы. Новый test в `browser-sleep.spec.ts` написан и локально не запускался.
+`leave-question.test.tsx` (50), `browser-sleep.test.ts` (46), `arrow-nudge.test.tsx` (14), `history.test.ts` (111), `trash.test.ts` (44), `canvas.test.tsx` (105) и остальные файлы затронутых модулей: exit code 0. `eslint .` и проверка типов: exit code 0. Пункты 2–5 красные на старом коде, 45 mutant-ов пойманы. Новый test в `browser-sleep.spec.ts` написан и локально не запускался.
 
 - Требование: [Готово, когда](../issues/536-browser-keeps-its-form-arrows-address.md#готово-когда)
 
