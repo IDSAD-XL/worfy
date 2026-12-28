@@ -1,5 +1,6 @@
 // The Waves "Run wave" sent by hand that are still under way (worfy-polish ticket 452): a second click on the same Epic
-// would send the Orchestrator the same text again, as its Tickets stay open until the Orchestrator claims them.
+// would send the Orchestrator the same text again, as its Tickets stay open until the Orchestrator claims them. The text
+// of "Process gate queue" is held here the same way, under an empty name in place of the Epic (ticket 523).
 //
 // A Wave is under way while its text waits in the queue of the Project's Orchestrator, whichever Session that is now,
 // and from its `prompt` on while a turn runs or a background task started since then lives. A task that lived before the
