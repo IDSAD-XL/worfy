@@ -4,7 +4,7 @@
 // /tmp/demo, /home/someone and C:\work with a file system where nothing exists.
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { copiedTree, gitDirectoryBelow, nodeFileSystem, normalizePath, recordRoots, repositoryTop, resolveTarget, rootsOf as rootsOfRecorded, type FileSystem, type Roots, type RootsInput } from '../../src/main/agent/auto-approve/roots'
 import { newTempFolderName } from '../../src/main/agent/auto-approve/shell'
@@ -371,7 +371,9 @@ describe('on disk: links and globs', () => {
   })
 
   it('a link or a .. out of a Workflow folder in the Harness home is hard, also to a file that is not there yet', () => {
-    const shop = at('hh', 'projects', 'shop')
+    // a folder of its own in each run of the test: a link is made once
+    mkdirSync(at('hh', 'projects'), { recursive: true })
+    const shop = mkdtempSync(at('hh', 'projects', 'shop-'))
     mkdirSync(join(shop, 'workflow', 'tickets'), { recursive: true })
     writeFileSync(join(shop, 'profile.json'), '{}')
     link(shop, join(shop, 'workflow', 'up'))
@@ -383,8 +385,8 @@ describe('on disk: links and globs', () => {
     // where a link to nothing leads cannot be told: refused as any link is
     expect(kind(join(shop, 'workflow', 'dangling', 'profile.json'), 'write', silent)).toBe('symlink-on-path')
     expect(kind(join(shop, 'workflow', '*'), 'delete', silent)).toBe('hard:harness-home')
-    expect(kind(raw('hh', 'projects', 'shop', 'workflow', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
-    expect(kind(raw('hh', 'projects', 'shop', 'workflow', 'tickets', '..', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
+    expect(kind(raw('hh', 'projects', basename(shop), 'workflow', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
+    expect(kind(raw('hh', 'projects', basename(shop), 'workflow', 'tickets', '..', '..', 'profile.json'), 'write', silent)).toBe('hard:harness-home')
   })
 
   it('finds the top of the repository of a folder', () => {
