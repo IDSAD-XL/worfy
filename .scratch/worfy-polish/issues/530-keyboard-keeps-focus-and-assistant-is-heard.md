@@ -25,7 +25,9 @@ Source: поиск ошибок 2026-12-28, область «keys», head `17d05
 ## Готово, когда
 
 - [ ] Каждый пункт: test, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kept-focus.test.tsx test/unit/assistant-panel.test.tsx test/unit/assistant-speech-card.test.tsx test/unit/work-track-panel.test.tsx test/unit/acceptance-view.test.tsx test/unit/finish-review-dialog.test.tsx test/unit/jira-triage-view.test.tsx test/unit/settings-assistant.test.tsx` exit 0 · mac - · ad67806f795d35aa989028a9bfacca6d889e0124
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-search-view.test.tsx test/unit/review-mode.test.tsx test/unit/quote-comments-ui.test.tsx` exit 0 · mac - · ad67806f795d35aa989028a9bfacca6d889e0124
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
