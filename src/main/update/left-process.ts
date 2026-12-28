@@ -7,7 +7,8 @@
 // (spawned `detached`), and the group is asked for: the leader may be gone while what it started goes on, and a pid is
 // not given out again while a group has it.
 import { z } from 'zod'
-import { powershellScriptCommand, runFile } from '../agent/env'
+import { runFile } from '../agent/env'
+import { readWindowsProcessStarts } from '../claude-home/registry'
 
 /** A process worfy started: its pid, and when that was written down, right after its start. */
 export const startedProcessSchema = z.object({ pid: z.number().int().positive(), at: z.iso.datetime() })
@@ -19,8 +20,8 @@ export const startedNow = (pid: number): StartedProcess => ({ pid, at: new Date(
 const SLACK_MS = 2000
 const PS_TIMEOUT_MS = 5000
 
-/** Prints when the process with the pid in WORFY_PID started, or nothing when there is none. */
-const START_TIME_SCRIPT = "$p = Get-Process -Id $env:WORFY_PID -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToUniversalTime().ToString('o') }"
+/** A FILETIME (100 ns since 1601) in decimal, in ms since 1970; null when Windows did not give one. */
+export const filetimeMs = (filetime: string): number | null => (/^\d+$/u.test(filetime) ? Number(filetime) / 10_000 - 11_644_473_600_000 : null)
 
 /** `[[dd-]hh:]mm:ss`, the column etime of ps, in ms; null for anything else. */
 export function elapsedMs(etime: string): number | null {
@@ -33,16 +34,16 @@ export function elapsedMs(etime: string): number | null {
 /** When the process started (ms), `gone` when there is none with the pid, or null when the system does not say. */
 export type StartOf = (pid: number, platform: NodeJS.Platform) => Promise<number | 'gone' | null>
 
-const startOf: StartOf = (pid, platform) =>
-  new Promise((resolve) => {
-    if (platform === 'win32') {
-      const { file, args, options } = powershellScriptCommand(process.env.SystemRoot, START_TIME_SCRIPT, { WORFY_PID: String(pid) })
-      runFile(file, args, options, (error, stdout) => {
-        const at = Date.parse(stdout.trim())
-        resolve(!Number.isNaN(at) ? at : error === null ? 'gone' : null)
-      })
-      return
+const startOf: StartOf = async (pid, platform) => {
+  if (platform === 'win32') {
+    try {
+      const start = (await readWindowsProcessStarts()([pid])).get(pid)
+      return start === undefined ? 'gone' : filetimeMs(start)
+    } catch {
+      return null
     }
+  }
+  return new Promise((resolve) => {
     runFile('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', timeout: PS_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
       const elapsed = elapsedMs(stdout)
       if (elapsed !== null) resolve(Date.now() - elapsed)
@@ -50,6 +51,7 @@ const startOf: StartOf = (pid, platform) =>
       else resolve(stdout.trim() === '' && (error === null || error.code === 1) ? 'gone' : null)
     })
   })
+}
 
 /** Whether `started`, or off Windows anything of its group, still runs. Not known counts as running. */
 export async function stillRuns(started: StartedProcess, platform: NodeJS.Platform = process.platform, start: StartOf = startOf): Promise<boolean> {

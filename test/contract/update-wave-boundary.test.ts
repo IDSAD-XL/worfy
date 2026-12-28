@@ -1331,7 +1331,8 @@ describe('the Orchestrators told of an Update whose restart does not come (worfy
     expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: { expired: false }, lastRestart: null })
     waveRecord(update.dir, START + MINUTE)
     updateAtBoundary(quietSignal(false), { offline: false, running: BUILT_SHA }).restarts.settle()
-    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: null, lastRestart: null })
+    // The build of the restart runs, so the restart took place (worfy-polish ticket 531).
+    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: null, lastRestart: { ok: true, action: 'install' } })
   })
 
   for (const [minutes, goes] of [

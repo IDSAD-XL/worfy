@@ -107,6 +107,23 @@ describe('a running copy in the list of processes', () => {
     expect(runningCopies('darwin', ['/Users/someone/Applications/worfy-stable.app'], '')).toEqual([])
   })
 
+  it('on macOS is not a program that only names a file of the copy; node, python or a shell that runs one of its scripts is (worfy-polish ticket 531)', () => {
+    const target = '/Users/some one/Applications/worfy-stable.app'
+    const inside = `${target}/Contents/Resources/harness`
+    const ps = [
+      ` 1 1 tail -f ${inside}/CHANGELOG.md`,
+      ` 2 1 /usr/bin/less ${inside}/bin/ticket`,
+      ` 3 1 /Applications/Editor.app/Contents/MacOS/Editor ${inside}/bin/ticket`,
+      ` 4 1 /usr/bin/grep -r node ${inside}/`,
+      ` 5 1 ${target}/Contents/MacOS/worfy`,
+      ` 6 1 node ${inside}/hooks/gate.mjs fast`,
+      ` 7 1 /opt/homebrew/bin/python3.13 ${inside}/x.py`,
+      ` 8 1 /bin/zsh ${inside}/bin/ticket`,
+      ` 9 1 /bin/bash -c ${inside}/bin/ticket`,
+    ].join('\n')
+    expect(runningCopies('darwin', [target], ps).map((line) => line.split(' ')[0])).toEqual(['5', '6', '7', '8', '9'])
+  })
+
   it('on Windows is a process whose executable lies inside the target folder, in any case of the letters', () => {
     const listing = JSON.stringify([
       { ProcessId: 4, Name: 'System', ExecutablePath: null },
