@@ -267,7 +267,7 @@ matched="$(node -e '
 ' -- "$HOOKS/hooks.json" Read Grep Glob Bash Edit Write Agent WebFetch mcp__plugin_worfy_qmd__query apply_patch)"
 [[ "$matched" == "Read= Grep= Glob= "* ]] && ok "Read, Grep and Glob match no PreToolUse, PostToolUse, PostToolUseFailure or PermissionRequest hook" \
     || bad "a hook runs on Read, Grep or Glob: $matched"
-want="Bash=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Edit=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Write=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Agent=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs WebFetch=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs mcp__plugin_worfy_qmd__query=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs apply_patch=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs"
+want="Bash=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Edit=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Write=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Agent=PreToolUse:memory-line.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs WebFetch=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs mcp__plugin_worfy_qmd__query=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs apply_patch=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs"
 [ "$matched" = "Read= Grep= Glob= $want" ] && ok "every other tool, MCP tools included, still runs calls.mjs; the guard keeps its matcher" || bad "matchers: $matched"
 
 echo
