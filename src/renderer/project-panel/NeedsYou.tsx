@@ -49,7 +49,8 @@ import { PermissionCard } from '../session/PermissionCard'
 import { QuestionCard } from '../session/QuestionCard'
 import { MASKING_OFF } from '../session/composer/masking-input'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
-import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
+import { askOpenRequests, REQUEST_UNREAD } from '../session/open-requests'
+import { ensureAgentEvents, useSessionLog } from '../session/store'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { AskProblem } from './AskProblem'
@@ -112,7 +113,7 @@ function useAskMasking({ kind, target, text }: Ask): MaskingView {
   return useMemo(() => maskingView(values, false), [values])
 }
 
-/** A Session's open request as its card draws it; while this window has not seen it, main is asked for it once. */
+/** A Session's open request as its card draws it; while this window has not seen it, main is asked for it until it answers. */
 function SessionRequest({ projectId, sessionId, requestId, text, takesFocus }: { projectId: string; sessionId: string; requestId: string; text: string; takesFocus: boolean }) {
   useEffect(ensureAgentEvents, [])
   const { events } = useSessionLog(sessionId)
@@ -122,10 +123,28 @@ function SessionRequest({ projectId, sessionId, requestId, text, takesFocus }: {
     return null
   }, [events, requestId])
   const missing = request === null
+  // Main did not answer: why the Ask has no buttons yet.
+  const [refused, setRefused] = useState(false)
   useEffect(() => {
-    if (missing) void loadOpenRequests(sessionId)
+    if (!missing) return
+    const stop = askOpenRequests(sessionId, 0, (answered) => setRefused(!answered))
+    return () => {
+      stop()
+      setRefused(false)
+    }
   }, [missing, sessionId, requestId])
-  if (request === null) return <p className="w-needs-you__text">{maskedText(text, shown)}</p>
+  if (request === null) {
+    return (
+      <>
+        <p className="w-needs-you__text">{maskedText(text, shown)}</p>
+        {refused ? (
+          <p className="w-needs-you__problem" role="alert">
+            {REQUEST_UNREAD}
+          </p>
+        ) : null}
+      </>
+    )
+  }
   return request.type === 'question_request' ? <QuestionCard request={request} sessionId={sessionId} projectId={projectId} takesFocus={takesFocus} /> : <PermissionCard request={request} sessionId={sessionId} />
 }
 

@@ -562,6 +562,10 @@ request. The card of a request that Auto-approval parked says why it waits inste
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
 
+When a click on a button fails, the card says why under the buttons, until the request is resolved. When the link to a Linked
+machine lost what came of the click, the card, that of a question too, and the toast of a question say that the answer may
+have gone through.
+
 The call of the canvas tool `profile_propose` asks nothing on its own. The proposal it makes is a request with Accept and
 Decline instead, in every permission mode ([Cards](cards.md)).
 
@@ -614,11 +618,13 @@ text. A poll is an answer in words, not a permission: a command still asks for i
 [ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
-for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
+for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once each time it
 shows a Session that is not closed, in any other state too, since a background task can wait for an answer while the
-Session itself is idle. The Node's badge then
+Session itself is idle; and also when it holds a request of the Session, since it may have missed an earlier one. The Node's badge then
 tells a question ("Waits for answer") from a permission request ("Needs permission") as before. Should main have no open
-request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it.
+request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it. When main
+does not answer at all, as when a Linked machine is away, the chat and the row in Needs you say that worfy could not read
+what the Session asks, and the window asks again after 1, 2 and 5 seconds, then every 10, until it is told.
 
 **A request of a Subagent in the background.** The end of a turn cancels the requests of that turn only. A permission
 request or a question of a Subagent that works on in the background keeps its card, and the answer goes to that

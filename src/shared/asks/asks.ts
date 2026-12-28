@@ -29,6 +29,7 @@ import type { ContinuedAfter } from '../autopilot/journal'
 import type { AutopilotStopReason } from '../autopilot/cycle'
 import { STOP_OUTCOMES } from '../flight-recorder/from-journal'
 import { roundWords } from '../polls/text'
+import { visible, visibleLines } from '../visible'
 import { ticketNumberSchema, type Ticket } from '../workflow/types'
 
 // ── the contract ─────────────────────────────────────────────────────────────
@@ -366,8 +367,15 @@ const plural = (count: number, one: string, many: string): string => `${count} $
  */
 type Draft = Omit<Ask, 'verb' | 'text'> & { text: string | ((mask: (text: string) => string) => string) }
 
-/** An open request in words. */
-const requestWords = ({ text, tool, words }: AskSourceRequest): Exclude<Draft['text'], string> => words ?? ((mask) => `${tool === undefined ? '' : `${mask(tool)}: `}${mask(text)}`)
+/**
+ * An open request in words. What a permission is asked for shows its hidden characters as its card and its notification do
+ * (worfy-polish ticket 518), spelled out after `mask`, which knows a value as it came.
+ */
+function requestWords({ type, text, tool, words }: AskSourceRequest): Exclude<Draft['text'], string> {
+  if (words !== undefined) return words
+  if (type === 'question') return (mask) => mask(text)
+  return (mask) => `${tool === undefined ? '' : `${visible(mask(tool))}: `}${visibleLines(mask(text))}`
+}
 
 /** The Asks of one Project, in the order of the list (see the table at the top), their texts made by `words`. */
 export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[] {

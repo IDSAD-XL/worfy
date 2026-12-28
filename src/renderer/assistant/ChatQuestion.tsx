@@ -29,7 +29,7 @@ export function ChatQuestions({ questions }: { questions: readonly Question[] })
       {questions.map((question) => (
         <div key={question.requestId} className="w-asst-question" data-testid="assistant-question">
           <p className="w-asst-question__why">Assistant waits for your answer. Without it, this is not done.</p>
-          <PermissionBox request={question} resolution={null} readOnly={null} answer={(optionId) => invoke('assistant.answer', { requestId: question.requestId, optionId })} />
+          <PermissionBox request={question} resolution={null} readOnly={null} channel="assistant.answer" answer={(optionId) => invoke('assistant.answer', { requestId: question.requestId, optionId })} />
         </div>
       ))}
     </>

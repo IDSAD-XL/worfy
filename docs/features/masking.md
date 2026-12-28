@@ -243,7 +243,8 @@ less than the ones on disk.
   of its own refused message only the first words, without the reason, and that it can be sent as is in worfy on the Machine
   of the Project. Each event and open request still arrives: its
   fields and worfy's own words are as they were, and a key the agent or a person wrote (in the input of a tool, a question
-  over its answer) is `Not shown 1`, `Not shown 2`, … in its object. The windows of this Machine show the history as before.
+  over its answer) is `Not shown 1`, `Not shown 2`, … in its object. The buttons of a permission request keep worfy's words:
+  one whose label quotes the agent (`Always allow host …`) says Allow, Always allow or Deny alone. The windows of this Machine show the history as before.
 
 worfy sets a damaged settings file aside as `settings.json.unreadable-<time>`, beside its place, and the choice in it is
 lost until the person looks at Masking in Project settings and presses Save. Until then the messages of that Project do
@@ -411,7 +412,9 @@ there by whole lines, a line behind, and whole once it is written; `/clear` does
 found only in what went to a Linked machine keeps its placeholder after `/clear` too. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
 cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a
-text cannot be masked, the line «Not shown here: worfy could not mask this text» stands in its place. An option of a
+text cannot be masked, the line «Not shown here: worfy could not mask this text» stands in its place. The words of worfy on the
+buttons of a permission request are never masked, an own word of the Project among them or not; only what a label quotes is.
+Two keys of one object that read alike once masked, two questions over their answers among them, stay two: the second ends in ` (2)`. An option of a
 question or an MCP server picked there by its masked name is found by the real one; when two look alike once masked, the
 choice is refused and is made on the Machine of the Session. An answer typed there is masked like a message; in it, a
 placeholder that hid a value of the question itself reaches the agent as that value, and any other stays a placeholder.

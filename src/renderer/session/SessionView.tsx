@@ -30,7 +30,7 @@ import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
-import { useWaitingRequests } from './open-requests'
+import { REQUEST_UNREAD, useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
@@ -252,7 +252,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const state = view?.state ?? 'starting'
   // A window that opened or reloaded after a request went out asks main for the open ones, so their cards
   // stand in the transcript, a Product Session's chat too (worfy-product-session ticket 30).
-  const { unseen } = useWaitingRequests(sessionId, view === undefined ? null : state)
+  const { unseen, unread } = useWaitingRequests(sessionId, view === undefined ? null : state)
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
   const { queue } = useSessionControls(sessionId)
@@ -472,6 +472,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       {unseen ? (
         <p className="w-session__unseen" role="alert" data-testid="session-request-unseen">
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
+        </p>
+      ) : unread ? (
+        <p className="w-session__unseen" role="alert" data-testid="session-request-unread">
+          {REQUEST_UNREAD}
         </p>
       ) : null}
       <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} conversation={claudeSessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />

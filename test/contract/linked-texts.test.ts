@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NOT_SHOWN, requestsForLinked, type MaskedSessions } from '../../src/main/agent/client-events'
+import { everyClientSink, NOT_SHOWN, requestsForLinked, type MaskedSessions } from '../../src/main/agent/client-events'
+import { PROFILE_CHANGE_OPTIONS } from '../../src/main/agent/profile-change'
 import { SessionMasker } from '../../src/main/agent/session/masking'
 import { AsksHub, type ProjectAskSources } from '../../src/main/asks/hub'
 import { requestOf } from '../../src/main/asks/sources'
@@ -15,14 +16,17 @@ import { asksHandlers } from '../../src/main/ipc/asks'
 import { registerIpc } from '../../src/main/ipc/index'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import { installNotifications, Notifier, NOTIFY_INTERVAL_MS, TicketNotes, type Note, type SharedNote, type SharedTicketNote, type TicketNote } from '../../src/main/notify'
+import { claudeAlwaysScope, CLAUDE_PERMISSION_OPTIONS, productWriteOptions } from '../../src/main/vendors/claude/session'
+import { CODEX_APPROVAL_OPTIONS } from '../../src/main/vendors/codex/approvals'
 import { mcpCallTitle } from '../../src/shared/agent/codex-request'
-import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
+import { OWN_OPTION_LABELS, type AgentEvent, type OpenRequestEvent, type PermissionOption } from '../../src/shared/agent/events'
 import { ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { Ticket } from '../../src/shared/workflow/types'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
   app: { on: () => undefined, getVersion: () => '0.2.0', isPackaged: false, getAppPath: () => '/', getPath: () => '/' },
@@ -334,6 +338,23 @@ describe('the Asks of a Project', () => {
     expect(readFileSync(maskingFile(join(root, 'data')), 'utf8')).toBe(before)
   })
 
+  it('the command, the tool and the title of a request show their hidden characters as the card does, masked as they came (worfy-polish ticket 518)', async () => {
+    const hidden = '\u202e'
+    live.get(ID)!.requests = [permission({ command: `rm -rf a ${hidden}txt\n\techo ${TOKEN}` }, `Ba${hidden}sh`)]
+    expect((await one(WINDOW)).text).toBe(`Ba\\u202Esh: rm -rf a \\u202Etxt\n\techo ${TOKEN}`)
+    expect((await one(LINKED)).text).toBe('Ba\\u202Esh: rm -rf a \\u202Etxt\n\techo ‹API_KEY_1›')
+    // The Orchestrator's status block says the same of it.
+    const { projectStatusFacts } = await import('../../src/main/agent/app-orchestrators')
+    const { ask } = projectStatusFacts({ requests: live.get(ID)!.requests, tickets: null, snapshot: null, waveEpic: null })
+    expect(ask?.((text) => text)).toBe(`permission: Ba\\u202Esh: rm -rf a \\u202Etxt\n\techo ${TOKEN}`)
+    // A value with a hidden character in it is found as it came.
+    const byHand = `Night${hidden}hawk`
+    live.get(ID)!.masker.maskPiece(byHand, ID)
+    live.get(ID)!.requests = [{ ...(permission({}) as Extract<OpenRequestEvent, { type: 'permission_request' }>), title: `Open ${byHand}${hidden}` }]
+    changed(PROJECT)
+    await vi.waitFor(() => expect(heard.get(LINKED)?.at(-1)?.asks[0]?.text).toBe('Open ‹SECRET_2›\\u202E'), { timeout: ms(10_000) })
+  })
+
   it('a text that cannot be masked does not go: a Linked machine reads a line without it, and the rest of the list', async () => {
     live.get(ID)!.requests = [permission({ command: `curl ${TOKEN}` })]
     read = () => ({ ...nothing, sessions: [asking()], pullRequests: [{ group: 'needs-fix', rows: [{}] }] })
@@ -359,6 +380,57 @@ describe('the Asks of a Project', () => {
     await vi.waitFor(() => expect(heard.get(LINKED)?.at(-1)?.asks[0]?.kind).toBe('run-failed'))
     expect(heard.get(LINKED)!.at(-1)!.asks[0]!.text).toBe(NOT_SHOWN)
     expect((await one(WINDOW)).text).toContain('Kestrel refused')
+  })
+})
+
+// worfy-polish ticket 518: a button that says «Not shown here» cannot be told from the one beside it.
+describe('the buttons of a permission request on a Linked machine', () => {
+  type Options = Extract<OpenRequestEvent, { type: 'permission_request' }>['options']
+  const alwaysHost: Options = CLAUDE_PERMISSION_OPTIONS.map((option) => (option.kind === 'allow_always' ? { ...option, label: `Always allow host ${BY_HAND}.example` } : option))
+  /** The labels of a request with `options`, as `agent.requests` and as the live event give them. */
+  const labels = (options: readonly PermissionOption[]): string[] => {
+    const request = { ...permission({ command: 'ls' }), options: [...options] } as OpenRequestEvent
+    live.get(ID)!.requests = [request]
+    const sent: { event: AgentEvent }[] = []
+    everyClientSink((send) => send({ id: LINKED, send: (_channel: string, payload: { event: AgentEvent }) => void sent.push(payload) } as never), () => sessions)(ID, request)
+    const [asked] = requestsForLinked(sessions, sessions.get(ID))
+    expect(sent[0]?.event).toEqual(asked)
+    return (asked as Extract<OpenRequestEvent, { type: 'permission_request' }>).options.map((option) => option.label)
+  }
+  const unreadable = () =>
+    vi.spyOn(sessions.masking!, 'settings').mockImplementation(() => {
+      throw new Error('settings.json is broken')
+    })
+
+  it.each<[string, readonly PermissionOption[], string[]]>([
+    ['Claude Code', alwaysHost, ['Allow', 'Always allow', 'Deny']],
+    ['a Product Session', productWriteOptions(`/work/${BY_HAND}`, true), ['Allow once', 'Always allow', 'Deny']],
+    ['Codex', CODEX_APPROVAL_OPTIONS, ['Accept', 'Accept for this Session', 'Decline', 'Decline and stop the turn']],
+    ['a Profile change', PROFILE_CHANGE_OPTIONS, ['Accept', 'Decline']],
+  ])('of %s keep their words when nothing can be masked, and quote nothing', (_name, options, said) => {
+    unreadable()
+    expect(labels(options)).toEqual(said)
+  })
+
+  it('what a label quotes is masked, and an own word of the Project hides no word of worfy', () => {
+    expect(labels(alwaysHost)).toEqual(['Allow', 'Always allow host ‹SECRET_1›.example', 'Deny'])
+    settings = { level: 'secrets', ownWords: ['Deny', 'Allow'] }
+    expect(labels(alwaysHost).filter((label) => label === 'Allow' || label === 'Deny')).toEqual(['Allow', 'Deny'])
+  })
+
+  it('each label a Vendor writes whole is one of OWN_OPTION_LABELS', () => {
+    const scopes = [claudeAlwaysScope('Bash', { command: 'ls' }), claudeAlwaysScope('Bash', { command: 'ls', dangerouslyDisableSandbox: true }), claudeAlwaysScope('Edit', { file_path: '/a' }), claudeAlwaysScope('mcp__a__b', {})]
+    const own = [...CODEX_APPROVAL_OPTIONS, ...PROFILE_CHANGE_OPTIONS, ...productWriteOptions('/a', false), ...CLAUDE_PERMISSION_OPTIONS.filter((option) => option.kind !== 'allow_always')].map((option) => option.label)
+    for (const label of [...own, ...scopes.map((scope) => scope!.label)]) expect(OWN_OPTION_LABELS).toContain(label)
+  })
+
+  it('two questions that read alike once masked keep an answer each', () => {
+    settings = { level: 'secrets', ownWords: ['kestrel'] }
+    const event: AgentEvent = { type: 'question_resolved', requestId: 'q1', outcome: 'answered', answers: { 'Is Kestrel right?': 'yes', 'Is kestrel right?': 'no' } }
+    const sent: { event: AgentEvent }[] = []
+    everyClientSink((send) => send({ id: LINKED, send: (_channel: string, payload: { event: AgentEvent }) => void sent.push(payload) } as never), () => sessions)(ID, event)
+    expect(Object.values((sent[0]!.event as typeof event).answers)).toEqual(['yes', 'no'])
+    expect(JSON.stringify(sent)).not.toMatch(/kestrel/i)
   })
 })
 

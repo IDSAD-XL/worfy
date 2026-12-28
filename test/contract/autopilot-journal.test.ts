@@ -665,6 +665,25 @@ describe('listRuns', () => {
     }
   })
 
+  // worfy-polish ticket 518: the folder holds the journals of every Project.
+  it('a journal the system refuses to read is left out with one line in the log; a strict read fails', async () => {
+    const kept = await openRun({ project: PROJECT, epic: EPIC }, { now: () => new Date(T0), suffix: () => 'aaaaaa' })
+    const refused = await openRun({ project: OTHER_PROJECT, epic: EPIC }, { now: () => new Date(T0 + 1000), suffix: () => 'bbbbbb' })
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    const denied = (): Error => Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+    vi.mocked(fsp.readFile).mockImplementation(async (file, options) => (String(file) === refused.file ? Promise.reject(denied()) : actual.readFile(file, options as BufferEncoding)))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect((await listRuns(PROJECT)).map((run) => run.run)).toEqual([kept.run])
+      expect((await readRecentRuns(PROJECT)).map((events) => events[0]?.run)).toEqual([kept.run])
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([`[autopilot] ${refused.run}.jsonl could not be read and is left out of the runs`])
+      await expect(readRecentRuns(PROJECT, { strict: true })).rejects.toThrow('EACCES')
+    } finally {
+      warn.mockRestore()
+      vi.mocked(fsp.readFile).mockImplementation(actual.readFile as typeof fsp.readFile)
+    }
+  })
+
   it('returns no runs and creates nothing when the journal folder does not exist', async () => {
     expect(await listRuns(PROJECT)).toEqual([])
     expect(existsSync(dataDir)).toBe(false)

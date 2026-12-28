@@ -13,7 +13,7 @@
 // this contract.
 import { z } from 'zod'
 import { OWNER_CHECK_PLATFORMS } from '../projects/action-templates'
-import { eventChannel, invokeChannel } from './channels'
+import { eventChannel, invokeChannel, shownReason } from './channels'
 
 /**
  * What a channel answered on the Linked machine, as `invoke` resolves on this one. `value` is typed
@@ -48,6 +48,12 @@ export const PREVIOUS_MAY_HAVE_BEEN_SENT = `Previous message: ${MAY_HAVE_BEEN_SE
 export const mayHaveBeenSent = (error: string): boolean => error.startsWith('agent.send: ') && LINK_LOST_ANSWER.test(error)
 /** What to say of a send that failed with `error`: `refused` (the error, unless given) of a message that was not sent. */
 export const sendProblem = (error: string, refused: string = error): string => (mayHaveBeenSent(error) ? MAY_HAVE_BEEN_SENT : refused)
+
+/**
+ * What a card or a toast says of an answer to a request that failed with `error`, a call of `channel`: why, without the
+ * channel's name. When the link lost what came of it, the answer may have been taken there (worfy-polish ticket 518).
+ */
+export const answerProblem = (channel: string, error: string): string => `${shownReason(channel, error)}${LINK_LOST_ANSWER.test(error) ? ': the answer may have gone through' : ''}`
 
 const channelName = z.string().min(1).max(200)
 

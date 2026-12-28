@@ -552,6 +552,34 @@ describe('the question card', () => {
     expect(screen.getByRole('alert').textContent).toBe('This question is no longer open')
   })
 
+  // worfy-polish ticket 518: what a Linked machine gets of two questions Masking leaves with one text (maskedData).
+  it.each([
+    ['one text', 'Is ‹EMAIL_1› right?', { 'Is ‹EMAIL_1› right?': 'Postgres', 'Is ‹EMAIL_1› right? (2)': 'SQLite' }],
+    ['no text shown', 'Not shown here', { 'Not shown 1': 'Postgres', 'Not shown 2': 'SQLite' }],
+  ])('two questions alike once masked (%s): each shows its own answer', async (_name, text, given) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await renderCard([{ ...request(), questions: [{ ...DATABASE, question: text }, { ...DATABASE, question: text }] } as AgentEvent])
+    emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: given as unknown as Record<string, string> })
+    expect(screen.getAllByTestId('question-answer-text').map((each) => each.textContent)).toEqual(['Postgres', 'SQLite'])
+    // React says nothing of two children with one key.
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it('a question with no answer among the answers says so, and takes none of another question (worfy-polish ticket 518)', async () => {
+    await renderCard([{ ...request(), questions: [DATABASE, { ...DATABASE, question: 'Which port?' }] } as AgentEvent])
+    emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { 'Which port?': '5432' } })
+    expect(screen.getAllByTestId('question-answer-text').map((each) => each.textContent)).toEqual(['\u2014', '5432'])
+  })
+
+  it('an answer the link lost may have gone through, and the card says so without the channel (worfy-polish ticket 518)', async () => {
+    const card = await renderCard([request()])
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = () => Promise.resolve({ ok: false, error: 'agent.answerQuestion: Mini did not answer in time' })
+    await click(options(card)[0]!)
+    await click(within(card).getByTestId('question-submit'))
+    expect(screen.getByRole('alert').textContent).toBe('Mini did not answer in time: the answer may have gone through')
+  })
+
   describe('the refusal of settings of Masking that cannot be read (worfy-polish ticket 437)', () => {
     const REFUSED = 'Not sent: worfy could not read the Masking settings of the Project: settings.json was damaged'
     const typed = async (refused: string, address = '/') => {
@@ -738,6 +766,20 @@ describe('the toast of a question whose Session is not on screen', () => {
       await Promise.resolve()
     })
     expect(answered()).toEqual([{ sessionId: 'sdk-7', requestId: 'q-1', answers: [{ selected: ['SQLite'], other: null }] }])
+  })
+
+  it.each([
+    ['agent.answerQuestion: Mini did not answer in time', 'Mini did not answer in time: the answer may have gone through'],
+    ['agent.answerQuestion failed: This Session is closed', 'The answer did not go through: This Session is closed'],
+  ])('an answer from the toast that failed with "%s" (worfy-polish ticket 518)', async (error, said) => {
+    const shown = await start()
+    emit('sdk-7', request())
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = () => Promise.resolve({ ok: false, error })
+    await act(async () => {
+      shown()[0]?.actions?.[0]?.run()
+      await Promise.resolve()
+    })
+    expect(shown().find((each) => each.key === 'question:q-1:error')).toMatchObject({ kind: 'error', text: said })
   })
 
   // worfy-polish ticket 299.

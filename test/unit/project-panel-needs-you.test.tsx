@@ -412,6 +412,20 @@ describe('Answer and Allow: the Session\'s own card, by its own channels', () =>
     await click(within(card).getByTestId('permission-allow'))
     expect(sent('agent.permission')).toEqual([{ sessionId: 's-2', requestId: 'r2', decision: 'allow' }])
   })
+
+  // worfy-polish ticket 518.
+  it('main refuses to say what is asked: the Ask says why it has no buttons, and has them once main answers', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW })
+    refusals['agent.requests'] = 'agent.requests: Mini is unreachable'
+    answers['agent.requests'] = () => ({ requests: [permissionRequest('req-1')] })
+    await mount([permission('s-2', 'req-1')])
+    expect(screen.getByRole('alert').textContent).toBe('worfy could not read what the Session asks, so there are no buttons yet. It is trying again.')
+    expect(within(section()!).queryByTestId('permission-card')).toBeNull()
+    refusals = {}
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(within(section()!).getByTestId('permission-allow')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('Answer to a Ticket of Waits for you', () => {
