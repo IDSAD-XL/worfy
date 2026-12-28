@@ -14,6 +14,7 @@ Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера ст
 - `src/main/schedules/run.ts`: пометка «server открыл собственный login человека» одна на все remotes одного запуска. При двух remotes, открытых разным аккаунтам, причина отказа неверна (ticket 578).
 - `src/main/autopilot/run.ts`: `closeMarks` идёт раньше `continuedStatuses`; два файла Ticket-а с одним номером читаются по-разному в `closedIn` и `closedLines` (ticket 567).
 - `src/main/agent/attachments.ts`: проверку «is not a copy worfy made» не держит ни один test (ticket 568).
+- Очередь тяжёлых проверок (ticket 550): готовая строка для `pnpm lint 2>&1 | tail -1` тут же отклоняется правилом о pipe; gate full одного PR через `e2e-lock.cjs` не просит долгого ожидания (`GATE_LONG_WAIT`); значение переменной с необычным знаком в имени (`A-B=…`, `A:=…`) попадает в имя проверки; guard не видит `yarn workspaces run lint`, `corepack pnpm@9 lint`, `vitest run --pool forks`; нет test-а на hook вместе с `GATE_LONG_WAIT=1`.
 
 ## Что получает человек
 
@@ -26,6 +27,7 @@ Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера ст
 3. Пометка о login-е хранится по имени remote.
 4. Порядок и поиск в `run.ts` приведены к одному правилу.
 5. Строка в `attachments.ts` убрана или получает test.
+6. Готовая строка guard-а проходит и остальные его правила; остальное из списка об очереди исправлено.
 
 ## Готово, когда
 
