@@ -504,13 +504,13 @@ h3.w-jira__label {
 }
 
 /* The size. The range moves with an answer. */
-.w-jira-scale {
+.w-jira-span {
   display: flex;
   flex-direction: column;
   gap: 6px;
   border-radius: var(--radius-chip);
 }
-.w-jira-scale__words {
+.w-jira-span__words {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -519,7 +519,7 @@ h3.w-jira__label {
   font-size: var(--text-13);
   line-height: 18px;
 }
-.w-jira-scale__track {
+.w-jira-span__track {
   position: relative;
   display: block;
   height: 8px;
@@ -527,7 +527,7 @@ h3.w-jira__label {
   border-radius: 4px;
   background: var(--border);
 }
-.w-jira-scale__range {
+.w-jira-span__range {
   position: absolute;
   inset-block: 0;
   border-radius: 4px;
@@ -537,29 +537,29 @@ h3.w-jira__label {
     width 0.25s;
 }
 @media (prefers-reduced-motion: reduce) {
-  .w-jira-scale__range {
+  .w-jira-span__range {
     transition: none;
   }
 }
-.w-jira-scale__past,
-.w-jira-scale__mark {
+.w-jira-span__past,
+.w-jira-span__mark {
   width: 2px;
   height: 16px;
   background: var(--text-secondary);
 }
 /* A ring of the ground around the mark: it is seen on the range too. */
-.w-jira-scale__past {
+.w-jira-span__past {
   position: absolute;
   top: -4px;
   margin-left: -1px;
   box-shadow: 0 0 0 1px var(--bg);
 }
-.w-jira-scale__key {
+.w-jira-span__key {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.w-jira-scale__mark {
+.w-jira-span__mark {
   flex: none;
   height: 10px;
 }

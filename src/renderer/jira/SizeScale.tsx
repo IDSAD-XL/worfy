@@ -29,20 +29,20 @@ export function SizeScale({ size, research: { similar, tests } }: { size: PlanSi
   return (
     <Tooltip label={aboutText(tests)}>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- its tooltip says what is not on the screen, and the keyboard gets to it with Tab. */}
-      <div className="w-jira-scale" role="img" tabIndex={0} aria-label={`Size: ${lines}, ${whole}`}>
-        <span className="w-jira-scale__words">
+      <div className="w-jira-span" role="img" tabIndex={0} aria-label={`Size: ${lines}, ${whole}`}>
+        <span className="w-jira-span__words">
           <strong>{lines}</strong>
           <span className="w-jira-muted">{whole}</span>
         </span>
-        <span className="w-jira-scale__track">
-          <span className="w-jira-scale__range" style={style} />
+        <span className="w-jira-span__track">
+          <span className="w-jira-span__range" style={style} />
           {similar.map(({ source }, at) => (
-            <span key={at} className="w-jira-scale__past" style={{ left: `${placeOf(source, end)}%` }} />
+            <span key={at} className="w-jira-span__past" style={{ left: `${placeOf(source, end)}%` }} />
           ))}
         </span>
         {similar.length === 0 ? null : (
-          <span className="w-jira-scale__key w-jira-muted">
-            <span className="w-jira-scale__mark" /> similar past changes
+          <span className="w-jira-span__key w-jira-muted">
+            <span className="w-jira-span__mark" /> similar past changes
           </span>
         )}
       </div>

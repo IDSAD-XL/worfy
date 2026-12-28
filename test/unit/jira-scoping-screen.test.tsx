@@ -245,9 +245,9 @@ describe('the screen', () => {
     for (const said of ['not a sum of its stories', 'doubled already: every miss of the trials was too low', 'Tests come on top: 0.4 to 1.6 times the lines', '7, 9 and 18 stories were added later', 'such a shift is rough']) expect(about).toContain(said)
     // By the root of the lines: the end of the scale is past every answer, 3,600 here.
     const place = (lines: number): number => Math.sqrt(lines / 3600) * 100
-    const styles = [...scale.querySelectorAll<HTMLElement>('.w-jira-scale__past')].map(({ style }) => parseFloat(style.left))
+    const styles = [...scale.querySelectorAll<HTMLElement>('.w-jira-span__past')].map(({ style }) => parseFloat(style.left))
     expect(styles).toEqual([expect.closeTo(place(1240), 3), expect.closeTo(place(260), 3)])
-    const { left, width } = scale.querySelector<HTMLElement>('.w-jira-scale__range')!.style
+    const { left, width } = scale.querySelector<HTMLElement>('.w-jira-span__range')!.style
     expect([parseFloat(left), parseFloat(left) + parseFloat(width)]).toEqual([expect.closeTo(place(400), 3), expect.closeTo(place(1800), 3)])
     expect(part().textContent).toContain('4 to 9 Tickets, based on: The two past exports.')
   })
