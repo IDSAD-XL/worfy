@@ -233,6 +233,7 @@ describe('the name of a claude.ai connector', () => {
       errors: [
         {
           fingerprint: '0123456789abcdef',
+          rules: 1,
           kind: 'log',
           label: 'assistant',
           template: 'the tools of claude.ai Acme Jira take <n> tokens, over <n>',

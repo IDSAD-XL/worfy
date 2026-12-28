@@ -518,7 +518,7 @@ describe('results.changed: the events of the sources', () => {
     expect(byId(await list(own), 'saved-story:owner/name#41')?.title).toBe(`The list of ${EMAIL}`)
 
     // Another story kept: the event has the placeholder the story's view there has.
-    const next = prStory(`From ${EMAIL} to ${OTHER}`)
+    const next = prStory(`From ${EMAIL} to ${OTHER}`) as Extract<Story, { kind: 'pr' }>
     saveStory(dataDir, 'owner/name#41', { story: next, colleague: false })
     await vi.waitFor(() => expect(byId(lastOf(own), 'saved-story:owner/name#41')?.title).toBe(`From ${EMAIL} to ${OTHER}`), { timeout: ms(10_000), interval: 20 })
     await vi.waitFor(() => expect(byId(lastOf(linked), 'saved-story:owner/name#41')?.title).toBe('From ‹EMAIL_1› to ‹EMAIL_2›'), { timeout: ms(10_000), interval: 20 })

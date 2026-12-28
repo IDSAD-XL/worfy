@@ -19,6 +19,10 @@
 // interface shows its label. The folders of the first account — `~/.claude` and the one the environment names — carry
 // none. A test run's list stays WORFY_CLAUDE_HOME alone, without the accounts.
 //
+// Codex itself runs in CODEX_HOME of the same environment (worfy-polish ticket 586): codexEnv is what worfy starts each Codex
+// process of the first account with, and what codexHomeOf (src/main/vendors/codex/account.ts) is asked for its folder with. So
+// the sign-in of `codex login` in a Terminal of worfy, the Sessions, the limits and the Harness are of one folder.
+//
 // Read only (ADR-0005): nothing here makes, writes or removes a folder, and the list of accounts is only read.
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -152,6 +156,18 @@ export async function codexHomes(env: Env = process.env): Promise<string[]> {
  */
 export async function homesKnown(env: Env = process.env): Promise<boolean> {
   return env.WORFY_CLAUDE_HOME ? true : (await agentEnv()).from !== 'fallback'
+}
+
+/**
+ * The environment of a Codex process of the first account: `env`, worfy's own, with CODEX_HOME of the login shell when that
+ * names one. Without it, or while the shell did not answer, `env` as it is; a test run's too, and its shell is not asked.
+ */
+export async function codexEnv(env: Env = process.env): Promise<Env> {
+  if (env.WORFY_CLAUDE_HOME) return env
+  const folder = variable((await agentEnv()).env, 'CODEX_HOME', process.platform)
+  if (!folder) return env
+  const { withCodexHome } = await import('../harness/codex-install')
+  return withCodexHome(env, folder)
 }
 
 /** Whether Codex has run on this Machine: one of its folders exists. */

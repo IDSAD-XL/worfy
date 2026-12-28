@@ -187,13 +187,14 @@ export async function claudeFirstAccountUse(deps: Pick<AccountCheckDeps, 'accoun
 
 /** The app's account deps: the Machine's store, the Projects in the list, the sign-in read as Settings → Vendors reads it. */
 export async function appAccountDeps(): Promise<AccountCheckDeps> {
-  const [{ vendorAccountStore }, { projectStore }, { readProjectSettings }, { projectVendorAccount }, { readAccountSignIn }, { codexHomeOf }] = await Promise.all([
+  const [{ vendorAccountStore }, { projectStore }, { readProjectSettings }, { projectVendorAccount }, { readAccountSignIn }, { codexHomeOf }, { codexEnv }] = await Promise.all([
     import('../vendors/accounts-store'),
     import('../projects/store'),
     import('../projects/settings'),
     import('../../shared/projects/action-templates'),
     import('../vendors/account-sign-in'),
     import('../vendors/codex/account'),
+    import('../storage/vendor-homes'),
   ])
   return {
     accounts: () => vendorAccountStore().list(),
@@ -208,7 +209,7 @@ export async function appAccountDeps(): Promise<AccountCheckDeps> {
     },
     signIn: (account) => readAccountSignIn(account),
     // The folder a Codex Session of the first account runs in today, and the one the Fix writes (vendors.codexMcpFileStore).
-    firstCodexFolder: () => Promise.resolve(codexHomeOf()),
+    firstCodexFolder: async () => codexHomeOf(await codexEnv()),
   }
 }
 

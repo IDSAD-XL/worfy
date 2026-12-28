@@ -125,6 +125,11 @@ export interface CodexInstallerOptions {
   env: Env
   /** CODEX_HOME (codexHomeOf): Codex counts as there only when it exists; the agents go to its agents/. */
   codexHome: string
+  /**
+   * The two above as they are now, asked for at each status and plan: CODEX_HOME of the login shell, which the app does not
+   * know yet when it makes the installer (worfy-polish ticket 586). They stay as given when unset.
+   */
+  settled?: () => Promise<{ env: Env; codexHome: string }>
   /** The file in worfy's data folder where the version installed into Codex is recorded. */
   recordFile: string
   /** The system the agent files' renames and removals are retried for; that of this process by default. */
@@ -277,7 +282,18 @@ export class CodexHarness {
   /** The installer of each account CODEX_HOME, kept by folder so that its hooks to approve outlive one status read. */
   private readonly children = new Map<string, CodexHarness>()
 
-  constructor(private readonly options: CodexInstallerOptions) {}
+  constructor(private readonly options: CodexInstallerOptions) {
+    this.env = options.env
+    this.codexHome = options.codexHome
+  }
+
+  /** The environment and CODEX_HOME of the last status or plan (`settled`). */
+  private env: Env
+  private codexHome: string
+
+  private async settle(): Promise<void> {
+    if (this.options.settled !== undefined) ({ env: this.env, codexHome: this.codexHome } = await this.options.settled())
+  }
 
   /**
    * A check found the hooks approved in Codex (src/main/vendors/codex/harness-hooks.ts, ticket 39): the
@@ -298,7 +314,7 @@ export class CodexHarness {
   private child(folder: string): CodexHarness {
     let found = this.children.get(folder)
     if (found === undefined) {
-      found = new CodexHarness({ ...this.options, env: withCodexHome(this.options.env, folder), codexHome: folder, recordFile: accountRecordFile(this.options.recordFile, folder), accountHomes: undefined })
+      found = new CodexHarness({ ...this.options, settled: undefined, env: withCodexHome(this.env, folder), codexHome: folder, recordFile: accountRecordFile(this.options.recordFile, folder), accountHomes: undefined })
       this.children.set(folder, found)
     }
     return found
@@ -306,11 +322,11 @@ export class CodexHarness {
 
   /** Whether Codex is there to install into: the binary, and CODEX_HOME (Codex ran on this machine). */
   present(): boolean {
-    return this.options.codex !== undefined && existsSync(this.options.codexHome)
+    return this.options.codex !== undefined && existsSync(this.codexHome)
   }
 
   get agentsDir(): string {
-    return join(this.options.codexHome, 'agents')
+    return join(this.codexHome, 'agents')
   }
 
   /**
@@ -319,6 +335,7 @@ export class CodexHarness {
    * `plugin list`, its command is stopped, and an answer that comes later is dropped.
    */
   async status(failure?: CodexStepError): Promise<CodexHarnessStatus | null> {
+    await this.settle()
     if (!this.present()) return null
     const { state, skipped } = failure === undefined ? await this.boundedRead() : { state: stepState(failure), skipped: [] }
     const own: CodexHarnessStatus = { state, agentsDir: this.agentsDir, hooksToApprove: this.hooksToApprove && state.kind === 'installed', skippedAgents: skipped }
@@ -397,6 +414,7 @@ export class CodexHarness {
    * plugin, its dependencies and the agents are all in place with this build's version.
    */
   async plan(): Promise<CodexPlan | null> {
+    await this.settle()
     const own = await this.ownPlan()
     if (!this.present()) return own
     // The account CODEX_HOMEs (worfy-accounts ticket 10), after the first. A folder whose read fails is left out, and its
@@ -537,7 +555,7 @@ export class CodexHarness {
       list: async () => new Map([...(await this.listed())].map(([id, entry]) => [id, { installedAt: entry.installedAt ?? null }])),
       // Not a step of the install: a failure is a line of the result, never the Codex state.
       remove: async (id) => {
-        await runTool({ binary: this.options.codex, command: 'codex', product: 'Codex', env: this.options.env }, ['plugin', 'remove', id])
+        await runTool({ binary: this.options.codex, command: 'codex', product: 'Codex', env: this.env }, ['plugin', 'remove', id])
       },
     })
   }
@@ -603,7 +621,7 @@ export class CodexHarness {
   }
 
   private codex(args: string[], step: CodexHarnessStep, timeout?: number): Promise<{ stdout: string; stderr: string }> {
-    const tool: Tool = { binary: this.options.codex, command: 'codex', product: 'Codex', env: this.options.env }
+    const tool: Tool = { binary: this.options.codex, command: 'codex', product: 'Codex', env: this.env }
     return runTool(tool, args, timeout).catch((error: unknown) => {
       throw new CodexStepError(step, error instanceof Error ? error.message : String(error))
     })
