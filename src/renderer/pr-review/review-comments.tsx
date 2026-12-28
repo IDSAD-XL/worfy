@@ -89,6 +89,9 @@ type LinesOf = { ok: true; code: string } | { ok: false; why: string }
 
 const ACROSS_HUNKS = 'A comment covers lines of one hunk: GitHub refuses a range across hunks. Pick lines of one hunk.'
 
+/** The popover of Review mode. `known` — the text of its lines is: an empty `code` is a blank line then, not lines not read. */
+type ReviewPopover = LinePopover & { known: boolean }
+
 /** The popover holds a text that Save has not kept: other than the comment had when it opened. */
 const holdsText = (open: LinePopover | null): boolean => open !== null && open.text.trim() !== open.was.text.trim()
 
@@ -255,9 +258,9 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const offLines = onLines ? comments.filter(isOff) : []
 
   // ── the popover ──
-  const [popover, setPopover] = useState<LinePopover | null>(null)
-  const popoverNow = useRef<LinePopover | null>(null)
-  const putPopover = useCallback((next: LinePopover | null | ((open: LinePopover | null) => LinePopover | null)) => {
+  const [popover, setPopover] = useState<ReviewPopover | null>(null)
+  const popoverNow = useRef<ReviewPopover | null>(null)
+  const putPopover = useCallback((next: ReviewPopover | null | ((open: ReviewPopover | null) => ReviewPopover | null)) => {
     popoverNow.current = typeof next === 'function' ? next(popoverNow.current) : next
     setPopover(popoverNow.current)
   }, [])
@@ -329,7 +332,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const refuse = (why: string) => showToast({ kind: 'info', key: 'pr-review-lines', text: why })
 
   /** Saves a comment on the lines of `head`, the commit its popover was opened on; the comments after it, null when it was not saved. */
-  const save = async (open: LinePopover, input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<readonly ReviewComment[] | null> => {
+  const save = async (open: ReviewPopover, input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<readonly ReviewComment[] | null> => {
     if (saving) return null
     setSaving(true)
     try {
@@ -362,7 +365,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const comment: ReviewComment = { path: entry.file.path, line: to, side: sideOf(side), ...(to > from ? { start_line: from, start_side: sideOf(side) } : {}), body: placed.comment.body }
     setMoving(null)
     setPicked(null)
-    const on = { key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code }
+    const on = { key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, known: true }
     const left = await save({ id: null, ...on, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } }, { head: draftCommit, ref: refOf(placed), comment, anchor: lines.code })
     // Its own Edit open meanwhile goes along: Save keeps the new lines. With one just like it left, the Edit is of that one.
     if (left === null || !sameComment(editingNow.current, placed) || commentPlace(left, refOf(placed)) !== -1) return
@@ -389,7 +392,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     setEditing(null)
     setOpenedOn(draftCommit)
     setOpening((count) => count + 1)
-    putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
+    putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, known: true, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
   }
 
   const pick = useLinePick({
@@ -422,7 +425,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     // The text kept with the comment; an agent keeps none for the old side and for a file git did not give it, so the
     // diff's text stands in. It is taken now: the index of the comment shifts when another one is deleted meanwhile.
     const stored = draft?.anchors[placed.index]?.text ?? ''
-    const code = stored !== '' ? stored : (codeOfComment(comment, key) ?? '')
+    const code = stored !== '' ? stored : codeOfComment(comment, key)
     putPopover({
       id: boxKey(placed),
       key,
@@ -430,7 +433,8 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       side: lineSideOf(comment.side),
       startLine: comment.start_line ?? comment.line,
       endLine: comment.line,
-      code,
+      code: code ?? '',
+      known: code !== null,
       text: comment.body,
       images: [],
       reading: 0,
@@ -609,7 +613,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
           putPopover(null)
         }}
         onDelete={popover.id === null || editing === null || !canChange ? null : () => remove(editing, true)}
-        onSuggest={popover.code === '' || popover.side !== 'new' ? undefined : suggest}
+        onSuggest={popover.known && popover.side === 'new' ? suggest : undefined}
       />
     ) : null
 

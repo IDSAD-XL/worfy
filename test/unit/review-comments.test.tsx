@@ -1210,6 +1210,33 @@ describe('the lines a comment stands on', () => {
     expect(within(popover()).queryByTestId('changes-comment-suggest')).toBeNull()
   })
 
+  it('Suggest change is offered on a blank added line too, in its Edit as well; not in the Edit of lines the diff lacks (worfy-polish 541)', async () => {
+    const [hunk] = (hunks(RETRY) as Extract<FileDiff, { kind: 'hunks' }>).hunks
+    const blank: FileDiff = { ...(hunks(RETRY) as Extract<FileDiff, { kind: 'hunks' }>), hunks: [{ ...hunk!, lines: hunk!.lines.map((each) => (each.newLine === 3 ? { ...each, text: '' } : each)) }] }
+    preload({
+      draft: draftOf({ payload: { body: '', comments: [on(40, 'Off the diff.')] }, anchors: [{ text: '', by: 'agent' }] }),
+      answers: { 'changes.file': (input) => ({ ok: true, value: { file: input.path === RETRY ? blank : hunks(input.path as string) } }) },
+    })
+    await mountReview()
+    fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.click(within(popover()).getByTestId('changes-comment-suggest'))
+    expect(field().value).toBe('```suggestion\n\n```')
+    saveKey()
+    await waitFor(() => expect(boxes()).toHaveLength(2), { timeout: ms(10_000) })
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull(), { timeout: ms(10_000) })
+    const edit = async (at: string) => {
+      fireEvent.click(within(boxes().find((box) => box.dataset.line === at)!).getByTestId('pr-review-comment-edit'))
+      await screen.findByTestId('changes-comment-popover')
+    }
+    await edit('3')
+    expect(within(popover()).getByTestId('changes-comment-suggest')).toBeTruthy()
+    fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull(), { timeout: ms(10_000) })
+    await edit('40')
+    expect(within(popover()).queryByTestId('changes-comment-suggest')).toBeNull()
+  })
+
   it('a person\'s save and Delete tell the lists of drafts to read again (the chip Review draft)', async () => {
     preload()
     await mountReview()

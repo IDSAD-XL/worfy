@@ -46,6 +46,8 @@ const ANA = 'dev-ana'
 const API = 'demo-org/api'
 const PR = 118
 const PROJECT = 'demo-0000000d'
+/** The window the calls come from. */
+const WINDOW = { id: 1 }
 const START = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const MOVED = 'c3d4e5f60718293a4b5c6d7e8f9012345678a1b2'
 const ANCHORED = 'e5f60718293a4b5c6d7e8f9012345678a1b2c3d4'
@@ -114,6 +116,8 @@ interface Setup {
   call: <T>(channel: string, input: unknown) => Promise<IpcResult<T>>
   /** The PRs the PR inbox was asked to read again, `repo#number`. */
   refreshed: string[]
+  /** What the other windows were told, and the window whose call it was. */
+  told: { pull: unknown; by: unknown }[]
   /** The Profile folder of the Project. */
   profileDir: string
 }
@@ -176,9 +180,10 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
   // The PRs the PR inbox was asked to read again: after a Submit GitHub has, the approvals chip of the row.
   const refreshed: string[] = []
+  const told: Setup['told'] = []
   const inbox = { refresh: async (repo: string, number: number) => void refreshed.push(`${repo}#${number}`) }
-  await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, submitter: () => submitter, inbox: () => inbox }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
-  const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
+  await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, submitter: () => submitter, inbox: () => inbox, changed: (pull, by) => void told.push({ pull, by }) }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
+  const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ sender: WINDOW, senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
   return {
     gh,
     root,
@@ -193,6 +198,7 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
     onDisk: () => JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft,
     call,
     refreshed,
+    told,
     profileDir,
   }
 }
@@ -811,9 +817,12 @@ describe('Submit review', () => {
     expect(s.writes()).toEqual([])
     // A refused Submit leaves the PR inbox as it is; a review GitHub has makes it read the PR again.
     expect(s.refreshed).toEqual([])
+    s.told.length = 0
     expect(ok(await s.call<PrReviewSubmitAnswer>('prReview.submit', { ...pull, ...shown({ event: 'COMMENT', body: '', comments }) })).outcome).toBe('submitted')
     expect(s.writes()).toHaveLength(1)
     expect(s.refreshed).toEqual([`${API}#${PR}`])
+    // The other windows read the submitted draft (worfy-polish 541).
+    expect(s.told).toEqual([{ pull, by: WINDOW }])
   })
 
   it('prReview.readPull reads the PR of the inbox now; one the inbox lacks is not read, and does not join it (worfy-polish 431)', async () => {
