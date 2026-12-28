@@ -1,12 +1,13 @@
 // How many lines of the Sessions of worfy were merged (worfy-insights ticket 03). Once a day, before the Report of the day is
 // written, the merged pull requests the PR tracker already knows are looked through: GitHub is asked nothing, and git
-// fetches nothing. One counts when a Session of worfy worked on its branch (./sessions.ts); its lines are those between the
-// first parent of its merge commit and that commit, by ./kinds.ts.
+// fetches nothing. One counts when it went into the main branch of its repository and a Session of worfy worked on its
+// branch (./sessions.ts); its lines are those between the first parent of its merge commit and that commit, by ./kinds.ts.
 //
 // - That is the whole change after a squash and after a merge commit. After a rebase GitHub names only the last commit: its
 //   lines alone are counted, and the pull request is marked `rebased`.
 // - `insights/merged.json` is what keeps a pull request from being counted twice, and what a Report takes its sums from, so
-//   a day that is closed again says the same. No name is in it: a repository and a branch lie there as a hash.
+//   a day that is closed again says the same. No name is in it: a repository, a branch and a pull request lie there as
+//   a hash. The one of a pull request is made of its address: a repository that is open in two Projects has it once.
 // - A merge commit that is not in the repository yet, or a git that failed or was too slow, waits for the next days.
 // - One Project that fails is passed over, and tried again the next day: its pull requests are not marked as seen.
 import { hash } from 'node:crypto'
@@ -20,6 +21,7 @@ import { readJsonFile } from '../../storage/json-file'
 import type { MergedLines } from '../collect'
 import { DAY_MS, dayOf, writePrivate } from '../outbox'
 import { kindOf, PatchLines, type LineKind } from './kinds'
+import { MAIN_BRANCHES } from './sessions'
 
 export const MERGED_FILE = 'merged.json'
 export const PULLS_A_DAY = 20
@@ -30,7 +32,7 @@ export const WAIT_DAYS = 7
 const hashSchema = z.string().regex(/^[0-9a-f]{16}$/)
 const count = z.int().nonnegative()
 const linesSchema = z.strictObject({ code: count, tests: count, docs: count })
-const pullSchema = z.strictObject({ pr: z.int().positive(), branch: hashSchema, ticket: z.boolean() })
+const pullSchema = z.strictObject({ pr: hashSchema, branch: hashSchema, ticket: z.boolean() })
 const countedSchema = pullSchema.extend({ day: z.iso.date(), rebased: z.literal(true).optional(), added: linesSchema, deleted: linesSchema })
 const waitingSchema = pullSchema.extend({ commit: z.string(), head: z.string().nullable(), since: z.iso.date() })
 const repositorySchema = z.strictObject({
@@ -49,6 +51,8 @@ export interface MergedRepository {
   folder: string
   /** What the PR tracker found so far; null while GitHub has not answered it (PrTracker.known). */
   pulls: readonly TrackedPull[] | null
+  /** The name of its main branch; null when nothing here says it, and then MAIN_BRANCHES are taken. */
+  main: () => Promise<string | null>
 }
 
 export interface MergedOptions {
@@ -127,7 +131,7 @@ export class Merged implements MergedLines {
   }
 
   of(day: string): OutboxReport['code'] {
-    const pulls = Object.values(this.repositories).flatMap(({ counted }, repository) => counted.filter((pull) => pull.day === day).map((pull) => ({ ...pull, branch: `${repository} ${pull.branch}` })))
+    const pulls = Object.values(this.repositories).flatMap(({ counted }) => counted.filter((pull) => pull.day === day))
     const sum = (side: 'added' | 'deleted'): Lines => pulls.reduce((total, pull) => ({ code: total.code + pull[side].code, tests: total.tests + pull[side].tests, docs: total.docs + pull[side].docs }), none())
     const branches = (of: typeof pulls): number => new Set(of.map(({ branch }) => branch)).size
     return { added: sum('added'), deleted: sum('deleted'), branches: branches(pulls), tickets: branches(pulls.filter(({ ticket }) => ticket)) }
@@ -147,37 +151,41 @@ export class Merged implements MergedLines {
   }
 
   private async countProject(project: { id: string; path: string }, days: readonly string[]): Promise<boolean> {
-    const repositories = (await this.options.repositories(project.path)).map(({ folder, pulls }) => {
-      const key = short(project.id, folder)
+    const repositories = (await this.options.repositories(project.path)).map((repository) => {
+      const key = short(project.id, repository.folder)
       // What was merged before worfy began to count is not its work of today.
       const kept = (this.repositories[key] ??= { upTo: startOf(days[0]!), counted: [], waiting: [] })
-      return { key, kept, folder, pulls }
+      return { key, kept, repository }
     })
     /** The first of `days` from `day` on with room for one more pull request of this Project. */
     const dayFor = (day: string): string | undefined =>
       days.find((each) => each >= day && repositories.reduce((sum, { kept }) => sum + kept.counted.filter((pull) => pull.day === each).length, 0) < PULLS_A_DAY)
     let answered = true
-    for (const { key, kept, folder, pulls } of repositories) {
-      await this.countWaiting(key, kept, folder, days, dayFor)
-      if (pulls === null) answered = false
-      else await this.countPulls(project, kept, folder, pulls, days, dayFor)
+    for (const { key, kept, repository } of repositories) {
+      await this.countWaiting(key, kept, repository.folder, days, dayFor)
+      if (repository.pulls === null) answered = false
+      else await this.countPulls(project, kept, repository, repository.pulls, days, dayFor)
     }
     return answered
   }
 
-  private async countPulls(project: { id: string; path: string }, kept: Repository, cwd: string, known: readonly TrackedPull[], days: readonly string[], dayFor: (day: string) => string | undefined): Promise<void> {
+  private async countPulls(project: { id: string; path: string }, kept: Repository, { folder: cwd, main: mainOf }: MergedRepository, known: readonly TrackedPull[], days: readonly string[], dayFor: (day: string) => string | undefined): Promise<void> {
     const end = startOf(days.at(-1)!) + DAY_MS
-    const seen = new Set([...kept.counted, ...kept.waiting].map(({ pr }) => pr))
     const due = known
       .flatMap((pull) => {
         const at = pull.state === 'MERGED' && pull.mergedAt !== null ? Date.parse(pull.mergedAt) : NaN
-        return at >= kept.upTo && at < end && pull.mergeCommit !== null && !seen.has(pull.number) ? [{ pull, commit: pull.mergeCommit, at }] : []
+        const pr = short(pull.url)
+        const waits = kept.waiting.some((each) => each.pr === pr)
+        return at >= kept.upTo && at < end && pull.mergeCommit !== null && !waits ? [{ pull, pr, commit: pull.mergeCommit, at }] : []
       })
       .sort((a, b) => a.at - b.at)
     if (due.length === 0) return
-    const linked = await this.options.branches(project, due.map(({ pull }) => pull.branch))
-    for (const { pull, commit, at } of due) {
-      const ticket = linked.get(pull.branch)
+    const main = await mainOf()
+    // One into a branch of work comes to the main branch with that branch, and is counted there.
+    const isWork = ({ branch, baseBranch }: TrackedPull): boolean => baseBranch !== null && branch !== main && (main === null ? MAIN_BRANCHES.has(baseBranch) : baseBranch === main)
+    const linked = await this.options.branches(project, due.flatMap(({ pull }) => (isWork(pull) ? [pull.branch] : [])))
+    for (const { pull, pr, commit, at } of due) {
+      const ticket = isWork(pull) ? linked.get(pull.branch) : undefined
       if (ticket !== undefined) {
         const day = dayFor(dayOf(at))
         // The rest is for the next day.
@@ -185,7 +193,7 @@ export class Merged implements MergedLines {
           kept.upTo = at
           return
         }
-        const waits = { pr: pull.number, branch: short(pull.branch), ticket, commit, head: pull.headSha, since: days.at(-1)! }
+        const waits = { pr, branch: short(pull.url.replace(/\/pull\/\d+$/u, ''), pull.branch), ticket, commit, head: pull.headSha, since: days.at(-1)! }
         if (!(await this.countOne(kept, cwd, waits, day))) kept.waiting.push(waits)
       }
       kept.upTo = at + 1
@@ -203,8 +211,14 @@ export class Merged implements MergedLines {
     }
   }
 
-  /** False when git cannot say now what was merged. */
+  /** Whether it is counted already, in whatever Project. */
+  private isCounted(pr: string): boolean {
+    return Object.values(this.repositories).some(({ counted }) => counted.some((pull) => pull.pr === pr))
+  }
+
+  /** True when it needs no more work, for it is counted now or was before; false when git cannot say now what was merged. */
   private async countOne(kept: Repository, cwd: string, { pr, branch, ticket, commit, head }: Waiting, day: string): Promise<boolean> {
+    if (this.isCounted(pr)) return true
     const lines = await linesOf(this.options.git, cwd, commit)
     if (lines === null) return false
     const rebased = await isRebased(this.options.git, cwd, commit, head)

@@ -46,13 +46,17 @@ const TURN_MS = 20
 const CLEAN_AT_QUIT_MS = 1_000
 
 /** The most different things of one day that are counted once each. */
-const ONCE_MAX = 1_000
-/** How long a day that is over waits for GitHub's first answer after a start of worfy, before it closes without the merged lines. */
+export const ONCE_MAX = 1_000
+/**
+ * How long a day that is over waits for GitHub's first answer, before it closes without the merged lines. By the clock of the
+ * computer, over the quits of worfy too: one that never runs so long closes the day at its next start.
+ */
 export const MERGED_WAIT_MS = 5 * 60_000
 
 const buildNumber = z.int().positive().nullable()
 const countedGroupSchema = errorGroupSchema.omit({ context: true }).extend({ lastAt: z.number() })
-const countedDaySchema = z.strictObject({
+// A field of a later worfy is passed over, and one an earlier worfy did not write has its default: the count goes on.
+const countedDaySchema = z.object({
   day: z.iso.date(),
   /** The id of the Report. */
   id: z.uuid(),
@@ -64,11 +68,13 @@ const countedDaySchema = z.strictObject({
   /** What was counted once already, as a hash made with the id of the day: the names of it are nowhere. */
   once: z.array(fingerprintSchema).default([]),
 })
-const dayFileSchema = z.strictObject({
+const dayFileSchema = z.object({
   v: z.literal(1),
   days: z.array(countedDaySchema),
   /** The last day whose Report was written: it gets no second one when the clock is set back over midnight. */
   closed: z.iso.date().nullable(),
+  /** Since when the days that are over wait for GitHub's first answer; null while none does. */
+  mergedAsked: z.number().nullable().default(null),
 })
 type CountedDay = z.infer<typeof countedDaySchema>
 
@@ -135,8 +141,8 @@ export class Collector implements UseCounter {
   /** Whether the names were read once. */
   private asked = false
   private lastRound = -Infinity
-  /** Since when a day that is over waits for GitHub's answer. */
-  private mergedAsked: number | null = null
+  /** As in day.json. */
+  private mergedAsked: number | null
   private timer: NodeJS.Timeout | undefined
   private round: Promise<void> | undefined
   private stopped = false
@@ -147,6 +153,7 @@ export class Collector implements UseCounter {
     const written = readJsonFile(join(options.folder, DAY_FILE), dayFileSchema)
     this.days = written?.days ?? []
     this.closed = written?.closed ?? null
+    this.mergedAsked = written?.mergedAsked ?? null
   }
 
   /** The start of worfy and each look at the clock: today has its count, and the days before it are to be closed. */
@@ -316,7 +323,8 @@ export class Collector implements UseCounter {
       .catch((error: unknown) => this.sayOnce(`the count of errors stopped short: ${reasonOf(error)}`))
       .finally(() => {
         this.round = undefined
-        if (this.waiting.size > 0 || this.changed) this.plan()
+        // A day that waits for GitHub is looked at each minute.
+        if (this.waiting.size > 0 || this.changed || (this.mergedAsked !== null && this.over().length > 0)) this.plan()
       })
     return this.round
   }
@@ -338,6 +346,7 @@ export class Collector implements UseCounter {
     }
     const cleaner = names === null ? null : this.cleaner(names)
     if (cleaner !== null && !this.stopped) await this.countWaiting(cleaner)
+    if (this.stopped) return
     if (over.length > 0 && !(await this.countMerged(over)) && !this.stopped) return this.save()
     const yesterday = dayOf(this.now() - DAY_MS)
     for (const day of over) {
@@ -355,9 +364,14 @@ export class Collector implements UseCounter {
   private async countMerged(over: readonly CountedDay[]): Promise<boolean> {
     const { merged } = this.options
     if (merged === undefined) return true
+    // Written before git is asked: however worfy ends meanwhile, the wait goes on from here.
+    if (this.mergedAsked === null) {
+      this.mergedAsked = this.now()
+      this.changed = true
+      this.save()
+    }
     try {
       if (!(await runLabelled('insights.merged', () => merged.count(over.map(({ day }) => day).sort())))) {
-        this.mergedAsked ??= this.now()
         // The clock may have been set back.
         if (Math.abs(this.now() - this.mergedAsked) < MERGED_WAIT_MS) return false
       }
@@ -365,6 +379,7 @@ export class Collector implements UseCounter {
       this.sayOnce(`the merged lines were not counted: ${reasonOf(error)}`)
     }
     this.mergedAsked = null
+    this.changed = true
     return true
   }
 
@@ -383,7 +398,7 @@ export class Collector implements UseCounter {
   private save(): void {
     if (!this.changed) return
     try {
-      writePrivate(this.options.folder, DAY_FILE, dayFileSchema, { v: 1, days: this.days.slice(-OUTBOX_DAYS), closed: this.closed })
+      writePrivate(this.options.folder, DAY_FILE, dayFileSchema, { v: 1, days: this.days.slice(-OUTBOX_DAYS), closed: this.closed, mergedAsked: this.mergedAsked })
       this.changed = false
     } catch (error) {
       this.sayOnce(`the count of errors could not be written: ${reasonOf(error)}`)

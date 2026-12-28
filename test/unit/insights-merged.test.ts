@@ -16,7 +16,7 @@ import { removeTestTree } from '../remove'
 const DAYS = ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28']
 const sha = (number: number): string => number.toString(16).padStart(40, '0')
 const pull = (number: number, day: string, more: Partial<TrackedPull> = {}): TrackedPull => ({
-  number, url: '', state: 'MERGED', branch: `sale/${number}`, ci: null, verdict: null, headSha: null, reviewDecision: null, mergeCommit: sha(number), mergedAt: `${day}T12:00:${String(number % 60).padStart(2, '0')}Z`, checks: [], markStatuses: [], ...more,
+  number, url: `https://github.com/example/shop/pull/${number}`, baseBranch: 'main', state: 'MERGED', branch: `sale/${number}`, ci: null, verdict: null, headSha: null, reviewDecision: null, mergeCommit: sha(number), mergedAt: `${day}T12:00:${String(number % 60).padStart(2, '0')}Z`, checks: [], markStatuses: [], ...more,
 }) as TrackedPull
 
 let folder: string
@@ -47,7 +47,7 @@ function merged(pulls: () => readonly TrackedPull[] | null, more: Partial<Merged
   return new Merged({
     folder,
     projects: () => [{ id: 'shop-1a2b3c4d', path: '/work/shop' }],
-    repositories: (root) => Promise.resolve([{ folder: root, pulls: pulls() }]),
+    repositories: (root) => Promise.resolve([{ folder: root, pulls: pulls(), main: () => Promise.resolve('main') }]),
     branches: (_project, branches) => Promise.resolve(new Map(branches.map((branch) => [branch, true]))),
     git,
     failed: () => (failures += 1),
@@ -130,10 +130,62 @@ describe('a merged pull request', () => {
     expect(JSON.parse(readFileSync(join(folder, 'merged.json'), 'utf8'))).toEqual({ v: 1, repositories: {} })
   })
 
+  it('counts only into the main branch: a branch of work counts once with all that went into it', async () => {
+    const into = (baseBranch: string | null, branch: string, main: string | null): Promise<number> => {
+      const counted = merged(() => [pull(1, DAYS[0]!, { baseBranch, branch })], { folder: mkdtempSync(join(folder, 'one-')), repositories: (root) => Promise.resolve([{ folder: root, pulls: [pull(1, DAYS[0]!, { baseBranch, branch })], main: () => Promise.resolve(main) }]) })
+      return counted.count(DAYS.slice(0, 1)).then(() => counted.of(DAYS[0]!).added.code)
+    }
+    expect(await into('main', 'feature/a', 'main')).toBe(1)
+    expect(await into('feature/a', 'feature/b', 'main')).toBe(0)
+    // The repository says which branch that is, whatever its name.
+    expect(await into('stable', 'feature/a', 'stable')).toBe(1)
+    expect(await into('main', 'feature/a', 'stable')).toBe(0)
+    // The main branch of a fork.
+    expect(await into('stable', 'stable', 'stable')).toBe(0)
+    // Nothing here says it: by the usual names.
+    expect(await into('develop', 'feature/a', null)).toBe(1)
+    expect(await into('feature/a', 'feature/b', null)).toBe(0)
+    expect(await into(null, 'feature/a', null)).toBe(0)
+  })
+
+  it('counts once in a repository that is open in two Projects, also when it waited in both', async () => {
+    missing = new Set([sha(2)])
+    const counted = merged(() => [pull(1, DAYS[0]!), pull(2, DAYS[0]!, { branch: 'sale/1' })], {
+      projects: () => [{ id: 'shop-1a2b3c4d', path: '/work/shop' }, { id: 'all-0a0a0a0a', path: '/work' }],
+      repositories: () => Promise.resolve([{ folder: '/work/shop', pulls: [pull(1, DAYS[0]!), pull(2, DAYS[0]!, { branch: 'sale/1' })], main: () => Promise.resolve('main') }]),
+    })
+    await counted.count(DAYS.slice(0, 1))
+    expect(pullsOf(counted).slice(0, 2)).toEqual([1, 0])
+    missing.clear()
+    await counted.count(DAYS.slice(1, 2))
+    expect(pullsOf(counted).slice(0, 2)).toEqual([1, 1])
+    // Not tried again for the second Project on the days that follow.
+    const diffs = asked.length
+    await counted.count(DAYS.slice(2, 3))
+    expect(asked).toHaveLength(diffs)
+  })
+
+  it('counts in each of two repositories of one Project that have the same numbers and branches', async () => {
+    const till = (day: string): TrackedPull => pull(1, day, { url: 'https://github.com/example/till/pull/1' })
+    const counted = merged(() => null, {
+      // The second one was merged first.
+      repositories: () => Promise.resolve([{ folder: '/work/shop', pulls: [pull(1, DAYS[1]!)], main: () => Promise.resolve('main') }, { folder: '/work/till', pulls: [till(DAYS[0]!)], main: () => Promise.resolve('main') }]),
+    })
+    await counted.count(DAYS.slice(0, 2))
+    expect(pullsOf(counted).slice(0, 2)).toEqual([1, 1])
+    const same = merged(() => null, {
+      folder: mkdtempSync(join(folder, 'same-')),
+      repositories: () => Promise.resolve([{ folder: '/work/shop', pulls: [pull(1, DAYS[0]!)], main: () => Promise.resolve('main') }, { folder: '/work/till', pulls: [till(DAYS[0]!)], main: () => Promise.resolve('main') }]),
+    })
+    await same.count(DAYS.slice(0, 1))
+    expect(same.of(DAYS[0]!)).toMatchObject({ added: { code: 2 }, branches: 2, tickets: 2 })
+  })
+
   it('of one Project counts while another one fails, whose own waits for the next day', async () => {
     let broken = true
     const counted = merged(() => [pull(1, DAYS[0]!)], {
       projects: () => [{ id: 'lost-0a0a0a0a', path: '/work/lost' }, { id: 'shop-1a2b3c4d', path: '/work/shop' }],
+      repositories: (root) => Promise.resolve([{ folder: root, pulls: [pull(1, DAYS[0]!, { url: `https://github.com/example${root}/pull/1` })], main: () => Promise.resolve('main') }]),
       branches: (project, branches) => (broken && project.id.startsWith('lost') ? Promise.reject(new Error('no history')) : Promise.resolve(new Map(branches.map((branch) => [branch, true])))),
     })
     expect(await counted.count(DAYS.slice(0, 1))).toBe(true)
@@ -181,15 +233,15 @@ describe('what the PR tracker knows', () => {
 
 describe('the branches of the Sessions of worfy', () => {
   const signals = (more: Partial<AgentSignals>): AgentSignals => ({ ...EMPTY_AGENT_SIGNALS, ...more })
-  const branches = ['sale/01', 'sale/02', 'fix-the-till', 'main']
-  const of = (own: Record<string, { session: AgentSignals; subagents?: AgentSignals[] } | null>, more: Partial<SessionSources> = {}): Promise<Record<string, boolean>> =>
+  const branches = ['sale/01', 'sale/02', 'fix-the-till', 'main', 'dev', 'release/2.1', 'release-notes', 'release/03']
+  const of = (own: Record<string, { session: AgentSignals; subagents?: AgentSignals[]; branches?: string[] } | null>, more: Partial<SessionSources> = {}): Promise<Record<string, boolean>> =>
     branchesOfSessions({ id: 'shop-1a2b3c4d', path: '/work/shop' }, branches, {
       stored: () => [],
-      workflow: () => Promise.resolve({ epics: ['sale'], tickets: [1, 2].map((num) => ({ epic: 'sale', num, state: 'done', branch: null })) }),
+      workflow: () => Promise.resolve({ epics: ['sale', 'release'], tickets: [['sale', 1], ['sale', 2], ['release', 3]].map(([epic, num]) => ({ epic: epic as string, num: num as number, state: 'done', branch: null })) }),
       own: () => Promise.resolve(Object.keys(own)),
       signals: (_root, id) => {
         const found = own[id]
-        return Promise.resolve(found == null ? null : { session: found.session, subagents: (found.subagents ?? []).map((each, index) => ({ agentId: `agent-${index}`, signals: each })) })
+        return Promise.resolve(found == null ? null : { session: found.session, branches: found.branches ?? [found.session.gitBranch ?? ''], subagents: (found.subagents ?? []).map((each, index) => ({ agentId: `agent-${index}`, signals: each })) })
       },
       ...more,
     }).then((found) => Object.fromEntries(found))
@@ -199,6 +251,14 @@ describe('the branches of the Sessions of worfy', () => {
     expect(await of({ a: { session: signals({ gitBranch: 'sale/01' }) } })).toEqual({ 'sale/01': true })
     expect(await of({ a: { session: signals({ claim: { epic: 'sale', num: 2, command: 'ticket claim sale 02' }, gitBranch: 'other' }) } })).toEqual({ 'sale/02': true })
     expect(await of({ a: { session: signals({ skill: { name: 'epic-wave', args: 'sale' } }), subagents: [signals({ task: { epic: 'sale', num: 1 } })] } })).toEqual({ 'sale/01': true })
+  })
+
+  it('are all a Session was on, not the last one alone', async () => {
+    expect(await of({ a: { session: signals({ gitBranch: 'main' }), branches: ['sale/02', 'fix-the-till', 'main'] } })).toEqual({ 'fix-the-till': false, 'sale/02': true })
+  })
+
+  it('are no branch where work is gathered, a release branch among them unless a Ticket has it', async () => {
+    expect(await of({ a: { session: signals({ gitBranch: 'main' }), branches: ['main', 'dev', 'release/2.1', 'release-notes', 'release/03'] } })).toEqual({ 'release-notes': false, 'release/03': true })
   })
 
   it('are none for a Session on the main branch, one with no history, and one worfy did not run', async () => {

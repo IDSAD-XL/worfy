@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ChangesGit } from '../../changes/git'
+import { gitProbe, localName } from '../../changes/base'
+import { mainBranch, runGit } from '../../workflow/main-ref'
 import type { MergedLines } from '../collect'
 import { Merged, type MergedRepository } from './merged'
 import { branchesOfSessions, type SessionSources } from './sessions'
@@ -54,30 +56,45 @@ async function load() {
     },
     signals: async (root, id) => {
       const session = await codexBinding.session(root, id)
-      if (session !== null) return { session, subagents: [] }
+      // Codex records no branch: the one its folder is on now is all there is.
+      if (session !== null) return { session, subagents: [], branches: session.gitBranch === null ? [] : [session.gitBranch] }
       const transcript = await registry.transcriptPath(local(root), id)
-      return transcript === null ? null : reader.session(transcript)
+      return transcript === null ? null : { ...(await reader.session(transcript)), branches: await reader.branches(transcript) }
     },
   }
   const repositories = async (root: string): Promise<MergedRepository[]> => {
-    const { repos } = await projectLayouts().get(root)
+    const { repos, mainBranch: base } = await projectLayouts().get(root)
     const known = (...folders: string[]): MergedRepository['pulls'] => {
       const answers = [...new Set(folders)].flatMap((folder) => sharedPrTracker().known(folder) ?? [])
       if (answers.length === 0 && folders.every((folder) => sharedPrTracker().known(folder) === null)) return null
       // One repository under two names is read twice.
       return [...new Map(answers.map((pull) => [pull.number, pull])).values()]
     }
-    if (repos.length > 1) return repos.map(({ path }) => ({ folder: path, pulls: known(path) }))
+    const main = (folder: string) => () => mainBranchOf(folder, base)
+    if (repos.length > 1) return repos.map(({ path }) => ({ folder: path, pulls: known(path), main: main(path) }))
     const folder = repos[0]?.path ?? root
-    return [{ folder, pulls: known(folder, root) }]
+    return [{ folder, pulls: known(folder, root), main: main(folder) }]
   }
   return { sessions, repositories }
 }
 
 /** The reading git of the Changes screen, which here may not load even the objects a partial clone left out. */
-const localGit: ChangesGit = async (cwd, args, options) => {
+export const localGit: ChangesGit = async (cwd, args, options) => {
   const [{ changesGitRunner }, { harnessScriptEnv }] = await Promise.all([import('../../changes/git'), import('../../harness/script-env')])
   return changesGitRunner('git', spawn, { ...(await harnessScriptEnv()), GIT_NO_LAZY_FETCH: '1' })(cwd, args, options)
+}
+
+/**
+ * The main branch of the repository in `folder`: the one `base`, the `worktree.base` of the Profile, names, else the one the clone
+ * has as `origin/HEAD`. Null when neither says; rejects when git gave no answer.
+ */
+export async function mainBranchOf(folder: string, base: string | undefined): Promise<string | null> {
+  if (base !== undefined && !/(?:^|\/)HEAD$/u.test(base.trim())) {
+    const { name, commit } = await mainBranch((args) => runGit(folder, args), base, 'remotes')
+    if (commit !== null) return name
+  }
+  const head = await gitProbe(folder, localGit).originHead()
+  return head === null ? null : localName(head)
 }
 
 export function appMergedLines(folder: string, projects: () => readonly { id: string; path: string }[]): MergedLines {
