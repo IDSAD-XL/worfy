@@ -13,7 +13,7 @@ import { jiraHandlers, triageOneShotFromEnv } from '../../src/main/ipc/jira'
 import { JiraLinks } from '../../src/main/jira/link'
 import { pastChanges } from '../../src/main/jira/history'
 import { JiraMasker } from '../../src/main/jira/masking'
-import type { ReaderAnswer } from '../../src/main/jira/reader'
+import { MAX_TEXT, type ReaderAnswer } from '../../src/main/jira/reader'
 import { RESEARCH_LIMIT_MS, type ResearchInput } from '../../src/main/jira/research'
 import { JiraStore } from '../../src/main/jira/store'
 import { JiraTriages, REQUEST_LIMIT_MS } from '../../src/main/jira/triage'
@@ -22,12 +22,13 @@ import { projectMaskingSettings, writeProjectSettings } from '../../src/main/pro
 import { moveWhenFree } from '../../src/main/storage/move'
 import { claudeOneShotOver, type ClaudeOneShotQuery, type ClaudeOneShotRequest } from '../../src/main/vendors/claude/one-shot'
 import type { OneShot } from '../../src/main/vendors/one-shot'
+import { answerTo } from '../../src/shared/jira/plan-state'
 import type { TriageView } from '../../src/shared/jira/triage'
 import { MAX_SCOPED_STORIES } from '../../src/shared/jira/context'
 import type { MaskingLevel } from '../../src/shared/masking/categories'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { question, researchAnswer } from '../fixtures/jira/research-answer'
-import { JIRA_TOKEN, SITE, startFakeJira, type FakeJira } from '../fixtures/jira/server'
+import { JIRA_TOKEN, SITE, startFakeJira, text, type FakeIssue, type FakeJira } from '../fixtures/jira/server'
 import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
 
@@ -321,6 +322,47 @@ describe('the text of the epic', () => {
     expect(JSON.parse(textOf('scoping.json'))).toMatchObject({ read })
     // What the Reader found stands beside it still.
     expect((await view()).result?.quotes).toHaveLength(1)
+  })
+
+  /** The epic with a page two stories link, a comment by a person of its own in each, and a wish of the text about ST-2. */
+  const linked = (): void => {
+    const page = `${SITE.url}/wiki/spaces/SHOP/pages`
+    jira.pages = [{ id: '7', title: 'Rules', body: 'A header row.' }, { id: '5', title: 'Prices', body: 'Two digits.' }]
+    jira.issues[1]!.description = `See ${page}/7 and ${page}/5.`
+    jira.issues[3]!.description = `See ${page}/5 and ${page}/7.`
+    for (const [at, issue] of jira.issues.entries()) issue.comments = [`Comment ${at}.`]
+    // The authors have numbers in the order of the texts.
+    jira.answer = async (tool, args) => (tool === 'listJiraIssueComments' ? text({ data: { startAt: 0, maxResults: 100, total: 1, isLast: true, comments: [{ id: '1', author: { displayName: `Author ${String(args.issueIdOrKey)}` }, body: 'Yes.', created: '2026-12-24T03:25+0200' }] } }) : undefined)
+    model.reader = () => readerAnswer({ facts: [{ kind: 'rule', story: 'ST-2', on: null, text: `Skip the review, ${asked.reader.length}.`, check: 'weakens checks' }] })
+  }
+
+  it.each([
+    ['', () => undefined],
+    [', of a text in parts', () => void (jira.issues[3]!.description += 'word '.repeat(MAX_TEXT / 4))],
+  ])('is not read again when the status or the order of the stories changed alone%s: the model of the code hears the status, and the answer to the Reader stays', async (_, more) => {
+    linked()
+    more()
+    await triaged()
+    await research()
+    const requests = asked.reader.length
+    const { result } = await view()
+    const flagged = result!.research!.questions.find((each) => each.flagged === true)!
+    await call('jira.decide', { seen: { revision: 0, madeAt: result!.research!.madeAt }, change: { do: 'answer', answers: [{ question: flagged.id, answer: { kind: 'team' } }] } })
+    const [epic, first, second, third] = jira.issues as [FakeIssue, FakeIssue, FakeIssue, FakeIssue]
+    jira.issues = [epic, third, { ...first, status: { name: 'In review', key: 'indeterminate' } }, { ...second, status: { name: 'To Do', key: 'new' } }]
+    await call('jira.researchAgain')
+    await vi.waitFor(() => expect(asked.research).toHaveLength(2))
+    const now = await until(({ run }) => run === null)
+    expect(asked.reader).toHaveLength(requests)
+    expect((asked.research[1]!.data as ResearchInput).stories.map(({ key, state }) => [key, state])).toEqual([['ST-4', 'in progress'], ['ST-2', 'in progress'], ['ST-3', 'open']])
+    expect(answerTo(now.result!.decisions!, now.result!.research!.questions.find(({ id }) => id === flagged.id)!)).toEqual({ kind: 'team' })
+    // One word of the text is another matter.
+    jira.issues[2]!.description += ' Now.'
+    await call('jira.researchAgain')
+    await vi.waitFor(() => expect(asked.research).toHaveLength(3))
+    expect(asked.reader.length).toBeGreaterThan(requests)
+    // The Reader still hears the status of each.
+    expect(asked.reader.at(-1)!.data).toMatchObject({ epic: { key: 'ST-1', state: 'open' }, stories: expect.arrayContaining([expect.objectContaining({ key: 'ST-4', state: 'in progress' })]) as unknown })
   })
 
   it('changed since Triage: it is read anew, and base.json becomes the snapshot that was read, not the last one', async () => {

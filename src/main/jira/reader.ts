@@ -91,6 +91,25 @@ export function readerInput({ epic, stories, pages, site }: Omit<Given, 'links'>
   }
 }
 
+/**
+ * `goes` in the order the Reader gets it in, which stays when the team ranks its stories anew: by the ids. Its pages
+ * follow the stories that link them, and so do the numbers of the authors and the parts of a long text.
+ */
+export function inSteadyOrder<Goes extends Omit<Given, 'links'>>(goes: Goes): Goes {
+  const byText = (one: string, other: string): number => one.localeCompare(other, 'en', { numeric: true })
+  const stories = goes.stories.toSorted((one, other) => byText(one.id, other.id))
+  const keys = [goes.epic, ...stories].map(({ key }) => key)
+  const nameOf = ({ refs }: Given['pages'][number]): string => refs.toSorted()[0] ?? ''
+  const pages = goes.pages.map((page) => ({ ...page, keys: keys.filter((key) => page.keys.includes(key)) })).toSorted((one, other) => keys.indexOf(one.keys[0] ?? '') - keys.indexOf(other.keys[0] ?? '') || byText(nameOf(one), nameOf(other)))
+  return { ...goes, stories, pages }
+}
+
+/** `input` with the status `stateOf` says of each issue, by its key. */
+export function withStates(input: ReaderInput, stateOf: (key: string) => ReaderIssue['state']): ReaderInput {
+  const one = (issue: ReaderIssue): ReaderIssue => ({ ...issue, state: stateOf(issue.key) })
+  return { ...input, epic: one(input.epic), stories: input.stories.map(one) }
+}
+
 /** What the person knows the text at `path` of `input` by, and what can be done when it is too much for Masking. */
 export function placeIn(input: ReaderInput, path: TextPath): TextPlace {
   if (path[0] === 'pages') {
