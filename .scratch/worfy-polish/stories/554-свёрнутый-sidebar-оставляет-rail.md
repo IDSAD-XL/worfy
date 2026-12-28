@@ -11,7 +11,7 @@ request-ов его ждёт.
 
 ## 2. Один сохранённый ответ, три состояния
 
-Code: `src/renderer/shell/sidebar-visibility.ts:78-79` · key lines: 79
+Code: `src/renderer/shell/sidebar-visibility.ts:79-80` · key lines: 80
 
 ```ts
   const visible = asked ?? saved[mode]
@@ -76,7 +76,7 @@ Code: `src/renderer/shell/Sidebar.tsx:266-268` · key lines: 266
 
 ## 6. Фокус не теряется
 
-Code: `src/renderer/shell/AppShell.tsx:86-92` · key lines: 89
+Code: `src/renderer/shell/AppShell.tsx:89-95` · key lines: 92
 
 ```tsx
     // Only a focus that went away with its element is moved: one that is still on screen stays.
@@ -92,9 +92,26 @@ Code: `src/renderer/shell/AppShell.tsx:86-92` · key lines: 89
 - Почему здесь: ticket называет `SidebarFocusKeeper`. Скрытая панель остаётся на странице, поэтому проверяется видимость, а не только наличие элемента.
 - Без него: фокус падал бы на страницу, и Tab начинал бы с начала окна.
 - Требование: [Что делаем](../issues/554-свёрнутый-sidebar-оставляет-rail.md#что-делаем)
-- Риски и пробелы test-ов: переходы из панели, switcher-а, края и с rail-а проверены в `shell.test.tsx`; в Chromium их проверяет e2e, он не запускался.
+- Риски и пробелы test-ов: переходы из панели, меню switcher-а, края и с rail-а проверены в `shell.test.tsx`; в Chromium их проверяет e2e, он не запускался.
 
-## 7. Место rail-а
+## 7. Раздел, который надо увидеть, открывает sidebar
+
+Code: `src/renderer/shell/sidebar-visibility.ts:88-91` · key lines: 90
+
+```ts
+export function openSidebar(): void {
+  const mode = sidebarMode()
+  if (!(useAsked.getState()[mode] ?? knownAppSettings()?.sidebar.visible[mode] ?? false)) ask(mode, true)
+}
+```
+
+- Что делает: открывает sidebar того вида, который на экране, если он не открыт, и сохраняет это, как клик по иконке.
+- Почему здесь: нашёл review: страница Assistant-а обещает, что клик по уведомлению и «Meet Assistant» открывают раздел. Функция стоит рядом с остальными переключателями.
+- Без него: раздел выбирался бы в свёрнутом sidebar, и человек ничего бы не увидел.
+- Требование: [Что делаем](../issues/554-свёрнутый-sidebar-оставляет-rail.md#что-делаем)
+- Риски и пробелы test-ов: случай до ответа main проверен unit test-ом; настоящее уведомление macOS не нажималось.
+
+## 8. Место rail-а
 
 Code: `src/renderer/shell/shell.css:40-43` · key lines: 42
 
@@ -111,7 +128,7 @@ Code: `src/renderer/shell/shell.css:40-43` · key lines: 42
 - Требование: [Что делаем](../issues/554-свёрнутый-sidebar-оставляет-rail.md#что-делаем)
 - Риски и пробелы test-ов: вид проверен снимками в Chromium при 100 % и 150 %, не в окне приложения; vibrancy macOS на них не видна.
 
-## 8. Кнопки View остаются на rail-е
+## 9. Кнопки View остаются на rail-е
 
 Code: `src/renderer/shell/Toolbar.tsx:83-84` · key lines: 84
 
@@ -126,17 +143,16 @@ Code: `src/renderer/shell/Toolbar.tsx:83-84` · key lines: 84
 - Требование: [Что делаем](../issues/554-свёрнутый-sidebar-оставляет-rail.md#что-делаем)
 - Риски и пробелы test-ов: единственный вид без rail-а — focus mode, а там toolbar закрыт слоем, поэтому прежнее правило на экране почти не видно.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Авто-сворачивание узкого окна и показ панели поверх Canvas при наведении: ticket их исключает.
 - Пункт меню «Toggle Sidebar» и поле настройки.
-- Клик по системному уведомлению Assistant-а выбирает его раздел, но свёрнутый sidebar не открывает: так было и со скрытым.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- 218 test-файлов: затронутые модули, все test-ы, которые читают stylesheet-ы, Guide и страницы документов; exit 0.
+- 228 test-файлов: затронутые модули, все test-ы, которые читают stylesheet-ы, Guide и страницы документов; exit 0.
 - types всех четырёх проектов, eslint всего репозитория, `check-feature-docs`, `check-cyrillic`, `check-personal`; exit 0.
-- 8 mutant-ов, все красные.
+- 14 mutant-ов, все красные.
 - 16 снимков страницы в Chromium: Canvas и Session, macOS и Windows, 100 % и 150 %, обе темы.
 - Не запускались gate fast, e2e, окно приложения и Windows.
 
@@ -144,7 +160,7 @@ Code: `src/renderer/shell/Toolbar.tsx:83-84` · key lines: 84
 
 ### 1. Почему один и тот же сохранённый ответ оставляет rail на Canvas и убирает его в focus mode?
 Ответ: ответов два, по одному на вид, и смысл `false` зависит от вида. Focus mode нужен для чистого экрана, поэтому там это «скрыт».
-Строки: `src/renderer/shell/sidebar-visibility.ts:78-79`
+Строки: `src/renderer/shell/sidebar-visibility.ts:79-80`
 
 ### 2. Что сломалось бы, если в свёрнутом виде не рисовать панель вовсе?
 Ответ: разделы сами ставят числа на свои иконки и хранят прочитанное. Без них числа пропали бы, а при открытии всё читалось бы заново.
