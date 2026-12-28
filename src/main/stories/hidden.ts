@@ -33,7 +33,7 @@ const FORMS = new RegExp(
   [
     '‹[A-Z][A-Z_]{0,40}_(?:[0-9]{1,9}|N)›',
     String.raw`(?i:‹\s{0,4}(?:${TYPES})${BETWEEN}[0-9]{1,9}(?:\s{0,4}[›>])?)`,
-    String.raw`(?<![\p{L}\p{N}_])(?i:(?:${TYPES})${BETWEEN}[0-9]{1,9}\s{0,4}›)`,
+    String.raw`(?<![\p{L}\p{N}_])(?i:(?:${TYPES})${BETWEEN}[0-9]{1,9}›)`,
     String.raw`<(?:${TYPES})\\?_[0-9]{1,9}>`,
     String.raw`\[(?:${TYPES})\\?_[0-9]{1,9}\](?!\()`,
     String.raw`(?<![\p{L}\p{N}_])(?:${TYPES})\\?_[0-9]{1,9}(?![\p{L}\p{N}_])`,
@@ -67,7 +67,8 @@ export function opener(table: PlaceholderTable, originals: readonly string[]): O
     const opened = text.replace(FORMS, (found) => {
       const exact = table.valueOf(found)
       if (exact !== undefined) return exact
-      if (isMaterial(found)) return found
+      // `<TOKEN_1>` beside a constant TOKEN_1 of the material is that constant.
+      if (isMaterial(found) || (!found.startsWith('‹') && isMaterial(found.replace(/^[<[]|[\]>›]$/gu, '')))) return found
       const [, type = '', number = ''] = NAMED.exec(found.replaceAll('\\', '')) ?? []
       const meant = table.valueOf(`‹${type.toUpperCase()}_${String(Number(number))}›`)
       if (meant !== undefined) return meant

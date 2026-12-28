@@ -4,8 +4,8 @@
 //
 // - The settings are the Project's, read anew for each question. When they cannot be read, nothing goes: the masker
 //   throws, and the question fails with that reason. Masking that is off, or on «Detect only», changes nothing.
-// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): two readings, so a password the diff names
-//   is hidden in the question that repeats it bare; the event loop runs between two texts, and there is a bound.
+// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): over the whole request at once
+//   (./request-masking.ts), so a password the diff names is hidden in the question that repeats it bare; there is a bound.
 // - The table lives as long as the question, in memory only. What the agent answers gets the values back (`open`), each
 //   exactly as it stood, before the person sees it or it is kept beside the story. For that `Halcyon` and `halcyon`, one own
 //   word, have a placeholder each: the path of a quoted file names another folder in another case. A damaged placeholder gets
@@ -13,13 +13,13 @@
 // - With Masking on the agent reads no file itself (worfy-polish ticket 563; ADR-0094, Amendment 2026-12-28): the file of the
 //   selected lines and those of the diff go in the request, masked, as in the build of a story (./masked-code.ts).
 import { MODEL_LINE } from '../../shared/masking/model-line'
-import { PlaceholderTable } from '../../shared/masking/placeholders'
 import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
-import { JiraMasker, mapTexts, type TextPath, type TextPlace } from '../jira/masking'
+import { JiraMasker, type TextPath, type TextPlace } from '../jira/masking'
 import type { AskMaterial, AskRequest } from './ask'
 import { hiddenOf, NO_VALUE, opener, type HiddenValue } from './hidden'
-import { chosenFiles, diffFiles, numbered, type LeftFile } from './masked-code'
+import { diffFiles, numbered, readableDiff } from './masked-code'
 import type { GivenFiles } from './one-shot'
+import { maskRequest } from './request-masking'
 
 /** What a question and its material are made of: the texts the model gets. */
 export interface AskTexts {
@@ -58,22 +58,16 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
 
   const { story, code, question, about } = request
   const paths = [about.path, ...diffFiles(material.diff ?? '').map(({ path }) => path)]
-  const chosen = chosenFiles(paths, await readFiles(paths))
+  const texts = await readFiles(paths)
   check()
-  const mask = async (files: { path: string; text: string }[], left: LeftFile[]) => {
-    const table = new PlaceholderTable()
-    const whole = { ...material, story, code, question, path: about.path, files, left }
-    const originals: string[] = []
-    mapTexts(whole, new Set(), (text) => (originals.push(text), table.noteForeign(text), text))
-    for (const { type, value } of known) table.spelled(type, value)
-    return { table, originals, masked: await masker.masked({ table: () => table, saveTable: () => undefined }, request.questionId, whole, [], check, placeOf) }
-  }
-  const { table, originals, masked } = await mask(chosen.files, chosen.left).catch((error: unknown) => {
-    check()
-    if (chosen.files.length === 0) throw error
-    // The files may be what is too much; a refusal of anything else comes again.
-    return mask([], [...chosen.left, ...chosen.files.map(({ path }) => ({ path, why: 'too much for Masking' }))])
-  })
+  const diff = material.diff === null ? null : readableDiff(material.diff)
+  const { table, originals, masked } = await maskRequest(
+    masker,
+    request.questionId,
+    { material: { ...material, diff, story, code, question, path: about.path }, diff: diff ?? '', files: { paths, texts, first: about.path }, known },
+    placeOf,
+    check,
+  )
   const open = opener(table, originals)
   return {
     request: { ...request, story: masked.story, code: masked.code, question: masked.question, about: { ...about, path: masked.path } },

@@ -274,7 +274,7 @@ describe('the Masking of a question', () => {
       verdicts: [`REJECTED: ${EMAIL} is in the log`],
       missing: [`The diff could not be read: ${EMAIL}`],
     })
-  const asked = (): AskRequest => request({ code: `const owner = '${EMAIL}'`, question: `Why ${PASSWORD} here, ${WORD}?`, story: { ...STORY, header: { ...STORY.header, title: `Cart of ${WORD}` } } as StoryFile })
+  const asked = (): AskRequest => request({ about: { ticket: '04', step: 2, path: `src/${WORD}/cart.ts`, from: 13, to: 14 }, code: `const owner = '${EMAIL}'`, question: `Why ${PASSWORD} here, ${WORD}?`, story: { ...STORY, header: { ...STORY.header, title: `Cart of ${WORD}` } } as StoryFile })
   const all: ReadMaskingSettings = { ...DEFAULT_MASKING, level: 'allPersonal', mode: 'mask', ownWords: [WORD] }
 
   it('hides every value in the story, the diff, the PR text, the Ticket, the verdicts, the lines and the question', async () => {
@@ -304,7 +304,7 @@ describe('the Masking of a question', () => {
     const diff = `diff --git a/.env b/.env\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+${files['.env']}diff --git a/src/${WORD}.ts b/src/${WORD}.ts\n--- /dev/null\n+++ b/src/${WORD}.ts\n@@ -0,0 +1 @@\n+x\n`
     const reply = { answer: 'See ‹WORD_1›.', source: 'code', lines: [{ path: 'src/cart.ts', from: 1, to: 1 }, { path: 'src/‹WORD_77›.ts', from: 1, to: 1 }] }
     const answering = asker(reply, [], recorded, async () => ({ ...(await material()), diff }), claudeCan, HEAD, () => all, undefined, files, kept)
-    const outcome = await answering.ask(asked(), () => undefined)
+    const outcome = await answering.ask({ ...asked(), about: request().about }, () => undefined)
     const { prompt, options } = recorded[0]!
     for (const value of [EMAIL, PASSWORD, TOKEN, WORD, dir]) expect(prompt).not.toContain(value)
     expect(options.readOnlyTools).toEqual([])
@@ -316,6 +316,34 @@ describe('the Masking of a question', () => {
     // A line of a file that a made-up placeholder names is no link.
     expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `See ${WORD}.`, lines: [`src/cart.ts:1@${HEAD}`] } })
     expect(kept[0]!.map(({ value }) => value)).toEqual(expect.arrayContaining([WORD, EMAIL, TOKEN]))
+  })
+
+  it('hides the selected lines of a private key, whose BEGIN only the file has', async () => {
+    const lines = ['Zm9vYmFyQmF6UXV4', 'cGxhaW5UZXh0MDEy', 'Wm9yYmxheEhhbGN5']
+    const key = [['-----BEGIN', 'PRIVATE KEY-----'].join(' '), ...lines, ['-----END', 'PRIVATE KEY-----'].join(' ')].join('\n')
+    const recorded: Recorded[] = []
+    const answering = asker({ answer: 'A key.', source: 'code', lines: [] }, [], recorded, () => Promise.resolve({ diff: null, prText: null, ticket: null, verdicts: [], missing: [] }), claudeCan, HEAD, undefined, undefined, { 'src/cart.ts': `${key}\n` })
+    await answering.ask(request({ code: `  ${lines[1]!}\n  ${lines[2]!}` }), () => undefined)
+    for (const line of lines) expect(recorded[0]!.prompt).not.toContain(line)
+    expect(recorded[0]!.prompt).toMatch(/=== Selected lines ===\nsrc\/cart\.ts, lines 13\u201314, step 2 of Ticket 04\n {2}‹[A-Z_]+_\d›\n {2}‹[A-Z_]+_\d›/u)
+  })
+
+  it('gives the file of the selected lines room before the rest of the change', async () => {
+    const paths = Array.from({ length: 5 }, (_, at) => `src/part${String(at)}.ts`)
+    const files = Object.fromEntries([...paths.map((path) => [path, 'const a = 1\n'.repeat(4_000)] as const), ['docs/cart.md', 'text\n'.repeat(12_000)]])
+    const diff = paths.map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-b\n+const a = 1\n`).join('')
+    const recorded: Recorded[] = []
+    const answering = asker({ answer: 'x', source: 'none', lines: [] }, [], recorded, () => Promise.resolve({ diff, prText: null, ticket: null, verdicts: [], missing: [] }), claudeCan, HEAD, undefined, undefined, files)
+    await answering.ask(request({ about: { ...request().about, path: 'docs/cart.md' } }), () => undefined)
+    expect(recorded[0]!.prompt).toContain('=== File docs/cart.md ===')
+    expect(recorded[0]!.prompt).toContain('src/part4.ts: the request has no room for it')
+  })
+
+  it('a value known from the story takes no placeholder the texts have as their own', async () => {
+    const texts = { request: request({ code: `expect('‹EMAIL_1›') // ${EMAIL}` }), material: { diff: null, prText: null, ticket: null, verdicts: [], missing: [] } }
+    const masked = await maskQuestion(join(dir, 'checkout'), () => all, texts, () => undefined, () => Promise.resolve(null), [{ type: 'EMAIL', value: EMAIL }])
+    expect(masked.request.code).toBe("expect('‹EMAIL_1›') // ‹EMAIL_2›")
+    expect(masked.open('‹EMAIL_1› ‹EMAIL_2›')).toBe(`‹EMAIL_1› ${EMAIL}`)
   })
 
   it('gives each spelling of a value back as it stood, in the path of a quoted file too', async () => {

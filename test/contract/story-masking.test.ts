@@ -239,6 +239,117 @@ describe('a story made with Masking on', () => {
   })
 })
 
+describe('a value the diff shows without what tells it', () => {
+  const KEY_LINES = ['Zm9vYmFyQmF6UXV4', 'cGxhaW5UZXh0MDEy', 'Wm9yYmxheEhhbGN5', 'Qx7==']
+  const PRIVATE_KEY = [['-----BEGIN', 'PRIVATE KEY-----'].join(' '), ...KEY_LINES, ['-----END', 'PRIVATE KEY-----'].join(' ')].join('\n')
+  const lines = (name: string, count: number): string => Array.from({ length: count }, (_, at) => `export const ${name}${String(at)} = ${String(at)}\n`).join('')
+  /** The request for the PR `diff` alone: nothing else in it names a value. */
+  async function requestOf(settings: ReadMaskingSettings = { level: 'secrets', mode: 'mask', ownWords: [] }, over: Partial<Extract<StoryInput, { kind: 'pr' }>> = {}): Promise<string> {
+    const input: StoryInput = { kind: 'pr', header: { title: 'Cart', epic: null, ticket: null, pr: 212, language: 'en', commit: head }, diff, prText: '', ticket: null, verdicts: [], ...over }
+    const outcome = await builder(() => settings).build({ storyId: 's1', projectId: 'p1', folder: root, vendor: 'claude', input }, () => undefined)
+    expect(outcome.status).toBe('story')
+    return requests.at(-1)!.prompt
+  }
+
+  it('the lines of a private key whose BEGIN is not in the hunk, with CRLF in the file too', async () => {
+    commit({ 'src/key.ts': `${PRIVATE_KEY}\nexport const a = 1\n`, 'src/crlf.ts': `${PRIVATE_KEY}\nexport const c = 1\n`.replaceAll('\n', '\r\n') })
+    commit({ 'src/key.ts': `${PRIVATE_KEY}\nexport const a = 2\n`, 'src/crlf.ts': `${PRIVATE_KEY}\nexport const c = 2\n`.replaceAll('\n', '\r\n') })
+    // git shows three lines before the change: two of the key and its END.
+    expect(diff).toContain(KEY_LINES[2])
+    const prompt = await requestOf()
+    for (const line of KEY_LINES) expect(prompt).not.toContain(line)
+    expect(prompt).toContain('+export const a = 2')
+  })
+
+  it.each([
+    ['too much for Masking', () => ({ 'data/people.txt': Array.from({ length: 2_100 }, (_, at) => `password${String(at)}: Wz${String(at)}-9pLmQ`).join('\n') }), 0],
+    ['without room in the request', () => ({}), FILES_MAX_CHARS / 20],
+  ])('a password that only a file names which is %s', async (_, more, size) => {
+    const config = (last: number): string => `export const password = '${PASSWORD}'\n${lines('row', 40 + size)}export const last = ${String(last)}\n`
+    commit({ 'src/config.ts': config(1), ...Object.fromEntries(Object.entries(more()).map(([path, text]) => [path, `${text}\n`])) })
+    commit({ 'src/config.ts': config(2), 'src/log.ts': `open('${PASSWORD}')\n`, ...Object.fromEntries(Object.entries(more()).map(([path, text]) => [path, `${text}\nend\n`])) })
+    expect(diff).toContain(PASSWORD)
+    expect(diff).not.toContain('password =')
+    const prompt = await requestOf()
+    expect(prompt).toMatch(/=== Files not given ===[^=]*src\/config\.ts/u)
+    expect(prompt).toMatch(/\+open\('‹[A-Z]+_\d+›'\)/u)
+    expect(prompt).not.toContain(PASSWORD)
+  }, ms(60_000))
+
+  it('an own word in the name of a file that git writes as bytes', async () => {
+    const word = 'Caf\u00e9land'
+    commit({ [`src/${word}.ts`]: 'export const x = 1\n' })
+    expect(diff).toContain('Caf\\303\\251land')
+    const prompt = await requestOf({ ...ALL, ownWords: [word] })
+    expect(prompt).not.toMatch(/Caf|\\303/u)
+    expect(prompt).toMatch(/^\+\+\+ b\/src\/‹WORD_\d›\.ts$/mu)
+  })
+
+  it('a value git cut behind the second @@ of a hunk', async () => {
+    const cutDiff = `diff --git a/a.env b/a.env\n--- a/a.env\n+++ b/a.env\n@@ -10,1 +10,1 @@ DATABASE_URL=postgres://user:${PASSWORD}\n-a\n+b\n`
+    const prompt = await requestOf(undefined, { diff: cutDiff })
+    expect(prompt).not.toContain(PASSWORD.slice(0, 6))
+    expect(prompt).toContain('\n@@ -10,1 +10,1 @@\n-a\n+b\n')
+  })
+
+  it('an own word of two words over a line break, and one in the name of the Epic', async () => {
+    commit({ 'docs/place.md': 'one\nblue\nharbor two\n' })
+    const prompt = await requestOf({ ...ALL, ownWords: ['Blue Harbor', WORD] }, { header: { title: 'Cart', epic: `${WORD}-cart`, ticket: '04', pr: 212, language: 'en', commit: head } })
+    expect(prompt).not.toMatch(/harbor/iu)
+    expect(prompt).not.toContain(WORD)
+    expect(prompt).toMatch(/Ticket 04 of the Epic ‹WORD_\d›-cart/u)
+  })
+
+  it('a material as large as a request leaves no room for the files, one a little smaller leaves some', async () => {
+    const { REQUEST_MAX_CHARS } = await import('../../src/main/stories/request-masking')
+    const text = lines('row', 20_000)
+    const full = await requestOf(undefined, { prText: text.slice(0, REQUEST_MAX_CHARS) })
+    expect(full).not.toContain('=== File ')
+    expect(full).toContain(`${PLAIN}: the request has no room for it`)
+    expect(await requestOf(undefined, { prText: text.slice(0, REQUEST_MAX_CHARS - diff.length - 200) })).toContain(`=== File ${PLAIN} ===`)
+  })
+})
+
+describe('a quote is compared with the code', () => {
+  const TWICE = ['export function a(): number {', '  return 1', '}', 'export function b(): number {', '\treturn 2', '}', ''].join('\n')
+  beforeEach(() => {
+    commit({ 'src/twice.ts': TWICE })
+  })
+  const quote = async (fragment: Partial<StoryCodeStep['fragment']>) => {
+    model = () => answer([step({ fragment: { path: 'src/twice.ts', startLine: 1, endLine: 2, keyLines: [2], code: '', ...fragment } })])
+    return (await made())[0]!.fragment
+  }
+  const B = { path: 'src/twice.ts', startLine: 4, endLine: 5, keyLines: [5], code: 'export function b(): number {\n\treturn 2' }
+
+  it.each([
+    ['spaces at the ends of its lines', 'export function b(): number {  \n\treturn 2 '],
+    ['spaces for a tab', 'export function b(): number {\n  return 2'],
+    ['the numbers the request gave the lines', '4\texport function b(): number {\n5\t\treturn 2'],
+    ['an empty line at its end', 'export function b(): number {\n\treturn 2\n'],
+  ])('one with %s and wrong numbers is found where it stands', async (_, code) => {
+    expect(await quote({ code })).toEqual(B)
+  })
+
+  it.each(['src/twice.ts', 'src/none.ts'])('one of %s that had no placeholder and stands nowhere is left as the model wrote it', async (path) => {
+    const other = { path, startLine: 1, endLine: 2, keyLines: [2], code: 'export function c(): number {\n  return 3' }
+    expect(await quote(other)).toEqual(other)
+  })
+
+  it('one with a placeholder of nothing whose range goes past the end of the file has the lines there are', async () => {
+    expect(await quote({ startLine: 5, endLine: 9, keyLines: [5, 9], code: '‹SECRET_77›' })).toEqual({ path: 'src/twice.ts', startLine: 5, endLine: 6, keyLines: [5], code: '\treturn 2\n}' })
+  })
+
+  it('without the file, lines the diff has a gap in are not told as the code', async () => {
+    head = 'c'.repeat(40)
+    diff = ['diff --git a/src/far.ts b/src/far.ts', '--- a/src/far.ts', '+++ b/src/far.ts', '@@ -1 +1 @@', '-a', '+first', '@@ -3 +3 @@', '-b', '+third', ''].join('\n')
+    const at = { path: 'src/far.ts', startLine: 1, endLine: 3, keyLines: [1] }
+    model = () => answer([step({ fragment: { ...at, code: 'first ‹SECRET_77›' } }), step({ fragment: { ...at, startLine: 1, endLine: 1, code: 'third' } })])
+    const [gap, found] = await made()
+    expect(gap!.fragment).toEqual({ ...at, code: 'first …' })
+    expect(found!.fragment).toEqual({ path: 'src/far.ts', startLine: 3, endLine: 3, keyLines: [3], code: 'third' })
+  })
+})
+
 describe('a bad placeholder does not cost the story', () => {
   it('1. a plain word that Masking hid is back in the text and in the code', async () => {
     const own: ReadMaskingSettings = { ...ALL, ownWords: ['total'] }
@@ -275,7 +386,7 @@ describe('a bad placeholder does not cost the story', () => {
     model = (prompt, at) => {
       if (at > 0) return { title: 'Again', whatItDoes: `opens it for ${seen(prompt, "1\texport const owner = '")}`, whyHere: 'the owner is here', withoutIt: 'nothing opens', requirement: '[Again](../issues/04.md)', risks: 'none' }
       const word = seen(prompt, '=== File src/')
-      return answer([step({ title: 'The other step' }), step({ fragment: { path: `src/${word}/client.ts`, startLine: 1, endLine: 2, keyLines: [1], code: 'lost' }, whyHere: 'it is for ‹SECRET_77›' })])
+      return answer([step({ title: 'The other step' }), step({ fragment: { path: `src/${word}/client.ts`, startLine: 1, endLine: 2, keyLines: [1], code: 'export ‹SECRET_78›' }, whyHere: 'it is for ‹SECRET_77›' })])
     }
     const [first, second] = await made()
     expect(requests).toHaveLength(2)
@@ -393,7 +504,7 @@ describe('the story of an Epic with Masking on', () => {
   const input = (): StoryInput => ({ kind: 'epic', header: { epic: `${WORD}-cart`, language: 'en' }, spec: `# Cart\n\nAsk ${EMAIL}`, chapters: [`PR #212, head ${head}\n\ntoken: ${TOKEN}`, `Ticket 05 is not ready: ${PASSWORD} password: ${PASSWORD}`], verdicts: [`VERIFIED for ${WORD}`] })
   const epic = (over: object = {}) => ({
     start: { text: 'It was slow', requirement: '[Goal](spec.md)' },
-    chapters: [{ ready: true, pr: 212, ticket: '04', title: 'Cart', head, steps: [step({ fragment: { path: PLAIN, startLine: 2, endLine: 2, keyLines: [2], code: 'wrong' } })], why: null }],
+    chapters: [{ ready: true, pr: 212, ticket: '04', title: 'Cart', head, steps: [step({ fragment: { path: PLAIN, startLine: 2, endLine: 2, keyLines: [2], code: 'wrong ‹SECRET_79›' } })], why: null }],
     seams: { text: 'one hands over', handoffs: [{ from: '04', to: '05', what: 'the total', done: true, why: null }] },
     summary: 'A cart',
     check: 'By tests',
@@ -410,6 +521,17 @@ describe('the story of an Epic with Masking on', () => {
     // The head of a chapter is no secret: its story names it.
     expect(requests[0]!.prompt).toContain(`head ${head}`)
     expect(outcome).toMatchObject({ status: 'story', story: { header: { epic: `${WORD}-cart` }, chapters: [{ steps: [{ fragment: { code: PLAIN_CODE.split('\n')[1] } }] }] } })
+  })
+
+  it('the head of a chapter goes as it is with Identifiers hidden: the answer has to repeat it', async () => {
+    model = () => epic()
+    const chapter = `Ticket 04 \u2014 Cart of ${WORD}\nReady: yes\nPR: #212\nHead: ${head}\nThe Code story of its PR (stories/04.md):\nbuilt from ${'d'.repeat(20)}${'7'.repeat(20)}`
+    const settings: ReadMaskingSettings = { level: 'off', categories: { identifiers: true, ownWords: true }, mode: 'mask', ownWords: [WORD] }
+    const outcome = await builder(() => settings).build({ storyId: 's1', projectId: 'p1', folder: root, vendor: 'claude', input: { ...input(), chapters: [chapter] } as StoryInput }, () => undefined)
+    expect(outcome.status).toBe('story')
+    const { prompt } = requests[0]!
+    expect(prompt).toMatch(new RegExp(`Ticket 04 \u2014 Cart of ‹WORD_\\d›\nReady: yes\nPR: #212\nHead: ${head}\n`, 'u'))
+    expect(prompt).toMatch(/built from ‹HEX_\d›/u)
   })
 
   it('a placeholder of nothing in each of its parts: one repeat for each, then "not recorded"', async () => {

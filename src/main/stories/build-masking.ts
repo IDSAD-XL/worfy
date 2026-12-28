@@ -8,22 +8,22 @@
 //   of its PRs quote the code.
 // - The settings are the Project's, read anew for each build. When they cannot be read, or there is too much to hide, nothing
 //   goes: maskStory throws. Masking that is off, or on «Detect only», gives null: the build is the one without it.
-// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): two readings, so a password a file names is
-//   hidden in the diff that has it bare. A new table for each build, in memory only: the numbers mean nothing outside this
+// - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts), over the whole request at once (./request-masking.ts):
+//   a password a file names is hidden in the diff that has it bare. A new table for each build, in memory only: the numbers mean nothing outside this
 //   request, and the words of a colleague's PR do not go to the disk (ADR-0105). Of its values, the caller keeps those the
 //   story itself has (store.ts).
 // - What the model answers gets the values back and is checked against the code (./masked-answer.ts).
 import type { StoryInput } from '../../shared/ipc/stories'
 import { MODEL_LINE } from '../../shared/masking/model-line'
-import { PlaceholderTable } from '../../shared/masking/placeholders'
 import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import { JiraMasker, mapTexts, type TextPath, type TextPlace } from '../jira/masking'
 import { startOf } from './ask'
 import { CUT_NOTE } from './by-button'
 import { hiddenOf, opener } from './hidden'
 import { settledAnswer } from './masked-answer'
-import { chosenFiles, diffFiles, excerpt, filesAt, numbered, type LeftFile } from './masked-code'
+import { diffFiles, excerpt, filesAt, numbered, readableDiff } from './masked-code'
 import { storyPrompt, type GivenFiles, type MaskedStory, type StoryRequest } from './one-shot'
+import { maskRequest } from './request-masking'
 
 const WHOLE = { name: 'this story', full: 'Make the story of a smaller PR: Masking then has less to look for.', spelled: true as const }
 
@@ -39,24 +39,28 @@ function wholeLines(text: string): string {
   return startOf(cut, cut.length - 1) + CUT_NOTE
 }
 
-/** What a request holds besides the material: files, and the names of those it does not hold. */
-interface Files {
-  files: { path: string; text: string }[]
-  left: LeftFile[]
-}
+/** What worfy itself says of a ready chapter, up to its head, and the head (chapterText in ./by-button.ts). */
+const HEAD_OF_CHAPTER = /^(Ticket [^\n]*\nReady: yes\nPR: #\d+\nHead: )([0-9a-f]{40,64})(?=\n)/u
 
 /** The material of `input` as an object of the texts the model gets, and back into an input. */
 function textsOf(input: StoryInput): { texts: Record<string, unknown>; back: (texts: Record<string, unknown>) => StoryInput } {
   if (input.kind === 'epic') {
-    const { header, spec, chapters, verdicts } = input
+    const { header, spec, verdicts } = input
+    // The head of a chapter is worfy's own, no value of anybody's, and the answer has to repeat it.
+    const heads = input.chapters.map((chapter) => HEAD_OF_CHAPTER.exec(chapter)?.[2] ?? '')
+    const chapters = input.chapters.map((chapter) => {
+      const [all = '', intro = ''] = HEAD_OF_CHAPTER.exec(chapter) ?? []
+      return [intro, chapter.slice(all.length)]
+    })
     return {
       texts: { epic: header.epic, spec, chapters, verdicts },
-      back: ({ epic, ...rest }) => ({ ...input, ...rest, header: { ...header, epic: String(epic) } }) as StoryInput,
+      back: ({ epic, chapters: masked, ...rest }) =>
+        ({ ...input, ...rest, chapters: (masked as string[][]).map(([intro = '', text = ''], at) => intro + (heads[at] ?? '') + text), header: { ...header, epic: String(epic) } }) as StoryInput,
     }
   }
   const { header, diff, prText, ticket, verdicts } = input
   return {
-    texts: { title: header.title, epic: header.epic, diff, prText, ticket, verdicts },
+    texts: { title: header.title, epic: header.epic, diff: readableDiff(diff), prText, ticket, verdicts },
     back: ({ title, epic, ...rest }) => ({ ...input, ...rest, header: { ...header, title: String(title), epic: epic === null ? null : String(epic) } }) as StoryInput,
   }
 }
@@ -71,32 +75,19 @@ export async function maskStory(root: string, read: () => ReadMaskingSettings, {
   const { texts, back } = textsOf(input)
   const material = mapTexts(texts, new Set(), wholeLines)
   const head = input.kind === 'pr' ? input.header.commit : null
-  const changed = input.kind === 'pr' ? diffFiles(String(material.diff)) : []
+  const changed = input.kind === 'pr' ? diffFiles(wholeLines(input.diff)) : []
   const paths = changed.map(({ path }) => path)
   const inCommit = head === null ? new Map<string, string>() : await filesAt(folder, head, paths)
   check()
 
-  const mask = async ({ files, left }: Files): Promise<{ table: PlaceholderTable; masked: Record<string, unknown> & Files; originals: string[] }> => {
-    const table = new PlaceholderTable()
-    const whole = { ...material, files, left }
-    const originals: string[] = []
-    mapTexts(whole, new Set(), (text) => (originals.push(text), text))
-    return { table, originals, masked: await masker.masked({ table: () => table, saveTable: () => undefined }, storyId, whole, [], check, placeOf) }
-  }
-  const chosen = chosenFiles(paths, inCommit)
-  const { table, masked, originals } = await mask(chosen).catch((error: unknown) => {
-    check()
-    if (chosen.files.length === 0) throw error
-    // The files may be what is too much: the diff shows the change without them. A refusal of anything else comes again.
-    return mask({ files: [], left: [...chosen.left, ...chosen.files.map(({ path }) => ({ path, why: 'too much for Masking' }))] })
-  })
+  const { table, originals, paths: givenPaths, masked } = await maskRequest(masker, storyId, { material, diff: input.kind === 'pr' ? String(material.diff) : '', files: { paths, texts: inCommit } }, placeOf, check)
   const { files, left, ...rest } = masked
   const isHiding = Object.keys(table.snapshot().values).length > 0
   const given: GivenFiles = { files: files.map(({ path, text }) => ({ path, text: numbered(text, (placeholder) => table.valueOf(placeholder)) })), left, note: isHiding ? MODEL_LINE : null }
   const prompt = storyPrompt(folder, back(rest), given)
 
   /** The masked text of each file given, by its real path. */
-  const shown = new Map(chosen.files.map(({ path }, at) => [path, given.files[at]?.text ?? '']))
+  const shown = new Map(givenPaths.map((path, at) => [path, given.files[at]?.text ?? '']))
   const others = new Map<string, Promise<string | null>>()
   const text = (path: string, at: string | null): Promise<string | null> => {
     const commit = at ?? head
@@ -117,6 +108,7 @@ export async function maskStory(root: string, read: () => ReadMaskingSettings, {
         changed,
         text,
         shown: (path, from, to) => excerpt(shown.get(path) ?? '', from, to),
+        values: Object.values(table.snapshot().values),
         placeholders: Object.keys(table.snapshot().values).filter((placeholder) => prompt.includes(placeholder)),
         again,
         check,

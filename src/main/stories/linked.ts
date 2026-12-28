@@ -86,7 +86,7 @@ export class StoryForLinked {
     return walk(value) as T
   }
 
-  story(story: Story): Story {
+  story<T extends Story | StoryFile | StoryFragment>(story: T): T {
     return this.masked(story)
   }
 
@@ -111,10 +111,13 @@ export function linkedStory(root: string, read: () => ReadMaskingSettings, proje
   return new StoryForLinked(root, read, texts, readHiddenValues(projectDataDir, key), story?.header.language, tableOf(`${projectDataDir}\n${key}`))
 }
 
-/** The story the window there shows as `shown`: the one kept under `key` when that one looks so there, else `shown` itself. */
+/**
+ * The story the window there shows as `shown`: the one kept under `key` when that one looks so there, else `shown` itself. Both
+ * as they look now: a value an answer brought since is still bare in what the window shows.
+ */
 export function realStory(linked: StoryForLinked, projectDataDir: string, key: string, shown: StoryFile): StoryFile {
   const saved = readSavedStory(projectDataDir, key)?.story
-  return saved !== undefined && storyDigest(linked.story(saved)) === storyDigest(shown) ? saved : shown
+  return saved !== undefined && storyDigest(linked.story(saved)) === storyDigest(linked.story(shown)) ? saved : shown
 }
 
 const fragmentsOf = (story: Story): { head: string | null; fragment: StoryFragment }[] =>
@@ -124,13 +127,13 @@ const fragmentsOf = (story: Story): { head: string | null; fragment: StoryFragme
 
 /** The fragment the window there shows as `shown`, of a story kept with the head `commit`; `shown` itself when none looks so there. */
 export function realFragment(root: string, read: () => ReadMaskingSettings, projectDataDir: string, commit: string, shown: StoryFragment): StoryFragment {
-  const wanted = JSON.stringify([shown.path, shown.startLine, shown.endLine, shown.code])
+  const looks = ({ path, startLine, endLine, code }: StoryFragment): string => JSON.stringify([path, startLine, endLine, code])
   for (const [key, { story }] of Object.entries(readSavedStories(projectDataDir))) {
     const real = fragmentsOf(story)
     if (!real.some(({ head }) => head === commit)) continue
-    const at = fragmentsOf(linkedStory(root, read, projectDataDir, key).story(story)).findIndex(
-      ({ head, fragment: { path, startLine, endLine, code } }) => head === commit && JSON.stringify([path, startLine, endLine, code]) === wanted,
-    )
+    const linked = linkedStory(root, read, projectDataDir, key)
+    const wanted = looks(linked.story(shown))
+    const at = fragmentsOf(linked.story(story)).findIndex(({ head, fragment }) => head === commit && looks(fragment) === wanted)
     if (at >= 0) return real[at]!.fragment
   }
   return shown

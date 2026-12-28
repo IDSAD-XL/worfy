@@ -1,8 +1,9 @@
 // The way back of a Code story made with Masking on (worfy-polish ticket 563; ADR-0094, Amendment 2026-12-28). The model saw
 // placeholders; the person reads the real words, and one bad placeholder never costs the story:
 // - each placeholder gets its value back, a damaged one that still names a value too (./hidden.ts);
-// - a quote is compared with the code. One that is not there gives way to the lines of the file by their numbers. A file worfy
-//   cannot read is known by the diff; a line of neither stays as the model quoted it, `…` for a placeholder without a value;
+// - a quote is looked for in the code, as it stands and then without its spaces and the numbers the request gave the lines. One that
+//   had a placeholder, or lost it, and is not there gives way to the lines of the file by their numbers. A file worfy cannot read is
+//   known by the diff. Any other quote stays as the model wrote it, and the view marks it as not found, as without Masking;
 // - a step whose texts have a placeholder without a value is asked again, once, alone: the request holds what the model wrote and
 //   the code after Masking. When that does not help, the step keeps its code, and its texts say "not recorded";
 // - a question of "Check yourself" with such a placeholder is left out: it is optional.
@@ -25,6 +26,8 @@ export interface AnswerSources {
   text(path: string, head: string | null): Promise<string | null>
   /** The code around a quote as the model saw it, after Masking; empty when it saw none. */
   shown(path: string, from: number, to: number): string
+  /** The values the request hid. */
+  values: readonly string[]
   /** The placeholders of the request. */
   placeholders: readonly string[]
   again(name: string, prompt: string, schema: Record<string, unknown>): Promise<unknown>
@@ -180,7 +183,7 @@ function retryPrompt(name: string, written: Texts, code: string, { language, pla
   ].join('\n\n')
 }
 
-/** The file the model meant by `path`, one with a placeholder that names nothing or no file of the change: the one that fits around it, else the one that holds the quote. */
+/** The file the model meant by `path`, one with a placeholder that names nothing: the one that fits around it, else the one that holds the quote. */
 async function fileMeant(path: string, fragment: StoryFragment, { changed, text }: AnswerSources): Promise<string | null> {
   const pieces = aroundPlaceholders(path)
   if (pieces.length > 1) {
@@ -193,27 +196,90 @@ async function fileMeant(path: string, fragment: StoryFragment, { changed, text 
   return holding.length === 1 ? holding[0]! : null
 }
 
-/** The fragment `each`, `from` in the model's own words, with the code of the file: found there, else the lines it names. */
+/** Lines of code that stand one after the other, the first under the number `start`. */
+interface Run {
+  start: number
+  lines: string[]
+}
+
+/** The lines a diff shows, by their numbers, in runs without a gap. */
+function runsOf(lines: ReadonlyMap<number, string>): Run[] {
+  const runs: Run[] = []
+  for (const [number, line] of [...lines].sort(([a], [b]) => a - b)) {
+    const last = runs.at(-1)
+    if (last !== undefined && last.start + last.lines.length === number) last.lines.push(line)
+    else runs.push({ start: number, lines: [line] })
+  }
+  return runs
+}
+
+const bare = (line: string): string => line.trim().replace(/\s+/gu, ' ')
+const NUMBER = /^\s*\d+(?:[\t |:]|$)/u
+
+/** The forms a quote is looked for in: as it stands, without its spaces, and without the numbers in front of its lines too. */
+function formsOf(code: string): { lines: string[]; skipped: number; as: (line: string) => string }[] {
+  const lines = code.split('\n').map((line) => line.replace(/\r$/u, ''))
+  const loose = lines.map(bare)
+  const from = Math.max(loose.findIndex((line) => line !== ''), 0)
+  const inside = lines.slice(from, loose.findLastIndex((line) => line !== '') + 1)
+  const isNumbered = inside.every((line) => line.trim() === '' || NUMBER.test(line))
+  return [
+    { lines, skipped: 0, as: (line) => line },
+    { lines: inside.map(bare), skipped: from, as: bare },
+    ...(isNumbered ? [{ lines: inside.map((line) => bare(line.replace(NUMBER, ''))), skipped: from, as: bare }] : []),
+  ]
+}
+
+/** The place in `runs` where the quote `each` stands, the nearest one to its numbers, with the code there; null when it stands nowhere. */
+function standing(runs: readonly Run[], each: StoryFragment): StoryFragment | null {
+  for (const { lines, skipped, as } of formsOf(each.code)) {
+    if (lines.join('').trim() === '') continue
+    const wanted = each.startLine + skipped
+    let best: { start: number; lines: string[] } | null = null
+    for (const run of runs) {
+      const place = placeFragment(run.lines.map(as).join('\n'), { ...each, code: lines.join('\n'), startLine: wanted - run.start + 1 })
+      const start = place.startLine + run.start - 1
+      if (place.fromHead || (best !== null && Math.abs(best.start - wanted) <= Math.abs(start - wanted))) continue
+      best = { start, lines: run.lines.slice(place.startLine - 1, place.startLine - 1 + lines.length) }
+    }
+    if (best === null) continue
+    const { start } = best
+    return { path: each.path, code: best.lines.join('\n'), ...rangeOf(best.lines.join('\n'), start, each.keyLines.map((line) => line + start - wanted)) }
+  }
+  return null
+}
+
+/** Whether `code` is `own`, lines of the file, but for a hidden value in them: the model left its placeholder out. */
+function lostValue(own: readonly string[], code: string, values: readonly string[]): boolean {
+  const [longest, NONE] = [[...values].sort((a, b) => b.length - a.length), '\0']
+  const hidden = own.map((line) => bare(longest.reduce((text, value) => (value === '' ? text : text.replaceAll(value, NONE)), line)))
+  if (!hidden.some((line) => line.includes(NONE))) return false
+  return formsOf(code).some(({ lines }) => lines.length === hidden.length && lines.every((line, at) => new RegExp(`^${hidden[at]!.split(NONE).map(escaped).join('.*')}$`, 'u').test(bare(line))))
+}
+
+/** The fragment `each`, `from` in the model's own words, with the code of the file: found there, else, when Masking may be why it is not, the lines it names. */
 async function quoted(from: Raw, each: StoryFragment, head: string | null, sources: AnswerSources): Promise<StoryFragment> {
   const { open, changed } = sources
   const read = (path: string): Promise<string | null> => sources.text(path, head)
   const diffOf = (path: string): DiffFile | undefined => changed.find((file) => file.path === path)
+  const isStrange = open(textOf(from.path)).strange
   let path = each.path
-  let text = open(textOf(from.path)).strange ? null : await read(path)
-  if (text === null && diffOf(path) === undefined) {
+  let text = isStrange ? null : await read(path)
+  if (isStrange) {
     const meant = await fileMeant(textOf(from.path), each, sources)
     if (meant !== null) [path, text] = [meant, await read(meant)]
   }
   const lines = new Map(text === null ? diffOf(path)?.lines : linesOf(text).map((line, at) => [at + 1, line] as const))
-  if (text !== null) {
-    const place = placeFragment(text, each)
-    if (!place.fromHead) return { path, code: place.code, ...rangeOf(place.code, place.startLine, place.keyLines) }
-  }
+  const found = standing(runsOf(lines), { ...each, path })
+  if (found !== null) return found
   const own: string[] = []
   for (let number = each.startLine; number <= each.endLine && lines.has(number); number++) own.push(lines.get(number) ?? '')
   // The end of a range may lie past the end of a file; a line in the middle the diff does not show leaves the quote as it is.
   const whole = own.length === each.endLine - each.startLine + 1 || text !== null
-  if (whole && own.join('').trim() !== '') return { path, code: own.join('\n'), ...rangeOf(own.join('\n'), each.startLine, each.keyLines) }
+  const written = textOf(from.code)
+  const { text: opened, strange } = open(written)
+  const isMasked = strange || opened !== written || lostValue(own, written, sources.values)
+  if (isMasked && whole && own.join('').trim() !== '') return { path, code: own.join('\n'), ...rangeOf(own.join('\n'), each.startLine, each.keyLines) }
   const cleaned = (value: unknown): string => open(textOf(value), NO_VALUE).text
   return { ...each, path: path === each.path ? cleaned(from.path) : path, code: cleaned(from.code) }
 }

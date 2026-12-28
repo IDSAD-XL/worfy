@@ -96,7 +96,7 @@ const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } =
 const { ticketPrFromModel } = await import('../../src/main/stories/code')
 const { gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { storyFolder } = await import('../../src/main/stories/one-shot')
-const { readStoryAnswers, readStoryMarks, saveStory } = await import('../../src/main/stories/store')
+const { addStoryAnswer, readStoryAnswers, readStoryMarks, saveStory, storyDigest } = await import('../../src/main/stories/store')
 
 const input = (): StoryInput => ({
   kind: 'pr',
@@ -774,6 +774,16 @@ describe('a story made by the button on a Linked machine', () => {
     expect(await handle('stories.ask', { ...ask, follow: true })).toEqual(outcome)
     const answers = (await handle('stories.answers', { projectId: 'p1', story, key: KEY })) as { digest: string; answers: unknown[] }
     expect(answers).toEqual({ digest: outcome.answer.digest, answers: [outcome.answer] })
+  })
+
+  it('knows the story the window there shows after an answer brought a value more to hide in it', async () => {
+    const { story } = await saved()
+    const { story: real } = await saved(1)
+    const { fragment } = story.steps[0] as Code
+    addStoryAnswer(dataDir(), KEY, { at: '2026-12-28T12:00:00.000Z', question: 'Why?', answer: 'x', source: 'code', about: { ticket: '04', step: 1, path: 'login.ts', from: 2, to: 2 }, lines: [], digest: storyDigest(real) }, [{ type: 'WORD', value: 'login' }])
+    expect(((await saved()).story.steps[0] as Code).fragment.path).not.toBe('login.ts')
+    expect(await handle('stories.answers', { projectId: 'p1', story, key: KEY })).toMatchObject({ digest: storyDigest(real) })
+    expect(await handle('stories.code', { projectId: 'p1', at: { commit: head }, fragment })).toMatchObject({ startLine: 2, fromHead: false })
   })
 
   it('an answer to "Check yourself" from there is kept with the real words and comes back masked', async () => {
