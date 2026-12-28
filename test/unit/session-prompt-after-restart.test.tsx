@@ -108,6 +108,25 @@ function messageAfterRestart(question: string): void {
 
 const shown = (past: readonly AgentEvent[] = []): string[] => rows(joinPastAndLive(past, useSessionLogs.getState().logs[SDK]?.events ?? []))
 
+describe('the same message sent again after Resume of a Codex Session (worfy-polish ticket 529)', () => {
+  const T = 1_793_682_800_000
+  const asked = (at: number): AgentEvent => ({ type: 'notice', kind: 'user', text: 'Try the build', at })
+  const failed = (at: number): AgentEvent => ({ ...(result as Extract<AgentEvent, { type: 'result' }>), isError: true, error: 'The model is overloaded.', at })
+  const live: AgentEvent[] = [{ ...state('idle'), at: T }, { type: 'prompt', text: 'Try the build', at: T + 100 }, asked(T + 150)]
+
+  it('the turn that failed before keeps its message and its reason', () => {
+    const past = [asked(T - 60_000), failed(T - 59_000)]
+    expect(joinPastAndLive(past, live)).toEqual([...past, ...live])
+    // The thread read again holds the live turn too.
+    expect(joinPastAndLive([...past, asked(T + 150)], live)).toEqual([...past, ...live])
+  })
+
+  it('a live turn that failed at once is shown once, though Codex tells its end in whole seconds', () => {
+    const ended = [...live, failed(T + 900)]
+    expect(joinPastAndLive([asked(T + 150), failed(T)], ended)).toEqual(ended)
+  })
+})
+
 describe('every message the agent got is shown once (worfy-polish ticket 123)', () => {
   it('a message sent after the agent process was started again stands after the turn before, not above it', () => {
     turnBefore()

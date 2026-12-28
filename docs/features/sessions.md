@@ -471,8 +471,10 @@ An open transcript of a Codex Session follows it: worfy reads the thread again w
 just after a start, and when the list gives it another time of change, so what a terminal adds shows within about a minute.
 The reader's place stays, and a call that ended since gets its result in its own row. A Session that rests is not read
 again. When Codex does not answer, the text on screen stays and the next list tries once more. The open Sequence follows
-its last turn the same way. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
-restart.
+its last turn the same way. When the Session goes live in the open view, its thread is read once more, and from then on the
+chat goes by the live events. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
+restart. The last turn of a thread may have no recorded end: Codex says the same of a turn that works in a terminal and of
+one that was killed. worfy shows such a turn as one that works, its open call as running, until the next turn of the thread.
 
 **Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
 picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level

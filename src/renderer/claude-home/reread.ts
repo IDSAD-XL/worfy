@@ -10,8 +10,8 @@ const TOLD_IN_MS = 1000
 export interface RereadRule {
   /** A read starts now. */
   reads: () => void
-  /** The read failed; `shown`: what an earlier one found is still on screen, so the next history tries again. */
-  failed: (shown: boolean) => void
+  /** The read failed: the next history tries again. */
+  failed: () => void
   /**
    * Whether to read again now that the history gives `modifiedAt`. `got`: what the last read got — the Session (`found`),
    * the answer that main does not know it yet (`missing`), or nothing, as it failed (`failed`).
@@ -21,8 +21,8 @@ export interface RereadRule {
 
 /**
  * The rule for one Session; `known`: its `modifiedAt` in the history the window has as the first read starts. It is read
- * again when the history first names it and there is nothing to show, when its `modifiedAt` changed, and once more when the
- * last read began within the second `modifiedAt` names: more may have been written in that second.
+ * again when the history first names it and there is nothing to show, when its `modifiedAt` changed, after a read that failed,
+ * and once more when the last read began within the second `modifiedAt` names: more may have been written in that second.
  */
 export function rereadRule(known: number | undefined): RereadRule {
   let seen = known
@@ -34,8 +34,8 @@ export function rereadRule(known: number | undefined): RereadRule {
       readAt = Date.now()
       stale = false
     },
-    failed: (shown) => {
-      stale = shown
+    failed: () => {
+      stale = true
     },
     due: (modifiedAt, got) => {
       const news = seen === undefined ? got !== 'found' || readAt < modifiedAt + TOLD_IN_MS : seen !== modifiedAt || !sure

@@ -65,7 +65,7 @@ function ask(key: string, turn: CodexTurn): void {
     if (codexTurns.get(key) !== turn) return
     turn.asking = false
     const shown = useTurnStore.getState().byKey[key]?.status === 'read'
-    if (!result.ok) turn.rule.failed(shown)
+    if (!result.ok) turn.rule.failed()
     // A turn on screen stays when it could not be read again.
     if (!result.ok && shown) console.error(`claudeHome.agentTurn ${turn.input.sessionId} (again) failed:`, result.error)
     else take(key, result)

@@ -307,7 +307,7 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   changes and MCP calls go out, as `tool_use` and `tool_result` under its thread's id, for its status line (Sessions,
   Subagent). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
   Codex's items about Subagents become `subagent` events, so the Session's history shows a row per Subagent, and a turn
-  that failed or was interrupted gives its `result`; the turn inside a `/review`, which Codex always records as interrupted, gives none.
+  that failed or was interrupted gives its `result`, but not the last turn while its end is not recorded; the turn inside a `/review`, which Codex always records as interrupted, gives none.
 - **The queue is worfy's.** A Codex Session queues messages in main as a Claude Code Session does. Codex's own queue is an
   experimental method. The driver can steer a running turn (`turn/steer`), but the Session hands it a message only between
   turns.

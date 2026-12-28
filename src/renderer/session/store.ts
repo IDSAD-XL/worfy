@@ -823,7 +823,8 @@ export function typed(event: AgentEvent): string | null {
  * the live part starts earlier, at the prompts the live events bring before that event (all of
  * theirs when the file has none of their ids) that lie right before that point, after the last
  * event with an id. A prompt in the file that already has an answer,
- * or that an interruption closed, is a turn from before Resume and stays, even when the user typed
+ * that an interruption closed, or whose turn has a `result` older than the live events (the thread of a
+ * Codex Session, worfy-polish ticket 529) is a turn from before Resume and stays, even when the user typed
  * the same text again. A prompt from before Resume that got neither and reads like a live one the
  * live events bring before that event cannot be told from it and is shown once. While the file has
  * none of the live ids yet, that is any live prompt: such a prompt from before Resume is shown
@@ -857,9 +858,12 @@ export function joinPastAndLive(past: readonly AgentEvent[], live: readonly Agen
   // the live events open with. Any other — a prompt from before Resume, the interruption that
   // closed one — ends the live part there.
   let start = cut
+  const liveFrom = live.find((event) => event.at !== undefined)?.at ?? -Infinity
   for (let at = cut - 1; at >= 0; at -= 1) {
     const event = past[at] as AgentEvent
     if (identity(event) !== null) break
+    // Codex tells the end of a turn in whole seconds: one of the second the live events began in may be theirs.
+    if (event.type === 'result' && event.at !== undefined && event.at + 1000 <= liveFrom) break
     const text = typed(event)
     if (text === null) continue
     const left = opening.get(text) ?? 0

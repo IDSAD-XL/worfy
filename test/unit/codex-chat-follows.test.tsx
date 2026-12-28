@@ -178,6 +178,30 @@ describe('the open chat of a Codex Session', () => {
     expect(screen.getByTestId('transcript-turn-error').textContent).toContain('The model is overloaded.')
   })
 
+  // Read by an app-server that does not run it, a turn at work is `interrupted` with no end time (threads.jsonl).
+  it('a turn that works in a terminal does not say it was interrupted, and its command runs until it ends', async () => {
+    const working = { ...FIRST, status: 'interrupted', completedAt: null, durationMs: null, items: (FIRST['items'] as Json[]).map((item) => (item['type'] === 'commandExecution' ? { ...item, status: 'inProgress' } : item)) }
+    const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const hook = renderHook(() => useSessionTranscript(root, SESSION))
+    const ends = () => hook.result.current.events.filter(({ type }) => type === 'tool_result' || type === 'result')
+    turns = [working]
+    await openChat()
+    await polls(1)
+    for (let poll = 0; poll < 2; poll += 1) {
+      updatedAt = second()
+      await polls()
+      expect(screen.getByText(ANSWER, { exact: false })).toBeTruthy()
+      expect(screen.queryByTestId('transcript-interrupted')).toBeNull()
+      expect(ends()).toEqual([])
+    }
+    // Killed: the next message in the terminal makes it one that was interrupted.
+    turns = [working, SECOND]
+    updatedAt = second()
+    await polls()
+    expect(screen.getAllByTestId('transcript-interrupted')).toHaveLength(1)
+    expect(ends()).toMatchObject([{ type: 'tool_result', cutOff: true }, { type: 'result', interrupted: true }])
+  })
+
   it('a Session that rests is read once, however long it is open', async () => {
     await openChat()
     await polls(1)
@@ -218,10 +242,69 @@ describe('the open chat of a Codex Session', () => {
     expect(codexReads).toBe(1)
   })
 
+  it('a first read that failed is tried again with the next list, though the thread did not change', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
+    // Main knows the thread before the transcript is asked for.
+    const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
+    renderHook(() => useClaudeHome(root))
+    await polls(1)
+    readFails = true
+    const hook = renderHook(() => useSessionTranscript(root, SESSION))
+    await pass()
+    expect(hook.result.current).toMatchObject({ found: false, error: expect.any(String) })
+    await polls(2)
+    const failed = codexReads
+    expect(failed).toBeGreaterThan(1)
+    readFails = false
+    await polls(1)
+    expect(hook.result.current).toMatchObject({ found: true, error: undefined })
+    await polls(3)
+    expect(codexReads).toBe(failed + 1)
+    logged.mockRestore()
+  })
+
+  it('a Session that goes live in the open view is read once more, for what a terminal added before, and then no more', async () => {
+    const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const hook = renderHook(({ live }) => useSessionTranscript(root, SESSION, undefined, live), { initialProps: { live: false } })
+    await pass()
+    await polls(1)
+    const reads = codexReads
+    const shown = () => hook.result.current.events.some((event) => event.type === 'text' && event.text === NEXT_ANSWER)
+    turns = [FIRST, SECOND]
+    updatedAt = second()
+    expect(shown()).toBe(false)
+    hook.rerender({ live: true })
+    await pass()
+    expect({ shown: shown(), more: codexReads - reads }).toEqual({ shown: true, more: 1 })
+    updatedAt = second()
+    await polls(3)
+    expect(codexReads - reads).toBe(1)
+  })
+
+  it('a live Session whose turn before was killed at a call is read until Codex gives that call an end', async () => {
+    const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const killed = { ...FIRST, status: 'interrupted', completedAt: null, items: (FIRST['items'] as Json[]).map((item) => (item['type'] === 'commandExecution' ? { ...item, status: 'inProgress' } : item)) }
+    turns = [killed]
+    const hook = renderHook(() => useSessionTranscript(root, SESSION, undefined, true))
+    await pass()
+    await polls(1)
+    const ends = () => hook.result.current.events.filter(({ type }) => type === 'tool_result')
+    expect(ends()).toEqual([])
+    turns = [killed, SECOND]
+    updatedAt = second()
+    await polls()
+    expect(ends()).toMatchObject([{ cutOff: true }])
+    const reads = codexReads
+    updatedAt = second()
+    await polls(3)
+    expect(codexReads).toBe(reads)
+  })
+
   it('what comes is not a transcript opened anew, which would move the reader to its end, and what was shown stands where it was', async () => {
     const { useSessionTranscript } = await import('../../src/renderer/claude-home/useClaudeHome')
     const command = (FIRST['items'] as Json[]).find((item) => item['type'] === 'commandExecution') as Json
-    turns = [{ ...FIRST, status: 'inProgress', completedAt: null, items: (FIRST['items'] as Json[]).map((item) => (item === command ? { ...item, status: 'inProgress' } : item)) }]
+    turns = [{ ...FIRST, status: 'interrupted', completedAt: null, items: (FIRST['items'] as Json[]).map((item) => (item === command ? { ...item, status: 'inProgress' } : item)) }]
     const hook = renderHook(() => useSessionTranscript(root, SESSION))
     await pass()
     await polls(1)
@@ -333,15 +416,15 @@ describe('when a thread is read again (reread.ts)', () => {
     expect([rule.due(ahead, 'found'), rule.due(ahead, 'found'), rule.due(ahead, 'found')]).toEqual([true, true, false])
   })
 
-  it('a first read that failed is tried when the history first names the Session, then only when it changed', () => {
+  it('a read that failed is tried again with each list until one gets through', () => {
     at(5000)
-    const rule = rereadRule(undefined)
+    const rule = rereadRule(T)
+    for (let list = 0; list < 3; list += 1) {
+      rule.reads()
+      rule.failed()
+      expect(rule.due(T, 'failed')).toBe(true)
+    }
     rule.reads()
-    rule.failed(false)
-    expect(rule.due(T, 'failed')).toBe(true)
-    rule.reads()
-    rule.failed(false)
-    expect(rule.due(T, 'failed')).toBe(false)
-    expect(rule.due(T + 1000, 'failed')).toBe(true)
+    expect(rule.due(T, 'found')).toBe(false)
   })
 })
