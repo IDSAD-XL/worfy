@@ -13,7 +13,8 @@ import { delimiter, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcceptanceHub, AcceptanceService } from '../../src/main/acceptance/service'
-import type { WorkflowHub } from '../../src/main/workflow/watch'
+import type { WorkflowHub, WorkflowSubscriber } from '../../src/main/workflow/watch'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AcceptanceRow, AcceptanceState } from '../../src/shared/ipc/acceptance'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -269,6 +270,95 @@ describe('a Linked machine', () => {
     // Every event, a partial one from the first reads too: none carries a row of Beta.
     expect(linked.sent.length).toBeGreaterThan(1)
     for (const state of linked.sent) expect(projectsOf(state)).not.toContain(BETA)
+  })
+})
+
+describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
+  /** The real hub, whose model of a Project reads as failed while `failing` has a reason for it; `fail` tells the service. */
+  function failingHub() {
+    const failing = new Map<string, string>()
+    const subscribers = new Map<string, Parameters<AcceptanceHub['open']>[1]>()
+    const seen = (model: WorkflowModel): WorkflowModel => {
+      const message = failing.get(model.root)
+      return message === undefined ? model : { root: model.root, epics: [], tickets: [], error: { code: 'failed', message }, branchErrors: [] }
+    }
+    const over: AcceptanceHub = {
+      open: async (root, subscriber) => {
+        subscribers.set(root, subscriber)
+        return seen(await hub.open(root, subscriber))
+      },
+      close: (root, id) => hub.close(root, id),
+      model: async (root) => {
+        const model = await hub.model(root)
+        return model === null ? null : seen(model)
+      },
+    }
+    const set = (root: string, message: string | null): void => {
+      if (message === null) failing.delete(root)
+      else failing.set(root, message)
+      subscribers.get(root)?.send({} as Parameters<WorkflowSubscriber['send']>[0])
+    }
+    return { over, set }
+  }
+
+  it('leaves the checks of the last good read, and the next good read replaces them', async () => {
+    const { over, set } = failingHub()
+    const service = makeService(over)
+    const sent: AcceptanceState[] = []
+    const first = await service.subscribe('w', (state) => sent.push(state))
+    expect(shape(first).ready).toEqual(['Alpha 01.1'])
+    // What was sent while the Projects opened one by one is not of interest.
+    sent.length = 0
+
+    set(alpha, 'epic-status took more than 60 s')
+    // Beta's own change comes after it, so the failed read of Alpha has been taken in.
+    const betaFile = join(beta, '.scratch', 'demo', 'issues', '02-failed.md')
+    writeFileSync(betaFile, readFileSync(betaFile, 'utf8').replace('# 02 — Ticket 2', '# 02 — Ticket two'))
+    await vi.waitFor(() => expect(rowOf(sent.at(-1), 'Beta 02.1')?.ticket.title).toContain('Ticket two'), { timeout: ms(15_000), interval: 50 })
+    for (const state of [...sent, await service.get()]) {
+      expect(shape(state).ready).toEqual(['Alpha 01.1'])
+      expect(state.unread).toBeUndefined()
+    }
+    // A decision on a check that is still shown is taken.
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
+
+    const alphaFile = join(alpha, '.scratch', 'demo', 'issues', '01-first.md')
+    writeFileSync(alphaFile, readFileSync(alphaFile, 'utf8').replace('- [ ] (manual) The chip', '- [x] (manual) The chip'))
+    set(alpha, null)
+    await vi.waitFor(() => expect(shape(sent.at(-1)).ready).toEqual([]), { timeout: ms(15_000), interval: 50 })
+  })
+
+  it('names a Project with no good read yet and the reason, until its first good read; for a Linked machine not one kept on this Machine only', async () => {
+    const { over, set } = failingHub()
+    set(alpha, 'the Harness is not installed')
+    set(beta, 'epic-status took more than 60 s')
+    const service = makeService(over)
+    await register(service)
+    localOnly = new Set([BETA])
+    const window = makeWindow(1)
+    const state = await get(window)
+    expect(state.groups.every((group) => group.rows.length === 0)).toBe(true)
+    expect(state.unread).toEqual([
+      { projectId: ALPHA, projectName: 'Alpha', reason: 'the Harness is not installed' },
+      { projectId: BETA, projectName: 'Beta', reason: 'epic-status took more than 60 s' },
+    ])
+    expect((await get(makeWindow('link:machine-b/1'))).unread?.map((each) => each.projectId)).toEqual([ALPHA])
+
+    set(alpha, null)
+    await vi.waitFor(() => expect(shape(window.sent.at(-1)).ready).toEqual(['Alpha 01.1']), { timeout: ms(15_000), interval: 50 })
+    expect(window.sent.at(-1)?.unread?.map((each) => each.projectId)).toEqual([BETA])
+    set(beta, null)
+    await vi.waitFor(() => expect(window.sent.at(-1)?.unread).toBeUndefined(), { timeout: ms(15_000), interval: 50 })
+    expect(shape(window.sent.at(-1)).waits).toEqual(['Beta 01'])
+  })
+
+  it('names a Project whose model could not be opened, with the reason', async () => {
+    const service = makeService({ ...failingHub().over, open: (root, subscriber) => (root === beta ? Promise.reject(new Error('no watch')) : hub.open(root, subscriber)) })
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const state = await service.get()
+    quiet.mockRestore()
+    expect(shape(state).ready).toEqual(['Alpha 01.1'])
+    expect(state.unread).toEqual([{ projectId: BETA, projectName: 'Beta', reason: 'no watch' }])
   })
 })
 

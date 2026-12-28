@@ -206,15 +206,20 @@ describe('the Harness after an Update', () => {
     expect(readUpdateState(stateFile()).harnessAfterUpdate).toBeNull()
   })
 
-  it('does not install when restart.json names another copy (the swap did not happen), and marks restart.json taken', async () => {
+  it('does not install when restart.json names another copy (the swap did not happen, or not yet), and leaves restart.json to the copy it names (worfy-polish ticket 531)', async () => {
     await installedBefore(VA)
     const record = restartRecord({ version: '0.3.0+ccccccc', sha: 'c'.repeat(40) })
     const { install, outcome } = await startWith(makeBundle(VB), VB)
     expect(outcome).toBe('other-copy')
     expect(install).not.toHaveBeenCalled()
     expect(commands().filter((command) => command !== LIST)).toEqual([])
-    expectTaken(record)
+    expect(JSON.parse(readFileSync(restartFile(updateDir()), 'utf8'))).toEqual(record)
     expect(readUpdateState(stateFile()).harnessAfterUpdate).toBeNull()
+
+    // worfy was opened by hand before the swap; the copy the swap puts in place takes the record.
+    const named = '0.3.0+ccccccc'
+    expect((await startWith(makeBundle(named), named)).outcome).toBe('installed')
+    expectTaken(record)
   })
 
   it('does nothing without restart.json: no status read, no install, no change of the state', async () => {

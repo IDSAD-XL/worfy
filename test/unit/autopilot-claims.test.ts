@@ -3,7 +3,7 @@
 // run follows it, and as the lines of its journal say it to a restart, a Stop cut off by a crash and the next run. The
 // same rule in the runs themselves: autopilot-boundary-wait.test.ts.
 import { describe, expect, it } from 'vitest'
-import { resumableAfter, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { Claims, statusKey, type TicketStatusRead } from '../../src/shared/autopilot/claims'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 
@@ -225,8 +225,8 @@ describe('whose a Ticket is, by the lines of the journal', () => {
     const held = read(asked(), line({ kind: 'wave-started', wave: 2, tickets: ['02'], held: ['01'] }), ...statuses(chain))
     expect(has(held.held)).toBe(lines)
     // The next run, which waits before its first Wave: what the one before left, and the claims it knew.
-    const before = resumableAfter([[...started(), asked(), stopped('user-force-stop', { tickets: ['01', '02'] })]])!
-    expect(before.resumable).toEqual(['01', '02'])
+    const before = leftOvers([[...started(), asked(), stopped('user-force-stop', { tickets: ['01', '02'] })]])
+    expect(before[0]!.resumable).toEqual(['01', '02'])
     const next = (...events: JournalEvent[]) => runCheckpoint([line({ kind: 'run-started' }), ...events], { before })!
     expect(has(next(...statuses(chain)).given)).toBe(lines)
     expect(has(next(...statuses(chain), stopped('start-cancelled')).resumable)).toBe(lines)
@@ -246,8 +246,8 @@ describe('whose a Ticket is, by the lines of the journal', () => {
     }
     // The run after a Force stop, or after a Discard of the run cut off.
     for (const reason of ['user-force-stop', 'discarded', 'session-error']) {
-      const before = resumableAfter([[...started(), stopped(reason, { tickets: ['01', '02'] })]])!
-      expect(before).not.toHaveProperty('claims')
+      const before = leftOvers([[...started(), stopped(reason, { tickets: ['01', '02'] })]])
+      expect(before[0]).not.toHaveProperty('claims')
       expect(has(runCheckpoint([line({ kind: 'run-started' }), ...statuses(chain)], { before })!.given)).toBe(lines)
     }
   })
@@ -270,11 +270,11 @@ describe('whose a Ticket is, by the lines of the journal', () => {
   })
 
   it('the claims the next run gets: the one the Ticket is the run\'s by, not somebody\'s after it, and none of another Epic', () => {
-    const claims = (...events: JournalEvent[]) => resumableAfter([[...started(), asked(), ...events, stopped('user-stop')]])?.claims?.find((each) => each.ticket === '01')?.claim
+    const claims = (...events: JournalEvent[]) => leftOvers([[...started(), asked(), ...events, stopped('user-stop')]])[0]?.claims?.find((each) => each.ticket === '01')?.claim
     expect(claims()).toBe(statusKey(OURS))
     expect(claims(status(ANEW))).toBe(statusKey(OURS))
     expect(claims(line({ kind: 'epic-started', epic: 'other', index: 2, of: 2 }))).toBeUndefined()
-    const other = runCheckpoint([line({ kind: 'run-started', epic: 'other' })], { before: resumableAfter([[...started(), stopped('user-force-stop', { tickets: ['01'] })]]) })!
+    const other = runCheckpoint([line({ kind: 'run-started', epic: 'other' })], { before: leftOvers([[...started(), stopped('user-force-stop', { tickets: ['01'] })]]) })!
     expect(other.claims).toEqual([])
   })
 

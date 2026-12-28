@@ -17,6 +17,9 @@
 //   the histories of its Tickets (worfy-canvas ticket 09).
 // - The toast closes by itself once none of its batch is archived any more: Undo in another window,
 //   Restore of each of its Sessions, or their Sessions resumed (`layout.changed`).
+// - «Archive all» of the sidebar's group Finished (archive-now.ts, worfy-polish ticket 553) shows the same toast for its
+//   own batch (showArchived). That one is a step of ⌘Z, so Undo takes back that step, and asks main for the batch only
+//   when the step has left the history.
 import { shownReason } from '../../shared/ipc/channels'
 import type { ArchiveBatchEvent, LayoutChangeEvent } from '../../shared/ipc/layout'
 import { stillInBatch } from '../../shared/layout/derived'
@@ -39,13 +42,28 @@ async function undoBatch({ projectId, batch }: ArchiveBatchEvent): Promise<void>
   if (!answer.ok) showToast({ kind: 'error', key: `archive-undo:${projectId}`, projectId, text: `Could not undo the archive: ${shownReason('layout.restoreBatch', answer.error)}` })
 }
 
+/** Undoes the step of an archive this window made; resolves to false when the history has no such step any more. */
+type UndoStep = () => Promise<string | undefined | false>
+
+/** The Undo of a batch this window archived: its step of the undo history, else the batch by main. */
+async function undoArchived(event: ArchiveBatchEvent, undoStep: UndoStep): Promise<void> {
+  const refused = await undoStep()
+  if (refused === false) await undoBatch(event)
+  else if (refused !== undefined) showToast({ kind: 'error', key: `archive-undo:${event.projectId}`, projectId: event.projectId, text: `Could not undo the archive: ${refused}` })
+}
+
+/** The toast of a batch this window archived by «Archive all». */
+export function showArchived(event: ArchiveBatchEvent, undoStep: UndoStep): void {
+  showBatch(event, () => void undoArchived(event, undoStep))
+}
+
 /** The toast of one batch, in place of the Project's toast before it: with Undo, or without it on a read-only screen. */
-function showBatch(event: ArchiveBatchEvent): void {
+function showBatch(event: ArchiveBatchEvent, undo: () => void = () => void undoBatch(event)): void {
   if (shownBatch.get(event.projectId) === event.batch) return
   shownBatch.set(event.projectId, event.batch)
   const toast = { key: archiveToastKey(event.projectId), projectId: event.projectId, text: archivedText(event.count), testId: 'archive-toast' }
   if (readOnlyNow() !== null) showToast({ ...toast, kind: 'info' })
-  else showToast({ ...toast, kind: 'action', actions: [{ label: 'Undo', run: () => void undoBatch(event) }] })
+  else showToast({ ...toast, kind: 'action', actions: [{ label: 'Undo', run: undo }] })
 }
 
 /** Closes a Project's toast once nothing of its batch is archived any more. */
@@ -75,7 +93,7 @@ export function installArchiveToasts(): () => void {
   const stops: (() => void)[] = []
   let installed = true
   try {
-    stops.push(subscribe('layout.archived', showBatch))
+    stops.push(subscribe('layout.archived', (event) => showBatch(event)))
   } catch (error) {
     showSubscribeError('layout.archived', error)
   }

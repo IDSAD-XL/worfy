@@ -13,6 +13,8 @@ ST="${SHIP_TICKET_FILE:-$HARNESS/skills/ship-ticket/SKILL.md}"
 # lines (skill-text.sh). Steps moved out of SKILL.md are checked where the skill puts them.
 . "$HARNESS/bin/tests/skill-text.sh"
 STT="$(mktemp -d)"; trap 'rm -rf "$STT"' EXIT
+# A git config of its own: the person's may sign commits (red without a working gpg) or hide untracked files.
+: >"$STT/gitconfig"; export GIT_CONFIG_GLOBAL="$STT/gitconfig"
 EW_SRC="$EW" # the SKILL.md itself, for the checks of its step files (section 0)
 ST_SRC="$ST" # the same for ship-ticket (step 4 and its pointer line)
 [ -f "$EW" ] && { skill_text "$EW" "$STT/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$STT/epic-wave.md"; }
@@ -1449,12 +1451,13 @@ check "epic-wave: a file list without the page that describes the changed behavi
 owner_stop="$(para_of "$EW" '**A ticket stopped for the owner'"'"'s answer is `blocked` at once.**')"
 check "epic-wave: the paragraph on a ticket stopped for the owner is in section 2" test -n "$owner_stop"
 for p in \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "<reason>" --waits owner' \
+    '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "$(cat <scratchpad>/block-<NN>-reason.txt)" --waits owner' \
     'right away' \
     'It does not stay `claimed`' \
     'names what holds the ticket' \
-    '`--question "<the question, whole>?" --option "<option> (recommended)" --option "<option>"`' \
-    '`--action "<what to do, and where>"`' \
+    '`--question "$(cat <scratchpad>/block-<NN>-question.txt)" --option "$(cat <scratchpad>/block-<NN>-option-1.txt)" --option "$(cat <scratchpad>/block-<NN>-option-2.txt)"`' \
+    'Each file is one line' \
+    '`--action "$(cat <scratchpad>/block-<NN>-action.txt)"`' \
     'Without `--question` or `--action` the block is refused' \
     'is blocked without `--waits`' \
     'a `blocked` row in the wave report' \
@@ -1646,6 +1649,117 @@ check "ship-ticket: implementer-e2e.md says who takes over the lock of a gone ho
 check "epic-wave: step-4-land.md names exit 4 for a missing workflow.ci_check" in_flat \
     "$(cat "$(dirname "$EW_SRC")/step-4-land.md")" \
     'the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0'
+
+# The cleanup after the merge (epic-wave, section 4): the block removes a tree with nothing to lose and its branch, and
+# keeps one that holds a file or a commit nobody else has. It runs on a repository with an origin that has the PR's ref,
+# and a gh stand-in that gives the PR's state and head.
+CLEAN_BLOCK="$(skill_block "$EW" 'KEEP: $W could not be checked')"
+check "cleanup: the block is in epic-wave section 4" bash -c '[ -n "$1" ] && [[ "$2" == *"KEEP: \$W could not be checked"* ]]' _ "$CLEAN_BLOCK" "$(section "$EW" 4)"
+check "cleanup: nothing is forced, no loop, no rm, no shell in a shell" bash -c \
+    '! grep -qE -- "--force|[[:space:]]-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|\$)|(^|[[:space:];])(rm|for|while|until)[[:space:]]|sh -c" <<<"$1"' _ "$CLEAN_BLOCK"
+check "cleanup: the text gives no removal before the block" bash -c \
+    't="${1#*\*\*Cleanup after the merge.\*\*}"; [ "$t" != "$1" ] && [[ "${t%%\`\`\`bash*}" != *"worktree remove"* ]]' _ "$(section "$EW" 4)"
+check "cleanup: ship-ticket step 11 sends a single ticket to the same block" in_flat "$(cat "$(dirname "$ST_SRC")/step-11-close.md")" 'section 4, "Cleanup after the merge" in `step-4-order-deploy-and-documents.md`, which keeps a tree that still holds unsaved work. A session that entered the tree with `EnterWorktree` leaves it first: `ExitWorktree` with `action: "keep"`.'
+# The guard of the Harness reads every Bash call before it runs: a filled block it refuses is a block nobody can run. The
+# control is a check whose exit code a pipe eats.
+GD="$T/guard"; mkdir -p "$GD/home" "$GD/hh/gate" "$GD/hh/projects/sp" "$GD/cc"; git init -q -b main "$GD/repo"; GD="$(cd "$GD" && node_path "$(pwd -P)")"
+printf '{"repos":[{"key":"sp","match":"%s","profile":"sp","pm":"npm","root":{},"workspace":{}}]}\n' "$GD/repo" >"$GD/hh/gate/config.json"
+printf '{"schema":2,"name":"sp","mode":"full","attribution":"on","tickets":{"root":".scratch/"}}\n' >"$GD/hh/projects/sp/profile.json"
+fill_block() { # fill_block <repo> <worktree> <branch> <PR or nothing: local-green>
+    local b="$CLEAN_BLOCK"
+    b="${b//<repo>/$1}"; b="${b//<worktree>/$2}"; b="${b//<branch>/$3}"; printf '%s\n' "${b//N=<N>; P=/N=$4; P=$([ -n "$4" ] || echo main)}"
+}
+guarded() { # guarded <command> -> what the guard prints: nothing when it allows; "exit <n>" when it did not run to its end
+    node -e 'process.stdout.write(JSON.stringify({ tool_name: "Bash", tool_input: { command: process.argv[1] }, cwd: process.argv[2] }))' -- "$1" "$GD/repo" |
+        env -u CLAUDE_GATE_CONFIG -u CLAUDE_PROFILES_DIR -u CLAUDE_PROFILE_BIN -u CLAUDE_TICKET_BIN -u CLAUDE_SILENT_CHECK_BIN -u WORFY_GUARD_LOG \
+            HOME="$GD/home" USERPROFILE="$GD/home" HARNESS_HOME="$GD/hh" CLAUDE_CONFIG_DIR="$GD/cc" CLAUDE_GATE_RESOLVE="$HARNESS/hooks/gate-resolve.mjs" \
+            node "$HARNESS/hooks/guard.mjs" 2>&1 || echo "exit $?"
+}
+check "cleanup: the guard refuses a check before a pipe (the control)" bash -c '[[ "$1" == *"\"deny\""* ]]' _ "$(guarded 'pytest | tail -n 3')"
+for f in "a ticket|tk|7" "a verifier's tree||7" "local-green|tk|"; do
+    IFS='|' read -r what br n <<<"$f"
+    out="$(guarded "$(fill_block "$GD/repo" "$GD/wt" "$br" "$n")")"
+    check "cleanup: the guard allows the filled block, $what [$(short "$out")]" test -z "$out"
+done
+CR="$T/clean up"; mkdir -p "$CR/bin"; git init -q --bare "$CR/origin.git"; git init -q -b main "$CR/repo"   # a space in the path, on purpose
+printf '#!/bin/sh\n[ -s "%s/pr" ] || exit 1\ncat "%s/pr"\n' "$CR" "$CR" >"$CR/bin/gh"; chmod +x "$CR/bin/gh"
+printf '[status]\n\tshowUntrackedFiles = no\n' >"$CR/quiet.gitconfig"
+cg() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+git init -q -b main "$CR/sub"; cg "$CR/sub" commit -q --allow-empty -m sub
+printf 'node_modules/\nout/\n*.tsbuildinfo\n.env*\nnotes/\n.trees/\n' >"$CR/repo/.gitignore"
+mkdir -p "$CR/repo/build" "$CR/repo/packages/target"; echo x | tee "$CR/repo/build/icon" >"$CR/repo/packages/target/a.ts"   # folders of git with a build folder's name
+cg "$CR/repo" add -A; cg "$CR/repo" commit -q -m init
+git -C "$CR/repo" remote add origin "$CR/origin.git"
+clean_case() { # clean_case <shell> <name> <what the tree holds> -> $cout, and in $here whether the repository had the PR's head before the run (0: it had); that head is the first commit of the branch
+    local w="$CR/wt-$2" b br="$2" n=7 state=MERGED cfg="$GIT_CONFIG_GLOBAL" url="$CR/origin.git" head
+    cg "$CR/repo" worktree add -q -b "$2" "$w" main; cg "$w" commit -q --allow-empty -m work
+    head="$(git -C "$w" rev-parse HEAD)"
+    case "$3" in
+        build) mkdir -p "$w/node_modules/a" "$w/packages/x/node_modules" "$w/out"
+            echo x | tee "$w/node_modules/a/x" "$w/packages/x/node_modules/x" "$w/out/x" >"$w/a.tsbuildinfo" ;;
+        review) git -C "$w" checkout -q --detach; br='' ;;
+        behind) cg "$w" commit -q --allow-empty -m theirs; head="$(git -C "$w" rev-parse HEAD)"; git -C "$w" reset -q --hard HEAD~1 ;;
+        remote) git clone -q "$CR/repo" "$CR/their-$1"; git -C "$CR/their-$1" checkout -q --detach "origin/$2"
+            cg "$CR/their-$1" commit -q --allow-empty -m "theirs $1"; head="$(git -C "$CR/their-$1" rev-parse HEAD)"
+            git -C "$CR/their-$1" push -q -f "$CR/origin.git" "$head:refs/pull/7/head" ;;
+        offline) url="$CR/no-such.git" ;;
+        local-green) n=; git -C "$CR/repo" merge -q --ff-only "$2" ;;
+        untracked) echo x >"$w/note.md" ;;
+        quiet) echo x >"$w/note.md"; cfg="$CR/quiet.gitconfig" ;;
+        changed) echo x >>"$w/.gitignore" ;;
+        env) echo x >"$w/.env" ;;
+        build-env) echo x >"$w/build/.env" ;;
+        target-env) echo x >"$w/packages/target/.env.local" ;;
+        submodule) cg "$w" -c protocol.file.allow=always submodule --quiet add "$CR/sub" sub; cg "$w" commit -q -m sub; head="$(git -C "$w" rev-parse HEAD)" ;;
+        notes) mkdir "$w/notes"; echo x >"$w/notes/n.md" ;;
+        nested) cg "$CR/repo" worktree add -q -b "$2-inner" "$w/.trees/inner" main; echo x >"$w/.trees/inner/n.md" ;;
+        link) mkdir -p "$CR/packages"; ln -s "$CR/packages" "$w/node_modules" ;;
+        commit) cg "$w" commit -q --allow-empty -m later ;;
+        detached) cg "$w" commit -q --allow-empty -m later; git -C "$w" checkout -q --detach HEAD~1 ;;
+        open) state=OPEN ;;
+        absent) head=1234567890123456789012345678901234567890 ;;
+    esac
+    printf '%s %s\n' "$state" "$head" >"$CR/pr"; [ "$3" != nohead ] || : >"$CR/pr"
+    case "$3" in absent | remote) ;; *) git -C "$CR/repo" push -q -f origin "$head:refs/pull/7/head" ;; esac
+    b="$(fill_block "$CR/repo" "$w" "$br" "$n")"; here="$(git -C "$CR/repo" cat-file -e "$head" 2>/dev/null; echo $?)"
+    git -C "$CR/repo" remote set-url origin "$url"
+    cout="$(cd "$CR" && GIT_CONFIG_GLOBAL="$cfg" PATH="$CR/bin:$PATH" "$1" -c "$b" 2>&1)"
+    git -C "$CR/repo" remote set-url origin "$CR/origin.git"
+}
+has_branch() { git -C "$CR/repo" rev-parse -q --verify "refs/heads/$1" >/dev/null; }
+for sh in "${SHELLS[@]}"; do
+    # A copy of a branch somebody else pushed to is behind the merged head: nothing of its own is in it. remote: only
+    # origin has that head yet. offline: the head is here and origin does not answer.
+    for what in build behind remote offline local-green; do
+        clean_case "$sh" "$sh-$what" "$what"
+        [ "$what" != remote ] || check "$sh: cleanup: remote — before the run the repository did not have the merged head" test "$here" != 0
+        check "$sh: cleanup: $what — the tree and its branch go [$cout]" test ! -e "$CR/wt-$sh-$what" -a "$(has_branch "$sh-$what"; echo $?)" = 1
+    done
+    clean_case "$sh" "$sh-review" review
+    check "$sh: cleanup: a verifier's detached tree goes, no branch is deleted [$cout]" test ! -e "$CR/wt-$sh-review" -a "$(has_branch "$sh-review"; echo $?)" = 0
+    while IFS='|' read -r what why; do
+        [ "$what" = link ] && on_windows && continue   # ln -s of Git Bash copies
+        clean_case "$sh" "$sh-$what" "$what" </dev/null
+        check "$sh: cleanup: $what — the tree and its branch stay, and the reason names it [$cout]" \
+            bash -c '[ -d "$1" ] && [ "$2" = 0 ] && [[ "$3" == *"KEEP: "*"$4"* ]]' _ "$CR/wt-$sh-$what" "$(has_branch "$sh-$what"; echo $?)" "$cout" "$why"
+    done <<'KEPT'
+untracked|?? note.md
+quiet|?? note.md
+changed| M .gitignore
+env|!! .env
+build-env|!! build/.env
+target-env|!! packages/target/.env.local
+submodule|git did not remove
+notes|!! notes/
+nested|!! .trees/
+link|?? node_modules
+commit|stands on a commit that was not merged
+detached|has commits that were not merged
+open|is not merged: OPEN
+nohead|no answer from gh
+absent|is not in this repository
+KEPT
+done
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"

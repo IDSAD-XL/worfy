@@ -949,6 +949,15 @@ draft lone silent null "$T/no-such-repository" >"$T/lone.json"
 check "a refused draft without a Harness home is exit 1" 1 "is not a folder" env HARNESS_HOME="$T/no-home" "$CONNECT" --no-qmd <"$T/lone.json"
 [ ! -e "$T/no-home" ] && ok "a refused draft leaves no Harness home behind" || bad "a refused draft left $(ls -A "$T/no-home")"
 
+# A git that knows an email and no name, and guesses none (as on a Linux whose account has no full name).
+repo "$T/noname"
+draft noname silent null "$T/noname" >"$T/noname.json"
+printf '[user]\n\temail = person@example.invalid\n\tuseConfigOnly = true\n' >"$HOME/.gitconfig"
+check "a git with an email and no name: connected" 0 "" env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$CONNECT" --no-qmd <"$T/noname.json"
+who="$(git -C "$HARNESS_HOME" log -1 --format='%s by %an <%ae>')"
+[ "$who" = "Connect the project noname by worfy Harness <person@example.invalid>" ] && ok "its commit has the person's email and a stand-in for the name" || bad "the commit: $who"
+rm -f "$HOME/.gitconfig"
+
 home_after="$(real_home_snapshot "$REAL_HOME")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || bad "the real home changed"
 

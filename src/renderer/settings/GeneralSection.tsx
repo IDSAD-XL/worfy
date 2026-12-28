@@ -26,15 +26,55 @@ import { currentPlatform } from '../platform'
 import { Button } from '../theme/Button'
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
-import { UpdatesBlock } from './UpdatesBlock'
+import { UpdatesBlock, updateRows } from './UpdatesBlock'
 import { formatScale, scaleToPercent } from './interface-scale'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRow, SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 10
 export const title = 'General'
 export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'sliders'
+
+export const OPEN_ON_LABEL = 'Open worfy on'
+export const OLDER_AFTER_LABEL = 'Fold Epics without work after'
+
+const onWindows = (): boolean => currentPlatform() === 'windows'
+
+export const searchRows = {
+  scale: { label: 'Interface scale', description: 'Zooms the whole window.', words: 'zoom font size text size bigger smaller larger' },
+  openOn: { label: OPEN_ON_LABEL, description: 'The view a new window starts on. Changing the Project keeps the view you are in.', words: 'start view Orchestrator Canvas' },
+  memory: {
+    label: 'Memory in the version popover',
+    description: "Shows how much memory worfy's own processes use, in the popover of the version chip. Terminal sessions are not counted.",
+    words: 'RAM usage footer',
+  },
+  older: {
+    label: OLDER_AFTER_LABEL,
+    description:
+      'An Epic with no status change for this long and no Ticket in work moves into «Older» at the bottom of the Epics in the sidebar. Never keeps every Epic in the list.',
+    words: 'hide old',
+  },
+  viewButtons: {
+    label: 'View buttons',
+    description: 'Puts Canvas and Session back in the header, Pull requests, Jira and Acceptance on the sidebar, Pipeline, Runs and Schedules in the footer.',
+    words: 'reset layout default toolbar',
+  },
+  background: {
+    label: 'Keep worfy running in the background while schedules are active',
+    description: 'Closing the window leaves worfy in the tray while a schedule is active, so its runs still start. Open worfy and Quit are in the menu of the tray icon.',
+    available: onWindows,
+  },
+  startAtSignIn: {
+    label: 'Start worfy when I sign in',
+    description: 'With the background on and a schedule active, worfy starts in the tray without a window.',
+    words: 'login autostart startup launch',
+    available: onWindows,
+  },
+  version: { label: 'Version', description: 'The build of worfy on this Machine.', words: 'about commit number' },
+  ...updateRows,
+} satisfies SettingsRows
 
 type Version = { kind: 'loading' } | { kind: 'ok'; version: string; number?: number | undefined } | { kind: 'failed'; reason: string }
 
@@ -71,11 +111,9 @@ function InterfaceScaleRow() {
   const shown = dragged === undefined ? scale : dragged / 100
   return (
     <SettingRow
-      label="Interface scale"
+      row={searchRows.scale}
       description={
-        problem === undefined ? (
-          'Zooms the whole window.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-interface-scale-problem">
             Not saved: {problem}
           </span>
@@ -112,11 +150,9 @@ function MemoryIndicatorRow() {
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label="Memory in the version popover"
+      row={searchRows.memory}
       description={
-        problem === undefined ? (
-          "Shows how much memory worfy's own processes use, in the popover of the version chip. Terminal sessions are not counted."
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-memory-indicator-problem">
             Not saved: {problem}
           </span>
@@ -142,8 +178,6 @@ const OPEN_ON_OPTIONS: readonly SelectOption<OpenOn>[] = [
   { value: 'canvas', label: 'Canvas' },
 ]
 
-export const OPEN_ON_LABEL = 'Open worfy on'
-
 /**
  * «Open worfy on» (worfy-project-panel ticket 11, Q49 of its spec): the view a window starts on — the Orchestrator's
  * conversation of the active Project with its panel, the default, or the Canvas. Read when a window opens
@@ -154,11 +188,9 @@ function OpenOnRow() {
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label={OPEN_ON_LABEL}
+      row={searchRows.openOn}
       description={
-        problem === undefined ? (
-          'The view a new window starts on. Changing the Project keeps the view you are in.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-open-on-problem">
             Not saved: {problem}
           </span>
@@ -187,8 +219,6 @@ const OLDER_AFTER_OPTIONS: readonly SelectOption<EpicsOlderAfter>[] = [
   { value: '30d', label: '30 days' },
 ]
 
-export const OLDER_AFTER_LABEL = 'Fold Epics without work after'
-
 /**
  * When an Epic of the sidebar's Epics section without work, and with no Ticket in work, moves into the folded
  * «Older» group (src/renderer/shell/sidebar/EpicsSection.tsx). Every window follows at once.
@@ -198,11 +228,9 @@ function OlderEpicsRow() {
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label={OLDER_AFTER_LABEL}
+      row={searchRows.older}
       description={
-        problem === undefined ? (
-          'An Epic with no status change for this long and no Ticket in work moves into «Older» at the bottom of the Epics in the sidebar. Never keeps every Epic in the list.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-epics-older-problem">
             Not saved: {problem}
           </span>
@@ -239,11 +267,9 @@ function ViewButtonsRow() {
     refused !== undefined && sameViewButtons(refused.layout ?? DEFAULT_VIEW_BUTTONS, layout ?? DEFAULT_VIEW_BUTTONS) ? refused.problem : undefined
   return (
     <SettingRow
-      label="View buttons"
+      row={searchRows.viewButtons}
       description={
-        problem === undefined ? (
-          'Puts Canvas and Session back in the header, Pull requests, Jira and Acceptance on the sidebar, Pipeline, Runs and Schedules in the footer.'
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid="settings-view-buttons-problem">
             Not saved: {problem}
           </span>
@@ -268,16 +294,14 @@ function ViewButtonsRow() {
  * Windows only (worfy-schedules ticket 11): one of the two switches of the background, both off until chosen. Main
  * follows the change at once (src/main/schedules/tray.ts): the tray, and the login item.
  */
-function BackgroundSwitchRow({ field, label, description, testId }: { field: 'backgroundWhileScheduled' | 'startAtSignIn'; label: string; description: string; testId: string }) {
+function BackgroundSwitchRow({ field, row, testId }: { field: 'backgroundWhileScheduled' | 'startAtSignIn'; row: SettingsRow; testId: string }) {
   const on = useAppSettings((settings) => (field === 'backgroundWhileScheduled' ? backgroundWhileScheduledOf(settings) : startAtSignInOf(settings)))
   const [problem, setProblem] = useState<string>()
   return (
     <SettingRow
-      label={label}
+      row={row}
       description={
-        problem === undefined ? (
-          description
-        ) : (
+        problem === undefined ? undefined : (
           <span role="alert" data-testid={`${testId}-problem`}>
             Not saved: {problem}
           </span>
@@ -286,7 +310,7 @@ function BackgroundSwitchRow({ field, label, description, testId }: { field: 'ba
       testId={`${testId}-row`}
     >
       <SettingSwitch
-        label={label}
+        label={row.label}
         checked={on}
         onChange={(next) => {
           void setAppSettings(field === 'backgroundWhileScheduled' ? { backgroundWhileScheduled: next } : { startAtSignIn: next }).then(setProblem)
@@ -320,23 +344,21 @@ export default function GeneralSection() {
       <MemoryIndicatorRow />
       <OlderEpicsRow />
       <ViewButtonsRow />
-      {currentPlatform() === 'windows' ? (
+      {onWindows() ? (
         <>
           <BackgroundSwitchRow
             field="backgroundWhileScheduled"
-            label="Keep worfy running in the background while schedules are active"
-            description="Closing the window leaves worfy in the tray while a schedule is active, so its runs still start. Open worfy and Quit are in the menu of the tray icon."
+            row={searchRows.background}
             testId="settings-background"
           />
           <BackgroundSwitchRow
             field="startAtSignIn"
-            label="Start worfy when I sign in"
-            description="With the background on and a schedule active, worfy starts in the tray without a window."
+            row={searchRows.startAtSignIn}
             testId="settings-start-at-sign-in"
           />
         </>
       ) : null}
-      <SettingRow label="Version" description="The build of worfy on this Machine." testId="settings-version-row">
+      <SettingRow row={searchRows.version} testId="settings-version-row">
         <span className="w-mono" style={{ fontSize: 'var(--text-12)', color: 'var(--text-secondary)' }} data-testid="settings-version" title={version.kind === 'failed' ? version.reason : undefined}>
           {version.kind === 'ok' ? numberedVersion(version.version, version.number) : version.kind === 'loading' ? '…' : 'unknown'}
         </span>

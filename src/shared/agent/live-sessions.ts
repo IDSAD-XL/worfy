@@ -13,7 +13,7 @@
 // that does not know the field leaves it out as it reads.
 //
 // A build older than the one that wrote the file may read it (after a rollback to the previous copy): the file
-// carries `version`, and a reader that does not know it reads nothing.
+// carries `version`, and a reader that does not know it sets the file aside, for the newer build to be found there.
 import { z } from 'zod'
 import { runIdSchema } from '../ipc/runs'
 import { signInFingerprintSchema } from '../vendors/account'
@@ -80,37 +80,25 @@ export const liveSessionsFileSchema = z.object({
 })
 export type LiveSessionsFile = z.output<typeof liveSessionsFileSchema>
 
-/** The records of a `live-sessions.json` whose text is `text` (parseLiveSessionsFile), without those of scheduled runs. */
-export const parseLiveSessions = (text: string | null, log: (line: string) => void): LiveSession[] => parseLiveSessionsFile(text, log).sessions
+/** What a build has to know of the file to read it: its version, and where the records stand. Each record is read by itself (liveSessionsIn). */
+export const liveSessionsListsSchema = z.object({
+  version: z.literal(LIVE_SESSIONS_VERSION),
+  sessions: z.array(z.unknown()),
+  runs: z.array(z.unknown()).optional(),
+})
 
 /**
- * What a `live-sessions.json` whose text is `text` holds; `null` when there is no file. A file that is empty,
- * is not JSON, has a version this build does not know or does not match the format gives no records, and `log`
- * gets one line that says why. Reads nothing itself.
+ * The records of a file, each read by itself: one this build does not know (a newer build's after Roll back, a damaged one)
+ * costs none of the others. `refused` says of each such record why, without its text.
  */
-export function parseLiveSessionsFile(text: string | null, log: (line: string) => void): { sessions: LiveSession[]; runs: LiveSession[] } {
-  const none = { sessions: [], runs: [] }
-  if (text === null) return none
-  if (text.trim() === '') {
-    log(`worfy: ${LIVE_SESSIONS_FILE} is empty; no Session is continued from it`)
-    return none
-  }
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch (error) {
-    log(`worfy: ${LIVE_SESSIONS_FILE} is not JSON (${error instanceof Error ? error.message : String(error)}); no Session is continued from it`)
-    return none
-  }
-  const version = typeof value === 'object' && value !== null && 'version' in value ? value.version : undefined
-  if (version !== LIVE_SESSIONS_VERSION) {
-    log(`worfy: ${LIVE_SESSIONS_FILE} has version ${JSON.stringify(version ?? null)}, this build reads ${LIVE_SESSIONS_VERSION}; no Session is continued from it`)
-    return none
-  }
-  const parsed = liveSessionsFileSchema.safeParse(value)
-  if (!parsed.success) {
-    log(`worfy: ${LIVE_SESSIONS_FILE} does not match its format (${z.prettifyError(parsed.error).replace(/\s*\n\s*/gu, ' ')}); no Session is continued from it`)
-    return none
-  }
-  return { sessions: parsed.data.sessions, runs: parsed.data.runs ?? [] }
+export function liveSessionsIn(file: z.output<typeof liveSessionsListsSchema>): { sessions: LiveSession[]; runs: LiveSession[]; refused: string[] } {
+  const refused: string[] = []
+  const read = (records: readonly unknown[]): LiveSession[] =>
+    records.flatMap((record) => {
+      const parsed = liveSessionSchema.safeParse(record)
+      if (parsed.success) return [parsed.data]
+      refused.push(z.prettifyError(parsed.error).replace(/\s*\n\s*/gu, ' '))
+      return []
+    })
+  return { sessions: read(file.sessions), runs: read(file.runs ?? []), refused }
 }

@@ -9,9 +9,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { LimitsState } from '../../src/shared/agent/limits'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { AssistantSessionSpec } from '../../src/main/vendors/claude/assistant-session'
+import type { WakeLoopOptions } from '../../src/main/assistant/wake/loop'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 
-const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false, items: [] as AttentionItem[], onWake: null as ((wake: AssistantWake) => void) | null }))
+const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false, items: [] as AttentionItem[], during: null as (() => Promise<void>) | null, onWake: null as WakeLoopOptions['onWake'] | null }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-chat-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -25,13 +26,15 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
 vi.mock('../../src/main/assistant/core/app', async (original) => ({ ...(await original<object>()), appAttentionCore: () => ({ items: (scope: string | null) => (scope === null ? app.items : []) }) }))
+// What it reads of the Projects starts the login shell and scripts: test/contract/assistant-chat-facts.test.ts has it.
+vi.mock('../../src/main/assistant/session/facts-app', () => ({ gatherChatFacts: (language: string) => Promise.resolve({ timeZone: 'Europe/Lisbon', language, skills: '/home/someone/.claude/skills', projects: [] }) }))
 vi.mock('../../src/main/assistant/actions/app', () => ({ startClosedList: () => () => undefined }))
 vi.mock('../../src/main/assistant/wake/app', () => ({
-  startAssistantWake: (onWake: (wake: AssistantWake) => void) => (app.onWake = onWake, {
+  startAssistantWake: (onWake: WakeLoopOptions['onWake']) => (app.onWake = onWake, {
     escalate: () => null,
     userMessage: () => {
       const wake: AssistantWake = { type: 'wake', id: 'user-1', reason: 'user', at: Date.now(), items: [] }
-      onWake(wake)
+      onWake(wake, () => undefined)
       return wake
     },
     stop: () => undefined,
@@ -46,9 +49,10 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
       async *[Symbol.asyncIterator]() {
         await Promise.resolve()
         yield { type: 'system', subtype: 'init', session_id: spec.sessionId, model: 'claude-opus-5-6' }
+        await app.during?.()
         if (app.refused) return void (yield { type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', total_cost_usd: 0, usage: {}, modelUsage: {} })
         if (prompt.startsWith('/compact')) yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 90_000, post_tokens: 3_000 } }
-        else yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 90_000, output_tokens: 1 } } }
+        else for (const tokens of [25_000, 90_000]) yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: tokens, output_tokens: 1 } } }
         yield { type: 'result', subtype: 'success', is_error: false, result: 'Yes.', total_cost_usd: 1, usage: {}, modelUsage: { opus: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }
       },
     })
@@ -56,9 +60,11 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
 }))
 
 const { appAssistant, onChatCompacting, startAssistant } = await import('../../src/main/assistant/session/app')
+const { appChatQuestions } = await import('../../src/main/assistant/session/question')
 const { appDuties } = await import('../../src/main/assistant/duties/app')
 const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
 const { CHAT_CACHE_MS, CHAT_COMPACT_AFTER_MS } = await import('../../src/main/assistant/session/chat')
+const { projectStore } = await import('../../src/main/projects/store')
 const { appSettingsStore } = await import('../../src/main/settings/store')
 const { removeTestTree } = await import('../remove')
 
@@ -68,7 +74,7 @@ let stop: (() => void) | null
 beforeEach(() => {
   // A day of its own for each test: the ledger is the app's one, and counts the wakes of the day.
   vi.useFakeTimers({ now: new Date(2026, 11, 1, 10).getTime() + ++day * DAY })
-  Object.assign(app, { limits: { windows: {} }, started: [], refused: false, items: [] })
+  Object.assign(app, { limits: { windows: {} }, started: [], refused: false, items: [], during: null })
   vi.stubEnv('WORFY_AGENT', 'real')
   stop = startAssistant({ on: () => undefined } as never)
 })
@@ -124,7 +130,7 @@ describe('the Chat of the running app', () => {
     const item = (source: 'slack' | 'jira'): AttentionItem => ({ id: `${source}-item`, source, projectId: null, subject: { kind: 'message', id: `${source}-1`, label: `${source} label` }, kind: 'message', text: `text of ${source}`, startedAt: at, updatedAt: at, revision: 'r1', state: 'new', duty: `source:${source}`, events: 1 })
     app.items = [item('slack'), item('jira')]
     appDuties().configure('source:slack', { enabled: false })
-    app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at, items: [] })
+    app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at, items: [] }, () => undefined)
     await vi.advanceTimersByTimeAsync(0)
     expect(app.started).toHaveLength(1)
     expect(app.started[0]?.prompt).toContain('Open items worfy cannot re-check (1)')
@@ -139,5 +145,48 @@ describe('the Chat of the running app', () => {
     expect(await say('Hi')).toMatchObject({ outcome: 'answered' })
     await vi.advanceTimersByTimeAsync(2 * CHAT_CACHE_MS)
     expect(compactions()).toBe(0)
+  })
+})
+
+describe('what the Chat of the running app may do (worfy-polish ticket 556)', () => {
+  const question = { toolName: 'Bash', toolUseId: 'toolu_1', input: {}, remember: null, signal: new AbortController().signal, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'deny', kind: 'deny', label: 'Deny' }] } as never
+
+  it("everything until the person chooses: the folders of the Projects that are there, the facts, and worfy's question to the person", async () => {
+    const projects = vi.spyOn(projectStore(), 'list').mockReturnValue([{ id: 'shop', name: 'shop', path: temp }, { id: 'gone', name: 'gone', path: join(temp, 'gone') }] as never)
+    let asked: Promise<unknown> | undefined
+    app.during = async () => {
+      asked = app.started[0]!.spec.freedom!.asker.ask(question)
+      await Promise.resolve()
+      expect(appChatQuestions().open()).toHaveLength(1)
+    }
+    // The tests before it left a conversation that knows the facts.
+    appAssistant()!.newChat()
+    try {
+      expect(await say('Hi')).toMatchObject({ outcome: 'answered' })
+    } finally {
+      projects.mockRestore()
+    }
+    const { spec, prompt } = app.started[0]!
+    expect(spec.freedom!.directories).toEqual([temp])
+    expect(prompt).toContain('Europe/Lisbon')
+    // Its Claude Code is gone, and nobody said yes.
+    expect(await asked).toBeNull()
+    expect(appChatQuestions().open()).toEqual([])
+  })
+
+  it('only the data of worfy once the person chose it, from the next message on; a wake never more', async () => {
+    const before = appSettingsStore().get().assistant
+    await say('Hi')
+    appSettingsStore().set({ assistant: { chat: 'own-data' } })
+    try {
+      await say('And now?')
+      app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at: Date.now(), items: [] }, () => undefined)
+      await vi.advanceTimersByTimeAsync(0)
+    } finally {
+      appSettingsStore().set({ assistant: { chat: 'everything' } })
+    }
+    // Not chosen yet; a repeated run finds the choice it put back.
+    expect(before?.chat ?? 'everything').toBe('everything')
+    expect(app.started.map(({ spec }) => 'freedom' in spec)).toEqual([true, false, false])
   })
 })

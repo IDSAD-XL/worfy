@@ -9,7 +9,7 @@
 // The width the Session's body has comes from a ResizeObserver on it: the stub below reports the width a
 // test names. The body is the window less the sidebar (264 px by default): a window of 1280 px gives a
 // body of 1016 px, one of 800 px a body of 536 px.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
@@ -187,7 +187,7 @@ async function mount(nodeId = 'orch', { workSections, gettingStarted = false }: 
       {gettingStarted ? <GettingStartedPanel sessionView /> : null}
     </>,
   )
-  await screen.findByText('claude-opus-5-5')
+  await waitFor(() => expect(screen.getByTestId('picker-model').title).toContain('claude-opus-5-5'))
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
   })

@@ -80,6 +80,8 @@ export class HomeAgreement {
   private arrivingNow = false
   /** The record or `assistant.on` changed, and the listeners have not heard of it. */
   private unheard = false
+  /** The newest record the other Machine of this pair said it holds, as this one keeps it: it sends each record it takes back. */
+  private heard: HomeRecord | null = null
   /** The Machines that have yet to be told of this one's record. */
   private readonly untold = new Set<string>()
   /** Cancels the retry that is due; null while none is. */
@@ -109,12 +111,21 @@ export class HomeAgreement {
     return own !== null && own.on && !isHomeHere(own) && (this.link?.hasFullAccess(own.partner) ?? false)
   }
 
+  /**
+   * Whether the other Machine said it holds the record in force here. What goes there under the version of the record
+   * waits for this: a call sent before is refused, for listeners hear of a new record before the other Machine does.
+   */
+  agreed(): boolean {
+    const [own, heard] = [this.record(), this.heard]
+    return own !== null && heard !== null && heard.partner === own.partner && heard.version === own.version && heard.home === own.home && heard.on === own.on
+  }
+
   /** Whether `assistant.on` changes right now because of a record that came, not by the person. */
   arriving(): boolean {
     return this.arrivingNow
   }
 
-  /** Calls `listener` after each change of the record, and of the access the other Machine has here. */
+  /** Calls `listener` after each change of the record, and of the access the other Machine has here, and when that one says it holds the record in force. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
@@ -187,7 +198,7 @@ export class HomeAgreement {
     this.orRetry(() => this.settle())
     const own = this.known()
     if (own === null || !isHomeHere(own)) throw new Error('The Assistant does not work on this Machine')
-    this.keep({ ...own, home: own.partner, version: own.version + 1 })
+    this.keep({ ...own, home: own.partner, version: own.version + 1, moving: true })
     this.orRetry(() => this.settle())
   }
 
@@ -257,6 +268,7 @@ export class HomeAgreement {
 
   private takeNull(from: string): void {
     if (this.answer(from, null).do === 'end') this.end()
+    if (this.heard?.partner === from) this.heard = null
     this.waiting.delete(from)
   }
 
@@ -289,10 +301,27 @@ export class HomeAgreement {
   private async deal(from: string, came: HomeRecord): Promise<void> {
     // A turn of the switch that is not in the record yet counts before what came.
     this.settle()
+    // Only the other Machine of the pair is heard, on this pair. Without one the last word counts: the other Machine may
+    // write the record of a new pair, and say so, before this one does. The same said twice is no news.
+    const [own, agreed] = [this.known(), this.agreed()]
+    const counts = own === null || (own.partner === from && (this.heard === null || came.version >= this.heard.version))
+    if (counts && came.partner === this.link?.self) this.heard = { ...came, partner: from }
+    if (!agreed && this.agreed()) this.changed()
     const answer = this.answer(from, came)
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
+    else if (answer.do === 'arrived') this.arrived()
     this.settle()
+  }
+
+  /** The other Machine has what this one gave away: nothing new to tell it. */
+  private arrived(): void {
+    if (this.own == null) return
+    const { partner, home, on, version } = this.own
+    const record: HomeRecord = { partner, home, on, version }
+    this.deps.store.write(record)
+    this.own = record
+    this.unheard = true
   }
 
   private async take(record: HomeRecord): Promise<void> {
@@ -334,6 +363,8 @@ export class HomeAgreement {
   private keep(record: HomeRecord | null): void {
     const partner = (record ?? this.own)?.partner
     this.deps.store.write(record)
+    // A pair begins or ends: its versions start anew, so what was heard before says nothing of it, unless it is its record.
+    if (record?.partner !== this.own?.partner && (this.heard?.partner !== record?.partner || this.heard?.version !== record?.version)) this.heard = null
     this.own = record
     this.unheard = true
     if (partner !== undefined) this.untold.add(partner)
@@ -400,7 +431,8 @@ export function followHomeLink(agreement: HomeAgreement, service: Followed): () 
     self: service.machine.id,
     isLinked: (id) => service.isLinked(id),
     accepts: (id) => service.accepts(id, assistantHomeMessage),
-    send: (id, record) => service.sendMessage(id, assistantHomeMessage, { record }),
+    // Through the schema of the message: what a Machine keeps for itself alone stays.
+    send: (id, record) => service.sendMessage(id, assistantHomeMessage, assistantHomeMessage.schema.parse({ record })),
     hasFullAccess: (id) => service.settings.levelOf(id) === 'all',
   })
   // `hello`, not `connected`: only it says what the other Machine takes.

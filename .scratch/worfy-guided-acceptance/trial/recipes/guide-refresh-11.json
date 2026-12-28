@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "ticket": "worfy-guide-refresh/11",
+  "number": 7,
+  "item": "4c1edcc212610f52",
+  "title": "Topic Vendors в Guide выглядит правильно",
+  "place": "pictures",
+  "open": {
+    "light-ru": "../pictures/guide-vendors-ru-light.jpg",
+    "light-en": "../pictures/guide-vendors-en-light.jpg",
+    "dark-ru": "../pictures/guide-vendors-ru-dark.jpg",
+    "dark-en": "../pictures/guide-vendors-en-dark.jpg"
+  },
+  "look": [
+    {
+      "do": "Переключи Light и Dark",
+      "see": "Текст и подписи на схемах читаются в обеих темах."
+    },
+    {
+      "do": "Прочитай подписи на схемах",
+      "see": "Каждая подпись целая и не выходит за свой блок."
+    },
+    {
+      "do": "Нажми EN и посмотри ещё раз",
+      "see": "То же на английском."
+    }
+  ],
+  "prepared": [
+    "Собрал Guide из кода этого main",
+    "Снял Topic целиком: обе темы, оба языка, reduced motion, Under the hood развёрнут"
+  ],
+  "not_real": "Это картинки из Chromium, не окно приложения: нажать в них ничего нельзя.",
+  "written_for": "17d05410"
+}

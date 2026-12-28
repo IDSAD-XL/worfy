@@ -135,6 +135,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   vi.setSystemTime(NOW)
   readOnly.hint = null
+  // Detailed (transcript-view.ts): a row for each call. The line of icons has a test of its own.
+  localStorage.setItem(`worfy.transcript.hideTools:session:${LIVE}`, '0')
   asked.length = 0
   answers = {
     'projects.list': () => ({ projects: [{ id: PROJECT, name: 'alpha', path: ROOT, branch: 'main' }], activeId: PROJECT, revision: 1 }),
@@ -285,14 +287,18 @@ describe('on the row of a running call', () => {
     expect(onRows()).toEqual([])
   })
 
-  it('with tools hidden it stands on the row of the opened line', async () => {
+  it('in Compact it stands on the line of icons, for the command that runs and not those behind it, and goes with its result', async () => {
     await open()
-    emit(init, call('a'))
+    emit(init, call('a'), call('b'), call('c', 'Read'))
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
     await pass(5 * S)
-    fireEvent.click(screen.getByRole('button', { name: 'Hide tools' }))
+    const line = screen.getByTestId('work-strip')
+    expect(within(line).getAllByTestId('tool-to-background').map((button) => button.dataset['toolUseId'])).toEqual(['a'])
+    await act(async () => void fireEvent.click(onRows()[0]!))
+    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: 'a' }])
+    expect(screen.queryByTestId('work-steps')).toBeNull()
+    emit(answer('a'))
     expect(onRows()).toEqual([])
-    fireEvent.click(within(screen.getByTestId('tools-folded')).getByRole('button'))
-    expect(onRows()).toHaveLength(1)
   })
 })
 

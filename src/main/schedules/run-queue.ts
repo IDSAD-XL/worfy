@@ -22,7 +22,7 @@ import type { ScheduleStore } from './store'
 export const RUN_NOT_CONTINUED = 'its scheduled run did not go on after the restart; your message waits in its queue'
 
 export interface RunQueues {
-  /** Whether a message a person wrote before the restart waits for the Session of the Node. */
+  /** Whether a message a person wrote before the restart waits for the Session of the Node; yes while that cannot be read. */
   waits(projectId: string, nodeId: string): boolean
   /** The Session of a run that goes on, whose message of worfy's went just now, gets the queue as it was. Throws when it refuses it. */
   give(projectId: string, nodeId: string, session: Pick<Session, 'adoptQueue' | 'notice'>): void
@@ -31,7 +31,7 @@ export interface RunQueues {
 }
 
 export interface RunQueuesDeps {
-  live: Pick<LiveSessions, 'runQueue' | 'releaseRun'>
+  live: Pick<LiveSessions, 'notRead' | 'runQueue' | 'releaseRun'>
   nodes: Pick<NodeSessions, 'interrupted'>
   now(): number
   log?(message: string, error?: unknown): void
@@ -39,7 +39,7 @@ export interface RunQueuesDeps {
 
 export function runQueues({ live, nodes, now, log = (message, error) => console.warn(message, error) }: RunQueuesDeps): RunQueues {
   return {
-    waits: (projectId, nodeId) => live.runQueue(projectId, nodeId) !== null,
+    waits: (projectId, nodeId) => live.notRead(projectId) || live.runQueue(projectId, nodeId) !== null,
     give: (projectId, nodeId, session) => {
       const record = live.runQueue(projectId, nodeId)
       if (record === null) return

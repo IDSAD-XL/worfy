@@ -16,6 +16,9 @@
 // listed as live counts as read: the history in that same answer covered it (ticket worfy-daily/09
 // removed the second read that followed it).
 //
+// It is read once more when a Session leaves the live list: what it wrote last came after the reads above, and the
+// sidebar's group «Finished» orders and dates its rows by it (worfy-polish ticket 553).
+//
 // Answers can arrive out of order (a slow history read, then a quick live one). Each request takes
 // a number; an answer older than the one already shown for its part (live list or history) is
 // dropped. This module only reads what main answers.
@@ -295,7 +298,9 @@ function takeLive(root: string, result: { ok: true; value: { live: LiveSession[]
   // A Session whose transcript changed while it had no title: its first prompt may be there now.
   const changed = [...(untitled.get(root) ?? [])].filter((sessionId) => wantsTitle(root, sessionId))
   untitled.delete(root)
-  if (fresh.length > 0 || changed.length > 0) void refreshAll(root)
+  const running = new Set(result.value.live.map((session) => session.sessionId))
+  const ended = entry.live?.some((session) => !running.has(session.sessionId)) === true
+  if (fresh.length > 0 || changed.length > 0 || ended) void refreshAll(root)
 }
 
 /** Reads the titles of the Sessions whose transcripts changed while they had none, TITLE_READ_MS after the first of them. */

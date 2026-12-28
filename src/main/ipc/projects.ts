@@ -51,6 +51,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv } from '../agent/env'
 import { fakeQueryFactory } from '../agent/fake-query'
 import { toEveryWindow } from '../broadcast'
+import { liveBrowsers } from '../browser/live'
 import { clientOf, type Client } from '../clients'
 import { FollowedCalls } from '../followed-calls'
 import { signInBlock, signInRegistry, type GhProgram } from '../github/accounts'
@@ -67,9 +68,10 @@ import { isRemoteCall, localProjectRefusal, setLocalProjects } from '../link/cal
 import { browseFolder } from '../projects/browse'
 import { connectScriptRunner, ProjectConnector, type ConnectScript } from '../projects/connect'
 import { projectHolds } from '../projects/holds'
+import { openUnlessUnsaved } from '../projects/open'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
-import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, writeProjectWords, type ProjectWordStore } from '../projects/settings'
+import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, wordsRefusal, writeProjectWords, type ProjectWordStore } from '../projects/settings'
 import { projectStore, runGit } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
@@ -250,27 +252,27 @@ const listedIds = (): Set<string> => new Set(store.list().map((project) => proje
 const addedProjectId = (result: Awaited<ReturnType<typeof store.add>>): string | null => (result.status === 'added' ? result.project.id : null)
 
 /**
- * An add of "Add project" with the Vendor accounts it chose (worfy-accounts ticket 05, owner's decision 14). Without
- * them, `add` as before. With them — each checked to be one of this Machine's accounts of its Vendor first — the
- * Project is added without becoming active, a Project new to the list gets them written into its settings, and only
- * then is it made active: its Orchestrator, which starts when the Project becomes active, already runs on them. A
- * Project already in the list keeps its own account: a change goes through projects.accounts.set, with its confirmation.
- * A call of a Linked machine never makes the Project active here, as before.
+ * An add of "Add project", with the Vendor accounts it chose (worfy-accounts ticket 05, owner's decision 14), each
+ * checked first to be one of this Machine's accounts of its Vendor. `add` leaves the active Project as it is. A Project
+ * new to the list gets the accounts written into its settings, and only then is it made active: its Orchestrator, which
+ * starts when the Project becomes active, already runs on them. A Project already in the list keeps its own account: a
+ * change goes through projects.accounts.set, with its confirmation. A call of a Linked machine never makes the Project
+ * active here. Nor does one here while a page of the active Project may hold unsaved changes (worfy-polish ticket 536):
+ * the window then opens the new Project itself, and asks first.
  */
 async function addWithAccounts<T>(
   chosen: Partial<Record<VendorId, string>> | undefined,
   remote: boolean,
-  add: (keepActive: boolean) => Promise<T>,
+  add: () => Promise<T>,
   addedId: (result: T) => string | null,
 ): Promise<T> {
-  if (chosen === undefined || Object.keys(chosen).length === 0) return add(remote)
-  const accounts = appProjectAccounts().checked(chosen)
+  const accounts = chosen === undefined || Object.keys(chosen).length === 0 ? null : appProjectAccounts().checked(chosen)
   const before = listedIds()
-  const result = await add(true)
+  const result = await add()
   const id = addedId(result)
   if (id === null) return result
-  if (!before.has(id)) appProjectAccounts().bindNew(id, accounts)
-  if (!remote) store.select(id)
+  if (accounts !== null && !before.has(id)) appProjectAccounts().bindNew(id, accounts)
+  if (!remote) await openUnlessUnsaved(store, id, (projectId) => liveBrowsers().leaving(projectId))
   return result
 }
 
@@ -474,7 +476,7 @@ export default [
   // A Linked machine adds and removes Projects without switching the active one: that is the state
   // of this Machine's screens (projects.select is not open to it at all).
   defineHandler(projectsAdd, async ({ path, vendorAccounts }, { event }) => {
-    const result = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => store.add(path, { keepActive }), addedProjectId)
+    const result = await addWithAccounts(vendorAccounts, isRemoteCall(event), () => store.add(path, { keepActive: true }), addedProjectId)
     if (result.status === 'rejected') return result
     return addedView(result.project.id, result.notice, event)
   }),
@@ -487,7 +489,7 @@ export default [
     if (inspected.status === 'new') return { status: 'new' as const, folder: inspected.folder, harnessHome: harnessHome() }
     // The Harness knows the folder: it goes into the list as projects.add puts it, with its notices.
     const before = listedIds()
-    const added = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => store.add(path, { keepActive }), addedProjectId)
+    const added = await addWithAccounts(vendorAccounts, isRemoteCall(event), () => store.add(path, { keepActive: true }), addedProjectId)
     if (added.status === 'rejected') return added
     const view = await addedView(added.project.id, added.notice, event)
     offerAfterAdd(added.project.id, before)
@@ -510,7 +512,7 @@ export default [
     const { root, draft, vendorAccounts, writeId } = input
     const write = async () => {
       const before = listedIds()
-      const written = await addWithAccounts(vendorAccounts, isRemoteCall(event), (keepActive) => connector().write(root, draft, { keepActive }), (result) =>
+      const written = await addWithAccounts(vendorAccounts, isRemoteCall(event), () => connector().write(root, draft, { keepActive: true }), (result) =>
         result.status === 'added' ? result.projectId : null,
       )
       if (written.status !== 'added') return written
@@ -631,6 +633,8 @@ export default [
   }),
 
   defineHandler(projectsMaskingWordsSet, ({ id, words }) => {
+    const refusal = wordsRefusal(projectWords(), store.get(id).id, words)
+    if (refusal !== null) throw new Error(refusal)
     const saved = writeProjectWords(projectWords(), store.get(id).id, words)
     // «Save» writes the settings first and tells them, and the words after that: who asks what Masking hides has to ask
     // again now (the shield of a message, Triage of a Jira epic). The list itself is not told.

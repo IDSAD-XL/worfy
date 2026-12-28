@@ -12,6 +12,7 @@ import { useEffect, useId, useState, type CSSProperties, type ReactNode } from '
 import type { ProjectsState, ProjectView, RemovalPreview } from '../../shared/ipc/projects'
 import { invoke, readableReason } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
+import { mayRemove } from './leave-question'
 import { CANVAS_LOSS, REMOVE_AND_LOSE } from './RemoveUnsaved'
 
 const styles = {
@@ -114,6 +115,9 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
     if (ready === null) return
     setBusy(true)
     setRefusal(null)
+    // Asked about at the first try already.
+    const free = loseCanvas ? null : mayRemove(project.id)
+    if (free !== null && !(await free)) return setBusy(false)
     const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing, paths: ready.paths }, ...(loseCanvas ? { loseCanvas } : {}) })
     setBusy(false)
     if (!result.ok) return setRefusal({ reason: readableReason(result.error), workflowFolder: null })

@@ -41,6 +41,7 @@ can be moved.
 | Drag on an empty spot | Selects the Nodes it covers |
 | Double click on the empty plane | Creates a Note |
 | Right click on the empty plane | Opens the Canvas menu |
+| Arrow keys on a selected Node, or on the rectangle around a selection | Move the selection by 5, with Shift by 20 |
 
 Zoom goes from 0.2 to 2.5. The background is a dot grid with a step of 16. Nodes off screen are not drawn. With no
 Project, the view says "Add a project to see its canvas." A Layout that cannot be loaded says why: "The canvas could not
@@ -73,7 +74,8 @@ covers nothing, otherwise the one that covers least. A pinned selection always g
 - **Delete.** It is inactive with the tooltip "This cannot be deleted" when nothing selected can go.
 - Pin and Add tag are for the Nodes the Layout holds. With only Tickets or Epic frames selected they are inactive, with
   the tooltips "This cannot be pinned" and "This cannot be tagged"; in a mixed selection they take the other Nodes.
-- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected.
+- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected. A refused new Node, and
+  Keep, Hide or Remove refused in the header of a Session Node, show in a toast with the reason.
 - **Show family.** With one selected Node that has a Family, the camera fits the Family without zooming in. It skips
   members hidden by a tag filter and also works on a read-only screen.
 
@@ -83,6 +85,12 @@ The Focus button under the selection and ⌘↩ open the selection in [focus mod
 text field: Delete and Backspace
 move the selection to the Trash, ⌘Z and ⇧⌘Z undo and redo, and Esc with nothing selected folds the done stack opened
 last.
+
+**Arrow keys.** They move the selection as a drag does, without snapping. A series of presses is one step of ⌘Z: it is
+saved 0.7 s after the last press, or at once with another key, a press of the mouse, another window in front or another
+Project opened. The Nodes then land clear of the others. A locked Node, such as the Orchestrator, and a pinned one stay
+where they are, and while a button of the mouse is down, as in a drag, the arrows move nothing. An arrow pressed in a
+menu, a button or a field inside a Node belongs to that control. On a read-only screen the arrows move nothing.
 
 **Nodes never overlap.** A Node dropped on another lands at the nearest clear place, keeping a gap of 16. The nearer
 place wins, then the one with less vertical shift, then the one further right, then the lower one. A dashed outline
@@ -135,7 +143,9 @@ write from the window of another Linked machine worfy cannot tell, and asks. A L
 not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
-step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
+step clears redo. A group move or delete is one step. ⌘Z pressed before main has saved the last gesture waits for it, 5
+seconds at most, and undoes that one; when main is silent for longer nothing is undone, and the toast says "Undo did not
+finish: the last change is not saved yet". What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
 Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and
@@ -149,7 +159,9 @@ back ([Cards](cards.md)).
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
-id, at its old place if clear, otherwise at the nearest clear place. A Card moves with its files and data, and an image with its file unless another Node shows it.
+id, at its old place if clear, otherwise at the nearest clear place. A Session that got another Node since, continued in a
+terminal or shown from the history, is not restored: the refusal says whether that Node is on the Canvas, hidden or in the
+Archive. A Node that was there beside it when it was deleted, such as the Orchestrator's, is no reason to refuse. A Card moves with its files and data, and an image with its file unless another Node shows it.
 A row gives the Node's kind and title. A Session is called by the name its Node showed when it was deleted; a refused ⌘Z
 of the deletion says the same name. A Node with no title reads "Terminal without a title". So does a Session whose Node
 showed no name, only "New session" or its id, and one deleted in an older worfy, which did not keep the name. A Linked
@@ -162,6 +174,9 @@ not pinned and not touched by the user within the threshold, once one of these h
 - Its last transcript record is older than the threshold: Never, 6 h, 24 h (default), 3 days or 7 days in Settings →
   Canvas. Never turns the rule off.
 - "…and when their Ticket is done" is on (default) and its Ticket is done, an hour after the last record.
+
+Opening the Session, moving its Node or restoring it from the Archive is a touch. "Tidy up" and "Arrange by Epic" are not,
+nor is their ⌘Z.
 
 A transcript that tells no time counts from the Node's last touch. The last record of a Codex Session is the last change
 of its thread, which worfy asks Codex for in the folder of every Vendor account, and only when the rule has a Codex Node
@@ -176,11 +191,14 @@ account, only when the rule asks Codex about another Node of the Project. A rest
 old place if clear, otherwise to the nearest clear place. The palette's "Archive finished sessions now" is one step of
 ⌘Z, and uses 24 h while the setting is Never. Archive on the line under a Session Node's header archives that Node
 alone, at once, as one step of ⌘Z. It is inactive, saying why, while the Session runs, before it has started, and on a
-Node with Keep or pinned. A Product Session's Node never goes by itself: neither threshold, the Ticket rule nor
+Node with Keep or pinned. The sidebar's group "Finished" ([Sessions](sessions.md#session), Finished Sessions in the
+sidebar) lists the finished Sessions with the same Archive on each row, and "Archive all" takes every one that can go,
+without the threshold, as one step of ⌘Z with the same toast; Undo there takes back that step. A Product Session's Node never goes by itself: neither threshold, the Ticket rule nor
 "Archive finished sessions now" takes it, so it stays on the Canvas until the user presses its Archive, and Settings →
 Canvas says so under the threshold. One already in the
 Archive stays there until restored. A Node on which a restart left a cut-off turn or a queue that still
-waits does not go by itself either ([Session](sessions.md#session), After a restart): only its own Archive takes it.
+waits does not go by itself either ([Session](sessions.md#session), After a restart): its own Archive takes it, on the
+Node or in the sidebar, and "Archive all" too when no message of yours waits in that queue.
 
 Every 10 minutes main reads only the Projects where the rule can decide otherwise than the last time: their Layout, the
 archive's settings, the live Sessions of their Nodes, the Nodes a restart left something on, their worktrees or
@@ -205,8 +223,8 @@ each Project and the reason, in every window. When no window is open, worfy open
 Cancel or Esc leaves worfy open. While the question stands, its list follows: another Canvas that cannot be written joins it,
 one that is written leaves it. A press of "Quit and lose the changes" counts for the Canvases you saw in the list; when one
 more cannot be written by then, the question stays, with the new list. When worfy writes every Canvas after all while the question stands, the question closes by
-itself and worfy stays open too. A shutdown of the system does not ask. A restart into an Update asks or waits, see
-[Updates](updates.md). Removing the Project asks first, see [Projects](projects.md). A window
+itself and worfy stays open too. A shutdown of the system does not ask. The same question names the
+[Assistant's](assistant.md) chat while it works. A restart into an Update asks or waits, see [Updates](updates.md). Removing the Project asks first, see [Projects](projects.md). A window
 on a Linked machine shows no such toast and no such question.
 
 **Camera.** Pan and zoom are saved per Project and per Machine, shared by all windows, and are saved only when they
@@ -276,8 +294,10 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/renderer/canvas/extensions.ts` | The registries of overlays, edges and Node sources |
 | `src/renderer/canvas/wheel-router.ts` | The wheel rules over a Node |
 | `src/renderer/canvas/snapping.ts`, `src/renderer/canvas/NodeResizeClamp.tsx` | Snapping, and the resize stop |
+| `src/renderer/canvas/arrow-nudge.ts` | The arrow keys: a series of presses as one recorded move |
 | `src/renderer/canvas/pinning.ts` | Screen and plane coordinates of a pinned Node, the toolbar's place |
 | `src/renderer/canvas/history.ts` | Undo and redo |
+| `src/renderer/canvas/archive-now.ts`, `src/renderer/canvas/archive-toast.ts` | "Archive finished sessions now", "Archive all", and the toast with Undo |
 | `src/renderer/canvas/nodes/note-unsaved.ts` | The text of a Note main did not take: kept, compared with main's, sent again |
 | `src/renderer/canvas/tidy.ts`, `src/renderer/canvas/arrange-by-epic.ts` | The two layout commands |
 | `src/renderer/canvas/overlays/` | Menu, toolbar, Trash, Archive, minimap, read-only notice, snap guides |
@@ -286,7 +306,8 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 **Data flow of a drag.** React Flow moves the Node at once. `sendLayoutOp` sends `layout.apply`. `LayoutStore.apply`
 checks the operation against the schema and its rules, settles the Node with `settle`, raises the revision and saves
 after 250 ms of quiet, at most 1000 ms after the first change. It broadcasts `layout.changed`, and `acceptLayoutState`
-keeps the highest revision. A refused operation puts the Nodes back at main's places.
+keeps the highest revision. A refused operation puts the Nodes back at main's places;
+`src/renderer/canvas/said-refusal.ts` says why for a gesture with no place of its own to say it.
 
 **Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps
 the text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
@@ -312,6 +333,7 @@ else's change.
   quit is in `test/unit/quit-grace.test.ts` and `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
+- `test/unit/arrow-nudge.test.tsx`: the arrow keys.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.

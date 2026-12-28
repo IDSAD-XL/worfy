@@ -191,6 +191,18 @@ describe('the Acceptance section of the sidebar', () => {
     expect(badge()).toBeUndefined()
   })
 
+  it('names a Project whose Tickets could not be read, in place of "Nothing to check"; not one outside the switcher\'s scope (worfy-polish ticket 543)', async () => {
+    const unread = [
+      { projectId: DOCS, projectName: 'docs', reason: 'epic-status took more than 60 s' },
+      { projectId: 'gone-0000000d', projectName: 'gone', reason: 'x' },
+    ]
+    await section({ ...queue({}), unread })
+    const message = await screen.findByTestId('acceptance-section-unread')
+    expect(message.textContent).toBe('The Tickets of docs could not be read')
+    expect(message.title).toBe('epic-status took more than 60 s')
+    expect(screen.queryByTestId('acceptance-section-empty')).toBeNull()
+  })
+
   it('says why the queue could not be read', async () => {
     await section({ error: 'the service stopped' })
     const message = await screen.findByTestId('acceptance-section-error')

@@ -22,6 +22,9 @@
 //   Machine of the pair too (../home/joined-core.ts). A mark on one of them is that Machine's to make: it may be refused, or
 //   its answer lost. So a Snooze is written before the mark, `unconfirmed`, and goes only when the item is known to be no
 //   longer snoozed; a duty counts a Dismiss once it is made; and a click that did not come through says why.
+// - The other Machine of the pair shows this same section (ticket 03): view({ shared: true }) is what it may see of it, and
+//   sources() what its texts are masked by (../home/screen.ts). Start in one of its Projects is that Machine's to make
+//   (../home/start-there.ts), with exactly the text the user read; without Full access there is no Prepare.
 //
 // - The speech card (worfy-polish 161): Close closes the card as a whole. Every item it would tell of then counts as told
 //   by the card until a new event comes on it or it turns urgent; the item itself stays as it was. Until the first Close
@@ -35,20 +38,24 @@ import type { LimitsShareMethod } from '../../../shared/assistant/budget'
 import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedItem, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
 import { ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
 import type { DutyLook, MemoryRule, ShownItem } from '../../../shared/assistant/duties'
+import { foreignOf } from '../../../shared/assistant/foreign'
 import { NO_OFFER, type OfferView } from '../../../shared/assistant/intro'
 import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import { changeBefore, changedSince, changeRows, type SettingsChange, type SettingsNow, type SettingsRestore } from '../../../shared/assistant/settings-change'
 import { inWorkHours, nextWorkHoursStart, type WorkHours } from '../../../shared/assistant/schedule/work-hours'
 import {
+  CHAT_DOES_MORE,
   CHAT_LINE_TEXT,
   isUrgentItem,
   SOURCE_LABELS,
   SUMMARY_HOURS,
   type AssistantView,
   type ChatLine,
+  type ChatQuestion,
   type ConversationMessage,
   type JournalRow,
   type OpenTarget,
+  type PrepareView,
   type Rating,
   type SnoozeChoice,
   type SummaryText,
@@ -57,10 +64,11 @@ import {
   type WindowProposal,
 } from '../../../shared/assistant/window'
 import type { RatingTarget } from '../../../shared/ipc/assistant'
-import { cutMasked } from '../../agent/session/masking'
+import { cutMasked, NOT_SHOWN } from '../../agent/session/masking'
+import { ScopeReads } from '../core/scope-reads'
 import { digestOf } from '../home/ids'
 import type { AssistantRun } from '../session/runner'
-import { noAnswerText } from './no-answer'
+import { noAnswerText, stuckText } from './no-answer'
 import type { Snooze, WindowState, WindowStateStore } from './store'
 
 const MINUTE = 60_000
@@ -72,6 +80,12 @@ export const ASSISTANT_OFF = 'Assistant is off on this machine'
 export const ITEM_GONE = 'This item is no longer there'
 /** The reason a click is refused while the answer to the one before it on the same item is not here. */
 export const MARK_ON_ITS_WAY = 'Another change of this item is on its way: try again in a moment'
+/** The reason a click is refused on a proposal that was started, dismissed or closed: on the other Machine of a pair too. */
+export const PROPOSAL_GONE = 'This proposal is no longer there'
+/** The reason a second Start of one proposal is refused while the first has no answer yet. */
+export const START_ON_ITS_WAY = 'A Session of this proposal is being started already'
+/** And once its Session is there, whose text may not be: the proposal stays for its text. */
+export const START_MADE = 'A Session of this proposal was made already: check it on the Canvas, and send this text there if it has none'
 /** A prepared Session names a Project this Machine does not have: a Linked machine's, which only its own Assistant acts in. */
 export const NOT_THIS_MACHINE = 'A Session starts only in a Project of this Machine'
 /** How long tick() waits after a mark that failed before it tries the item again: the next look of the minute does. */
@@ -82,15 +96,16 @@ export const JOURNAL_SHOWN = 200
 export const SUMMARY_FIRST = 3
 
 /** How one Session of the Assistant ended, as far as the window needs it (ticket 10, AssistantRun). */
-export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble'>
+export type AssistantRunLike = Pick<AssistantRun, 'outcome' | 'text' | 'trouble' | 'acted'>
 
 /** The Assistant once it runs (ticket 10, Assistant): the user's conversation with it. */
 export interface AssistantConversation {
   /**
    * The conversation goes on with the user's text; null once stopped. `onNew`: a new Session took the text; `lost` — as
-   * the conversation before it could not go on.
+   * the conversation before it could not go on. `doesMore`: no new Session, but the first text of the one there since the
+   * chat may do everything.
    */
-  userMessage(text: string, onNew: (start: { lost: boolean }) => void): Promise<AssistantRunLike> | null
+  userMessage(text: string, onNew: (start: { lost: boolean; doesMore?: true }) => void): Promise<AssistantRunLike> | null
   /** The next text begins a new conversation. */
   newChat(): void
   /** The conversation learns with the next text of what the Assistant said beside it. */
@@ -141,6 +156,22 @@ export interface WindowSettings {
   apply(change: SettingsChange | SettingsRestore): void
 }
 
+export interface WindowProject {
+  id: string
+  name: string
+  path: string | null
+  localOnly?: true
+  machine?: string
+  starts?: boolean
+}
+
+/** A Session started on the other Machine; `problem`: its text did not reach it, or that is not known. */
+export interface StartedThere {
+  nodeId: string
+  sessionId: string
+  problem?: string
+}
+
 export interface AssistantWindowDeps {
   now(): number
   /** The app's attention core; null while it does not run. */
@@ -148,9 +179,10 @@ export interface AssistantWindowDeps {
   duties: WindowDuties
   /**
    * The Projects of this Machine; `localOnly` — never seen by a Linked machine (the Demo project, worfy-onboarding 11). And
-   * those of the other Machine of the pair, with its name in `machine` and no path here.
+   * those of the other Machine of the pair, with its name in `machine` and no path here; `starts` — it lets this one start
+   * a Session there.
    */
-  projects(): readonly { id: string; name: string; path: string | null; localOnly?: true; machine?: string }[]
+  projects(): readonly WindowProject[]
   /** Whether the Assistant of a pair works on the other Machine: the Snoozes are kept there. Never, when absent. */
   elsewhere?(): boolean
   proposals: WindowProposals
@@ -161,6 +193,8 @@ export interface AssistantWindowDeps {
   /** The Assistant's tokens today and this week, and its estimated share (0..1) of each Limits window. */
   usage(): { today: number; week: number; shares: readonly { window: string; share: number; method?: LimitsShareMethod }[] }
   workHours(): WorkHours
+  /** What Claude Code asks in the chat now (session/question.ts); nothing when absent. */
+  questions?: { open(): ChatQuestion[]; answer(requestId: string, optionId: string): boolean }
   /** The settings Apply changes; absent: a card shows no rows and Apply is refused. */
   settings?: WindowSettings
   store: WindowStateStore
@@ -170,6 +204,10 @@ export interface AssistantWindowDeps {
   nodeOf(projectId: string, sessionId: string): string | null
   /** A new Session Node of the Project whose first message is `text`; throws, with the reason, when it cannot start. */
   start(projectId: string, text: string): { nodeId: string; sessionId: string }
+  /** The same in a Project of the other Machine of the pair, by its name here; refused, when absent. */
+  startThere?(projectId: string, text: string): Promise<StartedThere>
+  /** The Project of a Schedule of this Machine; null for one that is gone. */
+  projectOfSchedule?(scheduleId: string): string | null
   newId?(): string
   log?(message: string, error: unknown): void
   /** What each Linked machine last answered of what waits there (worfy-assistant ticket 18, linked.ts); none when absent. */
@@ -217,13 +255,14 @@ const VERB: Record<string, string> = {
 }
 
 function journalText(line: ActionJournalLine): string {
+  if (line.change !== undefined) return line.detail === undefined ? line.change : `${line.change}: ${line.detail}`
   if (line.outcome === 'escalated') return 'Woke Assistant: the fixed steps of worfy did not help'
   if (line.outcome === 'done') return DONE[line.action] ?? `Did «${line.action}»`
   const reason = line.reason === undefined ? (line.detail ?? 'refused') : REFUSALS[line.reason]
   return `Did not ${VERB[line.action] ?? `do «${line.action}»`}: ${reason}`
 }
 
-const journalId = (line: ActionJournalLine): string => `${line.at}|${line.action}|${line.by}|${line.item}`
+export const journalId = (line: ActionJournalLine): string => `${line.at}|${line.action}|${line.by}|${line.item}`
 
 /** Where Open takes the user for an item. */
 export function openTargetOf(item: AttentionItem, nodeOf: (projectId: string, sessionId: string) => string | null): OpenTarget | null {
@@ -260,28 +299,39 @@ const ratingKey = (target: RatingTarget): string => `${target.kind}:${target.id}
 /** Whether the speech card told of the item as it is now: closed over it, and no event came on it nor did it turn urgent since. */
 const cardTold = (told: { events: number; urgent: boolean } | undefined, item: AttentionItem): boolean => told !== undefined && told.events === item.events && told.urgent === isUrgentItem(item)
 
+interface StartRequest {
+  projectId: string
+  text: string
+  itemId: string | null
+  proposalId: string | null
+}
+type StartedSession = { projectId: string } & StartedThere
+
 export class AssistantWindow {
   private readonly listeners = new Set<() => void>()
   private pending = false
   private state: WindowState | null = null
   /** The items whose mark has no answer yet. */
   private readonly marking = new Set<string>()
+  /** The proposals whose Start is under way, or made a Session that may lack its text. */
+  private readonly starts = new Map<string, typeof START_ON_ITS_WAY | typeof START_MADE>()
   /** When tick() last failed to wake an item, by its id. */
   private readonly wakeFailed = new Map<string, number>()
-  /** The scopes whose items tick() could not read the last time, for one line in the log each. */
-  private readonly unreadable = new Set<string | null>()
+  private readonly reads: ScopeReads
 
-  constructor(private readonly deps: AssistantWindowDeps) {}
+  constructor(private readonly deps: AssistantWindowDeps) {
+    this.reads = new ScopeReads((message, error) => deps.log?.(message, error))
+  }
 
   /**
    * The first read of the state closes every answer still pending: it was left by an earlier process, whose run went
-   * with it. No run of this process can be behind it — send() reads the state through here before it adds its own
+   * with it. What it did until then, nobody knows any more. No run of this process can be behind it — send() reads the state through here before it adds its own
    * pending answer. The closed answers reach the file with the next save.
    */
   private load(): WindowState {
     if (this.state === null) {
       const state = this.deps.store.read()
-      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped' }, message.at), state: 'failed' })
+      for (const message of state.conversation) if (message.state === 'pending') Object.assign(message, { text: noAnswerText({ outcome: 'stopped', acted: true }, message.at), state: 'failed' })
       this.state = state
     }
     return this.state
@@ -336,14 +386,39 @@ export class AssistantWindow {
     }
   }
 
-  private scopes(): (string | null)[] {
-    return [null, ...this.deps.projects().map((project) => project.id)]
+  private scopes(projects = this.deps.projects()): (string | null)[] {
+    return [null, ...projects.map((project) => project.id)]
   }
 
-  private allItems(): AttentionItem[] {
+  private allItems(projects = this.deps.projects()): AttentionItem[] {
     const core = this.deps.core()
     if (core === null) return []
-    return this.scopes().flatMap((scope) => core.items(scope))
+    return this.reads.all(core, this.scopes(projects), this.scopes())
+  }
+
+  /**
+   * What the view is made of. `shared`: as the other Machine of the pair may see it, without the Projects local to this one
+   * and what is of them; nor a line of a Project no longer in the list, for nothing says how its texts are masked.
+   */
+  sources({ shared = false }: { shared?: boolean } = {}): { projects: readonly WindowProject[]; items: AttentionItem[]; lines: readonly ActionJournalLine[]; proposals: AssistantProposal[] } {
+    const all = this.deps.projects()
+    const projects = shared ? all.filter((project) => project.localOnly !== true) : all
+    const ids = new Set(projects.map((project) => project.id))
+    const seen = (projectId: string | null | undefined): boolean => !shared || projectId == null || ids.has(projectId)
+    const scheduleSeen = (schedule: AssistantProposal['schedule']): boolean => !shared || schedule == null || (seen(schedule.fields?.projectId) && ids.has(this.projectOfSchedule(schedule) ?? ''))
+    const items = this.allItems(projects)
+    const left = shared ? new Set(this.allItems(all.filter((project) => project.localOnly === true)).map((item) => item.id)) : new Set<string>()
+    return {
+      projects,
+      items,
+      lines: this.deps.journal().filter((line) => seen(line.projectId)),
+      proposals: this.deps.proposals.list().filter((proposal) => seen(proposal.prepare?.projectId) && scheduleSeen(proposal.schedule) && !(proposal.item !== null && left.has(proposal.item))),
+    }
+  }
+
+  /** The Project of the Schedule a card proposes or changes; null for a change of one that is gone. */
+  projectOfSchedule(schedule: NonNullable<AssistantProposal['schedule']>): string | null {
+    return schedule.kind === 'new' ? schedule.fields.projectId : (this.deps.projectOfSchedule?.(schedule.scheduleId) ?? null)
   }
 
   private find(itemId: string): AttentionItem {
@@ -377,6 +452,11 @@ export class AssistantWindow {
 
   private away(id: string): boolean {
     return this.deps.core()?.away?.(id) ?? false
+  }
+
+  /** Whether an item missing from allItems() may be there all the same: its Machine cannot be asked, or its file not read. */
+  private mayBeThere(id: string): boolean {
+    return this.away(id) || this.reads.missed(id)
   }
 
   /**
@@ -451,7 +531,7 @@ export class AssistantWindow {
       if (shown.has(item.id)) told[item.id] = { events: shown.get(item.id) ?? item.events, urgent: isUrgentItem(item) }
       else if (before[item.id] !== undefined) told[item.id] = before[item.id]!
     }
-    for (const [id, mark] of Object.entries(before)) if (told[id] === undefined && this.away(id)) told[id] = mark
+    for (const [id, mark] of Object.entries(before)) if (told[id] === undefined && this.mayBeThere(id)) told[id] = mark
     this.save((state) => void (state.card = { told }))
   }
 
@@ -464,22 +544,23 @@ export class AssistantWindow {
   keepNoticed(ids: readonly string[]): void {
     const told = new Set([...this.noticed(), ...ids])
     const present = new Set(this.allItems().map((item) => item.id))
-    const kept = [...told].filter((id) => present.has(id) || this.away(id))
+    const kept = [...told].filter((id) => present.has(id) || this.mayBeThere(id))
     this.save((state) => void (state.notices = { told: kept }))
   }
 
-  /** The view the window draws. */
-  view(): AssistantView {
+  /** The view the window draws; `shared`: sources(). */
+  view({ shared = false }: { shared?: boolean } = {}): AssistantView {
     const now = this.deps.now()
-    const items = this.allItems()
+    const { projects, items, lines, proposals } = this.sources({ shared })
     // The view counts no item as shown: the background loop and the notifications ask for it too. shown() counts.
     const look = this.deps.duties.look(items, { countShown: false })
-    const projects = this.deps.projects()
     const names = new Map(projects.map((project) => [project.id, project.name]))
-    // A Session starts only in a Project of this Machine (start).
-    const startable = new Set(projects.filter((project) => project.machine === undefined).map((project) => project.id))
+    // Where start() can start a Session.
+    const startable = new Set(projects.filter((project) => project.machine === undefined || project.starts === true).map((project) => project.id))
+    const known = new Set(projects.filter((project) => project.machine !== undefined).map((project) => project.id))
+    const prepareOf = (prepare: { projectId: string; text: string }, by: PrepareView['by']): PrepareView | null =>
+      known.has(prepare.projectId) && !startable.has(prepare.projectId) ? null : { ...prepare, projectName: names.get(prepare.projectId) ?? null, by }
     const titles = new Map(look.duties.map((duty) => [duty.id, duty.title]))
-    const proposals = this.deps.proposals.list()
     const proposalOf = new Map<string, AssistantProposal>()
     // A proposal that changes a setting has its card among the proposals, never on its item (ticket 15).
     for (const proposal of proposals) if (proposal.item !== null && proposal.change == null && !proposalOf.has(proposal.item)) proposalOf.set(proposal.item, proposal)
@@ -491,9 +572,9 @@ export class AssistantWindow {
       const fix = shown?.proposals.find((each) => each.action === 'fix-session')
       const prepare =
         proposal?.prepare != null
-          ? { ...proposal.prepare, projectName: names.get(proposal.prepare.projectId) ?? null, by: 'assistant' as const }
+          ? prepareOf(proposal.prepare, 'assistant')
           : fix !== undefined && item.projectId !== null && startable.has(item.projectId)
-            ? { projectId: item.projectId, projectName: names.get(item.projectId) ?? null, text: fix.text, by: 'worfy' as const }
+            ? prepareOf({ projectId: item.projectId, text: fix.text }, 'worfy')
             : null
       const duty = item.duty === null ? null : { id: item.duty, title: titles.get(item.duty) ?? item.duty }
       const snooze = snoozes.get(item.id)
@@ -534,7 +615,7 @@ export class AssistantWindow {
     const hidden = items.flatMap((item) => {
       if (item.state !== 'new' && item.state !== 'seen') return []
       const rule = rules.find((each) => ruleHides(each, item))
-      return rule === undefined ? [] : [{ item: windowItem(item), rule: { id: rule.id, text: rule.text } }]
+      return rule === undefined ? [] : [{ item: windowItem(item), rule: { id: rule.id, text: this.ruleText(rule, names) } }]
     })
     const openIds = new Set(items.filter((item) => OPEN_STATES.includes(item.state)).map((item) => item.id))
     const free: WindowProposal[] = proposals
@@ -543,7 +624,7 @@ export class AssistantWindow {
         id: proposal.id,
         title: proposal.title,
         why: proposal.why,
-        prepare: proposal.prepare === null ? null : { ...proposal.prepare, projectName: names.get(proposal.prepare.projectId) ?? null, by: 'assistant' as const },
+        prepare: proposal.prepare === null ? null : prepareOf(proposal.prepare, 'assistant'),
         change: this.changeCard(proposal),
         // A card of a Schedule (worfy-schedules ticket 09): the window reads the Schedule and asks main for the dates.
         ...(proposal.schedule == null ? {} : { schedule: proposal.schedule }),
@@ -552,7 +633,6 @@ export class AssistantWindow {
       }))
 
     const byId = new Map(items.map((item) => [item.id, item]))
-    const lines = this.deps.journal()
     const journal: JournalRow[] = lines
       .slice(-JOURNAL_SHOWN)
       .reverse()
@@ -578,6 +658,7 @@ export class AssistantWindow {
       const found = usage.shares.find((each) => each.window === window)
       return found === undefined ? null : Math.round(found.share * 1000) / 10
     }
+    const questions = this.deps.questions?.open() ?? []
 
     return {
       on: this.deps.assistant() !== null,
@@ -588,7 +669,7 @@ export class AssistantWindow {
       proposals: free,
       journal,
       conversation,
-      summary: this.summary(now, items, shownItems, lines, names),
+      summary: this.summary(now, items, shownItems, lines, names, shared),
       // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
       usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
       workHours: inWorkHours(now, this.deps.workHours()),
@@ -596,6 +677,7 @@ export class AssistantWindow {
       offer: this.deps.offer?.() ?? { ...NO_OFFER },
       ...(card === undefined ? { cardBacklog: true } : {}),
       ...(this.deps.assistant()?.compacting() === true ? { compacting: true } : {}),
+      ...(questions.length === 0 ? {} : { questions }),
     }
   }
 
@@ -627,12 +709,28 @@ export class AssistantWindow {
     }
   }
 
+  /** The text of a rule, which names a Project of the other Machine by its id, with the name of that Project. */
+  private ruleText(rule: MemoryRule, names: ReadonlyMap<string, string>): string {
+    const { projectId, text } = rule
+    const name = projectId === null || foreignOf(projectId) === null ? undefined : names.get(projectId)
+    return projectId === null || name === undefined ? text : text.split(projectId).join(name)
+  }
+
+  /** The text of Summary; `shared`: as it is kept, with the names of its hidden values, which the window of this Machine shows opened. */
+  private summaryText(shared: boolean): Omit<SummaryText, 'rating'> {
+    const text = this.deps.summaryText?.() ?? { shown: null, writing: false, problem: null }
+    if (!shared || text.shown === null) return text
+    const kept = this.keptSummary()
+    return { ...text, shown: { ...text.shown, text: kept?.id === text.shown.id ? kept.text : NOT_SHOWN } }
+  }
+
   private summary(
     now: number,
     items: readonly AttentionItem[],
     shown: readonly WindowItem[],
     lines: readonly ActionJournalLine[],
     names: ReadonlyMap<string, string>,
+    shared: boolean,
   ): SummaryView {
     const since = now - SUMMARY_HOURS * HOUR
     const came = items.filter((item) => item.startedAt >= since)
@@ -651,7 +749,7 @@ export class AssistantWindow {
       each.waiting += 1
       if (item.urgent) each.urgent += 1
     }
-    const text = this.deps.summaryText?.() ?? { shown: null, writing: false, problem: null }
+    const text = this.summaryText(shared)
     return {
       since,
       came: came.length,
@@ -745,7 +843,7 @@ export class AssistantWindow {
     const waits = (id: string): boolean => this.marking.has(id) || this.away(id)
     const read = new Map<string | null, readonly AttentionItem[] | null>()
     const itemsOf = (scope: string | null): readonly AttentionItem[] | null => {
-      if (!read.has(scope)) read.set(scope, this.readScope(core, scope))
+      if (!read.has(scope)) read.set(scope, this.reads.items(core, scope))
       return read.get(scope) ?? null
     }
     const { snoozes } = this.load()
@@ -768,19 +866,6 @@ export class AssistantWindow {
     for (const item of due) this.wake(item, now)
     this.dropSnoozes(over)
     this.confirmSnoozes(confirmed)
-  }
-
-  /** The items of `scope`; null when they cannot be read now. */
-  private readScope(core: WindowCore, scope: string | null): readonly AttentionItem[] | null {
-    try {
-      const items = core.items(scope)
-      this.unreadable.delete(scope)
-      return items
-    } catch (error) {
-      if (!this.unreadable.has(scope)) this.deps.log?.(`[assistant] the snoozes of ${scope ?? 'the Machine'} wait: its items could not be read`, error)
-      this.unreadable.add(scope)
-      return null
-    }
   }
 
   private wake(item: AttentionItem, now: number): void {
@@ -811,7 +896,7 @@ export class AssistantWindow {
     const item = this.ratedItem(target)
     if (before?.rating === rating) {
       const rule = before?.rule === undefined ? undefined : this.deps.duties.rules().find((each) => each.id === before.rule)
-      return rule === undefined ? null : { id: rule.id, text: rule.text }
+      return rule === undefined ? null : { id: rule.id, text: this.ruleText(rule, this.names()) }
     }
     // Taking a rating back uncounts it at its duty; a dislike's rule goes with it, and the items it hid wait again —
     // unless another rating still holds that rule (a dislike of the item and one of a journal row it caused).
@@ -826,7 +911,11 @@ export class AssistantWindow {
       state.ratings = state.ratings.filter((each) => each.key !== key)
       if (rating !== null) state.ratings.push({ key, rating, at: this.deps.now(), ...(rule === null ? {} : { rule: rule.id }), ...(counted === undefined ? {} : { counted }) })
     })
-    return rule === null ? null : { id: rule.id, text: rule.text }
+    return rule === null ? null : { id: rule.id, text: this.ruleText(rule, this.names()) }
+  }
+
+  private names(): Map<string, string> {
+    return new Map(this.deps.projects().map((project) => [project.id, project.name]))
   }
 
   /** The item whose duty a rating reaches; null for a message, a proposal or the summary, which have none. */
@@ -843,7 +932,7 @@ export class AssistantWindow {
         if (!this.load().conversation.some((message) => message.id === target.id)) throw new Error('This message is no longer there')
         return null
       case 'proposal':
-        if (!this.deps.proposals.list().some((proposal) => proposal.id === target.id)) throw new Error('This proposal is no longer there')
+        if (!this.deps.proposals.list().some((proposal) => proposal.id === target.id)) throw new Error(PROPOSAL_GONE)
         return null
       case 'summary':
         if (this.deps.summaryText?.().shown?.id !== target.id) throw new Error('This text is no longer shown')
@@ -884,7 +973,7 @@ export class AssistantWindow {
    */
   apply(proposalId: string): void {
     const proposal = this.deps.proposals.list().find((each) => each.id === proposalId)
-    if (proposal === undefined) throw new Error('This proposal is no longer there')
+    if (proposal === undefined) throw new Error(PROPOSAL_GONE)
     if (proposal.change == null) throw new Error('This proposal changes no setting')
     if (proposal.applied != null) throw new Error('This change is applied already')
     const settings = this.deps.settings
@@ -907,7 +996,7 @@ export class AssistantWindow {
    */
   undo(proposalId: string): void {
     const proposal = this.deps.proposals.list().find((each) => each.id === proposalId)
-    if (proposal === undefined) throw new Error('This proposal is no longer there')
+    if (proposal === undefined) throw new Error(PROPOSAL_GONE)
     if (proposal.change == null || proposal.applied == null) throw new Error('This change is not applied')
     if (proposal.applied.before === undefined) throw new Error('This change was applied before Undo existed: change it back in Settings → Assistant')
     const settings = this.deps.settings
@@ -933,10 +1022,44 @@ export class AssistantWindow {
     this.changed()
   }
 
-  /** Start of a prepared Session, on the user's click, with exactly the text they read. */
-  start(request: { projectId: string; text: string; itemId: string | null; proposalId: string | null }): { projectId: string; nodeId: string; sessionId: string } {
-    if (!this.deps.projects().some((project) => project.id === request.projectId && project.machine === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${request.projectId} is not one`)
-    const started = this.deps.start(request.projectId, request.text)
+  /**
+   * Start of a prepared Session, on the user's click, with exactly the text they read. A Promise for a Project of the other
+   * Machine of the pair; one whose text may not have reached the Session comes with `problem`, and its proposal stays.
+   *
+   * A proposal starts one Session, whoever clicks: one no longer in the book is refused, as one whose Start is under way
+   * on either Machine is, or made its Session already. After a Start that made none, or whose answer the link lost ("May
+   * have been started: check the Canvas"), the person may press it again.
+   */
+  start(request: StartRequest): StartedSession | Promise<StartedSession> {
+    const { projectId, text, proposalId } = request
+    const project = this.deps.projects().find((each) => each.id === projectId)
+    const startThere = this.deps.startThere?.bind(this.deps)
+    if (project === undefined || (project.machine !== undefined && startThere === undefined)) throw new Error(`${NOT_THIS_MACHINE}: ${projectId} is not one`)
+    if (proposalId !== null) {
+      if (!this.deps.proposals.list().some((each) => each.id === proposalId)) throw new Error(PROPOSAL_GONE)
+      const held = this.starts.get(proposalId)
+      if (held !== undefined) throw new Error(held)
+    }
+    if (project.machine === undefined || startThere === undefined) return this.started(request, this.deps.start(projectId, text))
+    const hold = (state: typeof START_ON_ITS_WAY | typeof START_MADE | null): void => {
+      if (proposalId === null) return
+      if (state === null) this.starts.delete(proposalId)
+      else this.starts.set(proposalId, state)
+    }
+    hold(START_ON_ITS_WAY)
+    return startThere(projectId, text).then(
+      (started) => {
+        hold(started.problem === undefined ? null : START_MADE)
+        return started.problem === undefined ? this.started(request, started) : { projectId, ...started }
+      },
+      (error: unknown) => {
+        hold(null)
+        throw error
+      },
+    )
+  }
+
+  private started(request: StartRequest, started: { nodeId: string; sessionId: string }): StartedSession {
     if (request.itemId !== null) {
       const item = this.allItems().find((each) => each.id === request.itemId)
       if (item !== undefined) {
@@ -988,6 +1111,20 @@ export class AssistantWindow {
     if (lost || answered) this.save((state) => void state.conversation.splice(at, 0, this.lineOf('not-continued')))
   }
 
+  /** The note above the message `id` that the chat may do everything now (worfy-polish ticket 556); the conversation goes on. */
+  private doesMore(id: string): void {
+    this.save(({ conversation }) => {
+      const at = conversation.findIndex((message) => message.id === id)
+      // Not of the reason `user`: it is no answer the Assistant remembers (startedAnew).
+      if (at >= 0) conversation.splice(at, 0, { id: this.newId(), at: this.deps.now(), who: 'assistant', text: CHAT_DOES_MORE, state: 'done', reason: 'intro', rating: null, note: true })
+    })
+  }
+
+  /** The user's Allow or Deny to what Claude Code asks in the chat; false when it is no longer open. */
+  answerQuestion(requestId: string, optionId: string): boolean {
+    return this.deps.questions?.answer(requestId, optionId) ?? false
+  }
+
   /** The user writes to the Assistant: their message, then the Assistant's answer when it comes. */
   send(text: string): void {
     const assistant = this.deps.assistant()
@@ -1000,7 +1137,7 @@ export class AssistantWindow {
       const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
       this.answer(answer.id, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
     }
-    const run = assistant.userMessage(text, ({ lost }) => this.startedAnew(mine.id, lost))
+    const run = assistant.userMessage(text, ({ lost, doesMore }) => (doesMore === true ? this.doesMore(mine.id) : this.startedAnew(mine.id, lost)))
     if (run === null) return settle({ outcome: 'stopped', text: null })
     run.then(settle, (error: unknown) => {
       this.deps.log?.('[assistant] a message of the user got no answer', error)
@@ -1008,19 +1145,36 @@ export class AssistantWindow {
     })
   }
 
+  /** The pending answer ends in any case. */
   private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state'>): void {
-    this.save((state) => {
+    this.keep((state) => {
       const message = state.conversation.find((each) => each.id === id)
       if (message !== undefined) Object.assign(message, change, { at: this.deps.now() })
     })
   }
 
+  /** What the Assistant said shows in any case: a file that cannot be written has it with the next save. */
+  private keep(edit: (state: WindowState) => void): void {
+    try {
+      this.save(edit)
+    } catch (error) {
+      this.deps.log?.('[assistant] an answer in the chat was not kept in the file of the section', error)
+      edit(this.load())
+      this.changed()
+    }
+  }
+
   /**
    * A finished run of the Assistant (ticket 10, onAssistantRun): the text of a wake that answered joins the conversation.
    * The run of the user's message is not posted again — send() shows its answer — and a run without an answer posts
-   * nothing.
+   * nothing, but for the one that says that the wakes break one after another.
    */
-  noteWakeRun(run: { reason: 'urgent' | 'batch' | 'morning' | 'user'; outcome: AssistantRunLike['outcome']; text: string | null }): void {
+  noteWakeRun(run: { reason: 'urgent' | 'batch' | 'morning' | 'user'; outcome: AssistantRunLike['outcome']; text: string | null; stuck?: AssistantRun['stuck'] }): void {
+    if (run.stuck != null) {
+      const { stuck } = run
+      const text = stuckText(stuck, this.allItems().find((item) => item.id === stuck.itemId)?.text ?? null)
+      this.keep((state) => void state.conversation.push({ id: this.newId(), at: this.deps.now(), who: 'assistant', text, state: 'failed', reason: run.reason, rating: null }))
+    }
     if (run.reason === 'user' || run.outcome !== 'answered' || run.text === null) return
     this.noteAssistantMessage(run.reason, run.text)
   }
@@ -1032,7 +1186,9 @@ export class AssistantWindow {
   noteAssistantMessage(reason: 'urgent' | 'batch' | 'morning' | 'intro', text: string, proposalId: string | null = null): void {
     if (text.trim() === '') return
     const message: ConversationMessage = { id: this.newId(), at: this.deps.now(), who: 'assistant', text, state: 'done', reason, rating: null, ...(proposalId === null ? {} : { proposalId }) }
-    this.save((state) => void state.conversation.push(message))
+    const post = (state: WindowState): void => void state.conversation.push(message)
+    if (reason === 'intro') this.save(post)
+    else this.keep(post)
     // A wake's own message reaches the conversation from its run (session/runner.ts).
     if (reason === 'intro') this.deps.assistant()?.tell({ at: message.at, reason, text })
   }

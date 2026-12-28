@@ -750,6 +750,14 @@ describe('Masking time on long lines', () => {
     ['card-like digit groups', line('4111 ')],
     ['phone-like digit groups', line('555 ')],
     ['IBAN-like groups', line('GB82 WEST ')],
+    ['one phone of any length', `+${line('33 6 ')}`],
+    ['phones with a country code', line('+33 6 12 34 56 78 ')],
+    ['passwords of URLs with an @', line('a://b:c@d@')],
+    ['one password of a URL with many @', `a://b:${line('c@')}`],
+    ['one open password of a URL', `a://b:${line('c')}`],
+    ['one open password of a URL with slashes and quotes', `a://b:${line("c/d'e")}`],
+    ['one password of a URL made of references', `a://b:${line('$a@%s@')}x@h`],
+    ['document numbers', line('passport ABCDEFGHI')],
     // The dump shapes of ticket 02: every reader goes through the text once, a broken table or statement included.
     ['CSV rows of one table', `name,email\n${line('Emma Brown,emma@example.com\n')}`],
     ['CSV headers with no rows', line('name,email\n\n')],
@@ -833,6 +841,11 @@ describe('Masking time on long lines', () => {
     ['a word secrets are called by with marks behind it', 'A_TOKEN=test,a=b;c&'],
     ['such a word with settings of dots behind it', `X_KEY=test;a=${'.'.repeat(300)})x `],
     ['passwords of a URL that are such a word', 'a://b:token@c'],
+    ['lines of a diff with a number each', '+33612345678,\n'],
+    ['phones with a country code', '+33 6 12 34 56 78 '],
+    ['numbers with a plus that go on', '+3 6 '],
+    ['passwords of URLs with an @ and a slash', "a://b:c/d'e@f@g/"],
+    ['open passwords of URLs', 'a://b@c:d'],
     ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))

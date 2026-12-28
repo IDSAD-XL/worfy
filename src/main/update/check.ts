@@ -6,6 +6,7 @@
 // sign-in): a head that is the running commit ends the check after one.
 import type { AvailableUpdate, UpdateLastCheck } from '../../shared/ipc/update'
 import type { UpdateGitHub } from './github'
+import { sameCommit } from './same-commit'
 
 export type { UpdateGitHub } from './github'
 
@@ -31,7 +32,7 @@ export interface CheckInput {
   running: string
   /** The build number of the copy that runs (ticket 14); without it the Available update has none. */
   runningNumber?: number | undefined
-  /** The SHA the user rolled back from (ticket 04). */
+  /** The SHA the user rolled back from (ticket 04), full or short. */
   rolledBackFrom: string | null
   /** Asked for (`update.check`, "Check now"): its Update is never quiet. */
   manual: boolean
@@ -78,7 +79,8 @@ export async function checkForUpdate({ client, running, runningNumber, rolledBac
     available: {
       sha,
       version: `${version.value}+${sha.slice(0, 7)}`,
-      quiet: !manual && rolledBackFrom === sha,
+      // A copy without its worfy-stable.json knows its commit by the short SHA of its build version only.
+      quiet: !manual && rolledBackFrom !== null && sameCommit(rolledBackFrom, sha),
       ...(number === undefined ? {} : { number }),
       // worfy-polish ticket 156: "Update automatically" waits until main has been quiet (auto.ts).
       ...(committedAt === undefined ? {} : { committedAt }),

@@ -21,6 +21,7 @@ export const order = 69
 export const title = 'Plan'
 export const group: SettingsGroup = 'Workflow'
 export const icon: SettingsIconName = 'list'
+export const searchWords = 'Claude Code subscription Pro Max recommended settings tokens'
 
 /** The line of a conflict: the Profile changed since the section read it; nothing was written. */
 export const CHANGED_SINCE_READ = 'The Profile has changed since it was read. Reload it.'

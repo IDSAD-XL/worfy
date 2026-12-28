@@ -1,0 +1,197 @@
+/* The work of an agent between two messages as one line of icons (WorkStrip.tsx, worfy-polish ticket 559): 24 px high,
+   quieter than the messages around it. A step that went well has no mark: only its icon says it was there. */
+.w-work {
+  container: w-work / inline-size;
+  min-width: 0;
+}
+
+.w-work__line,
+.w-work__toolbar,
+.w-work__icons {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.w-work__line {
+  height: 24px;
+  gap: var(--space-2);
+}
+
+.w-work__toolbar,
+.w-work__icons {
+  flex: 1;
+}
+
+.w-work__icons {
+  overflow: hidden;
+}
+
+.w-work__all,
+.w-work__more,
+.w-work__step,
+.w-work__error {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+}
+
+.w-work__all,
+.w-work__more,
+.w-work__step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-chip);
+}
+
+.w-work__all {
+  width: 18px;
+  margin-left: -4px;
+}
+
+.w-work__chevron {
+  transition: transform 0.12s ease;
+}
+
+.w-work__all[aria-expanded='true'] .w-work__chevron {
+  transform: rotate(90deg);
+}
+
+/* Not .w-mono's size: the widths in steps.ts (CHARACTER_WIDTH) are of 11 px. */
+.w-work__more,
+.w-work__count,
+.w-work__meta {
+  font-size: var(--text-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-work__step {
+  color: var(--text-secondary);
+}
+
+.w-work__count {
+  margin-left: 1px;
+  color: var(--text-muted);
+}
+
+.w-work__all:hover,
+.w-work__more:hover,
+.w-work__step:where(button):hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.w-work__step[aria-expanded='true'] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.w-work__step[data-failed],
+.w-work__step[data-failed] .w-work__count {
+  color: var(--blocked-text);
+}
+
+.w-work__step[data-running] {
+  color: var(--working-text);
+  animation: w-work-running 1.6s ease-in-out infinite;
+}
+
+@keyframes w-work-running {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .w-work__step[data-running] {
+    animation: none;
+  }
+
+  .w-work__chevron {
+    transition: none;
+  }
+}
+
+.w-work__all:focus-visible,
+.w-work__more:focus-visible,
+.w-work__step:focus-visible,
+.w-work__error:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* What goes on now, beside the last icon: it takes the room that is left, and never a second line. */
+.w-work__now {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+}
+
+.w-work__meta {
+  flex: none;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* A narrow chat: the icons and the words of the step now come first. */
+@container w-work (width < 360px) {
+  .w-work__time,
+  .w-work[data-live] .w-work__meta {
+    display: none;
+  }
+
+  .w-work__line {
+    gap: var(--space-1);
+  }
+}
+
+.w-work__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+}
+
+.w-work__errors {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 14px;
+}
+
+.w-work__error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0 4px;
+  border-radius: var(--radius-chip);
+  color: var(--blocked-text);
+  font-size: var(--text-12);
+  text-align: left;
+}
+
+.w-work__error:hover {
+  background: var(--blocked-bg);
+}
+
+.w-work__error-name {
+  flex: none;
+  font-weight: 600;
+}
+
+.w-work__error-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-11);
+}

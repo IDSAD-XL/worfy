@@ -361,4 +361,43 @@ describe('a stopped Run takes every message it queued out of the queue (worfy-po
       expect(h.messages()).toEqual([WAVE_1, 'how is it going?'])
     })
   }
+
+  it("the «×» of the continuation in the chat (worfy-polish ticket 535): the Run stops and says why, its Tickets go to the next Run; the person's message taken out before it changes nothing", async () => {
+    const { h, running } = await continuationBehindPerson(UNTIL_INTERRUPT)
+    const [continuation, person] = running.queued().items
+    expect(running.removeQueued(person!.id)).toBe(true)
+    await until(() => texts(running).length === 2, "the person's message to leave the queue")
+    expect(h.state().status).not.toBe('stopped')
+    expect(running.removeQueued(continuation!.id)).toBe(true)
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ reason: 'user-stop', message: "Autopilot's message was removed from the Orchestrator's queue, so the run stopped", resumable: [1, 2] })
+    // The person's turn was not interrupted, and what stood behind the continuation stays.
+    expect(running.state).toBe('busy')
+    expect(texts(await session(h))).toEqual([ELSEWHERE])
+  })
+
+  it("the continuation goes when the person's turn ends (worfy-polish ticket 535): it left the queue for the agent, so the Run goes on", async () => {
+    const continued = [{ fake: 'wait_message' }, INIT!, { fake: 'wait_release', name: 'end' }, HELD_TURN.at(-1)!]
+    const h = faultRun({ scripts: [[...REFUSED, ...HELD_TURN, ...continued, { fake: 'wait_message' }, INIT!, { fake: 'wait_interrupt' }, interrupted, cut]], marks: 'claimed', processes: 'exit-at-once', prs: false })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().status === 'waiting' && h.state().resumesAt !== null, 'the wait for the Limits')
+    const running = await session(h)
+    h.clock.advanceTo(h.state().resumesAt! - 60_000)
+    running.send('how is it going?')
+    await until(() => h.messages().includes('how is it going?'), "the person's turn")
+    h.clock.advanceTo(h.state().resumesAt!)
+    await until(() => texts(running).length === 1, 'the continuation to be queued')
+    h.releases.release('turn')
+    await until(() => h.messages().length === 3, 'the continuation to reach the agent')
+    h.setStatus(1, DONE)
+    h.setStatus(2, DONE)
+    // The Run goes through what has happened in order: the end of the person's turn, which reads the Tickets, then the queue.
+    await until(() => ['01', '02'].every((ticket) => statusLines(h.journal(1), ticket).at(-1) === 'done'), 'both to be done in the journal')
+    h.releases.release('end')
+    // The end of the continuation's turn ends the Wave, and the Run sends the next one.
+    await h.untilRun(1, () => waveCommands(h).length === 2, 'Wave 2')
+    expect(h.kinds(1)).not.toContain('run-stopped')
+    await h.autopilot.forceStop(PROJECT)
+  })
 })

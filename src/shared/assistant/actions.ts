@@ -99,6 +99,8 @@ export const actionJournalLineSchema = z.object({
    * `worfy-app` (pr-follow, autopilot-start; ticket 10): what it did, or why it refused.
    */
   detail: z.string().optional(),
+  /** What a function of worfy changed for the chat, once the person accepted its card (worfy-polish ticket 557): main's words; `action` is the function, `itemText` the person's message. */
+  change: z.string().optional(),
 })
 export type ActionJournalLine = z.infer<typeof actionJournalLineSchema>
 

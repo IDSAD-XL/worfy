@@ -33,8 +33,10 @@ export interface FakeIssue {
   fields?: Record<string, unknown>
   /** How many files it has. */
   attachments?: number
-  /** The person is its assignee, its reporter or a watcher (worfy-jira ticket 17). */
-  own?: boolean
+  /** Who it is assigned to: `me` — the person of the sign-in (worfy-jira ticket 21). */
+  assignee?: 'me' | 'other'
+  /** The person is its reporter and a watcher: no search of worfy asks for that. */
+  follows?: boolean
 }
 
 /** A page of Confluence by what a link names it by: its id, or the key of a tiny link. */
@@ -87,8 +89,41 @@ export const NO_CONFLUENCE = "getConfluenceContent failed: 404. This site probab
 /** The level of its type: an issue with none above it is an epic, unless the test says otherwise. */
 const levelOf = (issue: FakeIssue): number | null => (issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level)
 
-/** The two searches of the group Open epics, word for word; the first group is there in the search for the person's own. An id stands for the time of creation. */
-const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done( AND \(assignee = currentUser\(\) OR reporter = currentUser\(\) OR watcher = currentUser\(\)\))? ORDER BY created DESC$/u
+/** The searches of the group Open epics, word for word: a text beside a value in quotes is a refusal, as Jira gives one. */
+const ASSIGNED = 'assignee = currentUser() AND statusCategory != Done AND parent IS NOT EMPTY ORDER BY created DESC'
+const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done(?<mine> AND \(assignee = currentUser\(\)(?: OR key in \((?<keys>"[A-Z][A-Z0-9_]*-\d+"(?:, "[A-Z][A-Z0-9_]*-\d+")*)\))?\))?(?: AND \(?(?<words>summary ~ "(?:[^"\\]|\\["\\])+"(?: OR summary ~ "(?:[^"\\]|\\["\\])+")*)\)?)? ORDER BY created DESC$/u
+
+/** Words Jira does not index, of the list of Lucene: tried with «the», «of», «to» and «and». */
+const STOP_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'by', 'for', 'if', 'in', 'into', 'is', 'it', 'no', 'not', 'of', 'on', 'or', 'such', 'that', 'the', 'their', 'then', 'there', 'these', 'they', 'this', 'to', 'was', 'will', 'with'])
+
+/**
+ * Whether one condition `summary ~ "…"` is true of a title, as tried on a real site on 2026-12-28: a stop word is passed over
+ * beside others and never found alone; with a star it is a word like any other, which no title has. A word without a star is
+ * found by its stem, `customer's` in «customers» and «custom» too; with one it is the start of a word, and `customer's*` finds
+ * nothing. A part of a Japanese title is found from its middle.
+ */
+function titleHas(summary: string, condition: string): boolean {
+  const title = summary.toLowerCase().split(/[^\p{L}\p{M}\p{N}._'’]+/u).filter((word) => !STOP_WORDS.has(word)).map((word) => word.replace(/['’]s$/u, ''))
+  const asked = condition.toLowerCase().split(' ').filter((word) => !STOP_WORDS.has(word))
+  const begins = (word: string, start: string): boolean => (JAPANESE.test(start) ? word.includes(start) : word.startsWith(start))
+  return asked.length > 0 && asked.every((word) => title.some((each) => (word.endsWith('*') ? begins(each, word.slice(0, -1)) : stemOf(each) === stemOf(word))))
+}
+
+const JAPANESE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u
+
+/** The stem of an English word, as far as the tests need one. */
+const stemOf = (word: string): string => word.replace(/['’]s$/u, '').replace(/s$/u, '').replace(/er$/u, '')
+
+/** The issues a search of the group finds, the newest first: an id stands for the time of creation. Undefined — it is another search. */
+function openEpicsFound(issues: readonly FakeIssue[], jql: string): FakeIssue[] | undefined {
+  const open = issues.filter((issue) => issue.status?.key !== 'done').toSorted((one, other) => Number(other.id) - Number(one.id))
+  if (jql === ASSIGNED) return open.filter((issue) => issue.assignee === 'me' && issue.parent !== undefined)
+  const { groups } = OPEN_EPICS.exec(jql) ?? {}
+  if (groups === undefined) return undefined
+  const keys = [...(groups.keys ?? '').matchAll(/"([^"]+)"/gu)].map((each) => each[1])
+  const conditions = [...(groups.words ?? '').matchAll(/summary ~ "(.+?)"/gu)].map((each) => each[1] ?? '')
+  return open.filter((issue) => levelOf(issue) === 1 && (groups.mine === undefined || issue.assignee === 'me' || keys.includes(issue.key)) && (groups.words === undefined || conditions.some((each) => titleHas(issue.summary, each))))
+}
 
 /** An issue as getJiraIssue and a search give it. */
 export function issueForm(issue: FakeIssue): Record<string, unknown> {
@@ -104,7 +139,10 @@ export function issueForm(issue: FakeIssue): Record<string, unknown> {
       comment: { total: issue.comments?.length ?? 0 },
       ...(issue.attachments === undefined ? {} : { attachment: Array.from({ length: issue.attachments }, (_, at) => ({ id: String(at + 1), filename: `file-${at + 1}.png` })) }),
       reporter: { accountId: 'account-1', displayName: 'Reporter One' },
-      assignee: null,
+      // As a real site gives a reporter; an assignee was seen as null alone.
+      assignee: issue.assignee === undefined ? null : { accountId: `account-${issue.assignee}`, displayName: 'Assignee One' },
+      // As taken on 2026-12-28: without the level of its type.
+      ...(issue.parent === undefined ? {} : { parent: { key: issue.parent, fields: { summary: 'The issue above', status: { name: 'To Do', statusCategory: { key: 'new', name: 'To Do' } }, issuetype: { name: 'Epic' } } } }),
       updated: issue.updated ?? WHEN,
       status: { name: status.name, id: '10033', statusCategory: { key: status.key, name: status.name } },
     },
@@ -166,12 +204,9 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
         const parent = /^parent = "([A-Z0-9_]+-\d+)" ORDER BY rank$/u.exec(String(args.jql))?.[1]
         // The own fields: a search of its own, in pages like the others.
         const whole = args.view === 'evidence' ? /^key = "([A-Z0-9_]+-\d+)" OR parent = "\1" ORDER BY created$/u.exec(String(args.jql))?.[1] : undefined
-        const open = OPEN_EPICS.exec(String(args.jql))
-        if (parent === undefined && open === null && whole === undefined) return refused('Error in the JQL Query', 400)
-        const found =
-          open === null
-            ? own.issues.filter((issue) => (whole === undefined ? issue.parent === parent : issue.key === whole || issue.parent === whole))
-            : own.issues.filter((issue) => levelOf(issue) === 1 && issue.status?.key !== 'done' && (open[1] === undefined || issue.own === true)).toSorted((one, other) => Number(other.id) - Number(one.id))
+        const open = openEpicsFound(own.issues, String(args.jql))
+        if (parent === undefined && open === undefined && whole === undefined) return refused('Error in the JQL Query', 400)
+        const found = open ?? own.issues.filter((issue) => (whole === undefined ? issue.parent === parent : issue.key === whole || issue.parent === whole))
         const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
         const to = from + Math.min(own.pageSize, Number(args.maxResults))
         const isLast = to >= found.length

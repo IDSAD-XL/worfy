@@ -105,6 +105,8 @@ g -C "$HH" add -A
 g -C "$HH" commit -q -m init
 PJ="$HH/projects/demo/profile.json"
 WF="$HH/projects/demo/workflow"
+# The person's git knows an email and no name, and guesses none: every commit of a move gets a stand-in for the name.
+printf '[user]\n\temail = person@example.invalid\n\tuseConfigOnly = true\n' >"$H/.gitconfig"
 
 # gh: a node stand-in that prints $GH_ANSWER and exits with $GH_CODE (0 by default); it notes each run with the
 # GH_TOKEN it saw. `auth token -u <login>` prints the invented token token-of-<login>, or fails with $GH_AUTH_CODE.

@@ -3,11 +3,11 @@
 // request in its conversation beside the panel, and the Orchestrator itself for its own Ask without a request (its Session
 // in `error`), and the Start Autopilot window over the Epic of a Run that ended in a failure (ticket 08). Only views and
 // windows open here: the answers go from NeedsYou.tsx and ResumeAsk.tsx.
-import { openAcceptance } from '../acceptance/open'
+import { openAcceptanceOf } from '../acceptance/open'
 import { askStart, startQueue } from '../autopilot/start-modal'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { projectsNow } from '../projects/useProjects'
-import { setView } from '../session/navigation'
+import { openSchedules } from '../schedules/open'
 import { loadOpenRequests } from '../session/store'
 import { goToOrchestrator } from './go-to-orchestrator'
 import { inWorkActions } from './in-work-actions'
@@ -17,8 +17,10 @@ export interface NeedsYouActions {
   openTicket: (ticket: { epic: string; num: number }) => void
   openSession: (sessionId: string) => void
   openPullRequests: () => void
+  /** On the first check of the Project that waits. */
   openAcceptance: () => void
-  openSchedules: () => void
+  /** On the card of the Schedule, when the line names one. */
+  openSchedules: (scheduleId?: string) => void
   /** The Orchestrator's conversation, which main starts again if it is down: for its own Ask without a request card. */
   openOrchestrator: () => void
   /** Scrolls the Orchestrator's conversation to the card of its request. */
@@ -52,8 +54,8 @@ export function needsYouActions(projectId: string): NeedsYouActions {
         if (refused !== undefined) console.error('The Pull requests view could not be opened:', refused)
       })
     },
-    openAcceptance: () => void openAcceptance(),
-    openSchedules: () => setView('schedules'),
+    openAcceptance: () => openAcceptanceOf(projectId),
+    openSchedules,
     openOrchestrator: () => goToOrchestrator(projectId),
     showOrchestratorCard: (sessionId, requestId) => {
       const card = cardInConversation(requestId)

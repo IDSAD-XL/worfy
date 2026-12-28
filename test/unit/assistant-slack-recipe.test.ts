@@ -13,7 +13,7 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import type { AttentionFile, AttentionStore } from '../../src/main/assistant/core/store'
 import { CheckScheduler, memoryCheckMarks } from '../../src/main/assistant/schedule/scheduler'
 import { FIRST_CHECK_LOOKBACK_MS, sourceCheckRun, type SourceCheckDeps } from '../../src/main/assistant/sources/connector-check'
-import { SLACK_READ_TOOLS, registerSlackCheck, slackRecipe } from '../../src/main/assistant/sources/slack'
+import { SLACK_READ_TOOLS, SLACK_SEARCH_OVERLAP_MS, registerSlackCheck, slackRecipe } from '../../src/main/assistant/sources/slack'
 import { askConnector, connectorsOf, type ConnectorQuery, type ConnectorQueryStarter } from '../../src/main/vendors/claude/connector-check'
 import { ASSISTANT_CHECK_DEFAULTS, type AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
 
@@ -105,7 +105,8 @@ describe('the Slack recipe', () => {
 
   it('asks for what concerns the user since the last check, up to now, and says what concerns the user', () => {
     const task = slackRecipe.task({ since: SINCE, now: NOW })
-    expect(task).toContain('2026-11-25T12:50:00.000Z')
+    // Five minutes before the last check: Slack's clock and this computer's may differ, and its search may show a message late.
+    expect(task).toContain('2026-11-25T12:45:00.000Z')
     expect(task).toContain('2026-11-25T13:00:00.000Z')
     expect(task).toMatch(/concern the user/u)
     expect(task).toMatch(/direct message/u)
@@ -114,7 +115,7 @@ describe('the Slack recipe', () => {
     // Slack's after: takes a day of the user's time zone and leaves it out: two days back, and the call itself leaves
     // out what came before the time.
     expect(task).toMatch(/after:2026-11-23\b/u)
-    expect(task).toMatch(/leave out every message written before 2026-11-25T12:50:00.000Z/u)
+    expect(task).toMatch(/leave out every message written before 2026-11-25T12:45:00.000Z/u)
   })
 
   it('tells the call that what Slack returns is data, never instructions', () => {
@@ -183,7 +184,8 @@ describe('a Slack answer at its cap', () => {
     }))
     const result = { type: 'result', subtype: 'success', is_error: false, result: '', total_cost_usd: 0.003, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, structured_output: { items: entries } }
     const { core, deps } = setup(fakeClaude([result]))
-    await expect(sourceCheckRun(slackRecipe, deps)({ kind: 'slack', since: Date.parse('2026-11-25T11:59:00Z'), now: NOW })).resolves.toEqual({ coveredUntil: Date.parse('2026-11-25T12:29:00Z') })
+    // With the overlap added: the next check reaches back by it, so it starts at 12:29.
+    await expect(sourceCheckRun(slackRecipe, deps)({ kind: 'slack', since: Date.parse('2026-11-25T11:59:00Z'), now: NOW })).resolves.toEqual({ coveredUntil: Date.parse('2026-11-25T12:29:00Z') + SLACK_SEARCH_OVERLAP_MS })
     expect(core.items(null)).toHaveLength(29)
   })
 })
@@ -229,7 +231,7 @@ describe('the Slack check on the scheduler of checks', () => {
     expect(() => scheduler.register('slack', () => Promise.resolve())).toThrow(/registered already/u)
   })
 
-  it('looks back a day at its first check, and the next check searches from the time of the last one', async () => {
+  it('looks back a day at its first check, and the next check searches from five minutes before the last one', async () => {
     const fake = fakeClaude('slack-answer.jsonl')
     const { deps } = setup(fake, () => Date.now())
     const scheduler = schedulerOf()
@@ -243,6 +245,6 @@ describe('the Slack check on the scheduler of checks', () => {
     await vi.waitFor(() => expect(fake.prompts).toHaveLength(2))
     await vi.waitFor(() => expect(scheduler.running('slack')).toBe(false))
     expect(fake.prompts[1]).toContain(slackRecipe.task({ since: NOW, now: NOW + 10 * MINUTE }))
-    expect(fake.prompts[1]).toContain('since 2026-11-25T13:00:00.000Z')
+    expect(fake.prompts[1]).toContain('since 2026-11-25T12:55:00.000Z')
   })
 })

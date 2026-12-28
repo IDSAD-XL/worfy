@@ -19,7 +19,7 @@ Machine не спит. Он стартует Session и ничего больш�
 | View button **Schedules** | Вид Schedules: все Schedule-ы Machine. По умолчанию кнопка стоит в footer после Runs и переносится, как другие View button-ы ([App shell](app-shell.md#view-buttons)). Tooltip — «Schedules — sessions that start by time on this machine», а в окне на Linked machine — «… on the Linked machine» |
 | Её badge | Schedule-ы всех Project-ов, которые ждут Accept или стоят на паузе после неудачных run-ов |
 | Command palette | Строка «Schedules» в группе View; её находят и по «scheduled sessions», «scheduled runs», «cron» и «timer» |
-| Project panel | Needs you показывает Schedule, которому нужен Accept (Review), и Schedule на паузе после трёх неудачных run-ов (Resume); оба открывают вид Schedules ([Project panel](project-panel.md)). В «+» панели есть «Scheduled tasks», он тоже открывает вид |
+| Project panel | Needs you показывает Schedule, которому нужен Accept (Review), и Schedule на паузе после трёх неудачных run-ов (Resume); оба открывают вид Schedules на этом Schedule: его карточка прокручивается в поле зрения, получает фокус и обводку, пока фокус на ней ([Project panel](project-panel.md)). В «+» панели есть «Scheduled tasks», он тоже открывает вид |
 | Чат Assistant-а | Карточка нового Schedule и карточка «было → станет» для правки ([Assistant](assistant.md)) |
 | Settings → Schedules | Пороги Limits для каждого Schedule, у которого нет своих ([App shell](app-shell.md#settings)) |
 
@@ -211,6 +211,7 @@ Schedule-ы и их история — собственное состояние
 | Где работал бы run Project-а или почему нигде: та же проверка, которую run делает на старте | `schedulePlace` в `src/main/schedules/repositories.ts` |
 | Каналы: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | Вид, карточка, история и её диалог Remove worktree, слова | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| Открытие вида на одном Schedule | `src/renderer/schedules/open.ts` |
 | Редактор и его форма | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | Вопрос о несохранённых правках, тот же, что в «Edit profile» | `src/renderer/projects/useDiscardQuestion.ts`, `src/renderer/projects/DiscardQuestion.tsx` |
 | View button и её badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, Ask-и в `src/shared/asks/asks.ts` |

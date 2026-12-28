@@ -13,7 +13,7 @@
 //   reads nothing.
 // The race of main with bin/pr-review-draft is ticket 08's. Apart from Start review nothing reaches GitHub: no gh is
 // given at all.
-import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -40,6 +40,19 @@ const DAY = 24 * 60 * 60 * 1000
 /** The windows of the app (src/main/broadcast.ts stood in); the first one makes the calls. */
 const windows = vi.hoisted(() => [1, 2].map((id) => ({ id, got: [] as [string, unknown][], send(channel: string, payload: unknown) { this.got.push([channel, payload]) } })))
 vi.mock('../../src/main/broadcast', () => ({ toEveryWindow: (send: (client: unknown) => void) => windows.forEach(send) }))
+
+/** The file whose removal the system refuses; null: none. The others are removed for real. */
+const removal = vi.hoisted(() => ({ refused: null as string | null }))
+vi.mock('../../src/main/storage/remove', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/remove')>()
+  return {
+    ...real,
+    removeFile: (path: string, options?: Parameters<typeof real.removeFile>[1]) => {
+      if (path === removal.refused) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY', syscall: 'unlink' })
+      real.removeFile(path, options)
+    },
+  }
+})
 
 const temps: string[] = []
 afterEach(() => {
@@ -468,7 +481,7 @@ describe('a write goes through a temporary file and a rename', () => {
         // The lock goes stale after 10 s: nobody waited for that.
         expect(performance.now() - from).toBeLessThan(LOCK_STALE_MS)
         expect(readdirSync(dirname(s.file))).toEqual([])
-        expect(warned).toEqual([`[pr-review] ${s.file} was not written: ENOSPC: no space left on device`, `[pr-review] ${s.file} was not written at quit: ENOSPC: no space left on device`])
+        expect(warned).toEqual([`[pr-review] ${s.file} was not written: ENOSPC: no space left on device`, `[pr-review] ${s.file} was not written at quit: ENOSPC: no space left on device; 1 change waiting for it is lost`])
       })
     })
 
@@ -574,6 +587,53 @@ describe('a write goes through a temporary file and a rename', () => {
         expect(warned).toHaveLength(prs.length)
         for (const line of warned) expect(line).toContain('was not written at quit: EPERM')
       })
+    })
+
+    // The system refuses the read itself: a mode keeps nobody out on Windows, nor root anywhere.
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a draft the quit cannot read is not taken for none: it stays as it was, and the log says what was not written (worfy-polish ticket 521)', async () => {
+      const warned: string[] = []
+      // The clock of the drafts stands: the second comment waits for the quit.
+      const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+      for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', save(line, text)))
+      expect(bodies(s.onDisk())).toEqual(['First.'])
+      chmodSync(s.file, 0o000)
+      try {
+        s.drafts.flushSync()
+      } finally {
+        chmodSync(s.file, 0o600)
+      }
+      expect(bodies(s.onDisk())).toEqual(['First.'])
+      expect(warned).toEqual([`[pr-review] ${s.file} was not written at quit: EACCES: permission denied; 1 change waiting for it is lost`])
+    })
+
+    it('a draft the quit wrote is not called lost when only its lock could not be removed', async () => {
+      const warned: string[] = []
+      const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+      for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', save(line, text)))
+      // A lock another program holds: the removal of the file is refused.
+      removal.refused = `${s.file}.lock`
+      try {
+        s.drafts.flushSync()
+      } finally {
+        removal.refused = null
+      }
+      expect(bodies(s.onDisk())).toEqual(['First.', 'Second.'])
+      expect(warned).toEqual([expect.stringContaining('was written at quit, but its lock could not be removed: EBUSY')])
+    })
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one refused for a moment is waited out by the quit, and has every comment', async () => {
+      const s = await setup({ now: () => 0 })
+      for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', save(line, text)))
+      chmodSync(s.file, 0o000)
+      // The first pause between two tries is when the other program lets the file go.
+      const wait = vi.spyOn(Atomics, 'wait').mockImplementation(() => (chmodSync(s.file, 0o600), 'timed-out'))
+      try {
+        s.drafts.flushSync()
+        expect(wait).toHaveBeenCalledTimes(1)
+      } finally {
+        wait.mockRestore()
+      }
+      expect(bodies(s.onDisk())).toEqual(['First.', 'Second.'])
     })
 
     it('the mark `writing` of an Agent review that could not be written does not wait: the draft is as it was; `stopped` waits', { timeout: ms(20_000) }, async () => {

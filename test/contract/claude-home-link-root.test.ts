@@ -429,6 +429,7 @@ describe('sessions.resumable from a Linked machine (round 3)', () => {
           throw new Error('no Session starts here')
         },
         list: () => [],
+        leavingPids: () => [],
       },
       settings: new SessionSettingsStore((projectId) => join(dir, 'data', projectId)),
       claude: (root) => registry.sessions(root),
