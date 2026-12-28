@@ -47,6 +47,7 @@ import { endServers } from './end-servers'
 import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
 import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
+import { keysOf } from './private-parts'
 import type { IntegrationRowFacts } from './rows'
 import { nameWithId, serverNameSlug, withServerNames, WORFY_PREFIX } from './server-name'
 import { integrationStore } from './store'
@@ -681,7 +682,7 @@ export class IntegrationProxy {
     this.retire(id, live)
   }
 
-  /** Why `error` of Integration `id` happened, its text scrubbed of `secrets`; `opened` — the connection was open when it happened. */
+  /** Why `error` of Integration `id` happened, its text scrubbed of `secrets` and of the keys in its address or command; `opened` — the connection was open when it happened. */
   private async failureOf(id: string, error: unknown, secrets: readonly string[], opened: boolean): Promise<Failure> {
     if (error instanceof IntegrationGone) return { kind: 'gone' }
     if (error instanceof MissingSecretError) return { kind: 'sign-in' }
@@ -692,7 +693,8 @@ export class IntegrationProxy {
       // 404 to a request of an open session: the service forgot it. 404 to `initialize`: nothing answers MCP there.
       if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration', status: 404 }
     }
-    const message = scrubServiceText(error instanceof Error ? error.message : String(error), secrets)
+    const integration = this.store.get(id)
+    const message = scrubServiceText(error instanceof Error ? error.message : String(error), [...secrets, ...(integration === undefined ? [] : keysOf(integration.transport))])
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
     // limit (shared/protocol.js): that request fails, the connection and every other call on it go on.
