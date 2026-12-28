@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 564 · PR: - · Language: ru
 
 ## 2. Чужой сайт в вызове отклоняется
 
-Code: `src/main/assistant/sources/jira.ts:97-106` · key lines: 101, 103
+Code: `src/main/assistant/sources/jira.ts:100-109` · key lines: 104, 106
 
 ```ts
 export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<string, unknown>) => string | null {
@@ -33,7 +33,7 @@ export function siteGuard(site: JiraSiteInfo): (tool: string, input: Record<stri
 
 ## 3. Включённый снова сайт не приносит всю паузу
 
-Code: `src/main/assistant/sources/jira-sites.ts:185-193` · key lines: 191
+Code: `src/main/assistant/sources/jira-sites.ts:198-206` · key lines: 204
 
 ```ts
   setOn(id: string, on: boolean): void {
@@ -123,15 +123,57 @@ Code: `src/main/jira/link.ts:399-417` · key lines: 404, 408, 410
 - Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
 - Риски и пробелы test-ов: окна проверены отрисовкой в test-ах, собранное приложение не запускалось.
 
-## 7. Что сознательно не меняли
+## 7. Пустой ответ не считается проверкой
+
+Code: `src/main/assistant/sources/jira-check.ts:146-150` · key lines: 148, 149
+
+```ts
+          if (sites.isOn(site.id)) {
+            const why = unread()
+            if (why !== null) fails.fail(why)
+            sites.checked(site.id, Math.min(now, answer?.coveredUntil ?? now))
+          }
+```
+
+- Что делает: двигает отметку сайта, только когда вход ещё ведёт на него и хотя бы один поиск удался. Иначе проверка сайта — неудача с причиной.
+- Почему здесь: Ticket требует, чтобы сбой одного сайта ничего не терял. Модель при таком сбое может ответить только пустым списком, а по форме он верный.
+- Без него: отметка ушла бы на «сейчас», Settings не показали бы ошибки, а пропущенное не пришло бы никогда.
+- Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
+- Риски и пробелы test-ов: удачным считается поиск, который Claude Code не отметил ошибкой; текст ошибки без этой отметки сошёл бы за удачу.
+
+## 8. Чат не обращается к выключенному сайту
+
+Code: `src/main/assistant/sources/jira.ts:150-160` · key lines: 155, 159
+
+```ts
+export function offSiteRefusal(input: unknown, { on, off }: { on: readonly JiraSiteInfo[]; off: readonly JiraSiteInfo[] }): { named: string | null } | null {
+  if (off.length === 0) return null
+  const all = stringsIn(input)
+  for (const each of all) {
+    const site = siteIn(each, off)
+    if (site !== undefined) return { named: siteName(site) }
+  }
+  const fields = all.filter((each) => each.site)
+  const isOn = (each: { text: string; site: boolean }): boolean => siteIn(each, on) !== undefined
+  return (fields.length > 0 ? fields.every(isOn) : all.some(isOn)) ? null : { named: null }
+}
+```
+
+- Что делает: ищет id и адрес выключенного сайта в любой строке вызова. Пока какой-то сайт выключен, вызов должен назвать включённый, иначе он отклоняется.
+- Почему здесь: выключенный сайт не спрашивается, а в чате вызовы делает модель. Смотрит только на tool-ы connector-ов Jira: Slack, Confluence и вид Jira в worfy выключатель не держит.
+- Без него: чат прочитал бы сайт, который человек выключил, назвав его в ARI, в JSON-строке или не назвав никак.
+- Требование: [Что делаем](../issues/564-assistant-видит-обе-jira.md#что-делаем)
+- Риски и пробелы test-ов: имя сайта в обычном тексте задачи тоже отклоняет вызов.
+
+## 9. Что сознательно не меняли
 
 Проверка Slack, общий дневной лимит и правило `checkSite` остались прежними. Сайт Project-а и выключатели Assistant-а не связаны: у одного сайта может быть Project, а проверка его — выключена.
 
-## 8. Как проверено
+## 10. Как проверено
 
 - Test-ы, которые называют изменённые файлы, через `node scripts/vitest-electron.mjs`; types, eslint, `check-feature-docs`: exit 0.
 - Новые и изменённые test-ы отдельно, по десять повторов.
-- Восемь mutant-ов правил о сайтах: все красные.
+- Mutant на каждое правило о сайтах, 25 всего: все красные.
 - Jira — два fake-сервера на 127.0.0.1, по одному на компанию, с одинаковым номером и ключом epic-а.
 - Не запускались: e2e, окно приложения, gate fast, Windows, настоящий connector и настоящая Jira.
 
@@ -139,7 +181,7 @@ Code: `src/main/jira/link.ts:399-417` · key lines: 404, 408, 410
 
 ### 1. Что придёт по сайту, который был выключен месяц, после включения?
 Ответ: изменения не дальше последних суток. Отметка переносится на большее из двух: где она стояла и сутки назад.
-Строки: `src/main/assistant/sources/jira-sites.ts:185-193`
+Строки: `src/main/assistant/sources/jira-sites.ts:198-206`
 
 ### 2. Почему при смене сайта Project-а забывается прочитанное, хотя сайты разные?
 Ответ: прочитанное лежит по номеру epic-а, а номера двух сайтов совпадают. Иначе под новым сайтом открылся бы epic прежнего.

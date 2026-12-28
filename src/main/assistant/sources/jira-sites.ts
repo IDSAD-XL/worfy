@@ -233,8 +233,7 @@ export class JiraSites {
    * item outlives the switch and the sign-in of its site, and a key alone could then be taken for one of the other site.
    */
   names(name: string | null): boolean {
-    const known = Object.values(this.read().sites)
-    return known.length > 1 || known.some((site) => !site.on || siteName(site) !== name)
+    return Object.values(this.read().sites).some((site) => !site.on || siteName(site) !== name)
   }
 
   /** The sites the person turned off, whichever connector gives them now, and those that are on. */

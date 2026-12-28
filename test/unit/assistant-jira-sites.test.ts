@@ -43,7 +43,7 @@ interface World {
   mute: string[]
 }
 
-function rig({ marks: initial = {}, kept, over = {}, limits, full, ...given }: Partial<World> & { marks?: CheckMarks; kept?: JiraSitesState; over?: Partial<JiraCheckDeps>; limits?: () => number | null; full?: () => boolean } = {}) {
+function rig({ marks: initial = {}, kept, over = {}, limits, full, random = 0.5, ...given }: Partial<World> & { marks?: CheckMarks; kept?: JiraSitesState; over?: Partial<JiraCheckDeps>; limits?: () => number | null; full?: () => boolean; random?: number } = {}) {
   const world: World = { connectors: [connector(FIRST)], gives: { [FIRST]: [A] }, changes: {}, instead: {}, mute: [], ...given, ...(given.gives === undefined ? {} : { gives: { ...given.gives } }) }
   const clock = { now: T0 }
   const files = new Map<string | null, AttentionFile>()
@@ -55,7 +55,7 @@ function rig({ marks: initial = {}, kept, over = {}, limits, full, ...given }: P
   } }, () => clock.now)
   const sites = sitesOf()
   const marks = memoryCheckMarks(initial)
-  const scheduler = new CheckScheduler({ now: () => clock.now, settings: () => ({ assistantSchedule: { checks: { jira: { enabled: true, sleepOutsideWorkHours: false, intervalMinutes: 60 } } } }), marks, random: () => 0.5, ...(limits === undefined ? {} : { limits }), setTimer: () => undefined, clearTimer: () => undefined })
+  const scheduler = new CheckScheduler({ now: () => clock.now, settings: () => ({ assistantSchedule: { checks: { jira: { enabled: true, sleepOutsideWorkHours: false, intervalMinutes: 60 } } } }), marks, random: () => random, ...(limits === undefined ? {} : { limits }), setTimer: () => undefined, clearTimer: () => undefined })
   /** What each call was for: a site's id, or `list <connector>`, with the time it reads from. */
   const calls: string[] = []
   const since: Record<string, number> = {}
@@ -241,27 +241,25 @@ describe('a site that fails', () => {
     expect(sites.view().sites.map((each) => each.id)).toEqual([A.id])
   })
 
-  it('on a full disk no failure can be kept: the other site is asked all the same, and the first is not paid for every hour', async () => {
+  it('on a full disk no failure is kept there: the other site is asked all the same, and each failure counts until worfy ends', async () => {
     let full = false
-    const { calls, run, world } = await started({ ...TWO_SITES, full: () => full })
+    const { all, calls, run, sites, world } = await started({ ...TWO_SITES, full: () => full })
     full = true
-    world.instead = { [A.id]: refuse, [B.id]: refuse }
-    await run(T0 + HOUR)
-    expect(calls).toEqual([A.id, B.id])
     world.instead = { [A.id]: refuse }
-    const asked: boolean[] = []
-    for (let hour = 2; hour <= 5; hour++) {
-      await run(T0 + hour * HOUR, false)
-      asked.push(calls.includes(A.id))
-    }
-    expect(asked.filter(Boolean).length).toBeLessThan(4)
+    world.changes = { [B.id]: [change(B, 'OPS-8#created', T0 + 10 * MIN)] }
+    for (const hour of [1, 2]) await run(T0 + hour * HOUR)
+    expect([...calls].sort()).toEqual([A.id, B.id])
+    expect(textsOf(all())).toEqual(['OPS-8#created of birch.atlassian.net'])
+    // Else a site that fails would be paid for at every check.
+    expect(sites.targets([FIRST]).find((each) => each.id === A.id)).toMatchObject({ failures: 2, triedAt: T0 + 2 * HOUR })
   })
 
   it('two connectors that never name their sites: a check without a call is no good check', async () => {
-    const { calls, run, scheduler } = await started({ ...TWO_CONNECTORS, instead: { [`list ${FIRST}`]: refuse, [`list ${SECOND}`]: refuse } })
+    // Each check comes as early as it may, a little before either connector is to be tried again.
+    const { calls, run, scheduler } = await started({ ...TWO_CONNECTORS, random: 0, instead: { [`list ${FIRST}`]: refuse, [`list ${SECOND}`]: refuse } })
     for (let hour = 1; hour <= 3; hour++) await run(T0 + hour * HOUR)
     expect(scheduler.failures('jira')).toBe(4)
-    await run(T0 + 30 * HOUR, false)
+    for (let at = T0 + 3 * HOUR + 10 * MIN; scheduler.failures('jira') === 4 && at < T0 + 30 * HOUR; at += 10 * MIN) await run(at, false)
     expect(calls).toEqual([`list ${FIRST}`, `list ${SECOND}`])
     expect(scheduler.failures('jira')).toBe(5)
   })
