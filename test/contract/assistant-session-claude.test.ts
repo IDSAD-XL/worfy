@@ -10,10 +10,10 @@
 // and that `@path` in a prompt worfy writes brings no file with it, for the Chat, a wake and the single requests
 // (src/main/vendors/claude/attachments.ts), whose Claude Code is this same one.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { query, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolUseName } from '../../src/shared/assistant/app-tools'
@@ -323,8 +323,8 @@ describe('the Chat of the Assistant on the real Claude Code: one conversation (w
 
 describe('the Chat that may do everything, on the real Claude Code (worfy-polish ticket 556)', () => {
   /** A Chat with everything allowed, over a Project's folder of the test; the person answers through `questions`. */
-  async function fullChat(call: ScriptedToolUse | null = null) {
-    const c = await chat(call === null ? [] : [{ marker: 'Please do it', calls: [call] }])
+  async function fullChat(...calls: ScriptedToolUse[]) {
+    const c = await chat([{ marker: 'Please do it', calls }])
     const project = join(c.home, 'project')
     const questions = new ChatQuestions()
     mkdirSync(join(c.data, 'link'), { recursive: true })
@@ -337,9 +337,9 @@ describe('the Chat that may do everything, on the real Claude Code (worfy-polish
       over: () => questions.cancel(),
     }
     c.restart()
-    return Object.assign(c, { project, questions, result: () => JSON.stringify(c.standIn.toolResult(call?.id ?? '')) })
+    return Object.assign(c, { project, questions, result: (at = 0) => JSON.stringify(c.standIn.toolResult(calls[at]?.id ?? '')) })
   }
-  const tool = (name: string, input: Record<string, unknown>): ScriptedToolUse => ({ id: 'toolu_full_1', name, input })
+  const tool = (name: string, input: Record<string, unknown>, id = 'toolu_full_1'): ScriptedToolUse => ({ id, name, input })
 
   it("runs Bash without a question and has every tool of a Session, the user's skills and worfy's facts; a wake beside it has worfy-app alone", async () => {
     const c = await fullChat(tool('Bash', { command: 'echo made-by-$((40 + 2))', description: 'Print a word' }))
@@ -404,6 +404,36 @@ describe('the Chat that may do everything, on the real Claude Code (worfy-polish
     }
     expect(existsSync(join(c.project, 'build', 'kept.txt'))).toBe(true)
   }, ms(60_000))
+
+  it('gets rules of its own, and `gh` in a folder of a Project runs under the account of that Project; a wake keeps its rules', async () => {
+    const call = tool('Bash', { command: '', description: 'List the pull requests' })
+    const c = await fullChat(call, tool('Bash', { command: 'echo "in $PWD"', description: 'Say the folder' }, 'toolu_full_2'))
+    const bin = join(c.home, 'bin')
+    const log = join(c.home, 'gh.log').replaceAll('\\', '/')
+    mkdirSync(bin)
+    // A gh with one signed in account and a bin/profile that names it for the Project's folder alone.
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$1 $2" = "auth token" ]; then echo gho_TESTSENTINEL_"$4"; exit; fi\necho "$GH_TOKEN $*" >>"${log}"\necho listed\n`, { mode: 0o755 })
+    writeFileSync(join(c.home, 'profile.mjs'), `const at = process.argv.indexOf('-C') + 1\nif (!process.argv[at].includes('project')) process.exit(3)\nconsole.log('shop-org')\n`)
+    c.env = { PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`, CLAUDE_PROFILE_BIN: join(c.home, 'profile.mjs') }
+    c.plugin = PLUGIN
+    call.input.command = `cd '${c.project}' && gh pr list && command -v gh`
+    expect(await c.say('Please do it'), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(c.result()).toContain('listed')
+    expect(readFileSync(log, 'utf8')).toBe('gho_TESTSENTINEL_shop-org pr list\n')
+    // The token is the program's alone: not in what the model reads, nor in what worfy logs.
+    expect(JSON.stringify(c.standIn.requests()) + c.result() + c.logs.join()).not.toContain('gho_TESTSENTINEL')
+    // Each command starts in the Assistant's folder again.
+    expect(c.result(1)).toContain('worfy-assistant-cwd-')
+    const told = c.standIn.requests()[0]!.messages.join('\n')
+    expect(told).toContain('worfy Harness — assistant-chat rules')
+    expect(told).toContain('worfy Harness — common rules')
+    expect(told).not.toContain('worfy Harness — assistant rules')
+
+    expect(await c.wake()).toMatchObject({ outcome: 'answered' })
+    const wake = c.standIn.requests().at(-1)!.messages.join('\n')
+    expect(wake).toContain('worfy Harness — assistant rules')
+    for (const part of ['assistant-chat', 'common']) expect(wake).not.toContain(`worfy Harness — ${part} rules`)
+  }, ms(90_000))
 
   it('takes `@path` in what worfy writes as text, though its attachments are on', async () => {
     const c = await fullChat()

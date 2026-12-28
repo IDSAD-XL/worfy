@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
+import { CHAT_DOES_MORE, CHAT_LINE_TEXT, type AssistantView, type WindowItem } from '../../src/shared/assistant/window'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -142,6 +142,53 @@ describe('Chat is one conversation that goes on (worfy-polish ticket 371)', () =
     rerender(<AssistantPanel view={view({ conversation })} />)
     expect(screen.getByTestId('assistant-message').textContent).toBe('')
     screen.getByLabelText('Assistant is writing')
+  })
+})
+
+describe('the Chat that may do everything (worfy-polish ticket 556)', () => {
+  beforeEach(() => useAssistant.setState({ tab: 'chat' }))
+  const message = (id: string, text: string) => ({ id, at: NOW, who: 'assistant' as const, text, state: 'done' as const, reason: 'user' as const, rating: null })
+  const question: NonNullable<AssistantView['questions']>[number] = {
+    type: 'permission_request',
+    requestId: 'r-1',
+    toolUseId: 'toolu_1',
+    suggestions: [],
+    toolName: 'Bash',
+    subject: 'cd /work/shop/build && rm -rf *',
+    title: 'Claude wants to run a command',
+    description: 'Delete the build',
+    input: { command: 'cd /work/shop/build && rm -rf *' },
+    options: [
+      { id: 'o-allow', kind: 'allow', label: 'Allow' },
+      { id: 'o-deny', kind: 'deny', label: 'Deny' },
+    ],
+    blockedPath: null,
+  }
+
+  it('shows what Claude Code asks with the whole command, and sends the answer that was clicked', async () => {
+    ipc.invoke.mockResolvedValue({ ok: true, value: { answered: true } })
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [message('m1', 'Hello')], questions: [question] })} />)
+    const asked = screen.getByTestId('assistant-question')
+    expect(within(asked).getByTestId('permission-input').textContent).toContain('cd /work/shop/build && rm -rf *')
+    expect(within(asked).getAllByRole('button').map((each) => each.textContent)).toEqual(['Allow', 'Deny'])
+    await act(async () => fireEvent.click(within(asked).getByRole('button', { name: 'Deny' })))
+    expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.answer')).toEqual([['assistant.answer', { requestId: 'r-1', optionId: 'o-deny' }]])
+    rerender(<AssistantPanel view={view({ conversation: [message('m1', 'Hello')] })} />)
+    expect(screen.queryByTestId('assistant-question')).toBeNull()
+  })
+
+  it('says so when the question was over before the click', async () => {
+    ipc.invoke.mockResolvedValue({ ok: true, value: { answered: false } })
+    render(<AssistantPanel view={view({ questions: [question] })} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Allow' })))
+    expect(screen.getByRole('alert').textContent).toBe('This request is no longer open')
+  })
+
+  it('a note of worfy is no message of the Assistant and has no rating', () => {
+    render(<AssistantPanel view={view({ conversation: [message('m1', 'Hello'), { ...message('n1', CHAT_DOES_MORE), note: true }] })} />)
+    expect(screen.getByTestId('assistant-chat-note').textContent).toBe(CHAT_DOES_MORE)
+    expect(within(screen.getByTestId('assistant-chat-note')).queryAllByRole('button')).toEqual([])
+    expect(screen.getAllByTestId('assistant-message')).toHaveLength(1)
   })
 })
 
@@ -380,7 +427,7 @@ describe('the introduction in the section (worfy-assistant ticket 16)', () => {
     render(<AssistantPanel view={view({ on: false, offer: { owed: true, notice: false } })} />)
     const offer = screen.getByRole('region', { name: 'Meet Assistant' })
     expect(offer.textContent).toContain('It does')
-    expect(offer.textContent).toContain('It never')
+    expect(offer.textContent).toContain('On its own it never')
     expect(offer.textContent).toMatch(/uses your Claude Limits/u)
     expect(offer.textContent).not.toMatch(/[$€]|USD|price/iu)
     expect(offer.textContent).toContain('worfy asks once')

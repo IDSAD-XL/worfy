@@ -1,0 +1,71 @@
+#!/bin/sh
+# git of the Chat of worfy's Assistant: the real git, and for what may go to the network under the GitHub account of the
+# Project whose folder it works in (account.sh): git asks `gh auth git-credential` for the password, and gh answers with
+# GH_TOKEN. The folder is the one `-C`, `--git-dir` or `--work-tree` names, else the current one.
+#
+# The commands that never leave the machine run at once: the account costs two short processes. A command that is not
+# on that list, an alias too, is taken for one that may.
+shims=${0%/*}
+. "$shims/account.sh"
+worfy_program git "$shims" || {
+    echo 'worfy: git is not installed, or is not in PATH.' >&2
+    exit 127
+}
+
+folder=$PWD
+command=
+next=
+network=
+# The word after the command, for `git remote`.
+word=
+for argument in "$@"; do
+    if [ -n "$command" ]; then
+        word=$argument
+        break
+    fi
+    case $next in
+        folder)
+            case $argument in
+                /* | [A-Za-z]:*) folder=$argument ;;
+                *) folder=$folder/$argument ;;
+            esac
+            next=
+            continue
+            ;;
+        value)
+            next=
+            continue
+            ;;
+    esac
+    case $argument in
+        -C | --git-dir | --work-tree) next=folder ;;
+        --git-dir=/* | --work-tree=/*) folder=${argument#*=} ;;
+        --git-dir=* | --work-tree=*) folder=$folder/${argument#*=} ;;
+        -c | --namespace | --exec-path | --config-env | --super-prefix) next=value ;;
+        --version | --help | -v | -h) command=help ;;
+        -*) ;;
+        *) command=$argument ;;
+    esac
+done
+
+case $command in
+    '' | help | version | add | am | annotate | apply | bisect | blame | branch | cat-file | check-ignore | cherry | cherry-pick | clean | \
+        commit | commit-tree | config | describe | diff | diff-files | diff-index | diff-tree | for-each-ref | format-patch | gc | grep | \
+        hash-object | init | log | ls-files | ls-tree | merge | merge-base | merge-tree | mv | name-rev | notes | read-tree | rebase | reflog | reset | \
+        restore | rev-list | rev-parse | revert | rm | shortlog | show | show-ref | stash | status | switch | symbolic-ref | tag | update-index | \
+        update-ref | var | whatchanged | worktree | write-tree | checkout) ;;
+    remote)
+        case $word in
+            show | update | prune | set-head) network=1 ;;
+            *) network= ;;
+        esac
+        ;;
+    *) network=1 ;;
+esac
+if [ -n "$network" ]; then
+    git=$program
+    worfy_program gh "$shims" || program=
+    worfy_use_account "$folder" "$program"
+    program=$git
+fi
+exec "$program" "$@"

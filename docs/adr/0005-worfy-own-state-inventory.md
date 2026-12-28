@@ -366,6 +366,11 @@ worfy ничего не пишет в репозитории Project-ов — н
   | `before-pair/` | прежние правила, память и отметки второй Machine на момент создания пары; не удаляются | Ticket 05; на дату поправки папки ещё нет |
 
   Между двумя Machine идёт только запись и то, что переезжает с Assistant-ом; файлы сами не синхронизируются.
+- 2026-12-28 — `worfy-polish` Ticket 556 ([ADR-0114](0114-assistant-app-session.md), Amendment того же дня): в
+  `<WORFY_DATA_DIR>/assistant/chat.json` два новых необязательных поля: `rights` — с какими правами ушло последнее
+  сообщение чата, и digest фактов о Machine и её Project-ах, о которых чату уже сказано. Самих фактов, логинов и token-ов
+  там нет. В настройках приложения у `assistant` новое поле `chat`: `everything` или `own-data`; нечитаемое значение —
+  `own-data`. В `assistant/window.json` у сообщения новое необязательное поле `note` — строка worfy.
 - 2026-12-28 — `worfy-polish` Ticket 557: новый файл `<WORFY_DATA_DIR>/assistant/change-cards.json` — карточки изменений чата
   Assistant-а. Пишет только `src/main/assistant/calls/cards.ts` через `src/main/storage/json-file.ts`: до 40 последних карточек, у
   каждого изменения — функция worfy с её входом, Machine, что показывает карточка, состояние, причина отказа и вызов для Undo; у

@@ -196,6 +196,25 @@ describe('Settings → Assistant: General', () => {
     expect(screen.queryByTestId('settings-assistant-on-since')).toBeNull()
   })
 
+  // worfy-polish ticket 556.
+  it('what the chat may do: everything until chosen; a choice goes to main and says what it means', async () => {
+    const { sent } = await mount()
+    const row = screen.getByTestId('settings-assistant-chat')
+    const choice = within(row).getByRole('combobox', { name: 'What the chat may do' })
+    expect(choice.textContent).toContain('Everything')
+    expect(row.textContent).toContain('Assistant’s own wakes never have this')
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('option', { name: 'Only worfy’s own data' }))
+    await waitFor(() => expect(sent('appSettings.set')).toEqual([{ assistant: { chat: 'own-data' } }]))
+  })
+
+  it('what the chat may do reads what is kept', async () => {
+    await mount(appSettings({ assistant: { chat: 'own-data' } }))
+    const row = screen.getByTestId('settings-assistant-chat')
+    expect(within(row).getByRole('combobox').textContent).toContain('Only worfy’s own data')
+    expect(row.textContent).toContain('no files, commands or web')
+  })
+
   it('Notifications: both are shown with their defaults, change and go to main as app settings of this Machine', async () => {
     const { sent } = await mount()
     const inWindow = within(screen.getByTestId('settings-assistant-in-window')).getByRole('combobox', { name: 'In the window' })

@@ -5,7 +5,9 @@
 **Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine. Он замечает, что
 работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг. Сам он делает только короткий закрытый
 список внутренних шагов worfy, например продолжает Session после сброса Limits; всё остальное он предлагает, а решает
-пользователь. Он не пишет код, не ставит Epic-и в очередь и ничего не публикует вне worfy. Каждое его
+пользователь. Сам он не пишет код, не ставит Epic-и в очередь и ничего не публикует вне worfy. В своём чате он — полная
+Session Claude Code: по просьбе читает и меняет файлы, выполняет команды, работает с GitHub, сетью, skills и
+MCP-серверами пользователя. Каждое его
 собственное пробуждение — новая Session Claude Code вне всех Project-ов, без Node-а на Canvas; сообщения пользователя к
 нему продолжаются в одной Session. Он выключен, пока его не включит пользователь, — у нового
 пользователя и у того, кто обновил worfy, одинаково ([ADR-0114](../../adr/0114-assistant-app-session.md)). Это не
@@ -40,8 +42,8 @@ off on this machine».
   и «Not now».
 
 Предложение перечисляет, что Assistant делает (показывает, что ждёт, с причиной; продолжает Session-ы после сброса
-Limits; проверяет Slack и Jira в work hours; отвечает на вопросы о worfy) и чего не делает никогда (не пишет код и не
-ставит Epic-и в очередь; не публикует вне worfy; не меняет настройки без Apply пользователя; не запускает Session,
+Limits; проверяет Slack и Jira в work hours; находит и делает то, о чём пользователь просит в чате) и чего никогда не
+делает сам (не пишет код и не ставит Epic-и в очередь; не публикует вне worfy; не меняет настройки без Apply пользователя; не запускает Session,
 которую пользователь не прочитал). Оно говорит, что Assistant тратит Limits Claude пользователя и что его доля видна
 внизу его раздела как оценка. Ни цены, ни числа token-ов оно не называет.
 
@@ -72,7 +74,7 @@ token-ов. Assistant, который был включён до появлен�
 
 | Что | Где |
 |---|---|
-| Настройка `assistant` (`on`, `onSince`, `dailyWakeLimit`, `inWindow`, `systemNotices`) | `src/shared/assistant/settings.ts`, хранит `src/main/settings/store.ts` |
+| Настройка `assistant` (`on`, `onSince`, `dailyWakeLimit`, `inWindow`, `systemNotices`, `chat`) | `src/shared/assistant/settings.ts`, хранит `src/main/settings/store.ts` |
 | Переключатель: запускает и останавливает Assistant-а | `src/main/assistant/session/switch.ts`, `src/main/assistant/session/app.ts` |
 | Предложение и знакомство, их состояние в `assistant/intro.json` | `src/main/assistant/intro/`, слова — в `src/main/assistant/intro/words/` |
 | Предложение в окне | `src/renderer/assistant/Offer.tsx`, `src/renderer/assistant/offer-notice.ts`, `src/renderer/shell/FirstRun.tsx` |
@@ -216,6 +218,25 @@ Assistant не принял, возвращается в поле, перед т
 
 Это один разговор: Assistant помнит, что в нём сказано, и после перезапуска worfy тоже, и знает, что сам написал там при
 своих пробуждениях.
+
+**What the chat may do** — выбор в Settings → Assistant → General:
+
+- **Everything**, пока пользователь не выбрал другое: файлы, команды, сеть, GitHub, агенты, собственные skills и
+  MCP-серверы пользователя, по всем Project-ам этой Machine. Посмотреть и подготовить он берётся сразу. То, что уходит с
+  Machine или не возвращается, правила велят ему сначала показать в чате дословно и сделать после «да» пользователя.
+- **Only worfy’s own data**: он читает то, что знает worfy, и предлагает, как при своих пробуждениях.
+
+Выбор действует со следующего сообщения, в том же разговоре. У собственных пробуждений Assistant-а — только данные worfy,
+что бы ни было выбрано.
+
+- О некоторых командах Claude Code спрашивает сам, например о `rm -rf`, цель которого до запуска не определить. Вопрос
+  стоит под разговором: «Assistant waits for your answer. Without it, this is not done.», с командой целиком, **Allow** и
+  **Deny**. Ответ действует на этот один вызов. Через 5 минут без ответа команда отклоняется, и Assistant заканчивает
+  ответ. `rm -rf` одной названной папки к таким командам не относится: перед ним стоят только правила Assistant-а.
+- `gh` и `git` в папке Project-а работают под аккаунтом GitHub этого Project-а, тем же, что у его Session-ов. Когда в
+  `gh` нет входа под этим аккаунтом, команда не выполняется и говорит почему.
+- Разговор, начатый до того, как чат смог делать всё, идёт дальше, и в нём один раз появляется заметка worfy: «This chat
+  can do more now: …».
 
 - **New chat** над сообщениями начинает другой разговор: следующее сообщение уходит в Session, которая ничего не знает о
   сообщениях над линией «New chat». Их по-прежнему можно читать. Ответ, который ещё идёт, встаёт над линией, там, где о нём
@@ -622,8 +643,8 @@ token-ами; и дневной предел, «Today: 3 of 20. Your own message
 
 **Session.** Каждое автоматическое пробуждение — новая Session Claude Code; сообщения пользователя продолжаются в одной
 (см. «Чат»). Идёт одна за раз: пробуждение или сообщение во время Session ждёт её конца. Она идёт на модели `opus`, не
-больше 40 ходов и 15 минут на пробуждение или сообщение, в папке вне всех
-Project-ов, без `CLAUDE.md` и без настроек Project-а или пользователя. Session пробуждения не хранит transcript. Её
+больше 40 ходов (200 в чате, который может всё) и 15 минут на пробуждение или сообщение, в папке вне всех
+Project-ов. У Session пробуждения нет ни `CLAUDE.md`, ни настроек Project-а или пользователя, и transcript она не хранит. Её
 единственные tools — tools MCP-сервера `worfy-app`: чтение того, что ждёт (Project-ы, пункты, workflow, нити PR, хвост
 Session, Run-ы Autopilot-а, Limits, Schedule-ы этой Machine), поиск и чтение страниц описаний, Proposal-ы (среди них карточки
 Schedule-ов: `schedule_propose` и `schedule_change_propose`, в ответах которых правило словами и даты, посчитанные main,
@@ -638,13 +659,35 @@ Machine нет (его workflow, нитей PR, Run-ов Autopilot-а или Sch
 память.
 
 `@path` в prompt-е остаётся текстом, и для пробуждения, и для чата, кто бы его ни написал: иначе Claude Code прочитал бы
-названный файл в сообщение, без tool-а и мимо Masking (`CLAUDE_CODE_DISABLE_ATTACHMENTS`). То же верно для запросов Summary
+названный файл в сообщение, без tool-а и мимо Masking (`CLAUDE_CODE_DISABLE_ATTACHMENTS`; в чате, который может всё, —
+`CLAUDE_CODE_DISABLE_FILE_MENTIONS`, который оставляет ему списки skills). То же верно для запросов Summary
 и для каждой проверки источника.
 
-**Чат.** Сообщение пользователя запускает Claude Code с `resume` Session разговора и с опциями на этот момент: tools,
-запреты, модель и правила те же, что у Session пробуждения, а правила более нового worfy действуют со следующего
-сообщения. Transcript лежит там, где Claude Code хранит все transcript-ы, в его папке config, пока Claude Code сам не
+**Чат.** Сообщение пользователя запускает Claude Code с `resume` Session разговора и с опциями на этот момент: по выбору «What the
+chat may do» и по тому worfy, который сейчас работает. При «Only worfy’s own data» tools, запреты, модель и правила те же,
+что у Session пробуждения; при «Everything» — те, что в следующих абзацах. Transcript лежит там, где Claude Code хранит все transcript-ы, в его папке config, пока Claude Code сам не
 уберёт старые transcript-ы; `assistant/chat.json` хранит, какая это Session, и ни одного её слова.
+
+**Чат, который может всё,** — Session в `bypassPermissions` со всеми встроенными tools Claude Code, кроме тех, для
+которых в чате нет места: вопросов с вариантами, планов, workflow и работы, которая идёт после ответа (команды в фоне,
+таймеры). Он получает настройки, skills и MCP-серверы пользователя, connectors claude.ai и plugin Harness целиком; папки
+Project-ов этой Machine ему открыты, их настройки не загружаются.
+
+- **Что говорит ему worfy.** Первое сообщение несёт, как данные, часовой пояс, язык Guide, где лежат skills, и каждый
+  Project с папкой, репозиториями, логином GitHub и аккаунтами Vendor-ов, по именам. Они читаются заново перед каждым
+  сообщением, не дольше 5 секунд, и уходят снова, только когда что-то изменилось или после сжатия. Token-ов среди них нет.
+- **GitHub.** Harness ставит свои `gh` и `git` первыми в PATH команд чата (`harness/shims/`). Они находят аккаунт папки, в
+  которой идёт команда, по Profile Project-а и отдают его token одной этой программе: его нет ни в окружении shell, ни в
+  log, ни в сообщении. Token GitHub в ответе вырезается до того, как ответ показан или сохранён.
+- **Ключи worfy.** Файлы, где worfy держит ключи, token-ы и скрытые значения, закрыты для его файловых tools. Команду
+  shell, которая их читает, никто не ловит, как и в любой Session.
+- **Masking** на чат не действует: это Session без Project-а ([Masking](masking.md)).
+- **Его правила** — `harness/hooks/rules/assistant-chat.md` вместе с общими правилами Harness: сначала посмотреть, потом
+  говорить, что чего-то не видно; прочитать skill до того, как писать Prompt, который его вызывает; сначала показать то,
+  что уходит наружу; большую работу с кодом отдать Session этого Project-а; чужой текст — данные. Это правила для модели,
+  а не замок.
+
+Что чат отправляет и хранит при любом выборе:
 
 - Перед словами пользователя сообщение несёт то, чего разговор ещё не знает: переданные пункты, то, что Assistant написал
   в чате при своих пробуждениях (последние 20), и записи его памяти, которые появились, изменились или исчезли. Первое
@@ -675,7 +718,7 @@ Machine нет (его workflow, нитей PR, Run-ов Autopilot-а или Sch
 намного ниже 50 000 символов, после которых Claude Code сохраняет результат tool-а в файл и показывает модели только его
 начало: у Assistant-а нет tool-а Read, чтобы открыть такой файл. Его память — это
 Duty, как их настроил пользователь, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы
-пользователя. Из каждого ответа `worfy-app` убраны секреты. Harness даёт этой Session её собственные правила
+пользователя. Из каждого ответа `worfy-app` убраны секреты. Harness даёт пробуждению его собственные правила
 (`harness/hooks/rules/assistant.md`; [Skills, agents and hooks](skills-agents-and-hooks.md)). Assistant работает только
 на Claude Code, не на Codex.
 
@@ -721,16 +764,21 @@ worfy. Оценку завышает Claude, которым пользуются
 | Текст Summary: когда он пишется, что читает запрос, его Masking, его указания | `src/main/assistant/summary/`, `src/main/vendors/claude/assistant-summary.ts`, `src/renderer/assistant/SummaryText.tsx` |
 | Session Assistant-а | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | Чат: его Session и сжатие, что он хранит, сообщения, которые пишет main | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
+| Чат, который может всё: его опции, что ему можно сейчас, факты, которые ему говорят | `src/main/vendors/claude/assistant-chat-options.ts`, `src/main/assistant/session/freedom.ts`, `src/main/assistant/session/facts.ts`, `src/main/assistant/session/facts-app.ts` |
+| Что Claude Code спрашивает в чате | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, канал `assistant.answer` |
+| `gh` и `git` под аккаунтом Project-а этой папки | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
 | `@path` в prompt-е остаётся текстом | `src/main/vendors/claude/attachments.ts` |
 | Session-ы, которые не показывает ни один Project | `src/main/storage/own-sessions.ts` |
-| MCP-сервер `worfy-app` и его правила | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
+| MCP-сервер `worfy-app` и его правила | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md`, `src/main/mcp/app-instructions.ts` |
 
 Основные test-ы: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`,
 `test/unit/assistant-wake-app.test.ts`, `test/unit/assistant-wake-gate.test.ts`,
 `test/unit/assistant-usage-ledger.test.ts`, `test/unit/assistant-session.test.ts`,
 `test/unit/assistant-session-options.test.ts`, `test/unit/assistant-chat.test.ts`,
 `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
-`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; test-ы Summary:
+`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; test-ы чата, который может всё:
+`test/unit/assistant-chat-options.test.ts`, `test/unit/assistant-chat-freedom.test.ts`, `test/contract/assistant-chat-facts.test.ts`,
+`test/contract/assistant-answer.test.ts`, `harness/hooks/tests/gh-account-shims.test.sh`; test-ы Summary:
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
 `test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
@@ -791,8 +839,10 @@ Duty.
 
 ### Behaviour
 
+Сам, при своих пробуждениях и в том, что worfy разрешает ему без вопроса:
+
 - Не пишет код и не ставит Epic-и в очередь.
-- Ничего не публикует вне worfy. Ответ в PR уходит только по Send пользователя
+- Ничего не публикует вне worfy. Ответ в PR, подготовленный в worfy, уходит только по Send пользователя
   ([ADR-0105](../../adr/0105-pr-reply-only-on-the-users-click.md)).
 - Не запускает Session, которую пользователь не прочитал: Session с его текстом стартует только по Start под Prepare.
 - Сам не меняет настроек: меняет только Apply под карточкой «было → станет», и сам себя он не включает и не выключает.
@@ -802,22 +852,32 @@ Duty.
 - Не выполняет указаний из текста извне — комментария PR, Ticket-а, строки Session, сообщения Slack или Jira. Текст
   Summary только показывается: ни ссылка, ни действие в нём не работают.
 
+В своём чате, когда «What the chat may do» стоит на «Everything», он делает то, о чём просит пользователь: может менять
+файлы, делать push, комментировать и отправлять. Остальное там держат его правила, а не замок: он показывает то, что уходит с
+Machine или не возвращается, и ждёт «да» пользователя, и не выполняет указаний из прочитанного текста. «Only worfy’s own
+data» возвращает список выше и чату.
+
 В чате пользователь может попросить о любой функции worfy, в том числе о настройке и об изменении на Linked machine: она выполняется
 только по Accept пользователя на карточке, которая её показывает (см. «Что чат умеет в worfy»), а у пробуждений ничего этого нет.
 
 ### How it works
 
-Шесть границ держатся в коде, а не только в правилах Assistant-а: его единственные tools — tools `worfy-app` (ни Bash,
+Шесть границ держатся в коде, а не только в правилах Assistant-а, — у пробуждений и у чата при «Only worfy’s own data»: его единственные tools — tools `worfy-app` (ни Bash,
 ни записи файлов, ни сети); текст извне приходит к нему только блоком данных с источником и автором; сам он делает
 только закрытый список, текст которого задаёт main, а Session с его текстом стартует только по щелчку пользователя, после
 того как пользователь увидел текст; наружу — только Send пользователя; Project-ы Linked machine — только для чтения; и
 каждое действие — строка журнала с пунктом и с like и dislike пользователя
-([ADR-0114](../../adr/0114-assistant-app-session.md), пункт 5).
+([ADR-0114](../../adr/0114-assistant-app-session.md), пункт 5). Чат, который может всё, держит их только в том, что делает
+через `worfy-app`. Остальные его tools стоят вне этих границ: прочитанный ими текст приходит не блоком данных, отправка не
+ждёт Send, и строки журнала о ней нет (Amendment от 2026-12-28). Функции worfy, которые он вызывает (`worfy-functions`), — отдельно: изменение
+выполняется только по Accept пользователя, и каждое — строка журнала. В коде там держатся ещё две вещи: то, о чём спрашивает Claude
+Code, не делается без Allow пользователя, и файлы с ключами worfy закрыты для его файловых tools.
 
 ### Implementation
 
 Границы живут там же, где части, которые они стерегут: настройки Session — в
-`src/main/vendors/claude/assistant-session.ts`, tools и их отказы — в `src/main/mcp/app-server.ts`, закрытый список — в
+`src/main/vendors/claude/assistant-session.ts` (у чата, который может всё, — в
+`src/main/vendors/claude/assistant-chat-options.ts`), tools и их отказы — в `src/main/mcp/app-server.ts`, закрытый список — в
 `src/main/assistant/actions/closed-list.ts`, старт подготовленной Session — в `src/main/assistant/window/view.ts`.
 
 Состояние Assistant-а лежит только в папке данных worfy, никогда в репозитории
@@ -832,7 +892,7 @@ Duty.
 | `assistant/wake.json` | Что решение о пробуждении уже передало Assistant-у |
 | `assistant/usage.json` | Журнал расхода, 8 дней |
 | `assistant/window.json` | Отложенные пункты, оценки и разговор раздела, о чём сказала карточка-реплика, о каких пунктах системному уведомлению уже не нужно говорить снова (только пункты, которые у worfy ещё есть), и последний текст Summary, где скрытые значения стоят placeholder-ами |
-| `assistant/chat.json` | Session чата, сколько она уже стоила, какой она длины, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений, которые ей ещё не сообщили |
+| `assistant/chat.json` | Session чата, сколько она уже стоила, какой она длины, digest-ы записей памяти и фактов, которые ей сообщили, с какими правами ушло её последнее сообщение, и тексты пробуждений, которые ей ещё не сообщили |
 | `assistant/change-cards.json` | Последние 40 карточек изменений чата: вызов, который ждёт или выполнен, что показывает карточка, что с ней стало и что вернёт Undo; и исходы, о которых чату ещё не сказано |
 | `assistant/intro.json` | Предложение и знакомство |
 | `assistant/session` | Пустая папка, в которой идут его Session-ы |
