@@ -13,6 +13,9 @@ export const order = 20
 export const title = 'Health'
 export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'heart'
+/** The checks come from main (src/main/first-run/checks.ts), some of them born of a failure: the search knows them by name. */
+export const searchWords =
+  'checks setup sign-in Claude Code in the terminal Limits from terminal Windows version Architecture PowerShell git identity Git Bash gh node jq GitHub accounts access worfy version Harness plugin Plugin dependencies Harness scripts Old Harness in ~/.claude qmd models collections Codex sign-in Browser profile Linked machine Integration MCP sign-ins'
 
 const styles = {
   // Stays in sight while the rows scroll: the result of an action pressed far down shows here.

@@ -211,8 +211,9 @@ for (const [what, rev] of diffs) {
         // everything, so `--diff HEAD` compares with the empty tree (its id depends on the object format).
         if (rev === "HEAD" && !hasHead())
             args = [execFileSync(GIT, ["-C", dir, "hash-object", "-t", "tree", "--stdin"], { input: "", encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim()]
-        patch = git(["diff", "--no-color", "--no-ext-diff", "-U0", ...args])
-        names = git(["diff", "--name-only", "--diff-filter=ACR", ...args])
+        // Names as they are: git writes a name with a letter outside ASCII as "\320\242…" otherwise, and no trace is seen in it.
+        patch = git(["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-U0", ...args])
+        names = git(["diff", "--name-only", "-z", "--diff-filter=ACR", ...args]).split("\0").filter(Boolean)
     } catch (e) {
         die(2, `git diff ${args.join(" ")} failed: ${String(e.stderr || e.message).split("\n")[0]}`)
     }
@@ -227,7 +228,7 @@ for (const [what, rev] of diffs) {
     }
     const label = rev === "--cached" ? "index" : `diff ${rev}`
     inputs.push([label, added, true])
-    inputs.push([`${label} file names`, names.split("\n").filter(Boolean).map((f) => [f, f]), true])
+    inputs.push([`${label} file names`, names.map((f) => [f, f]), true])
 }
 if (!inputs.length) inputs.push(["stdin", asLines(fs.readFileSync(0, "utf8"))])
 

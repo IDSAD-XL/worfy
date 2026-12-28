@@ -22,7 +22,9 @@ order they were selected in. An Epic frame cannot be selected, so it never gets 
 The layer covers the main area of the window: the toolbar and the Canvas. The sidebar stays next to it and the footer
 under it, and both keep working, except their [View buttons](app-shell.md#view-buttons): those of the rail and of the
 footer are inert while focus mode is on, as the view under the layer is not seen. The version chip of the footer keeps
-working. With the sidebar hidden, the layer is the whole width of the window above the footer.
+working. ⌘B and the button of the bar hide the sidebar whole here, with its
+rail, while in the normal view it [collapses to the rail](app-shell.md#sidebar). With the sidebar hidden, the layer is the
+whole width of the window above the footer.
 
 Above the layer open the Command palette, the menus and dialogs of the sidebar, the Settings window and the Keyboard
 Shortcuts window. Toasts are above it too, and keep clear of the bar, the title bars of the tiles and the header of a Node
@@ -30,7 +32,7 @@ in a tile, apart from a Browser's.
 
 **The bar** takes the place of the toolbar and moves the window the same way. From left to right:
 
-- The button that hides and shows the sidebar, the same one as in the sidebar's strip and in the toolbar.
+- The button that hides and shows the sidebar, in the place where the toolbar has "Expand sidebar".
 - The title, "Focus · 1 node" or "Focus · 3 nodes".
 - The presets: Even, Main + side, Columns, Rows.
 - "Exit focus" with its key, Esc.
@@ -112,7 +114,7 @@ the press leaves focus mode and it stays open.
 |---|---|
 | ⌘↩ | Opens focus mode from the Canvas; it opens nothing more while focus mode is open |
 | Esc | Leaves, by the table above |
-| ⌘B | Hides or shows the sidebar |
+| ⌘B | Hides or shows the sidebar, with its rail |
 | ⌘K | Opens the Command palette above the layer |
 | ⌘F | Does nothing: the find bar of the Canvas does not open under the layer |
 | ⌘=, ⌘-, ⌘0 | Do nothing: the Canvas does not zoom unseen |
@@ -132,7 +134,7 @@ Note's field in a tile. The wheel does not pan or zoom it.
 | What was done to a Node in a tile | Stays, as on the Canvas |
 | A Terminal's size | The shell gets the size of the Canvas Node back |
 | A Browser's page | Back on its frame: the same page, with its history, scroll and typed text |
-| Whether the sidebar is shown | Saved, apart for the normal view and focus mode. Both answers outlive a restart and are the same in every window of the Machine |
+| Whether the sidebar is shown | Saved, apart for the normal view, where the sidebar is open or collapsed, and focus mode, where it is shown or hidden. Both answers outlive a restart and are the same in every window of the Machine |
 | The keyboard focus | Back where it was before opening. A focus that went to the sidebar meanwhile stays there, and it does not go back to a Canvas Node out of view, because React Flow would pan the Canvas to it |
 
 ### Windows

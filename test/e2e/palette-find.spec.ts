@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { canvasReady, launchApp } from './helpers'
+import { canvasReady, launchApp, toNewSessionNode } from './helpers'
 import { snapshotThemes } from './snapshots'
 import { catScript } from '../harness-node'
 
@@ -249,14 +249,15 @@ test('⌘K goes to a Ticket and runs commands as the buttons do; ⌘F finds word
     await input.press('Escape')
     await expect(palette).toHaveCount(0)
 
-    // "New session" from the palette: a Session Node, which answers through the fake agent.
+    // "New session" from the palette: it opens in the Session view, and its Node answers through the fake agent.
     await window.keyboard.press('ControlOrMeta+k')
     await input.fill('new session')
     await expect(options.first()).toHaveAttribute('data-command', 'new:session')
     await input.press('Enter')
+    await toNewSessionNode(window)
     await expect(sessionNodes).toHaveCount(1)
     const sessionNode = sessionNodes.first()
-    // The Canvas moves to the new Node (and has stopped moving before the next step).
+    // The palette's row of the Node moves the Canvas to it (and it has stopped moving before the next step).
     await expect.poll(() => offCenter(window, sessionNode)).toBeLessThan(3)
     await sessionNode.getByTestId('session-node-input').fill('first')
     await sessionNode.getByTestId('session-node-input').press('Enter')

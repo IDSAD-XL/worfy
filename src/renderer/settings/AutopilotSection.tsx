@@ -18,6 +18,7 @@ import { autopilotBudgetOf, autopilotRunOf, START_WINDOW_SAME_HOURS, type AppSet
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 68
@@ -37,6 +38,18 @@ const MODE_DESCRIPTIONS: Readonly<Record<RunMode, string>> = {
   'budget-aware': 'The daily budget of the Limits, with the reserve.',
   'start-window': 'New Waves start only between the times below; the daily budget too, when it is on.',
 }
+
+export const searchRows = {
+  mode: { label: MODE_LABEL, words: RUN_MODES.map((mode) => `${RUN_MODE_LABELS[mode]} ${MODE_DESCRIPTIONS[mode]}`).join(' ') },
+  from: { label: WINDOW_FROM_LABEL, description: 'Local time; the window may go across midnight.', words: 'night hours' },
+  to: { label: WINDOW_TO_LABEL, description: 'No new Wave starts from this hour on; a Wave in work is never cut.', words: 'night hours' },
+  budget: {
+    label: BUDGET_LABEL,
+    description:
+      "Spreads what is left of the week over the days until it resets. Once today's share is used, Autopilot starts no new Wave and continues the next day; a Wave in work is never cut.",
+  },
+  reserve: { label: RESERVE_LABEL, description: 'The share of the week Autopilot leaves for your work by hand.', words: 'budget Limits percent' },
+} satisfies SettingsRows
 
 const MODE_OPTIONS: SelectOption<RunMode>[] = RUN_MODES.map((mode) => ({ value: mode, label: RUN_MODE_LABELS[mode] }))
 
@@ -71,10 +84,10 @@ export default function AutopilotSection() {
 
   return (
     <>
-      <SettingRow label={MODE_LABEL} description={MODE_DESCRIPTIONS[mode]} testId="settings-autopilot-mode-row">
+      <SettingRow row={searchRows.mode} description={MODE_DESCRIPTIONS[mode]} testId="settings-autopilot-mode-row">
         <Select aria-label={MODE_LABEL} value={mode} options={MODE_OPTIONS} onChange={(next) => choose({ autopilotRun: { mode: next } })} data-testid="settings-autopilot-mode" />
       </SettingRow>
-      <SettingRow label={WINDOW_FROM_LABEL} description="Local time; the window may go across midnight." disabled={windowOff} testId="settings-autopilot-window-from-row">
+      <SettingRow row={searchRows.from} disabled={windowOff} testId="settings-autopilot-window-from-row">
         <Select
           aria-label={WINDOW_FROM_LABEL}
           value={String(from)}
@@ -84,7 +97,7 @@ export default function AutopilotSection() {
           data-testid="settings-autopilot-window-from"
         />
       </SettingRow>
-      <SettingRow label={WINDOW_TO_LABEL} description="No new Wave starts from this hour on; a Wave in work is never cut." disabled={windowOff} testId="settings-autopilot-window-to-row">
+      <SettingRow row={searchRows.to} disabled={windowOff} testId="settings-autopilot-window-to-row">
         <Select
           aria-label={WINDOW_TO_LABEL}
           value={String(to)}
@@ -94,14 +107,10 @@ export default function AutopilotSection() {
           data-testid="settings-autopilot-window-to"
         />
       </SettingRow>
-      <SettingRow
-        label={BUDGET_LABEL}
-        description="Spreads what is left of the week over the days until it resets. Once today's share is used, Autopilot starts no new Wave and continues the next day; a Wave in work is never cut."
-        testId="settings-autopilot-budget-row"
-      >
+      <SettingRow row={searchRows.budget} testId="settings-autopilot-budget-row">
         <SettingSwitch label={BUDGET_LABEL} checked={enabled} onChange={(next) => choose({ autopilotBudget: { enabled: next } })} testId="settings-autopilot-budget" />
       </SettingRow>
-      <SettingRow label={RESERVE_LABEL} description="The share of the week Autopilot leaves for your work by hand." disabled={reserveOff} testId="settings-autopilot-reserve-row">
+      <SettingRow row={searchRows.reserve} disabled={reserveOff} testId="settings-autopilot-reserve-row">
         <Select
           aria-label={RESERVE_LABEL}
           value={String(reservePercent)}

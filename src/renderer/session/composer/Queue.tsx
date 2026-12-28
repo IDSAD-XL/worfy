@@ -16,8 +16,7 @@ import type { ComposerItemProps } from './index'
 //
 // The list is a Popover of the kit (theme/kit/Popover.tsx, worfy-ui-kit ticket 10): the focus goes in when
 // it opens and back to the chip when it closes; Esc, a press elsewhere, a blur of the window and a switch
-// of the view close it. Esc that closes it does nothing else: the turn of the agent goes on (the message
-// field asks theme/open-layers.ts before it interrupts).
+// of the view close it.
 
 export const order = 20
 /** On the hint line (index.ts), with Interrupt: a turn and its queue take no room from the pickers. */

@@ -39,9 +39,11 @@
 // hands on to its hooks: there "product" or "assistant" prints rules/<kind>.md and "orchestrator" prints
 // nothing. The Session of the Assistant gets no "common" either: it has no tool but those of its own MCP
 // server, so the rules of reports, tests and the gate are text it pays for on each wake and never uses.
-// Its "compaction" is a part of its own, rules/compaction-assistant.md: it is a talk with the user, not work on a ticket.
-// In any other Session (no variable, or another value) "orchestrator" prints its part and "product" and
-// "assistant" print nothing. A part that is not for this Session prints nothing on stdout or
+// The chat of the Assistant that may do everything is WORFY_SESSION_KIND=assistant-chat: a full Session, so it gets
+// rules/assistant-chat.md and "common", and neither "assistant" nor "orchestrator".
+// The "compaction" of both is a part of its own, rules/compaction-assistant.md: a talk with the user, not work on a ticket.
+// In any other Session (no variable, or another value) "orchestrator" prints its part and "product", "assistant" and
+// "assistant-chat" print nothing. A part that is not for this Session prints nothing on stdout or
 // stderr: that is not a failure.
 //
 // The folder decides the form of "orchestrator". Where no project profile covers the session's folder — bin/profile
@@ -76,14 +78,15 @@ const TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 const LIMIT = 10000
 // The event whose hook output is plain text that joins the instructions of the compaction summary.
 const PRE_COMPACT = "PreCompact"
-// The variable and its values that make a Session a Product Session or the Session of the Assistant (the kinds
-// of Session worfy starts).
+// The variable and its values that make a Session a Product Session, the Session of the Assistant or its chat that may
+// do everything (the kinds of Session worfy starts).
 const KIND_VARIABLE = "WORFY_SESSION_KIND"
-const KINDS = ["product", "assistant"]
+const KINDS = ["product", "assistant", "assistant-chat"]
 // The form of the part orchestrator for a folder no project profile covers.
 const NO_PROFILE_PART = "orchestrator-no-profile"
-// The part "compaction" of the Session of the Assistant.
+// The part "compaction" of the Session of the Assistant and of its chat.
 const ASSISTANT_COMPACTION_PART = "compaction-assistant"
+const WITH_ASSISTANT_COMPACTION = ["assistant", "assistant-chat"]
 // The part that follows "common" for a Claude Code input only.
 const SHELL_PART = "shell-claude"
 // The part that follows "common", and the Subagents (`agent_type` of SubagentStart) that go without it.
@@ -97,8 +100,8 @@ const STATUS_MARKER = /^<!-- \/?status-block -->(\r?\n|$)/gm
 const STATUS_BY_APP_LINE = "worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one, even where a skill asks for it.\n"
 
 /**
- * Whether `part` is for a Session of this kind: product and assistant only in a Session of their kind,
- * orchestrator (in either form) only in a Session of neither, common in every Session but the Assistant's.
+ * Whether `part` is for a Session of this kind: product, assistant and assistant-chat only in a Session of their kind,
+ * orchestrator (in either form) only in a Session of none of them, common in every Session but the kind assistant.
  */
 function forThisSession(part) {
     const kind = process.env[KIND_VARIABLE]
@@ -120,7 +123,7 @@ function main() {
     if (part.includes("/") || part.includes("\\") || part.startsWith(".")) fail(`bad part name '${part}'`)
 
     const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))
-    let text = readPart(here, part === "compaction" && process.env[KIND_VARIABLE] === "assistant" ? ASSISTANT_COMPACTION_PART : part)
+    let text = readPart(here, part === "compaction" && WITH_ASSISTANT_COMPACTION.includes(process.env[KIND_VARIABLE]) ? ASSISTANT_COMPACTION_PART : part)
 
     let root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(here)
     if (!process.env.CLAUDE_PLUGIN_ROOT && process.platform === "win32") root = root.replaceAll("\\", "/")

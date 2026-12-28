@@ -60,7 +60,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { findAllValues, findOfDetectors, isPathUnder } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
-import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
+import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, spellingPattern, withoutClosingMarks } from '../../../shared/masking/words'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import { readAgain, refusedBySystem } from '../../storage/json-file'
@@ -595,11 +595,11 @@ function otherSpellings(type: ValueType, value: string): Spellings | null {
     case 'HOST':
     case 'NAME':
     case 'WORD': {
-      const oneWord = /^[\p{L}\p{N}_]+$/u.test(value)
-      if ((value.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
-      const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{N}_]*\\p{Lu})' : ''
-      const body = value.split(/\s+/).map(literal).join('\\s+')
-      return { as: 'WORD', form, pattern: wholeWord(`${capital}(?i:${body})`) }
+      const composed = value.normalize('NFC')
+      const oneWord = /^[\p{L}\p{N}_]+$/u.test(composed)
+      if ((composed.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
+      const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{M}\\p{N}_]*\\p{Lu})' : ''
+      return { as: 'WORD', form, pattern: wholeWord(`${capital}(?i:${spellingPattern(value).join('')})`) }
     }
     case 'CARD':
     case 'PHONE':
@@ -725,6 +725,8 @@ export class HistoryMasker {
     cwd: string,
     /** The detectors' settings, in Mask; null: the table alone; `unreadable`: no text is shown. */
     private readonly settings: MaskingSettings | null | 'unreadable',
+    /** Each spelling of a value gets a placeholder of its own (PlaceholderTable.spelled): what the reader answers is opened. */
+    private readonly spelled = false,
   ) {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
@@ -761,11 +763,12 @@ export class HistoryMasker {
   /**
    * `rest`, which stands behind the values of `followed` and may be the second half of a password, with each of those that
    * is looked for nowhere alone: `sunshine;Kq9` is hidden in a later text whole, though `sunshine` stays (worfy-polish ticket 512).
+   * Behind any of them when `rest` is short: such a one is looked for as a whole word, and glued to `Kq9x` it is none.
    */
   private withHeads(followed: ReadonlySet<string>, rest: string, placeholder: string): KnownValue[] {
     return [...followed].flatMap((each) => {
       const value = this.table.valueOf(each)
-      if (value === undefined || reachOf(this.table, each, value) !== 'nowhere') return []
+      if (value === undefined || (rest.length >= MIN_ANYWHERE && reachOf(this.table, each, value) !== 'nowhere')) return []
       const spelling = value + rest
       return [{ spelling, placeholder, others: null, asItIs: true, whole: spelling.length < MIN_ANYWHERE, head: { length: value.length, placeholder: this.table.first(each) } }]
     })
@@ -854,6 +857,8 @@ export class HistoryMasker {
         const found = text.slice(part.start, part.end)
         if (!this.exact.has(found)) this.table.placeholderFor(part.type, found)
       }
+      const type = this.spelled && this.table.valueOf(placeholder) !== value ? parsePlaceholder(placeholder)?.type : undefined
+      if (type !== undefined) placeholder = this.table.spelled(type, value)
       last = { end, placeholder }
       return [{ start, end, placeholder }]
     })

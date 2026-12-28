@@ -175,6 +175,7 @@ describe('Restart now', () => {
       from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' },
       harness: true,
       cause: 'update',
+      helper: { pid: 777, at: expect.any(String) as string },
       at: '2026-10-31T10:00:00.000Z',
     })
   })

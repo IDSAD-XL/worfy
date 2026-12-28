@@ -378,6 +378,13 @@ const CODEX_CANVAS_KEYS: Record<string, JsonValue> = {
   tools: { profile_propose: { approval_mode: 'approve' } },
 }
 
+/**
+ * What `mcp_servers.<an Integration>` has beyond its URL and token (worfy-polish ticket 544): the proxy waits for a tool
+ * of a service up to 10 minutes (CALL_TIMEOUT_MS, src/main/integrations/proxy.ts), and Codex waits that long and a
+ * minute more, as Claude Code does without being told. Codex's approvals of the calls stay as they are.
+ */
+const CODEX_INTEGRATION_KEYS: Record<string, JsonValue> = { tool_timeout_sec: 11 * 60 }
+
 /** The hosts the endpoint's URLs may name; the URLs name MCP_HTTP_HOST (src/main/mcp/http-server.ts). */
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost']
 
@@ -503,12 +510,13 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
     if (endpoint === null) return null
     const servers = [...given.map((each) => each.server), ...integrations.map((each) => each.server)]
     const grant = endpoint.grant(servers)
+    const byName = new Map(integrations.map((each) => [each.name, each]))
     const config: Record<string, JsonValue> = {}
     // One key per server, not the whole `mcp_servers` table: the user's own servers stay as they are.
     for (const server of servers) {
-      config[`mcp_servers.${server.name}`] = { url: grant.urls[server.name]!, bearer_token_env_var: MCP_TOKEN_ENV, ...(server.name === CANVAS_SERVER_NAME ? CODEX_CANVAS_KEYS : {}) }
+      const more = server.name === CANVAS_SERVER_NAME ? CODEX_CANVAS_KEYS : byName.has(server.name) ? CODEX_INTEGRATION_KEYS : {}
+      config[`mcp_servers.${server.name}`] = { url: grant.urls[server.name]!, bearer_token_env_var: MCP_TOKEN_ENV, ...more }
     }
-    const byName = new Map(integrations.map((each) => [each.name, each]))
     const attended = !request.unattended
     // Read at the start, as the Session's set is: the user's servers an Integration replaces, and — for a Session a
     // person is at — what tells an Integration turned on since (an unattended Session's set is fixed for the Wave).

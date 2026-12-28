@@ -130,6 +130,9 @@ export type IntegrationStatus = z.output<typeof integrationStatusSchema>
 export const integrationToolsSchema = z.union([z.literal('all'), z.literal('read-only'), z.array(z.string().min(1))])
 export type IntegrationTools = z.output<typeof integrationToolsSchema>
 
+/** What «Available to Autopilot» means: its tooltip, and the card of a change of it. */
+export const INTEGRATION_AUTOPILOT_HINT = 'Autopilot Sessions get this Integration only with this on. Autopilot never opens a sign-in window.'
+
 /** An Integration as a Project uses it, an entry of `integrations` in the Project's settings.json. */
 export const projectIntegrationSchema = z.object({
   id: integrationIdSchema,

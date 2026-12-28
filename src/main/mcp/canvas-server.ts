@@ -62,7 +62,7 @@ import {
   type ListedNode,
 } from '../../shared/canvas/tools'
 import { cardEditedBy, cardOfPath } from '../../shared/cards/last-editor'
-import { EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_KIND, SOURCE_NODE_KINDS, SUBAGENT_KIND, SUBAGENT_TREE_KIND, isSourceNodeId, isSubagentNodeId, shownOnCanvas } from '../../shared/layout/derived'
+import { EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_KIND, SOURCE_NODE_KINDS, SUBAGENT_KIND, SUBAGENT_TREE_KIND, isSourceNodeId, isSubagentNodeId, onThePlane } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { appAutopilotStarter, CONFIRM_WAIT_MS, type AutopilotStarter } from '../autopilot/chat-confirm'
@@ -242,6 +242,7 @@ const listed = (node: LayoutNode): ListedNode => ({
   h: node.h,
   hidden: node.hidden,
   locked: node.locked,
+  ...(node.pinned ? { pinned: true as const } : {}),
 })
 
 const noteTextOf = (node: LayoutNode): string => (typeof node.data.text === 'string' ? node.data.text : '')
@@ -318,7 +319,8 @@ function handlers(context: CanvasContext): Handlers {
   /** x/y as given, or a free place next to the calling Session's Node. */
   const place = (args: { x?: number | undefined; y?: number | undefined }, w: number, h: number): { x: number; y: number } => {
     if (args.x !== undefined && args.y !== undefined) return { x: args.x, y: args.y }
-    const visible = nodes().filter(shownOnCanvas)
+    // A pinned Node keeps pixels of the screen, not a place on the plane: it is no anchor and no obstacle (worfy-polish ticket 536).
+    const visible = nodes().filter(onThePlane)
     const sessionId = context.sessionId()
     const anchor = sessionId === null ? undefined : visible.find((node) => node.data.sessionId === sessionId)
     const spot = placeNear(visible, anchor ?? null, w, h)

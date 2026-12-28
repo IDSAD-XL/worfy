@@ -60,12 +60,16 @@ TOK_GH="gh""p_${A20}0123456789abcdef"
 TOK_PAT="github""_pat_11ABCDEFG0${A20}"
 TOK_SK="sk-""ant-api03-${A20}"
 TOK_AKIA="AK""IAABCDEFGHIJKLMNOP"
+TOK_ASIA="AS""IAABCDEFGHIJKLMNOP"
 TOK_XOX="xo""xb-1234567890-${A20}"
+TOK_XAPP="xa""pp-1-A0123456789-${A20}"
 TOK_JWT="ey""JhbGciOiJIUzI1NiJ9.ey""JzdWIiOiIxMjM0NTY3ODkwIn0.${A20}"
 TOK_PEM="-----BEGIN ""RSA PRIVATE KEY-----"
 TOK_BEARER="Bear""er ${A20}xyz"
+TOK_BEARER_LOWER="authoriz""ation: bear""er ${A20}xyz"
+TOK_BEARER_JSON="{\"Authoriz""ation\":\"bear""er ${A20}xyz\"}"
 ALL_VALUES=("$NAME" "$MAC_PATH" "$NAME/proj" "$HOST_LOCAL" "$HOST_TS" "$HOST_DESK" "$HOST_PC" "$HOST_MAC" "$TS_IP" "$DENY_WORD" "$OWN_HOST" "$UUID" "$EMAIL"
-    "$TOK_GH" "$TOK_PAT" "$TOK_SK" "$TOK_AKIA" "$TOK_XOX" "$TOK_JWT" "$TOK_BEARER" "${A20}xyz")
+    "$TOK_GH" "$TOK_PAT" "$TOK_SK" "$TOK_AKIA" "$TOK_ASIA" "$TOK_XOX" "$TOK_XAPP" "$TOK_JWT" "$TOK_BEARER" "${A20}xyz")
 
 # --- helpers --------------------------------------------------------------------------------------
 # rules_in <text> [<options JSON>] — the rule names privacy.findings gives for <text>, comma-separated.
@@ -142,9 +146,10 @@ expect_rule "UUID" "id $UUID" uuid
 expect_none "UUID of one digit" "00000000-0000-0000-0000-000000000000 44444444-4444-4444-8444-444444444444"
 expect_rule "email" "mail $EMAIL" email
 expect_none "noreply and example addresses" "noreply@anthropic.com 1+jdoe@users.noreply.github.com git@github.com jdoe@exam""ple.com a@mail.example.org react@18.3.1 icon_16x16@2x.png"
-for v in TOK_GH TOK_PAT TOK_SK TOK_AKIA TOK_XOX TOK_JWT TOK_PEM TOK_BEARER; do
+for v in TOK_GH TOK_PAT TOK_SK TOK_AKIA TOK_ASIA TOK_XOX TOK_XAPP TOK_JWT TOK_PEM TOK_BEARER TOK_BEARER_LOWER TOK_BEARER_JSON; do
     expect_rule "token $v" "key: ${!v}" token
 done
+expect_none "bearer as a word of a text" "the bearer responsibilities-of-the-role, authorization: bearer <token>, ASIAN-MARKETS xapp-1-short"
 expect_none "token stand-ins" "sk-ant-… ghp_… Bearer <token> a task-list feature/sk-learn-upgrade-for-models"
 
 # --- 4. mask and maskText ---------------------------------------------------------------------------

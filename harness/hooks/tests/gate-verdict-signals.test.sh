@@ -326,7 +326,7 @@ EOF
     at "status --porcelain" group:TERM "$R" node
     untouched "SIGTERM to the group in git status" 143 "$R" "$before"
     at "status --porcelain" child "$R" node
-    couldnt "git status ended by a signal the gate did not get" "$R" "$before" "git status --porcelain --no-renames -z was ended by the signal SIGTERM"
+    couldnt "git status ended by a signal the gate did not get" "$R" "$before" "git status --porcelain --untracked-files=all --no-renames -z was ended by the signal SIGTERM"
     # The git call that finds the worktree, before the gate has handlers: still not an answer. The
     # gate does not know the worktree yet, so it leaves no marker.
     at "rev-parse --show-toplevel" child "$R" node GATE_SCOPE=all

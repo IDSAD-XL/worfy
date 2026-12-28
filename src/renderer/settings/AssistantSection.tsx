@@ -1,7 +1,8 @@
 // Settings → Assistant (worfy-assistant tickets 15 and 25; owner's decisions 5, 7, 10, 17 and 20; stories 12–15, 17–20,
 // 34 and 35), after the prototype Card the owner accepted: four tabs.
 // - General: the switch of the Assistant on this Mac (off until turned on; on, only worfy's own duties work and each
-//   outside source is turned on by itself) with «On since …», the work hours (days, one window, the time zone), each
+//   outside source is turned on by itself) with «On since …», what the chat may do (worfy-polish 556), the work hours
+//   (days, one window, the time zone), each
 //   check of a source — on, interval, sleep outside work hours — with its failures in a row and Check now (ticket 22),
 //   and the notifications: the speech card in the window (urgent and batched, urgent only, none) and the system one.
 // - Duties: each duty on or off, its threshold, the Projects of this Machine it covers, the mode of each action (only
@@ -14,12 +15,22 @@
 // The switch, the work hours, the checks, the notifications and the daily limit are app settings of this Machine
 // (`assistant` and `assistantSchedule`); the rest is main's (useAssistantSettings.ts). The texts are English (docs/design/BRIEF.md).
 import { useState, type ReactElement } from 'react'
-import { DUTY_ACTION_MODES, type DutyActionMode } from '../../shared/assistant/duties'
+import { BUILTIN_DUTIES, DUTY_ACTION_MODES, type DutyActionMode } from '../../shared/assistant/duties'
 import { CHECK_KINDS, checkSettingsOf, workHoursOf, type CheckKind, type CheckSettings } from '../../shared/assistant/schedule/settings'
 import { DEFAULT_WORK_HOURS, machineTimeZone, WEEKDAYS, type WorkHours } from '../../shared/assistant/schedule/work-hours'
 import { ACTION_LABELS, CHECK_LABELS, intervalText, MODE_LABELS, minuteText } from '../../shared/assistant/settings-change'
 import type { AssistantSettingsView, SettingsCheck, SettingsDuty, UsagePeriodView } from '../../shared/assistant/settings-view'
-import { assistantOn, assistantOnSince, DAILY_WAKE_LIMIT_BOUNDS, dailyWakeLimitOf, inWindowOf, systemNoticesOf, type InWindowNotices } from '../../shared/assistant/settings'
+import {
+  assistantOn,
+  assistantOnSince,
+  chatRightsOf,
+  DAILY_WAKE_LIMIT_BOUNDS,
+  dailyWakeLimitOf,
+  inWindowOf,
+  systemNoticesOf,
+  type AssistantChatRights,
+  type InWindowNotices,
+} from '../../shared/assistant/settings'
 import type { AppSettingsPatch } from '../../shared/settings/app-settings'
 import { forgetRule } from '../assistant/useAssistant'
 import { useNow } from '../limits/useLimits'
@@ -31,6 +42,7 @@ import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
 import { failureLine, limitsWaitLine, onSinceText, timeText, tokensText } from './assistant-settings-format'
 import { checkNow, configureDuty, resumeDuty, setPauseAfter, useAssistantSettings } from './useAssistantSettings'
+import { useSettingsShown, type SettingsRow, type SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 45
@@ -48,6 +60,39 @@ const TABS: readonly { tab: SettingsTab; label: string }[] = [
   { tab: 'usage', label: 'Usage and limits' },
   { tab: 'memory', label: 'Memory' },
 ]
+
+const CHECK_WORDS = 'checks check source interval sleep outside work hours'
+
+const GENERAL_ROWS = {
+  on: { label: SWITCH_LABEL, words: 'turn on off' },
+  chat: { label: 'What the chat may do', words: 'rights access permissions full everything files commands web Masking' },
+  days: { label: 'Work days', description: 'Checks that sleep wait outside work hours. Urgent items still reach you.', words: 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday weekend' },
+  hours: { label: 'Work hours', words: 'quiet time from to' },
+  zone: { label: 'Time zone', words: 'UTC' },
+  slack: { label: CHECK_LABELS.slack, words: CHECK_WORDS },
+  jira: { label: CHECK_LABELS.jira, words: CHECK_WORDS },
+  'main-ci': { label: CHECK_LABELS['main-ci'], words: CHECK_WORDS },
+  inWindow: { label: 'In the window', description: 'A speech card next to the Assistant icon, one at a time.', words: 'notifications urgent batched none' },
+  system: { label: 'System notifications', description: 'Titled “worfy Assistant”, when worfy is not in front.', words: 'urgent' },
+} satisfies SettingsRows & Record<CheckKind, SettingsRow>
+
+const PAUSE_AFTER = { label: 'Pause a duty after', description: 'Ignored suggestions or dislikes in a row.', words: 'duties' } satisfies SettingsRow
+/** By the id of the duty; a rule of a Project is a duty too, which only the section itself knows. */
+const DUTY_ROWS: SettingsRows = Object.fromEntries(BUILTIN_DUTIES.map((duty) => [duty.id, { label: duty.title, words: 'duty duties threshold Projects mode' }]))
+
+const USAGE = { label: 'Assistant’s usage', words: 'tokens Limits estimate wakes today week' } satisfies SettingsRow
+const WAKE_LIMIT = { label: 'Daily limit of automatic wakes', words: 'usage budget a day' } satisfies SettingsRow
+const MEMORY = { label: 'Memory', words: 'rules dislikes delete' } satisfies SettingsRow
+
+export const searchRows: SettingsRows = { ...GENERAL_ROWS, pauseAfter: PAUSE_AFTER, ...DUTY_ROWS, usage: USAGE, wakeLimit: WAKE_LIMIT, memory: MEMORY }
+
+/** The tab each row stands on. */
+const TAB_ROWS: Readonly<Record<SettingsTab, readonly SettingsRow[]>> = {
+  general: Object.values(GENERAL_ROWS),
+  duties: [PAUSE_AFTER, ...Object.values(DUTY_ROWS)],
+  usage: [USAGE, WAKE_LIMIT],
+  memory: [MEMORY],
+}
 
 const DAY_NAMES: Readonly<Record<(typeof WEEKDAYS)[number], string>> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
 
@@ -71,6 +116,16 @@ const withCurrent = (values: readonly number[], current: number): number[] => [.
 
 const WINDOW_LABELS: Readonly<Record<string, string>> = { five_hour: '5-hour window', seven_day: 'weekly window' }
 
+const CHAT_RIGHTS_OPTIONS: readonly SelectOption<AssistantChatRights>[] = [
+  { value: 'everything', label: 'Everything' },
+  { value: 'own-data', label: 'Only worfy’s own data' },
+]
+/** What each choice means; both say when it holds. */
+const CHAT_RIGHTS_TEXT: Readonly<Record<AssistantChatRights, string>> = {
+  everything: 'Files, commands, the web, GitHub as each Project’s account, your skills and MCP servers. Assistant’s own wakes never have this. Masking does not work in this chat: what you write and what it reads goes to the model as it is. Holds from your next message.',
+  'own-data': 'It reads what worfy knows and proposes; no files, commands or web. Holds from your next message.',
+}
+
 const IN_WINDOW_OPTIONS: readonly SelectOption<InWindowNotices>[] = [
   { value: 'batched', label: 'Urgent and batched' },
   { value: 'urgent', label: 'Urgent only' },
@@ -91,7 +146,7 @@ function WorkHoursRows({ hours, choose }: { hours: WorkHours; choose: (hours: Wo
   }
   return (
     <>
-      <SettingRow label="Work days" description="Checks that sleep wait outside work hours. Urgent items still reach you." testId="settings-assistant-days">
+      <SettingRow row={GENERAL_ROWS.days} testId="settings-assistant-days">
         <span className="w-asst-set__days">
           {WEEKDAYS.map((day) => {
             const on = hours.days.includes(day)
@@ -111,14 +166,14 @@ function WorkHoursRows({ hours, choose }: { hours: WorkHours; choose: (hours: Wo
           })}
         </span>
       </SettingRow>
-      <SettingRow label="Work hours" description={others.length > 0 ? `Also ${others.map((each) => `${minuteText(each.from)}–${minuteText(each.to)}`).join(', ')}.` : 'A window may go across midnight.'}>
+      <SettingRow row={GENERAL_ROWS.hours} description={others.length > 0 ? `Also ${others.map((each) => `${minuteText(each.from)}–${minuteText(each.to)}`).join(', ')}.` : 'A window may go across midnight.'}>
         <span className="w-asst-set__inline">
           <Select aria-label="Work hours from" value={String(first.from)} options={minuteOptions(first.from)} onChange={(value) => setWindow('from', Number(value))} />
           <span className="w-asst-set__muted">to</span>
           <Select aria-label="Work hours to" value={String(first.to)} options={minuteOptions(first.to)} onChange={(value) => setWindow('to', Number(value))} />
         </span>
       </SettingRow>
-      <SettingRow label="Time zone">
+      <SettingRow row={GENERAL_ROWS.zone}>
         <Select
           aria-label="Time zone"
           value={hours.timeZone ?? ''}
@@ -139,10 +194,11 @@ function CheckRow({ kind, check, choose }: { kind: CheckKind; check: SettingsChe
   }
   const name = CHECK_LABELS[kind]
   const now = useNow()
+  const found = useSettingsShown().shows(GENERAL_ROWS[kind])
   const heldUntil = check?.waitsForLimits === true ? check.nextAt : null
   const change = (field: Partial<CheckSettings>): void => choose({ assistantSchedule: { checks: { [kind]: field } } })
   return (
-    <div className="w-asst-set__check" data-testid={`settings-assistant-check-${kind}`}>
+    <div className="w-asst-set__check" data-testid={`settings-assistant-check-${kind}`} data-setting={GENERAL_ROWS[kind].label} hidden={!found}>
       <div className="w-asst-set__check-row">
         <span className="w-asst-set__check-name">{name}</span>
         <Select aria-label={`${name} interval`} value={String(settings.intervalMinutes)} options={withCurrent(INTERVALS, settings.intervalMinutes).map((minutes) => ({ value: String(minutes), label: intervalText(minutes) }))} onChange={(value) => change({ intervalMinutes: Number(value) })} />
@@ -182,14 +238,16 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
   const onSince = useAppSettings(assistantOnSince)
   const inWindow = useAppSettings(inWindowOf)
   const systemNotices = useAppSettings(systemNoticesOf)
+  const chat = useAppSettings(chatRightsOf)
   const hours = useAppSettings(workHoursOf)
   // «today» or «yesterday» of «On since …» is read against the moment the section opened.
   const [openedAt] = useState(() => Date.now())
   const [problem, choose] = useChoose()
+  const { whole, shows } = useSettingsShown()
   const status = !on ? 'Off. worfy runs no part of it: no wake, no check of a source.' : view?.running === false ? 'On, but it has not started: worfy could not read the events of the Projects.' : 'On. Only worfy’s own duties work until you turn a source on below.'
   return (
     <>
-      <SettingRow label={SWITCH_LABEL} description={status} testId="settings-assistant-switch-row">
+      <SettingRow row={GENERAL_ROWS.on} description={status} testId="settings-assistant-switch-row">
         <span className="w-asst-set__inline">
           {/* Turned on before ticket 25 kept the time: no line then. */}
           {onSince === null ? null : (
@@ -200,19 +258,22 @@ function General({ view }: { view: AssistantSettingsView | null }): ReactElement
           <SettingSwitch label={SWITCH_LABEL} checked={on} onChange={(next) => choose({ assistant: { on: next } })} testId="settings-assistant-switch" />
         </span>
       </SettingRow>
+      <SettingRow row={GENERAL_ROWS.chat} description={CHAT_RIGHTS_TEXT[chat]} testId="settings-assistant-chat">
+        <Select aria-label={GENERAL_ROWS.chat.label} value={chat} options={CHAT_RIGHTS_OPTIONS} onChange={(value) => choose({ assistant: { chat: value } })} />
+      </SettingRow>
       <WorkHoursRows hours={hours} choose={(next) => choose({ assistantSchedule: { workHours: next } })} />
-      <div className="w-asst-set__group">Checks</div>
-      <p className="w-asst-set__note">Each source is off until you turn it on. Slack and Jira are read through your claude.ai connectors.</p>
+      {shows(...CHECK_KINDS.map((kind) => GENERAL_ROWS[kind])) ? <div className="w-asst-set__group">Checks</div> : null}
+      {whole ? <p className="w-asst-set__note">Each source is off until you turn it on. Slack and Jira are read through your claude.ai connectors.</p> : null}
       <div data-testid="settings-assistant-checks">
         {CHECK_KINDS.map((kind) => (
           <CheckRow key={kind} kind={kind} check={view?.checks.find((each) => each.kind === kind)} choose={choose} />
         ))}
       </div>
-      <div className="w-asst-set__group">Notifications</div>
-      <SettingRow label="In the window" description="A speech card next to the Assistant icon, one at a time." testId="settings-assistant-in-window">
+      {shows(GENERAL_ROWS.inWindow, GENERAL_ROWS.system) ? <div className="w-asst-set__group">Notifications</div> : null}
+      <SettingRow row={GENERAL_ROWS.inWindow} testId="settings-assistant-in-window">
         <Select aria-label="In the window" value={inWindow} options={IN_WINDOW_OPTIONS} onChange={(value) => choose({ assistant: { inWindow: value } })} />
       </SettingRow>
-      <SettingRow label="System notifications" description="Titled “worfy Assistant”, when worfy is not in front." testId="settings-assistant-system-notices">
+      <SettingRow row={GENERAL_ROWS.system} testId="settings-assistant-system-notices">
         <span className="w-asst-set__inline">
           <span className="w-asst-set__muted">Urgent only, in work hours</span>
           <SettingSwitch label="System notifications" checked={systemNotices} onChange={(next) => choose({ assistant: { systemNotices: next } })} testId="settings-assistant-system-notices-switch" />
@@ -273,8 +334,10 @@ function DutyProjects({ duty, projects }: { duty: SettingsDuty; projects: Assist
 }
 
 function DutyCard({ duty, projects }: { duty: SettingsDuty; projects: AssistantSettingsView['projects'] }): ReactElement {
+  const { whole, shows } = useSettingsShown()
+  const row = DUTY_ROWS[duty.id]
   return (
-    <article className="w-asst-set__duty" data-paused={duty.paused === null ? undefined : ''} data-testid={`settings-assistant-duty-${duty.id}`}>
+    <article className="w-asst-set__duty" data-setting={row?.label} hidden={!(whole || (row !== undefined && shows(row)))} data-paused={duty.paused === null ? undefined : ''} data-testid={`settings-assistant-duty-${duty.id}`}>
       <div className="w-asst-set__duty-head">
         <SettingSwitch label={duty.title} checked={duty.enabled} onChange={(next) => void configureDuty(duty.id, { enabled: next })} />
         <div className="w-asst-set__duty-name">
@@ -333,10 +396,11 @@ function DutyCard({ duty, projects }: { duty: SettingsDuty; projects: AssistantS
 }
 
 function Duties({ view }: { view: AssistantSettingsView }): ReactElement {
+  const { whole } = useSettingsShown()
   return (
     <>
-      <p className="w-asst-set__note">Each duty has a trigger, a scope, a mode for each of its actions and counters. A rule of one Project lives in that Project’s settings.</p>
-      <SettingRow label="Pause a duty after" description="Ignored suggestions or dislikes in a row.">
+      {whole ? <p className="w-asst-set__note">Each duty has a trigger, a scope, a mode for each of its actions and counters. A rule of one Project lives in that Project’s settings.</p> : null}
+      <SettingRow row={PAUSE_AFTER}>
         <Select aria-label="Pause a duty after" value={String(view.pauseAfter)} options={withCurrent([3, 5, 10, 20], view.pauseAfter).map((count) => ({ value: String(count), label: `${count} in a row` }))} onChange={(value) => void setPauseAfter(Number(value))} />
       </SettingRow>
       {view.duties.map((duty) => (
@@ -349,6 +413,7 @@ function Duties({ view }: { view: AssistantSettingsView }): ReactElement {
 function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
   const [range, setRange] = useState<'day' | 'week'>('day')
   const limit = useAppSettings(dailyWakeLimitOf)
+  const found = useSettingsShown().shows(USAGE)
   const [problem, choose] = useChoose()
   const period: UsagePeriodView = view.usage[range]
   const rows: { label: string; detail: string; tokens: number }[] = [
@@ -359,7 +424,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
   ]
   return (
     <>
-      <div className="w-asst-set__usage" data-testid="settings-assistant-usage">
+      <div className="w-asst-set__usage" data-testid="settings-assistant-usage" data-setting={USAGE.label} hidden={!found}>
         <div className="w-asst-set__group w-asst-set__inline">
           Assistant’s usage
           <span className="w-asst-set__range" role="group" aria-label="Period">
@@ -404,7 +469,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
         ) : null}
         <p className="w-asst-set__note">Tokens are counted for every call: Assistant Sessions, each check of a source and each text of Summary. The shares of the Limits are estimates: worfy sees only the whole percentage of each window. The week’s share comes from the Limits ledger, which counts every response on this Machine, the terminal’s too; until the ledger has an estimate, and for the other windows, it is worked out from the Assistant’s own cost.</p>
       </div>
-      <SettingRow label="Daily limit of automatic wakes" description={`Today: ${view.wakesToday} of ${limit}. Your own messages do not count. Ten updates of the text in Summary count as one wake for the text only; they never hold back a wake.`} testId="settings-assistant-wake-limit">
+      <SettingRow row={WAKE_LIMIT} description={`Today: ${view.wakesToday} of ${limit}. Your own messages do not count. Ten updates of the text in Summary count as one wake for the text only; they never hold back a wake.`} testId="settings-assistant-wake-limit">
         <Select
           aria-label="Daily limit of automatic wakes"
           value={String(limit)}
@@ -422,10 +487,10 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
 }
 
 function Memory({ view }: { view: AssistantSettingsView }): ReactElement {
-  if (view.rules.length === 0) return <p className="w-asst-set__note">No rules yet. A dislike on an item writes one here.</p>
+  if (view.rules.length === 0) return <p className="w-asst-set__note" data-setting={MEMORY.label}>No rules yet. A dislike on an item writes one here.</p>
   return (
     <>
-      <p className="w-asst-set__note">Rules the Assistant wrote from your dislikes. It follows them; delete one and its items show again.</p>
+      <p className="w-asst-set__note" data-setting={MEMORY.label}>Rules the Assistant wrote from your dislikes. It follows them; delete one and its items show again.</p>
       {view.rules.map((rule) => (
         <div key={rule.id} className="w-asst-set__rule" data-testid="settings-assistant-rule">
           <span>{rule.text}</span>
@@ -441,10 +506,15 @@ function Memory({ view }: { view: AssistantSettingsView }): ReactElement {
 export default function AssistantSection() {
   const view = useAssistantSettings()
   const [tab, setTab] = useState<SettingsTab>('general')
+  // A search leaves the tabs with something found, and goes to the first of them when the one on screen has nothing.
+  const { shows } = useSettingsShown()
+  const tabs = TABS.filter((each) => shows(...TAB_ROWS[each.tab]))
+  const first = tabs[0]?.tab
+  if (first !== undefined && !tabs.some((each) => each.tab === tab)) setTab(first)
   return (
     <Tabs value={tab} onValueChange={setTab} className="w-asst-set">
       <TabList className="w-asst-set__tabs" aria-label="Assistant settings">
-        {TABS.map((each) => (
+        {tabs.map((each) => (
           <Tab key={each.tab} value={each.tab}>
             {each.label}
           </Tab>

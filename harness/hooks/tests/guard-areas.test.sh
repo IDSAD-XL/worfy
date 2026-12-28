@@ -103,6 +103,141 @@ if [ -z "$WINDOWS" ]; then
     E=()
 fi
 
+# --- the default Workflow folder of a Silent project ----------------------------------------------------------------
+# <Harness home>/projects/<name>/workflow/ is where agents write tickets, specs and prototypes; the profile, the rules and
+# the registry beside it stay closed, by any spelling of their paths.
+W="$T/hh/projects/shop/workflow"
+mkdir -p "$W/tickets" "$T/hh/projects/shop/map" "$T/hh/gate"
+printf '{}\n' >"$T/hh/projects/shop/profile.json"
+expect "Workflow folder: Write -> allow" allow "$(write "$W/tickets/01-x.md")"
+expect "Workflow folder: Edit -> allow" allow "$(edit "$W/tickets/01-x.md")"
+expect "Workflow folder: Codex apply_patch -> allow" allow "$(patch "*** Begin Patch
+*** Add File: $W/tickets/02-y.md
++x
+*** End Patch")"
+expect "Workflow folder of a project whose folder is not there yet: Write -> allow" allow "$(write "$T/hh/projects/new/workflow/spec.md")"
+while IFS= read -r cmd; do
+    expect "Workflow folder: $cmd -> allow" allow "$(bash_ "${cmd//@W/$W}")"
+done <<'CASES'
+mkdir -p @W/tickets/02
+mkdir -p @W
+cat > @W/tickets/02.md <<'EOF'
+echo x >> "$HARNESS_HOME/projects/shop/workflow/notes.md"
+cp a.ts @W/tickets/ && mv @W/tickets/a.ts @W/a.ts
+rm -rf @W/tickets/old
+cd @W && mkdir -p tickets && echo x > tickets/03.md
+cd @W && (cd tickets && ls) && echo x > spec.md
+cd @W/tickets && echo x > ../spec.md
+pushd @W && echo x > a.md && popd
+cd @W && for f in a b; do echo x > $f.md; echo x > c.md; done
+rm -f @W/.tmp*
+echo x > @W/tickets/../spec.md
+touch @W/{spec,plan}.md
+rm -f @W/tickets/*.md
+sed -i s/a/b/ @W/tickets/0?-x.md
+git -C @W add -A
+CASES
+E=(-u WORFY_UNATTENDED)
+expect "Workflow folder: a manual Session is not asked -> allow" allow "$(write "$W/spec.md")"
+expect "beside it a manual Session is asked -> ask" ask "$(write "$T/hh/projects/shop/profile.json")"
+E=()
+while IFS= read -r cmd; do
+    c="${cmd//@P/$T/hh/projects/shop}"; c="${c//@H/$T/hh}"
+    rule "beside the Workflow folder: $cmd -> deny by harness-home" harness-home "$(bash_ "$c")"
+done <<'CASES'
+echo x > @P/profile.json
+echo x > @P/rules.md
+echo x > @P/map/workflow
+echo x > @P/workflow-old/x
+echo x > @P/x/workflow/y
+echo x > @H/workflow/x
+echo x > @H/projects/workflow
+echo x > @H/gate/config.json
+echo x > @H/user.json
+mkdir -p @H/projects/other
+echo x > @P/workflow/../profile.json
+echo x > @P/workflow/tickets/../../rules.md
+cd @P/workflow && echo x > ../profile.json
+cd @P && (cd workflow && ls) && echo x > profile.json
+cd @P; pushd workflow; popd; echo x > profile.json
+cd @P && cd workflow && cd - && echo x > profile.json
+cd @P; cd workflow | cat; echo x > profile.json
+cd @P; cd workflow & echo x > profile.json
+cd @P; { cd workflow; ls; } | cat; echo x > profile.json
+cd @P; cd workflow/none; echo x > profile.json
+cd @P; cd "workflow/$NONE"; echo x > profile.json
+cd @P; cd workflow; ln profile.json @P/../copy
+cd "@P/workflow/$NONE"; echo x > profile.json
+cd @P/workflow/tickets; for i in 1 2; do cd ..; done; echo x > profile.json
+up() { cd ..; }; cd @P/workflow/tickets; up; up; echo x > profile.json
+rm -f @P/workflow/.*/profile.json
+echo x > @P/workflow/.?/profile.json
+echo x > @P/workflow/../../../gate/config.json
+touch @P/workflow/{spec.md,../profile.json}
+touch @P/{workflow/a,profile.json}
+touch @P/workflow/{a,{b,../rules.md}}
+rm -rf @P/workflow
+rm -rf @P
+mv @P/workflow @P/gone
+rm -rf @P/workflow/../map
+rm -f @P/workflow/*/../../profile.json
+rm -f @P/workflow/**/x
+rm -f @P/workflow/*a*b*c*d*e/x
+ln -s ../profile.json @P/workflow/link
+ln -s @P @P/workflow/link
+CASES
+if [ -z "$WINDOWS" ]; then
+    E=(-u HARNESS_HOME)
+    rule "a cd into the Workflow folder that may fail in ~/.claude -> deny by claude-home" claude-home "$(bash_ 'cd ~/.claude && cd worfy-harness/projects/shop/workflow; echo x > settings.json')"
+    expect "a cd by the full path of that folder -> allow" allow "$(bash_ 'cd ~/.claude/worfy-harness/projects/shop/workflow && echo x > settings.json')"
+    E=()
+fi
+for f in profile.json rules.md workflow/../profile.json workflow/tickets/../../rules.md; do
+    rule "Write of projects/shop/$f -> deny by harness-home" harness-home "$(write "$T/hh/projects/shop/$f")"
+done
+rule "Codex apply_patch of the profile -> deny by harness-home" harness-home "$(patch "*** Begin Patch
+*** Update File: $W/../profile.json
+@@
+-x
++y
+*** End Patch")"
+for f in .git/hooks/pre-commit .git/config; do rule "Workflow folder: $f stays closed -> deny by git-files" git-files "$(write "$W/$f")"; done
+if [ -n "$FOLDS" ]; then
+    expect "Workflow folder in another letter case, the same folder here -> allow" allow "$(write "$T/hh/Projects/shop/Workflow/spec.md")"
+    rule "the profile in another letter case -> deny by harness-home" harness-home "$(write "$T/hh/Projects/shop/Workflow/../Profile.json")"
+else
+    rule "Workflow in another letter case is another folder on Linux -> deny by harness-home" harness-home "$(write "$T/hh/projects/shop/Workflow/spec.md")"
+fi
+if ln -s "$T/hh/projects/shop" "$W/up" 2>/dev/null && [ -L "$W/up" ]; then
+    rule "a link in the Workflow folder to the folder above -> deny by harness-home" harness-home "$(write "$W/up/profile.json")"
+    rule "that link by a pattern -> deny by harness-home" harness-home "$(bash_ "touch $W/u*/profile.json")"
+    ln -s "$T/hh/projects/shop/rules.md" "$W/new.md"
+    rule "a link to a file that is not there yet -> deny by harness-home" harness-home "$(write "$W/new.md")"
+    rule "that link by a pattern -> deny by harness-home" harness-home "$(bash_ "tee $W/n[a-f]w.md")"
+    ln -s "$T/hh/projects/fresh" "$W/dir"
+    rule "a link to a folder that is not there yet -> deny by harness-home" harness-home "$(bash_ "mkdir -p $W/dir/x")"
+    ln -s new.md "$W/chain.md"
+    rule "a link to such a link -> deny by harness-home" harness-home "$(write "$W/chain.md")"
+    ln -s loop.md "$W/loop.md"
+    expect "a link to itself, which no write goes through -> an answer" allow "$(write "$W/loop.md")"
+    mkdir -p "$T/hh/projects/moved" "$T/hh/projects/away" "$T/wf-elsewhere"
+    ln -s "$T/hh/projects/shop" "$T/hh/projects/moved/workflow"
+    rule "a folder workflow that is a link to a project's folder -> deny by harness-home" harness-home "$(write "$T/hh/projects/moved/workflow/profile.json")"
+    ln -s "$T/wf-elsewhere" "$T/hh/projects/away/workflow"
+    expect "a folder workflow that is a link out of the Harness home -> allow" allow "$(write "$T/hh/projects/away/workflow/spec.md")"
+    ln -s "$W" "$T/wf-link"
+    expect "the Workflow folder by a link from outside -> allow" allow "$(write "$T/wf-link/spec.md")"
+    rule "the profile past such a link and .. -> deny by harness-home" harness-home "$(bash_ "echo x > $T/wf-link/../profile.json")"
+fi
+if [ -z "$WINDOWS" ]; then
+    E=(-u HARNESS_HOME)
+    expect "the Workflow folder in the default Harness home, inside ~/.claude -> allow" allow "$(bash_ 'mkdir -p ~/.claude/worfy-harness/projects/shop/workflow/tickets && echo x > ~/.claude/worfy-harness/projects/shop/workflow/tickets/01.md')"
+    rule "the profile there -> deny by harness-home" harness-home "$(bash_ 'echo x > ~/.claude/worfy-harness/projects/shop/workflow/../profile.json')"
+    E=(-u HARNESS_HOME CODEX_HOME="$HOME/.claude/worfy-harness/projects/shop/workflow/codex")
+    rule "another protected folder inside the Workflow folder stays one -> deny by codex-home" codex-home "$(write "$HOME/.claude/worfy-harness/projects/shop/workflow/codex/auth.json")"
+    E=()
+fi
+
 # --- a Project in a cloud folder of ~/Library --------------------------------------------------------------------------
 # macOS keeps the folders of Dropbox, Google Drive and OneDrive in ~/Library/CloudStorage and iCloud Drive in
 # ~/Library/Mobile Documents: the Project the Session works in and its worktrees are open there, all else stays closed.
@@ -318,6 +453,47 @@ for cmd in 'ln -s ../node_modules build/nm' "ln -s ../.ssh $T/elsewhere/s2" 'ln 
     expect "a link to no area: $cmd -> allow" allow "$(bash_ "$cmd")"
 done
 
+# --- the patterns of a case run nothing, the commands after them do ------------------------------------------------
+while IFS= read -r cmd; do
+    expect "case: $cmd -> allow" allow "$(bash_ "$cmd")"
+done <<'CASES'
+case "$x" in security) echo a;; esac
+case "$x" in (security) echo a;; esac
+case $x in a|sudo) echo a;; crontab|b) echo b;; esac
+case x in a) echo a;& security) echo b;;& sudo) echo c;; esac
+case x in a) case y in sudo) ls;; esac;; security) ls;; esac
+for l in a b; do case $l in security) echo 1;; *) echo 2;; esac; done
+grep -n case docs/security
+echo case in security
+git commit -m "case x in security) y"
+CASES
+rule "case: a sudo in a case of several lines -> deny by os-settings" os-settings "$(bash_ 'case $x in
+  security)
+    sudo true
+    ;;
+esac')"
+expect "case: a multi-line case with a pattern security -> allow" allow "$(bash_ 'case $x in
+  security)
+    echo a
+    ;;
+  sudo | launchctl) echo b ;;
+esac')"
+while IFS= read -r cmd; do
+    rule "case: $cmd -> deny by os-settings" os-settings "$(bash_ "$cmd")"
+done <<'CASES'
+case x in x) sudo true;; esac
+case x in (x) sudo true;; esac
+case x in a) echo a;; x) sudo true;; esac
+case x in a|b) echo a; sudo true;; esac
+case x in a) echo a;; esac; sudo true
+case x in a) echo a;; esac && sudo true
+case x in esac; sudo true
+case x in a) case y in b) echo;; esac; sudo true;; esac
+case x in a) case y in b) echo;; esac;; x) sudo true;; esac
+case x in a) (sudo true);; esac
+\case x in sudo true; sudo true
+echo case x in; sudo true
+CASES
 # --- the writes behind a wrapper, of a download, of tar --------------------------------------------------------------
 rule "timeout 5 tee ~/.zshrc -> deny" shell-rc "$(bash_ 'echo x | timeout 5 tee ~/.zshrc')"
 rule "xargs rm -rf ~/.ssh -> deny" ssh "$(bash_ 'echo | xargs rm -rf ~/.ssh')"

@@ -208,6 +208,28 @@ async function view(state: AcceptanceState, answers: Answers = {}, shown = true)
   await screen.findAllByTestId('acceptance-group')
 }
 
+describe('a Project whose Tickets could not be read (worfy-polish ticket 543)', () => {
+  const unread = [{ projectId: 'docs-0000000b', projectName: 'docs', reason: 'epic-status took more than 60 s' }]
+  const said = 'The Tickets of docs could not be read: epic-status took more than 60 s'
+
+  it('is named with the reason in place of "No check waits for you"; once it is read, the words are true', async () => {
+    preload({ ...queue({}), unread })
+    const { AcceptanceView } = await import('../../src/renderer/acceptance/AcceptanceView')
+    render(<AcceptanceView />)
+    expect((await screen.findByTestId('acceptance-unread')).textContent).toBe(said)
+    expect(screen.queryByTestId('acceptance-empty')).toBeNull()
+    act(() => main.emit('acceptance.changed', queue({})))
+    expect(screen.getByTestId('acceptance-empty')).toBeTruthy()
+    expect(screen.queryByTestId('acceptance-unread')).toBeNull()
+  })
+
+  it('is named above the checks of the other Projects', async () => {
+    await view({ ...FULL, unread })
+    expect(screen.getByTestId('acceptance-unread').textContent).toBe(said)
+    expect(screen.getAllByTestId('acceptance-row').length).toBeGreaterThan(0)
+  })
+})
+
 /** The Linked machine a window of the review-round-2 test shows. */
 const LINKED = 'machine-pc'
 

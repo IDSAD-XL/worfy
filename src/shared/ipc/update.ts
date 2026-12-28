@@ -123,6 +123,12 @@ export const updateStateSchema = z.object({
     .optional()
     .catch(undefined),
   /**
+   * The process of the build step that runs, and when it was written down (worfy-polish ticket 531;
+   * src/main/update/left-process.ts). Dropped at the end of a build, so one that stands here was left by a worfy that went
+   * during a step: the next build looks whether it still runs before it touches the clone.
+   */
+  buildProcess: z.object({ pid: z.number().int().positive(), at: z.iso.datetime() }).optional().catch(undefined),
+  /**
    * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
    * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
    * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),

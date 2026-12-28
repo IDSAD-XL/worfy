@@ -174,6 +174,31 @@ describe('checkRecovery, rule by rule', () => {
     expect(violations([started, status('claimed', '02'), line('resumed'), status('claimed', '04'), line('side-effects-checked', ',"ticket":"02"')], during)).toHaveLength(1)
   })
 
+  it('I3 lets it say so once per Ticket: after a start or a restart, for an unread branch in each Wave, and before each press (worfy-polish ticket 517)', () => {
+    const line = (kind: string, fields = '') => `{"at":"2026-11-03T10:00:03.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"${kind}"${fields}}`
+    const claimed = (ticket: string, unread = false) => line('ticket-status', `,"ticket":"${ticket}","state":"claimed"${unread ? ',"unread":true' : ''}`)
+    const started = line('run-started')
+    const continued = line('run-continued', ',"after":"crash"')
+    const wave = (n: number) => line('wave-started', `,"wave":${n},"tickets":["01","02"]`)
+    const checked = line('side-effects-checked', ',"ticket":"01"')
+    const extra = (...events: readonly string[]): string[] =>
+      statusOnce(
+        { ...good(), statusWrites: ['01', '02'].map((ticket) => ({ ticket, state: 'claimed' as const, at: '2026-11-03T09:00:00.000Z', file: `${ticket}-a.md` })) },
+        [{ number: 1, text: '', events: events.map((each) => journalEventSchema.parse(JSON.parse(each))) }],
+      )
+    const once = 'I3: ticket 01 in run 1: extra ticket-status (journaled: claimed; Status changes: none)'
+    // One of each Ticket, again after a restart; the press right after it has a line of its own.
+    expect(extra(started, claimed('01'), claimed('02'), continued, claimed('02'), claimed('01'), claimed('01'), checked)).toEqual([])
+    expect(extra(started, claimed('01'), claimed('01'))).toEqual([once])
+    expect(extra(started, continued, claimed('01'), claimed('02'), claimed('01'))).toEqual([once])
+    // The press writes one, right before its own line.
+    expect(extra(started, line('resumed'), claimed('01'), claimed('01'), checked)).toEqual([once])
+    // An unread branch: once at the end of each Wave.
+    expect(extra(started, wave(1), claimed('01', true), wave(2), claimed('01', true), claimed('02', true))).toEqual([])
+    expect(extra(started, wave(1), claimed('01', true), claimed('01', true))).toEqual([once])
+    expect(extra(started, wave(1), claimed('01', true), line('resumed'), claimed('01', true))).toEqual([once])
+  })
+
   it('I4 holds the error text to the scenario', () => {
     expect(checkRecovery({ ...good(), expect: { ...good().expect, errorText: /overloaded_error/u } })).toEqual([
       'I4: session-error before run-stopped turn-error does not match /overloaded_error/u: API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}',

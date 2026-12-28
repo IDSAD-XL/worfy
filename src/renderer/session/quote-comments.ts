@@ -152,6 +152,12 @@ export interface PendingRound {
    */
   message: string
   at: number
+  /**
+   * How many messages with this text the transcript of a Linked machine showed before this one went (worfy-polish ticket
+   * 523). Absent: in this Machine's window, for a round of the Changes view, which shows no transcript, and for one of an
+   * older worfy; it counts as none.
+   */
+  before?: number
   comments: QuoteComment[]
 }
 

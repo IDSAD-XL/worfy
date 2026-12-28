@@ -11,51 +11,10 @@
 // read and write the file synchronously, so no write falls between another's read and write.
 import { join } from 'node:path'
 import { z } from 'zod'
-import { dutyActionModeAllowed, dutyActionModeSchema, dutyCountersSchema, memoryRuleSchema, DUTY_ACTIONS, type DutyAction, type DutyActionMode } from '../../../shared/assistant/duties'
+import { dutyMemorySchema, type DutyMemory } from '../../../shared/assistant/duty-memory'
 import { commitmentSchema, userAnswerSchema } from '../../../shared/assistant/memory'
 import { assistantProposalSchema } from '../../../shared/assistant/proposals'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
-
-/**
- * The modes the user chose, by action. A mode its action may not have (DUTY_ACTION_ALLOWED_MODES: `self` or
- * `pre-approved` of `pr-follow`, written by hand or chosen in an older build) reads as not chosen — the duty's default
- * holds — with a line in the log; the rest of the file reads as written, and the next write of the duties leaves that
- * mode out (tickets 24 and 26).
- */
-const dutyModesSchema = z.partialRecord(z.enum(DUTY_ACTIONS), dutyActionModeSchema).transform((modes) => {
-  const kept: Partial<Record<DutyAction, DutyActionMode>> = {}
-  for (const [action, mode] of Object.entries(modes) as [DutyAction, DutyActionMode][]) {
-    if (dutyActionModeAllowed(action, mode)) kept[action] = mode
-    else console.warn(`[assistant] the memory file holds ${action}: ${mode}, a mode ${action} may not have; the duty's default holds`)
-  }
-  return kept
-})
-
-export const dutyStateSchema = z.object({
-  /** The modes the user chose, by action; an action not chosen keeps the duty's default. */
-  modes: dutyModesSchema.optional(),
-  /** The Projects the duty covers; absent — all. */
-  projects: z.array(z.string()).optional(),
-  thresholdMinutes: z.number().int().min(1).max(7 * 24 * 60).optional(),
-  enabled: z.boolean().optional(),
-  counters: dutyCountersSchema,
-  /** Ignored proposals and dislikes in a row; a like or a reaction ends the run. */
-  streak: z.number().int().nonnegative(),
-  /**
-   * The number of the current run: one more each time the run ends (worfy-assistant ticket 14), so taking back a
-   * dislike steps back only the run it was in. Absent in a file written before it, which reads as 0.
-   */
-  run: z.number().int().nonnegative().optional(),
-  paused: z.object({ at: z.number(), by: z.enum(['ignored', 'disliked']) }).optional(),
-})
-export type DutyState = z.infer<typeof dutyStateSchema>
-
-/** What the counters took of one item: when it was first shown, and what became of it. */
-export const countedItemSchema = z.object({
-  duty: z.string(),
-  shownAt: z.number(),
-  outcome: z.enum(['accepted', 'declined', 'ignored']).optional(),
-})
 
 /** The Duty of an older build that wrote the morning text of Summary, and its one action (worfy-polish ticket 370). */
 const RETIRED_DUTY = 'morning-summary'
@@ -94,12 +53,7 @@ function withoutRetiredDuty(raw: unknown): unknown {
   return cleaned
 }
 
-const memoryShape = z.object({
-  /** How many ignored proposals or dislikes in a row pause a duty; DEFAULT_PAUSE_AFTER when absent. */
-  pauseAfter: z.number().int().min(1).max(100).optional(),
-  duties: z.record(z.string(), dutyStateSchema),
-  rules: z.array(memoryRuleSchema),
-  items: z.record(z.string(), countedItemSchema),
+const memoryShape = dutyMemorySchema.extend({
   /** The Assistant's open proposals (ticket 09's ProposalBook keeps them here); absent: none. */
   proposals: z.array(assistantProposalSchema).optional(),
   /** What the Assistant said it would do (ticket 10); absent: none. */
@@ -118,7 +72,8 @@ const SESSION_KEYS = ['proposals', 'commitments', 'answers'] as const
 const sessionPartOf = (memory: AssistantMemory | undefined): SessionMemoryPart =>
   Object.fromEntries(SESSION_KEYS.flatMap((key) => (memory?.[key] === undefined ? [] : [[key, memory[key]]]))) as SessionMemoryPart
 
-const withoutSessionPart = (memory: AssistantMemory): AssistantMemory => {
+/** The duties' part of `memory`. */
+export const withoutSessionPart = (memory: AssistantMemory): DutyMemory => {
   const rest = { ...memory }
   for (const key of SESSION_KEYS) delete rest[key]
   return rest

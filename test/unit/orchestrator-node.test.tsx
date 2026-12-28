@@ -225,6 +225,35 @@ describe('OrchestratorNode', () => {
     expect((button as HTMLButtonElement).disabled).toBe(true)
   })
 
+  // worfy-polish ticket 539: the button ended the agents of a Wave in work without a word.
+  it('with live background tasks the button asks first, says how many would end, and starts a new Session at the second answer', async () => {
+    await mount()
+    await act(async () => answer({ view: view(1, { backgroundTasks: 3 }) }))
+    const started = () => asked.filter((each) => each.channel === 'orchestrator.newConversation').map((each) => each.input)
+    const question = () => screen.queryByTestId('end-tasks-question')
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    expect(question()?.textContent).toContain('3 background tasks of this Session are still running, and a new Orchestrator Session would end them.')
+    fireEvent.click(screen.getByTestId('end-tasks-cancel'))
+    expect([question(), started()]).toEqual([null, []])
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    // One of them ended meanwhile: the question and the answer name the number of now.
+    act(() => changed?.(view(2, { backgroundTasks: 2 })))
+    expect(question()?.textContent).toContain('2 background tasks')
+    fireEvent.click(screen.getByTestId('end-tasks-confirm'))
+    expect([question(), started()]).toEqual([null, [{ projectId: 'alpha-0000000a', endTasks: 2 }]])
+  })
+
+  it('the question goes when the last background task has ended, and the button then starts at once', async () => {
+    await mount()
+    await act(async () => answer({ view: view(1, { backgroundTasks: 1 }) }))
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    expect(screen.queryByTestId('end-tasks-question')).not.toBeNull()
+    act(() => changed?.(view(2, { backgroundTasks: 0 })))
+    expect(screen.queryByTestId('end-tasks-question')).toBeNull()
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    expect(asked.at(-1)).toEqual({ channel: 'orchestrator.newConversation', input: { projectId: 'alpha-0000000a' } })
+  })
+
   it('idle, it shows what waits for the person: «Needs permission» and «Waits for answer», under the header; a click opens the Session (worfy-polish ticket 408)', async () => {
     await mount()
     const { acceptAgentEvent } = await import('../../src/renderer/session/store')

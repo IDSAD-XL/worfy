@@ -59,7 +59,7 @@ const AT_END = new RegExp(`${PLACEHOLDER.source}$`)
 export const placeholderBefore = (text: string, end: number): string | undefined => AT_END.exec(text.slice(Math.max(0, end - LONGEST), end))?.[0]
 
 /**
- * The form two spellings of one value share: an email or a name in any case, a card, IBAN or phone with any separators.
+ * The form two spellings of one value share: an email or a name in any case and any Unicode form, a card, IBAN or phone with any separators.
  * Of a whole text: the form that holds the form of each value in it (HistoryMasker looks for the values so).
  */
 export function normalized(type: ValueType, value: string): string {
@@ -68,7 +68,7 @@ export function normalized(type: ValueType, value: string): string {
     case 'HOST':
     case 'NAME':
     case 'WORD':
-      return value.replace(/\s+/g, ' ').toLowerCase()
+      return value.normalize('NFC').replace(/\s+/g, ' ').toLowerCase()
     case 'CARD':
     case 'PHONE':
       return value.replace(/\D+/g, '')

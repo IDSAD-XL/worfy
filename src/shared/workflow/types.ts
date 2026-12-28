@@ -49,10 +49,16 @@ export type TicketRelease = z.infer<typeof ticketReleaseSchema>
 const readableItems = <T extends z.ZodType>(item: T) =>
   z.preprocess((items) => (Array.isArray(items) ? items.filter((each) => item.safeParse(each).success) : items), z.array(item))
 
+/**
+ * A Ticket's number as the model holds it: a file `00-…` is Ticket 0. What carries a Ticket of the model over a channel
+ * or into a file takes this one: one that refuses a number the model has loses the whole list (worfy-polish ticket 543).
+ */
+export const ticketNumberSchema = z.number().int().nonnegative()
+
 /** One Ticket in `epic-status --json`. */
 export const epicStatusTicketSchema = z.object({
   epic: z.string().min(1),
-  num: z.number().int().nonnegative(),
+  num: ticketNumberSchema,
   slug: z.string(),
   title: z.string(),
   statusRaw: z.string().nullable(),

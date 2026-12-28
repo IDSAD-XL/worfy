@@ -15,6 +15,8 @@ import { appUserModelId } from './app-id'
 import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger'
 import { startAttentionCore } from './assistant/core/app'
 import { startAssistantHome } from './assistant/home/app'
+import { startPairServing } from './assistant/home/serve-app'
+import { chatWorking, onChatWork } from './assistant/session/chat-work'
 import { startAssistantWindow } from './assistant/window/app'
 import { startAssistantSwitch } from './assistant/session/switch'
 import { startCheckScheduler } from './assistant/schedule/app'
@@ -27,6 +29,7 @@ import { browserProfilePartitions } from './browser/profiles'
 import { installCardRuntime } from './cards/protocol'
 import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
+import { openAppLog } from './diagnostics/app-log'
 import { ignoreStdioErrors } from './diagnostics/closed-stdio'
 import { installProcessGone } from './diagnostics/process-gone'
 import { reportUncaughtToStderr } from './diagnostics/uncaught-stderr'
@@ -38,6 +41,7 @@ import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
 import { appAcceptance, appStableUse } from './ipc/acceptance'
+import { startInsights } from './insights'
 import { integrationStore } from './integrations/store'
 import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
@@ -147,7 +151,14 @@ function dataFolderUsable(): boolean {
 }
 
 function start(): void {
-  // The main-thread watchdog (worfy-perf ticket 03): first, so a block during the start is logged too. Each block over
+  // worfy's own log (worfy-insights ticket 01), before anything else of the start prints: the data folder is usable and
+  // this process alone runs over it. The labelled warnings and errors of main, what it did not catch and the errors of
+  // the windows go to <data folder>/diagnostics/app.log; nothing is sent anywhere. The quit only writes the counts: the
+  // log stays on for what the later steps of the quit print.
+  const { log } = openAppLog({ dir: diagnosticsDir() })
+  app.on('will-quit', () => log.flush())
+
+  // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
   // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log; nothing is sent anywhere.
   app.on('will-quit', startAppWatchdog(diagnosticsDir()))
 
@@ -266,6 +277,13 @@ function start(): void {
         // the app's link once it has started.
         app.on('will-quit', followAppLinkPauses(onAppLinkStart, appLinkService))
       })
+      // The daily Report of worfy's own errors (worfy-insights ticket 02, ADR-0130): counted on this computer only, and
+      // only with the address of a server in WORFY_INSIGHTS_URL. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', startInsights())
+      } catch (error) {
+        console.error('[insights] the count of errors did not start', error)
+      }
       // The automatic archive of finished Sessions (worfy-canvas ticket 07, ADR-0076): main runs it
       // for a Project of this Machine when it first reads the Project's Layout — the first window
       // below opens the active one — and then every 10 minutes. A Project nobody opens stays unread.
@@ -357,6 +375,13 @@ function start(): void {
       } catch (error) {
         console.error('[assistant] the section of the Assistant did not start', error)
       }
+      // The closed list for the Assistant of the other Machine of the pair, or that Machine's duties from the one here
+      // (worfy-assistant-home ticket 04): after the core, whose items it works on.
+      try {
+        app.on('will-quit', startPairServing(powerMonitor))
+      } catch (error) {
+        console.error('[assistant] the work for the other Machine of the pair did not start', error)
+      }
       // The switch of the Assistant (worfy-assistant ticket 15): after the core and the section, it starts the
       // Assistant when the person turned it on in Settings → Assistant, and follows the switch. Off by default.
       try {
@@ -438,7 +463,7 @@ function bringWindow(): void {
 /**
  * Makes the app's quit coordinator over the app's registry, its record of live Sessions and Autopilot — each as
  * made when the quit comes, none made for it — and Auto-continue of the Orchestrators' turns, and registers it in
- * `before-quit`. Its window goes to every window; its question about a Canvas that is not saved needs one, so `openWindow`
+ * `before-quit`. Its window goes to every window; its question about what the quit would lose needs one, so `openWindow`
  * brings it, also after the last one was closed.
  */
 function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
@@ -458,6 +483,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
     subagentCalls: appSubagentCalls(() => madeRegistry()?.registry.list() ?? []),
     unsaved: saveCanvases,
     stillUnsaved: unsavedCanvases,
+    chatWorks: chatWorking,
     show: (view) => {
       toEveryWindow((target) => emit(target, quitGraceChanged, view))
       if (view?.stage === 'asking') openWindow()
@@ -466,6 +492,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
   })
   setAppQuitGrace(grace)
   layoutStore().onSaving(() => grace.canvasesChanged())
+  onChatWork(() => grace.chatChanged())
   app.on('before-quit', (event) => grace.beforeQuit(event))
   return grace
 }
@@ -502,6 +529,7 @@ function installAutoArchive(): () => void {
     running: () => new Set(sharedRegistry().list().filter((session) => session.state !== 'closed').flatMap((session) => (session.sdkSessionId === null ? [session.sessionId] : [session.sessionId, session.sdkSessionId]))),
     // Read from live-sessions.json at the first question, so the first run knows them, before continuity.ts decides.
     waiting: (projectId) => sharedLiveSessions().waitingNodes(projectId),
+    messageWaits: (projectId, nodeId) => sharedLiveSessions().messageWaits(projectId, nodeId) !== false,
     workflow: async (project) => bindingWorkflowOf(await workflowHub.open(project.path, { id: ARCHIVE_WORKFLOW_SUBSCRIBER, send: () => undefined })),
     bindings: (project, sessionIds, workflow) => {
       vendorAsked.delete(project.id)

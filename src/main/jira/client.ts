@@ -7,7 +7,8 @@
 //   missing or mistyped one. An answer of a form it does not know is a refusal, never a guess. The forms were taken on a
 //   real site on 2026-12-27 (test/fixtures/jira/). `view: "full"` with a short list of fields is what gives the level
 //   of a type and the category of a status.
-// - JQL holds a key of the pattern (src/shared/jira/types.ts) and nothing a person or an answer wrote.
+// - JQL holds keys of the pattern (src/shared/jira/types.ts) and nothing else of an answer. The words a person searches for
+//   go into it in ./open-epics.ts alone.
 import { z } from 'zod'
 import { jiraIdSchema, jiraKeySchema, type JiraRef } from '../../shared/jira/types'
 import type { IntegrationAnswer } from '../integrations/proxy'
@@ -34,6 +35,8 @@ export const JIRA_MAX_PAGES = 20
 export const JIRA_MAX_COMMENT_PAGES = 100
 /** Epics a page of the group Open epics holds: the size the answer was taken with on a real site. */
 export const JIRA_EPICS_PAGE = 50
+/** Issues of the person a page of the search for them holds: two short fields of each. */
+export const JIRA_ASSIGNED_PAGE = 100
 
 /** Why Jira was not read: the table of failures in the spec (worfy-jira ticket 04). */
 export type JiraFailure =
@@ -155,9 +158,14 @@ const resources = z.object({
   resources: z.array(z.object({ cloudId: z.string().min(1).max(100), url: z.url({ protocol: /^https$/u }), products: z.array(z.object({ id: z.string() })) })),
 })
 const page = z.object({ issues: z.array(issue), isLast: z.boolean(), nextPageToken: z.string().min(1).nullish() })
+/** The account an issue is assigned to; null for none. In a form worfy does not know it counts as none: a row then says more than it has to. */
+const assignee = z.object({ accountId: z.string().min(1) }).nullish().catch(null).transform((who) => who?.accountId ?? null)
 /** A page of the group Open epics (./open-epics.ts): what a row shows, and no text of the team but the title. */
-const epicPage = page.extend({ issues: z.array(issue.extend({ fields: issue.shape.fields.pick({ summary: true, issuetype: true, status: true, updated: true }) })) })
+const epicPage = page.extend({ issues: z.array(issue.extend({ fields: issue.shape.fields.pick({ summary: true, issuetype: true, status: true, updated: true }).extend({ assignee }) })) })
 export type JiraEpicPage = z.output<typeof epicPage>
+/** The issues of the person by what they stand under; one without it stands under an issue the person may not see. */
+const assignedPage = page.extend({ issues: z.array(z.object({ id: jiraIdSchema, fields: z.object({ parent: z.object({ key: jiraKeySchema }).nullish(), assignee }) })) })
+export type JiraAssignedPage = z.output<typeof assignedPage>
 const comments = z.object({
   total: z.number().int().nonnegative(),
   isLast: z.boolean(),
@@ -346,10 +354,16 @@ export class JiraClient {
     throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }
 
-  /** One page of the epics `jql` finds, `token` naming it; null — the first one. `jql` is a constant of ./open-epics.ts. */
-  epics(site: JiraSite, jql: string, token: string | null): Promise<JiraEpicPage> {
-    const args = { cloudId: site.id, jql, maxResults: JIRA_EPICS_PAGE, view: 'full', fields: ['summary', 'status', 'issuetype', 'updated'], ...(token === null ? {} : { nextPageToken: token }) }
+  /** One page of the epics `jql` finds, `token` naming it; null — the first one. `jql` is made in ./open-epics.ts. `whose`: with the assignee of each. */
+  epics(site: JiraSite, jql: string, token: string | null, whose = false): Promise<JiraEpicPage> {
+    const args = { cloudId: site.id, jql, maxResults: JIRA_EPICS_PAGE, view: 'full', fields: ['summary', 'status', 'issuetype', 'updated', ...(whose ? ['assignee'] : [])], ...(token === null ? {} : { nextPageToken: token }) }
     return this.read('searchJiraIssuesUsingJql', args, epicPage.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] }), { form: 'open-epics' })
+  }
+
+  /** One page of the issues assigned to the person that `jql` of ./open-epics.ts finds: what each stands under. */
+  assigned(site: JiraSite, jql: string, token: string | null): Promise<JiraAssignedPage> {
+    const args = { cloudId: site.id, jql, maxResults: JIRA_ASSIGNED_PAGE, view: 'full', fields: ['parent', 'assignee'], ...(token === null ? {} : { nextPageToken: token }) }
+    return this.read('searchJiraIssuesUsingJql', args, assignedPage.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] }), { form: 'open-epics' })
   }
 
   /** Every comment of issue `id`, the oldest first, all pages. */

@@ -197,6 +197,30 @@ export interface ProjectWordStore {
   setWords(projectId: string, words: readonly string[]): void
 }
 
+/** The most words of an own word list, and characters of one, that a person may add in Project settings. */
+const MAX_WORDS = 1000
+const MAX_WORD_CHARS = 200
+
+/**
+ * Why `words` cannot be the own word list of Project `projectId` after an edit in Project settings; null when they can. What the
+ * list has already stays, whatever its length: «Always mask» puts whole keys on it, past the thousandth word too. The reason
+ * names no word: it is a value to hide.
+ */
+export function wordsRefusal(store: ProjectWordStore, projectId: string, words: readonly string[]): string | null {
+  const now = ownWordList(words)
+  let saved = new Set<string>()
+  try {
+    saved = new Set(ownWordList(store.words(projectId)))
+  } catch (error) {
+    // A lost list is saved anew.
+    if (!(error instanceof OwnWordsLost)) throw error
+  }
+  const added = now.filter((word) => !saved.has(word))
+  if (added.some((word) => word.length > MAX_WORD_CHARS)) return `An own word is at most ${String(MAX_WORD_CHARS)} characters; «Always mask» in a Session takes a longer one.`
+  if (added.length > 0 && now.length > MAX_WORDS) return `The own word list is at most ${String(MAX_WORDS)} words.`
+  return null
+}
+
 /** Saves the own word list of Project `projectId` as ownWordList keeps it, and answers it as saved. */
 export function writeProjectWords(store: ProjectWordStore, projectId: string, words: readonly string[]): string[] {
   store.setWords(projectId, ownWordList(words))

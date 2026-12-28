@@ -217,14 +217,13 @@ rm -f "$GHD/mergeable-1" && echo '{"state":"CLOSED"}' >"$GHD/pr-1.json"
 [ "$rc" = 1 ] && [ "$(cat "$W/out")" = "#1 waits: the PR is CLOSED" ] && ok "check: a closed PR -> exit 1" || bad "check closed: exit $rc: $(cat "$W/out" "$W/err")"
 rm -f "$GHD/pr-1.json"
 # --- land --check: the base branch and the tickets root of the profile (lib/tickets-place.cjs) ------------------------
-# base_case <worktree.base as JSON> <the JSON the refusal prints>: a base that is not <remote>/<branch> cannot be told
+# base_case <worktree.base as JSON> <the JSON the refusal prints>: a base that names no branch cannot be told
 base_case() {
     printf '{"worktree":{"base":%s}}\n' "$1" >"$GHD/profile.json"
     "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
     [ "$rc" = 2 ] && [ "$(cat "$W/out")" = "#1 unverified: the base branch cannot be told: worktree.base is $2" ] \
         && ok "check: worktree.base $1 -> exit 2, the base branch cannot be told" || bad "check base $1: exit $rc: $(cat "$W/out" "$W/err")"
 }
-base_case '"main"' '"main"'
 base_case '"origin/"' '"origin/"'
 base_case '"/main"' '"/main"'
 git -C "$W/repo" symbolic-ref -d refs/remotes/origin/HEAD 2>/dev/null
@@ -234,12 +233,22 @@ git -C "$W/repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 echo '{"worktree":{"base":null}}' >"$GHD/profile.json"
 "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$W/out")" = "#1 ready" ] && ok "check: no worktree.base -> the branch origin/HEAD points to" || bad "check origin/HEAD: exit $rc: $(cat "$W/out" "$W/err")"
+# every spelling of the main branch the worfy app takes; the remote feature is not there, so feature/main is a name
+for base in main refs/heads/main origin/HEAD refs/remotes/origin/main; do
+    printf '{"worktree":{"base":"%s"}}\n' "$base" >"$GHD/profile.json"
+    "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+    [ "$rc" = 0 ] && [ "$(cat "$W/out")" = "#1 ready" ] && ok "check: worktree.base $base is main of origin -> ready" || bad "check base $base: exit $rc: $(cat "$W/out" "$W/err")"
+done
+printf '{"worktree":{"base":"feature/main"}}\n' >"$GHD/profile.json"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" != 0 ] && grep -q 'feature/main' "$W/out" "$W/err" && ! grep -q "from feature" "$W/out" "$W/err" \
+    && ok "check: worktree.base feature/main is the branch feature/main of origin, no remote feature" || bad "check base feature/main: exit $rc: $(cat "$W/out" "$W/err")"
 rm -f "$GHD/profile.json"
-# the table of ticketsPlace: the tickets root inside the repository, or the folder outside git; baseBranch; and
+# the table of ticketsPlace: the tickets root inside the repository, or the folder outside git; and
 # ticketOfBranch, the ticket a branch names by tickets.branch
 cat >"$T/place.cjs" <<'EOF'
 const path = require("node:path"), os = require("node:os")
-const { ticketsPlace, baseBranch, ticketOfBranch } = require(process.argv[2])
+const { ticketsPlace, ticketOfBranch } = require(process.argv[2])
 const repo = path.resolve(os.tmpdir(), "place-repo"), wf = path.resolve(os.tmpdir(), "place-wf")
 const full = (root) => ({ _resolved: { mode: "full" }, ...(root === undefined ? {} : { tickets: { root } }) })
 const silent = (root, workflow_folder = wf) => ({ _resolved: { mode: "silent", workflow_folder }, tickets: { root } })
@@ -262,8 +271,6 @@ const cases = [
     ["silent, no Workflow folder", silent("t", null), folder(path.join(repo, "t"))],
 ]
 const wrong = cases.filter(([, p, want]) => JSON.stringify(ticketsPlace(p, repo)) !== JSON.stringify(want)).map(([n, p]) => `${n}: ${JSON.stringify(ticketsPlace(p, repo))}`)
-const b = baseBranch({ worktree: { base: "up/rel/1" } }, () => { throw new Error("asked") })
-if (JSON.stringify(b) !== '{"base":"up/rel/1","remote":"up","branch":"rel/1"}') wrong.push(`base ${JSON.stringify(b)}`)
 const branches = [
     ["<epic>/<NN>", "acme-pay/231", { epic: "acme-pay", nn: "231" }],
     ["<epic>/<NN>-<slug>", "e/07-a-slug", { epic: "e", nn: "07" }],
@@ -285,7 +292,7 @@ for (const [template, branch, want] of branches) {
 console.log(wrong.join("; ") || `${cases.length} places, ${branches.length} branches`)
 process.exit(wrong.length ? 1 : 0)
 EOF
-out="$(node "$T/place.cjs" "$(tn "$HERE")/../../lib/tickets-place.cjs" 2>&1)" && ok "tickets-place: the tickets root inside the repository or the folder outside git, a branch name with /, the ticket of a branch ($out)" || bad "tickets-place: $out"
+out="$(node "$T/place.cjs" "$(tn "$HERE")/../../lib/tickets-place.cjs" 2>&1)" && ok "tickets-place: the tickets root inside the repository or the folder outside git, the ticket of a branch ($out)" || bad "tickets-place: $out"
 
 # a red main branch: land --check writes no marker; a run of land on the same world does (so the check can fail)
 C2="$(printf '2%.0s' $(seq 1 40))"

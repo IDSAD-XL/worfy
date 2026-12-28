@@ -53,7 +53,7 @@
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
-import { agentEventEnvelope, openRequestEvent, permissionOptionIdSchema, queueSnapshotSchema, sessionState } from '../agent/events'
+import { agentEventEnvelope, endTasksSchema, openRequestEvent, permissionOptionIdSchema, queueSnapshotSchema, sessionState } from '../agent/events'
 import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
@@ -217,18 +217,19 @@ export const agentMoveToBackground = invokeChannel(
  */
 export const agentRestart = invokeChannel('agent.restart', z.object({ sessionId }), z.object({ restarted: z.boolean(), reason: z.string().nullable() }), 'project', 'write')
 
-export const agentClose = invokeChannel('agent.close', z.object({ sessionId }), z.void(), 'project', 'write')
+export const agentClose = invokeChannel('agent.close', z.object({ sessionId, endTasks: endTasksSchema.optional() }), z.void(), 'project', 'write')
 
 export const agentList = invokeChannel('agent.list', z.void(), z.array(z.object({ sessionId, cwd: z.string(), state: sessionState })), 'project', 'read')
 
 /**
  * The Session's settings and queue as they are now, and since when its running turn has been quiet (null:
  * it is not; worfy-stuck-agents ticket 03) — what the `settings`, `queue` and `quiet` events last said.
+ * A Linked machine on a worfy that knows no quiet turns (v0.4.0) answers without `quietSince`.
  */
 export const agentControls = invokeChannel(
   'agent.controls',
   z.object({ sessionId }),
-  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable() }),
+  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null) }),
   'project',
   'read',
 )

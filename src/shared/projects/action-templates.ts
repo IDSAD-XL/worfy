@@ -311,9 +311,12 @@ export function projectMasking(settings: { masking?: ProjectMasking }): ProjectM
   return settings.masking ?? DEFAULT_MASKING
 }
 
-/** The own word list as it is kept: each word trimmed, empty ones and repeats left out, in the order given. */
+/**
+ * The own word list as it is kept: each word trimmed, empty ones and repeats left out, in the order given. The spaces and line
+ * ends inside one are one space each, as Masking reads them: a key of many lines is one word on one line of the field.
+ */
 export function ownWordList(words: readonly string[]): string[] {
-  return [...new Set(words.map((word) => word.trim()).filter((word) => word !== ''))]
+  return [...new Set(words.map((word) => word.replace(/\s+/g, ' ').trim()).filter((word) => word !== ''))]
 }
 
 /** A Project's settings, kept in `<Project data folder>/settings.json`. */

@@ -64,6 +64,13 @@ async function read(ids: string[] = ['one']) {
   return mac
 }
 
+it('a worfy there that knows no closed over the link: the reason names the Machine to update, and nothing counts as lost', async () => {
+  const mac = await read()
+  const closed = mac.items.close(`${PC}/one`, 'new', 'Done')
+  await Promise.all([expect(closed).rejects.toThrow(/^Update worfy on PC: /u), mac.answer('assistantHome.mark: invalid input\n✖ Invalid option')])
+  expect([mac.shown(), mac.away()]).toEqual([['one'], false])
+})
+
 describe('what was read before counts no more', () => {
   it.each([
     ['the Assistant goes to the other Machine and comes back', false],
@@ -199,7 +206,7 @@ describe('the reads', () => {
   it.each([
     ['startedAt', snapshot([itemOf('one', { startedAt: 9e15 })])],
     ['lastAt', snapshot([itemOf('one', { lastAt: 9e15 })])],
-    ['updatedAt', snapshot([itemOf('one', { updatedAt: -1 })])],
+    ['updatedAt', snapshot([itemOf('one', { updatedAt: -9e15 })])],
     ['readAt', snapshot([], { readAt: 9e15 })],
     ['at of a line of the journal', snapshot([], { journal: [{ at: 9e15, action: 'a', by: 'main', item: 'i', duty: null, projectId: DOCS, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'done' }] })],
   ])('a time no Date can hold (%s) voids the answer: writing it for the model would stop a wake', async (_field, wrong) => {
@@ -207,5 +214,12 @@ describe('the reads', () => {
     mac.items.changedThere(PC)
     await mac.answer(wrong)
     expect([mac.shown(), mac.away()]).toEqual([['one'], true])
+  })
+
+  it('a wrong year before 1970, as a source may name it, costs nothing: the answer is taken', async () => {
+    const mac = await read()
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([itemOf('one', { startedAt: Date.UTC(1926, 10, 25), lastAt: Date.UTC(1926, 10, 25) }), itemOf('two')]))
+    expect([mac.shown(), mac.away()]).toEqual([['one', 'two'], false])
   })
 })

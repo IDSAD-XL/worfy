@@ -474,10 +474,11 @@ export async function askConnector(start: ConnectorQueryStarter, spec: Connector
 
 /** Claude Code of one check, through the Agent SDK, in worfy's folder of the checks, made at the call. */
 export const claudeConnectorQuery: ConnectorQueryStarter = async (spec, prompt) => {
-  const [{ query }, { app }, { agentEnv }, { mkdirSync }, { dataRoot }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { mkdirSync }, { dataRoot }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
+    import('../../agent/limits'),
     import('node:fs'),
     import('../../storage/paths'),
   ])
@@ -490,5 +491,5 @@ export const claudeConnectorQuery: ConnectorQueryStarter = async (spec, prompt) 
     spec,
   })
   // heldMessage, the one input askConnector passes, yields only SDK user messages.
-  return query({ prompt: prompt as AsyncIterable<SDKUserMessage>, options })
+  return observedByLimits(query({ prompt: prompt as AsyncIterable<SDKUserMessage>, options }))
 }

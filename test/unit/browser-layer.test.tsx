@@ -436,8 +436,10 @@ describe("a Live Browser's page: an address sent before it is ready, and a navig
     await waitFor(() => expect(document.querySelector('webview[data-browser-id="b0"]')).not.toBeNull())
     const view = document.querySelector('webview[data-browser-id="b0"]')!
     const loadURL = vi.fn<(url: string) => Promise<void>>(() => Promise.resolve())
-    Object.assign(view, { loadURL, canGoBack: () => false, canGoForward: () => false })
-    return { view, loadURL, apply }
+    /** The address Electron's getURL() answers: the page's, or the one it failed to load. */
+    const at = { url: page }
+    Object.assign(view, { loadURL, canGoBack: () => false, canGoForward: () => false, getURL: () => at.url })
+    return { view, loadURL, apply, at }
   }
 
   it('opens an address sent before the page is ready once it is ready', async () => {
@@ -462,5 +464,47 @@ describe("a Live Browser's page: an address sent before it is ready, and a navig
     await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://example.com/next' } }))
     expect(apply).not.toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://widget.example/x' } })
     expect(apply).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes the address a redirect of the bar\'s address led back to, though the Node had it before (worfy-polish ticket 536)', async () => {
+    const { view, apply } = await livePage('nu-2b3c4d5e')
+    act(() => {
+      view.dispatchEvent(new Event('dom-ready'))
+    })
+    navigateBrowserPage('b0', 'https://bank.example/')
+    act(() => {
+      view.dispatchEvent(Object.assign(new Event('did-navigate'), { url: page }))
+    })
+    // The bar wrote bank.example into the Node, or is about to: the page is on the older address.
+    expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: page } })
+  })
+
+  it('writes the address the page is on once a load ended without a page; an address that did not change is not written (worfy-polish ticket 536)', async () => {
+    const { view, apply, at } = await livePage('xi-3c4d5e6f')
+    act(() => {
+      view.dispatchEvent(new Event('did-stop-loading'))
+    })
+    expect(apply).not.toHaveBeenCalled()
+    // A download, or «Stay» in the page's own question: no did-navigate, the page stays.
+    act(() => {
+      view.dispatchEvent(new Event('dom-ready'))
+    })
+    navigateBrowserPage('b0', 'https://files.example/report.pdf')
+    act(() => {
+      view.dispatchEvent(new Event('did-stop-loading'))
+    })
+    expect(apply.mock.calls).toEqual([[{ op: 'patchData', id: 'b0', data: { url: page } }]])
+    // A link to a server that refuses: Chromium keeps that address with its error page.
+    at.url = 'https://down.example/'
+    act(() => {
+      view.dispatchEvent(new Event('did-stop-loading'))
+    })
+    expect(apply.mock.calls.at(-1)).toEqual([{ op: 'patchData', id: 'b0', data: { url: 'https://down.example/' } }])
+    // An empty page is no address.
+    at.url = 'about:blank'
+    act(() => {
+      view.dispatchEvent(new Event('did-stop-loading'))
+    })
+    expect(apply).toHaveBeenCalledTimes(2)
   })
 })

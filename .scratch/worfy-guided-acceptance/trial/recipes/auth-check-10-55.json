@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "ticket": "worfy-auth-check/10",
+  "number": 55,
+  "item": "4abdffccfc0b0dd0",
+  "title": "Строки Health check упорядочены внутри своей группы",
+  "place": "text",
+  "open": {
+    "file": "../../../worfy-auth-check/stories/04-иконка-palette-и-вид-строк.md",
+    "section": "5. Порядок строк и группы",
+    "quote": "Риски и пробелы test-ов"
+  },
+  "look": [
+    {
+      "do": "Прочитай отмеченный пункт",
+      "see": "Сначала critical, потом non-critical, потом ok — но внутри группы, а не по всему списку. Yes — согласен. Something is wrong — нужно иначе."
+    }
+  ],
+  "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+  ],
+  "not_real": "Этому пункту экран не нужен.",
+  "written_for": "17d05410"
+}
