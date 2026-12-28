@@ -3,6 +3,7 @@
 // does; a text that may go as it is takes one for each spelling (spelled, worfy-polish ticket 427). The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
 // (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
+import { decoded } from './encoded'
 import { isNameOfSecret, isPlainWord, withoutClosingMarks } from './words'
 
 /** What a table keeps across a restart: its values by placeholder, and the foreign placeholders it saw. */
@@ -21,6 +22,8 @@ export interface PlaceholderTableSnapshot {
    * plain word too (worfy-polish ticket 512). Absent in a table saved before (hiddenByHand).
    */
   byHand?: string[]
+  /** The folders of the masked copies of attached files the Session's agent was given (worfy-polish ticket 571). Absent when there are none. */
+  copies?: string[]
 }
 
 /**
@@ -79,8 +82,10 @@ export function normalized(type: ValueType, value: string): string {
   }
 }
 
+/** The form of an own word or a name: `normalized`, its characters written as `%40` or `\u041a` read (encoded.ts). */
+const wordForm = (value: string): string => normalized('WORD', decoded(value)?.text ?? value)
 /** A value, whatever its spelling: detectors of one category share it. */
-const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${normalized(type, value)}`
+const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${type === 'WORD' || type === 'NAME' ? wordForm(value) : normalized(type, value)}`
 /** A value as it is written. */
 const spellingKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${value}`
 
@@ -105,6 +110,8 @@ export class PlaceholderTable {
   private readonly sought = new Set<string>()
   /** PlaceholderTableSnapshot.byHand. */
   private readonly byHand = new Set<string>()
+  /** PlaceholderTableSnapshot.copies. */
+  readonly copies = new Set<string>()
 
   /**
    * Remembers the placeholders of a text of this Session that are not this table's: no value of the Session gets
@@ -194,7 +201,7 @@ export class PlaceholderTable {
   }
 
   private known(type: ValueType, value: string): string | undefined {
-    return this.byValue.get(valueKey(type, value)) ?? (type === 'WORD' ? this.secretAsWord.get(normalized(type, value)) : undefined)
+    return this.byValue.get(valueKey(type, value)) ?? (type === 'WORD' ? this.secretAsWord.get(wordForm(value)) : undefined)
   }
 
   /** The next number of `type` that no foreign placeholder took. */
@@ -213,7 +220,7 @@ export class PlaceholderTable {
     this.values.set(placeholder, value)
     const spelling = spellingKey(type, value)
     if (!this.bySpelling.has(spelling)) this.bySpelling.set(spelling, placeholder)
-    const word = normalized('WORD', value)
+    const word = wordForm(value)
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
   }
 
@@ -232,7 +239,7 @@ export class PlaceholderTable {
 
   snapshot(): PlaceholderTableSnapshot {
     const rests = Object.fromEntries([...this.rests].map(([placeholder, after]) => [placeholder, [...after]]))
-    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }), byHand: [...this.byHand] }
+    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }), byHand: [...this.byHand], ...(this.copies.size > 0 && { copies: [...this.copies] }) }
   }
 
   /**
@@ -256,6 +263,7 @@ export class PlaceholderTable {
       const after = snapshot.rests?.[placeholder]
       return after?.every((each) => !this.values.has(each) || this.values.get(each) === snapshot.values[each]) ? after : undefined
     }
+    for (const copy of snapshot.copies ?? []) this.copies.add(copy)
     for (const placeholder of snapshot.foreign) if (!this.values.has(placeholder)) this.foreign.add(placeholder)
     const sought = new Set(snapshot.sought)
     const byHand = new Set(hiddenByHand(snapshot))

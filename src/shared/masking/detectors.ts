@@ -19,9 +19,12 @@ import {
   ESCAPED_VALUES,
   JSON_VALUES,
   MYSQL_QUOTED_PASSWORD,
+  namesTool,
+  TOOL_PASSWORD,
   URL_PASSWORD,
 } from './command-forms'
 import { findDumpValues } from './dumps'
+import { decoded } from './encoded'
 import { PLACEHOLDER } from './placeholders'
 import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
@@ -1179,7 +1182,7 @@ function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
   }
   const password = (value: string): ValueType | null => (isLiteral(value) ? 'PASSWORD' : null)
   add(MYSQL_QUOTED_PASSWORD, password)
-  for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD]) add(pattern, password, true)
+  for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD, ...(namesTool(text) ? [TOOL_PASSWORD] : [])]) add(pattern, password, true)
   add(AUTHORIZATION_SCHEME, (value) => (value.length >= 8 && plausibleSecret(value) && hasDigit(value) ? 'TOKEN' : null), true)
   // A quoted text with spaces is a caption, as in findAssignments.
   for (const pattern of JSON_VALUES) {
@@ -1239,7 +1242,7 @@ const WORD_AFTER = String.raw`(?![\p{L}\p{N}_])`
  * The Project's own words, each as a whole word in any case and any Unicode form; spaces inside an entry match any spaces. A
  * very long one is looked for by its start, and the rest of it is read on from there.
  */
-function findWords(text: string, words: readonly string[]): Found[] {
+function wordsIn(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
   for (const word of words) {
     const pieces = spellingPattern(word)
@@ -1260,6 +1263,13 @@ function findWords(text: string, words: readonly string[]): Found[] {
     }
   }
   return found
+}
+
+/** The own words of `text`, those with a character written as `%40` or `\u041a` too. */
+function findWords(text: string, words: readonly string[]): Found[] {
+  const plain = words.length > 0 ? decoded(text) : null
+  const encoded = plain === null ? [] : wordsIn(plain.text, words).map((found) => ({ ...found, start: plain.at(found.start), end: plain.at(found.end) }))
+  return [...wordsIn(text, words), ...encoded]
 }
 
 /**

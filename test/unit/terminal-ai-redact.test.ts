@@ -156,7 +156,7 @@ describe('redactSecrets', () => {
       })
       return Math.min(...runs)
     }
-    for (const piece of ['a-', 'api-', '--a-', '--db-password', 'x-api-key:', 'x-api-key \t', 'A_PASS', 'postgres://a:b@']) {
+    for (const piece of ['a-', 'api-', '--a-', '--db-password', 'x-api-key:', 'x-api-key \t', 'A_PASS', 'postgres://a:b@', 'sshpass -P ', 'redis-cli "a" ', 'pass=a.b1+', '{']) {
       const small = time(piece.repeat(8_000 / piece.length))
       const large = time(piece.repeat(64_000 / piece.length))
       // Eight times the text: linear work takes about 8 times as long (5 ms here), quadratic 64 (9 s for `a-` on the first patterns).

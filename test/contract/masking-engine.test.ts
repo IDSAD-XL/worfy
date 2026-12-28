@@ -847,10 +847,16 @@ describe('Masking time on long lines', () => {
     ['passwords of URLs with an @ and a slash', "a://b:c/d'e@f@g/"],
     ['open passwords of URLs', 'a://b@c:d'],
     ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
+    ['sshpass options', 'sshpass -P '],
+    ['redis-cli options', 'redis-cli "a" '],
+    ['encoded characters', 'north%40wind \\u041a'],
+    ['encoded characters after each other', '%D0%9A'],
+    ['halves of encoded characters', '%D0'],
+    ['backslashes', '\\'],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]
-    const mask = (each: string) => maskText(each, { level: 'allPersonal' }, new PlaceholderTable())
+    const mask = (each: string) => maskText(each, { level: 'allPersonal', ownWords: ['north@wind'] }, new PlaceholderTable())
     // The parts first: they warm the code up, at their own cost.
     const parts = cpuTime(() => {
       for (let i = 0; i < PARTS; i++) mask(part)
