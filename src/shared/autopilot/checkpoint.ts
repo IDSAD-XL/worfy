@@ -61,7 +61,8 @@
 // - Whose a Ticket is (worfy-polish ticket 511): the ticket-status lines go through the rule of claims.ts, as the statuses the live
 //   Run reads do. A Ticket somebody closed, blocked or claimed anew since nobody of the Run worked on it is in none of the lists of
 //   Tickets to take or to leave. An `open` line drops none: the branch with its claim may have been unread. `claims`: the claims the
-//   Run has its Tickets by, for the next Run and for a continuation, which then tell a claim made while no worfy watched.
+//   Run has its Tickets by, for the next Run and for a continuation, which then tell a claim made while no worfy watched. None of a
+//   Ticket whose Wave was cut off with no read after it (a crash, a Force stop): the Wave may have claimed it anew.
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
@@ -344,10 +345,13 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-suspended':
         suspended = { after: event.cause, at: event.at }
+        // The Session of the Wave had stopped, and the lines before this one say the statuses of then.
+        if (event.read === true) claims.leave()
         break
       case 'run-continued':
         noWaveSince = true
-        claims.leave()
+        // A Wave still in work was cut off with no such read: a claim it made may be in no line.
+        claims.cutOff()
         // It went on: by a build that did not know a Stop from before the restart, or because a person resumed it.
         suspended = null
         stopping = null

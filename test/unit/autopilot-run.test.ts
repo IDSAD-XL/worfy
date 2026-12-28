@@ -391,7 +391,8 @@ describe('the Wave a result ends', () => {
     s.tickets = s.tickets.map((each) => (each.num === 2 ? { ...each, state: 'work' as const } : each))
     s.emit(result())
     await settle()
-    expect(kinds(s)).toEqual([['wave-started', 1]])
+    // The read at the end of the turn journals the claim of 02 (worfy-polish ticket 511).
+    expect(kinds(s)).toEqual([['wave-started', 1], ['ticket-status', null]])
     // A person's message starts a new turn; 02 becomes done while it runs; its result comes.
     s.emit({ type: 'prompt', text: 'how is it going?' })
     s.emit({ type: 'state', state: 'busy', error: null })
@@ -399,7 +400,7 @@ describe('the Wave a result ends', () => {
     done(s, 2)
     s.emit(result())
     await settle()
-    expect(kinds(s).slice(1, 3)).toEqual([
+    expect(kinds(s).slice(2, 4)).toEqual([
       ['wave-finished', 1],
       ['wave-started', 2],
     ])
@@ -897,9 +898,11 @@ describe('the graceful Stop: no new Ticket, the ones in work finish (worfy-week 
     expect(lines(s)).toEqual([
       { kind: 'wave-started' },
       { kind: 'background-tasks' },
-      { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01', '02'] },
-      // The watch's read after 01 merged: both Status lines changed since the start (worfy-flight-recorder ticket 11).
+      // The claims of both, read at the end of the turn (worfy-polish ticket 511).
       { kind: 'ticket-status' },
+      { kind: 'ticket-status' },
+      { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01', '02'] },
+      // The watch's read after 01 merged (worfy-flight-recorder ticket 11).
       { kind: 'ticket-status' },
       { kind: 'background-tasks' },
       { kind: 'run-stopped', reason: 'user-stop' },
@@ -1014,7 +1017,8 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     s.tickets = s.tickets.map((each) => (each.num === 2 ? { ...each, state: 'work' as const } : each))
     s.emit(result())
     await settle()
-    expect(kindsOnly(s)).toEqual(['wave-started'])
+    // The read at the end of the turn journals the claim of 02 (worfy-polish ticket 511).
+    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status'])
     // 02 is merged; the watcher's change is read slowly, and the click comes meanwhile.
     done(s, 2)
     slow.on = true
@@ -1024,7 +1028,7 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(answer).toMatchObject({ status: 'stopped', reason: 'user-stop' })
     expect(s.resumes).toHaveLength(1)
     // The watch's read journals the merges of 01 and 02 (worfy-flight-recorder ticket 11).
-    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'ticket-status', 'wave-finished', 'run-stopping', 'run-stopped'])
+    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'ticket-status', 'ticket-status', 'wave-finished', 'run-stopping', 'run-stopped'])
   })
 
   it('Stop before the workflow change while settling: stops at once, the change finds the run stopped', async () => {
@@ -1041,7 +1045,8 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(await answer).toMatchObject({ status: 'stopped', reason: 'user-stop' })
     await settle()
     expect(s.resumes).toHaveLength(1)
-    expect(kindsOnly(s)).toEqual(['wave-started', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
+    // The claim of 02 at the end of the turn, then the merges of both.
+    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
   })
 
   it('Stop while "Run wave" is on its way: the Wave goes out stopping, and STOP_TEXT follows it once', async () => {

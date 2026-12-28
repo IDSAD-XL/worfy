@@ -667,7 +667,7 @@ describe('Autopilot and the Limits on the fake agent', () => {
     expect(h.state().resumesAt).toBeNull()
     // The wait ends with the person's turn, not at the timer and not at wave-finished: its
     // resumed is in the journal already (the Wave's duration counts the wait until here).
-    expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'resumed'])
+    expect((await h.kinds()).slice(0, 5)).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'resumed'])
     // A timer that fired all the same resumes nothing.
     clock = timer.at
     timer.fire()
@@ -675,7 +675,8 @@ describe('Autopilot and the Limits on the fake agent', () => {
     expect(h.messages()).toEqual([WAVE_1, 'how is it going?'])
     expect(h.messages().some((text) => text.startsWith(CONTINUE_TEXT))).toBe(false)
     // The late timer writes no second resumed.
-    expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'resumed'])
+    // The claims of 01 and 02 are read at the end of that turn (worfy-polish ticket 511).
+    expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'resumed', 'ticket-status', 'ticket-status'])
   })
 
   it("the timer of a wait that a person's turn ended does not resume the next wait", async () => {
@@ -1437,11 +1438,14 @@ describe('the Run mode at the boundary of a Wave (worfy-resource-planner ticket 
     const limitsTimer = h.live()[0]!
     // The Tickets are done at 08:00, after the window. The Wave does not end by the files while the Limits wait goes on.
     clock = oct5(8)
+    const before = (await h.kinds()).length
     for (const num of [1, 2]) writeTicket(num, 'done — 2026-10-06')
     for (const watcher of h.watchers) watcher()
-    await until(async () => (await h.kinds()).filter((kind) => kind === 'ticket-status').length === 2, 'the files read')
+    await until(async () => (await h.kinds()).length === before + 2, 'the files read')
     await tick(100)
-    expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'ticket-status', 'ticket-status'])
+    // The claims of 01 and 02 at the end of the turn of Wave 1 (worfy-polish ticket 511), then both done.
+    const settled = ['run-started', 'wave-started', 'ticket-status', 'ticket-status', 'limits-hit', 'waiting-until', 'ticket-status', 'ticket-status']
+    expect(await h.kinds()).toEqual(settled)
     expect(h.state()).toMatchObject({ status: 'waiting', waitingFor: 'limits', wave: 1 })
     expect(h.live()).toEqual([limitsTimer])
     // At the reset the continuation goes; its turn ends the Wave, and only then the boundary waits for the window.
@@ -1449,7 +1453,7 @@ describe('the Run mode at the boundary of a Wave (worfy-resource-planner ticket 
     limitsTimer.fire()
     // The state says start-window only after both journal lines, start-window and waiting-until, are written.
     await until(() => h.state().status === 'waiting' && h.state().waitingFor === 'start-window', 'the wait for the window')
-    expect(await h.kinds()).toEqual(['run-started', 'wave-started', 'limits-hit', 'waiting-until', 'ticket-status', 'ticket-status', 'resumed', 'wave-finished', 'start-window', 'waiting-until'])
+    expect(await h.kinds()).toEqual([...settled, 'resumed', 'wave-finished', 'start-window', 'waiting-until'])
     expect(h.messages()).toHaveLength(3)
     expect(h.messages()[2]!.startsWith(CONTINUE_TEXT)).toBe(true)
     expect(h.state()).toMatchObject({ status: 'waiting', waitingFor: 'start-window', windowReason: 'outside' })

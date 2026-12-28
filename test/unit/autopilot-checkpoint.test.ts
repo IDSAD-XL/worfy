@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readCheckpoint, resumableAfter as leftOver, runCheckpoint, type RunCheckpoint } from '../../src/shared/autopilot/checkpoint'
-import { statusKey } from '../../src/shared/autopilot/claims'
 import { formatJournalLine, parseJournal, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'autopilot-faults')
@@ -63,7 +62,8 @@ describe('runCheckpoint over the fixtures', () => {
       carried: [],
       held: [],
       resumable: [],
-      claims: ['01', '02'].map((ticket) => ({ ticket, claim: statusKey({ state: 'claimed', statusAt: '2026-11-03T10:00Z' }) })),
+      // Its run-suspended does not say that the statuses were read then: the Wave may have claimed them anew.
+      claims: [],
       skipped: 0,
     })
   })
@@ -204,7 +204,7 @@ describe('runCheckpoint, line by line', () => {
       carried: [],
       held: [],
       resumable: [],
-      claims: ['03', '05'].map((ticket) => ({ ticket, claim: statusKey({ state: 'claimed' }) })),
+      claims: [],
       skipped: 0,
     })
   })

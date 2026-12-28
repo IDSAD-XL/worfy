@@ -33,7 +33,13 @@ export interface FetchStatus {
   error: string | null
 }
 
-/** Fetches `branch` of `origin` in the repository at `root`; rejects with the reason when it fails. Tests replace it. */
+/** What git says of a fetch the server answered: it has no branch of that name. fetchEnv asks git for its own words, in no language of the machine. */
+const NO_REMOTE_BRANCH = /couldn't find remote ref/u
+
+/** The server answered the fetch, and has no such branch. */
+export class NoRemoteBranch extends Error {}
+
+/** Fetches `branch` of `origin` in the repository at `root`; rejects with the reason when it fails, a NoRemoteBranch where the server has none of that name. Tests replace it. */
 export type FetchRunner = (root: string, branch: string, signal: AbortSignal) => Promise<void>
 
 /** The first line git wrote to stderr that says something, or the error's message. */
@@ -50,7 +56,7 @@ function failureLine(stderr: string, error: Error & { killed?: boolean }): strin
 export const FETCH_CONFIG = ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'credential.interactive=false'] as const
 
 /**
- * The environment of a fetch: `gitEnv`, Git Credential Manager told never to ask, and ssh in batch mode — no passphrase,
+ * The environment of a fetch: `gitEnv`, git's messages untranslated (NO_REMOTE_BRANCH), Git Credential Manager told never to ask, and ssh in batch mode — no passphrase,
  * password or host-key question. The ssh command is the one git would run (`GIT_SSH_COMMAND`, else `core.sshCommand`
  * as `sshCommand` gives it, else `ssh`) with `-o BatchMode=yes` added when that command runs ssh itself (isSsh). Any
  * other program — PuTTY's plink, TortoiseGitPlink, a wrapper — takes no ssh options and is left as it is, in
@@ -59,7 +65,7 @@ export const FETCH_CONFIG = ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 
 export function fetchEnv(env: Readonly<Record<string, string | undefined>>, sshCommand: string | null): Record<string, string | undefined> {
   const base = gitEnv(env)
   const command = nonEmpty(env.GIT_SSH_COMMAND) ?? nonEmpty(sshCommand) ?? (nonEmpty(env.GIT_SSH) === null ? 'ssh' : null)
-  return { ...base, GCM_INTERACTIVE: 'never', ...(command === null || !isSsh(command) ? {} : { GIT_SSH_COMMAND: `${command} -o BatchMode=yes` }) }
+  return { ...base, LC_ALL: 'C', GCM_INTERACTIVE: 'never', ...(command === null || !isSsh(command) ? {} : { GIT_SSH_COMMAND: `${command} -o BatchMode=yes` }) }
 }
 
 /** The last part of a path, `/` or `\` between the parts. */
@@ -143,7 +149,11 @@ export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_
         'git',
         [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', branch],
         { cwd: root, env: fetchEnv(base, sshCommand), timeout: timeoutMs, signal, encoding: 'utf8', windowsHide: true },
-        (error, _stdout, stderr) => (error ? reject(new Error(failureLine(stderr, error))) : resolvePromise()),
+        (error, _stdout, stderr) => {
+          if (!error) return resolvePromise()
+          // Anywhere in what it wrote: a banner of the server or a warning of ssh may come first.
+          reject(new (NO_REMOTE_BRANCH.test(stderr) ? NoRemoteBranch : Error)(failureLine(stderr, error)))
+        },
       )
     })
   }

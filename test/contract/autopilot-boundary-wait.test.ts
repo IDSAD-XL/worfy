@@ -1550,23 +1550,19 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
   it.each([
     ['while worfy is closed', 'closed'],
     ['between a Stop and the next run', 'stopped'],
-    ['between a Force stop during its Wave and the next run', 'forced'],
     ['in the wait, which only the read at its end says', 'wait'],
   ])('Ticket 01 is claimed anew %s: no Wave takes it, and Ticket 02 goes (worfy-polish 511)', async (_what, when) => {
     const h = run({ marks: 'claimed' })
     await wave1(h, { mode: 'start-window' })
     h.setMarks('none')
-    if (when === 'forced') await h.autopilot.forceStop(PROJECT)
-    else {
-      await quits(h)
-      h.clock.advanceTo(CLOSED_AT)
-      if (when === 'closed') setQuietly(h, '01-ticket-1.md', ANEW)
-      await h.restartApp().continueCutOff(PROJECT)
-      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
-      if (when === 'stopped') await h.autopilot.stop(PROJECT)
-    }
+    await quits(h)
+    h.clock.advanceTo(CLOSED_AT)
+    if (when === 'closed') setQuietly(h, '01-ticket-1.md', ANEW)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    if (when === 'stopped') await h.autopilot.stop(PROJECT)
     if (when !== 'closed') setQuietly(h, '01-ticket-1.md', ANEW)
-    const last = when === 'stopped' || when === 'forced' ? 2 : 1
+    const last = when === 'stopped' ? 2 : 1
     if (last === 2) {
       await h.stopped(1)
       expect(end(h)).toMatchObject({ tickets: ['01', '02'] })
@@ -1576,6 +1572,197 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(waves(h, last).at(-1)).toEqual({ epic: EPIC, tickets: ['02'] })
     await h.autopilot.forceStop(PROJECT)
     expect(h.state().resumable).toEqual([2])
+  })
+
+  /** worfy was killed: the journal of run 1 without its `run-suspended` and what the quit wrote since the `from` lines before it. */
+  function killed(h: FaultRun, from: number): void {
+    const file = join(h.dataRoot, 'autopilot', `${h.journal(1)[0]!.run}.jsonl`)
+    const lines = readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
+    expect(lines.length).toBeGreaterThan(from)
+    writeFileSync(file, lines.slice(0, from).map((line) => `${line}\n`).join(''))
+    expect(h.kinds(1)).not.toContain('run-suspended')
+  }
+
+  // A Wave that goes on with a Ticket claims it anew (skill ship-ticket). Where no read of the run saw that claim, the Ticket is the
+  // run's all the same: one of its own that nobody takes any more is lost without a word.
+  const UNSEEN: readonly [what: string, how: 'grace' | 'unanswered' | 'shutdown' | 'crash' | 'force' | 'blind'][] = [
+    ['in the grace of a quit, when the run reads nothing', 'grace'],
+    ['before a quit that cannot read the workflow', 'unanswered'],
+    ['before a shutdown of the system, which reads nothing', 'shutdown'],
+    ['before worfy crashes', 'crash'],
+    ['before a Force stop', 'force'],
+    ['with its worktree branch unread at the last read of the Wave', 'blind'],
+  ]
+
+  it.each(UNSEEN.flatMap(([what, how]) => [[1, what, how], [2, what, how]] as const))('Wave %i claims Ticket 01 anew %s: the next Wave takes it (worfy-polish 511)', async (wave, _what, how) => {
+    const unread: number[] = []
+    const h = run({ scripts: wave === 1 ? [HELD, SCRIPT, SCRIPT] : [HELD, HELD_LATER, SCRIPT, SCRIPT], marks: 'claimed', unread })
+    if (wave === 1) {
+      await wave1(h, {})
+      h.setMarks('none')
+    } else {
+      await continuationWaits(h)
+      h.clock.advanceTo(OPENS_AT)
+      await h.untilRun(1, () => waves(h).length === 2, 'the continuation')
+    }
+    const lines = h.journal(1).length
+    const next = async (): Promise<void> => {
+      if (how === 'crash') killed(h, lines)
+      await h.restartApp().continueCutOff(PROJECT)
+    }
+    if (how === 'force') {
+      setQuietly(h, '01-ticket-1.md', ANEW)
+      await h.autopilot.forceStop(PROJECT)
+      expect(h.state().resumable).toContain(1)
+      await h.start()
+    } else if (how === 'blind') {
+      unread.push(1)
+      h.setStatus(1, 'open')
+      await h.untilRun(1, () => statusLines(h.journal(1), '01').at(-1) === 'open', '01 unread')
+      setQuietly(h, '01-ticket-1.md', ANEW)
+      await quits(h)
+      expect(ofKind(h.journal(1), 'run-suspended')).toMatchObject([{ read: true }])
+      unread.length = 0
+      await next()
+    } else {
+      h.autopilot.suspendAll()
+      h.setStatus(1, ANEW)
+      const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+      const unanswered = how === 'unanswered' ? vi.spyOn(deps, 'workflow').mockRejectedValue(new Error('git does not answer')) : null
+      if (how !== 'shutdown') await h.registry.haltAll(100)
+      await h.autopilot.recordQuit(how === 'shutdown' ? 'shutdown' : 'quit')
+      if (how === 'shutdown') await h.registry.haltAll(100)
+      unanswered?.mockRestore()
+      expect(ofKind(h.journal(1), 'run-suspended').map((line) => line.read)).toEqual([how === 'grace' || how === 'crash' ? true : undefined])
+      await next()
+    }
+    const last = how === 'force' ? 2 : 1
+    const of = (n: number) => waves(h, n).slice(last === 1 ? wave : 0)
+    await h.untilRun(last, () => of(last).length === 1 || h.kinds(last).includes('run-stopped'), 'the next Wave, or the end')
+    expect(of(last).flatMap((each) => each.tickets)).toContain('01')
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each(['restart', 'force'])('the claim of Ticket 01 was in no line of its Wave (%s); the run that goes on reads it, and a claim after that, before another restart, is somebody\'s (worfy-polish 511)', async (how) => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'none' })
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(1, () => waves(h).length === 1, 'Wave 1')
+    setQuietly(h, '01-ticket-1.md', CLAIMED)
+    const last = how === 'force' ? 2 : 1
+    if (how === 'force') {
+      await h.autopilot.forceStop(PROJECT)
+      h.clock.advanceTo(CLOSED_AT)
+      await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    } else {
+      const lines = h.journal(1).length
+      await quits(h)
+      killed(h, lines)
+      h.clock.advanceTo(CLOSED_AT)
+      await h.restartApp().continueCutOff(PROJECT)
+    }
+    await h.untilRun(last, () => h.state().status === 'waiting' && statusLines(h.journal(last), '01').length === 1, 'the wait, the claim of 01 in the journal')
+    h.setStatus(1, ANEW)
+    await h.untilRun(last, () => statusLines(h.journal(last), '01').length === 2, 'the new claim')
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(last, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(last, () => waves(h, last).length === 3 - last, 'its Wave')
+    expect(waves(h, last).at(-1)?.tickets).toEqual(['02'])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  // Neither run watches the Tickets then: the press reads the status itself.
+  it.each([
+    ['no run goes on', false],
+    ['worfy has restarted since', true],
+  ])('a person claims the marked Ticket, then presses Checked, include, and %s: the next Wave takes it, as the window says (worfy-polish 511)', async (_what, restart) => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(1)
+    setQuietly(h, '02-ticket-2.md', ANEW)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().resumable).toEqual([1, 2])
+    expect(h.journal(1).slice(-2)).toMatchObject([{ kind: 'ticket-status', ticket: '02', state: 'claimed', statusAt: '2026-11-05T10:30Z' }, { kind: 'side-effects-checked', ticket: '02' }])
+    if (restart) h.restartApp()
+    h.setMarks('none')
+    await h.start()
+    await h.untilRun(2, () => waves(h, 2).length === 1 || h.kinds(2).includes('run-stopped'), 'the Wave of the next run, or its end')
+    expect(waves(h, 2)[0]?.tickets ?? []).toEqual(['01', '02'])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([true, false])('Checked, include while the workflow cannot be read: the mark stays, and the state says why (worfy-polish 511; a run goes on: %s)', async (goesOn) => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    if (!goesOn) {
+      await h.autopilot.forceStop(PROJECT)
+      await h.stopped(1)
+    }
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer'))
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state()).toMatchObject({ unknownSideEffects: [{ ticket: 2 }], message: expect.stringContaining('Could not include Ticket 02: ') as unknown as string })
+    expect(h.state().message).toContain('git does not answer')
+    expect(h.kinds(1)).not.toContain('side-effects-checked')
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().unknownSideEffects).toBeUndefined()
+    expect(h.kinds(1).filter((kind) => kind === 'side-effects-checked')).toHaveLength(1)
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a Ticket given back by Checked, include is blocked and its claim comes back in the wait: the next Wave takes it (worfy-polish 511)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    h.setStatus(2, BLOCKED)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').at(-1) === 'blocked', 'blocked')
+    h.setStatus(2, CLAIMED)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').at(-1) === 'claimed', 'claimed')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2 || end(h) !== undefined, 'its Wave')
+    expect(waves(h)[1]?.tickets).toEqual(['01', '02'])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([false, true])('a Ticket held for a task is blocked and its claim comes back in the wait: it is held again, and goes once the task has ended (worfy-polish 511; after a restart of worfy: %s)', async (restart) => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT, SCRIPT], marks: 'claimed' })
+    await heldInWave1(h, { mode: 'start-window' })
+    expect(h.state().held).toMatchObject({ tickets: [1] })
+    h.setMarks('none')
+    h.setStatus(1, BLOCKED)
+    await h.untilRun(2, () => statusLines(h.journal(2), '01').at(-1) === 'blocked', 'blocked')
+    await until(() => h.state().held === undefined, 'a state with nothing held')
+    h.setStatus(1, CLAIMED)
+    await h.untilRun(2, () => statusLines(h.journal(2), '01').at(-1) === 'claimed', 'claimed')
+    await until(() => h.state().held !== undefined, 'the state that says it is held')
+    if (restart) {
+      await quits(h)
+      await h.restartApp().continueCutOff(PROJECT)
+    } else await h.autopilot.forceStop(PROJECT)
+    if (restart) {
+      await h.untilRun(2, () => waves(h, 2).length === 2, 'the Wave of the run that goes on')
+      expect(waves(h, 2)[1]?.tickets).toEqual(['01', '02'])
+      await h.autopilot.forceStop(PROJECT)
+    } else expect(h.state().resumable).toEqual([1, 2])
+  })
+
+  it('a Ticket given back by Checked, include during a Wave is claimed anew, which only the read at the end of that Wave says: the next one leaves it (worfy-polish 511)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, HELD_LATER, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'Wave 2')
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    h.setMarks('none')
+    h.setStatus(1, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '01').at(-1) === 'done', 'done')
+    setQuietly(h, '02-ticket-2.md', ANEW)
+    h.releases.release(LATER_TURN)
+    await h.untilRun(1, () => waves(h).length === 3 || end(h) !== undefined, 'Wave 3, or the end')
+    expect(waves(h)[2]?.tickets ?? []).not.toContain('02')
+    expect(ofKind(h.journal(1), 'ticket-status').at(-1)).toMatchObject({ ticket: '02', statusAt: '2026-11-05T10:30Z' })
+    await h.autopilot.forceStop(PROJECT)
   })
 
   it('the worktree branch of a Ticket held for a task cannot be read for a while: it stays held, and the next run gets it (worfy-polish 511)', async () => {

@@ -137,16 +137,34 @@ started say: the turn of that Wave never began.
 
 **Whose a Ticket is** has one rule, for the next Wave of the run, for the list a Stop leaves, and for the next run, also after a
 restart (`src/shared/autopilot/claims.ts`). A Ticket is the run's by the claim it had when the run's work on it ended. While a Wave
-works on it, each new claim is the Wave's own.
+works on it, each new claim is the Wave's own, also one no read saw: a Wave that goes on with a Ticket claims it anew. When in doubt
+the Ticket stays the run's: a Ticket of its own that no Wave takes any more is lost without a word, and that is worse than a Wave
+that takes one somebody has claimed meanwhile.
 
 | What a read finds | What becomes of the Ticket |
 |---|---|
 | The claim the run knows | It stays the run's |
-| Another claim, also one made while the worktree branch could not be read | It is somebody's from then on: no Wave takes it, and no run after this one |
+| Another claim, after a claim the run had it by when its work ended, also one made while the worktree branch could not be read | It is somebody's from then on: no Wave takes it, and no run after this one |
+| The first claim since the run's claim is not known (see below) | It is the run's, and the journal says so |
 | `open`, after its claim was taken back | It is nobody's: a Wave takes it when it is ready, and a claim after that is somebody's |
 | A worktree branch that cannot be read (the Ticket shows as `open`) | Nothing: the branch may hold the claim |
-| `blocked` | It is left out while it is blocked, and is the run's again with its own claim |
+| `blocked` | It is left out while it is blocked, and is the run's again with its own claim, or with the first one when its own is not known; one held for a background task or given back by **Checked, include** is so again too |
 | `done` | It is gone from the list |
+
+The run's claim of a Ticket is not known where its Session may have claimed it with no read after:
+
+| How the work on the Ticket ended | Whose a claim the next read finds is |
+|---|---|
+| The Wave ended: its turn and its background tasks are over, and the statuses were read | The claim of that read is the run's; another one is somebody's |
+| The same, but the worktree branch could not be read then | The run's |
+| Quit or an Update in the middle of the Wave: the statuses are read once more after the Session has stopped (`read` of `run-suspended`) | The claim of that read is the run's, one made in the grace too; another one is somebody's |
+| The same, and that read failed or took over 5 seconds | The run's |
+| A shutdown of the system, or a crash of worfy or of the machine, asleep or not | The run's |
+| A Force stop, or an error of the Session, in the middle of the Wave; Discard of a run cut off there | The run's, for the next run |
+| A restart or a Stop with no Wave in work, during a wait for the Limits, the budget or the Start window say | As it was: the claim read before is the run's |
+
+So a claim a person makes between a crash or a Force stop in the middle of a Wave and the next run is taken for the run's, and the
+Ticket goes into its Wave.
 
 The journal writes an unread branch and an open Ticket as the same `open`, so the start after a crash loses no Ticket by that word:
 the first live read decides.
@@ -155,9 +173,9 @@ When the next run takes over the Session of a stopped run with a background task
 Tickets: the task may work on one of them. The run looks at the tasks again right before each Wave goes: a person may start one
 while the run waits, for the Start window say, and the claimed Tickets that Wave would take along are held then too. So is an open
 Ticket whose worktree branch cannot be read, for that branch may hold a claim. A Ticket given back by **Checked, include** is not
-held, also when the run was stopped or worfy restarted before a Wave took it: that is the person's word. Claimed again after that, it
-is somebody's. One whose status at that press the journal of its run does not have is held as any other, for a new claim
-could not be told from the old one. While the run holds a Ticket and such a task is alive, the chip under the Autopilot button says so:
+held, also when the run was stopped or worfy restarted before a Wave took it: that is the person's word. Its status at that press is
+read and written to the journal, so it is given back by the claim it has then, also one the person made; claimed again after that, it
+is somebody's. While the run holds a Ticket and such a task is alive, the chip under the Autopilot button says so:
 `Ticket 01 waits for "Run the e2e suite"`, or `Tickets 01, 04 wait for 2 background tasks`, with the whole sentence in its tooltip. A Wave takes the held Tickets once no such task is
 left, also when the last task ends after the run has decided on the Wave and before it goes: this Wave, a later one of the same run or the first of the run after it; `held` of `wave-started`, `run-stopping` and `run-stopped` names them
 until then. One whose status changes meanwhile is a person's. A run that finds nothing else to send stops, and its message names the
@@ -187,7 +205,9 @@ the system. The quit goes in four steps:
    From here on an Allow starts nothing: the call would be cut off a moment later.
    Before any Session closes, a run that has already stopped but still waits for its Orchestrator's background tasks
    writes `tasks-killed` with the tasks alive then and lets keep-awake go: those tasks end with the halt.
-4. Each suspended run writes `run-suspended` with the cause (`quit`, `update` or `shutdown`), its Wave, the Wave's
+4. A run with a Wave in work reads the statuses of its Tickets once more, for 5 seconds at most, and writes each change to its
+   journal: the Wave may have claimed a Ticket during the wait, when the run reads nothing (see
+   [whose a Ticket is](#stopping)). Then each suspended run writes `run-suspended` with the cause (`quit`, `update` or `shutdown`), its Wave, the Wave's
    Tickets still in work (a Ticket whose continuation waits among them) and its open wait with the end time. A run a
    person had stopped is not suspended: a **Stop autopilot** whose run still waited for the turn or the tasks, and a
    Force stop still under way, end here with their own `run-stopped` (`user-stop`; `user-force-stop` with the Tickets of
@@ -232,7 +252,8 @@ message says "The stop of the Run could not be written to its journal: the next 
 the status line's tooltip, or in the error of the start that failed.
 
 Two journal lines are for a run that the app's restart interrupts. `run-suspended` (`cause`: `quit`, `update` or `shutdown`)
-names the Wave, its Tickets in work and the open wait with its end time. `run-continued` (`after`: one of those causes, or
+names the Wave, its Tickets in work and the open wait with its end time; `read: true` says that the statuses were read after the
+Session of the Wave had stopped. `run-continued` (`after`: one of those causes, or
 `crash`) says that the same run went on in the same journal. The name differs from `resumed`, which ends a wait. The quit
 writes `run-suspended` (see Quitting the app above), and the run that goes on writes `run-continued` (see [after a restart of
 the app](#after-a-restart-of-the-app)). A build older than the one
@@ -359,7 +380,8 @@ merge 41` may or may not have run (Ticket 01 of demo)", with **Checked, include*
 again. The card draws the mark only while the Ticket is in work.
 
 The person checks what the call did (whether the branch was pushed, whether the PR was merged) and chooses **Checked,
-include**. The run writes `side-effects-checked` and the mark goes. A run that goes on takes the Ticket in its next Wave
+include**. The run reads the status of the Ticket, writes it as a `ticket-status` line and then `side-effects-checked`, and the mark
+goes. When the workflow cannot be read, the mark stays, and the run's message says "Could not include Ticket 01" with the reason. A run that goes on takes the Ticket in its next Wave
 as a resumed Ticket, even when no other Ticket is ready. A run that has stopped leaves the Ticket `resumable`, and the
 next run of the Epic takes it along. When the next run is starting at that moment, from another machine say, it gets the
 answer too: it has no mark and takes the Ticket in its next Wave. worfy does not check git or GitHub by itself to include a Ticket: it is always the
@@ -558,7 +580,9 @@ returns one line per violation, and every scenario expects none. The rules:
 - **I1.** Each `wave-started` has exactly one `/epic-wave` command that names its Tickets, and there are as many Waves as the scenario
   expects.
 - **I2.** Every `gh` call is a read: `pr list`, `auth status`, `auth token`, or `api` on a repository without an option that writes.
-- **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. After a Force stop,
+- **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. A line that
+  repeats a `claimed` says by which claim the run has the Ticket: right after `run-started` or `run-continued`, or right before
+  `side-effects-checked`, and nowhere else. After a Force stop,
   a quit, a Discard, or in a run without `run-stopped` (as after a killed app) the latest changes may be missing, never earlier ones.
 - **I4.** The scenario's run has one `run-stopped` with the expected reason, after the line that reason needs (for example `session-error`
   before `turn-error`). A killed app leaves no `run-stopped`. A run that outlived the fault has a `resumed` line. A quit suspends a run:

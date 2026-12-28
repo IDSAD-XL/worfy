@@ -197,8 +197,9 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     await autopilot.continueCutOff(PROJECT)
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
     expect(h.journals()).toHaveLength(1)
-    expect(h.kinds(1).slice(-2)).toEqual(['run-continued', 'wave-started'])
-    expect(h.journal(1).at(-2)).toMatchObject({ kind: 'run-continued', after: 'crash' })
+    // Between them the claims the Run has its Tickets by: the crash left them unknown (worfy-polish ticket 511).
+    expect(h.kinds(1).filter((kind, index, kinds) => index >= kinds.indexOf('run-continued') && kind !== 'ticket-status')).toEqual(['run-continued', 'wave-started'])
+    expect(h.journal(1).find((event) => event.kind === 'run-continued')).toMatchObject({ after: 'crash' })
     expect(h.journal(1).at(-1)).toMatchObject({ kind: 'wave-started', wave: 2, tickets: ['01', '02'] })
     expect(waveCommands(h)).toEqual([WAVE_1, WAVE_1])
 

@@ -48,6 +48,29 @@ const CHAINS: readonly [chain: Status[], ours: boolean, lines?: boolean][] = [
   [['anew', 'blocked', 'ours'], false],
 ]
 
+/**
+ * The same where a claim of the run's own Session may be in no read: its Wave was cut off (a crash, a Force stop, a quit that
+ * could not read), or its last read said nothing. When in doubt the Ticket is the run's: the first claim read is its own.
+ */
+const IN_DOUBT: readonly [chain: Status[], ours: boolean, lines?: boolean][] = [
+  [[], true],
+  [['ours'], true],
+  [['anew'], true],
+  [['unread', 'anew'], true],
+  [['anew', 'unread', 'anew'], true],
+  [['blocked', 'anew'], true],
+  // From the first claim read on it is as above.
+  [['anew', 'ours'], false],
+  [['anew', 'blocked', 'anew'], true],
+  [['anew', 'blocked', 'ours'], false],
+  // It was open or done for all to see: whoever claims it then is somebody.
+  [['open'], true],
+  [['open', 'anew'], false, true],
+  [['blocked'], false],
+  [['done'], false],
+  [['done', 'anew'], false],
+]
+
 const RUN = '2026-11-05T10-00-00-000Z-a1b2c3'
 let second = 0
 const line = (fields: object): JournalEvent => ({ at: new Date(Date.UTC(2026, 10, 5, 10, 0, (second += 1))).toISOString(), run: RUN, project: 'demo-000000a4', epic: 'demo', ...fields }) as JournalEvent
@@ -82,11 +105,54 @@ describe('whose a Ticket is, as the run reads it', () => {
     // It was open for all to see: whoever claims it then is somebody.
     [['open', 'anew'], false],
     [['open', 'unread', 'anew'], false],
-    [['blocked', 'anew'], false],
-    [['blocked', 'unread', 'anew'], false],
+    // A blocked one may have had its claim all along.
+    [['blocked', 'anew'], true],
+    [['blocked', 'unread', 'anew'], true],
+    [['blocked', 'ours', 'anew'], false],
     [['done', 'anew'], false],
   ] as [Status[], boolean][])('%j with no claim known, since its branch was never read: the first claim is the run\'s: %s', (chain, ours) => {
     expect(after(chain, () => undefined).ours(1)).toBe(ours)
+  })
+
+  it.each(IN_DOUBT)('%j after a Wave whose own claim may be in no read: the run has it still: %s', (chain, ours) => {
+    // Claimed by the Wave as read, or known from the run before it; then cut off.
+    for (const read of [true, false]) {
+      const cut = after(chain, (claims) => {
+        claims.know(1, statusKey(OURS))
+        claims.work([1])
+        if (read) claims.read(1, OURS, false)
+        claims.cutOff()
+      })
+      expect(cut.ours(1)).toBe(ours)
+    }
+    // Its turn is over, and the read at its end could not read the branch, or the status.
+    for (const [status, unread] of [[STATUSES.unread, true], [{ state: null }, false]] as const) {
+      const blind = after(chain, (claims) => {
+        claims.work([1])
+        claims.read(1, OURS, false)
+        claims.read(1, status, unread)
+        claims.leave([1])
+      })
+      expect(blind.ours(1)).toBe(ours)
+    }
+  })
+
+  it('the claims a run hands on: none of a Ticket a Wave still works on, nor of one whose Wave was cut off', () => {
+    const claims = new Claims()
+    claims.know(2, statusKey(ANEW))
+    claims.work([1])
+    claims.read(1, OURS, false)
+    expect([1, 2].map((num) => claims.claimOf(num))).toEqual([undefined, statusKey(ANEW)])
+    claims.leave([1])
+    expect(claims.claimOf(1)).toBe(statusKey(OURS))
+    claims.work([1])
+    claims.cutOff()
+    expect([1, 2].map((num) => claims.claimOf(num))).toEqual([undefined, statusKey(ANEW)])
+  })
+
+  it('a Ticket somebody closed or claimed is over for the run; a blocked one comes back', () => {
+    const known = (claims: Claims): void => claims.know(1, statusKey(OURS))
+    expect((['anew', 'done', 'blocked', 'open', 'ours'] as const).map((each) => after([each], known).gone(1))).toEqual([true, true, false, false, false])
   })
 
   it('while a Wave works on the Ticket each claim is its own, also one made while its branch could not be read', () => {
@@ -100,22 +166,6 @@ describe('whose a Ticket is, as the run reads it', () => {
     claims.read(1, OURS, false)
     expect(claims.ours(1)).toBe(false)
 
-    // The claim known is from before the Wave, whose own one was not read.
-    const blind = new Claims()
-    blind.know(1, statusKey(OURS))
-    blind.work([1])
-    blind.read(1, STATUSES.unread, true)
-    blind.leave([1])
-    blind.read(1, ANEW, false)
-    expect(blind.ours(1)).toBe(true)
-    // Read once during the Wave, it is the claim of the Wave.
-    const read = new Claims()
-    read.work([1])
-    read.read(1, OURS, false)
-    read.read(1, STATUSES.unread, true)
-    read.leave([1])
-    read.read(1, ANEW, false)
-    expect(read.ours(1)).toBe(false)
   })
 
   it('a done or blocked Ticket of a Wave at work is not out of the run; a Wave takes one that was', () => {
@@ -138,6 +188,11 @@ describe('whose a Ticket is, as the run reads it', () => {
     expect(claims.ours(1)).toBe(true)
     claims.read(1, OURS, false)
     expect(claims.ours(1)).toBe(false)
+    // Given back while its branch could not be read: the claim read next is the one the person had.
+    const unread = after(['unread'], (each) => each.know(1, statusKey(OURS)))
+    unread.give(1)
+    unread.read(1, ANEW, false)
+    expect(unread.ours(1)).toBe(true)
   })
 
   it('a status that does not read says nothing', () => {
@@ -152,7 +207,8 @@ describe('whose a Ticket is, as the run reads it', () => {
 describe('whose a Ticket is, by the lines of the journal', () => {
   const started = (): JournalEvent[] => [line({ kind: 'run-started' }), line({ kind: 'wave-started', wave: 1, tickets: ['01', '02'] }), status(OURS), status(OURS, '02')]
   const asked = () => line({ kind: 'ticket-continued', ticket: '01', attempt: 1, of: 2, cause: 'wave-unfinished' })
-  const suspended = () => line({ kind: 'run-suspended', cause: 'quit', wave: 1, tickets: [], wait: null })
+  /** `read`: the statuses were read once the Session had stopped. */
+  const suspended = (read = true) => line({ kind: 'run-suspended', cause: 'quit', wave: 1, tickets: [], wait: null, ...(read ? { read } : {}) })
   const continued = () => line({ kind: 'run-continued', after: 'quit' })
   const stopping = (more: object) => line({ kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: [], inWork: [], ...more })
   const stopped = (reason: string, more: object = {}) => line({ kind: 'run-stopped', reason, ...more })
@@ -169,7 +225,7 @@ describe('whose a Ticket is, by the lines of the journal', () => {
     const held = read(asked(), line({ kind: 'wave-started', wave: 2, tickets: ['02'], held: ['01'] }), ...statuses(chain))
     expect(has(held.held)).toBe(lines)
     // The next run, which waits before its first Wave: what the one before left, and the claims it knew.
-    const before = resumableAfter([[...started(), stopped('user-force-stop', { tickets: ['01', '02'] })]])!
+    const before = resumableAfter([[...started(), asked(), stopped('user-force-stop', { tickets: ['01', '02'] })]])!
     expect(before.resumable).toEqual(['01', '02'])
     const next = (...events: JournalEvent[]) => runCheckpoint([line({ kind: 'run-started' }), ...events], { before })!
     expect(has(next(...statuses(chain)).given)).toBe(lines)
@@ -177,6 +233,32 @@ describe('whose a Ticket is, by the lines of the journal', () => {
     // And one over named Tickets, which carries it.
     const named = runCheckpoint([line({ kind: 'run-started', tickets: ['02'] }), ...statuses(chain)], { before })!
     expect(has(named.carried)).toBe(lines)
+  })
+
+  it.each(IN_DOUBT)('%j after a Wave that was cut off with no read since: a restart and the next run have the Ticket: %s (where a line says less: %s)', (chain, live, lines = live) => {
+    const cut = { crash: [], 'a quit that did not read, or a journal from before that line': [suspended(false)] }
+    for (const end of Object.values(cut)) {
+      const read = runCheckpoint([...started(), ...end, continued(), ...statuses(chain), suspended()])!
+      expect(has(read.inWork)).toBe(lines)
+      // Until a line gives it, the claim is not known: the run that goes on takes the first one it reads.
+      expect(runCheckpoint([...started(), ...end])!.claims).toEqual([])
+      expect(runCheckpoint([...started(), ...end, continued()])!.claims).toEqual([])
+    }
+    // The run after a Force stop, or after a Discard of the run cut off.
+    for (const reason of ['user-force-stop', 'discarded', 'session-error']) {
+      const before = resumableAfter([[...started(), stopped(reason, { tickets: ['01', '02'] })]])!
+      expect(before).not.toHaveProperty('claims')
+      expect(has(runCheckpoint([line({ kind: 'run-started' }), ...statuses(chain)], { before })!.given)).toBe(lines)
+    }
+  })
+
+  it('a quit that read the statuses once the Session had stopped: a claim made while worfy is closed is somebody\'s, the one of the Wave is the run\'s', () => {
+    // The Wave claimed its Ticket anew in the grace; the read says it.
+    const lines = [...started(), status(ANEW), suspended()]
+    expect(runCheckpoint(lines)!.claims).toContainEqual({ ticket: '01', claim: statusKey(ANEW) })
+    expect(has(runCheckpoint([...lines, continued(), status(OURS)])!.inWork)).toBe(false)
+    // The branch could not be read then: not known.
+    expect(runCheckpoint([...started(), status(STATUSES.unread), suspended()])!.claims.map((each) => each.ticket)).toEqual(['02'])
   })
 
   it.each([

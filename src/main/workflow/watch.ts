@@ -70,7 +70,7 @@ import { closeForGood } from '../chokidar-close'
 import { namesTheFolder } from '../watch-gone'
 import type { LinkFs, PathRules } from '../remote-links'
 import { readProjectLayout, type ProjectLayout } from './folder'
-import { FetchSchedule, type FetchRunner } from './fetch'
+import { FetchSchedule, NoRemoteBranch, type FetchRunner } from './fetch'
 import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
   applyBranches,
@@ -97,9 +97,6 @@ interface FetchTarget {
   branch: string
   too?: string
 }
-
-/** What git says of a fetch the server answered: it has no branch of that name. In another language the answer is not known. */
-const NO_REMOTE_BRANCH = /couldn't find remote ref/u
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -557,7 +554,7 @@ export class WorkflowWatcher {
         // the fetch: the status is that of the branch read. After a failure of that one no second is asked, which would hold the
         // notice back up to its own timeout, but where the server did answer that the branch read is gone: its default
         // branch may have been renamed to the one the Profile names.
-        if (target.too !== undefined && !signal.aborted && (failed === null || NO_REMOTE_BRANCH.test(messageOf(failed.error)))) await run(root, target.too, signal).catch(() => undefined)
+        if (target.too !== undefined && !signal.aborted && (failed === null || failed.error instanceof NoRemoteBranch)) await run(root, target.too, signal).catch(() => undefined)
         if (failed !== null) throw failed.error
       },
       // A fetch that worked moved refs/remotes/origin/<main>, which the watch of the refs sees too; a read here also
