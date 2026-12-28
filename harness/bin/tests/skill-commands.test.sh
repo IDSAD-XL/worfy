@@ -5,8 +5,8 @@
 #     pushes nothing and refuses the PR;
 #   - the audit's two blocks run against a bare origin, under bash and zsh: three audits of one day get three names, and the
 #     last one ends with its branch on origin and one `gh pr create`;
-#   - no command of a skill puts a list of findings or a reason into double quotes, where the shell runs what stands in
-#     backticks; the verdict commands, run with such a text in their file, write it as it is;
+#   - no command of a skill puts a list of findings or a reason into quotes, where the shell runs what stands in backticks
+#     or the guard refuses it; the verdict commands and `ticket block`, run with such a text in their file, write it as it is;
 #   - every file of the plugin a skill or an agent names exists in the plugin, and none sends a reader to the old folder of
 #     the profile contract;
 #   - the night skill says who merges the morning PR for each workflow.ci.
@@ -83,9 +83,9 @@ for sh in "${SHELLS[@]}"; do
     [ "$got" != "EXIT=0" ] && [[ "$got" == EXIT=* ]] && [ ! -s "$GH_LOG" ] && ok "$sh: audit, phase 4: a refused push -> no gh pr create, the exit code says so" || bad "$sh: audit, phase 4, push refused: [$got] gh [$(cat "$GH_LOG")]"
 done
 
-# --- findings never stand in double quotes ----------------------------------------------------------------------------
-quoted="$(grep -rnE --include='*.md' -- '(--body|-m|--option|--question|block <epic> <NN>) "[^"]*<(list|Act on|the findings|the gate.s findings|reason[^>]*|findings[^>]*)>' "$SKILLS" "$HARNESS/agents" | sed "s|$SKILLS/||")"
-[ -z "$quoted" ] && ok "no command of a skill or an agent has findings or a reason in double quotes" || bad "findings in double quotes: $quoted"
+# --- findings never stand in quotes -----------------------------------------------------------------------------------
+quoted="$(grep -rnE --include='*.md' -- '(--body|-m|--option|--question|block <epic> <NN>) ["'"'"'][^"'"'"']*<(list|Act on|the findings|the gate.s findings|reason[^>]*|findings[^>]*)>' "$SKILLS" "$HARNESS/agents" | sed "s|$SKILLS/||")"
+[ -z "$quoted" ] && ok "no command of a skill or an agent has findings or a reason in quotes" || bad "findings in quotes: $quoted"
 # The verdict commands with a finding that quotes a command: the text arrives as it is and the command does not run.
 GATE="$SKILLS/epic-wave/step-3-verification-gate.md" MAX="$SKILLS/max-review/SKILL.md"
 PAD="$T/pad"; mkdir -p "$PAD"; git init -q -b main "$T/wt" && git -C "$T/wt" commit -q --allow-empty -m init
@@ -105,15 +105,52 @@ for sh in "${SHELLS[@]}"; do
     [ "$(cat "$GH_LOG.body" 2>&1)" = "MAX-REVIEW: $FINDING" ] && [ "$(git -C "$T/wt" log -1 --format=%s)" = "MAX-REVIEW: $FINDING" ] && [ ! -e "$T/ran" ] \
         && ok "$sh: the max-review verdict, comment and commit: the same" || bad "$sh: max-review verdict: [$(cat "$GH_LOG.body" 2>&1)] [$(git -C "$T/wt" log -1 --format=%s)]"
 done
-# ticket block with its reason and options from files, by a stub that prints its arguments one a line
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >"$GH_LOG.ticket"\n' >"$T/plugin/bin/ticket"; chmod +x "$T/plugin/bin/ticket"
-printf '%s' "$FINDING" >"$PAD/block-7-reason.txt"; printf 'Rework: %s' "$FINDING" >"$PAD/block-7-rework.txt"; printf '%s' "$FINDING" >"$PAD/act-on-7.txt"
-BS="$(block "$SKILLS/epic-wave/step-4-order-deploy-and-documents.md" '/bin/ticket" block' | sed -n '/ block <epic>/,$p')" BX="$(block "$MAX" '/bin/ticket" block')"
+# ticket block with its texts from files, by the plugin's own bin/ticket on a claimed ticket of a repository of the test: two
+# findings in one line are taken as they are; a list of two lines is refused with exit 2 and the ticket stays claimed, so
+# each text says one line and shows the exit code.
+TK="$T/tk"; TF="$TK/.scratch/pay/issues/7-cart.md"
+mkdir -p "$TK/.scratch/pay/issues" "$T/home" "$T/hh" "$T/profiles/t" && git init -q -b main "$TK"
+printf '{"repos":[{"key":"t","match":"%s","profile":"t","pm":"npm"}]}\n' "$(node_path "$TK")" >"$T/config.json"
+printf '{"schema":1,"name":"t","workflow":{"finish":"pr-green-ci"}}\n' >"$T/profiles/t/profile.json"; : >"$T/profiles/t/rules.md"
+# blocked <shell> <command>: the ticket claimed again, then the command in the ticket's repository
+blocked() {
+    printf '# 7 — cart\n\nType: task\nStatus: claimed 2026-10-29T09:00Z\nBlocked by: —\n' >"$TF"; rm -f "$T/ran"
+    (cd "$TK" && env -u CLAUDE_PROFILE_BIN -u CLAUDE_TICKET_BIN -u EVAL_HARNESS_HOME HOME="$T/home" HARNESS_HOME="$T/hh" CLAUDE_GATE_CONFIG="$T/config.json" CLAUDE_PROFILES_DIR="$T/profiles" \
+        CLAUDE_PLUGIN_ROOT="$(node_path "$HARNESS")" "$1" -c "$(fill "$2")") >"$T/ticket.out" 2>&1
+}
+STEP2="$SKILLS/epic-wave/step-2-dispatch.md" STEP4="$SKILLS/epic-wave/step-4-order-deploy-and-documents.md"
+BS="$(block "$STEP4" '/bin/ticket" block' | sed -n '/ block <epic>/,$p')" BX="$(block "$MAX" '/bin/ticket" block')"
+# the inline command of section 2: its start with the question, or with the action
+span() { grep -oE -- "\`$1[^\`]*\`" "$STEP2" | head -n 1 | tr -d '\`'; }
+B2="$(span '"[^`]*/bin/ticket" block')"; TAIL='; echo "EXIT=$?"'
+BQ="$B2 $(span '--question')$TAIL" BA="$B2 $(span '--action')$TAIL"
+[ -n "$B2" ] && grep -qF -- "with \`$TAIL\` last" "$STEP2" && ok "epic-wave, section 2: the block command with its exit code is in the text" || bad "epic-wave, section 2: no block command: [$B2]"
+TWO="$FINDING; b.ts:9 — the second finding"
+# line <text>: the ticket file has the line
+line() { grep -qxF -- "$1" "$TF"; }
 for sh in "${SHELLS[@]}"; do
-    rm -f "$T/ran" "$GH_LOG.ticket"; "$sh" -c "$(fill "$BS")" >/dev/null 2>&1
-    grep -qxF -- "$FINDING" "$GH_LOG.ticket" && grep -qxF -- "Rework: $FINDING" "$GH_LOG.ticket" && [ ! -e "$T/ran" ] && ok "$sh: epic-wave, ticket block: the reason and the option as they are" || bad "$sh: epic-wave, ticket block: $(cat "$GH_LOG.ticket" 2>&1)"
-    rm -f "$GH_LOG.ticket"; "$sh" -c "$(fill "$BX")" >/dev/null 2>&1
-    grep -qxF -- "max-review REJECTED, PR #7: $FINDING" "$GH_LOG.ticket" && grep -qxF -- "Rework: $FINDING" "$GH_LOG.ticket" && [ ! -e "$T/ran" ] && ok "$sh: max-review, ticket block: the same" || bad "$sh: max-review, ticket block: $(cat "$GH_LOG.ticket" 2>&1)"
+    printf '%s\n' "$TWO" >"$PAD/block-7-reason.txt"; printf 'Rework: %s\n' "$TWO" >"$PAD/block-7-rework.txt"; printf '%s\n' "$TWO" >"$PAD/act-on-7.txt"
+    printf 'Which `store` keeps it?\n' >"$PAD/block-7-question.txt"; printf 'Postgres (recommended)\n' >"$PAD/block-7-option-1.txt"; printf 'SQLite, `touch %s`\n' "$T/ran" >"$PAD/block-7-option-2.txt"
+    printf 'Close `#12` on GitHub\n' >"$PAD/block-7-action.txt"
+    blocked "$sh" "$BS"
+    [ "$(tail -n 1 "$T/ticket.out")" = EXIT=0 ] && grep -q '^Status: blocked' "$TF" && line "Blocked reason: $TWO" && line "Question: Rework or merge PR #7 as is?" && line "- Rework: $TWO" && line "- Merge as is" && [ ! -e "$T/ran" ] \
+        && ok "$sh: epic-wave, section 4: two findings in one line block the ticket with its question" || bad "$sh: epic-wave, section 4: $(cat "$T/ticket.out" "$TF")"
+    blocked "$sh" "$BX"
+    [ "$(tail -n 1 "$T/ticket.out")" = EXIT=0 ] && line "Blocked reason: max-review REJECTED, PR #7: $TWO" && line "- Rework: $TWO" && [ ! -e "$T/ran" ] \
+        && ok "$sh: max-review: the same" || bad "$sh: max-review: $(cat "$T/ticket.out" "$TF")"
+    blocked "$sh" "$BQ"
+    [ "$(tail -n 1 "$T/ticket.out")" = EXIT=0 ] && line "Blocked reason: $TWO" && line 'Question: Which `store` keeps it?' && line '- Postgres (recommended)' && line "- SQLite, \`touch $T/ran\`" && [ ! -e "$T/ran" ] \
+        && ok "$sh: epic-wave, section 2: a question to the owner with its options" || bad "$sh: epic-wave, section 2, question: $(cat "$T/ticket.out" "$TF")"
+    blocked "$sh" "$BA"
+    [ "$(tail -n 1 "$T/ticket.out")" = EXIT=0 ] && line 'Action: Close `#12` on GitHub' && ok "$sh: epic-wave, section 2: an action of the owner" || bad "$sh: epic-wave, section 2, action: $(cat "$T/ticket.out" "$TF")"
+    printf -- '- %s\n- b.ts:9\n' "$FINDING" >"$PAD/act-on-7.txt"; printf 'Rework:\n- %s\n- b.ts:9\n' "$FINDING" >"$PAD/block-7-rework.txt"
+    for b in "$BS" "$BX"; do
+        blocked "$sh" "$b"
+        [ "$(tail -n 1 "$T/ticket.out")" = EXIT=2 ] && grep -q '^Status: claimed' "$TF" && ok "$sh: a list of two lines -> EXIT=2, the ticket is still claimed" || bad "$sh: a list: $(cat "$T/ticket.out" "$TF")"
+    done
+done
+for f in "$STEP4" "$MAX"; do
+    check "${f#"$SKILLS/"}: one line, findings joined by ; and what a refusal means" bash -c 't="$(tr -s "\n " " " <"$1")"; [[ "$t" == *"one line"*"findings joined by \`; \`"*"never a list"*"Any other code than \`EXIT=0\` — refused and nothing written"* ]]' _ "$f"
 done
 
 # --- the files the texts name are in the plugin -----------------------------------------------------------------------

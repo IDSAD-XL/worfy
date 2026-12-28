@@ -171,10 +171,12 @@ matches neither. worfy shows a PR's verdict from the last comment that starts wi
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "max-review REJECTED, PR #<N>: $(cat <scratchpad>/act-on-<NN>.txt)" --waits owner \
-  --question "Rework or merge PR #<N> as is?" --option "Rework: $(cat <scratchpad>/act-on-<NN>.txt)" --option "Merge as is"   # local-green: without the PR
+  --question "Rework or merge PR #<N> as is?" --option "Rework: $(cat <scratchpad>/act-on-<NN>.txt)" --option "Merge as is"; echo "EXIT=$?"   # local-green: without the PR
 ```
 
-`act-on-<NN>.txt` holds the Act on group, written before the command for the same reason as the verdict's file.
+`act-on-<NN>.txt` holds the Act on group in **one line, findings joined by `; `** — never a list; it is written before the
+command for the same reason as the verdict's file. Any other code than `EXIT=0` — refused and nothing written, the ticket
+is still `claimed` with no question: the message names what is wrong; put it right and run the command again.
 
 - **Without a human** (worfy Autopilot: a question to the owner is declined automatically) — the same,
   without a question and without waiting, plus a line in the state file's list of what waits for the

@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # Tests of hooks/guard.mjs on the commands the skills write out: what a skill tells an unattended Session
 # (WORFY_UNATTENDED=1) to run is not refused by the guard of the same plugin. The commands are read from the texts, their
-# placeholders filled:
-#   - the end of a wave (skills/epic-wave, section 5): every command of its blocks and every inline command of a script of
-#     the plugin, the saved brief among them, and the decision log of section 1;
-#   - the audit's commit, push and PR (skills/continuous-audit) and the push before `gh pr create` (skills/ship-ticket);
-#   - the verdicts and the blocks whose text comes from a file (skills/epic-wave, skills/max-review);
-#   - the pass of skills/gate-queue: the rebase, the carried review mark and the merge.
+# placeholders filled: every bash block and every inline command of a script of the plugin in every file under skills/, so a
+# new skill is read without a line here. A wait passes only as a call in the background, and its file has to say so.
+# The texts of the end of a wave, of the audit's PR, of the verdicts and of the pass of the gate queue are also checked to
+# write out the command this test is about.
 # And what must stay refused: a redirection, a file tool or a copy into the run folders and the review marks beside them, and
 # the morning merge of the night's PR into the main branch with workflow.ci "pr" (skills/overnight-fix-loop says a person
 # merges it).
@@ -57,13 +55,12 @@ expect() { # <description> <allow|deny> <tool> <command or path>
     [ "${got%%:*}" = "$2" ] && ok "$1 -> $2" || bad "$1: want $2, got $got: ${4:0:300}"
 }
 
-# commands_of <file> <out folder> [<awk program that prints the part of the file to read>]: one file per bash block and per
+# commands_of <file> <out folder>: one file per bash block and per
 # inline command of a script of the plugin, the placeholders filled.
 N=7 HEAD_SHA=1111111111111111111111111111111111111111 NEW_SHA=2222222222222222222222222222222222222222
 commands_of() {
     mkdir -p "$2"
-    awk "${3:-1}" "$1" >"$T/part.md"
-    node - "$T/part.md" "$2" "$(node_path "$HARNESS")" "$R" "$W" "$PAD" "$RUN" "$N" "$HEAD_SHA" "$NEW_SHA" <<'NODE'
+    node - "$1" "$2" "$(node_path "$HARNESS")" "$R" "$W" "$PAD" "$RUN" "$N" "$HEAD_SHA" "$NEW_SHA" <<'NODE'
 const fs = require("fs"), path = require("path")
 const [file, out, plugin, repo, tree, pad, run, n, head, moved] = process.argv.slice(2)
 const values = {
@@ -77,28 +74,72 @@ const blocks = [...text.matchAll(/^( *)```bash\n([\s\S]*?)^ *```$/gm)].map((m) =
 const inline = [...text.replace(/^ *```[\s\S]*?^ *```$/gm, "").matchAll(/`([^`]*\/bin\/[a-z-]+" [^`]*)`/g)].map((m) => m[1].replace(/\n */g, " "))
 ;[...blocks, ...inline].forEach((command, i) => {
     for (const [k, v] of Object.entries(values)) command = command.split(k).join(v)
+    // a placeholder with no value here is a word: left as it is, the shell would read < and > as redirections
+    command = command.replace(/<[A-Za-z](?:[^<>\n]*[^<>\s])?>/g, "word")
     fs.writeFileSync(path.join(out, String(i + 1).padStart(2, "0")), command)
 })
 NODE
 }
-# all_pass <name> <folder>: every command of the folder goes through the guard
-all_pass() {
-    local f
-    for f in "$2"/*; do
-        [ -e "$f" ] || { bad "$1: no command found in the text"; return; }
-        expect "$1, command $(basename "$f") ($(grep -vE '^(#|F\(\)|$)' "$f" | head -n 1 | sed "s|$(node_path "$HARNESS")/||g; s|$T/||g" | cut -c1-80))" allow Bash "$(cat "$f")"
-    done
+# walk <folder of command folders> <list of "folder TAB skill file"> <cwd>: every command through the guard, 6 at a time; one line
+# per command, "ok|FAIL TAB skill file TAB number TAB what". A command refused in the foreground and allowed in the background
+# is a wait: right when its file says run_in_background.
+walk() {
+    node - "$1" "$2" "$3" "$GUARD" "$SKILLS" <<'NODE'
+const fs = require("fs"), path = require("path"), { spawn } = require("child_process")
+const [root, list, cwd, guard, skills] = process.argv.slice(2)
+const decide = (command, background) =>
+    new Promise((done) => {
+        const child = spawn(process.execPath, [guard], { stdio: ["pipe", "pipe", "pipe"] })
+        let out = "", err = ""
+        child.stdout.on("data", (d) => (out += d))
+        child.stderr.on("data", (d) => (err += d))
+        child.on("close", (code) => {
+            if (code !== 0) return done(`exit ${code}: ${err}`)
+            if (!out) return done("allow")
+            const h = JSON.parse(out).hookSpecificOutput
+            done(`${h.permissionDecision}: ${h.permissionDecisionReason}`)
+        })
+        child.stdin.end(JSON.stringify({ tool_name: "Bash", tool_input: { command, ...(background && { run_in_background: true }) }, cwd, permission_mode: "bypassPermissions" }))
+    })
+const jobs = fs.readFileSync(list, "utf8").split("\n").filter(Boolean).flatMap((l) => {
+    const [folder, file] = l.split("\t")
+    return fs.readdirSync(path.join(root, folder)).sort().map((n) => ({ file, n, command: fs.readFileSync(path.join(root, folder, n), "utf8") }))
+})
+const one = async (j) => {
+    const front = await decide(j.command, false)
+    if (front === "allow") return ["ok", "allow"]
+    if ((await decide(j.command, true)) !== "allow") return ["FAIL", `${front} <- ${j.command.slice(0, 300)}`]
+    return /run_in_background/.test(fs.readFileSync(path.join(skills, j.file), "utf8")) ? ["ok", "a wait, in the background"] : ["FAIL", "a wait, and the file does not say run_in_background"]
+}
+const worker = async () => {
+    for (let j; (j = jobs.shift()); ) {
+        const [verdict, what] = await one(j)
+        process.stdout.write([verdict, j.file, j.n, what.replace(/\s+/g, " ")].join("\t") + "\n")
+    }
+}
+Promise.all(Array.from({ length: 6 }, worker))
+NODE
 }
 # has <folder> <text>: some command of the folder has the text, so the text of the skill still writes it out
 has() { grep -qF -- "$2" "$1"/* 2>/dev/null && ok "the text writes out: $2" || bad "no command with: $2"; }
 
+# --- every command of every skill -------------------------------------------------------------------------------------
+mkdir -p "$T/all"; : >"$T/all.list"; n=0
+while IFS= read -r file; do
+    n=$((n + 1)); commands_of "$SKILLS/$file" "$T/all/$n"; printf '%s\t%s\n' "$n" "$file" >>"$T/all.list"
+done < <(cd "$SKILLS" && grep -rlE --include='*.md' '^ *```bash|/bin/[a-z-]+" ' . | sed 's|^\./||' | sort)
+walk "$T/all" "$T/all.list" "$W" | sort >"$T/walked"
+while IFS=$'\t' read -r verdict file number what; do
+    [ "$verdict" = ok ] && ok "$file, command $number: $what" || bad "$file, command $number: $what"
+done <"$T/walked"
+commands="$(find "$T/all" -type f | wc -l | tr -d ' ')"
+[ "$n" -gt 30 ] && [ "$commands" -gt 100 ] && [ "$(wc -l <"$T/walked" | tr -d ' ')" = "$commands" ] \
+    && ok "all $commands commands of $n files were read and judged" || bad "$n files, $commands commands, judged: $(wc -l <"$T/walked")"
+
 # --- the end of a wave ------------------------------------------------------------------------------------------------
 commands_of "$SKILLS/epic-wave/step-5-report.md" "$T/step5"
-all_pass "epic-wave, section 5" "$T/step5"
 has "$T/step5" "bin/wave-brief\" pay --land $PAD/state.json --save \"$RUN\""
 has "$T/step5" 'bin/land" --docs-flush'
-commands_of "$SKILLS/epic-wave/step-1-preflight.md" "$T/step1" '/^```bash/{b=$0 ORS; inb=1; next} inb{b=b $0 ORS} /^```$/{if(inb && b ~ /wave-started/) printf "%s", b; inb=0}'
-all_pass "epic-wave, section 1, the decision log" "$T/step1"
 LOGLINE="\"$(node_path "$HARNESS")/bin/decision-log\" '$RUN/decisions.tsv' 'wave-finished' 'merged 2' '-'; echo \"EXIT=\$?\""
 expect "the end marker of the decision log, its path written out" allow Bash "$LOGLINE"
 
@@ -111,24 +152,14 @@ expect "Write of a review mark beside it" deny Write "$HARNESS_HOME/runs/demo/ma
 expect "a redirection into the review marks" deny Bash "echo '{}' >$HARNESS_HOME/runs/demo/marks/pay-05.json"
 
 # --- a push before gh pr create ---------------------------------------------------------------------------------------
-commands_of "$SKILLS/continuous-audit/SKILL.md" "$T/audit" '/^```bash/{b=$0 ORS; inb=1; next} inb{b=b $0 ORS} /^```$/{if(inb && b ~ /git (add|worktree add) /) printf "%s", b; inb=0}'
-CWD="$W" all_pass "continuous-audit" "$T/audit"
+commands_of "$SKILLS/continuous-audit/SKILL.md" "$T/audit"
 has "$T/audit" 'git push -u origin "$A" && gh pr create --fill'
-commands_of "$SKILLS/ship-ticket/step-8-pr-and-ci.md" "$T/pr" '/^```bash/{b=$0 ORS; inb=1; next} inb{b=b $0 ORS} /^```$/{if(inb && b ~ /gh pr create/) printf "%s", b; inb=0}'
-CWD="$W" all_pass "ship-ticket, step 8" "$T/pr"
+commands_of "$SKILLS/ship-ticket/step-8-pr-and-ci.md" "$T/pr"
 has "$T/pr" 'git push -u origin HEAD:pay/05 && gh pr create --fill'
-
-# --- verdicts and reasons from files ----------------------------------------------------------------------------------
-VERDICTS='/^```bash/{b=$0 ORS; inb=1; next} inb{b=b $0 ORS} /^```$/{if(inb && b ~ /(gh pr comment|commit --allow-empty|ticket" block)/) printf "%s", b; inb=0}'
-for f in epic-wave/step-3-verification-gate epic-wave/step-4-order-deploy-and-documents max-review/SKILL; do
-    commands_of "$SKILLS/$f.md" "$T/v-${f%%/*}-${f##*/}" "$VERDICTS"
-    all_pass "$f" "$T/v-${f%%/*}-${f##*/}"
-done
 
 # --- the pass of the gate queue ---------------------------------------------------------------------------------------
 commands_of "$SKILLS/gate-queue/SKILL.md" "$T/gq"
-all_pass "gate-queue" "$T/gq"
-has "$T/gq" "bin/land\" --carry-review 7 --from $HEAD_SHA --to $NEW_SHA -C $R"
+has "$T/gq" "bin/land\" --carry-review 7 --from $HEAD_SHA --to $NEW_SHA -C \"$R\""
 MERGE="$(cat "$(grep -lF 'gh pr merge 7 --squash' "$T/gq"/* | head -n 1)")"
 got="$(LAND_CODE=1 LAND_LINE='#7 waits: review is missing on 22222222' decide Bash "$MERGE")"
 [[ "$got" == deny:*"review is missing on 22222222"* ]] && ok "gate-queue: without the carried mark the merge is refused with land's reason" || bad "gate-queue, no mark: $got"

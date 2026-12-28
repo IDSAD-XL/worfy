@@ -139,17 +139,18 @@ else echo "REFUSED: '$P' is not the worktree of PR <N>: nothing pushed"; fi
 ```
 
    **The `review` mark of the new head**, with `F workflow.ci` `pr` (with `batch` no mark is asked for: skip it). The
-   guard hook lets the merge of step 5 through only with `review` `success` on the head it merges, and the rebase made a
-   new one. When the new head is not `<head>`, run this block at once, `<new head>` being the last line before `EXIT=0`
-   above. `land` carries the mark over by its own rule: `<head>` had `review` `success`, the PR's diff outside the
-   tickets root is byte for byte the same on both heads, and the new head has no mark of its own:
+   guard hook lets the merge of step 5 through only with `review` `success` on the head it merges. Run this block at once
+   for every PR, `<new head>` being the last line before `EXIT=0` above. When the rebase made a new head, `land` carries
+   the mark over by its own rule: `<head>` had `review` `success`, the PR's diff outside the tickets root is byte for byte
+   the same on both heads, and the new head has no mark of its own. When the new head is `<head>` itself (the main branch had
+   not moved), the block writes nothing and says whether the mark is there:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/land" --carry-review <N> --from <head> --to <new head> -C <repo>; echo "EXIT=$?"
+"${CLAUDE_PLUGIN_ROOT}/bin/land" --carry-review <N> --from <head> --to <new head> -C "<repo>"; echo "EXIT=$?"
 ```
 
-   - `EXIT=0` — the new head has the mark, go on.
-   - `EXIT=1` — not carried, and the line says why. The new head gets a review of its own before step 5: a verifier as in
+   - `EXIT=0` — the head has the mark, go on.
+   - `EXIT=1` — no mark on it, and the line says why. The head gets a review of its own before step 5: a verifier as in
      skill `/worfy:epic-wave`, section 3 (`step-3-verification-gate.md`), and its verdict on that head, written by this
      session: `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" mark <epic> <NN> review <success|failure> --sha <new head>`. Never write
      the mark without that review. `REJECTED` makes the PR red, with the findings as the reason. "The PR's head is …" means
@@ -157,8 +158,7 @@ else echo "REFUSED: '$P' is not the worktree of PR <N>: nothing pushed"; fi
    - `EXIT=2` — `land` cannot tell (`gh`, the network, the profile): run it once more; again `2` — the PR's row says
      `review not carried: <its line>`, and the pass goes to the next PR.
 
-   When the new head is `<head>` itself (the main branch had not moved), its mark is where it was: a missing one is
-   `EXIT=1` above. A Check Stage of the Pipeline (`check/<name>`) is never carried: whoever sets it sets it again on the new head.
+   A Check Stage of the Pipeline (`check/<name>`) is never carried: whoever sets it sets it again on the new head.
 
 2. `F cross_machine_gate.check` in that worktree (`<PR worktree>` — `<scratchpad>/pr-<N>`), the way skill `/worfy:epic-wave`, section 4, `step-4-land-run-and-set.md`, runs a gate full of one PR — the
    screen check, the e2e lock — with `bash -c '<that command>'` in place of `node …/gate.mjs full`. Its verdict line

@@ -1449,12 +1449,13 @@ check "epic-wave: a file list without the page that describes the changed behavi
 owner_stop="$(para_of "$EW" '**A ticket stopped for the owner'"'"'s answer is `blocked` at once.**')"
 check "epic-wave: the paragraph on a ticket stopped for the owner is in section 2" test -n "$owner_stop"
 for p in \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> '"'"'<reason>'"'"' --waits owner' \
+    '"${CLAUDE_PLUGIN_ROOT}/bin/ticket" block <epic> <NN> "$(cat <scratchpad>/block-<NN>-reason.txt)" --waits owner' \
     'right away' \
     'It does not stay `claimed`' \
     'names what holds the ticket' \
-    '`--question '"'"'<the question, whole>?'"'"' --option '"'"'<option> (recommended)'"'"' --option '"'"'<option>'"'"'`' \
-    '`--action '"'"'<what to do, and where>'"'"'`' \
+    '`--question "$(cat <scratchpad>/block-<NN>-question.txt)" --option "$(cat <scratchpad>/block-<NN>-option-1.txt)" --option "$(cat <scratchpad>/block-<NN>-option-2.txt)"`' \
+    'Each file is one line' \
+    '`--action "$(cat <scratchpad>/block-<NN>-action.txt)"`' \
     'Without `--question` or `--action` the block is refused' \
     'is blocked without `--waits`' \
     'a `blocked` row in the wave report' \
