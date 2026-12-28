@@ -389,6 +389,32 @@ describe('non-urgent items go in one batch in work hours', () => {
     arrive()
     expect(wake.nextCheckAt()).toBe(wed(10) + BATCH_GATHER_MS)
   })
+
+  it('names no look the used up daily limit would hold: the midnight, unless work hours start after it (worfy-polish 584)', () => {
+    const wake = planner(1)
+    ledger.noteWake('filler', false)
+    arrive()
+    // 03:00: work hours start at 09:00 of the same day, and nothing may go then.
+    expect([wake.evaluate(), wake.nextCheckAt()]).toEqual([null, thu(0)])
+    // In work hours too: the batch of an item that came at 10:00.
+    items = []
+    clock = wed(10)
+    arrive()
+    expect([wake.evaluate(), wake.nextCheckAt()]).toEqual([null, thu(0)])
+    clock = wed(20)
+    expect([wake.evaluate(), wake.nextCheckAt()]).toEqual([null, thu(9)])
+  })
+
+  it('after an outside cause the start of work hours is the next look, for a try goes past the daily limit (worfy-polish 584)', () => {
+    const wake = planner(1)
+    const night = arrive()
+    wake.settle(wake.userMessage().id, OFFLINE)
+    ledger.noteWake('filler', false)
+    clock = wed(5)
+    expect([wake.evaluate(), wake.nextCheckAt()]).toEqual([null, wed(9)])
+    clock = wed(9)
+    expect(idsOf(wake.evaluate())).toEqual([night.id])
+  })
 })
 
 describe('the morning wake', () => {
@@ -999,6 +1025,52 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     wake.settle(first.id, NO_ANSWER)
     clock = wed(10)
     expect(idsOf(wake.evaluate())).toEqual([quiet[2]!.id, stop.id])
+  })
+
+  it('of two parts of one broken wake the longer one goes first, though the urgent item is in the shorter', () => {
+    const wake = planner()
+    const quiet = Array.from({ length: 4 }, () => arrive())
+    clock = wed(9)
+    const stop = runStopped()
+    const first = wake.evaluate() as AssistantWake
+    expect(idsOf(first)).toEqual([...quiet, stop].map((item) => item.id))
+    wake.settle(first.id, NO_ANSWER)
+    clock = wed(10)
+    const longer = wake.evaluate() as AssistantWake
+    expect(idsOf(longer)).toEqual(quiet.slice(0, 3).map((item) => item.id))
+    answered(wake, longer)
+    expect(idsOf(wake.evaluate())).toEqual([quiet[3]!.id, stop.id])
+  })
+
+  /** At 20:33, after work hours: an urgent item broke a Session alone an hour ago, another one waits for the morning, and two wakes of the day are used. */
+  function evening(limit: number) {
+    hours = everyDay
+    const wake = planner(limit)
+    clock = wed(18, 30)
+    const quiet = arrive()
+    const stop = runStopped()
+    for (const [at, ids] of [[wed(18, 30), [quiet.id, stop.id]], [wed(19, 31), [stop.id]]] as const) {
+      clock = at
+      const went = wake.evaluate()
+      expect(idsOf(went)).toEqual(ids)
+      wake.settle((went as AssistantWake).id, NO_ANSWER)
+    }
+    clock = wed(20, 33)
+    return { wake, stop }
+  }
+
+  it('the last wake of the day is not kept for the morning when work hours start only on the next day (worfy-polish 584)', () => {
+    const { wake, stop } = evening(3)
+    expect(wake.nextCheckAt()).toBe(clock)
+    expect(idsOf(wake.evaluate())).toEqual([stop.id])
+  })
+
+  it('with the wakes of the day used the next look is at midnight, when the urgent item goes (worfy-polish 584)', () => {
+    const { wake, stop } = evening(2)
+    expect(wake.evaluate()).toMatchObject({ type: 'held', reason: 'urgent', verdict: { reason: 'daily-limit' } })
+    expect(wake.nextCheckAt()).toBe(thu(0))
+    clock = thu(0)
+    expect(idsOf(wake.evaluate())).toEqual([stop.id])
   })
 
   /** `item` breaks WAKE_TRIES_MAX Sessions alone; then a wake that is answered ends the pause of the others. */

@@ -6,6 +6,7 @@ import { assistantHomeChanged, type SentScreen } from '../../../shared/ipc/assis
 import { projectStore } from '../../projects/store'
 import { appAttentionCore } from '../core/app'
 import { ScopeReads } from '../core/scope-reads'
+import { appHasNode } from '../window/app'
 import { openTargetOf, NOT_THIS_MACHINE, type StartedThere } from '../window/view'
 import { appAssistantHome } from './app'
 import { HomeForward } from './forward'
@@ -41,6 +42,7 @@ export function appHomeForward(): HomeForward {
       return core === null ? [] : reads.all(core, [null, ...projectStore().list().map((project) => project.id)])
     },
     openOf: (item) => openTargetOf(item, appNodeOf),
+    hasNode: (projectId, nodeId) => appHasNode(projectId, nodeId),
     knownAt: () => appPartnerItems().readAt(),
     notRead: () => appPartnerItems().notRead(),
   })
