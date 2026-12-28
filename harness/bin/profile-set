@@ -646,10 +646,12 @@ function commit() {
     if (why !== undefined) return why
     const add = run(["-C", home, "add", "--", file])
     if (add.status !== 0 || add.error) return `git add ${file} failed: ${said(add)}`
-    // Without the machine's hooks and signing, and with an identity when it has none (as bin/project-connect).
+    // Without the machine's hooks and signing, and with a stand-in for the name or the email it has none of (as bin/project-connect).
     const args = ["-C", home, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
-    const email = run(["-C", home, "config", "user.email"])
-    if (email.status !== 0 || email.stdout.trim() === "") args.push("-c", "user.name=Harness", "-c", "user.email=harness@localhost")
+    for (const [key, standIn] of [["user.name", "Harness"], ["user.email", "harness@localhost"]]) {
+        const own = run(["-C", home, "config", key])
+        if (own.status !== 0 || own.stdout.trim() === "") args.push("-c", `${key}=${standIn}`)
+    }
     const message =
         moved !== null
             ? `Move ${name} to ${moveTo === "silent" ? "Silent" : "Full"} mode`

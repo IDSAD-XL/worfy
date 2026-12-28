@@ -173,6 +173,13 @@ out="$("$SC" -C "$R" --cached 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && [[ "$out" == *'index file names checkout-flow/03.md: epic/NN "checkout-flow/03"'* ]] \
     && ok "silent-check finds <epic>/<NN> in the new name of a renamed file" || bad "silent-check rename to checkout-flow/03.md: exit $rc, out: ${out:0:300}"
 git -C "$R" reset -q --hard HEAD~1; rm -rf "$R/checkout-flow"
+# git writes a name with a letter outside ASCII in octal escapes by default (core.quotePath): the trace in it is read.
+CYR="$(printf '\320\242\320\270\320\272\320\265\321\202-05.md')" # the word for "ticket" in Russian, and 05
+echo x >"$R/$CYR"; echo '// see ADR-0042' >"$R/Имя.ts"; git -C "$R" add -A
+out="$("$SC" -C "$R" --cached 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *"index file names $CYR: ticket number"* ]] && [[ "$out" == *'index Имя.ts:1: ADR number'* ]] \
+    && ok "silent-check finds a trace in a file name with letters outside ASCII" || bad "silent-check Cyrillic name: exit $rc, out: ${out:0:300}"
+git -C "$R" reset -q --hard HEAD
 # An untracked file of about 2 KB is read whole: a trace in its middle is found.
 { for i in $(seq 1 30); do echo "plain line $i of the release notes for the next build"; done
   echo "Ticket 05"

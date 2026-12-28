@@ -110,10 +110,12 @@ echo "$green (full): lint test test:e2e"
 EOF
 # The stub gh: `pr merge <N> --squash --match-head-commit <sha>` squash-merges refs/pull/<N>/head into main of
 # $GH_ORIGIN and pushes; with GH_EXTRA_AT=<N> that merge also adds a file (another tree than the checked one).
-# `pr view <N> --json …` prints the PR from refs/pull/<N>/head and the labels in $GH_LABELS_<N>.
+# `pr view <N> --json …` prints the PR from refs/pull/<N>/head and the labels in $GH_LABELS_<N>. With GH_ARGS, a file,
+# each argument also goes there on its own, as <…>.
 cat >"$STUBS/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$GH_LOG"
+[ -z "${GH_ARGS:-}" ] || printf '<%s>' "$@" >>"$GH_ARGS"
 if [ "$1 $2" = "pr view" ]; then
   # `--json baseRefName`: the base of the PR, main or the one in $GH_BASE_<N> ("-": no answer, exit 1); with
   # $GH_TMP/no-base-<N>, a file with a number, that many readings get no answer first.

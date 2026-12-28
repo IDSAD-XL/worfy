@@ -67,6 +67,12 @@ describe('baseBranch', () => {
     expect(read('refs/remotes/up/dev', gitOf(remotes, []))).toEqual({ remote: 'up', branch: 'dev', names: ['dev'] })
   })
 
+  it('names the branch without its first part too when git tells no remote', () => {
+    expect(read('up/dev', gitOf([], []))).toEqual({ remote: 'origin', branch: 'up/dev', names: ['up/dev', 'dev'] })
+    expect(read('refs/remotes/up/dev', gitOf([], [])).names).toContain('dev')
+    for (const base of ['origin/up/dev', 'refs/heads/up/dev']) expect(read(base, gitOf([], [])).names, base).toEqual(['up/dev'])
+  })
+
   it('cannot tell a base that names no branch', () => {
     for (const base of ['origin/', '/main', 'refs/heads/', 'refs/remotes/origin/']) expect(read(base), base).toEqual({ remote: null, branch: null, names: [] })
   })

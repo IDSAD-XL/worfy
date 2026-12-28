@@ -43,7 +43,9 @@ The approval policy judges each request in a fixed order and gives one outcome w
   rc files, `~/Library`), the folders of the [Vendor accounts](vendors.md) and the Claude Code and Codex folders the
   Session runs with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), with the same `projects/*/memory` and `plans` open as in
   `~/.claude`, and `%APPDATA%` and worfy's data folder (except the run's own temporary folder), to write,
-  delete or read; writing into the Harness home, the folders of other live Sessions and other worktrees; programs that
+  delete or read; writing into the Harness home, but for the default Workflow folder of a Silent mode Project in it
+  (`projects/<name>/workflow/`: a write there goes to the person, as in a Workflow folder chosen elsewhere), the folders of
+  other live Sessions and other worktrees; programs that
   change the system or app settings (`sudo`, `launchctl`, `security`, `crontab`, `defaults write` and the like);
   `chmod` and `chown` outside the roots; a force push, a push that deletes, a push to the default branch or a branch of
   another worktree, and deleting, checking out or committing on such a branch; running what was downloaded
@@ -231,7 +233,7 @@ these hold in `bypassPermissions` and in Codex's Full access, where the policy s
 
 Four things differ from the policy. The guard does not refuse reads, since agents read the rules of the Harness; the
 policy still refuses a read of a secret where it sees the request. Claude Code's memory and plans, the Card folders and
-the Session's own `TMPDIR` stay open to the guard. The policy is stricter with a download: it refuses any interpreter
+the Session's own `TMPDIR` stay open to the guard, and so does the default Workflow folder of a Silent mode Project. The policy is stricter with a download: it refuses any interpreter
 that gets one (`curl … | python3 -c '…'`), knows a few more of them (`tcsh`, `lua`, `osascript`), reads what `find -exec`
 runs, and takes a read behind a wrapper (`env schtasks /query`) for a change; the guard lets these go on. And the rules
 that depend on the roots of a run (`chmod` outside them, sending a file from outside them, other Sessions and worktrees)

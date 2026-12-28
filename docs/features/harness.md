@@ -576,8 +576,9 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   `~/Library`, `%APPDATA%`, worfy's data folder and the Harness home; also a direct write into `.git/hooks/` or
   `.git/config`, a command that changes the settings of the OS, and a downloaded script piped into a shell. A Session no
   person is at and every Codex Session get a refusal; a manual Claude Code Session gets a question to the person. Reads
-  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open; so does
-  the Session's own Project with its worktrees when it is kept in a cloud folder of `~/Library` (iCloud Drive, Dropbox).
+  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open; so do
+  the default Workflow folder of a Silent mode Project (`projects/<name>/workflow/` in the Harness home, where agents write
+  Tickets and specs, while the Profile and the rules beside it stay closed) and the Session's own Project with its worktrees when it is kept in a cloud folder of `~/Library` (iCloud Drive, Dropbox).
 - **Merge only through `land`.** An agent's `gh pr merge <N>` goes on only when `land --check <N>` answers ready;
   `--admin`, `--auto`, a merge through the API, a push into the main branch, a force push without a lease and the
   commit statuses `review`, `check/*` and `deploy` are refused to every agent Session. A Subagent's `ticket mark` and
@@ -778,8 +779,8 @@ Machine.
   no `version`: the build writes it. `harness/.mcp.json` names the server.
 - `harness/bin/` holds the scripts, with the glossary of Tickets in `harness/bin/TICKETS.md`. `harness/lib/` holds what
   they share: the rules of a Pipeline in `harness/lib/pipeline.cjs`, the words of other languages in
-  `harness/lib/input-words.json`, where the Tickets are and which Ticket a branch names in
-  `harness/lib/tickets-place.cjs`, and the protected areas of the guard in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
+  `harness/lib/input-words.json`, where the Tickets are, which branch is the main one and which Ticket a branch names in
+  `harness/lib/tickets-place.cjs`, the GitHub repository of a git remote in `harness/lib/github-remote.cjs`, and the protected areas of the guard in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` is the contract of a Profile, and `harness/profiles/draft.schema.json` the schema of a
   draft.
 - In the Harness home: `projects/<name>/` holds a Profile (`profile.json`, `rules.md`), `gate/config.json` the registry,

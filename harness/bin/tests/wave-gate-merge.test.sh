@@ -377,6 +377,22 @@ export GH_RUNS="$W/runs.json"
 "$WG" ci "$D" >"$W/dout2" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ "$(dispatches)" = $((before + 1)) ] && [ "$(q "$D" 's.ci_run.run_id')" = 9 ] \
     && ok "batch ci: the second call finds the run created after the dispatch, without a second dispatch" || bad "batch ci: find exit $rc run $(q "$D" s.ci_run 2>&1): $(cat "$W/dout2")"
+# a workflow whose name has a space: the lookup names the whole of it, as the shell gives it to gh
+i=0
+while IFS= read -r name; do
+    i=$((i + 1)); N="$W/ci-name-$i.json"; : >"$W/args"
+    ci_state "$N" batch "gh workflow run $name --ref \$ref"
+    GH_ARGS="$W/args" "$WG" ci "$N" >"$W/nout" 2>&1; rc=$?
+    want="Full CI"; [ "$name" = ci.yml ] && want=ci.yml
+    [ "$rc" -eq 0 ] && [ "$(q "$N" 's.ci_run.run_id')" = 9 ] && grep -qF "<--workflow><$want>" "$W/args" \
+        && ok "batch ci: gh workflow run $name -> the run of workflow $want" || bad "batch ci: $name: exit $rc: $(cat "$W/nout") args: $(cat "$W/args")"
+done <<'NAMES'
+"Full CI"
+'Full CI'
+Full\ CI
+"Full"\ 'CI'
+ci.yml
+NAMES
 unset GH_RUNS
 # a failed dispatch: exit 1, nothing recorded as dispatched, the next call dispatches again
 F1="$W/ci-fail.json"; ci_state "$F1" batch 'gh workflow run ci.yml --ref $ref -f job=check'
