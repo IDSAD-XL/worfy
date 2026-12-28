@@ -18,7 +18,9 @@ Source: review worfy-polish/538 (PR #3578), находки уровня low дв
 ## Готово, когда
 
 - [ ] Пункты 1–3 и 5: test на каждый, красный без исправления, в том числе замок по symlink и «`ticket evidence` без записи замок не берёт».
+  - evidence: test-run pass · bash harness/bin/tests/{ticket-lock,owner-check}.test.sh, harness/hooks/tests/{stop-gate-cycle,session-hooks}.test.sh, test/contract/epic-edit.test.ts exit 0; each rule red without its line · mac - · 708d019f64ca3be8b6ea60ca70e855331f3d4acb
 - [ ] `docs/features/harness.md` и русская страница верны. CI PR-а зелёный.
+  - evidence: test-run pass · docs.test.ts, feature-pages-in-build.test.ts exit 0; the CI of the PR is not in this line · mac - · 708d019f64ca3be8b6ea60ca70e855331f3d4acb
 
 ## Где в коде
 
