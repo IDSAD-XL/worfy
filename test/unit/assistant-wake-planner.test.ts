@@ -939,6 +939,19 @@ describe('a wake that got no answer (worfy-polish 519)', () => {
     }
   })
 
+  it('the pause doubles from the fourth break in a row on, once an item breaks a Session alone', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    runStopped()
+    runStopped()
+    const went = run(wake, thu(3), () => NO_ANSWER)
+    expect(went.slice(0, 6).map((each) => each.ids.length)).toEqual([2, 1, 1, 1, 1, 1])
+    expect(went.slice(1, 6).map((each, n) => each.at - went[n]!.at - MINUTE)).toEqual([1, 1, 1, 2, 4].map((hours) => hours * HOUR))
+    // Told once the pause grows; the third break of an item alone comes after that.
+    expect(said).toEqual([{ itemId: null, next: 'sooner' }])
+  })
+
   it('of two halves of one size, the one with the urgent item goes first, whenever it came', () => {
     const wake = planner()
     const quiet = Array.from({ length: 3 }, () => arrive())
