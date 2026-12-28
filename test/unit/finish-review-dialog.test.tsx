@@ -486,3 +486,40 @@ describe('the summary kept between two openings (worfy-polish 326)', () => {
     expect(summary().value).toBe('')
   })
 })
+
+describe('the dialog by the keyboard (worfy-polish ticket 530)', () => {
+  const TWO = [{ comment: on(2, 'A.'), by: 'agent' as const }, { comment: on(3, 'B.'), by: 'agent' as const }]
+  const removes = (): HTMLElement[] => within(dialog()).queryAllByRole('button', { name: 'Remove' })
+
+  it('the verdict is one Tab stop, the arrows choose it, and one that cannot be chosen stays unchosen', async () => {
+    preload()
+    const first = await mount(draftOf(TWO))
+    expect(within(dialog()).getAllByRole('radio').filter((each) => each.tabIndex >= 0)).toEqual([radio('Comment')])
+    act(() => radio('Comment').focus())
+    fireEvent.keyDown(radio('Comment'), { key: 'ArrowRight' })
+    await waitFor(() => expect(radio('Comment').getAttribute('aria-checked')).toBe('false'))
+    const chosen = within(dialog()).getAllByRole('radio').find((each) => each.getAttribute('aria-checked') === 'true')
+    expect(document.activeElement).toBe(chosen)
+    first.view.unmount()
+
+    await mount(draftOf(TWO), { mine: true })
+    expect(['Approve', 'Request changes'].map((name) => radio(name).getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+    act(() => radio('Comment').focus())
+    fireEvent.keyDown(radio('Comment'), { key: 'ArrowRight' })
+    fireEvent.click(radio('Approve'))
+    await settle()
+    expect(radio('Comment').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('Remove gives the focus to the next Remove, and after the last one to the summary', async () => {
+    preload()
+    await mount(draftOf(TWO))
+    act(() => removes()[0]!.focus())
+    fireEvent.click(removes()[0]!)
+    expect(removes()).toHaveLength(1)
+    expect(document.activeElement).toBe(removes()[0])
+    fireEvent.click(removes()[0]!)
+    expect(removes()).toEqual([])
+    expect(document.activeElement).toBe(summary())
+  })
+})

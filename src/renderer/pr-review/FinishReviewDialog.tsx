@@ -26,7 +26,9 @@ import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/pr-review'
 import { submitPending, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { invoke } from '../ipc'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Dialog } from '../theme/kit/Dialog'
+import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
 import { EVENT_WORDS, forgetSummary, keepSummary, openOutside, plural, short, typedSummary, type TypedSummary } from './review-store'
 
 const OWN_PULL = 'GitHub does not let you approve or request changes on your own pull request'
@@ -167,6 +169,14 @@ export function FinishReviewDialog({ projectId, repo, number, draft, current, he
     keep(text, false)
   }
 
+  /** GitHub takes no verdict but Comment on the person's own PR, and an unfinished Submit goes again as it was. */
+  const canChoose = (each: ReviewEvent): boolean => !(mine && each !== 'COMMENT') && !(opened.unfinished && each !== event)
+  const choose = (each: ReviewEvent): void => {
+    if (canChoose(each)) setEvent(each)
+  }
+  // Remove takes its comment away: the next Remove, or without one the summary, has the focus.
+  useKeptFocus({ in: '.w-pr-review-finish', rows: '.w-pr-review-finish__item', or: () => document.querySelector<HTMLElement>('.w-pr-review-finish__summary') })
+
   const close = (): void => {
     keep(summary)
     onClose()
@@ -273,29 +283,17 @@ export function FinishReviewDialog({ projectId, repo, number, draft, current, he
         </div>
       ) : null}
       <div className="w-pr-review-finish__verdict">
-        <span className="w-segmented" role="radiogroup" aria-label="Verdict">
+        <RadioGroup className="w-segmented" aria-label="Verdict" value={event} onValueChange={choose}>
           {EVENTS.map((each) => {
             const own = mine && each !== 'COMMENT'
-            const off = own || (opened.unfinished && each !== event)
+            const off = !canChoose(each)
             return (
-              <button
-                key={each}
-                type="button"
-                role="radio"
-                className="w-segmented__item"
-                aria-checked={event === each}
-                aria-disabled={off}
-                title={own ? OWN_PULL : undefined}
-                data-testid={`pr-review-event-${each}`}
-                onClick={() => {
-                  if (!off) setEvent(each)
-                }}
-              >
+              <Radio key={each} value={each} className="w-segmented__item" aria-disabled={off} title={own ? OWN_PULL : undefined} data-testid={`pr-review-event-${each}`}>
                 {EVENT_WORDS[each]}
-              </button>
+              </Radio>
             )
           })}
-        </span>
+        </RadioGroup>
         {opened.suggested !== undefined ? (
           <span className="w-pr-review-finish__suggests" data-testid="pr-review-dialog-suggests">
             The agent suggests: <b>{EVENT_WORDS[opened.suggested]}</b> <span className="w-changes__muted">— you choose</span>
