@@ -157,6 +157,7 @@
     "lib/gate-failures/report.mjs": ["bin/gate-failures"],
     "lib/gate-failures/rerun.mjs": ["bin/gate-failures"],
     "lib/gate-failures/transfer-common.mjs": ["bin/gate-failures"],
+    "lib/github-remote.cjs": ["bin/review-history", "bin/ticket"],
     "lib/input-words.json": ["bin/epic-status", "bin/land", "bin/review-draft-lint", "bin/silent-check", "bin/story-check", "bin/ticket"],
     "lib/json-place.cjs": ["bin/pr-reply-draft", "bin/review-draft-lint", "bin/review-history"],
     "lib/pipeline.cjs": ["bin/profile"],
@@ -166,7 +167,7 @@
     "lib/qmd-common.cjs": ["bin/qmd-refresh"],
     "lib/qmd-copy.cjs": ["bin/qmd-sync-main"],
     "lib/scheduled-run-command.mjs": ["hooks/guard.mjs"],
-    "lib/tickets-place.cjs": ["bin/land"],
+    "lib/tickets-place.cjs": ["bin/land", "hooks/guard.mjs"],
     "lib/verdict.cjs": ["reviewer-verdict", "bin/land", "bin/verdict"],
     "lib/workflow-traces.cjs": ["bin/review-draft-lint", "bin/silent-check"]
   },

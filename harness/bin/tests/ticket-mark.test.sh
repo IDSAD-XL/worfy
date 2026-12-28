@@ -132,6 +132,50 @@ tk "$T/r/multi" mark shopfront 05 review success --sha "$OTHER"; rc=$?
 n="$(calls)"
 tk "$T/r/local" mark shopfront 02 review success --sha "$SHA"; rc=$?
 [ "$rc" -eq 1 ] && [ "$(calls)" = "$n" ] && grep -q "not on GitHub" "$T/out" && ok "full: origin not on GitHub -> exit 1, no gh" || bad "full: local origin: exit $rc $(cat "$T/out")"
+# origin by a name of the ssh config, the second GitHub account of a person: ssh -G says which host stands behind it. The
+# stand-in of ssh answers for the names below and writes down what it was asked.
+cat >"$T/ssh.cjs" <<'EOF'
+const args = process.argv.slice(2)
+require("node:fs").appendFileSync(process.env.SSH_LOG, args.join(" ") + "\n")
+const hosts = { "github.com-work": "github.com", work: "github.com", port443: "ssh.github.com", "github.com-other": "git.example.test", fake: "github.com.example.test" }
+if (args[0] !== "-G" || args[1] !== "--" || !hosts[args[2]]) process.exit(255)
+console.log(`user git\nhostname ${hosts[args[2]]}\nport 22`)
+EOF
+export GITHUB_REMOTE_SSH="$(node_path "$T/ssh.cjs")" SSH_LOG="$T/ssh.log"
+while read -r url; do
+    : >"$SSH_LOG"; git -C "$T/r/shop" remote set-url origin "$url"
+    tk "$T/r/shop" mark shopfront 02 review success --sha "$SHA"; rc=$?
+    [ "$rc" -eq 0 ] && [[ "$(last_call)" == *"repos/acme/alias/statuses/$SHA"* ]] && [ "$(wc -l <"$SSH_LOG" | tr -d ' ')" = 1 ] \
+        && ok "full: origin $url -> a commit status of acme/alias" || bad "full: origin $url: exit $rc [$(last_call)] $(cat "$T/out") ssh: $(cat "$SSH_LOG")"
+done <<'URLS'
+git@github.com-work:acme/alias.git
+work:acme/alias
+ssh://git@github.com-work/acme/alias.git
+git@port443:/acme/alias.git
+URLS
+while read -r asks url; do
+    : >"$SSH_LOG"; n="$(calls)"; git -C "$T/r/shop" remote set-url origin "$url"
+    tk "$T/r/shop" mark shopfront 02 review success --sha "$SHA"; rc=$?
+    [ "$rc" -eq 1 ] && [ "$(calls)" = "$n" ] && grep -q "not on GitHub" "$T/out" && [ "$(wc -l <"$SSH_LOG" | tr -d ' ')" = "$asks" ] \
+        && ok "full: origin $url -> exit 1, no gh, ssh asked $asks times" || bad "full: origin $url: exit $rc $(cat "$T/out") ssh: $(cat "$SSH_LOG")"
+done <<'URLS'
+1 git@github.com-other:acme/alias.git
+1 git@fake:acme/alias.git
+1 git@unknown-name:acme/alias.git
+0 git@-oProxyCommand=x:acme/alias.git
+0 ssh://git@-oProxyCommand=x/acme/alias.git
+0 https://github.com-work/acme/alias.git
+0 git@github.com-work:acme/group/alias.git
+URLS
+while read -r url; do
+    : >"$SSH_LOG"; git -C "$T/r/shop" remote set-url origin "$url"
+    tk "$T/r/shop" mark shopfront 02 review success --sha "$SHA"; rc=$?
+    [ "$rc" -eq 0 ] && [ ! -s "$SSH_LOG" ] && ok "full: origin $url -> ssh is not asked" || bad "full: origin $url: exit $rc $(cat "$T/out") ssh: $(cat "$SSH_LOG")"
+done <<'URLS'
+ssh://git@ssh.github.com:443/acme/shop.git
+https://github.com/acme/shop
+git@github.com:acme/shop.git
+URLS
 GH_FAIL=1 tk "$T/r/shop" mark shopfront 02 review success --sha "$SHA"; rc=$?
 [ "$rc" -eq 1 ] && grep -q "HTTP 422" "$T/out" && ok "full: gh fails -> exit 1 with its message" || bad "full: gh fails: exit $rc $(cat "$T/out")"
 # TICKET_GH on every OS: a node script named there runs for a Full mark, with gh's arguments; a missing one is

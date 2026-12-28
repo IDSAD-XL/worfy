@@ -100,6 +100,7 @@ import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 import { codeLines } from "../lib/code-fence.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
+import { githubRepository } from "../lib/github-remote.cjs"
 
 const die = (msg) => {
     process.stderr.write(msg + "\n")
@@ -1299,7 +1300,7 @@ function diff(a, b) {
 //                 state = the verdict (skipped → success with the description "skipped"); the description names
 //                 no ticket and no epic. The repository is the ticket's `Repo:` line (a project of several
 //                 repositories), otherwise the git repository ticket runs in; its origin must be on
-//                 GitHub. gh runs with the session's environment: the plugin's session hook sets GH_TOKEN of
+//                 GitHub, also by a name of the ssh config (lib/github-remote.cjs). gh runs with the session's environment: the plugin's session hook sets GH_TOKEN of
 //                 the profile's github.account. $TICKET_GH, when set, names the program run instead of gh from
 //                 PATH (a test's stand-in; a node script runs with this node, as the sibling scripts do).
 //   Silent mode — <HARNESS_HOME>/runs/<project>/marks/<epic>-<NN>.json: {epic, num, marks: [{kind, verdict, sha,
@@ -1331,9 +1332,9 @@ function marksStore() {
         if (prof.workflow?.finish === "local-green") return { file: true }
         die(`${dir} has no origin: a commit status needs a repository on GitHub`)
     }
-    const m = url.match(/^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/)
-    if (!m) die(`origin of ${dir} is not on GitHub (${url}): a commit status needs a repository on GitHub`)
-    return { dir, owner: m[1], name: m[2] }
+    const repository = githubRepository(url)
+    if (!repository) die(`origin of ${dir} is not on GitHub (${url}): a commit status needs a repository on GitHub`)
+    return { dir, ...repository }
 }
 
 // The repository of the ticket: its `Repo:` line (a project of several repositories), otherwise the git
