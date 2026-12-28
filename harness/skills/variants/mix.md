@@ -43,7 +43,7 @@ A decision that changes what the user of the screen can do is the person's: ask 
 
 ## 4. Check and say
 
-D keeps every rule of [page.md](page.md): run its check on it. Then click through it once in your
+D keeps every rule of `page.md`: run its check on it. Then click through it once in your
 head, Part by Part: every control of a moved Part still has something to act on.
 
 Tell the person that D stands next to C and which Part came from where. Then, under the words

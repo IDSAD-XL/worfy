@@ -73,8 +73,8 @@ describe('the skill variants', () => {
 
   it('SKILL.md leads to the two other files, asks before it makes anything, and names the preset of focus mode', () => {
     const skill = flat('SKILL.md')
-    expect(skill).toContain('[page.md](page.md)')
-    expect(skill).toContain('[mix.md](mix.md)')
+    expect(skill).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/variants/page.md`')
+    expect(skill).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/variants/mix.md`')
     expect(skill).toContain('`Make 3 variants`')
     expect(skill).toContain('`Build without variants`')
     expect(skill).toContain('Until `Make 3 variants` you only read: no file, no Card, no subagent.')

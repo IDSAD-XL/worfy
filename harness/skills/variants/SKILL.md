@@ -77,7 +77,7 @@ Two things may be missing, and the message says so in one sentence:
 
 ## 4. Make the three
 
-Read [page.md](page.md) first: the rules of a page and the brief of a subagent.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/variants/page.md` first: the rules of a page and the brief of a subagent.
 
 1. **Cards.** Call `create_card` three times, one after another, A first: focus mode shows them in
    this order. Each has `w` 480 and `h` 640 and a title `A · <name>`; its page carries the same
@@ -114,7 +114,7 @@ say that the pick may be plain words: "header of A, list of C, and taller rows".
 ## 6. Take the pick
 
 - **Everything from one variant**: that variant is the result, and no Mix is made.
-- **Parts of several**: read [mix.md](mix.md) and make Card D. A, B and C stay as they are.
+- **Parts of several**: read `${CLAUDE_PLUGIN_ROOT}/skills/variants/mix.md` and make Card D. A, B and C stay as they are.
 - **None of them**: ask what is wrong with the three, and start again at step 2 only if the person
   wants a new set.
 
