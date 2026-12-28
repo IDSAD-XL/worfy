@@ -13,9 +13,9 @@ export interface AskedSchedule {
 
 export const useAskedSchedule = create<AskedSchedule>(() => ({ id: null, waits: false }))
 
-/** The focus left the card of Schedule `id`, or the view went off the screen: a click on the card brings no outline back. */
-export function leaveAsked(id: string): void {
-  useAskedSchedule.setState((asked) => (asked.id === id && !asked.waits ? { id: null } : asked))
+/** The focus left the card, or the view went off the screen: a click on the card brings no outline back. An ask that waits stays. */
+export function leaveAsked(): void {
+  useAskedSchedule.setState((asked) => (asked.waits || asked.id === null ? asked : { id: null }))
 }
 
 /** Opens the view, on the card of Schedule `id` when one is given. */

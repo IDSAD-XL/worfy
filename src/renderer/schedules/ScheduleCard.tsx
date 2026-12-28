@@ -4,7 +4,7 @@
 // Schedule goes on (its newest line has no outcome yet) and for a Schedule that is not Active. In a window on a Linked
 // machine the Schedules are that Machine's, and only Pause goes there: the other calls are `local`
 // (src/shared/ipc/schedules.ts), so they have no button here.
-import { useId, useRef, useState, type FocusEvent } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { describeRule } from '../../shared/schedules/recurrence'
 import type { ScheduledRun, ScheduleState } from '../../shared/schedules/schedule'
@@ -84,9 +84,9 @@ export function ScheduleCard({ schedule, asked = false, timeZone, projectName, o
     // On a Linked machine the paused card has no Resume: the focus goes from the button to the card.
     if (done && !here && [button, document.body].includes(document.activeElement as HTMLElement)) card.current?.focus()
   }
-  const onBlur = (event: FocusEvent): void => {
+  const onBlur = (): void => {
     // When the whole window loses the focus, the card stays the focused element of the page and gets the focus back with it.
-    if (event.target === card.current && document.activeElement !== card.current) leaveAsked(id)
+    if (document.activeElement !== card.current) leaveAsked()
   }
   return (
     <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} data-asked={asked ? 'true' : undefined} tabIndex={-1} onBlur={onBlur}>
