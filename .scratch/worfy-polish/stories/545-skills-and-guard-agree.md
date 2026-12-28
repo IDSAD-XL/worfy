@@ -100,8 +100,8 @@ git worktree add "../$A" -b "$A" "$BASE" && cd "../$A"
 Code: `harness/skills/continuous-audit/SKILL.md:215-216` · key lines: 216
 
 ```bash
-git add "$T$A" && git commit -m "docs: audit $A — N tickets" \
-  && git push -u origin "$A" && gh pr create --fill; echo "EXIT=$?"   # gh pushes nothing itself; merge — by hand
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch) && git add "$T$A" && git commit -m "docs: audit $A — N tickets" \
+  && git push -u origin "$A" && gh pr create --fill --base "$MAIN"; echo "EXIT=$?"   # gh pushes nothing itself; merge — by hand
 ```
 
 - Что делает: отправляет ветку и только потом открывает PR.
