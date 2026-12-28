@@ -18,7 +18,15 @@ Source: review worfy-polish/539 (PR #3581), находки уровня low вн
 ## Готово, когда
 
 - [ ] Пункты 1–5: test на каждый, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-close.test.ts` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-set-aside.test.ts` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/run-wave-again.test.ts` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-states.test.ts` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-drop.test.tsx` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
 - [ ] `docs/features/sessions.md`, `workflow.md` и русские страницы говорят новое поведение.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6e28113940edf8751d5a86b2b4814c3e70dacb2e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
