@@ -185,10 +185,10 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
   useEffect(() => {
     if (shown) openings.current += 1
   }, [shown])
-  const readAt = useRef<Partial<Record<Kind, { round: number; opening: number; search: Search | null }>>>({})
+  const readAt = useRef<Partial<Record<Kind, { round: number; opening: number }>>>({})
   const opens = useEffectEvent(() => {
     const before = readAt.current[kind]
-    if (before !== undefined && before.round === round && before.search === search) {
+    if (before !== undefined && before.round === round) {
       // Hidden and shown again while the list is read: that read is enough.
       if (reading !== undefined) {
         before.opening = openings.current
@@ -196,7 +196,7 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
       }
       if (before.opening === openings.current && list !== undefined && list.anew !== true) return
     }
-    readAt.current[kind] = { round, opening: openings.current, search }
+    readAt.current[kind] = { round, opening: openings.current }
     void read(null)
   })
   const wanting = list === undefined || list.anew === true
