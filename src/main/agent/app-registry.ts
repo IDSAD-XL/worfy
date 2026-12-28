@@ -35,6 +35,7 @@ import { autoApprovalMode } from '../settings/store'
 import { dataRoot } from '../storage/paths'
 import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
+import { maskedCopiesDir } from './attachments'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
 import { SessionRegistry, type SessionApprovesAll, type SessionHabits } from './session'
@@ -137,7 +138,7 @@ export function appSessionMasking(): SessionMasking {
       return memory?.hadTable === true ? DEFAULT_MASKING : null
     },
     store,
-    copiesDir: join(dataRoot(), 'attachments', 'masked'),
+    copiesDir: maskedCopiesDir(dataRoot()),
     // «Always mask» of the input field (ticket 06): onto the own word list in the same store, as Project settings keep it.
     addOwnWord: (cwd, word) => {
       const project = projectOfFolder(projectStore().list(), cwd)

@@ -36,7 +36,7 @@ import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComm
 // - A Session that gets another id (worfy-polish ticket 359). Its temporary id became the real one: everything kept under
 //   the first goes to the second (quotesRenamed). Another Session took its place on the Node («New Orchestrator
 //   Session»): the comments on code not sent go to it (bringCode), the ones on messages stay with the Session whose
-//   messages they are on. After a `/clear`, a round whose message still waits in the Session's queue goes along with that
+//   messages they are on, but for a round whose message went along in the queue (bringWaiting). After a `/clear`, a round whose message still waits in the Session's queue goes along with that
 //   queue (ticket 368): its prompt, or its removal, comes under the new id.
 // - The popover open in a Session is kept here too, by the same key, in memory alone: another Session shown neither
 //   shows it nor loses it, and a restart does.
@@ -316,6 +316,15 @@ export function bringCode(key: string): void {
     changeQuotes(name, (state) => ({ ...state, drafts: onMessages(state.drafts) }), at)
     wentTo(name, key)
   }
+}
+
+/**
+ * The rounds of the Node's other Sessions whose message is among `queued`, the texts the queue of the Session of `key` has,
+ * go to it: «New Orchestrator Session» took the queue along (worfy-polish ticket 568). Their prompt, or removal, comes there.
+ */
+export function bringWaiting(key: string, queued: readonly string[]): void {
+  if (queued.length === 0) return
+  for (const [name] of othersOfNode(key)) moveWaiting(name, key, queued)
 }
 
 /** Grows each time comments on code went to another Session of their Node. */

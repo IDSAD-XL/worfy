@@ -878,8 +878,13 @@ function onWindow(_event?: unknown, window?: BrowserWindow): void {
   openActive()
   if (continuing || window === undefined) return
   continuing = true
+  // The launcher listens before any queue goes back: it binds a "Run wave" that waited in one (src/main/actions/sent-waves.ts).
+  const launcher = import('../ipc/actions').then(
+    ({ sharedLauncher }) => void sharedLauncher(),
+    (error: unknown) => console.warn('[actions] a Wave that waited in the queue before the restart gets no Binding', error),
+  )
   window.webContents.once('did-finish-load', () => {
-    continueAfterRestart().catch((error: unknown) => console.error('[continuity] the Sessions cut off by the restart were not continued', error))
+    launcher.then(continueAfterRestart).catch((error: unknown) => console.error('[continuity] the Sessions cut off by the restart were not continued', error))
   })
 }
 

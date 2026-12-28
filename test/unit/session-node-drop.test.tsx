@@ -461,7 +461,7 @@ describe('Close of a Session with live background tasks', () => {
     expect(called('sessions.close')).toEqual([])
     await click(screen.getByTestId('session-node-close'))
     await click(screen.getByTestId('end-tasks-confirm'))
-    expect(called('sessions.close')).toEqual([{ nodeId: NODE, endTasks: 2 }])
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE, endTasks: 2, takeQueue: true }])
     expect(question()).toBeNull()
   })
 
@@ -473,7 +473,7 @@ describe('Close of a Session with live background tasks', () => {
     await change({ ...view('live-1', 2), backgroundTasks: 0 })
     expect(question()).toBeNull()
     await click(screen.getByTestId('session-node-close'))
-    expect(called('sessions.close')).toEqual([{ nodeId: NODE }])
+    expect(called('sessions.close')).toEqual([{ nodeId: NODE, takeQueue: true }])
   })
 })
 

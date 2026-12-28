@@ -133,6 +133,25 @@ describe('the Sessions of the registry', () => {
     expect(other(after)).toBe(0.04)
   })
 
+  it('keep the conversation\'s total when /clear is the first message after a resume: the process restored it (worfy-polish ticket 568)', async () => {
+    script('first', turn(0.01))
+    // The conversation /clear begins has an id of its own; the total is the process's.
+    script('resumed', JSON.parse(JSON.stringify(turn(0.04)).replaceAll('{{session}}', 'cleared-568')) as unknown[])
+    const before = ledgerOf()
+    into(before)
+    const first = open(sessions())
+    await ask(first, 'one')
+    const sdk = first.sdkId as string
+    first.close()
+    await first.exited()
+    const after = ledgerOf()
+    into(after)
+    const resumed = open(sessions(), sdk)
+    await ask(resumed, '/clear')
+    expect(resumed.sdkId).toBe('cleared-568')
+    expect(other(after)).toBe(0.04)
+  })
+
   it('count a new conversation from zero, and a resumed one whose total went down (nothing restored) from zero too', async () => {
     const ledger = ledgerOf()
     into(ledger)

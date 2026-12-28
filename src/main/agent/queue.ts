@@ -40,6 +40,9 @@ export interface MessageMarks {
 /** What the queue, the `prompt` event and the record of live Sessions say of a Wave a person sent. */
 export const waveMark = ({ wave }: Pick<MessageMarks, 'wave'>): { wave?: string } => (wave === undefined ? {} : { wave })
 
+/** Those of `messages` a person sent, or let worfy keep for them: its own, and a run's, are about the conversation they went to. */
+export const personsOf = <T extends MessageMarks>(messages: readonly T[]): T[] => messages.filter(({ own, run }) => own !== true && run === undefined)
+
 /** What the `prompt` event says of a message beside its text: `own`, worfy goes on with the work the Session has, and the Update it tells of. */
 export type PromptMarks = Pick<Extract<AgentEvent, { type: 'prompt' }>, 'own' | 'update'>
 export const promptMarks = ({ own, beside, run, asked, update }: MessageMarks): PromptMarks =>
@@ -88,8 +91,13 @@ export class MessageQueue {
     return this.held
   }
 
+  /** How many of its messages a person sent (personsOf). */
+  get persons(): number {
+    return personsOf(this.items).length
+  }
+
   snapshot(): QueueSnapshot {
-    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }), ...waveMark(item) })), ...this.hold }
+    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }), ...(item.own === true ? { own: true as const } : {}), ...waveMark(item) })), ...this.hold }
   }
 
   private get hold(): Pick<QueueSnapshot, 'paused' | 'interrupted'> {

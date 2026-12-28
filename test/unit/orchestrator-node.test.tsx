@@ -240,7 +240,12 @@ describe('OrchestratorNode', () => {
     act(() => changed?.(view(2, { backgroundTasks: 2 })))
     expect(question()?.textContent).toContain('2 background tasks')
     fireEvent.click(screen.getByTestId('end-tasks-confirm'))
-    expect([question(), started()]).toEqual([null, [{ projectId: 'alpha-0000000a', endTasks: 2 }]])
+    // While main answers, a second press asks for no second Session: it would close the one just made.
+    fireEvent.click(screen.getByTestId('end-tasks-confirm'))
+    fireEvent.click(screen.getByTestId('orchestrator-new-conversation'))
+    expect(started()).toEqual([{ projectId: 'alpha-0000000a', endTasks: 2 }])
+    await act(async () => answer({ view: null }))
+    expect(question()).toBeNull()
   })
 
   it('the question goes when the last background task has ended, and the button then starts at once', async () => {

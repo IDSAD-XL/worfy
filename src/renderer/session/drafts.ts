@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import { z } from 'zod'
+import { MAX_ATTACHMENTS } from '../../shared/agent/attachments'
 import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { isArchived, type Layout } from '../../shared/layout/types'
@@ -381,6 +382,29 @@ export function giveBack(to: Back, { text, chips, turn, lost, earlier, between =
   if (to.text) returnText(to.key, text, turn, between)
   returnChips(to.key, chips)
   return (lost || earlier !== undefined) && markMayBeSent(to.key, to.text ? text : '', chips, lost ? undefined : earlier)
+}
+
+/** A message of a queue that comes back to a field: its Session closed (worfy-polish ticket 568). */
+export interface ReturnedToField {
+  text: string
+  chips: readonly Chip[]
+}
+
+/**
+ * Puts the messages of a closed Session's queue back into the field of `key`, in their order, before what is typed there.
+ * One that may not join waits beside the field (mayJoin), and so does one whose files the message has no room for. `lost`:
+ * the link lost the answer to the close, so the queue may still have them; one that is in the field already is left alone.
+ */
+export function returnQueue(key: string, messages: readonly ReturnedToField[], between = EMPTY_LINE, lost = false): void {
+  for (const { text, chips } of messages) {
+    if (lost && [key, ...apartKeys(key)].some((each) => readDraft(each).includes(lineFeeds(text)))) continue
+    turns += 1
+    const back = whereBack(key, text, false)
+    const apart = back.apart || (chips.length > 0 && readAttachments(back.key).length + chips.length > MAX_ATTACHMENTS)
+    giveBack(apart && !back.apart ? { ...back, key: nextApart(key), apart } : back, { text, chips, turn: turns, lost, earlier: undefined, between })
+  }
+  // main has them no more: the storage does before the window may go.
+  flushDrafts()
 }
 
 /** Puts the message that waits under `from` back into its field, with its files and its mark; its Masking choices are the field's to join (InputMasking.putBack). */

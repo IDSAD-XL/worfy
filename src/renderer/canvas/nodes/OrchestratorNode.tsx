@@ -26,7 +26,8 @@ import { useOrchestratorView } from './orchestrator-view'
 // `orchestrator.changed` (orchestrator-view.ts). A double click opens the Session view on its
 // Session (src/renderer/session/SessionView.tsx). "New Orchestrator Session" (ticket 18) sends the current
 // Session to the history and makes a new one the Orchestrator; it waits for the turn to end, and asks first while
-// background tasks live, such as the agents of a Wave (worfy-polish ticket 539).
+// background tasks live, such as the agents of a Wave (worfy-polish ticket 539). What waits in the queue goes to the new
+// Session, held (ticket 568).
 //
 // main creates the Node with the kind and size of src/shared/ipc/orchestrator.ts. The registry
 // (index.ts) needs them here as literals (fast refresh accepts no other constant exports);
@@ -159,11 +160,16 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
   // With none left there is nothing to ask.
   if (asksToEnd && tasks === 0) setAsksToEnd(false)
 
+  // The request is on its way: it goes once, or a second one would replace the new Session.
+  const [starting, setStarting] = useState(false)
+
   const newConversation = (endTasks?: number) => {
     if (!view) return
     setProblem(null)
-    setAsksToEnd(false)
+    setStarting(true)
     void invoke('orchestrator.newConversation', { projectId: view.projectId, ...(endTasks === undefined ? {} : { endTasks }) }).then((result) => {
+      setStarting(false)
+      setAsksToEnd(false)
       if (!result.ok) setProblem(result.error)
     })
   }
@@ -200,7 +206,7 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
           className="nodrag"
           style={styles.tool}
           data-testid="orchestrator-new-conversation"
-          disabled={!view || busy}
+          disabled={!view || busy || starting}
           {...writeAction(
             readOnly,
             () => (tasks > 0 ? setAsksToEnd(true) : newConversation()),
@@ -210,14 +216,26 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
           New Orchestrator Session
         </button>
       </div>
+      {asksToEnd ? (
+        // Alone in the Node, which may be as low as 120 px.
+        <EndTasksQuestion
+          sessionId={view?.sessionId ?? null}
+          count={tasks}
+          what="a new Orchestrator Session"
+          queued={(count) => `${count === 1 ? 'goes' : 'go'} to the new Session, held`}
+          confirm="Start anyway"
+          busy={starting}
+          onCancel={() => setAsksToEnd(false)}
+          onConfirm={() => newConversation(tasks)}
+          style={{ padding: 'var(--space-2) var(--space-3)' }}
+        />
+      ) : (
+      <>
       {/* A request of a Subagent in the background waits while the state says «idle» (worfy-polish ticket 408). */}
       <div className="w-waiting-row">
         <PermissionBadge view={view} />
         <AnswerBadge view={view} />
       </div>
-      {asksToEnd ? (
-        <EndTasksQuestion count={tasks} what="a new Orchestrator Session" confirm="Start anyway" onCancel={() => setAsksToEnd(false)} onConfirm={() => newConversation(tasks)} style={{ padding: 'var(--space-1) var(--space-3) 0' }} />
-      ) : null}
       {problem !== null ? (
         <div style={styles.problem} role="alert">
           {problem}
@@ -246,6 +264,8 @@ export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps
         <div style={styles.empty} data-testid="orchestrator-status-block-empty">
           No status block yet
         </div>
+      )}
+      </>
       )}
     </div>
   )

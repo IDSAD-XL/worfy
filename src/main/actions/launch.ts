@@ -376,7 +376,7 @@ export class ActionLauncher {
   private autopilot: { running(projectId: string): boolean } | null = null
 
   constructor(private readonly deps: LaunchDeps) {
-    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves)
+    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves, (projectId, epic, sdkId) => this.bind(projectId, sdkId, { kind: 'epic', epic }))
   }
 
   /** Autopilot tells the launcher where it runs, once it exists (src/main/ipc/autopilot.ts). */
@@ -682,12 +682,12 @@ export class ActionLauncher {
     // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event. From send() itself: a
     // second masking may come out otherwise, and the run would wait for a turn it does not know (worfy-polish 427).
     let given = text
-    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), onText: (masked) => (given = masked) })
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }), ...(autopilot ? {} : { wave: epic }), onText: (masked) => (given = masked) })
     const target: BindingTarget = { kind: 'epic', epic }
     // In the queue it may wait behind a `/clear`: the Binding is of the conversation the Wave runs in, not of the one before
     // (worfy-polish ticket 539). Autopilot's goes to an Orchestrator with nothing in its queue (setUnattended).
     const later = !autopilot && delivery === 'queued' && this.waves !== null
-    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery, { began: later ? (sdkId) => this.bind(projectId, sdkId, target) : null })
+    if (!autopilot) this.waves?.sent(projectId, epic, given, delivery, { binds: later })
     if (!later) this.bindWhenKnown(projectId, session, target)
     return { sessionId: view.sessionId, text: given, delivery, tickets: state.tickets, skipped: state.skipped }
   }

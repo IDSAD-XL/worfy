@@ -1182,6 +1182,19 @@
   color: var(--text-secondary);
 }
 
+/* A Session that did not start: the reason, and Retry beside it (worfy-polish ticket 568). */
+.w-session__not-started {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.w-session__not-started > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A narrow chat (the agents list open in a small window, ticket 24): tighter padding and gaps, so the field
    keeps the width the prototype's has in the same column — the attach button and the icon Send stay. */
 .w-product .w-session__main {

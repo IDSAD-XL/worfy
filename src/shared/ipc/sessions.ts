@@ -11,6 +11,7 @@
 // src/main/agent/node-sessions.ts, handled in src/main/ipc/sessions.ts (ADR-0006). The events of
 // these Sessions go to every window on `agent.event`, and the `agent.*` channels take their ids.
 import { z } from 'zod'
+import { attachmentSchema, IMAGE_REF_PATTERN } from '../agent/attachments'
 import { endTasksSchema, sessionState } from '../agent/events'
 import type { LayoutNode } from '../layout/types'
 import { vendorIdSchema, type VendorId } from '../vendors/vendor'
@@ -222,10 +223,28 @@ export const sessionsResumable = invokeChannel(
 export const sessionsViews = invokeChannel('sessions.views', z.object({ projectId }), z.object({ views: z.array(sessionNodeViewSchema) }), 'project', 'read')
 
 /**
- * Closes the Session behind a Node; refused while its turn works (Interrupt it first) and while more background tasks of
- * it live than `endTasks`, the number the person agreed to end. The Node stays.
+ * A message that waited in the queue of a Session that closed. `text`: as the queue had it, with Masking's placeholders.
+ * `ref`: main keeps a copy of the image under this hash, and its `data` is left out: ten images do not fit in one answer.
  */
-export const sessionsClose = invokeChannel('sessions.close', z.object({ nodeId, endTasks: endTasksSchema.optional() }), z.void(), 'project', 'write')
+export const returnedMessageSchema = z.object({
+  text: z.string(),
+  attachments: z.array(z.object({ attachment: attachmentSchema, ref: z.string().regex(IMAGE_REF_PATTERN).optional() })),
+})
+export type ReturnedMessage = z.output<typeof returnedMessageSchema>
+
+/**
+ * Closes the Session behind a Node; refused while its turn works (Interrupt it first) and while more background tasks of
+ * it live than `endTasks`, the number the person agreed to end. The Node stays. `takeQueue`: the caller puts a person's
+ * messages that wait in the queue back into the Node's field, and gets them; without it they refuse the close (worfy-polish
+ * ticket 568). The answer is undefined from a main older than that.
+ */
+export const sessionsClose = invokeChannel(
+  'sessions.close',
+  z.object({ nodeId, endTasks: endTasksSchema.optional(), takeQueue: z.boolean().optional() }),
+  z.object({ messages: z.array(returnedMessageSchema) }).optional(),
+  'project',
+  'write',
+)
 
 /** A view changed; sent to every window. A closed Session's last view has state `closed`. */
 export const sessionsChanged = eventChannel('sessions.changed', sessionNodeViewSchema, 'project', 'read')

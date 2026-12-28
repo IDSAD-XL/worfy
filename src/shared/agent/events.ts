@@ -33,10 +33,14 @@ const stringMap = z.custom<Record<string, string>>(
  * A message waiting in a Session's queue; `id` tells two messages with the same text apart.
  * `run`: the id of the Autopilot run that put the message there (a continuation, a Wave, the text of a Stop), by which the
  * run takes it out when it stops (worfy-polish ticket 298); absent for every other sender, a person among them.
+ * `own`: worfy sent it by itself: it neither goes to another conversation nor back to a person (worfy-polish ticket 568).
  * `wave`: the Epic whose Wave a person sent with "Run wave" it is, for the Binding of the conversation it runs in.
  */
-export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional(), wave: z.string().min(1).optional() })
+export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional(), own: z.literal(true).optional(), wave: z.string().min(1).optional() })
 export type QueuedMessage = z.output<typeof queuedMessageSchema>
+
+/** The messages of a queue a person sent: what a close gives back, and a new Orchestrator Session takes along. */
+export const personsQueued = (queue: { items: readonly QueuedMessage[] } | null): QueuedMessage[] => queue?.items.filter(({ own, run }) => own !== true && run === undefined) ?? []
 
 /**
  * A Session's queue: its messages, oldest first, and whether it is held; `interrupted`: by an Interrupt. Without it the

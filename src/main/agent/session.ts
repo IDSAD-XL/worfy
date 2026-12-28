@@ -166,7 +166,7 @@ import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
-import { MessageQueue, promptMarks, waveMark, type QueuedMarks, type QueuedMessage, type QueueEntry, type TakenQueue } from './queue'
+import { MessageQueue, personsOf, promptMarks, waveMark, type QueuedMarks, type QueuedMessage, type QueueEntry, type TakenQueue } from './queue'
 import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
@@ -733,6 +733,11 @@ export class Session {
   unconfirmed(): Omit<QueuedMessage, 'id'>[] {
     const { given = [], waiting = [] } = this.run ?? {}
     return [...given, ...waiting].filter((message) => message.own !== true).map((message) => ({ text: messageText(message.text, message.attachments), ...waveMark(message) }))
+  }
+
+  /** How many messages of a person wait, in the queue or for a process still being started: what a close would lose. */
+  get personsWaiting(): number {
+    return personsOf(this.run?.waiting ?? []).length + this.queue.persons
   }
 
   /** Takes a queued message out before it is sent; false when it is not in the queue (any more). */

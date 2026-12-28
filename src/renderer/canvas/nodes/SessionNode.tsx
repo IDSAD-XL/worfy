@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
-import type { AgentEvent } from '../../../shared/agent/events'
+import { personsQueued, type AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
-import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
+import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
@@ -30,7 +30,7 @@ import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
-import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, returnQueue, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
@@ -199,8 +199,13 @@ const styles = {
   input: {
     flex: 1,
     minWidth: 0,
-    height: 24,
-    padding: '0 6px',
+    boxSizing: 'border-box',
+    minHeight: 24,
+    maxHeight: 60,
+    fieldSizing: 'content',
+    resize: 'none',
+    lineHeight: '16px',
+    padding: '3px 6px',
     border: '1px solid var(--border)',
     borderRadius: 'var(--radius-button)',
     background: 'var(--bg)',
@@ -749,9 +754,23 @@ function LiveSessionNode({
   // Close with live background tasks asks first (worfy-polish ticket 539); with none left there is nothing to ask.
   const [asksToEnd, setAsksToEnd] = useState(false)
   if (asksToEnd && tasks === 0) setAsksToEnd(false)
+  // A close is on its way: it goes once.
+  const [closing, setClosing] = useState(false)
+  // The messages that wait in the queue come back into this field (worfy-polish ticket 568).
   const close = (endTasks?: number) => {
-    setAsksToEnd(false)
-    act(() => invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }) }))
+    // For an answer that does not bring them: an older worfy on the Linked machine, or a link that lost it.
+    const waiting = personsQueued(log.queue).map(({ text }) => ({ text, chips: [] }))
+    setProblem(null)
+    setClosing(true)
+    void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
+      setClosing(false)
+      setAsksToEnd(false)
+      if (result.ok) returnQueue(draftId, result.value?.messages.map(({ text, attachments }) => ({ text, chips: attachments.map(({ attachment, ref }) => chipOf({ attachment, ref })) })) ?? waiting, BETWEEN)
+      else {
+        if (LINK_LOST_ANSWER.test(result.error)) returnQueue(draftId, waiting, BETWEEN, true)
+        setProblem(result.error)
+      }
+    })
   }
   const primary: HeaderTool[] = running
     ? [
@@ -762,7 +781,7 @@ function LiveSessionNode({
           testId: 'session-node-close',
           run: () => (tasks > 0 ? setAsksToEnd(true) : close()),
           hint: busy ? 'Interrupt the turn before closing the Session' : 'Close the Session; the Node stays',
-          disabled: busy,
+          disabled: busy || closing,
         },
       ]
     : cutOff !== null
@@ -821,6 +840,21 @@ function LiveSessionNode({
         tools={tools}
         readOnly={readOnly}
       />
+      {asksToEnd ? (
+        // Alone in the Node, which may be as low as 140 px: what stands here else comes back with the answer.
+        <EndTasksQuestion
+          sessionId={running ? view.sessionId : null}
+          count={tasks}
+          what="closing it"
+          queued={(count) => `${count === 1 ? 'goes' : 'go'} back to the field of this Node`}
+          confirm="Close anyway"
+          busy={closing}
+          onCancel={() => setAsksToEnd(false)}
+          onConfirm={() => close(tasks)}
+          style={styles.body}
+        />
+      ) : (
+      <>
       <div style={styles.body}>
         <div style={styles.line}>
           {/* On the line under the header, not in it: the header's chip and buttons leave the title no room for it. */}
@@ -861,13 +895,12 @@ function LiveSessionNode({
             {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
           </div>
         )}
-        {asksToEnd ? <EndTasksQuestion count={tasks} what="closing it" confirm="Close anyway" onCancel={() => setAsksToEnd(false)} onConfirm={() => close(tasks)} /> : null}
         {problems.length > 0 ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">
             {problems.join('\n')}
           </div>
         ) : null}
-        {subject !== null && badges.length && !asksToEnd ? (
+        {subject !== null && badges.length ? (
           <div style={styles.badges}>
             {badges.map(({ id: badgeId, Component }) => (
               <Component key={badgeId} subject={subject} />
@@ -882,7 +915,9 @@ function LiveSessionNode({
       ) : null}
       <ApartMessages draft={draftId} between={BETWEEN} compact />
       <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
-        <input
+        {/* Several lines when a message of the Session view's field came back from the queue: one line would lose their ends. */}
+        <textarea
+          rows={1}
           style={styles.input}
           data-testid="session-node-input"
           aria-label="Message to the Session"
@@ -891,6 +926,11 @@ function LiveSessionNode({
           title={readOnly ?? undefined}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.currentTarget.form?.requestSubmit()
+          }}
         />
         <button
           type="submit"
@@ -902,6 +942,8 @@ function LiveSessionNode({
           Send
         </button>
       </form>
+      </>
+      )}
     </div>
   )
 }

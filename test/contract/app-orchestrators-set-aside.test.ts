@@ -525,3 +525,66 @@ describe('the queue Start now puts aside, over a quit of worfy (worfy-polish tic
     expect(second.notices).toContain('worfy: 1 image of the queue did not survive the restart')
   })
 })
+
+describe('what waits in the queue over «New Orchestrator Session» and a quit of worfy (worfy-polish ticket 568)', () => {
+  /** The bindings of the Project as its store has them. */
+  const bound = async () => {
+    const { bindingStore } = await import('../../src/main/layout/bindings')
+    return bindingStore().get(PROJECT).bindings.map(({ sessionId, target, source }) => ({ sessionId, target, source }))
+  }
+  /** A person holds the queue: the turn is interrupted, and the queue stays. */
+  const interrupted = async (run: Started) => {
+    await run.session().interrupt()
+    await run.state('idle')
+  }
+
+  it('it goes to the new Session, held, and once more after a quit: once, in its order', async () => {
+    const first = await start()
+    await first.turnWithQueue('then the docs', 'then the tests')
+    await interrupted(first)
+    await first.orchestrators.newConversation(PROJECT)
+    await first.state('idle')
+    expect(first.queue()).toEqual(HELD('then the docs', 'then the tests'))
+    expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'then the docs' }, { text: 'then the tests' }], held: true } }])
+    await first.quit()
+
+    const second = await start()
+    expect(second.queue()).toEqual(HELD('then the docs', 'then the tests'))
+    expect([...first.prompts, ...second.prompts]).toEqual(['count'])
+    alwaysOnce('then the docs')
+    alwaysOnce('then the tests')
+  })
+
+  it('the new Session does not start and worfy quits: the queue is back at the next start', async () => {
+    const first = await start()
+    await first.turnWithQueue('then the docs')
+    await interrupted(first)
+    vi.spyOn(stand.registry as SessionRegistry, 'start').mockImplementationOnce(() => {
+      throw new Error('no agent here')
+    })
+    await first.orchestrators.newConversation(PROJECT)
+    expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'then the docs' }], held: true } }])
+    await first.quit()
+    const second = await start()
+    expect(second.queue()).toEqual(HELD('then the docs'))
+    expect(second.prompts).toEqual([])
+    alwaysOnce('then the docs')
+  })
+
+  it('a «Run wave» in it is bound to the conversation it runs in after the restart, and is under way until then', async () => {
+    const first = await start()
+    first.session().send('count')
+    await first.state('busy')
+    expect(first.session().send('run Wave 1 of alpha', [], { wave: 'alpha' })).toBe('queued')
+    await interrupted(first)
+    expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'run Wave 1 of alpha', wave: 'alpha' }] } }])
+    await first.quit()
+
+    const second = await start()
+    expect(second.queue()).toEqual(HELD('run Wave 1 of alpha'))
+    expect(await bound()).toEqual([])
+    second.session().sendQueued()
+    await second.state('busy')
+    await vi.waitFor(async () => expect(await bound()).toEqual([{ sessionId: second.session().sdkId, target: { kind: 'epic', epic: 'alpha' }, source: 'launch' }]), UNTIL)
+  })
+})

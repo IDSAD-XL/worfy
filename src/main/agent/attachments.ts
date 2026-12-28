@@ -47,6 +47,8 @@ export interface AttachTarget {
   cwd: string
   /** Where copies go: `<Project data folder>/attachments`. */
   attachmentsDir: string
+  /** The folder of Masking's copies of files (maskedCopiesDir): a queued message that comes back to its field names them. */
+  maskedDir?: string
   /** The folder of the copies of images (attachmentImagesDir), which a `kept` source reads; none: such a source is refused. */
   imagesDir?: string
 }
@@ -180,8 +182,8 @@ const notAttached = (name: string, why: string): Error => new Error(`${name} can
 /**
  * Checks once more an attachment the renderer hands back with a message, and rebuilds it from what
  * main sees itself: an image's type and size from its bytes, a file's size from the disk. A file
- * must be one attach() could have given: a copy in the attachments folder, or a file inside the
- * Project. Throws when it is not.
+ * must be one attach() could have given, or a queue that came back: a copy in the attachments folder or
+ * in Masking's, or a file inside the Project. Throws when it is not.
  */
 export async function recheck(attachment: Attachment, target: AttachTarget): Promise<Attachment> {
   const name = safeName(attachment.name)
@@ -199,8 +201,8 @@ export async function recheck(attachment: Attachment, target: AttachTarget): Pro
   if (real === null || info === null) throw notAttached(name, `${attachment.path} was not found`)
   if (!info.isFile()) throw notAttached(name, `${attachment.path} is not a file`)
   if (attachment.copied) {
-    const copies = await realOrNull(target.attachmentsDir)
-    if (copies === null || !isUnder(real, copies)) throw notAttached(name, `${attachment.path} is not a copy worfy made`)
+    const copies = await Promise.all([target.attachmentsDir, ...(target.maskedDir === undefined ? [] : [target.maskedDir])].map(realOrNull))
+    if (!copies.some((dir) => dir !== null && isUnder(real, dir))) throw notAttached(name, `${attachment.path} is not a copy worfy made`)
   } else if (!(await insideProject(real, target))) throw notAttached(name, `${attachment.path} is outside the Project`)
   return { kind: 'file', name, path: attachment.path, size: info.size, copied: attachment.copied }
 }
@@ -226,6 +228,9 @@ export function userContent(text: string, attachments: readonly Attachment[]): U
 
 /** The folder of the copies of sent images: `<data root>/attachments/images`. */
 export const attachmentImagesDir = (dataRoot: string): string => join(dataRoot, 'attachments', 'images')
+
+/** The folder of the masked copies of files that went with messages, each in a folder of its own: `<data root>/attachments/masked`. */
+export const maskedCopiesDir = (dataRoot: string): string => join(dataRoot, 'attachments', 'masked')
 
 /** The name of the copy of an image from its base64 data: the sha256 of its bytes, lower-case hex. */
 export function imageRef(data: string): string {
