@@ -870,8 +870,9 @@ if (tool === "Bash") {
 // as a trace and whether the project checks anything at all is bin/silent-check's call (a Full project with
 // attribution on — exit 0 at once). Here: which commands publish text, what text, and from which directory.
 // Checked: git commit (-m, -F, and what the commit takes from the index), the branch name of git checkout -b,
-// git switch -c, git branch <name>, git worktree add -b, gh pr create|edit|comment|review|merge (--title,
-// --body, --body-file, --subject), and gh api: a write (POST, PATCH, PUT, or gh's implicit POST when fields or
+// git switch -c, git branch <name>, git worktree add -b, gh pr create|edit|comment|review|merge|close|reopen (--title,
+// --body, --body-file, --subject, --comment, their short forms and clusters, `-R` before or after the subcommand; the
+// repository `-R` or the PR's address names decides, when a registered checkout has it), and gh api: a write (POST, PATCH, PUT, or gh's implicit POST when fields or
 // --input are given) into a PR or an issue — a new PR or issue, its title and description, a comment, a reply, a
 // review, its dismissal, a merge (the body, title, commit_title, commit_message and message fields, the same fields
 // in an --input JSON payload) — and a GraphQL mutation (the query and every field). A gh api read (GET, DELETE, a
@@ -879,7 +880,11 @@ if (tool === "Bash") {
 // (`bash -c "…"`), by the functions of section 6 (pastWrappers, scriptOf); a heredoc in it
 // is text, as in the command itself, unless it feeds a shell, and a variable it sets ends with it. A file a command sends
 // is read the way its shell would find it (`~`, `$HOME`, `$TMPDIR`, variables the command sets; Git Bash paths on
-// Windows); a gh api file that cannot be read is refused.
+// Windows); a file that cannot be read is refused, and so is one an earlier part of the same command may write
+// (mayWriteText), but for a heredoc by cat or tee, whose body is checked. The folder a command runs in is read the same
+// way (foldersIn: cd, pushd, popd, git -C, a subshell); one that cannot be told is checked from the Session's own folder too.
+// Not seen: --git-dir and --work-tree, `gh issue`, a tag or merge message, the name in `git push HEAD:<branch>`, a text
+// piped into `git commit -F -`.
 // bin/silent-check gets one try of SILENT_TRY_MS; a try that does not answer in time is repeated once. All the
 // checks of one command share a budget of two tries, so the hook ends within its own limit in hooks.json (30 s)
 // even when every try times out: a hook that overruns its limit is stopped, and the command runs unchecked.
@@ -2433,7 +2438,7 @@ if (bash) silentCheck()
 //     after a `git push` in the same command (land checked the head before that push), are refused (merge-outside-land);
 //   - always: `gh pr merge --admin` and `--auto` (merge-flag); `gh api` writes of …/pulls/<N>/merge and …/merges, and
 //     the GraphQL mutations mergePullRequest, enablePullRequestAutoMerge, enqueuePullRequest and mergeBranch (merge-api);
-//     a push into the main branch (worktree.base without its remote; else origin/HEAD; else main and master) or its
+//     a push into the main branch (worktree.base, baseBranch of lib/tickets-place.cjs; else origin/HEAD; else main and master) or its
 //     removal — a refspec that lands on it, `--delete`, a push with no refspec from the branch itself or, by push.default,
 //     to its upstream, a pattern refspec, `gh api` writes of git/refs/heads/<main> (push-main); a force push without a
 //     lease: --force, -f, a +refspec, also with a lease (push-force); --mirror, --all, --branches, --prune (push-all). A
