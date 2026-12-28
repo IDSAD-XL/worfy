@@ -114,10 +114,11 @@ Source: владелец 2026-12-06, Work panel screenshots
   - evidence: review pass · PR #2737 · - - · a59f8ace2b500d366ae35625a77099dc44495d70
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47652566591/job/146097756490 · ci - · a59f8ace2b500d366ae35625a77099dc44495d70
-- [ ] (вручную) Сделай: на Mac Stable после обновления до main открой панель Project-а worfy → вкладка Work → Needs you
+- [x] (вручную) Сделай: на Mac Stable после обновления до main открой панель Project-а worfy → вкладка Work → Needs you
       → Должно быть: Ticket-ы с вопросом показывают вопрос целиком и варианты кнопками, Ticket-ы с действием — шаг и
       «Done»; ждущие релиза или даты — только в «Waiting», счёт на вкладке Work их не считает.
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-28: Delegated by the owner 2026-12-09 (Q4: keep only what needs the owner); checked by an agent (worfy-guided-acceptance 01), not by the owner, on 17d054100: test/unit/project-panel-needs-you.test.tsx:1168 (whole question, options as buttons), :1208 (step and Done), :1234 (Waiting, not counted on the tab); vitest of the cited files EXIT=0 · mac dev · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
 
 ## Решения владельца
 

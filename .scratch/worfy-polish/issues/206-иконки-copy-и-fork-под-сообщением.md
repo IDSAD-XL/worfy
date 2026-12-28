@@ -54,9 +54,10 @@ Source: владелец 2026-12-03 (screenshot строки действий Cl
   - evidence: review pass · PR #2574 · - - · 601e53342ee119128dc09bc59808c2535844c2a3
 - [ ] Feature page; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47072777810/job/144142397621 · ci - · 601e53342ee119128dc09bc59808c2535844c2a3
-- [ ] (вручную) Сделай: в Stable worfy открой чат Orchestrator-а и проведи мышью по сообщениям → Должно быть: под сообщением появляются две
+- [x] (вручную) Сделай: в Stable worfy открой чат Orchestrator-а и проведи мышью по сообщениям → Должно быть: под сообщением появляются две
   иконки, текст не дёргается, Copy копирует, Fork открывает новую Session.
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-28: Delegated by the owner 2026-12-09 (Q4: keep only what needs the owner); checked by an agent (worfy-guided-acceptance 01), not by the owner, on 17d054100: test/unit/transcript-actions.test.tsx:72,360 (two icons under the message), :328,368 (nothing moves), :127 (Copy); test/unit/session-fork.test.tsx:322 (Fork shows the new Session); vitest of the cited files EXIT=0 · mac dev · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
 
 ## Итог
 

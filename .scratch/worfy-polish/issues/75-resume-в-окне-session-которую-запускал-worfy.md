@@ -58,10 +58,11 @@ desktop, она называет terminal, и внизу пишет «Read-only:
       словом и дождётся ответа.
 - [ ] Orchestrator: перезапустит Stable, когда Session не в ходе (такую Session перезапуск не продолжает сам).
 - [ ] Orchestrator: сверит через CDP, что Session из terminal по-прежнему пишет «Read-only: started in terminal».
-- [ ] (вручную) Сделай: в sidebar, раздел Sessions, щёлкни строку этой Product Session → Должно быть: Session view; в
+- [x] (вручную) Сделай: в sidebar, раздел Sessions, щёлкни строку этой Product Session → Должно быть: Session view; в
       заголовке источник «worfy · <папка>», не «terminal · …»; внизу строка «Not running — Resume to continue» и
       кнопка Resume.
-  - needs: mac stable
+  - needs: mac
+  - evidence: owner-check pass · 2026-12-28: Delegated by the owner 2026-12-09 (Q4: keep only what needs the owner); checked by an agent (worfy-guided-acceptance 01), not by the owner, on 17d054100: test/unit/show-archived-node.test.tsx:319 (a click on the sidebar row opens the Session read-only); test/unit/session-read-only-resume.test.tsx:144; test/e2e/new-product-session.spec.ts:101 (after a restart: source, line, Resume) green in macos-e2e of run 52197535365 (71e350647); vitest of the cited files EXIT=0 · mac dev · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
 - [ ] (вручную) Сделай: нажми Resume → Должно быть: на кнопке «Resuming…», потом view стал живым: внизу поле ввода,
       строки «Not running…» нет. Если Resume отказан, причина видна рядом с кнопкой — тогда назови её.
   - needs: mac stable

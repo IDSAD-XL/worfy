@@ -92,3 +92,125 @@ results 02.4, 02.5, 11.5* · throughput 41.8 · ticket-path 08.4* · ui 03.4, 03
 - [ ] Таблица и медианы — в «Итоге»; решение «дальше» или «стоп» названо по порогу, а не по впечатлению.
 - [ ] Повтор через неделю: число открывшихся из десяти — в «Итоге».
 - [ ] `ci-ok` зелёный на head docs PR.
+
+## Итог
+
+Состояние на 2026-12-28: сверка сделана, recipe-ы и страница готовы, trial с владельцем не начат. База — `17d054100` (кандидат batch 58, в main его ещё не было).
+
+### 1. Сверка: 11 + 13 + 24 = 48
+
+**Доказан — 11.** Строка доказательства стоит под каждым пунктом, `needs:` там теперь `mac`. Проверял агент, не владелец, и это написано в строке. Unit и
+contract — `node scripts/vitest-electron.mjs` на `17d054100`: exit 0, 51 файл, 1940 passed, 8 skipped (среди них 22 названных файла). e2e агент не запускал: прочитал
+test-ы и взял результат зелёного push run-а main `52197535365` на `71e350647`, jobs macos-e2e. Между ним и базой из e2e-файлов менялись только два файла Autopilot.
+
+| Пункт | Test |
+|---|---|
+| acceptance 10.3 | `test/e2e/acceptance.spec.ts:121`, `test/unit/acceptance-view.test.tsx:264`, `test/unit/acceptance-stable-line.test.ts:160` |
+| auth-check 10.2 | `test/contract/health-github-access.test.ts:102`, `:277`, `:320`, `:430`, `test/unit/health-rail-button.test.tsx:78` |
+| auth-check 10.3 | `test/e2e/pr-inbox.spec.ts:860` |
+| auth-check 10.4 | `test/contract/first-run-checks.test.ts:717`, `test/contract/codex-account.test.ts:531`, `test/contract/codex-session-gh-token.test.ts:114` |
+| epic-overview 15.2 | `test/e2e/epic-overview.spec.ts:93`, `:238`, `test/unit/epic-overview-tickets.test.tsx:156`, `:215` |
+| habits 04.7 | `test/unit/masking-model-line-history.test.ts:56`, `:146`, `:175`, `test/unit/masking-model-line-echo.test.tsx:22` |
+| polish 75.9 | `test/unit/show-archived-node.test.tsx:319`, `test/unit/session-read-only-resume.test.tsx:144`, `test/e2e/new-product-session.spec.ts:101` |
+| polish 191.3 | `test/unit/transcript-latest.test.tsx:96`, `:117`, `:200` |
+| polish 206.5 | `test/unit/transcript-actions.test.tsx:72`, `:127`, `:328`, `:360`, `test/unit/session-fork.test.tsx:322` |
+| polish 220.6 | `test/unit/project-panel-needs-you.test.tsx:1168`, `:1208`, `:1234` |
+| results 11.5 | `test/unit/project-panel-pinned.test.tsx:154`, `:195` |
+
+**Глаза — 13.** В этих пунктах не изменено ничего.
+
+| Пункт | Ближайший test | Чего он не видит |
+|---|---|---|
+| agent-activity 11.4 | `test/e2e/context-meter.spec.ts:193`, `test/unit/context-map.test.tsx:129`, `:252` | похож ли вид на вариант A прототипа |
+| agent-turn 03.4 | `test/unit/row-window.test.ts` | прыгают ли строки при прокрутке: в jsdom у строк нет настоящей высоты |
+| agent-turn 05.4 | `test/e2e/session-view.spec.ts:437`, `test/unit/sequence-view.test.tsx:82` | читаются ли chip и аргумент |
+| agent-turn 13.2 | `test/unit/sequence-view.test.tsx:372` | понятно ли это человеку за минуту |
+| agent-turn 13.3 | `test/unit/sequence-view.test.tsx:108` | пункт не выполнен, см. находку 1 |
+| auth-check 10.34 | `test/unit/settings-health.test.tsx:1330` | мешает ли сжатая колонка detail |
+| habits 10.2 | `test/unit/transcript-hooks.test.tsx`, `test/unit/transcript-find.test.ts:47` | пункт в нынешнем тексте не выполнен, см. находку 2 |
+| polish 75.10 | `test/e2e/new-product-session.spec.ts:101` | подпись «Resuming…»: её нет ни в одном test-е |
+| polish 221.6 | `test/unit/project-panel-results.test.tsx:412`, `test/unit/hover-shape.test.ts:133` | классы и правила проверены порознь, указатель на плитку никто не наводит |
+| polish 222.4 | `test/unit/kit-menu.test.tsx:398`, `test/unit/project-panel-pinned.test.tsx:290` | вид меню More; неактивный Pin a Card бывает только в окне Linked machine |
+| product-session 26.5 | `test/e2e/product-session.spec.ts:459` | в пункте прямо «взгляд владельца» |
+| product-session 27.6 | `test/unit/product-session-panel.test.tsx` | в пункте прямо «владелец смотрит» |
+| ui 03.4 | `test/e2e/interface-scale.spec.ts:265`, `:381` | клавиши: e2e зовёт пункты меню, а ⌥⌘= не нажимает |
+
+**Не этот вид — 24.**
+
+| Верный вид | Пункты |
+|---|---|
+| живая работа | acceptance 10.4 и 10.5 (строку и rework Ticket пишет настоящий агент), dev-speed 11.4, harness-guarantees 13.7, polish 08.5, 180.3, 208.6, 371.9, product-session 32.8, profile-proposal 04.5, prompt-privacy 09.6, update 12.5 |
+| внешний аккаунт | polish 189.5, 372.8 |
+| две машины, Windows | polish 201.4, results 02.4, ui 03.8 |
+| время | throughput 41.8, ticket-path 08.4 |
+| решение | pr-review 13.9, results 02.5 |
+| сама macOS | polish 13.5 |
+| последняя строка `fail`, ведёт rework | resource-planner 12.4 (rework — 13), product-session 26.6 (rework — 35) |
+
+### 2. Ticket 06 — строится
+
+«Глаза» — 13 при пороге 10. **Но запас мнимый.** У Check copy Codex выключен, а Machine одна, поэтому целиком в ней видны восемь: agent-turn 03.4, 05.4, 13.2, polish
+75.10, 221.6, product-session 26.5, 27.6, ui 03.4. Видны частью: agent-activity 11.4 (нужен ещё Codex), auth-check 10.34 (нужен Codex), polish 222.4 (нужна Linked machine).
+Agent-turn 13.3 и habits 10.2 сперва ждут решения о находках. По правилу Ticket строится; стоит ли он восьми пунктов, лучше спросить владельца вместе с итогом trial-а.
+
+### 3. Что нашлось
+
+1. **agent-turn 13.3 не выполнен.** Рамка пишет `retry ×N` без времени (`src/renderer/agent-turn/sequence.ts:92`). Нужен Ticket или решение, что времени не будет.
+2. **habits 10.2 в нынешнем тексте не выполнен.** После открытия Session фраза Habit-а лежит в свёрнутой строке hook-а, и ⌘F её находит
+   (`src/renderer/session/transcript-find.ts:87`). Поиск по Session-ам читает только слова человека и агента (`src/main/claude-home/search.ts:111`), но test-а с фразой
+   Habit-а нет. Это вывод из кода: на экране не проверено.
+3. **Guide, Topic Workflow:** на схеме подпись «Running pnpm test · 12 s» выходит за рамку своего блока, в обеих темах и на обоих языках. Видно на снимке в headless shell.
+   Это проверка 8, поэтому владельцу до ответа не говорить.
+4. product-session 26.6 и resource-planner 12.4 до сих пор читаются как Failed, хотя их rework-и (PR #2188 и #2186) влиты: они ждут Pass владельца.
+5. Script `harness/skills/owner-check/record.cjs`, который пишет Fail и rework Ticket, не покрыт ни одним test-ом, есть только платный eval.
+6. На базе красный `test/unit/hover-shape.test.ts:164` (`src/renderer/jira/jira.css:737`). Orchestrator знает, правка едет с batch 58.
+
+### 4. Recipe-ы и страница
+
+`trial/recipes/` — десять файлов, `trial/order.json` — порядок, `trial/build-page.mjs` — сверяет recipe-ы с Ticket-ами и пишет `trial/index.html`. Все десять сейчас
+сходятся: exit 0. Агент открыл сам решения и картинки, страницу прошёл целиком в headless shell, в обеих темах, на 1280 и 430 px. **Четыре экрана приложения не открывал никто:**
+данные к ним прошли настоящие schema и разбор transcript-а worfy, но копию запускает Orchestrator.
+
+- Страница ничего не отправляет: ответы лежат в браузере, кнопка Copy answers отдаёт их текстом.
+- Картинки — настоящий компонент Guide из кода базы, снятый headless shell-ом, а не окном приложения. Для приёмки этого мало сказано в `docs/features/evidence.md`: там
+  картинка берётся только из e2e. Поэтому они лежат в `trial/`, а не в `evidence/` чужих Ticket-ов.
+- Что мешало писать recipe-ы, на заметку Ticket-у 02: файл вне `checks/` не знает своего Ticket-а, пришлось добавить `ticket` и `number`; у пункта из одной фразы («Взгляд
+  владельца») шагов нет, их придумал агент; времена в данных должны считаться от старта, иначе worfy архивирует Session старше суток.
+
+**Запуск копии — Orchestrator, до владельца.** Команды из корня репозитория, `D` — новая папка из `mktemp -d`:
+
+1. До: `shasum -a 256` файлов `projects.json` и `limits.json` настоящей папки данных и `commit` из `worfy-stable.json`. Настоящая worfy сама обновляет `limits.json`, поэтому главный
+   признак — пункт 4.
+2. `ditto "$HOME/Applications/worfy-stable.app" "$D/worfy-check.app"`
+3. `node .scratch/worfy-guided-acceptance/trial/copy/start-copy.mjs agent-turn-03-4 --app "$D/worfy-check.app"`, потом так же `agent-turn-05-4`, `product-session-26-5`,
+   `polish-75-10`. Script печатает папку данных и pid. Саму Stable copy он запускать отказывается.
+4. Пока копия открыта: `lsof -p <pid>` не показывает файлов настоящей папки данных worfy, `~/.claude` и `~/.codex`.
+5. Записать, что показали Link, уведомления и Keychain. После — снова пункт 1.
+
+### 5. Порядок и таблица
+
+Порядок записан до trial-а. «Новый» — страница, «сегодня» — агент читает пункт в чате, владелец ищет место сам.
+
+| № | Пункт | Вид | Способ | Открылось с первого раза | Секунды | Ответ |
+|---|---|---|---|---|---|---|
+| 1 | auth-check 10.53 | решение | новый | | | |
+| 2 | auth-check 10.54 | решение | сегодня | — | | |
+| 3 | guide-refresh 11.7 | картинка | новый | | | |
+| 4 | agent-turn 03.4 | экран | новый | | | |
+| 5 | agent-turn 13.2 | экран | сегодня | — | | |
+| 6 | agent-turn 05.4 | экран | новый | | | |
+| 7 | auth-check 10.55 | решение | новый | | | |
+| 8 | guide-refresh 03.6 | картинка | сегодня | — | | |
+| 9 | guide-refresh 12.7 | картинка | новый | | | |
+| 10 | product-session 26.5 | экран | новый | | | |
+| 11 | product-session 27.6 | экран | сегодня | — | | |
+| 12 | polish 75.10 | экран | новый | | | |
+| 13 | auth-check 10.56 | решение | новый | | | |
+| 14 | auth-check 10.58 | решение | сегодня | — | | |
+| 15 | auth-check 10.59 | решение | новый | | | |
+
+- Открылось с первого раза: … из 10. Порог — 7.
+- Медиана нового способа: … с. Медиана сегодняшнего: … с. Новая должна быть меньше.
+- Что мешало: …
+- Решение по порогу, «дальше» или «стоп»: …
+- Через неделю на новом main: `node .scratch/worfy-guided-acceptance/trial/build-page.mjs --check` и снова четыре экрана. Открылось: … из 10.
