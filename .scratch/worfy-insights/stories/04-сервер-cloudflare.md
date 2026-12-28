@@ -125,7 +125,7 @@ Code: `insights-server/cloudflare.config.ts:18-24` · key lines: 21
 
 ## 7. Commit сервера — не новый Update
 
-Code: `src/main/update/check.ts:15-16` · key lines: 16
+Code: `src/main/update/check.ts:16-17` · key lines: 17
 
 ```ts
 /** The paths that change neither the app nor the Harness (spec R2); insights-server/ runs at Cloudflare. */
