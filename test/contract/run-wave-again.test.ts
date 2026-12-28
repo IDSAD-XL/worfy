@@ -387,6 +387,41 @@ describe('Process gate queue again while the last one is under way (worfy-polish
     await expect(w.gate()).rejects.toThrow('The last gate queue still has background tasks at work: "Look into the flaky test" and 1 more. Wait for them to end, or ask the Orchestrator to stop them')
   })
 
+  // Review of the PR: the refusal named an agent of the Wave and advised to stop it.
+  it('a background task the Wave starts after the gate queue ended is not its: the next click sends, also while the Orchestrator answers that task', async () => {
+    const tasks = turn({ impl1: 'Implement ticket 01' })
+    const w = await world(script('wave-goes-on', [...tasks, ...tasks, { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...turn({ impl2: 'Implement ticket 02' })]))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('running'))
+    w.endTurn()
+    await w.idle()
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ description: 'Implement ticket 02' }]), { timeout: ms(5000) })
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('a task begun in its own turn holds it, from the queue too, and the refusal names that one alone', async () => {
+    const w = await world(script('own-task', [...turn({ impl1: 'Implement ticket 01' }), ...turn({ impl1: 'Implement ticket 01', gate: 'Watch the gate' }), { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02', gate: 'Watch the gate' }), { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...turn()]))
+    await w.run()
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    w.endTurn()
+    await w.prompted(GATE)
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(2), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    const named = 'The last gate queue still has background tasks at work: "Watch the gate". Wait for them to end, or ask the Orchestrator to stop them'
+    await expect(w.gate()).rejects.toThrow(named)
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ taskId: 'impl2' }, { taskId: 'gate' }]), { timeout: ms(5000) })
+    await expect(w.gate()).rejects.toThrow(named)
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+  })
+
   it('a text Masking changed is known in the queue', async () => {
     const w = await world(undefined, 'Zorblax')
     w.session().send('Look at the flaky test')

@@ -570,7 +570,7 @@ export class ActionLauncher {
       if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
       let given = text.text
       const delivery = this.deps.registry.get(view.sessionId).send(text.text, [], { onText: (masked) => (given = masked) })
-      this.waves?.sent(projectId, GATE_QUEUE, given, delivery)
+      this.waves?.sent(projectId, GATE_QUEUE, given, delivery, true)
       return { sessionId: view.sessionId, text: text.text, delivery }
     } finally {
       this.sendingWaves.delete(key)

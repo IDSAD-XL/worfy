@@ -1,6 +1,7 @@
 // The Waves "Run wave" sent by hand that are still under way (worfy-polish ticket 452): a second click on the same Epic
 // would send the Orchestrator the same text again, as its Tickets stay open until the Orchestrator claims them. The text
-// of "Process gate queue" is held here the same way, under an empty name in place of the Epic (ticket 523).
+// of "Process gate queue" is held here the same way, under an empty name in place of the Epic (ticket 523), but only the
+// background tasks begun in its own turn count: it goes beside a Wave whose agents start new ones after it.
 //
 // A Wave is under way while its text waits in the queue of the Project's Orchestrator, whichever Session that is now,
 // and from its `prompt` on while a turn runs or a background task started since then lives. A task that lived before the
@@ -9,7 +10,8 @@
 // never began, so it holds nothing. Autopilot's Waves are not here: a click is refused while it runs.
 // shortcut: a "continue" (Auto-continue, or typed by the person) of a Wave with no background tasks counts as another
 // message, so the next click is not refused; tell the two apart when such a Wave is sent twice. And a task the person
-// asks for while tasks of the Wave live counts as the Wave's: the refusal names it. The driver of Codex tells of no
+// asks for while tasks of the Wave live counts as the Wave's: the refusal names it. A task the gate queue starts in a
+// turn after its own, on the end of one of its tasks, is not known for its. The driver of Codex tells of no
 // background tasks, so there a Wave ends with its turn.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { SessionState, AgentEvent } from '../../shared/agent/events'
@@ -33,14 +35,17 @@ interface SentWave {
   text: string
   /** The ids of the background tasks that lived when its turn began and have not ended since; null — it waits in the queue. */
   before: ReadonlySet<string> | null
+  /** Of a text that counts only the tasks begun in its own turn: their ids, and whether that turn runs. Null for a Wave. */
+  own: { tasks: Set<string>; inTurn: boolean } | null
 }
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
 type Tasks = Pick<Session, 'backgroundTasks'>
 const idsNow = (session: Tasks | null): ReadonlySet<string> => new Set(session?.backgroundTasks().map((task) => task.taskId))
-/** The live background tasks started since the Wave's turn began. */
-const tasksSince = (session: Tasks, before: ReadonlySet<string>): BackgroundTask[] => session.backgroundTasks().filter((task) => !before.has(task.taskId))
+/** The live background tasks of the Wave, whose turn began when those of `before` lived. */
+const tasksOf = (session: Tasks, { own }: SentWave, before: ReadonlySet<string>): BackgroundTask[] =>
+  session.backgroundTasks().filter((task) => (own === null ? !before.has(task.taskId) : own.tasks.has(task.taskId)))
 
 export class SentWaves {
   private readonly waves = new Map<string, SentWave>()
@@ -48,12 +53,18 @@ export class SentWaves {
 
   constructor(private readonly deps: WaveDeps) {}
 
-  /** The Wave of `epic` went to the Orchestrator: at once, or into its queue. */
-  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued'): void {
-    this.waves.set(JSON.stringify([projectId, epic]), { projectId, epic, text, before: delivery === 'sent' ? idsNow(this.deps.session(projectId)) : null })
+  /**
+   * The Wave of `epic` went to the Orchestrator: at once, or into its queue. `ownTurn`: only the tasks begun in the turn
+   * of this text count as its own.
+   */
+  sent(projectId: string, epic: string, text: string, delivery: 'sent' | 'queued', ownTurn = false): void {
+    const wave: SentWave = { projectId, epic, text, before: null, own: ownTurn ? { tasks: new Set(), inTurn: false } : null }
+    if (delivery === 'sent') this.begins(wave, this.deps.session(projectId))
+    this.waves.set(JSON.stringify([projectId, epic]), wave)
     this.stop ??= this.deps.observe((sessionId, event) => {
       if (event.type === 'prompt') this.prompted(sessionId, event.text)
       else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
+      else if (event.type === 'state' && !inTurn(event.state)) this.turnEnded(sessionId)
     })
   }
 
@@ -67,8 +78,9 @@ export class SentWaves {
       // Looked at first: a message whose turn never began goes back into the queue when the process dies.
       if (session.queued().items.some((item) => item.text === wave.text)) return 'queued'
       if (wave.before !== null) {
-        if (inTurn(session.state)) return 'running'
-        const tasks = tasksSince(session, wave.before)
+        const tasks = tasksOf(session, wave, wave.before)
+        // Another turn of the Orchestrator is not that of a text whose own is over and that left no task.
+        if (inTurn(session.state) && (wave.own === null || wave.own.inTurn || tasks.length > 0)) return 'running'
         if (tasks.length > 0) return { tasks }
       }
     }
@@ -81,11 +93,22 @@ export class SentWaves {
     for (const [key, wave] of this.waves) {
       const session = this.deps.session(wave.projectId)
       if (session?.id !== sessionId) continue
+      if (wave.own !== null) wave.own.inTurn = false
       // The same text typed by hand while tasks of the Wave live does not make them old.
-      if (wave.before !== null && tasksSince(session, wave.before).length > 0) continue
-      if (wave.text === text) wave.before = idsNow(session)
+      if (wave.before !== null && tasksOf(session, wave, wave.before).length > 0) continue
+      if (wave.text === text) this.begins(wave, session)
       else if (wave.before !== null) this.forget(key)
     }
+  }
+
+  /** The turn of the Wave begins in `session`. */
+  private begins(wave: SentWave, session: Tasks | null): void {
+    wave.before = idsNow(session)
+    if (wave.own !== null) wave.own = { tasks: new Set(), inTurn: true }
+  }
+
+  private turnEnded(sessionId: string): void {
+    for (const wave of this.waves.values()) if (wave.own !== null && this.deps.session(wave.projectId)?.id === sessionId) wave.own.inTurn = false
   }
 
   /** A task from before the Wave that ended and works again, under the same id, works for the Wave. */
@@ -93,7 +116,9 @@ export class SentWaves {
     const live = new Set(tasks.map((task) => task.taskId))
     for (const wave of this.waves.values()) {
       if (wave.before === null || this.deps.session(wave.projectId)?.id !== sessionId) continue
-      wave.before = new Set([...wave.before].filter((id) => live.has(id)))
+      const before = new Set([...wave.before].filter((id) => live.has(id)))
+      wave.before = before
+      if (wave.own?.inTurn === true) for (const id of live) if (!before.has(id)) wave.own.tasks.add(id)
     }
   }
 
