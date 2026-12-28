@@ -54,12 +54,12 @@ Code: `harness/bin/land:2462-2467` · key lines: 2463, 2465, 2466
         if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
         if (v.headRefOid !== to) return say(1, `waits: the PR's head is ${short(v.headRefOid)}, not ${short(to)}`)
         const pr = { number: Number(args.n), head: from }
-        sameChange(st, pr, to)
+        sameChange(st, pr, to, "the new head needs a review of its own")
         reviewed(st, pr, to, statuses(st, to), true)
         return say(0, `review is success on ${to}`)
 ```
 
-- Что делает: сверяет, что новый head сейчас и есть head PR-а, что изменение то же, и переносит `success` с прежнего head-а. Любой другой случай — «waits» с причиной и exit 1.
+- Что делает: сверяет, что новый head сейчас и есть head PR-а, что изменение то же, и переносит `success` с прежнего head-а. Отметки нет, она красная или изменение другое — «waits» с причиной и exit 1. GitHub не принял отметку или git не получил head — exit 2.
 - Почему здесь: `sameChange` и `reviewed` — прежнее правило прохода `land`. Ticket требует тот же diff и `success` на прежнем head.
 - Без него: отметку на новый head пришлось бы ставить руками. Guard этого не разрешает.
 - Требование: [Что делаем](../issues/545-skills-and-guard-agree.md#что-делаем)
@@ -67,13 +67,13 @@ Code: `harness/bin/land:2462-2467` · key lines: 2463, 2465, 2466
 
 ## 5. Когда Gate queue её просит
 
-Code: `harness/skills/gate-queue/SKILL.md:148-148` · key lines: 148
+Code: `harness/skills/gate-queue/SKILL.md:149-149` · key lines: 149
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/land" --carry-review <N> --from <head> --to <new head> -C <repo>; echo "EXIT=$?"
+"${CLAUDE_PLUGIN_ROOT}/bin/land" --carry-review <N> --from <head> --to <new head> -C "<repo>"; echo "EXIT=$?"
 ```
 
-- Что делает: стоит сразу после push-а нового head-а, только при `workflow.ci` `pr`. Текст под командой говорит, что делать при каждом exit code: 1 — новое ревью, 2 — повторить и перейти к следующему PR.
+- Что делает: стоит сразу после push-а, только при `workflow.ci` `pr`, и запускается для каждого PR. Если head не изменился, команда только говорит, есть ли на нём отметка. Текст под командой говорит, что делать при каждом exit code: 1 — новое ревью, 2 — повторить и перейти к следующему PR.
 - Почему здесь: ticket называет этот skill и это место, после rebase.
 - Без него: `land --check` отвечает «review is missing», и ни один перебазированный PR не вливается.
 - Требование: [Что делаем](../issues/545-skills-and-guard-agree.md#что-делаем)
@@ -140,7 +140,7 @@ gh pr comment <N> --body-file <scratchpad>/gate-<N>.md; echo "EXIT=$?"
 - Почему здесь: ticket называет `epic-wave` и `max-review` и оба ключа.
 - Без него: команда в backtick-ах из замечания выполняется, а в комментарий попадает её вывод.
 - Требование: [Что делаем](../issues/545-skills-and-guard-agree.md#что-делаем)
-- Риски и пробелы test-ов: test даёт замечание с backtick-ами и проверяет, что оно дошло буква в букву. `pr-fix` в ticket не входит и не менялся.
+- Риски и пробелы test-ов: test даёт замечание с backtick-ами и проверяет, что оно дошло буква в букву; `ticket block` при этом настоящий. Он берёт одну строку: тексты велят соединять замечания через `; ` и показывают exit code. Послушает ли модель, test не видит. `pr-fix` в ticket не входит и не менялся.
 
 ## 10. Что сознательно не меняли
 
@@ -151,8 +151,9 @@ gh pr comment <N> --body-file <scratchpad>/gate-<N>.md; echo "EXIT=$?"
 ## 11. Как проверено
 
 - `skill-commands.test.sh` и `guard-skill-commands.test.sh` на прежних skill-ах: exit 1, 30 и 5 отказов; на новых: exit 0.
-- 24 shell-файла Harness-а, которые трогает изменение, по одному: exit 0.
-- Свои mutant-ы: 15, из них 14 красные сразу. Один выжил: запись прямо в файл brief-а, мимо rename. Для него дописан test, теперь красный и он.
+- 24 shell-файла Harness-а, которые трогает изменение, по одному: exit 0; после review ещё раз 21 из них.
+- `guard-skill-commands.test.sh` проводит через guard каждую команду каждого skill-а: 256 команд из 51 файла.
+- Свои mutant-ы: 15, из них 14 красные сразу. Один выжил: запись прямо в файл brief-а, мимо rename. Для него дописан test, теперь красный и он. После review ещё 11, все красные.
 - Не запускались настоящий GitHub, Windows и платные evals.
 
 ## Проверить себя
