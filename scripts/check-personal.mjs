@@ -65,6 +65,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { TextDecoder } from 'node:util'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs'))
