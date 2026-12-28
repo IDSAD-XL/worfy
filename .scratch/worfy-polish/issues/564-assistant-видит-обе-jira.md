@@ -21,10 +21,15 @@ Source: ответ владельца 2026-12-28 на вопрос 6: «если
 ## Готово, когда
 
 - [x] Два connector-а, один connector с двумя сайтами, один ждёт входа: test на каждый; пункты обоих рассказаны по разу.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
 - [x] Сбой одного сайта: второй проверен, пропущенное первого приходит после починки; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
 - [x] Одинаковый ключ на двух сайтах — два пункта; старые записи без сайта не рассказаны повторно; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
 - [x] Выключенный сайт не получает запросов; включённый снова не присылает всё за время паузы, а начинает с последних суток; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-jira-sites.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
 - [x] Project с двумя Integration-ами спрашивает сайт один раз и помнит его; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-project-site.test.ts` exit 0 · mac - · 96618edcd7d3ec20245ba86afeef28ba7eba80c2
 - [x] Снимки Settings и выбора у Project-а в обеих темах; элементы — свои (`theme/Select.tsx`, `theme/kit/`).
 - [ ] `docs/features/assistant.md`, `integrations.md`, русские страницы. CI PR-а зелёный.
 
