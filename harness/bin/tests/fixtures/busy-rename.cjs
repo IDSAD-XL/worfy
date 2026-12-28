@@ -6,7 +6,8 @@ const fs = require("node:fs")
 const real = fs.renameSync
 let left = Number(process.env.BUSY_RENAMES)
 fs.renameSync = (from, to) => {
-    if (!String(to).endsWith(process.env.BUSY_TARGET)) return real(from, to)
+    // The target is given with slashes; a path on Windows has backslashes.
+    if (!String(to).replaceAll("\\", "/").endsWith(process.env.BUSY_TARGET)) return real(from, to)
     fs.appendFileSync(process.env.BUSY_LOG, "try\n")
     if (left-- > 0) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: "EPERM" })
     return real(from, to)

@@ -211,7 +211,7 @@ n0="$(commits)"
 # The gate registry is open in another process for a moment (Windows: rename answers EPERM): the write waits for it.
 . "$(dirname "$0")/busy-rename.sh"
 check "a Silent draft is written" 0 '"profileDir": "'"$(jpath "$HARNESS_HOME/projects/shop")"'"' busy_rename 5 config.json "$T/busy.log" bash -c 'set -o pipefail; "$1" <"$2" | tee "$3"' _ "$CONNECT" "$T/shop.json" "$T/shop.out"
-[ "$(busy_tries "$T/busy.log")" -ge 6 ] && ok "a busy gate registry: five renames refused, a later one writes" || bad "a busy gate registry: $(busy_tries "$T/busy.log") tries"
+[ "$(busy_tries "$T/busy.log")" -eq 6 ] && ok "a busy gate registry: five renames refused, the sixth writes" || bad "a busy gate registry: $(busy_tries "$T/busy.log") tries"
 [ -f "$HARNESS_HOME/projects/shop/profile.json" ] && [ -f "$HARNESS_HOME/projects/shop/rules.md" ] && ok "profile.json and rules.md in projects/shop/" || bad "projects/shop/ is incomplete"
 check "the gate registry keeps the other project and adds shop" 0 "other shop" \
     node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).repos; process.stdout.write(r.map(e=>e.key).join(" "))' "$HARNESS_HOME/gate/config.json"
