@@ -107,3 +107,31 @@ describe('the closed list of the app and the duties', () => {
     expect(stand.waitOf).toBeNull()
   })
 })
+
+// worfy-assistant-home ticket 04: on the other Machine of a pair the closed list runs for the Assistant of the home.
+describe('the closed list for the other Machine of a pair and the own one', () => {
+  const power = { on: () => undefined } as never
+
+  it('one at a time: the own one takes the place of the one for the pair, whose stop then stops nothing', async () => {
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const stopPair = startClosedList({ power, forPair: true })!
+    const forPair = appClosedList()
+    expect(startClosedList({ power, forPair: true })).toBeNull()
+    const escalated: string[] = []
+    stop = startClosedList({ power, escalate: (id) => void escalated.push(id) })
+    const own = appClosedList()
+    expect(own).not.toBeNull()
+    expect(own).not.toBe(forPair)
+    stopPair()
+    expect(appClosedList()).toBe(own)
+    expect(stand.waitOf).not.toBeNull()
+    own!.escalate('item-1')
+    expect(escalated).toEqual(['item-1'])
+    // Neither takes the place of the own one while it runs.
+    expect([startClosedList({ power, forPair: true }), startClosedList({ power })]).toEqual([null, null])
+    expect(appClosedList()).toBe(own)
+    stop!()
+    stop = null
+    expect(appClosedList()).toBeNull()
+  })
+})
