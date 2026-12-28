@@ -90,15 +90,82 @@ Windows: переименование занятого файла падает �
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Папки — из `mkdtemp`, `platform` не подменяется.
 
 - [ ] Unit test: `console.error('[update] …')` даёт строку со временем, сборкой и уровнем; строка без метки не пишется, но посчитана.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Unit test: ротация на 1 MiB оставляет три старых файла; сбой записи не бросает исключение и даёт одну строку в console.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Unit test: ключ из набора fixture `redactSecrets` в файле не найден.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Unit test: две обёртки console снимаются в любом порядке, и console остаётся исходной; строка `[link]` попадает в оба log-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/app-log.test.ts test/unit/link-log-file.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Contract test: `diagnostics.windowError` — `local`; длинный стек отклонён схемой; 21-я ошибка за минуту только посчитана.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/diagnostics-ipc.test.ts test/contract/link-access.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Component test: ошибка React под `ErrorBoundary`, `error` и `unhandledrejection` вызывают канал по одному разу; `ResizeObserver loop` — ни разу.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/window-errors.test.tsx test/unit/error-boundary.test.tsx` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Unit test: сбой шага сборки Update даёт запись `[update] build failed` с хвостом вывода; остановка человеком — нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-build.test.ts test/unit/update-build-light.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Unit test: `process-gone.jsonl` больше предела обрезан до 500 последних строк; новая строка содержит `build`; старая без него читается.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/process-gone.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Необработанное исключение до открытия файла по-прежнему видно в stderr; test `uncaught-stderr.test.ts` зелёный без правок.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/uncaught-stderr.test.ts` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] Старт worfy не стал заметно дольше: время открытия файла — в «Итог», предел 5 ms.
 - [ ] Обе страницы Feature и ADR-0005 говорят правду; `node scripts/check-feature-docs.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b79ee8af3ec1fef4828807e7b0deabd00c3a1954
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+В папке log-ов лежит `app.log`: предупреждения и ошибки main с меткой, необработанные исключения и rejection-ы, ошибки окон и сбой сборки Update, каждая
+запись со временем и номером сборки. По сети ничего не уходит. Код — `src/main/diagnostics/app-log.ts` (форма записи, очистка, счётчики, `onAppLogRecord`),
+`console-tee.ts`, `uncaught-log.ts`, `src/main/storage/rotating-file.ts`, `src/renderer/diagnostics/window-errors.ts`.
+
+**Что берёт Ticket 02**
+
+- `onAppLogRecord(listener)`, `appLogRecordSchema`, `parseAppLog(text)`. `text` начинается с метки, как в файле; `build` — строка, `-` у сборки без номера.
+- Метка исключения и rejection-а main — `main-uncaught`, ошибки окна — `window`. Число в `[app-log] unlabelled: <n>` — с прошлой такой строки, не нарастающее.
+- `[window] <n> more errors` и `[app-log] unlabelled` подписчик тоже получает. То, что печатает сам подписчик во время записи, в log не идёт.
+- `parseProcessGoneLine` в `process-gone.ts` читает строки с `build` и без него.
+
+**`unhandledRejection` в main.** До `uncaughtExceptionMonitor` он не доходит: Electron 44.10.2 ставит main режим `warn-with-error-code`
+(`shell/browser/electron_browser_main_parts.cc`), Node печатает предупреждение и работает дальше. Слушатель `unhandledRejection` убрал бы это предупреждение
+и exit code 1, то есть изменил бы поведение. Поэтому слушается событие `warning`: оно ничего не отменяет. Проверено на настоящем Node в том же режиме
+(`uncaught-log.test.ts`), в самом Electron — нет.
+
+**Время.** Открытие — 0,17 ms в первый раз, обычно 0,03 ms: до первой записи файл не создаётся. Первая запись вместе с папкой и файлом — 3,1 ms, следующие —
+около 0,1 ms. На Mac под нагрузкой девяти агентов; одна из 30 первых записей заняла 31 ms.
+
+**Решено по ходу**
+
+- Объект в строке консоли пишется как `(object)`, а ошибка — только stack-ом и причинами: в полях ошибки `child_process` лежат аргументы, вывод и окружение.
+- От «Command failed: …» остаются программа и подкоманда. Цитата текста, которую V8 кладёт в ошибку `JSON.parse`, убирается: это мог быть ответ или prompt.
+- Строка `[link]` проходит и правила журнала Link: token устройства и код для связи `redactSecrets` не знает.
+- Секреты ищутся в первых 16 000 знаках записи: `redactSecrets` на 64 000 букв подряд занимал main больше секунды, время растёт как квадрат длины.
+- Предел 20 ошибок в минуту стоит в main, по id окна: окну не нужно доверять, и число пропущенных не теряется.
+- Сбой сборки без упавшей команды тоже запись: `start, exit none` (нет pnpm), `package, exit 0` (приложения после сборки нет).
+
+**Разошлось с текстом Ticket-а**
+
+- Ротация вынесена в `src/main/storage/rotating-file.ts`, обёртка console — в `console-tee.ts`: ими пользуются оба log-а.
+- Сбой, при котором шаг бросил исключение, пишет прежняя строка `[update] the build of <sha> failed`, второй записи нет.
+- При выходе log только дописывает счётчики и не закрывается: следующие шаги выхода тоже могут упасть.
+
+**Какой mutant что показал.** 40 mutant-ов, 39 красные. Один выжил: вторая проверка `writing` в `print()` ничего не меняла, она убрана.
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | строка без метки не считается; продолжение без двух пробелов; нет предела 30 строк | `app-log.test.ts` |
+| 2 | два старых файла вместо трёх; сбой не запомнен; права 0644; нет защиты от рекурсии; ошибка подписчика мешает записи | `app-log.test.ts` |
+| 3 | нет `redactSecrets`; нет правил Link; обрез раньше очистки; объект целиком; командная строка (два правила); цитата JSON | `app-log.test.ts` |
+| 4 | снятая нижняя обёртка остаётся | `app-log.test.ts` |
+| 5 | канал `desktop`; стек 9 000; предел 21; один предел на все окна; выход не пишет счётчик | `diagnostics-ipc.test.ts` |
+| 6 | нет вызова из `ErrorBoundary`, слушателя `error`, слушателя rejection-а; `ResizeObserver` пишется; объект целиком | `window-errors.test.tsx` |
+| 7 | сбой не пишется; остановка пишется; хвост всего `build.log`; exit code потерян | `update-build.test.ts` |
+| 8 | нет обрезки; первые 500 строк; нет `build`; `build` обязателен | `process-gone.test.ts` |
+| 9 и rejection | слушается `unhandledRejection`; взято второе предупреждение Node | `uncaught-log.test.ts` |
+| Старт | пишет второй экземпляр; log не открыт; выход не пишет счётчик | `main-app-log-wiring.test.ts` |
+
+**Не проверено**
+
+- Полный `pnpm test`, gate fast, e2e и Windows не запускались: их запускает CI. В настоящем приложении log не смотрели.
+- Командная строка из нескольких строк, если её вставили в текст (`${error.message}`), а не передали ошибкой: скрывается только первая строка.
+- Строки старого вида `worfy: …` и `Browser <id>: …` метки не имеют и только считаются. Дать им метки — отдельная правка.
