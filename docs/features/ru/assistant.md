@@ -1,6 +1,6 @@
 # Assistant
 
-> Перевод [английской версии](../assistant.md), commit `cd9f70f3`.
+> Перевод [английской версии](../assistant.md), commit `71e35064`.
 
 **Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine. Он замечает, что
 работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг. Сам он делает только короткий закрытый
@@ -89,7 +89,8 @@ e2e `test/e2e/assistant.spec.ts`.
 **Где он.** Assistant — первый раздел rail, своего цвета, над чертой ([App shell](app-shell.md#sidebar)). Окно, где
 раздел ни разу не выбирали, открывается на Projects, а не здесь. Заголовок раздела говорит «This machine» или «Off on
 this machine». Под ним — строка состояния: «Watching 3 Projects» или «Assistant is off on this machine», и «Work hours»
-или «Outside work hours». Дальше четыре вкладки, **Waits**, **Summary**, **Journal** и **Chat**, строка расхода и поле,
+или «Outside work hours». Шестерёнка у её правого края, «Assistant settings», открывает Settings на разделе Assistant,
+включён Assistant или нет. Дальше четыре вкладки, **Waits**, **Summary**, **Journal** и **Chat**, строка расхода и поле,
 чтобы написать Assistant-у. Тексты раздела — на английском; сам Assistant говорит на языке Guide.
 
 **Waits** несёт число пунктов, которые ждут. Сверху вниз:

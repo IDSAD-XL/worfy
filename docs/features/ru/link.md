@@ -1,6 +1,6 @@
 # Link
 
-> Перевод [английской версии](../link.md), commit `same-pr`.
+> Перевод [английской версии](../link.md), commit `71e35064`.
 
 Две Feature. **Machine** — это данный worfy так, как его знает link: id, имя, ключ и сертификат, привязанные к одной
 папке данных. **Linked machine** — другая Machine, соединённая с этой по шестизначному коду. Её Project-ы можно открыть
@@ -457,10 +457,14 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   (`mayHaveBeenSent` в `src/shared/ipc/linked.ts`). Не считаются две записи: `browser.screen` (что показывает
   окно) и `browser.frames.watch`. Каждую окно само повторяет раз в 20 секунд, так что в любом обрыве одна из них может быть в пути.
 - **Служебные сообщения — это не каналы IPC.** `hello`, `revoked`, `sleeping`, `awake`, `projects-access`, `note`, `ticket-note`,
-  `autopilot-runs-ask` и `autopilot-runs` принадлежат самому link, и каждое разбирается схемой при получении. Каждый `hello`
+  `autopilot-runs-ask`, `autopilot-runs` и `assistant-home` принадлежат самому link, и каждое разбирается схемой при
+  получении. Каждый `hello`
   перечисляет, что принимает эта сборка, а сообщение, добавленное позже, например `ticket-note`, идёт только той Machine, которая
   его назвала, поэтому более старая сборка продолжает работать
-  ([ADR-0079](../../adr/0079-link-machines-announce-accepted-messages.md)). `hello` несёт ещё версию сборки и, начиная с
+  ([ADR-0079](../../adr/0079-link-machines-announce-accepted-messages.md)). `assistant-home` говорит, на какой из двух
+  Machine работает их один Assistant. Пока ни одна пара Machine не делит одного Assistant-а, поэтому каждая говорит, что
+  общего с другой у неё нет ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)). `hello` несёт ещё
+  версию сборки и, начиная с
   Ticket-а 07 Epic-а worfy-acceptance, платформу (`mac`, `windows` или `linux`). Main держит обе для соединения, которым
   пользуются вызовы, пока оно открыто, а окна получают их с `linked.state`. Более старая сборка платформу не шлёт, а
   получатель отбрасывает это поле.
