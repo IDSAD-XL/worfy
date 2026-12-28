@@ -1,12 +1,13 @@
 // "Run wave" clicked again while the Wave it sent is under way (worfy-polish ticket 452): ActionLauncher over a real
 // Session of the fake agent, whose turns, queue and background tasks say what the Orchestrator does. The second click is
 // refused with the reason while the text waits in the queue or its turn or background tasks go on; a Wave that ended or
-// was taken out of the queue holds nothing, and neither does a background task that lived before the Wave.
+// was taken out of the queue holds nothing, and neither does a background task that lived before the Wave. "Process gate
+// queue" is held the same way (ticket 523): a Linked machine that lost the answer of the first click clicks again.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ActionLauncher, waveUnderWayHint, type LaunchDeps } from '../../src/main/actions/launch'
+import { ActionLauncher, gateQueueUnderWayHint, waveUnderWayHint, type LaunchDeps } from '../../src/main/actions/launch'
 import { errorTextForLinked } from '../../src/main/agent/client-events'
 import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { errorForLinked, setErrorMasking } from '../../src/main/link/caller'
@@ -24,6 +25,7 @@ const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'agent-scripts')
 const PROJECT = 'demo-00000452'
 const ticket = (epic: string): Ticket => ({ epic, num: 1, slug: 's', title: 'T', statusRaw: 'open', state: 'open', blockedRaw: '—', blockedNums: [], blockedParsed: true, files: [], filesListed: true, fromBranch: null })
 const ALPHA = '/epic-wave Ticket-ы 01 эпика alpha'
+const GATE = '/worfy:gate-queue'
 const BETA = '/epic-wave Ticket-ы 01 эпика beta'
 
 /** The refusal while tasks of alpha's Wave live and no turn runs. */
@@ -70,7 +72,7 @@ afterEach(() => {
 
 /**
  * The launcher over the Orchestrator's Session, which plays `played`; `replace` starts another Session in its place.
- * `ownWord` — the Project's Masking replaces that word, and the "Run wave" template has it.
+ * `ownWord` — the Project's Masking replaces that word, and both templates have it.
  */
 async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?: string) {
   const releases = new FakeReleases()
@@ -90,13 +92,14 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
   const view = (): OrchestratorView => ({ projectId: PROJECT, nodeId: 'o', sessionId: session.id, state: session.state, error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
   const deps: LaunchDeps = {
     projectRoot: () => scratch,
-    settings: () => ({ actionTemplates: ownWord === undefined ? DEFAULT_ACTION_TEMPLATES : { ...DEFAULT_ACTION_TEMPLATES, runWave: `/epic-wave {tickets} {epic} for ${ownWord}` } }),
+    settings: () => ({ actionTemplates: { ...DEFAULT_ACTION_TEMPLATES, gateQueue: GATE, ...(ownWord === undefined ? {} : { runWave: `/epic-wave {tickets} {epic} for ${ownWord}`, gateQueue: `${GATE} for ${ownWord}` }) } }),
     branch: () => Promise.resolve('main'),
     workflow: (root) => Promise.resolve({ root, epics: [], tickets: [ticket('alpha'), ticket('beta')], error: null, branchErrors: [] }),
     sessions: { create: () => { throw new Error('no Session Node here') } },
     orchestrators: { open: () => Promise.resolve(view()) },
     registry: { get: (id) => sessions.get(id) },
     bindings: { setLaunch: () => undefined },
+    gateRole: () => Promise.resolve('serve'),
     waves: { session: () => session, observe: (listener) => sessions.observe(listener) },
     pollMs: 1,
     waitMs: 1000,
@@ -104,9 +107,11 @@ async function world(played = join(scratch, 'scripts', 'turns.jsonl'), ownWord?:
   const launcher = new ActionLauncher(deps)
   return {
     launcher,
+    deps,
     sessions,
     another: start,
     run: (epic = 'alpha') => launcher.runWave(PROJECT, epic),
+    gate: () => launcher.gateQueue(PROJECT),
     session: () => session,
     replace: async () => {
       const old = session
@@ -347,5 +352,93 @@ describe('Run wave again while its Wave is under way', () => {
     expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
     expect(await w.run()).toMatchObject({ delivery: 'queued' })
     expect(await w.launcher.autopilotWave(PROJECT, 'alpha')).toMatchObject({ delivery: 'queued' })
+  })
+})
+
+describe('Process gate queue again while the last one is under way (worfy-polish ticket 523)', () => {
+  it('two clicks at once: one text goes, the second click is refused, and so is the next while its turn runs; it ended — it sends', async () => {
+    const w = await world()
+    const [first, second] = await Promise.allSettled([w.gate(), w.gate()])
+    expect(first).toMatchObject({ status: 'fulfilled', value: { delivery: 'sent', text: GATE } })
+    expect(second).toMatchObject({ status: 'rejected', reason: { message: gateQueueUnderWayHint('sending') } })
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('running'))
+    expect([w.prompts, w.queue()]).toEqual([[GATE], []])
+    w.endTurn()
+    await w.idle()
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('refused while the text waits in the queue, and a Wave beside it is not held; taken out — it sends', async () => {
+    const w = await world()
+    w.session().send('Look at the flaky test')
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('queued'))
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()).toEqual([GATE, ALPHA])
+    w.session().removeQueued(w.session().queued().items[0]!.id)
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+  })
+
+  it('refused while background tasks of the last one live, and the refusal names them', async () => {
+    const w = await world(join(FIXTURES, 'autopilot-wait-tasks.jsonl'))
+    await w.gate()
+    w.endTurn()
+    await w.idle()
+    await expect(w.gate()).rejects.toThrow('The last gate queue still has background tasks at work: "Look into the flaky test" and 1 more. Wait for them to end, or ask the Orchestrator to stop them')
+  })
+
+  // Review of the PR: the refusal named an agent of the Wave and advised to stop it.
+  it('a background task the Wave starts after the gate queue ended is not its: the next click sends, also while the Orchestrator answers that task', async () => {
+    const tasks = turn({ impl1: 'Implement ticket 01' })
+    // Claude Code's own turn on the end of a task: no message begins it.
+    const answers = turn().slice(1)
+    const w = await world(script('wave-goes-on', [...tasks, ...tasks, { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...answers, ...turn()]))
+    await w.run()
+    w.endTurn()
+    await w.idle()
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('running'))
+    w.endTurn()
+    await w.idle()
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ description: 'Implement ticket 02' }]), { timeout: ms(5000) })
+    await vi.waitFor(() => expect(w.session().state).toBe('busy'), { timeout: ms(5000) })
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+  })
+
+  it('a task begun in its own turn holds it, from the queue too, and the refusal names that one alone', async () => {
+    const w = await world(script('own-task', [...turn({ impl1: 'Implement ticket 01' }), ...turn({ impl1: 'Implement ticket 01', gate: 'Watch the gate' }), { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02', gate: 'Watch the gate' }), { fake: 'wait_release', name: 'tasks' }, live({ impl2: 'Implement ticket 02' }), ...turn()]))
+    await w.run()
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    w.endTurn()
+    await w.prompted(GATE)
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(2), { timeout: ms(5000) })
+    w.endTurn()
+    await w.idle()
+    const named = 'The last gate queue still has background tasks at work: "Watch the gate". Wait for them to end, or ask the Orchestrator to stop them'
+    await expect(w.gate()).rejects.toThrow(named)
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toMatchObject([{ taskId: 'impl2' }, { taskId: 'gate' }]), { timeout: ms(5000) })
+    await expect(w.gate()).rejects.toThrow(named)
+    w.endTask()
+    await vi.waitFor(() => expect(w.session().backgroundTasks()).toHaveLength(1), { timeout: ms(5000) })
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
+  })
+
+  it('a text Masking changed is known in the queue', async () => {
+    const w = await world(undefined, 'Zorblax')
+    w.session().send('Look at the flaky test')
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()[0]).not.toContain('Zorblax')
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('queued'))
+  })
+
+  it('a refusal by the role holds nothing: the next click asks again', async () => {
+    const w = await world()
+    let role: 'request' | 'serve' = 'request'
+    w.deps.gateRole = () => Promise.resolve(role)
+    await expect(w.gate()).rejects.toThrow('request')
+    role = 'serve'
+    expect(await w.gate()).toMatchObject({ delivery: 'sent' })
   })
 })

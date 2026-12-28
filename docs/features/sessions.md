@@ -670,6 +670,8 @@ the text as a new comment.
   "Back to drafts" puts them back in the tray, and a prompt of that message that comes later counts nothing twice. The
   message is known by the text main gave the agent, so a value Masking hid in a comment leaves nothing waiting. A Linked
   machine with an older worfy does not say that text: there, comments with a hidden value still wait.
+  In the window of a Linked machine the message is known by one more message with that text than the transcript had when
+  it was sent, whatever that Machine's clock says.
 - The user's message draws a block per quote: a green bar, the quote folded to three lines with "Show all", the comment
   and its images. The window that sent it shows the whole quote, and the block's source line leads back to the quote. The
   block is read from the message's own text, so it is the same after a restart.

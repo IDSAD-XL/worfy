@@ -528,7 +528,8 @@ this version, the table counts as an old one.
   in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
   `local` channels only, which the link never opens. A Linked machine gets with placeholders the history, the live
   events, the open requests, the queue, the MCP servers, the side answers, the errors and the notifications of a
-  Session, the list of what waits for the person, the Assistant's items, and the texts of Autopilot, of Schedules and of
+  Session, what became of a chat command for Autopilot, the list of what waits for the person, the Assistant's items with
+  the title of the rule each came by, and the texts of Autopilot, of Schedules and of
   the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»

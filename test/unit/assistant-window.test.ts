@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent } from '../../src/shared/assistant/attention'
-import type { LinkedMachineWaits, LinkedWaits } from '../../src/shared/assistant/linked'
+import { linkedItemOf, type LinkedMachineWaits, type LinkedWaits } from '../../src/shared/assistant/linked'
 import type { AssistantProposal } from '../../src/shared/assistant/proposals'
 import { ASSISTANT_NOTE_TITLE, isUrgentItem, SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
@@ -1292,6 +1292,10 @@ describe('two machines (worfy-assistant ticket 18)', () => {
       expect([ticket.title, ticket.subject.label]).toEqual(['Needs ‹WORD_1› and ‹API_KEY_1›', 'pay 04 ‹WORD_1›'])
       expect(items.map((item) => item.outside?.author)).toContain('‹WORD_1›')
       expect(JSON.stringify(items)).not.toMatch(/kestrel/iu)
+      // A rule of the Project is the person's own words (worfy-polish ticket 523).
+      const shown = w.window.view().items.find((item) => item.subject.kind === 'ticket')!
+      const mask = (text: string): string => text.replace(/kestrel/giu, '‹WORD_1›')
+      expect(linkedItemOf({ ...shown, duty: { ...shown.duty, id: 'rule', title: 'Tell me of Kestrel' } } as typeof shown, mask).duty).toBe('Tell me of ‹WORD_1›')
     })
   })
 

@@ -30,7 +30,8 @@
 // - Process gate queue: the template's text (no placeholders, /worfy:gate-queue by default) goes to
 //   the Project's Orchestrator, as "Run wave" does. Only on the machine whose Profile gives it the
 //   role `serve` of the cross-machine gate (ADR-0069), read again on every click; refused while
-//   Autopilot runs in the Project, which sends it itself when it has no Wave (src/main/autopilot/run.ts).
+//   Autopilot runs in the Project, which sends it itself when it has no Wave (src/main/autopilot/run.ts), and while the
+//   last one sent by hand is under way, as a Wave is (worfy-polish ticket 523).
 //   worfy only sends the text: the skill rebases, checks, comments and merges (ADR-0002).
 //
 // - Build of the team reviewer (worfy-human-review ticket 09): a new Session Node in the Project's
@@ -281,10 +282,24 @@ export function waveUnderWayHint(epic: string, now: 'sending' | WaveNow, mask: (
   if (now === 'sending') return `A Wave of ${epic} is already being sent to the Orchestrator`
   if (now === 'queued') return `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
   if (now === 'running') return `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
-  const [first, ...more] = now.tasks
-  const named = first === undefined ? '' : `: "${taskName(first, mask)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
-  return `The last Wave of ${epic} still has background tasks at work${named}. Wait for them to end, or ask the Orchestrator to stop them`
+  return tasksAtWorkHint(`Wave of ${epic}`, now.tasks, mask)
 }
+
+function tasksAtWorkHint(what: string, [first, ...more]: readonly BackgroundTask[], mask: (text: string) => string): string {
+  const named = first === undefined ? '' : `: "${taskName(first, mask)}"${more.length === 0 ? '' : ` and ${more.length} more`}`
+  return `The last ${what} still has background tasks at work${named}. Wait for them to end, or ask the Orchestrator to stop them`
+}
+
+/** Why "Process gate queue" is refused while the one the last click sent is under way; see waveUnderWayHint. */
+export function gateQueueUnderWayHint(now: 'sending' | WaveNow, mask: (text: string) => string = (text) => text): string {
+  if (now === 'sending') return '"Process gate queue" is already being sent to the Orchestrator'
+  if (now === 'queued') return '"Process gate queue" already waits in the Orchestrator\'s queue: remove it there to send it again'
+  if (now === 'running') return 'The Orchestrator is busy with the gate queue: send it again when it ends'
+  return tasksAtWorkHint('gate queue', now.tasks, mask)
+}
+
+/** "Process gate queue" among the Waves sent by hand (SentWaves): it has no Epic, and no Epic has an empty name. */
+const GATE_QUEUE = ''
 
 /** Why "Process gate queue" by hand is refused while Autopilot runs in the Project. */
 export const GATE_QUEUE_AUTOPILOT_HINT = 'Autopilot is running in this Project: it processes the gate queue itself'
@@ -350,7 +365,7 @@ export class ActionLauncher {
   private readonly starting = new Set<string>()
   /** Actions on a pull request between the click and the Session that takes the text, by Project and PR. */
   private readonly following = new Set<string>()
-  /** "Run wave" clicks between the click and the send, by Project and Epic. */
+  /** "Run wave" and "Process gate queue" clicks between the click and the send, by Project and Epic (GATE_QUEUE). */
   private readonly sendingWaves = new Set<string>()
   /** The last decision of "Record owner check" between its check and its Sent mark: the next one waits, so its check sees the mark. */
   private deciding: Promise<unknown> = Promise.resolve()
@@ -538,17 +553,28 @@ export class ActionLauncher {
 
   /**
    * "Process gate queue": the Project's template to its Orchestrator. Refused, with the reason, when
-   * Autopilot runs in the Project, when this Machine's role (read again now) is not `serve`, or when
-   * the template is empty.
+   * Autopilot runs in the Project, when this Machine's role (read again now) is not `serve`, when
+   * the template is empty, or while the last one a click sent is under way, as a Wave is: a Linked
+   * machine that lost the answer of its click clicks again (worfy-polish ticket 523).
    */
   async gateQueue(projectId: string): Promise<GateQueueResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(GATE_QUEUE_AUTOPILOT_HINT)
-    const text = await this.gateQueueText(projectId)
-    if (text.refusal !== null) throw new Error(text.refusal)
-    const view = await this.deps.orchestrators.open(projectId)
-    if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
-    const delivery = this.deps.registry.get(view.sessionId).send(text.text)
-    return { sessionId: view.sessionId, text: text.text, delivery }
+    const key = JSON.stringify([projectId, GATE_QUEUE])
+    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, GATE_QUEUE) ?? null)
+    if (now !== null) throw new Error(gateQueueUnderWayHint(now, (text) => errorForLinked({ projectId }, text)))
+    this.sendingWaves.add(key)
+    try {
+      const text = await this.gateQueueText(projectId)
+      if (text.refusal !== null) throw new Error(text.refusal)
+      const view = await this.deps.orchestrators.open(projectId)
+      if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
+      let given = text.text
+      const delivery = this.deps.registry.get(view.sessionId).send(text.text, [], { onText: (masked) => (given = masked) })
+      this.waves?.sent(projectId, GATE_QUEUE, given, delivery, true)
+      return { sessionId: view.sessionId, text: text.text, delivery }
+    } finally {
+      this.sendingWaves.delete(key)
+    }
   }
 
   /**

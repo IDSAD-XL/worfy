@@ -224,11 +224,12 @@ export const agentList = invokeChannel('agent.list', z.void(), z.array(z.object(
 /**
  * The Session's settings and queue as they are now, and since when its running turn has been quiet (null:
  * it is not; worfy-stuck-agents ticket 03) — what the `settings`, `queue` and `quiet` events last said.
+ * A Linked machine on a worfy that knows no quiet turns (v0.4.0) answers without `quietSince`.
  */
 export const agentControls = invokeChannel(
   'agent.controls',
   z.object({ sessionId }),
-  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable() }),
+  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null) }),
   'project',
   'read',
 )
