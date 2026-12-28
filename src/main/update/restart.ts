@@ -457,7 +457,11 @@ export class Restarts {
     if (when === 'cancel') {
       // The end of the wait at a Wave boundary drops that wait's wish, not the "Restart now" a person pressed, whose
       // question about a Canvas may stand: launch() says why when the build is another one by the answer.
-      if (by === 'press' || this.inFlight?.untilIdle !== false) this.generation += 1
+      if (by === 'press' || this.inFlight?.untilIdle !== false) {
+        this.generation += 1
+        // It ends as cancelled where it stands (installNow): a press that comes before that asks for a restart of its own.
+        if (this.inFlight?.kind === 'install') this.inFlight = null
+      }
       this.intent.cancel()
       return Promise.resolve(this.quittingNow ? QUITTING : { outcome: 'cancelled' })
     }

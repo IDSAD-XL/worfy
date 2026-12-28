@@ -896,7 +896,8 @@ count against the 64 MiB. When a limit leaves some unread, the group says "Older
 same when Codex fails to read a thread: the rest of that search asks Codex for no other thread. It also says "Searching…" and
 "Could not search the transcripts: …". These rows come in addition to the 50 command rows, below them.
 
-**Without a Project** the palette has the View rows, the Project rows and the machine rows, and no transcript search.
+**Without a Project** the palette has the View rows, the Project rows, the machine rows and, where Update is on, "Update
+worfy" with the "Restart now" next to it, and no transcript search.
 
 #### Windows
 
@@ -1235,8 +1236,10 @@ settings are applied in worfy on the Machine of the Project.
   Harness's `bin/profile-set`.
 - **Most sections share one file**, `app-settings.json` in the data folder. Terminal AI keeps `terminal-ai.json` and Machines
   keeps `link/settings.json`.
-- **What is read is forgiving, what is written is strict.** No file gives the defaults. A file that cannot be parsed, or has
-  a field of the wrong type, is set aside as `app-settings.json.unreadable-<time>` and the defaults apply. While the file is
+- **What is read is forgiving, what is written is strict.** No file gives the defaults. A file that cannot be parsed
+  is set aside as `app-settings.json.unreadable-<time>` and the defaults apply; so is one with a value of the wrong type in
+  `interfaceScale`, `sidebar` (but its `width`), `autoCompactWindow`, `autoCompactWindowChosen`, `memoryIndicator`, `autoUpdate`,
+  `sessionArchive` (but its `after`) or `revision`. In any other field such a value reads as not chosen, and the rest of the file stays. While the file is
   there but cannot be read (another program holds it), the defaults apply, a change is refused with the reason and nothing is
   written; the next read that passes brings the settings of the file back, in every open window too. When a change itself is
   what reads the file again, it is refused once more: it was made over the defaults the window showed. A missing field takes

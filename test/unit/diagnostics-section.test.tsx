@@ -122,9 +122,16 @@ describe('Settings → Diagnostics', () => {
   it('empty logs say so, and list no lines', async () => {
     preload({ ok: true, value: { days: [] } })
     await mount()
-    expect(screen.getByText('No blocks over 200 ms and no frames of 100 ms or more')).toBeTruthy()
+    expect(screen.getByText('No blocks over 200 ms and no frames of 100 ms or more in the last 14 days')).toBeTruthy()
     expect(screen.queryAllByTestId('settings-diagnostics-day')).toEqual([])
     expect(screen.queryAllByTestId('settings-diagnostics-recent')).toEqual([])
+  })
+
+  it('logs with older lines only: none in the last 14 days, and the newest lines are listed (worfy-polish ticket 548)', async () => {
+    preload({ ok: true, value: { days: [], recent: [{ source: 'main', at: new Date(2026, 10, 2, 14, 3, 5).getTime(), ms: 312, label: 'epic-status.parse' }] } })
+    await mount()
+    expect(screen.getByTestId('settings-diagnostics-empty').textContent).toBe('No blocks over 200 ms and no frames of 100 ms or more in the last 14 days')
+    expect(screen.getAllByTestId('settings-diagnostics-recent').map((row) => row.textContent)).toEqual(['11-02 14:03:05Main · epic-status.parse312 ms'])
   })
 
   it('a log that cannot be read says so', async () => {

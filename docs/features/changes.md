@@ -383,7 +383,8 @@ A comment belongs to the Session in «To»: it is a draft of that Session, the s
 tray. Picking another Session moves this Ticket's comments on code to it; comments on messages stay where they are.
 The same happens when a Node gets another Session («New Orchestrator Session»): the comments on code not sent yet, those
 of every Ticket, are the new Session's, and the ones on messages stay with the old one.
-The comments not sent yet survive a reload of the window and a restart of worfy.
+The comments not sent yet survive a reload of the window and a restart of worfy. They go with the Node of their Session
+when it is archived or leaves the Canvas, to the Trash too.
 
 A comment, sent or not, stands under its line only where the view shows the commit it was made on, on its side of the
 diff: under the same number in another scope is another line. On the new side of All changes and Compare against, one

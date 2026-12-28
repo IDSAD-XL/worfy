@@ -57,6 +57,8 @@ export const claudeMemoryRepoSchema = z.object({
   readOnly: z.enum(['repository', 'override']).nullable(),
   /** Whether the folder exists: Claude Code creates it when a Session of the repository starts. */
   exists: z.boolean(),
+  /** Why the folder that exists could not be read, as the system's error code; `index` and `entries` are then empty. */
+  unreadable: z.string().optional(),
   /** The index MEMORY.md against the limits; null without one. */
   index: claudeMemoryIndexSchema.nullable(),
   entries: z.array(claudeMemoryEntrySchema),
