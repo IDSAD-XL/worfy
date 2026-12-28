@@ -26,7 +26,15 @@ Source: поиск ошибок 2026-12-28, чтение областей «sess
 ## Готово, когда
 
 - [ ] Пункты 1–7: test, красный без исправления, на поддельном агенте с фоновой задачей и с задержкой выхода.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-close.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-states.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/run-wave-again.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
 - [ ] Autopilot, Schedules, Remove project и смена аккаунта закрывают Session как прежде.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-background.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-account.test.ts` exit 0 · mac - · dec4b2fd1b03b3e9d8b377701093f23800bbe7c4
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
