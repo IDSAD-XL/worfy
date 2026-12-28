@@ -294,8 +294,8 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
 - **With [Masking](masking.md) on**, as it is until the Project turns it off, all of that goes to the model with placeholders in place
   of the hidden values, the names of files, the title and the Ticket included. The model then reads no file itself: the
-  request holds the changed files after Masking, whole, as they are at the PR's head, up to 200,000 characters, the smaller
-  ones first, and names those left out. A head that is not in the clone gives no file, and the model has the diff alone. For an
+  request holds the changed files after Masking, whole, as they are at the PR's head, up to 200,000 characters (the code
+  first, then tests, then docs, the smaller ones first in each), and names those left out. A head that is not in the clone gives no file, and the model has the diff alone. For an
   Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
   - A quote that is not in its file gives way to the lines of the file by their numbers.
   - A step whose text has a placeholder that stands for nothing is asked for once more, alone ("Asking again about step 2" in

@@ -86,14 +86,19 @@ export interface LeftFile {
   why: string
 }
 
-/** The files of `paths` that fit a request, in that order, and those left out: the smaller ones go first, so one large file takes no other's place. */
+const TEST = /(?:^|\/)(?:tests?|specs?|__tests__|fixtures)\/|[._-](?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+$/iu
+const PROSE = /\.(?:mdx?|txt|rst|adoc|json|ya?ml|lock|snap|svg|csv)$/iu
+/** The place of a file in the queue for the room of a request: the code first, then its tests, then docs and data. A guess by the name: it sets the order only. */
+const rankOf = (path: string): number => (PROSE.test(path) ? 2 : TEST.test(path) ? 1 : 0)
+
+/** The files of `paths` that fit a request, in that order, and those left out: the code goes first, and the smaller files, so one large file takes no other's place. */
 export function chosenFiles(paths: readonly string[], texts: ReadonlyMap<string, string> | null): { files: { path: string; text: string }[]; left: LeftFile[] } {
   const all = [...new Set(paths)]
   if (texts === null) return { files: [], left: all.map((path) => ({ path, why: 'its commit is not in the clone of this Machine' })) }
   let room = FILES_MAX_CHARS
   const fits = new Set<string>()
-  for (const [path, text] of [...texts].sort(([, a], [, b]) => a.length - b.length)) {
-    if (text.length > room) break
+  for (const [path, text] of [...texts].sort(([one, a], [other, b]) => rankOf(one) - rankOf(other) || a.length - b.length)) {
+    if (text.length > room) continue
     room -= text.length
     fits.add(path)
   }

@@ -57,6 +57,16 @@ describe('the files of a diff', () => {
     expect(chosenFiles(['a'], null)).toEqual({ files: [], left: [{ path: 'a', why: 'its commit is not in the clone of this Machine' }] })
   })
 
+  it('takes the code first, then its tests, then docs, whatever their size', () => {
+    const quarter = (more: number): string => 'x'.repeat(FILES_MAX_CHARS / 4 + more)
+    const texts = new Map([['docs/shop.md', quarter(0)], ['src/cart.test.ts', quarter(1)], ['test/shop.ts', quarter(2)], ['src/cart.ts', quarter(3)], ['src/latest.ts', quarter(4)]])
+    const { files, left } = chosenFiles([...texts.keys()], texts)
+    expect(files.map(({ path }) => path)).toEqual(['src/cart.test.ts', 'src/cart.ts', 'src/latest.ts'])
+    expect(left.map(({ path }) => path)).toEqual(['docs/shop.md', 'test/shop.ts'])
+    // A file too large for the room leaves it to the rest.
+    expect(chosenFiles(['src/big.ts', 'docs/a.md'], new Map([['src/big.ts', 'x'.repeat(FILES_MAX_CHARS + 1)], ['docs/a.md', 'a']])).files.map(({ path }) => path)).toEqual(['docs/a.md'])
+  })
+
   it('numbers the lines as in the real file when a hidden value takes several', () => {
     const text = numbered('a\r\nkey = ‹PRIVATE_KEY_1›\nb\n', (placeholder) => (placeholder === '‹PRIVATE_KEY_1›' ? 'one\ntwo\nthree' : undefined))
     expect(text).toBe('1\ta\n2\tkey = ‹PRIVATE_KEY_1›\n5\tb')

@@ -18,6 +18,7 @@ import type { Capabilities } from '../../src/shared/vendors/capabilities'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
 import type { StoryMakerDeps } from '../../src/main/stories/by-button'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
 
@@ -371,7 +372,7 @@ describe('Masking itself fails, or is off', () => {
     expect((await make()).status).toBe('story')
     expect(requests[0]!.prompt).toContain('data/people.txt: too much for Masking')
     expect(requests[0]!.prompt).not.toContain('@example.com')
-  }, 60_000)
+  }, ms(60_000))
 
   it.each([
     ['off', { ...ALL, level: 'off' as const }],
