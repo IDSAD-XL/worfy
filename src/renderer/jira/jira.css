@@ -739,6 +739,7 @@ h3.w-jira__label {
   padding: 0;
   border: 0;
   background: none;
+  border-radius: var(--radius-chip);
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -746,7 +747,6 @@ h3.w-jira__label {
 .w-jira-story__ask {
   display: inline-flex;
   max-width: 100%;
-  border-radius: var(--radius-chip);
 }
 .w-jira-story__ask > .w-chip {
   height: auto;
