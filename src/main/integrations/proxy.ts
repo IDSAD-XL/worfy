@@ -20,7 +20,8 @@
 //   «Sign-in needed: <label>. Ask the user to sign in in worfy» and sets the status `needs-sign-in`; a session the
 //   service forgot (404) is opened again once; a call the agent cancelled or that ran past its time limit fails alone;
 //   any other failure — an HTTP error of the service included — fails that call, never sent again by worfy since the
-//   service may have run it, and the next call opens a new connection. A changed sign-in opens one new connection
+//   service may have run it, and the next call opens a new connection. A stream of the service that ends before the
+//   answer is such a failure (cut-answers.ts; worfy-polish ticket 544). A changed sign-in opens one new connection
 //   however many calls find it. A connection a new one replaces, for whatever reason, closes when its last call ends:
 //   the calls of the other Sessions get their answers (worfy-polish ticket 440). An Integration removed from the
 //   Machine, or one whose connection failed while worfy restarted, answers an error that names it; the removal closes
@@ -43,6 +44,7 @@ import { healthReports } from '../first-run/health-reports'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { projectStore } from '../projects/store'
 import { integrationOAuth } from './auth/oauth'
+import { CUT_MESSAGE, cutAnswers, RECONNECTION } from './cut-answers'
 import { endServers } from './end-servers'
 import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
 import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
@@ -473,7 +475,7 @@ export class IntegrationProxy {
       case 'service':
       case 'call':
       case 'connection':
-        return refusal(`${label}: ${failure.message}`)
+        return refusal(`${label}: ${failure.message}${failure.message === CUT_MESSAGE ? '. The service may have run the call all the same: check before you repeat it.' : ''}`)
     }
   }
 
@@ -626,7 +628,9 @@ export class IntegrationProxy {
         const headers = connectionHeaders(this.store, id)
         const oauth = this.oauth(integration)
         const url = new URL(integration.transport.url)
-        const transport = new sdk.StreamableHTTPClientTransport(url, { requestInit: { headers }, ...oauth, fetch: this.notingWaits(id, url, oauth?.fetch) })
+        const cut = cutAnswers(this.notingWaits(id, url, oauth?.fetch))
+        const transport = new sdk.StreamableHTTPClientTransport(url, { requestInit: { headers }, ...oauth, fetch: cut.fetch, reconnectionOptions: RECONNECTION })
+        cut.follow(transport)
         await client.connect(transport)
       } else {
         const launch = stdioLaunch(integration, (part) => this.store.secret(id, part))
@@ -692,6 +696,8 @@ export class IntegrationProxy {
       // 404 to a request of an open session: the service forgot it. 404 to `initialize`: nothing answers MCP there.
       if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration', status: 404 }
     }
+    // Without the «MCP error -32000: » the MCP SDK puts before it. Cut while it opened, no call went out on it.
+    if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) return { kind: 'connection', message: opened ? CUT_MESSAGE : 'the connection to the service was cut while it opened' }
     const message = scrubServiceText(error instanceof Error ? error.message : String(error), secrets)
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
