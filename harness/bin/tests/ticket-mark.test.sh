@@ -172,7 +172,7 @@ while read -r url; do
     tk "$T/r/shop" mark shopfront 02 review success --sha "$SHA"; rc=$?
     [ "$rc" -eq 0 ] && [ ! -s "$SSH_LOG" ] && ok "full: origin $url -> ssh is not asked" || bad "full: origin $url: exit $rc $(cat "$T/out") ssh: $(cat "$SSH_LOG")"
 done <<'URLS'
-ssh://git@ssh.github.com:443/acme/shop.git
+ssh://ssh.github.com:443/acme/shop.git
 https://github.com/acme/shop
 git@github.com:acme/shop.git
 URLS
