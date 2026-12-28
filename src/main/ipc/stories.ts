@@ -86,7 +86,7 @@ import { maskStory } from '../stories/build-masking'
 import { linkedStory, madeForLinked, realFragment, realStory, StoryForLinked } from '../stories/linked'
 import { filesAt } from '../stories/masked-code'
 import { StoryBuilder, storyFolder } from '../stories/one-shot'
-import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readSavedStory, readStoryAnswers, readStoryMarks, storyAnswersKey, storyDigest } from '../stories/store'
+import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readHiddenValues, readSavedStory, readStoryAnswers, readStoryMarks, storyAnswersKey, storyDigest } from '../stories/store'
 import { assistDir } from '../terminal-ai/options'
 import { claudeOneShotOver } from '../vendors/claude/one-shot'
 import type { OneShot } from '../vendors/one-shot'
@@ -348,10 +348,17 @@ const asker = (): StoryAsker =>
       return gatherMaterial(request.folder, request.story, request.about, sources)
     },
     mask: (request, texts, check) =>
-      maskQuestion(projectStore().get(request.projectId).path, maskingOf(request.projectId), texts, check, async (paths) => {
-        const head = await headOf(request.folder).catch(() => null)
-        return head === null ? null : filesAt(request.folder, head, paths)
-      }),
+      maskQuestion(
+        projectStore().get(request.projectId).path,
+        maskingOf(request.projectId),
+        texts,
+        check,
+        async (paths) => {
+          const head = await headOf(request.folder).catch(() => null)
+          return head === null ? null : filesAt(request.folder, head, paths)
+        },
+        readHiddenValues(request.dataDir, request.key),
+      ),
     commit: headOf,
     save: addStoryAnswer,
   }))

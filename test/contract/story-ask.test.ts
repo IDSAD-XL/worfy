@@ -91,6 +91,7 @@ function asker(
   masking: () => ReadMaskingSettings = () => ({ ...DEFAULT_MASKING, ownWords: [] }),
   oneShot?: () => OneShot,
   files: Record<string, string> = {},
+  hidden: (readonly { value: string }[])[] = [],
 ): StoryAsker {
   const deps: StoryAskerDeps = {
     oneShot: oneShot ?? (() => (prompt, options) => {
@@ -103,7 +104,8 @@ function asker(
     material,
     mask: (_request, texts, check) => maskQuestion(join(dir, 'checkout'), masking, texts, check, (paths) => Promise.resolve(new Map(paths.flatMap((path) => (path in files ? [[path, files[path]!]] : []))))),
     commit: () => Promise.resolve(commit),
-    save: (dataDir, key, kept) => {
+    save: (dataDir, key, kept, values) => {
+      hidden.push(values)
       expect(dataDir).toBe(join(dir, 'data'))
       saved.push({ key, answer: kept })
     },
@@ -292,6 +294,28 @@ describe('the Masking of a question', () => {
     expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `Because ${EMAIL} asked ${WORD}; … is nobody.`, question: `Why ${PASSWORD} here, ${WORD}?` } })
     expect(saved).toHaveLength(1)
     expect(heard).toEqual(['Read src/cart.ts'])
+  })
+
+  // worfy-polish ticket 563: what the agent read by itself nothing masked.
+  it('gives the agent no tool and no folder: the file of the lines and those of the diff are in the request, masked', async () => {
+    const recorded: Recorded[] = []
+    const kept: (readonly { value: string }[])[] = []
+    const files = { 'src/cart.ts': `// ${WORD}\nconst owner = '${EMAIL}'\n`, '.env': `DATABASE_URL=postgres://app:${PASSWORD}@db.example.com/shop\n` }
+    const diff = `diff --git a/.env b/.env\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+${files['.env']}diff --git a/src/${WORD}.ts b/src/${WORD}.ts\n--- /dev/null\n+++ b/src/${WORD}.ts\n@@ -0,0 +1 @@\n+x\n`
+    const reply = { answer: 'See ‹WORD_1›.', source: 'code', lines: [{ path: 'src/cart.ts', from: 1, to: 1 }, { path: 'src/‹WORD_77›.ts', from: 1, to: 1 }] }
+    const answering = asker(reply, [], recorded, async () => ({ ...(await material()), diff }), claudeCan, HEAD, () => all, undefined, files, kept)
+    const outcome = await answering.ask(asked(), () => undefined)
+    const { prompt, options } = recorded[0]!
+    for (const value of [EMAIL, PASSWORD, TOKEN, WORD, dir]) expect(prompt).not.toContain(value)
+    expect(options.readOnlyTools).toEqual([])
+    expect(options.readFolders).toEqual([join(dir, 'terminal-ai')])
+    expect(prompt).toContain('You cannot read files or run commands')
+    expect(prompt).toMatch(/=== File src\/cart\.ts ===\n1\t\/\/ ‹WORD_1›\n2\tconst owner = '‹EMAIL_\d›'/u)
+    expect(prompt).toContain('=== File .env ===')
+    expect(prompt).toMatch(/=== Files not given ===\nsrc\/‹WORD_1›\.ts: not a text file of this commit/u)
+    // A line of a file that a made-up placeholder names is no link.
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: `See ${WORD}.`, lines: [`src/cart.ts:1@${HEAD}`] } })
+    expect(kept[0]!.map(({ value }) => value)).toEqual(expect.arrayContaining([WORD, EMAIL, TOKEN]))
   })
 
   it('gives each spelling of a value back as it stood, in the path of a quoted file too', async () => {

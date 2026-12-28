@@ -71,7 +71,9 @@ export async function filesAt(folder: string, commit: string, paths: readonly st
   const wanted = [...new Set(paths)].filter(insideRepo)
   if (wanted.length === 0) return new Map()
   try {
-    const texts = await refTree({ top: folder, sha: commit, committedAt: 0 }, '', wanted, git, cat).texts(wanted, FILE_MAX_BYTES)
+    // The paths of a diff are from the top of the repository, and the Project may be a folder in it.
+    const top = (await git(folder, ['rev-parse', '--show-toplevel'])).trim()
+    const texts = await refTree({ top, sha: commit, committedAt: 0 }, '', wanted, git, cat).texts(wanted, FILE_MAX_BYTES)
     return new Map([...texts].filter(([, text]) => !text.includes('\0')))
   } catch {
     return null

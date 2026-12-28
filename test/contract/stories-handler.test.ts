@@ -18,6 +18,7 @@ import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema
 import type { Ticket } from '../../src/shared/workflow/types'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
+import { NOT_SHOWN } from '../../src/main/agent/session/masking'
 import type { GithubAccount } from '../../src/main/workflow/profile'
 import { ms } from '../time-scale'
 
@@ -46,6 +47,7 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhe
 vi.mock('../../src/main/projects/store', () => ({
   projectStore: () => ({
     get: (id: string) => ({ id, path: mocks.root }),
+    list: () => [{ id: 'p1', path: mocks.root }],
     dataDir: (id: string) => join(mocks.base, 'worfy-data', 'projects', id),
   }),
 }))
@@ -94,6 +96,7 @@ const { default: handlers, answersKey, buttonBuildEvents, committedPrSources } =
 const { ticketPrFromModel } = await import('../../src/main/stories/code')
 const { gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { storyFolder } = await import('../../src/main/stories/one-shot')
+const { readStoryAnswers, readStoryMarks, saveStory } = await import('../../src/main/stories/store')
 
 const input = (): StoryInput => ({
   kind: 'pr',
@@ -477,10 +480,12 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
   it('Stop of a question while main reads its PR from gh: stopped, no request; a build under another id runs on', async () => {
     git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
     const making = handle('stories.make', { storyId: 'build-1', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } }) as Promise<unknown>
-    const asking = handle('stories.ask', { questionId: 'question-1', projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }) as Promise<unknown>
+    // An id of its own for each repeat: main keeps the outcome of a question by its id.
+    const questionOne = `question-1-${basename(mocks.base)}`
+    const asking = handle('stories.ask', { questionId: questionOne, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }) as Promise<unknown>
     // Both wait for gh: the build for `pr view`, the question for its PR's text.
     await vi.waitFor(() => expect(mocks.waiting.some((call) => ofBuild(call.args)) && mocks.waiting.some((call) => !ofBuild(call.args))).toBe(true), { timeout: ms(10_000) })
-    expect(await handle('stories.stop', { storyId: 'question-1' })).toEqual({ stopped: true })
+    expect(await handle('stories.stop', { storyId: questionOne })).toEqual({ stopped: true })
     expect(await handle('stories.stop', { storyId: 'nobody' })).toEqual({ stopped: false })
     expect(await answering(asking, (args) => !ofBuild(args))).toEqual({ status: 'stopped' })
     expect(mocks.requests).toEqual([])
@@ -510,7 +515,7 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
   // worfy-polish 201: the link lost the answer of a window on a Linked machine, and the window follows the question.
   it('stories.ask with `follow` answers the end of the question asked under that id, and asks the model nothing again', async () => {
     mocks.structured = { answer: 'Cents keep the sum exact.', source: 'story', lines: [] }
-    const ask = { questionId: 'question-2', projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
+    const ask = { questionId: `question-2-${basename(mocks.base)}`, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
     const asking = handle('stories.ask', ask) as Promise<unknown>
     await vi.waitFor(() => expect(mocks.waiting.length).toBeGreaterThan(0), { timeout: ms(10_000) })
     const following = handle('stories.ask', { ...ask, follow: true }) as Promise<unknown>
@@ -640,7 +645,7 @@ describe('a question about a story made by the button of a PR in a Project over 
       return answeringAll(handle('stories.ask', { questionId, projectId: 'p1', key, story, about: { ticket: null, step: 2, path: 'src/cart.ts', from: 13, to: 13 }, code: 'x', question: 'Why?' }))
     }
 
-    expect(await ask('q-api', 'shop/api#7', 'From api')).toMatchObject({ status: 'answer' })
+    expect(await ask(`q-api-${basename(mocks.base)}`, 'shop/api#7', 'From api')).toMatchObject({ status: 'answer' })
     expect(mocks.requests[0]!.opts.readFolders).toEqual([api])
     const apiReads = mocks.gh.filter((args) => args[0] === 'pr')
     expect(apiReads.length).toBeGreaterThan(0)
@@ -648,7 +653,7 @@ describe('a question about a story made by the button of a PR in a Project over 
     expect(mocks.requests[0]!.prompt).toContain('diff of pr diff 7 --repo shop/api')
 
     mocks.gh = []
-    expect(await ask('q-app', 'shop/app#7', 'From app')).toMatchObject({ status: 'answer' })
+    expect(await ask(`q-app-${basename(mocks.base)}`, 'shop/app#7', 'From app')).toMatchObject({ status: 'answer' })
     expect(mocks.requests[1]!.opts.readFolders).toEqual([app])
     for (const args of mocks.gh.filter((one) => one[0] === 'pr')) expect(args.slice(-2)).toEqual(['--repo', 'shop/app'])
 
@@ -672,5 +677,127 @@ describe('a question about a story made by the button of a PR in a Project over 
     expect(await ask('shop/demo-cart#8')).toEqual({ status: 'failed', reason: 'The key shop/demo-cart#8 names another PR than the story (#7).' })
     expect(mocks.gh).toEqual([])
     expect(mocks.requests).toEqual([])
+  })
+})
+
+// worfy-polish ticket 563: the values Masking hides, on the screen of another Machine, by the rules of the chat.
+describe('a story made by the button on a Linked machine', () => {
+  const EMAIL = 'anna@example.com'
+  const PASSWORD = ['Kq9x', '7Wz2pLm'].join('-')
+  const CODE = `export const login = ['${EMAIL}', '${PASSWORD}']`
+  const KEY = 'shop/demo-cart#212'
+  const REMOTE = 'link:1'
+  type Saved = { story: Extract<StoryFile, { kind: 'pr' }> }
+  type Code = Extract<Saved['story']['steps'][number], { kind: 'code' }>
+
+  const handle = async (channel: string, input: unknown, id: string | number = REMOTE, sent: unknown[] = []) => {
+    const handler = handlers.find((entry) => entry.channel.name === channel)
+    if (handler === undefined) throw new Error(`no handler of ${channel}`)
+    const answer = await handler.handle(input as never, { event: { sender: { id, send: (_channel: string, payload: unknown) => sent.push(payload), isDestroyed: () => false } } } as never)
+    // As the link takes it.
+    return handler.channel.output.parse(answer) as unknown
+  }
+  const dataDir = () => join(mocks.base, 'worfy-data', 'projects', 'p1')
+  let head: string
+
+  beforeEach(() => {
+    setMasking({ level: 'secretsContacts', mode: 'mask' })
+    writeFileSync(join(mocks.root, 'login.ts'), `// the login\n${CODE}\n`)
+    git(mocks.root, 'add', 'login.ts')
+    git(mocks.root, 'commit', '-q', '-m', 'login')
+    git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/demo-cart.git')
+    head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: mocks.root, encoding: 'utf8' }).trim()
+    const code = {
+      kind: 'code',
+      title: `The login of ${EMAIL}`,
+      fragment: { path: 'login.ts', startLine: 2, endLine: 2, keyLines: [2], code: CODE },
+      whatItDoes: 'not recorded',
+      whyHere: 'x',
+      withoutIt: 'x',
+      requirement: `[Ask ${EMAIL}](../issues/04.md)`,
+      risks: 'x',
+    }
+    const story = storyFileSchema.parse({ kind: 'pr', header: { title: `Login of ${EMAIL}`, epic: 'demo-cart', ticket: '04', pr: 212, language: 'en', commit: head }, steps: [code], checkYourself: [{ question: `Who is ${EMAIL}?`, answer: PASSWORD, lines: ['login.ts:2'] }] })
+    saveStory(dataDir(), KEY, { story: story as Saved['story'] & { header: { commit: string } }, colleague: false, hidden: [{ type: 'EMAIL', value: EMAIL }, { type: 'SECRET', value: PASSWORD }] })
+  })
+  const saved = async (id?: number) => (await handle('stories.saved', { projectId: 'p1', key: KEY }, id)) as Saved
+
+  it('shows placeholders there and the real words here, and what tells where a thing belongs stays', async () => {
+    const here = await saved(1)
+    expect((here.story.steps[0] as Code).fragment.code).toBe(CODE)
+    const { story } = await saved()
+    expect(JSON.stringify(story)).not.toContain(EMAIL)
+    expect(JSON.stringify(story)).not.toContain(PASSWORD)
+    expect(story.header).toEqual({ ...here.story.header, title: 'Login of ‹EMAIL_1›' })
+    expect(story.steps[0]).toMatchObject({ title: 'The login of ‹EMAIL_1›', whatItDoes: 'not recorded', requirement: '[Ask ‹EMAIL_1›](../issues/04.md)', fragment: { path: 'login.ts', code: "export const login = ['‹EMAIL_1›', '‹SECRET_1›']" } })
+    expect(story.checkYourself).toEqual([{ question: 'Who is ‹EMAIL_1›?', answer: '‹SECRET_1›', lines: ['login.ts:2'] }])
+    // What was hidden from the model stays hidden there with Masking off now, as in the chat.
+    setMasking({ level: 'off', mode: 'mask' })
+    expect(JSON.stringify(await saved())).not.toContain(EMAIL)
+  })
+
+  it('shows no text while the Masking settings cannot be read', async () => {
+    writeFileSync(join(dataDir(), 'settings.json'), '{ "masking": ')
+    const { story } = await saved()
+    expect(JSON.stringify(story)).not.toMatch(/anna|login\.ts|Kq9x/u)
+    expect(story.steps[0]).toMatchObject({ title: NOT_SHOWN, whatItDoes: 'not recorded' })
+  })
+
+  it('finds the code of a step the window there shows masked, and answers it masked', async () => {
+    const { story } = await saved()
+    const { fragment } = story.steps[0] as Code
+    const code = await handle('stories.code', { projectId: 'p1', at: { commit: head }, fragment })
+    expect(code).toEqual({ code: fragment.code, startLine: 2, keyLines: [2], fromHead: false, reason: null })
+    // A fragment of no story is looked for as it is.
+    expect(await handle('stories.code', { projectId: 'p1', at: { commit: head }, fragment: { ...fragment, code: 'other ‹EMAIL_1›' } })).toMatchObject({ code: 'other ‹EMAIL_1›', fromHead: true })
+  })
+
+  it('a question from there is about the real story: the model gets it masked, the real words are kept, and the answer goes back masked', async () => {
+    mocks.structured = { answer: 'It is ‹EMAIL_1›.', source: 'code', lines: [{ path: 'login.ts', from: 2, to: 2 }] }
+    const { story } = await saved()
+    const { fragment } = story.steps[0] as Code
+    const ask = { questionId: `question-${randomUUID()}`, projectId: 'p1', key: KEY, story, about: { ticket: '04', step: 1, path: 'login.ts', from: 2, to: 2 }, code: fragment.code, question: 'Is ‹EMAIL_1› the owner?' }
+    let settled = false
+    const asking = handle('stories.ask', ask).finally(() => (settled = true))
+    await vi.waitFor(() => {
+      for (const call of mocks.waiting.splice(0)) call.answer(call.args[1] === 'diff' ? '' : JSON.stringify({ title: 'Login', body: '', comments: [] }))
+      expect(settled).toBe(true)
+    }, { timeout: ms(10_000) })
+    const outcome = (await asking) as { status: string; answer: { question: string; answer: string; lines: string[]; digest: string } }
+    expect(outcome).toMatchObject({ status: 'answer', answer: { question: 'Is ‹EMAIL_1› the owner?', answer: 'It is ‹EMAIL_1›.', lines: [`login.ts:2@${head}`] } })
+    const { prompt } = mocks.requests[0]!
+    expect(prompt).not.toContain(EMAIL)
+    expect(prompt).not.toContain(PASSWORD)
+    expect(prompt).toContain('=== Question ===\nIs ‹EMAIL_1› the owner?')
+    expect(readStoryAnswers(dataDir(), KEY)).toMatchObject([{ question: `Is ${EMAIL} the owner?`, answer: `It is ${EMAIL}.` }])
+    // The end of the same question for a window that lost it, and the answers of the story: masked, and of this very text.
+    expect(await handle('stories.ask', { ...ask, follow: true })).toEqual(outcome)
+    const answers = (await handle('stories.answers', { projectId: 'p1', story, key: KEY })) as { digest: string; answers: unknown[] }
+    expect(answers).toEqual({ digest: outcome.answer.digest, answers: [outcome.answer] })
+  })
+
+  it('an answer to "Check yourself" from there is kept with the real words and comes back masked', async () => {
+    const { story } = await saved()
+    const question = story.checkYourself[0]!.question
+    expect(await handle('stories.selfCheck', { projectId: 'p1', key: KEY, answer: { question, answer: 'The owner, ‹EMAIL_1›' } })).toMatchObject({ question, answer: 'The owner, ‹EMAIL_1›' })
+    expect(readStoryMarks(dataDir(), KEY).checks).toMatchObject([{ question: `Who is ${EMAIL}?`, answer: `The owner, ${EMAIL}` }])
+    expect(await handle('stories.marks', { projectId: 'p1', story, key: KEY })).toMatchObject({ key: KEY, checks: [{ question, answer: 'The owner, ‹EMAIL_1›' }] })
+  })
+
+  it('the kept story opened again, a line of progress, a reason and the end of a build go there masked, to a window as they are', async () => {
+    const made = (await handle('stories.make', { storyId: 's9', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } })) as { outcome: { story: unknown } }
+    expect(made).toMatchObject({ key: KEY, reused: true, outcome: { status: 'story', story: { header: { title: 'Login of ‹EMAIL_1›' } } } })
+    mocks.clients = [
+      { id: 1, got: [] },
+      { id: REMOTE as unknown as number, got: [] },
+    ]
+    const events = buttonBuildEvents('s9', 'p1')
+    events.activity(`Read ${EMAIL}`)
+    events.end({ key: KEY, reused: false, outcome: { status: 'failed', reason: `no ${EMAIL}` } })
+    const [window, there] = mocks.clients.map(({ got }) => JSON.stringify(got))
+    expect(window).toContain(`Read ${EMAIL}`)
+    expect(window).toContain(`no ${EMAIL}`)
+    expect(there).not.toContain(EMAIL)
+    expect(there).toMatch(/Read ‹EMAIL_1›.*no ‹EMAIL_1›/u)
   })
 })

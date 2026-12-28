@@ -46,8 +46,11 @@ const NAMES: Readonly<Record<string, string>> = { diff: 'the diff of the PR', pr
 /** What the person can do about a text that is too much for Masking. */
 const placeOf = (path: TextPath): TextPlace => ({ what: NAMES[String(path[0])] ?? 'the question', way: 'Ask about a smaller PR' })
 
-/** `texts` masked by the settings `read` gives for the Project at `root`; throws when they cannot be read. `check` throws once the question is stopped. */
-export async function maskQuestion(root: string, read: () => ReadMaskingSettings, { request, material }: AskTexts, check: () => void, readFiles: ReadFiles): Promise<MaskedAsk> {
+/**
+ * `texts` masked by the settings `read` gives for the Project at `root`; throws when they cannot be read. `check` throws once the
+ * question is stopped. `known`: what was hidden when the story was made: the story has it bare, without the name that told it.
+ */
+export async function maskQuestion(root: string, read: () => ReadMaskingSettings, { request, material }: AskTexts, check: () => void, readFiles: ReadFiles, known: readonly HiddenValue[] = []): Promise<MaskedAsk> {
   const masker = new JiraMasker(root, read, WHOLE)
   const goes = masker.textGoes()
   if (goes.kind === 'nothing') throw new Error(goes.reason)
@@ -61,7 +64,8 @@ export async function maskQuestion(root: string, read: () => ReadMaskingSettings
     const table = new PlaceholderTable()
     const whole = { ...material, story, code, question, path: about.path, files, left }
     const originals: string[] = []
-    mapTexts(whole, new Set(), (text) => (originals.push(text), text))
+    mapTexts(whole, new Set(), (text) => (originals.push(text), table.noteForeign(text), text))
+    for (const { type, value } of known) table.spelled(type, value)
     return { table, originals, masked: await masker.masked({ table: () => table, saveTable: () => undefined }, request.questionId, whole, [], check, placeOf) }
   }
   const { table, originals, masked } = await mask(chosen.files, chosen.left).catch((error: unknown) => {

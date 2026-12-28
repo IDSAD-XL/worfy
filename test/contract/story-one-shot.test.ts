@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   calls: [] as { options: Record<string, unknown>; text: Promise<string> }[],
   /** The structured answer of the next query; `hold`: no result until the query is closed. */
   answer: undefined as unknown,
+  /** The answers of the next queries, before `answer`. */
+  answers: [] as unknown[],
   hold: false,
   closed: 0,
 }))
@@ -52,7 +54,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => {
       }
       let release: () => void = () => undefined
       const closed = new Promise<void>((done) => (release = done))
-      const answer = mocks.answer
+      const answer = mocks.answers.shift() ?? mocks.answer
       const hold = mocks.hold
       return {
         async *[Symbol.asyncIterator]() {
@@ -62,7 +64,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => {
             await closed
             return
           }
-          yield { type: 'result', subtype: 'success', result: '', structured_output: answer }
+          yield { type: 'result', subtype: 'success', result: '', structured_output: answer, total_cost_usd: 0.25 }
         },
         close: () => {
           mocks.closed += 1
@@ -74,6 +76,9 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async () => {
 })
 
 const { StoryBuilder, STORY_TOOLS, storyFolder } = await import('../../src/main/stories/one-shot')
+const { maskStory } = await import('../../src/main/stories/build-masking')
+const { setTurnCostSink } = await import('../../src/main/agent/turn-cost')
+const { DEFAULT_MASKING } = await import('../../src/shared/projects/action-templates')
 const { vendorDriver } = await import('../../src/main/vendors/registry')
 const { ClaudeHomeRegistry, gitWorktrees } = await import('../../src/main/claude-home/registry')
 const { claudeOneShotOver, ONE_SHOT_DISALLOWED_TOOLS } = await import('../../src/main/vendors/claude/one-shot')
@@ -110,6 +115,7 @@ beforeEach(async () => {
   mocks.home = join(base, 'home')
   mocks.calls = []
   mocks.answer = PR_EN
+  mocks.answers = []
   mocks.hold = false
   mocks.closed = 0
   root = join(base, 'project')
@@ -391,6 +397,37 @@ describe('Stop', () => {
     expect(mocks.closed).toBeGreaterThanOrEqual(1)
     expect(builder.stop('s1')).toBe(false)
     expect(readdirSync(join(root, 'src'))).toEqual([])
+  })
+})
+
+// worfy-polish ticket 563.
+describe('with Masking on', () => {
+  it('Claude Code gets no tool but the structured answer and no folder of the Project; the cost of a repeat goes where that of the story goes', async () => {
+    const costs: number[] = []
+    setTurnCostSink({ turn: (cost) => costs.push(cost), conversationTotal: () => undefined, renamed: () => undefined })
+    try {
+      const steps = (PR_EN.steps as Record<string, unknown>[]).map((step, at) => (at === 0 ? { ...step, text: 'it is ‹SECRET_77›' } : step))
+      const again = { text: 'It was slow.', requirement: 'not recorded' }
+      mocks.answers = [{ ...PR_EN, steps }, again]
+      const builder = new StoryBuilder({
+        oneShot: (vendor) => vendorDriver(vendor).oneShot,
+        capabilities: (vendor) => vendorDriver(vendor).capabilities(),
+        runDir: () => runDir,
+        mask: (request, check) => maskStory(root, () => ({ ...DEFAULT_MASKING, ownWords: [] }), request, check),
+      })
+      const outcome = await builder.build({ projectId: 'p1', storyId: 's1', folder: root, vendor: 'claude', input: input() }, () => undefined)
+      expect(outcome).toMatchObject({ status: 'story', story: { steps: [again, {}, {}, {}, {}] } })
+      expect(mocks.calls).toHaveLength(2)
+      expect(costs).toEqual([0.25, 0.25])
+      for (const { options, text } of mocks.calls) {
+        expect(options.tools).toEqual(['StructuredOutput'])
+        expect(options.additionalDirectories).toEqual([runDir])
+        expect(options.persistSession).toBe(false)
+        expect(await text).not.toContain(root)
+      }
+    } finally {
+      setTurnCostSink(null)
+    }
   })
 })
 

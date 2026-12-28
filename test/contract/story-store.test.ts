@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readSavedStories, readSavedStory, readStoryAnswers, readStoryMarks, saveStory, storiesPath, storyAnswersKey, storyDigest, STORIES_FILE } from '../../src/main/stories/store'
+import { addStoryAnswer, addStoryReadMark, keepSelfCheck, readHiddenValues, readSavedStories, readSavedStory, readStoryAnswers, readStoryMarks, saveStory, storiesPath, storyAnswersKey, storyDigest, STORIES_FILE } from '../../src/main/stories/store'
 import type { PrStoryAnswer, Story, StoryFile } from '../../src/shared/stories/schema'
 import { removeTestTree } from '../remove'
 
@@ -106,6 +106,31 @@ describe('the store of the stories made by the button', () => {
     expect(readdirSync(dir)).toEqual(['data'])
     expect(readdirSync(data)).toEqual([STORIES_FILE])
     expect(existsSync(join(data, '..', STORIES_FILE))).toBe(false)
+  })
+})
+
+// worfy-polish ticket 563.
+describe('what Masking hid from the model', () => {
+  const KEY = 'owner/name#77'
+  const email = { type: 'EMAIL', value: 'anna@example.com' } as const
+  const word = { type: 'WORD', value: 'Halcyon' } as const
+  const other = { type: 'SECRET', value: 'Kq9x-7Wz2pLm' } as const
+  const answer = (text: string) => ({ at: '2026-11-16T10:05:00.000Z', question: 'Why?', answer: text, source: 'code' as const, about: { ticket: null, step: 2, path: 'src/cart.ts', from: 13, to: 14 }, lines: [], digest: storyDigest(prStory('A')) })
+
+  it('is kept only while a text under the same key has it: the story, an answer', () => {
+    saveStory(dir, KEY, { story: prStory('Cart of Halcyon'), colleague: false, hidden: [email, word, other] })
+    expect(readHiddenValues(dir, KEY)).toEqual([word])
+    addStoryAnswer(dir, KEY, answer('Ask anna@example.com'), [email, word, other])
+    expect(readHiddenValues(dir, KEY)).toEqual([word, email])
+    expect(readHiddenValues(dir, 'owner/name#78')).toEqual([])
+    saveStory(dir, KEY, { story: prStory('Cart'), colleague: false, hidden: [] })
+    expect(readHiddenValues(dir, KEY)).toEqual([email])
+    expect(readFileSync(storiesPath(dir), 'utf8')).not.toContain(other.value)
+  })
+
+  it("no value of a colleague's title, which is not kept, stays", () => {
+    saveStory(dir, KEY, { story: prStory('Cart of Halcyon'), colleague: true, hidden: [word] })
+    expect(readFileSync(storiesPath(dir), 'utf8')).not.toContain('Halcyon')
   })
 })
 
