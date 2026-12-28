@@ -250,6 +250,35 @@ describe('the MCP endpoint over HTTP', () => {
     expect(nodesOf(PROJECT)).toHaveLength(1)
   })
 
+  it('a cancel that comes while the tools are still listed stops the call before it runs; the call beside it goes on (worfy-polish ticket 544)', async () => {
+    const at = await endpoint()
+    let listed = (): void => undefined
+    const list = new Promise<void>((resolve) => (listed = resolve))
+    const asked = vi.fn()
+    const ran = vi.fn(() => Promise.resolve({ content: [{ type: 'text' as const, text: 'ran' }] }))
+    const slow: McpServer = {
+      name: 'slow',
+      version: '1.0.0',
+      tools: [],
+      listTools: async () => {
+        asked()
+        await list
+        return [{ name: 'write', description: 'Writes', inputSchema: { type: 'object' }, call: ran }]
+      },
+    }
+    const grant = at.grant([slow])
+    const url = grant.urls.slow!
+    const call = (id: string): Promise<Answer> => post(url, grant.token, { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'write', arguments: { by: id } } })
+    const cancelled = call('cancelled')
+    const kept = call('kept')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    expect((await post(url, grant.token, { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'cancelled' } })).status).toBe(202)
+    listed()
+    expect((await cancelled).body?.result).toEqual({ content: [{ type: 'text', text: 'the call was cancelled' }], isError: true })
+    expect(toolText(await kept)).toBe('ran')
+    expect(ran.mock.calls).toEqual([[{ by: 'kept' }, expect.anything()]])
+  })
+
   it('close() ends every token and stops listening', async () => {
     const at = await endpoint()
     const grant = at.grant([canvasServer(context())])

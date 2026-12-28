@@ -148,20 +148,22 @@ async function reply(server: McpServer, message: unknown, calls: RunningCalls): 
       return answer(id, {})
     case 'tools/list':
     case 'tools/call': {
-      let tools: readonly McpTool[]
+      // Before the tools are read, which may take the service a while: a cancel that comes meanwhile finds the call.
+      const call = message.method === 'tools/call' ? calls.start(id) : null
       try {
-        tools = await toolsOf(server)
-      } catch (error) {
-        return failure(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
-      }
-      if (message.method === 'tools/list') return answer(id, { tools: tools.map(listed) })
-      const tool = tools.find((each) => each.name === params.name)
-      if (tool === undefined) return failure(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`)
-      const call = calls.start(id)
-      try {
+        let tools: readonly McpTool[]
+        try {
+          tools = await toolsOf(server)
+        } catch (error) {
+          return failure(id, INTERNAL_ERROR, error instanceof Error ? error.message : String(error))
+        }
+        if (call === null) return answer(id, { tools: tools.map(listed) })
+        const tool = tools.find((each) => each.name === params.name)
+        if (tool === undefined) return failure(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`)
+        if (call.signal.aborted) return answer(id, { content: [{ type: 'text', text: 'the call was cancelled' }], isError: true })
         return answer(id, await called(tool, params.arguments, call.signal))
       } finally {
-        call.end()
+        call?.end()
       }
     }
     default:
