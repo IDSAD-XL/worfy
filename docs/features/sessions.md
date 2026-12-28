@@ -544,8 +544,10 @@ the card shows why with «Send as is» ([Masking](masking.md), "Settings that ca
 **Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
 Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
 agent's advice. There are three ways to answer one: "Yes" takes the advice, an option button picks an option, and the
-field "In your own words" takes text. The last action replaces the one before it, and the same button takes it back. An
-option is a button only where the message shows where each option begins and ends; otherwise the options stay in the text.
+field "In your own words" takes text. The last action replaces the one before it, and the same button takes it back;
+words typed before a button was pressed stay in the field, with a line that says they are not in the answer. An option is a
+button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
+points of its own under a point, a code block, facts the question does not choose among.
 Nothing is chosen in advance.
 
 "Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
@@ -555,9 +557,9 @@ An answer typed in the input field works as before.
 | After that | The poll |
 |---|---|
 | Answered | Folds to its questions and the answers |
-| The agent has not taken the message yet | "Waiting to send", with "Open again" |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers |
 | The person wrote something else | "Answered in the chat", with "Open again" |
-| The agent asked a newer round | Folds and cannot be opened again |
+| The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
 | A Session that does not run, a read-only screen | The questions with inactive buttons and the reason |
 
 A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
@@ -565,8 +567,9 @@ window and another Machine show the same. What is filled in and not sent lives i
 
 When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
 for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
-the Session, in a Subagent's transcript and in a Codex Session. A poll is an answer in words, not a permission: a command
-still asks for its own. Why worfy reads the format of the skill:
+the Session, in a Subagent's transcript and in a Codex Session. While the beginning of a long history is not loaded, worfy
+cannot tell whether the skill was called or the file was read there, and draws the poll; "Load earlier" can turn it into
+text. A poll is an answer in words, not a permission: a command still asks for its own. Why worfy reads the format of the skill:
 [ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main

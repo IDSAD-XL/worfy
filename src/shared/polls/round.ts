@@ -70,11 +70,12 @@ const none = (reason: string): RoundReading => ({ kind: 'none', reason })
 const ADVICE = /^ {0,3}➡\uFE0F?/u
 const RULE = /^ {0,3}(?:(?:- {0,4}){3,}|(?:\* {0,4}){3,})$/
 const HEADING = /^ {0,3}#{1,6}(?: |$)/
-const ITEM = /^( {0,3})(?:[-*+]|\d{1,2}[.)]) +(.*)$/
+/** A point of a list: its indent, its mark, its text. */
+const ITEM = /^( {0,3})([-*+]|\d{1,2}[.)]) +(.*)$/
 const INDENTED = /^(?: {2,}|\t)/
 const PLACEHOLDER = /^<[^<>]+>$/
 /** A line that begins like a question of a round, however it goes on. */
-const MARKED = /^\s*(?:[-*+] {1,3}|\d{1,2}[.)] {1,3})?❓\uFE0F? {0,4}[*_]{0,3} {0,4}Q ?\d/u
+const MARKED = /^\s*(?:#{1,6} {1,3})?(?:[-*+] {1,3}|\d{1,2}[.)] {1,3})?[*_]{0,3}❓\uFE0F? {0,4}[*_]{0,3} {0,4}Q ?\d/u
 const HEAD_START = /^ {0,3}❓\uFE0F? {0,4}\*\* {0,4}Q(\d{1,2}) {0,4}/u
 
 /** Markdown's marks for bold and code taken out: labels and titles are drawn as plain text. */
@@ -100,7 +101,8 @@ function partsOf(lines: readonly string[]): Part[] {
       if (mark[0] === fence[0] && mark.length >= fence.length && rest.trim() === '') fence = null
       return 'fenced'
     }
-    if (mark !== '') {
+    // Three backticks with another one after them are code inside a line, no fence.
+    if (mark !== '' && !(mark.startsWith('`') && rest.includes('`'))) {
       fence = mark
       quoted = false
       return 'fenced'
@@ -207,13 +209,23 @@ export function parseRound(text: string): RoundReading {
   return { kind: 'round', questions, intro: text.slice(0, offsets[from]), source, tail: text.slice(tailAt), tailAt }
 }
 
-/** Whether a question of `round` stands word for word in `text`: what the Session read or was told, so the round is a copy. */
-export function standsIn(round: Round, text: string): boolean {
-  // Most texts name no question of a round at all; only the others are worth the comparison.
-  if (!/q\d/i.test(text)) return false
-  const joint = (line: string): string => line.replace(/\b(q\d{1,2}) ?[-–—:.]? ?/g, '$1 ')
-  const seen = joint(plain(text))
-  return round.questions.some((question) => seen.includes(joint(plain(`Q${question.n} - ${question.title}`))))
+/** `text` as it is looked through for a copy of a round; null when it names no question of any round, as most texts do. */
+export function lookedThrough(text: string): string | null {
+  return /q\d/i.test(text) ? plain(text).replace(/\b(q\d{1,2}) ?[-–—:.]? ?/g, '$1 ') : null
+}
+
+const WORD = /[\p{L}\p{N}]/u
+
+/** Whether a question of `round` stands word for word in `seen` (lookedThrough): what the Session read or was told, so the round is a copy. */
+export function standsIn({ questions }: Pick<Round, 'questions'>, seen: string): boolean {
+  return questions.some(({ n, title }) => {
+    const asked = lookedThrough(`Q${n} - ${title}`)!.trimEnd()
+    for (let at = seen.indexOf(asked); at >= 0; at = seen.indexOf(asked, at + 1)) {
+      // «Q1 Log» is not «Q1 Logs», nor «FAQ1 Log».
+      if (!WORD.test(seen[at - 1] ?? '') && !WORD.test(seen[at + asked.length] ?? '')) return true
+    }
+    return false
+  })
 }
 
 // ── options ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -238,35 +250,65 @@ function optionOf(raw: string, letter: string | null = null): PollOption {
   return cut === null ? { letter, label: withoutMarks(text), note: '' } : { letter, label: withoutMarks(cut[1]!).trim(), note: withoutMarks(cut[2]!).trim() }
 }
 
+/** Two options with one name, a cell of a table, a name too long for a button: no options at all. */
 const usable = (options: readonly PollOption[]): boolean =>
-  options.length >= 2 && options.length <= MAX_OPTIONS && options.every(({ label }) => label !== '' && label.length <= MAX_LABEL) && new Set(options.map(({ label }) => plain(label))).size === options.length
+  options.length <= MAX_OPTIONS && options.every(({ label, note }) => label !== '' && label.length <= MAX_LABEL && !`${label}${note}`.includes('|')) && new Set(options.map(({ label }) => plain(label))).size === options.length
 
 /** Nothing, or a mark that ends the name of an option: «Telegram, most clients are there», not «Telegram does not fit». */
 const ENDS = /^(?:$| ?[-–—:;,.!(])/
 
-/** The option whose label the advice begins with; of «Card» and «Card and balance» the longer one is meant. */
-function namedFirst(advice: string, options: readonly PollOption[]): number | null {
+/** What joins the name of one option to the next one: «Card, balance», «(a), then (b)». */
+const JOINER = /^[ ,;]{1,2}(?:(?:and|or|then|\u0438|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e|\u0437\u0430\u0442\u0435\u043c) )?/
+
+/**
+ * The option the advice begins with, by its place: its letter in brackets («(b): …», «Option b», «(b) to the balance …» with
+ * its label's own first word), else its name, else its letter alone («b: …»). null when it names none, or several.
+ */
+function advised(advice: string, options: readonly PollOption[]): number | null {
   const said = plain(advice)
-  const hits = options.flatMap(({ label }, i) => (said.startsWith(plain(label)) && ENDS.test(said.slice(plain(label).length)) ? [i] : []))
-  return hits.sort((a, b) => options[b]!.label.length - options[a]!.label.length)[0] ?? null
+  const names = options.map(({ label }) => plain(label))
+  const named = (text: string): number | null => {
+    const hits = names.flatMap((name, i) => (text.startsWith(name) && ENDS.test(text.slice(name.length)) ? [i] : []))
+    // Of «Card» and «Card and balance» the longer one is meant.
+    return hits.sort((a, b) => names[b]!.length - names[a]!.length)[0] ?? null
+  }
+  /** The options behind the comma: «Card, balance: both» advises neither. */
+  const alone = (i: number, rest: string): number | null => {
+    const after = rest.startsWith(names[i]!) ? rest.slice(names[i]!.length) : rest
+    const next = after.slice(JOINER.exec(after)?.[0].length ?? after.length)
+    const letter = /^\(?([a-h\u0430-\u0437])(?:\)|(?=[,:;.]|$))/u.exec(next)
+    const other = letter === null ? named(next) : letterIndex(letter[1]!)
+    return other === null || other === i || other >= options.length ? i : null
+  }
+
+  const lettered = options.every(({ letter }) => letter !== null)
+  const bracket = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)) ?|^(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?=$|[ ,:;.])/u.exec(said)
+  if (lettered && bracket !== null) {
+    const i = letterIndex((bracket[1] ?? bracket[2] ?? bracket[3])!)
+    const rest = said.slice(bracket[0].length)
+    const word = (text: string): string => text.trim().split(/[ ,.:;]/, 1)[0]!
+    return i < options.length && (ENDS.test(rest) || word(rest) === word(names[i]!)) ? alone(i, rest) : null
+  }
+  const name = named(said)
+  if (name !== null) return alone(name, said)
+  // «b - it is instant», not «e-mail».
+  const bare = lettered ? /^([a-h\u0430-\u0437])(?= ?[–—:,]| -|\. |\.?$)/u.exec(said) : null
+  const i = bare === null ? options.length : letterIndex(bare[1]!)
+  return i < options.length ? alone(i, said.slice(1)) : null
 }
 
-/** The option whose letter the advice begins with: «(b): …», «Option b, …», «(b) to the balance …» with its label's own first word. */
-function letterFirst(advice: string, options: readonly PollOption[]): number | null {
-  const said = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])(?= ?[-–—:,]|\. |\.?$)) ?/u.exec(plain(advice))
-  if (said === null) return null
-  const i = letterIndex((said[1] ?? said[2] ?? said[3])!)
-  const label = options[i]?.label
-  if (label === undefined) return null
-  const rest = plain(advice).slice(said[0].length)
-  const word = (text: string): string => text.split(/[ ,.:;]/, 1)[0]!
-  return ENDS.test(rest) || word(rest) === word(plain(label)) ? i : null
+/** The body as it is searched for options: a line of a code block or a quote is somebody's text, and shows none. */
+function searched(body: string): string[] {
+  const lines = body.split('\n')
+  const parts = partsOf(lines)
+  return lines.map((line, at) => (parts[at] === 'fenced' || parts[at] === 'quoted' ? '' : line))
 }
 
 /** The options a question shows, by the first of three ways that reads; null: none are sure. */
 export function optionsOf(title: string, body: string, advice: string): Options | null {
   if (body.length > MAX_BODY || advice.length > MAX_BODY) return null
-  return lettered(body, advice) ?? listed(body, advice) ?? either(title, body, advice)
+  const lines = searched(body)
+  return lettered(body, lines, advice) ?? listed(body, lines, advice) ?? either(title, body, lines, advice)
 }
 
 /** Every form of a letter at the start of a line as «(a) »: `a)`, `- (a)`, `- **a)** `, `**(a) Card**`; null without one. */
@@ -284,60 +326,85 @@ function withoutJoiner(piece: string): string {
     while (end > 0 && /[\s,;]/.test(text[end - 1]!)) end -= 1
     return text.slice(0, end)
   }
-  return cut(cut(piece).replace(/[\s,;](?:or|and|\u0438\u043b\u0438|\u0438|\u043b\u0438\u0431\u043e)$/i, '')).trim()
+  return cut(cut(piece).replace(/(?:^|[\s,;])(?:or|and|\u0438\u043b\u0438|\u0438|\u043b\u0438\u0431\u043e)$/i, '')).trim()
 }
 
 /** «(a) … (b) …», in one paragraph or one a line. The letters run from the first one without a gap. */
-function lettered(body: string, advice: string): Options | null {
-  const text = body
-    .split('\n')
-    .map((line) => letterLine(line) ?? line)
-    .join('\n')
+function lettered(body: string, lines: readonly string[], advice: string): Options | null {
+  const text = lines.map((line) => letterLine(line) ?? line).join('\n')
   const marks = [...text.matchAll(/(?:^|(?<=[\s*]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
-  if (marks.length < 2 || marks.some((mark, i) => letterIndex(mark[1]!) !== i)) return null
+  const last = marks.at(-1)
+  if (last === undefined || marks.length < 2 || marks.some((mark, i) => letterIndex(mark[1]!) !== i)) return null
+  const lineOf = (mark: RegExpMatchArray): number => text.slice(0, mark.index).split('\n').length - 1
+  if (hasPoints(lines, lineOf(marks[0]!), lineOf(last))) return null
+  let end = text.length
   const options = marks.map((mark, i) => {
-    const piece = text.slice(mark.index + mark[0].length, marks[i + 1]?.index).split(/\n[ \t]*\n/, 1)[0]!
-    if (i < marks.length - 1) return optionOf(withoutJoiner(piece), mark[1])
+    const start = mark.index! + mark[0].length
+    const piece = text.slice(start, marks[i + 1]?.index).split(/\n[ \t]*\n/, 1)[0]!
+    if (mark !== last) return optionOf(withoutJoiner(piece), mark[1])
     // The last one ends with its line; with its first sentence too, unless it is a name and what is said of it.
     const line = piece.split(/\n(?! {2,})/, 1)[0]!
+    end = start + line.length
     const whole = optionOf(withoutJoiner(line), mark[1])
-    const alone = mark.index === 0 || text[mark.index - 1] === '\n'
+    const alone = mark.index === 0 || text[mark.index! - 1] === '\n'
     if (alone && whole.note !== '' && !/[.?!] /.test(whole.label)) return whole
-    return optionOf(withoutJoiner(line.split(/(?<=[^.\s][.?!])\s+(?=\p{Lu})/u, 1)[0]!.replace(/\?$/, '')), mark[1])
+    const sentence = line.split(/(?<=[^.\s][.?!])\s+(?=\p{Lu})/u, 1)[0]!
+    end = start + sentence.length
+    return optionOf(withoutJoiner(sentence.replace(/\?$/, '')), mark[1])
   })
   if (!usable(options)) return null
-  const recommended = letterFirst(advice, options) ?? namedFirst(advice, options)
-  const place = inPlace(body, options, (line) => letterLine(line)?.slice('(a) '.length) ?? null)
+  const recommended = advised(advice, options)
+  // «Two risks: (a) …, (b) …. Do we fix both?» asks something else than which one. Asked before them, by the last of them, or
+  // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice names none.
+  const asked = /\?[^.!]*$/.test(text.slice(0, marks[0]!.index)) || /\?\s*$/.test(text.slice(0, end)) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(text.slice(end))
+  if (recommended === null && !asked) return null
+  const place = inPlace(body, lines, options, (line) => letterLine(line)?.slice('(a) '.length) ?? null)
   return { options, recommended, ...(place ?? { body, after: '', listed: false }) }
 }
 
+/** Whether points without a letter stand among the lettered options or under one, or the letters stand in indented code: nothing sure. */
+function hasPoints(lines: readonly string[], first: number, last: number): boolean {
+  for (let at = first; at < lines.length; at += 1) {
+    const line = lines[at]!
+    const under = INDENTED.test(line)
+    if (/^(?: {4}|\t)/.test(line) && letterLine(line.trimStart()) !== null) return true
+    if (at > first && ITEM.test(line.trimStart()) && letterLine(line) === null && (under || at <= last + 1)) return true
+    if (at > last && line.trim() !== '' && !under) return false
+  }
+  return false
+}
+
 /**
- * A list without letters may hold facts. It counts only when it is the only list, stands after a line that ends with «:» or
- * «?», and the advice begins with one of its items.
+ * A list without letters may hold facts. It counts only when it is the only list, one level deep, stands after a line that
+ * ends with «:» or «?», and the advice begins with one of its items.
  */
-function listed(body: string, advice: string): Options | null {
-  const lines = body.split('\n')
-  const at = lines.flatMap((line, i) => (ITEM.test(line) ? [i] : []))
+function listed(body: string, lines: readonly string[], advice: string): Options | null {
+  const at = lines.flatMap((line, i) => (ITEM.test(line.trimStart()) ? [i] : []))
   const [first] = at
   if (first === undefined || at.length < 2) return null
+  /** The indent and the kind of a point; those of one list are equal. */
+  const level = (line: string): string => {
+    const [, indent, mark] = ITEM.exec(line) ?? []
+    return mark === undefined ? '' : `${indent}${mark.replace(/\d+/, '1')}`
+  }
+  if (level(lines[first]!) === '' || at.some((i) => level(lines[i]!) !== level(lines[first]!))) return null
   let end = at.at(-1)! + 1
   while (end < lines.length && INDENTED.test(lines[end]!)) end += 1
   if (lines.slice(first, end).some((line) => line.trim() !== '' && !ITEM.test(line) && !INDENTED.test(line))) return null
   const before = lines.slice(0, first).findLast((line) => line.trim() !== '') ?? ''
   if (!/[:?]\*{0,2}\s*$/.test(before)) return null
-  const options = at.map((from, i) => optionOf([ITEM.exec(lines[from]!)![2], ...lines.slice(from + 1, at[i + 1] ?? end)].join(' ')))
-  const recommended = usable(options) ? namedFirst(advice, options) : null
+  const options = at.map((from, i) => optionOf([ITEM.exec(lines[from]!)![3], ...lines.slice(from + 1, at[i + 1] ?? end)].join(' ')))
+  const recommended = usable(options) ? advised(advice, options) : null
   if (recommended === null) return null
-  const place = inPlace(body, options, (line) => ITEM.exec(line)?.[2] ?? null)
+  const place = inPlace(body, lines, options, (line) => ITEM.exec(line)?.[3] ?? null)
   return { options, recommended, ...(place ?? { body, after: '', listed: false }) }
 }
 
 /**
  * The body cut around options that are lines of their own, so buttons take the place of those lines; null when a word would
- * be lost by it: an option with a list, code or a link in it, or with more text than its button shows.
+ * be lost by it: an option with code or a link in it, or with more text than its button shows.
  */
-function inPlace(body: string, options: readonly PollOption[], item: (line: string) => string | null): Pick<Options, 'body' | 'after' | 'listed'> | null {
-  const lines = body.split('\n')
+function inPlace(body: string, lines: readonly string[], options: readonly PollOption[], item: (line: string) => string | null): Pick<Options, 'body' | 'after' | 'listed'> | null {
   const first = lines.findIndex((line) => item(line) !== null)
   if (first < 0) return null
   const groups: string[][] = []
@@ -346,10 +413,8 @@ function inPlace(body: string, options: readonly PollOption[], item: (line: stri
     const line = lines[at]!
     const text = item(line)
     if (text !== null) groups.push([text])
-    else if (INDENTED.test(line)) {
-      if (ITEM.test(line.trim())) return null
-      groups.at(-1)!.push(line)
-    } else if (line.trim() !== '') break
+    else if (INDENTED.test(line)) groups.at(-1)!.push(line)
+    else if (line.trim() !== '') break
     if (line.trim() !== '') end = at + 1
   }
   const same = groups.length === options.length && groups.every((group, i) => {
@@ -357,15 +422,18 @@ function inPlace(body: string, options: readonly PollOption[], item: (line: stri
     const read = optionOf(withoutJoiner(text).replace(/\?$/, ''))
     return !/\]\(|:\/\/|```|~~~/.test(text) && read.label === options[i]!.label && read.note === options[i]!.note
   })
-  return same ? { body: trimmed(lines.slice(0, first)), after: trimmed(lines.slice(end)), listed: true } : null
+  const whole = body.split('\n')
+  // A code block between the options has no place on a button.
+  if (!same || lines.slice(first, end).some((line, i) => line !== whole[first + i])) return null
+  return { body: trimmed(whole.slice(0, first)), after: trimmed(whole.slice(end)), listed: true }
 }
 
 /**
  * «X or Y» only where both ends of both parts are visible: the whole title, the words after a colon, or parts marked by
  * bold, code or quotes; and the advice begins with one of them.
  */
-function either(title: string, body: string, advice: string): Options | null {
-  const flat = body.replace(/\n+/g, ' ')
+function either(title: string, body: string, lines: readonly string[], advice: string): Options | null {
+  const flat = lines.join('\n').replace(/\n+/g, ' ')
   const question = flat.slice(0, flat.lastIndexOf('?') + 1)
   const asked = question.slice(Math.max(...['.', '!', '?'].map((mark) => question.lastIndexOf(mark, question.length - 2))) + 1)
   const marked = [...asked.matchAll(/\*\*([^*]+)\*\*|`([^`]+)`|«([^»]+)»|"([^"]+)"|“([^”]+)”/g)]
@@ -378,7 +446,7 @@ function either(title: string, body: string, advice: string): Options | null {
     if (!/\s(?:or|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e)\s/i.test(candidate)) continue
     const options = candidate.split(/,?\s+(?:or|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e)\s+|,\s+/i).map((part): PollOption => ({ letter: null, label: part.trim().replace(/[*`"«»“”]/g, ''), note: '' }))
     if (!usable(options) || options.some(({ label }) => label.split(/\s+/).length > 4)) continue
-    const recommended = namedFirst(advice, options)
+    const recommended = advised(advice, options)
     if (recommended !== null) return { body, after: '', options, listed: false, recommended }
   }
   return null

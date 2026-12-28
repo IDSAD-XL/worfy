@@ -1,9 +1,12 @@
 // Which messages of a Session are polls and what became of each (src/renderer/polls/read-polls.ts): only the history tells.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { pollReader, type PollState } from '../../src/renderer/polls/read-polls'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { answerText } from '../../src/shared/polls/answer'
+import * as round from '../../src/shared/polls/round'
 import { good, near, SKILL_ROUND } from '../poll-samples'
+
+vi.mock('../../src/shared/polls/round', { spy: true })
 
 const person = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text })
 const says = (text: string, messageId = 'm1', more: Partial<Extract<AgentEvent, { type: 'text' }>> = {}): AgentEvent => ({ type: 'text', text, messageId, parentToolUseId: null, synthetic: false, ...more })
@@ -89,6 +92,20 @@ describe('what became of a poll', () => {
     expect(after(person('[Request interrupted by user]'), person('/compact'), { type: 'notice', kind: 'notification', text: 'done' }, says('One more thing.', 'm2'), result('ok'))).toEqual(['open'])
   })
 
+  it('open still: after a message of worfy itself', () => {
+    expect(after({ ...person('continue'), own: true } as AgentEvent)).toEqual(['open'])
+  })
+
+  it('answered: by the last answer, when there are two', () => {
+    const read = pollReader()
+    const second = answerText(titles.map((each) => ({ ...each, given: { kind: 'own', text: 'later' } })))
+    const events = [...asked, says(SKILL_ROUND), person(ANSWER)]
+    const first = read(events, true)
+    const [poll] = [...read([...events, person(second)], true).values()]
+    expect([...first.values()][0]!.state).toMatchObject({ answers: titles.map(() => ({ given: { kind: 'yes' } })) })
+    expect(poll!.state).toMatchObject({ kind: 'answered', answers: titles.map(() => ({ given: { kind: 'own', text: 'later' } })) })
+  })
+
   it('replaced: by a newer round, which alone can be answered', () => {
     expect(after(says(NEXT, 'm2'))).toEqual(['replaced', 'open'])
     const polls = [...pollReader()([...asked, says(SKILL_ROUND), person('later'), says(NEXT, 'm2')], true).values()]
@@ -106,9 +123,29 @@ describe('the reader', () => {
     expect(read([...events, person('later')], true)).not.toBe(polls)
   })
 
+  it('makes each text plain once and compares a round with it once, though old events leave the window', () => {
+    const looked = vi.mocked(round.lookedThrough).mockClear()
+    const compared = vi.mocked(round.standsIn).mockClear()
+    const read = pollReader()
+    const files = Array.from({ length: 10 }, (_, i) => result(`notes ${i} of Q${i}`))
+    let events = [...files, skill(), says(SKILL_ROUND), says(NEXT, 'm2')]
+    expect(read(events, false).size).toBe(2)
+    expect(looked.mock.calls.filter(([text]) => text.startsWith('notes'))).toHaveLength(10)
+    expect(compared).toHaveBeenCalledTimes(20)
+    for (let i = 0; i < 5; i += 1) {
+      events = [...events.slice(1), result('ok')]
+      read(events, false)
+    }
+    expect(looked.mock.calls.filter(([text]) => text.startsWith('notes'))).toHaveLength(10)
+    expect(compared).toHaveBeenCalledTimes(20)
+  })
+
   it('looks again at a round when «Load earlier» brings the file it is a copy of', () => {
     const read = pollReader()
     expect(read([says(SKILL_ROUND)], false).size).toBe(1)
     expect(read([result(SKILL_ROUND), says(SKILL_ROUND)], false).size).toBe(0)
+    const [late, own] = [pollReader(), result('notes of Q3')]
+    expect(late([own, says(SKILL_ROUND)], false).size).toBe(1)
+    expect(late([result(SKILL_ROUND), own, says(SKILL_ROUND)], false).size).toBe(0)
   })
 })

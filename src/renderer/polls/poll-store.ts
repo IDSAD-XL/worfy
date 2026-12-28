@@ -10,7 +10,7 @@ export type PollPick = 'yes' | number
 export interface PollDraft {
   /** The button pressed for each question, by its number. */
   picks: Readonly<Record<number, PollPick>>
-  /** The person's own words for each question. They count while no button is pressed, and a button taken back leaves them there. */
+  /** The person's own words for each question. They count while no button is pressed, and stay in sight while one is. */
   words: Readonly<Record<number, string>>
   /** A poll answered in the chat is open again. */
   reopened: boolean
@@ -36,6 +36,12 @@ export function changePoll(key: string, change: Partial<PollDraft> | ((now: Poll
     const now = all[key] ?? EMPTY_DRAFT
     return { [key]: { ...now, ...(typeof change === 'function' ? change(now) : change) } }
   })
+}
+
+/** The person took `message` out of the queue of `session`: the poll it answers is open again, with the same answers. */
+export function answerCameBack(session: string, message: string): void {
+  const [key] = Object.entries(usePollDrafts.getState()).find(([key, draft]) => key.startsWith(`${session}:`) && draft.sending === 'sent' && draft.message === message) ?? []
+  if (key !== undefined) changePoll(key, { sending: 'no', message: null, reopened: true })
 }
 
 type Question = Round['questions'][number]

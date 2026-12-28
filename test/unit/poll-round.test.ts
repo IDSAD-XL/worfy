@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MAX_LABEL, MAX_OPTIONS, MAX_QUESTIONS, parseRound, standsIn, type PollQuestion, type Round } from '../../src/shared/polls/round'
+import { lookedThrough, MAX_LABEL, MAX_OPTIONS, MAX_QUESTIONS, parseRound, standsIn as standsInText, type PollQuestion, type Round } from '../../src/shared/polls/round'
 import { roundWords } from '../../src/shared/polls/text'
 import { good, near, SKILL_ROUND, TEMPLATE } from '../poll-samples'
 
@@ -11,6 +11,11 @@ function round(text: string): Round {
   const read = parseRound(text)
   if (read.kind === 'none') throw new Error(`not a round: ${read.reason}`)
   return read
+}
+
+const standsIn = (read: Round, text: string): boolean => {
+  const seen = lookedThrough(text)
+  return seen !== null && standsInText(read, seen)
 }
 
 /** One question with this body and advice. */
@@ -66,6 +71,16 @@ describe('what a round is', () => {
     expect(kind(`${SKILL_ROUND}\n\n- ❓ **Q3** - **Logs**: do we keep them?`)).toBe('none')
   })
 
+  it('takes a question line under a heading mark, or with the mark in bold, for one that does not read', () => {
+    for (const line of ['### ❓ **Q3** - **Logs**: do we keep them?', '**❓ Q3 - Logs**: do we keep them?']) expect(kind(`${SKILL_ROUND}\n\n${line}\n\n➡️ Yes.`)).toBe('none')
+  })
+
+  it('goes on after a line of code in three backticks: that is no fence', () => {
+    const read = round([1, 2, 3, 4].map((n) => (n === 2 ? `❓ **Q2** - **Title 2**: Body 2?\n\n\`\`\`npm run build\`\`\`\n\n➡️ Advice 2.` : question(n))).join('\n\n'))
+    expect(read.questions.map(({ n, advice }) => [n, advice])).toEqual([1, 2, 3, 4].map((n) => [n, `Advice ${n}.`]))
+    expect(read.questions[1]!.body).toContain('```npm run build```')
+  })
+
   it('has numbers that follow each other, from any first one', () => {
     expect(round(`${question(6)}\n\n${question(7)}`).questions.map(({ n }) => n)).toEqual([6, 7])
     expect(kind(`${question(1)}\n\n${question(3)}`)).toBe('none')
@@ -111,6 +126,15 @@ describe('a copy of a round', () => {
     expect(standsIn(read, SKILL_ROUND)).toBe(true)
     expect(standsIn(read, 'notes\n12\t❓ **Q2** - **Retries**: Do we retry?')).toBe(true)
     expect(standsIn(read, 'Q1: Storage. Q2: Retries.')).toBe(true)
+  })
+
+  it('has the whole title, not the beginning of a longer word', () => {
+    const logs = round('❓ **Q1** - **Log**: Which?\n\n➡️ Yes.')
+    expect(standsIn(logs, 'Q1 - Logs: which?')).toBe(false)
+    expect(standsIn(logs, 'FAQ1 Log')).toBe(false)
+    expect(standsIn(logs, 'Q1 - Logs, then Q1 - Log.')).toBe(true)
+    const numbers = round('❓ **Q1** - **Q3 - or Q4**: When?\n\n➡️ Q4.')
+    expect(standsIn(numbers, '❓ **Q1** - **Q3 - or Q4**: When?')).toBe(true)
   })
 
   it('is not known by the words alone or by another number', () => {
@@ -193,6 +217,80 @@ describe('options: the rows of the table in spec.md', () => {
     const read = one('Which one?\n\n- (a) see [the plan](https://example.com/plan)\n- (b) nothing', '(b).')
     expect(read.listed).toBe(false)
     expect(read.body).toContain('https://example.com/plan')
+  })
+
+  it('points under an option are no options, and neither are the options they stand under', () => {
+    for (const body of [
+      'Which?\n\n- **S3**\n  - costs money\n  - survives a move\n- **Disk**\n  - free\n  - goes with the server',
+      'Which?\n\n1. **S3**\n   - costs money\n2. **Disk**\n   - free',
+      'Which?\n\n- S3\n- disk\n    - free',
+      'Which?\n\n- (a) **S3**\n  - costs money\n- (b) **Disk**',
+      'Which?\n\n- (a) S3\n- (b) disk\n- or something else',
+      'Which?\n\n- (a) S3\n- (b) disk\n  it has two sides\n  - free',
+      'Which?\n\n- S3\n- disk\n* tape',
+    ])
+      expect(one(body, 'S3, it survives.')).toMatchObject({ options: [], body, after: '' })
+    // An indent that all of them share is no second level.
+    expect(labels(one('Which?\n\n  - S3\n  - disk', 'S3.'))).toEqual(['S3', 'disk'])
+    expect(labels(one('Which?\n\n  - (a) S3\n  - (b) disk', '(a).'))).toEqual(['S3', 'disk'])
+  })
+
+  it('a code block or a quote of the question holds none, and stays whole', () => {
+    for (const code of ['```\na) save\nb) quit\n```', '~~~\n- save\n- quit\n~~~', '> (a) save\n> (b) quit', '    (a) save\n    (b) quit']) {
+      const body = `The menu is this:\n\n${code}\n\nDo we keep it?`
+      for (const advice of ['(a).', 'Save.', 'Yes.']) expect(one(body, advice)).toMatchObject({ options: [], body, after: '' })
+    }
+    expect(one('Which: this?\n\n```\ncard or balance?\n```', 'Card.').options).toEqual([])
+  })
+
+  it('a code block beside the options stays in the text: before them, after them or between them', () => {
+    const code = '```\na) x\n```'
+    expect(one(`Look:\n\n${code}\n\nWhich?\n\n- (a) save\n- (b) quit\n\n${code}`, '(a).')).toMatchObject({ listed: true, body: `Look:\n\n${code}\n\nWhich?`, after: code })
+    const between = `Which?\n\n- (a) save\n${code}\n- (b) quit`
+    const read = one(between, '(a).')
+    expect([labels(read), read.listed, read.body]).toEqual([['save', 'quit'], false, between])
+  })
+
+  it('facts with letters are no options: the question asks something else than which one', () => {
+    expect(one('Two risks: (a) the photos leak, (b) the server dies. Do we fix both?', 'Yes, both.').options).toEqual([])
+    expect(one('| (a) S3 | cheap |\n| (b) disk | free |\n\nWhich?', '(a).').options).toEqual([])
+    // Asked before them, by the last of them, or after them by a letter.
+    expect(one('Which?\n\n- (a) S3\n- (b) disk\n\nWe have both. Is it urgent?', 'Cheap first.').options).toHaveLength(2)
+    expect(one('Which one: (a) S3 or (b) disk?', 'Cheap first.').options).toHaveLength(2)
+    expect(one('Two ways are possible:\n\n- (a) S3\n- (b) disk\n\nDo we take «a»?', 'Yes, it is cheap.').options).toHaveLength(2)
+  })
+
+  it('two options with one name, or one without a name, are none', () => {
+    expect(one('Do we say: (a) yes or (b) Yes?', '(a).').options).toEqual([])
+    expect(one('Which: (a) or (b) disk?', '(b).').options).toEqual([])
+  })
+
+  it('the last option in a sentence ends with it, and without its question mark', () => {
+    expect(labels(one('Which: (a) S3 or (b) disk? Both are there already.', '(b).'))).toEqual(['S3', 'disk'])
+    expect(labels(one('Which: (a) S3 or (b) approx. five disks. Both are there.', '(b).'))).toEqual(['S3', 'approx. five disks'])
+  })
+
+  it('the advice marks the option it names, and none when it names several', () => {
+    const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push\n(d) Letter\n(e) E-mail'
+    for (const [advice, place] of [
+      ['E-mail: everybody has it.', 4],
+      ['(b): cheap.', 1],
+      ['b - cheap.', 1],
+      ['Option b, it is cheap.', 1],
+      ['(c) Push: instant.', 2],
+      ['(b), not (a).', 1],
+      ['SMS, a phone rings at night.', 1],
+      ['(a), (b) and (c): all three.', null],
+      ['(a) Phone, SMS: both.', null],
+      ['(a), then (b).', null],
+      ['a, b.', null],
+      ['E-commerce comes later.', null],
+      ['Phone, SMS: both.', null],
+      ['(h), whatever it is.', null],
+      ['A phone rings at night.', null],
+    ] as const)
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, place])
+    expect(one('How do we remind?\n\n- Phone\n- SMS', 'Phone, SMS: both.').options).toEqual([])
   })
 
   it('says no advice where the advice names no option', () => {

@@ -8,7 +8,7 @@
 // A Subagent's messages and reads are its own: neither counts.
 import type { AgentEvent } from '../../shared/agent/events'
 import { isAnswer, parseAnswer, type PollAnswer } from '../../shared/polls/answer'
-import { parseRound, standsIn, type Round } from '../../shared/polls/round'
+import { lookedThrough, parseRound, standsIn, type Round } from '../../shared/polls/round'
 import { INTERRUPT_NOTICE } from '../../shared/transcript/parse'
 import { parseQuoted, quoteAnchor } from '../session/quote-comments'
 
@@ -36,6 +36,9 @@ const COMMAND = /^\/([\w:-]+)(?=\s|$)/
 /** What Claude Code writes in the person's name at a compaction: its own summary, which repeats the round. */
 const COMPACTED = 'This session is being continued from a previous conversation'
 
+/** The events readBy finds a text in. */
+const READ: ReadonlySet<AgentEvent['type']> = new Set(['tool_result', 'command', 'notice'])
+
 /** The text of an event that the Session read, as it may hold somebody's round; null for any other event. */
 function readBy(event: AgentEvent): string | null {
   if (event.type === 'tool_result') return event.parentToolUseId === null ? event.content : null
@@ -52,9 +55,9 @@ function callsSkill(event: AgentEvent): boolean {
   return event.type === 'notice' && event.kind === 'user' && isSkill(COMMAND.exec(event.text)?.[1])
 }
 
-/** What the person says to the agent in `event`; null when it is no such message. A command asks for something else than an answer. */
+/** What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an answer, and worfy's own word is nobody's. */
 function saidIn(event: AgentEvent): string | null {
-  if (event.type !== 'notice' || event.kind !== 'user') return null
+  if (event.type !== 'notice' || event.kind !== 'user' || event.own === true) return null
   return INTERRUPT_NOTICE.test(event.text) || event.text.startsWith(COMPACTED) || COMMAND.test(event.text) ? null : event.text
 }
 
@@ -64,19 +67,21 @@ interface Found {
   state: PollState
 }
 
-/** What tells one result from another: messages only come, so their count stands for them. */
-const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : ''}`).join('\n')
+/** What tells one result from another. Of the messages in the chat the count stands for them: they only come. */
+const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : state.kind === 'answered' ? JSON.stringify(state.answers) : ''}`).join('\n')
 
 /**
  * A reader of one Session's polls. It is called with every new event, dozens a second while the agent writes, so it keeps
- * what it knows: each message is parsed once and compared with what stood before it once, and the same polls come back as
- * the same map. `whole`: `events` begin where the Session does.
+ * what it knows: each message is parsed once, each text the Session read is made plain once, and a round is compared with
+ * a text once. The same polls come back as the same map. `whole`: `events` begin where the Session does.
  */
 export function pollReader(): (events: readonly AgentEvent[], whole: boolean) => Polls {
   /** The round of each text of the agent that has a question mark of the format; null: it reads as none. */
   const rounds = new Map<string, Round | null>()
-  /** Whether the message of an anchor is a copy, and how many reads that was looked up in. */
-  const copies = new Map<string, { reads: number; copy: boolean }>()
+  /** What each event the Session read holds, as it is looked through; null: no question of a round. They go with their events. */
+  const texts = new WeakMap<AgentEvent, string | null>()
+  /** Whether the message of an anchor is a copy, and what that was looked up in: all of it, and the first and the count. */
+  const copies = new Map<string, { copy: boolean; seen: WeakSet<AgentEvent>; first: AgentEvent | undefined; count: number }>()
   let before: { signature: string; polls: Polls } = { signature: '', polls: new Map() }
 
   const roundOf = (text: string): Round | null => {
@@ -88,25 +93,34 @@ export function pollReader(): (events: readonly AgentEvent[], whole: boolean) =>
     return round
   }
 
-  const isCopy = (anchor: string, round: Round, reads: readonly string[]): boolean => {
-    const known = copies.get(anchor)
-    // «Load earlier» puts more reads before a message; nothing else changes what stood there.
-    if (known !== undefined && (known.copy || known.reads === reads.length)) return known.copy
-    const copy = reads.some((text) => standsIn(round, text))
-    copies.set(anchor, { reads: reads.length, copy })
-    return copy
+  const textOf = (event: AgentEvent): string | null => {
+    const known = texts.get(event)
+    if (known !== undefined) return known
+    const read = readBy(event)
+    const text = read === null ? null : lookedThrough(read)
+    texts.set(event, text)
+    return text
+  }
+
+  const isCopy = (anchor: string, round: Round, reads: readonly AgentEvent[]): boolean => {
+    const known = copies.get(anchor) ?? { copy: false, seen: new WeakSet<AgentEvent>(), first: undefined, count: 0 }
+    // Once a copy, always one, though the file it was read from leaves the window. «Load earlier» puts more in front.
+    if (known.copy || (known.first === reads[0] && known.count === reads.length)) return known.copy
+    const more = reads.filter((event) => !known.seen.has(event))
+    for (const event of more) known.seen.add(event)
+    copies.set(anchor, { copy: more.some((event) => standsIn(round, textOf(event)!)), seen: known.seen, first: reads[0], count: reads.length })
+    return copies.get(anchor)!.copy
   }
 
   return (events, whole) => {
     const found: Found[] = []
-    const reads: string[] = []
+    const reads: AgentEvent[] = []
     let called = false
     for (const event of events) {
       called ||= callsSkill(event)
       const said = saidIn(event)
       if (said !== null) hear(found, said)
-      const read = readBy(event)
-      if (read !== null) reads.push(read)
+      if (READ.has(event.type) && textOf(event) !== null) reads.push(event)
       if (event.type !== 'text' || event.parentToolUseId !== null || event.synthetic || event.messageId === '' || !event.text.includes('❓')) continue
       const round = roundOf(event.text)
       if (round === null || (whole && !called)) continue

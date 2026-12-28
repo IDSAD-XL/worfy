@@ -8,6 +8,7 @@ import { usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { NOT_MASKED } from '../../src/shared/masking/unreadable'
 
@@ -68,6 +69,8 @@ const status = () => screen.getByTestId('poll-status').textContent
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
 /** A click of the mouse: `detail` counts it, as a browser does. */
 const click = (element: HTMLElement) => fireEvent.click(element, { detail: 1 })
+/** Inactive, and still there for the focus. */
+const inactive = (name: string) => !button(name).disabled && button(name).getAttribute('aria-disabled') === 'true'
 const sendAll = async () => {
   press('Send answers')
   await act(async () => undefined)
@@ -83,7 +86,7 @@ describe('a poll', () => {
     expect([1, 2, 3, 4].flatMap(chosen)).toEqual([])
     expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(3)
     expect(status()).toBe('0 of 4 answered1 question has no advice')
-    expect(button('Send answers').disabled).toBe(true)
+    expect(inactive('Send answers')).toBe(true)
   })
 
   it('keeps the text of the message before and after the round', () => {
@@ -129,7 +132,7 @@ describe('an answer to a question', () => {
     render(<Chat events={ASKED} />)
     type(2, 'let me think')
     click(options(2)[0]!)
-    expect([chosen(2), own(2).value]).toEqual([[0], ''])
+    expect(chosen(2)).toEqual([0])
     fireEvent.click(yes(2))
     expect(chosen(2)).toEqual([1])
     expect(yes(2).getAttribute('aria-pressed')).toBe('true')
@@ -138,7 +141,20 @@ describe('an answer to a question', () => {
     expect(status()).toContain('1 of 4 answered')
   })
 
-  it('is taken back by the same button, and the words typed before come back', () => {
+  it('keeps words typed before a button in sight, says they are left out, and takes them back with an edit', async () => {
+    render(<Chat events={ASKED} />)
+    type(1, 'on the server, in the folder of the shop')
+    expect(question(1).queryByTestId('poll-left-out')).toBeNull()
+    fireEvent.click(yes(1))
+    expect(own(1).value).toBe('on the server, in the folder of the shop')
+    expect(own(1).getAttribute('aria-describedby')).toBe(question(1).getByTestId('poll-left-out').id)
+    type(1, `${own(1).value}!`)
+    expect([yes(1).getAttribute('aria-pressed'), question(1).queryByTestId('poll-left-out')]).toEqual(['false', null])
+    await sendAll()
+    expect(sent[0]!.text).toContain('Q1. Storage: «on the server, in the folder of the shop!»')
+  })
+
+  it('is taken back by the same button, and the words typed before count again', () => {
     render(<Chat events={ASKED} />)
     type(1, 'on the server')
     fireEvent.click(yes(1))
@@ -166,7 +182,20 @@ describe('«Yes to all advice»', () => {
     expect([chosen(2), own(4).value, yes(4).getAttribute('aria-pressed')]).toEqual([[0], 'a year', 'false'])
     expect(status()).toBe('3 of 4 answered1 question has no advice')
     expect(sent).toEqual([])
-    expect(button('Yes to all advice').disabled).toBe(true)
+    expect(inactive('Yes to all advice')).toBe(true)
+  })
+
+  it('keeps the focus, so the next press of the keys sends', async () => {
+    render(<Chat events={ASKED} />)
+    const all = button('Yes to all advice')
+    all.focus()
+    fireEvent.click(all)
+    // A button that is `disabled` loses the focus in a browser, and the keys go nowhere.
+    expect([all.disabled, inactive('Yes to all advice'), document.activeElement === all]).toEqual([false, true, true])
+    fireEvent.click(all)
+    fireEvent.keyDown(all, { key: 'Enter', ctrlKey: true })
+    await act(async () => undefined)
+    expect(sent).toHaveLength(1)
   })
 
   it('is not there for a round of one question: its Yes is the same', () => {
@@ -229,6 +258,49 @@ describe('«Send answers»', () => {
     expect(screen.queryByTestId('poll-reopen')).toBeNull()
     rerender(<Chat events={[...ASKED, next, person(MESSAGE)]} />)
     expect(states()).toEqual(['answered', 'open'])
+  })
+
+  it('cannot be opened again while it waits, and opens with the same answers when its message is taken out of the queue', async () => {
+    render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    expect(screen.queryByRole('button', { name: 'Open again' })).toBeNull()
+    act(() => queuedMessageRemoved('s2', MESSAGE))
+    act(() => queuedMessageRemoved('s1', 'another message'))
+    expect(poll().dataset.state).toBe('waiting')
+    act(() => queuedMessageRemoved('s1', MESSAGE))
+    expect(poll().dataset.state).toBe('open')
+    expect(poll().textContent).not.toContain('Answered in the chat')
+    expect([chosen(2), own(3).value]).toEqual([[0], 'forty\nor less'])
+    await sendAll()
+    expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
+  })
+
+  it('taken out of the queue after another message opens too', async () => {
+    const { rerender } = render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    rerender(<Chat events={[...ASKED, person('one more thing')]} />)
+    act(() => queuedMessageRemoved('s1', MESSAGE))
+    expect(poll().dataset.state).toBe('open')
+  })
+
+  it('takes the focus from no control while main answers', async () => {
+    let answered = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: unknown } }).worfy
+    bridge.invoke = () => new Promise((done) => (answered = () => done({ ok: false, error: 'no' })))
+    render(<Chat events={ASKED} />)
+    fireEvent.click(yes(1))
+    click(options(2)[2]!)
+    press('Send answers')
+    const controls = [...poll().querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')]
+    expect(controls.filter((each) => each.disabled)).toEqual([])
+    click(options(2)[2]!)
+    click(options(2)[0]!)
+    fireEvent.click(yes(4))
+    expect([chosen(2), own(1).readOnly, yes(4).getAttribute('aria-pressed')]).toEqual([[2], true, 'false'])
+    await act(async () => answered())
+    expect(own(1).readOnly).toBe(false)
   })
 
   it('refused by main says why, keeps the answers and can be pressed again', async () => {
@@ -330,6 +402,26 @@ describe('a folded poll', () => {
     await sendAll()
     expect(sent).toHaveLength(1)
     expect(poll().dataset.state).toBe('waiting')
+  })
+
+  it('keeps what was filled in and not sent in sight, when a newer round or an answer from elsewhere folds it', async () => {
+    const { rerender } = render(<Chat events={ASKED} />)
+    type(3, 'forty, and less for a second visit')
+    fireEvent.click(yes(1))
+    const kept = () => within(screen.getAllByTestId('poll')[0]!).queryAllByTestId('poll-unsent-answer').map((each) => each.textContent)
+    expect(kept()).toEqual([])
+    rerender(<Chat events={[...ASKED, says('❓ **Q5** - **Owner**: Who?\n\n➡️ The shop team.', 'm2')]} />)
+    expect(kept()).toEqual(['Q1StorageYes, as advised', 'Q3Priceforty, and less for a second visit'])
+    const elsewhere = 'Answers to your questions (1 of 4):\n\nQ1. Storage: yes, as you advise\nQ2. Refund target: no answer\nQ3. Price: no answer\nQ4. Logs: no answer'
+    rerender(<Chat events={[...ASKED, person(elsewhere)]} />)
+    expect(kept()).toEqual(['Q3Priceforty, and less for a second visit'])
+  })
+
+  it('shows the last answer that was sent, not an earlier one', () => {
+    const answers = (word: string) => person(`Answers to your questions (1 of 4):\n\nQ1. Storage: «${word}»\nQ2. Refund target: no answer\nQ3. Price: no answer\nQ4. Logs: no answer`)
+    const { rerender } = render(<Chat events={[...ASKED, answers('first')]} />)
+    rerender(<Chat events={[...ASKED, answers('first'), answers('second')]} />)
+    expect(screen.getAllByTestId('poll-answer')[0]!.textContent).toBe('Q1Storagesecond')
   })
 
   it('has no «Open again» once a newer round came', () => {

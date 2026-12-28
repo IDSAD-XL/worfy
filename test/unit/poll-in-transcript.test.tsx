@@ -114,6 +114,13 @@ describe('a round of questions is a poll', () => {
     expect(polls()[0]!.dataset.state).toBe('answered')
   })
 
+  it('and stays open when worfy itself tells the agent to go on', async () => {
+    await live(SKILL, says(SKILL_ROUND), { type: 'prompt', text: 'continue', own: true })
+    expect(polls()[0]!.dataset.state).toBe('open')
+    arrive({ type: 'prompt', text: 'later' })
+    expect(polls()[0]!.dataset.state).toBe('chat')
+  })
+
   it('in the chat of a Product Session', async () => {
     nodes = [sessionNode({ origin: 'worfy', vendor: 'claude', kind: 'product', sessionId: SESSION })]
     answers['sessions.views'] = () => ({ views: [nodeView({ kind: 'product' })] })
@@ -220,6 +227,7 @@ describe('Masking', () => {
     await live(SKILL, says(ROUND))
     await waitFor(() => expect(screen.getAllByTestId('masked-value').map((value) => [value.textContent, value.title])).toEqual([1, 2, 3].map(() => [EMAIL, EMAIL_PH])))
     expect(polls()[0]!.textContent).not.toContain(EMAIL_PH)
+    expect(polls()[0]!.getAttribute('aria-label')).toBe(`1 question: Mail to ${EMAIL}`)
     fireEvent.click(screen.getAllByTestId('poll-option')[0]!, { detail: 1 })
     fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
     await settle()
