@@ -98,7 +98,8 @@ import { openProject } from '../projects/useProjects'
 import { openLibrary } from '../results/library-store'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
 import { openAddHabit } from '../session/habits-asks'
-import { openOrchestrator, openSession, setView } from '../session/navigation'
+import { openOrchestrator, setView } from '../session/navigation'
+import { startNewSession, type NewSession } from '../session/new-session'
 import { openHealthCheck, openSettings } from '../settings/settings-window'
 import { openFirstRun } from '../shell/first-run-store'
 import type { ShellView } from '../shell/Toolbar'
@@ -197,6 +198,12 @@ export function gateQueueDetail(queue: GateQueueView, now: number): string {
   return `${count}, oldest ${age(oldest.since, now)}`
 }
 
+/** Makes a Session and opens it; resolves to the reason, as the palette says it, when main refuses. */
+async function makeSession(what: NewSession): Promise<string | undefined> {
+  const refused = await startNewSession(what)
+  return refused === undefined ? undefined : failureReason('sessions.new', refused)
+}
+
 function actionCommands({ project, createItems, readOnly, gateQueue, now }: CommandContext): PaletteCommand[] {
   if (!project) return []
   const projectId = project.id
@@ -208,14 +215,8 @@ function actionCommands({ project, createItems, readOnly, gateQueue, now }: Comm
       title: 'New session',
       detail: "in the Project's root",
       readOnly: hint,
-      // The same call as "New session" in the sidebar (shell/sidebar/SessionsSection.tsx).
-      run: async () => {
-        const result = await invoke('sessions.new', { projectId })
-        if (!result.ok) return failureReason('sessions.new', result.error)
-        setView('canvas')
-        focusCanvasNode(projectId, result.value.nodeId)
-        return undefined
-      },
+      // As "New session" in the sidebar: the Session opens with the focus in its field (session/new-session.ts).
+      run: () => makeSession({ projectId }),
     },
     {
       id: 'new:product-session',
@@ -223,15 +224,8 @@ function actionCommands({ project, createItems, readOnly, gateQueue, now }: Comm
       title: 'New Product Session',
       detail: "the Product owner's advisor, on Claude Code",
       readOnly: hint,
-      // The same call as "New Product Session" in the sidebar. No Vendor: a Product Session runs on
-      // Claude Code only (main refuses any other). Its Session view is where it is worked with, so
-      // it opens at once rather than only showing the Node on the Canvas.
-      run: async () => {
-        const result = await invoke('sessions.new', { projectId, kind: 'product' })
-        if (!result.ok) return failureReason('sessions.new', result.error)
-        openSession({ nodeId: result.value.nodeId, projectId })
-        return undefined
-      },
+      // As "New Product Session" in the sidebar. No Vendor: a Product Session runs on Claude Code only (main refuses any other).
+      run: () => makeSession({ projectId, kind: 'product' }),
     },
   ]
   for (const item of createItems) {

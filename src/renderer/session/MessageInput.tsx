@@ -24,6 +24,7 @@ import { MASKING_OFF, opensSheet, pieceAt, useInputMasking, useMaskingPreview, t
 import { formatSize } from './attachment-format'
 import { ApartMessages } from './ApartMessage'
 import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
+import { takeFieldFocus } from './field-focus'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
@@ -401,6 +402,11 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     take()
     return usePendingInput.subscribe(take)
   }, [nodeId, setText])
+
+  // A Session the person has just made (new-session.ts): its field takes the focus once it can be written in.
+  useEffect(() => {
+    if (nodeId !== undefined && !disabled && takeFieldFocus(nodeId)) field.current?.focus()
+  }, [nodeId, disabled])
 
   // The field still shows a prompt brought back by ↑/↓ from the history.
   const browsing = at !== null && text === history[at]

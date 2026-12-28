@@ -107,6 +107,30 @@ export class History {
     return this.future.length > 0
   }
 
+  /** The step ⌘Z would undo now. */
+  get latest(): HistoryStep | undefined {
+    return this.past.at(-1)
+  }
+
+  /**
+   * Undoes `step` alone, wherever it stands among the steps done: the Undo of a toast, which names its own action. The
+   * step leaves the history. Resolves to false when it is not there any more or another screen changed its Nodes since:
+   * nothing is sent then. Else to the reason it was refused, or undefined.
+   */
+  undoStep(step: HistoryStep): Promise<string | undefined | false> {
+    const next = this.queue.then(async () => {
+      const at = this.past.indexOf(step)
+      if (at === -1) return false
+      this.past.splice(at, 1)
+      const stale = step.stale?.() === true
+      const error = stale ? false : await step.undo()
+      step.drop?.()
+      return error
+    })
+    this.queue = next.catch(() => undefined)
+    return next
+  }
+
   /** How many steps can be undone now. */
   get size(): number {
     return this.past.length
@@ -598,7 +622,9 @@ export function inverseOf(layout: Layout, op: LayoutOpInput, options: RecordOpti
       const node = nodeOf(layout, id)
       return node === undefined ? [] : [{ id, x: node.x, y: node.y }]
     })
-    return moves.length === 0 ? undefined : { op: 'moveMany', moves }
+    // The undo of a layout command (Tidy up, Arrange by Epic) is no more the user's work with each Node than the command
+    // was: marked as it was, it does not start the archive's clock of every Session again (ADR-0076; worfy-polish ticket 553).
+    return moves.length === 0 ? undefined : { op: 'moveMany', ...(op.arrange === true ? { arrange: true as const } : {}), moves }
   }
   const before = nodeOf(layout, op.id)
   if (before === undefined) return undefined

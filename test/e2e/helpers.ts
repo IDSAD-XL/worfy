@@ -1259,12 +1259,28 @@ const firstOfEach = (lists: Record<string, Rect[]>): Record<string, Rect> => Obj
 
 /**
  * "New session" in the sidebar, then `vendor` in its Vendor picker (worfy-multi-vendor ticket 24):
- * Claude Code by default, which every launch can start (its sign-in is the first-run check's).
+ * Claude Code by default, which every launch can start (its sign-in is the first-run check's). Leaves the window on the
+ * Canvas, at the new Session's Node (toNewSessionNode).
  */
 export async function newSessionOn(window: Page, vendor = 'claude'): Promise<void> {
   await showSidebarSection(window, 'Sessions')
   await window.getByTestId('sidebar-new-session').click()
   await window.locator(`[data-testid="new-session-vendor-option"][data-vendor="${vendor}"]`).click()
+  await toNewSessionNode(window)
+}
+
+/**
+ * A new Session a person made opens in the Session view with the focus in its field (worfy-polish ticket 553). Checks that,
+ * then goes back to the Canvas, centered on its Node by the palette's row of it: most specs go on with that Node.
+ */
+export async function toNewSessionNode(window: Page): Promise<void> {
+  const view = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+  await expect(view.getByRole('textbox', { name: 'Message Session' })).toBeFocused()
+  const nodeId = await view.getAttribute('data-node-id')
+  await window.keyboard.press('ControlOrMeta+k')
+  await window.locator(`[data-testid="palette-option"][data-command="node:${nodeId}"]`).click()
+  await expect(window.getByTestId('command-palette')).toHaveCount(0)
+  await expect(viewButton(window, 'canvas')).toHaveAttribute('aria-pressed', 'true')
 }
 
 /**

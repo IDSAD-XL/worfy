@@ -164,11 +164,16 @@ Vendor Node-а. «New session» отклоняет Vendor, который эта
 **Выбор Vendor-а и вход.** «New session» в sidebar открывает список «New session on», Settings → Vendors хранит вход в
 каждый Vendor, а badge показывает Vendor каждой Session: все три описаны на странице [Vendors](vendors.md).
 
+**Новая Session сразу открывается.** «New session» и «Product Session» в sidebar и их команды в Command palette показывают
+Session view новой Session с фокусом в поле ввода. Её Node, как и раньше, стоит на Canvas. Отказ называет причину там, где
+её просили, — в разделе или в Command palette, — и вид не меняет. Если Вы перешли в другой Project раньше, чем Session
+появилась, Вы остаётесь там, а Session ждёт на своём Canvas. Session, которую запустил Schedule, Autopilot или агент, вид
+не меняет.
+
 **Product Session.** Product Session — Session вида `product`, советник Product owner-а, отдельно от Session-ов
 разработки. Её запускают кнопка «Product Session» в разделе Sessions sidebar, рядом с «New session» под его заголовком, и
 команда «New Product Session» в Command palette. Vendor она не предлагает: Product Session работает только на Claude Code, и
-`sessions.new` отклоняет любой другой Vendor с `Product Session runs on Claude Code only`. Новая Session сразу открывается в
-Session view. Её Node остаётся Session Node на Canvas, с подписью «Product Session» под заголовком, а её имя говорит
+`sessions.new` отклоняет любой другой Vendor с `Product Session runs on Claude Code only`. Её Node остаётся Session Node на Canvas, с подписью «Product Session» под заголовком, а её имя говорит
 «Product Session» там, где у обычной стоит «Session» («New Product Session», пока у её Session нет id). Её экран, её
 ограничения, Mind map, критик и доля принятых советов описаны на странице [Product Session](product-session.md).
 
@@ -438,6 +443,22 @@ Project под своим именем. Клик по такой Session сна�
 истории показывает до 100 прошлых Session-ов, новые сверху, у каждой Show, Resume и источник: worfy, desktop или terminal.
 Show ставит read-only Node на Canvas или переходит к Node, который у Session уже есть. Заголовок — последний custom title,
 затем AI title, затем первый prompt.
+
+**Законченные Session-ы в sidebar.** Под live Session-ами открытого Project-а стоит группа «Finished»: его Session-ы, у
+которых есть Node на Canvas и нет идущего процесса, без Orchestrator-а, последняя писавшая — первой. Строка показывает имя
+и когда Session писала в последний раз, например «3 days ago»; клик открывает её, как строка live Session. Видны первые
+пять, остальные — по «Show N more». Когда законченных нет, нет и группы; «N live» и badge её не считают, а у других
+Project-ов под «All Projects» её нет. Codex thread, который менялся в последние 10 минут, в неё не входит: он может ещё
+работать в своём терминале.
+
+Иконка коробки рядом со строкой — Archive: Session уходит с Canvas, ничего не удаляется, как при Archive на её Node
+([Canvas](canvas.md#node-and-layout), Archive). Это один шаг ⌘Z, а фокус переходит на следующую строку. «Archive all» в
+заголовке группы берёт всех, кого можно, и те строки, которые не показаны, любого возраста, одним шагом ⌘Z и с toast-ом
+«Archived N finished sessions» и Undo. Session, которую автоматический архив оставляет, говорит почему: «kept», «pinned»,
+«Product Session» или «interrupted», если её оборвал перезапуск. Первые две нельзя убрать, пока Вы не снимете Keep или
+закрепление, поэтому их иконка неактивна и говорит об этом; две другие иконка убирает. «Archive all» оставляет Session, у
+которой с перезапуска ждёт сообщение. На экране Linked machine только для чтения каждый Archive неактивен с обычной
+причиной.
 
 **Где запущена Session.** История и view Session только для чтения ([Transcripts](transcripts-and-usage.md)) идут по одному
 правилу. Session, которую worfy ведёт или у которой есть его Node, принадлежит worfy. Ему же принадлежит законченная Session,
@@ -1070,6 +1091,8 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | События, настройки и каналы | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handler-ы | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| Новая Session, которая сразу открывается, фокус в её поле | `src/renderer/session/new-session.ts`, `src/renderer/session/field-focus.ts` |
+| Группа «Finished» в sidebar | `src/renderer/session/finished-sessions.ts`, `src/renderer/session/FinishedSessions.tsx`, `src/renderer/canvas/archive-now.ts` |
 | Project panel и «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work в Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
@@ -1150,6 +1173,7 @@ Session закрывается или останавливается с ошиб
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам;
   `test/unit/session-comment-paths.test.tsx`: каждый путь из Session и обратно с неотправленным комментарием.
+- `test/unit/finished-sessions.test.tsx`: группа «Finished» в sidebar и новая Session, которая сразу открывается.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

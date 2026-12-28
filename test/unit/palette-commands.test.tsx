@@ -13,6 +13,7 @@ import { requestRepack, useRepackRequests } from '../../src/renderer/canvas/sour
 import { rankItems } from '../../src/renderer/find/search-index'
 import { epicNodeId, ticketNodeId } from '../../src/shared/layout/derived'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
+import { takeFieldFocus } from '../../src/renderer/session/field-focus'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { useFirstRun } from '../../src/renderer/shell/first-run-store'
 import { useSettingsWindow } from '../../src/renderer/settings/settings-window'
@@ -281,6 +282,49 @@ describe('palette commands', () => {
       expect(await command!.run()).toContain('Product Session runs on Claude Code only')
       expect(useNavigation.getState().view).toBe('canvas')
       expect(useNavigation.getState().opened['p1']).toBeUndefined()
+    })
+  })
+
+  describe('New session (worfy-polish/553)', () => {
+    /** A preload whose `sessions.new` answers `answer`; what it was asked. */
+    function preload(answer: unknown): unknown[] {
+      const asked: unknown[] = []
+      const globals = globalThis as { worfy?: WorfyBridge }
+      globals.worfy = {
+        invoke: (channel: string, input: unknown) => {
+          if (channel === 'sessions.new') asked.push(input)
+          return Promise.resolve(channel === 'sessions.new' ? answer : { ok: false, error: `no ${channel}` })
+        },
+        on: () => 1,
+        off: () => undefined,
+      } as unknown as WorfyBridge
+      onTestFinished(() => {
+        delete globals.worfy
+        takeFieldFocus('session-new-1')
+        useNavigation.setState({ view: 'canvas', opened: {}, offCanvas: {} })
+      })
+      return asked
+    }
+    const run = () => buildCommands(context()).find((each) => each.id === 'new:session')!.run()
+
+    it('opens the Session view on the new Session and asks its field for the focus; the Canvas is asked for nothing', async () => {
+      const asked = preload({ ok: true, value: { nodeId: 'session-new-1' } })
+      setView('canvas')
+      const focus = useCanvasRequests.getState().focus
+      expect(await run()).toBeUndefined()
+      expect(asked).toEqual([{ projectId: 'p1' }])
+      expect(useNavigation.getState().view).toBe('session')
+      expect(useNavigation.getState().opened['p1']).toEqual({ nodeId: 'session-new-1', projectId: 'p1' })
+      expect(useCanvasRequests.getState().focus).toBe(focus)
+      expect(takeFieldFocus('session-new-1')).toBe(true)
+    })
+
+    it("says main's refusal and leaves the view as it was", async () => {
+      preload({ ok: false, error: 'Codex is not signed in' })
+      setView('canvas')
+      expect(await run()).toContain('Codex is not signed in')
+      expect(useNavigation.getState().view).toBe('canvas')
+      expect(takeFieldFocus('session-new-1')).toBe(false)
     })
   })
 

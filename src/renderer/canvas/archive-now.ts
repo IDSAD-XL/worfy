@@ -4,9 +4,13 @@
 // do (history.ts): one step of ⌘Z, whose undo brings every Node of the batch back. Main takes, at
 // the write and at a redo, only the Nodes the rule still takes: one kept or running again meanwhile
 // stays (src/main/layout/archive.ts, archiveFromScreen).
+//
+// «Archive all» of the sidebar's group Finished (worfy-polish ticket 553) goes the same way for the Sessions the group
+// lists, of any age, and shows the toast of the automatic archive, whose Undo takes back this step alone.
 import { shownReason } from '../../shared/ipc/channels'
 import { invoke } from '../ipc'
-import { applyRecorded, type LayoutChannel } from './history'
+import { showArchived } from './archive-toast'
+import { applyRecorded, historyOf, type LayoutChannel } from './history'
 import { screenChannel } from './useLayout'
 
 /**
@@ -20,4 +24,28 @@ export async function archiveFinishedNow(projectId: string, channel: LayoutChann
   if (!result.ok) return shownReason('layout.archiveCandidates', result.error)
   if (result.value.length === 0) return undefined
   return applyRecorded(projectId, { op: 'archive', batch: crypto.randomUUID(), nodes: result.value.map(({ id, rule }) => ({ id, rule })) }, channel)
+}
+
+/** What «Archive all» says when main takes none of the Sessions: each is kept, pinned, runs again or has a message waiting. */
+export const NOTHING_TO_ARCHIVE = 'Nothing was archived: these Sessions are kept, pinned, running again, or have a message waiting since the restart'
+
+/**
+ * Archives those of `nodeIds`, the finished Sessions the sidebar lists, that main says can go, as one step of the undo
+ * history with a toast. Resolves to the reason when none went, else to undefined.
+ */
+export async function archiveAllFinished(projectId: string, nodeIds: readonly string[], channel: LayoutChannel = screenChannel(projectId)): Promise<string | undefined> {
+  const result = await invoke('layout.archiveCandidates', { projectId, all: true })
+  if (!result.ok) return shownReason('layout.archiveCandidates', result.error)
+  // Only what the person sees in the list: a Session that has finished since is not among them.
+  const listed = new Set(nodeIds)
+  const nodes = result.value.filter(({ id }) => listed.has(id)).map(({ id, rule }) => ({ id, rule }))
+  if (nodes.length === 0) return NOTHING_TO_ARCHIVE
+  const batch = crypto.randomUUID()
+  const history = historyOf(projectId)
+  const before = history.latest
+  const problem = await applyRecorded(projectId, { op: 'archive', batch, nodes }, channel)
+  if (problem !== undefined) return problem
+  const step = history.latest
+  showArchived({ projectId, batch, count: nodes.length }, () => (step === undefined || step === before ? Promise.resolve(false as const) : history.undoStep(step)))
+  return undefined
 }

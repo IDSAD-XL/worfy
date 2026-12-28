@@ -140,6 +140,9 @@ Project-ам, поэтому клик не открывает Project. Когд�
 Badge её rail — число Ready to check в Project-ах, которые показывает switcher: при «All Projects» это число, которое
 считает View button Acceptance.
 
+**Секция Sessions** показывает live Session-ы, а под ними законченные Session-ы открытого Project-а в группе «Finished», каждую
+с Archive: см. [Session](sessions.md#session). «New session» и «Product Session» сразу открывают новую Session.
+
 В группе другого Project-а Session показывает имя, которое ей даёт Claude Code, иначе «Session <id>», и «terminal» или
 «desktop». Canvas того Project-а не читается, поэтому его Session-ы worfy там не помечены «worfy». «New session», «Product
 Session» и History работают с открытым Project-ом.
@@ -717,6 +720,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 
 - Process gate queue: только на Machine, которой Profile даёт роль `serve` в cross-machine gate. В её подробностях число
   ждущих PR и возраст самого старого.
+- New session и New Product Session: новая Session открывается в Session view с фокусом в поле ввода
+  ([Session](sessions.md#session)).
 - Run wave и Ship ticket: только там, где у Epic frame или Ticket-а есть эта кнопка.
 - Open changes `<epic>/<NN>`: для Ticket-а с веткой worktree, строкой `Branch:` или в работе, с Ticket-ом в подробностях.
   Строка открывает [вид Changes](changes.md#the-changes-view) Ticket-а во всё окно, как кнопка Changes карточки;
