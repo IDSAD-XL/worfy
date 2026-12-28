@@ -262,6 +262,18 @@ export async function sendMessage(text: string): Promise<boolean> {
   return result.ok
 }
 
+/** Stop: the answer `messageId` ends as it is (worfy-polish ticket 558). One that ended meanwhile is no refusal. */
+export async function stopAnswer(messageId: string): Promise<void> {
+  const result = await once(messageId, () => invoke('assistant.stop', { messageId }))
+  if (result?.ok === false) refused('Stop', result.error)
+}
+
+/** Takes back the person's message that waits for its turn; one whose turn came goes on, and the chat shows it. */
+export async function unsendMessage(messageId: string): Promise<void> {
+  const result = await once(messageId, () => invoke('assistant.unsend', { messageId }))
+  if (result?.ok === false) refused('Remove', result.error)
+}
+
 /** New chat: the user's next message begins a new conversation (worfy-polish 371). */
 export async function newChat(): Promise<void> {
   const result = await once('chat', () => invoke('assistant.newChat'))

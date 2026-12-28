@@ -32,8 +32,11 @@ import {
   assistantShown,
   assistantSnooze,
   assistantStart,
+  assistantSteps,
+  assistantStop,
   assistantSummary,
   assistantUndo,
+  assistantUnsend,
   assistantWaiting,
 } from '../../shared/ipc/assistant'
 import { HOME_ROUTES, type AssistantChannel, type HomeOp } from '../../shared/ipc/assistant-home-view'
@@ -54,7 +57,7 @@ import { clientOf, onPageGone, type Client, type NavigatingClient } from '../cli
 import { isRemoteCall } from '../link/caller'
 import { defineHandler, emit, type HandlerModule, type InvokeHandler } from './index'
 
-type Forward = Pick<HomeForward, 'home' | 'view' | 'trouble' | 'subscribe' | 'do' | 'summary'>
+type Forward = Pick<HomeForward, 'home' | 'view' | 'trouble' | 'subscribe' | 'do' | 'steps' | 'summary'>
 
 /** `handler` as it answers on the Machine where the Assistant does not work, too. */
 function routed(handler: InvokeHandler, forward: () => Forward): InvokeHandler {
@@ -152,6 +155,10 @@ export function assistantHandlers(
       section().newChat()
       return {}
     }),
+    defineHandler(assistantStop, ({ messageId }) => ({ stopped: section().stopAnswer(messageId) })),
+    defineHandler(assistantUnsend, ({ messageId }) => ({ removed: section().unsend(messageId) })),
+    // The answers of the home are on its screen, so its steps are asked for there.
+    defineHandler(assistantSteps, async (asked) => (forward().home() === null ? { strips: await section().stepsOf(asked.messageIds, asked.index) } : forward().steps(asked))),
     defineHandler(assistantAnswer, ({ requestId, optionId }) => ({ answered: section().answerQuestion(requestId, optionId) })),
     defineHandler(assistantWaiting, (_input, { event }) => {
       if (!isRemoteCall(event)) return section().waiting()

@@ -113,7 +113,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     }
   }
 
-  const { summary, usage, cardBacklog, compacting, questions = [] } = view
+  const { summary, usage, cardBacklog, compacting, questions = [], work } = view
   const { shown } = summary.text
   return {
     on: view.on,
@@ -138,6 +138,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     workHours: view.workHours,
     ...(cardBacklog === undefined ? {} : { cardBacklog }),
     ...(compacting === undefined ? {} : { compacting }),
+    // Kept and shown without its secrets here too (../window/steps.ts).
+    ...(work === undefined ? {} : { work: { messageId: work.messageId, first: work.first, events: work.events } }),
     // What is asked, a command as it is, stays here: only this Machine answers it.
     ...(questions.length === 0 ? {} : { asks: questions.length }),
   }
@@ -199,6 +201,8 @@ export function turnInput(op: HomeOp, input: unknown, names: Names): unknown {
     case 'dismissProposal':
     case 'send':
     case 'newChat':
+    case 'stop':
+    case 'unsend':
     case 'apply':
     case 'undo':
     case 'summary':

@@ -325,8 +325,8 @@ export const assistantViewSchema = z.object({
   compacting: z.boolean().optional(),
   /** What Claude Code asks before it goes on with an answer in the chat (worfy-polish ticket 556); absent: nothing. */
   questions: z.array(permissionRequestEvent).optional(),
-  /** The steps of the answer under way (worfy-polish ticket 558); absent before its first one. */
-  work: chatStripSchema.optional(),
+  /** The steps of the answer under way (worfy-polish ticket 558); absent before its first one, and when this worfy does not know one of them. */
+  work: chatStripSchema.optional().catch(undefined),
   /**
    * The Assistant works on the other Machine of a pair, and so many questions of its chat wait there. Only that Machine
    * answers them, so what is asked stays there too.

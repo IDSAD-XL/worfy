@@ -182,9 +182,8 @@ export function ChangesCard({ card }: { card: ChangeCardView }): ReactElement {
     return (
       <div className="w-asst-changes__ready" data-testid="assistant-changes" data-card-id={card.id} data-state={card.state}>
         {card.notice === null ? null : <p className="w-asst-changes__notice">{card.notice}</p>}
-        <NewScheduleCard proposal={{ id: card.id, title: only.title, why: '' }} fields={only.schedule} clicks={{ accept: (fields) => acceptCard(card, fields), dismiss: () => void dismissCard(card.id).then(setRefused), filled, keepFilled: keepFilledCard }} />
+        <NewScheduleCard proposal={{ id: card.id, title: only.title, why: '' }} fields={only.schedule} clicks={{ accept: (fields) => acceptCard(card, fields), dismiss: () => void dismissCard(card.id).then(setRefused), filled, keepFilled: keepFilledCard, correct: <Correction cardId={card.id} onRefused={setRefused} /> }} />
         <Refusal text={refused} />
-        <Correction cardId={card.id} onRefused={setRefused} />
       </div>
     )
   }

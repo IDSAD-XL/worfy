@@ -7,12 +7,13 @@
 //   and a long answer holds no wake. Both write the memory file and the journal of actions, each write whole and at once
 //   over what the file holds then (duties/memory.ts, actions/journal.ts).
 //   The first message of a wake (wakePrompt, prompt.ts) is main's: why it woke, the items handed over as the short
-//   records `worfy-app` lists them by (worfy-polish ticket 164: their text only as outside-text objects, data; the whole item through items_list with ids), the open items worfy cannot check again itself
-//   (worfy-polish 172) and the memory file as data within its size (memoryForPrompt). What it answers is told to the Chat
-//   too. Each call is noted in the usage ledger (ticket 05): a wake under its id, a message of the user as the
-//   conversation. A wake longer than ASSISTANT_SESSION_TIME_LIMIT_MS is closed, an answer to the user after that long
-//   without a step. stop() closes what runs and drops what is queued behind it: once the user turned the Assistant off,
-//   nothing new runs or spends (ADR-0114, decision 10).
+//   records `worfy-app` lists them by (worfy-polish ticket 164: their text only as outside-text objects, data; the whole
+//   item through items_list with ids), the open items worfy cannot check again itself (worfy-polish 172) and the memory
+//   file as data within its size (memoryForPrompt). What it answers is told to the Chat too. Each call is noted in the
+//   usage ledger (ticket 05): a wake under its id, a message of the user as the conversation. A wake longer than
+//   ASSISTANT_SESSION_TIME_LIMIT_MS is closed, an answer to the user after that long without a step. stop() closes what
+//   runs and drops what is queued behind it: once the user turned the Assistant off, nothing new runs or spends
+//   (ADR-0114, decision 10).
 // - composeAssistant: the Assistant of the app — the decision to wake and the closed list of actions (ticket 08) wired
 //   to the Sessions. An item the closed list did not help with goes to the decision to wake as urgent; the user's
 //   message reaches the Chat through the decision, which counts no wake for it.

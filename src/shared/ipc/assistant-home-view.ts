@@ -1,11 +1,11 @@
 // One screen of the Assistant on both Machines of a pair (worfy-assistant-home ticket 03; ADR-0129). The window of the
 // Machine where the Assistant does not work calls `assistant.*` of its own main as ever; that main passes the calls on to
-// the home of the Assistant by the three channels here (src/main/assistant/home/forward.ts), and the home answers the
+// the home of the Assistant by the channels here (src/main/assistant/home/forward.ts), and the home answers the
 // other Machine of its pair alone (src/main/ipc/assistant-home-view.ts), whatever access another Linked machine has.
 import { z } from 'zod'
 import { assistantViewSchema, windowProposalSchema } from '../assistant/window'
-// Brings the channels of `assistant.*` into the contract that HOME_ROUTES is held to.
-import type {} from './assistant'
+// It also brings the channels of `assistant.*` into the contract that HOME_ROUTES is held to.
+import { assistantSteps } from './assistant'
 import { eventChannel, invokeChannel, type IpcContract } from './channels'
 
 export type AssistantChannel = Extract<keyof IpcContract, `assistant.${string}`>
@@ -27,11 +27,15 @@ export const HOME_ROUTES = {
   'assistant.start': 'do',
   'assistant.send': 'do',
   'assistant.newChat': 'do',
+  'assistant.stop': 'do',
+  'assistant.unsend': 'do',
   'assistant.shown': 'do',
   'assistant.cardClosed': 'do',
   'assistant.apply': 'do',
   'assistant.undo': 'do',
   'assistant.summary': 'do',
+  // By `assistantHome.steps`: seen with read-only access too, as the answers they are of.
+  'assistant.steps': 'view',
   'assistant.open': 'view',
   'assistant.changed': 'view',
   'assistant.reveal': 'here',
@@ -78,6 +82,9 @@ export const assistantHomeOpen = invokeChannel('assistantHome.open', z.void(), s
 /** The screen after a change, once a second at most: the last one counts. */
 export const assistantHomeChanged = eventChannel('assistantHome.changed', sentScreenSchema, 'project', 'read')
 
+/** The steps of answers in the chat, asked and answered as `assistant.steps`. */
+export const assistantHomeSteps = invokeChannel('assistantHome.steps', assistantSteps.input, assistantSteps.output, 'project', 'read')
+
 /** One operation of the window there: `input` and `value` are those of the channel `assistant.<op>`, whose schemas hold them. */
 export const assistantHomeDo = invokeChannel('assistantHome.do', z.object({ op: z.enum(HOME_OPS), input: z.unknown().optional() }), z.object({ value: z.unknown() }), 'project', 'write')
 
@@ -85,6 +92,7 @@ declare module './channels' {
   interface IpcContract {
     'assistantHome.open': typeof assistantHomeOpen
     'assistantHome.changed': typeof assistantHomeChanged
+    'assistantHome.steps': typeof assistantHomeSteps
     'assistantHome.do': typeof assistantHomeDo
   }
 }

@@ -1,7 +1,8 @@
-// Handlers of `assistantHome.open` and `.do` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home ticket 03;
-// ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does here. Each asks
-// pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's (`open` is `read`,
-// `do` is `write`). The screen is that of the section, masked and named for the way out (../assistant/home/screen.ts).
+// Handlers of `assistantHome.open`, `.steps` and `.do` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home
+// ticket 03; ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does
+// here. Each asks pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's
+// (`open` and `steps` are `read`, `do` is `write`). The screen is that of the section, masked and named for the way out
+// (../assistant/home/screen.ts).
 //
 // - After each change the caller gets the whole screen, SCREEN_SPACING_MS apart at least and one at a time (Client.deliver),
 //   the last one at the end; the chat in it only when it is another than it got last. The section looks each minute: a
@@ -11,7 +12,7 @@
 //   through errorTextForLinked.
 // - The tab Summary: the caller counts as one window that shows it, until it says it does not, or is gone.
 import { NOT_THIS_MACHINE, type AssistantWindow } from '../assistant/window/view'
-import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, type HomeOp, type SentScreen } from '../../shared/ipc/assistant-home-view'
+import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, type HomeOp, type SentScreen } from '../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
@@ -189,6 +190,10 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
       follower.pause?.()
       rest(client, follower)
       return screenFor(follower)!
+    }),
+    defineHandler(assistantHomeSteps, async ({ messageIds, index }, { event }) => {
+      caller(event)
+      return { strips: await deps.section().stepsOf(messageIds, index) }
     }),
     defineHandler(assistantHomeDo, async ({ op, input }, context) => {
       const client = caller(context.event)

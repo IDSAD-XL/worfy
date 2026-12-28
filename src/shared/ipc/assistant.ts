@@ -15,7 +15,7 @@ import { linkedWaitsSchema } from '../assistant/linked'
 import { checkKindSchema } from '../assistant/schedule/settings'
 import { dutyThresholdSchema } from '../assistant/settings-change'
 import { assistantSettingsViewSchema, checkNowRefusalSchema } from '../assistant/settings-view'
-import { assistantViewSchema, ratingSchema, snoozeChoiceSchema } from '../assistant/window'
+import { assistantViewSchema, chatStripSchema, ratingSchema, snoozeChoiceSchema } from '../assistant/window'
 import { eventChannel, invokeChannel } from './channels'
 
 const id = z.string().min(1).max(1_000)
@@ -78,6 +78,30 @@ export const assistantSend = invokeChannel('assistant.send', z.object({ text: z.
  * above its line. Refused, with the reason, while the Assistant is off.
  */
 export const assistantNewChat = invokeChannel('assistant.newChat', z.void(), z.object({}), 'local')
+
+/**
+ * Stop (worfy-polish ticket 558): the answer `messageId`, under way, ends as it is; the conversation stays, and a message
+ * that waits after it goes on. `stopped` is false when it ended by itself meanwhile, so a late click stops no other.
+ */
+export const assistantStop = invokeChannel('assistant.stop', z.object({ messageId: id }), z.object({ stopped: z.boolean() }), 'local')
+
+/** The user takes back their message that waits for its turn: it leaves the chat unsent. `removed` is false when its turn came. */
+export const assistantUnsend = invokeChannel('assistant.unsend', z.object({ messageId: id }), z.object({ removed: z.boolean() }), 'local')
+
+/** The most answers one call asks the steps of. */
+export const STEPS_MAX = 20
+
+/**
+ * The steps of these answers, kept with the chat, for the strip of icons above each (worfy-polish ticket 558): short, as
+ * the view has those of the answer under way (`work`). With `index`, the number of an event, the step that began with it
+ * alone, whole, of the first answer. One with no steps kept is left out.
+ */
+export const assistantSteps = invokeChannel(
+  'assistant.steps',
+  z.object({ messageIds: z.array(id).min(1).max(STEPS_MAX), index: z.number().int().nonnegative().optional() }),
+  z.object({ strips: z.array(chatStripSchema) }),
+  'local',
+)
 
 /**
  * The person's answer to a question of Claude Code in the chat (`questions` of the view; worfy-polish ticket 556): the id
@@ -189,6 +213,9 @@ declare module './channels' {
     'assistant.start': typeof assistantStart
     'assistant.send': typeof assistantSend
     'assistant.newChat': typeof assistantNewChat
+    'assistant.stop': typeof assistantStop
+    'assistant.unsend': typeof assistantUnsend
+    'assistant.steps': typeof assistantSteps
     'assistant.answer': typeof assistantAnswer
     'assistant.shown': typeof assistantShown
     'assistant.cardClosed': typeof assistantCardClosed

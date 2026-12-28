@@ -17,7 +17,7 @@ import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { type StepKind, type WorkStep } from '../work-strip/steps'
+import type { StepKind } from '../work-strip/steps'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
@@ -42,7 +42,7 @@ import { rowTypes } from './rows/index'
 import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
-import { compactRows, hookFailed, partFacts, partRuns, partTime, sameWork, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
+import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -791,8 +791,11 @@ function AddedRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind
   )
 }
 
-/** A step of a line of icons as its row in «Detailed». `row`: the key of the line, which names the call's parts for find. */
-function PartRow({ part, row, reveal, alone }: { part: WorkPart; row: string; reveal: string | null; alone: boolean }) {
+/**
+ * A step of a line of icons as its row in «Detailed», here and in the chat of the Assistant. `row`: the key of the line,
+ * which names the call's parts for find.
+ */
+export function PartRow({ part, row, reveal, alone }: { part: WorkPart; row: string; reveal: string | null; alone: boolean }) {
   const find = (name: string): string => partId(part.key, name)
   const { item } = part
   return (
@@ -845,21 +848,11 @@ const Work = memo(
     const last = row.parts.at(-1)
     // «Thinking…» of the line is the step of thinking when that came, and an icon of its own until it does.
     const thinks = line?.key.startsWith('thinking') === true
-    const steps = row.parts.map((part): WorkStep => {
-      const facts = partFacts(part)
-      const running = partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking')
-      return {
-        id: part.key,
-        kind: facts.kind,
-        name: facts.name,
-        detail: facts.detail,
-        state: facts.failed ? 'error' : running ? 'running' : 'done',
-        ms: running ? null : partTime(part),
-        error: facts.error,
-        note: facts.approved ? 'auto-approved' : undefined,
-        draw: (alone) => <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />,
-      }
-    })
+    const steps = row.parts.map((part) =>
+      workStepOf(part, partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking'), (alone) => (
+        <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />
+      )),
+    )
     const coming: StepKind | undefined = thinks && last?.item?.kind !== 'thinking' ? 'thinking' : undefined
     const approved = steps.filter((step) => step.note !== undefined).length
     // Which of these can be moved the button itself knows: the first runs, those after it may wait for it.
