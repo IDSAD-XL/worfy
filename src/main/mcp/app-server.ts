@@ -190,8 +190,10 @@ export interface WorfyAppDeps {
   machines(): Promise<readonly AppMachine[]>
   /** This Machine's Projects: the only ones an action or a Prepare may name. */
   projects(): readonly { id: string; name: string }[]
-  /** The items of the attention core, every scope of this Machine. */
+  /** The items of the attention core, every scope of this Machine that can be read. */
   items(): readonly AttentionItem[]
+  /** The Projects the last items() left out, for their items could not be read; null: the Machine's own. None, when absent. */
+  leftOut?(): readonly (string | null)[]
   /** Closes an open item of the attention core by the Assistant, with why (AttentionCore.close; worfy-polish 172). */
   closeItem(item: AttentionItem, why: string): void
   duties: { look(items: readonly AttentionItem[], options?: { countShown?: boolean }): DutyLook }
@@ -564,6 +566,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const shownOf = new Map(shown.map((each) => [each.item.id, each]))
       // With ids, any item of the core: one a wake handed over may be one no duty shows (a Session that ended its turn).
       const own = wanted === null ? shown.map((each) => each.item) : deps.items().filter((item) => wanted.has(publicItemId(item.id)))
+      const leftOut = deps.leftOut?.() ?? []
       const machines = await linkedMachines()
       const listed: ListedItem[] = [
         ...own.map((item): ListedItem => {
@@ -613,6 +616,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
         nextCursor,
         items,
         ...(missing.length === 0 ? {} : { missing }),
+        ...(leftOut.length === 0 ? {} : { notRead: leftOut.map((projectId) => ({ projectId, problem: 'Its items could not be read now: some that wait may be missing here.' })) }),
         linked: machines.map((machine) => ({ machine: machine.name, readOnly: true, problem: machine.problem === null ? null : fromLinked(machine, machine.problem), waiting: machine.items.length })),
       })
       // A page ends at its limit, or before the answer would pass its size; it holds one item at least.
@@ -961,7 +965,7 @@ export async function worfyAppForSession(request: WorfyAppRequest, deps?: WorfyA
  * The app's parts, loaded at the call: they load the attention core and the Autopilot starter, which
  * load much of main.
  */
-async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
+export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
   const [
     { appNow },
     { projectStore },
@@ -983,6 +987,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { appSessionMemory },
     { appLinkedWaits },
     { scheduleStore },
+    { ScopeReads },
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
@@ -1004,7 +1009,9 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/session/app'),
       import('../assistant/window/app'),
       import('../schedules/store'),
+      import('../assistant/core/scope-reads'),
     ])
+  const itemReads = new ScopeReads()
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
     now: appNow,
@@ -1016,8 +1023,9 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     projects,
     items: () => {
       const core = appAttentionCore()
-      return core === null ? [] : [null, ...projects().map((project) => project.id)].flatMap((scope) => core.items(scope))
+      return core === null ? [] : itemReads.all(core, [null, ...projects().map((project) => project.id)])
     },
+    leftOut: () => itemReads.leftOut(),
     closeItem: (item, why) => {
       const core = appAttentionCore()
       if (core === null || core.close(item.projectId, item.id, { by: 'assistant', why }) === null) throw new Error(`The item could not be closed: the attention core is not running or the item is no longer open`)

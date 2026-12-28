@@ -23,10 +23,20 @@ const stand = vi.hoisted(() => ({
   shown: [] as unknown[],
   sent: [] as string[],
   looks: 0,
+  /** The Project whose items cannot be read (worfy-polish ticket 519). */
+  unreadable: null as string | null,
   /** What the duties read a Session's Limits wait with (Duties.useWaits). */
   waitOf: null as ((sessionId: string) => unknown) | null,
 }))
-vi.mock('../../src/main/assistant/core/app', () => ({ appAttentionCore: () => ({ items: () => [], subscribe: () => () => undefined }) }))
+vi.mock('../../src/main/assistant/core/app', () => ({
+  appAttentionCore: () => ({
+    items: (scope: string | null) => {
+      if (scope !== null && scope === stand.unreadable) throw new Error('EACCES: permission denied')
+      return []
+    },
+    subscribe: () => () => undefined,
+  }),
+}))
 vi.mock('../../src/main/assistant/duties/app', () => ({
   appDuties: () => ({
     look: () => {
@@ -67,6 +77,7 @@ beforeEach(() => {
   stand.shown = [ITEM]
   stand.sent = []
   stand.looks = 0
+  stand.unreadable = null
 })
 
 afterEach(() => {
@@ -95,6 +106,16 @@ describe('the closed list of the app and the pause of a Project', () => {
 })
 
 describe('the closed list of the app and the duties', () => {
+  it('a Project whose items cannot be read stops neither an action nor the pass of main (worfy-polish ticket 519)', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stand.unreadable = PROJECT
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    expect(appClosedList()?.check({ action: 'wake-orchestrator', itemId: 'item-1', by: 'user' })).toBeNull()
+    expect(warned.mock.calls.filter(([message]) => String(message).includes(`the items of ${PROJECT} could not be read`))).toHaveLength(1)
+    warned.mockRestore()
+  })
+
   it("the duties read the app's Limits waits while it runs, and none after its stop (worfy-polish ticket 425)", async () => {
     const { appLimitsWaits, startClosedList } = await import('../../src/main/assistant/actions/app')
     stop = startClosedList({ power: { on: () => undefined } as never })

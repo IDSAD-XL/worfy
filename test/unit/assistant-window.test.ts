@@ -403,6 +403,61 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     stop()
   })
 
+  it('a Project whose items cannot be read costs the section nothing else, and what is kept of them stays (worfy-polish 519)', () => {
+    const log = vi.fn()
+    let broken = false
+    const file = memoryWindowState()
+    const w: World = world({}, { log, store: file, core: () => ({ items: (scope) => (broken && scope === SHOP ? raise() : w.core.items(scope)), mark: (scope, id, state) => w.core.mark(scope, id, state), subscribe: (listener) => w.core.subscribe(listener) }) })
+    const raise = (): never => {
+      throw new Error('assistant-items.json: EACCES')
+    }
+    const [own, shop] = [w.core.ingest(question())!, w.core.ingest(runStopped())!]
+    w.window.cardClosed([{ id: shop.id }])
+    w.window.keepNoticed([shop.id])
+    broken = true
+    expect(w.window.view().items.map((item) => item.id)).toEqual([own.id])
+    expect(w.window.openItems().map((item) => item.id)).toEqual([own.id])
+    w.window.cardClosed([{ id: own.id }])
+    w.window.keepNoticed([own.id])
+    expect(log).toHaveBeenCalledTimes(1)
+    broken = false
+    expect(w.window.view().items.map((item) => [item.id, item.cardSeen])).toEqual(expect.arrayContaining([[own.id, true], [shop.id, true]]))
+    expect(w.window.noticed()).toEqual([shop.id, own.id])
+  })
+
+  it('an answer the file of the section does not take ends the wait in the chat all the same (worfy-polish 519)', async () => {
+    const file = memoryWindowState()
+    let full = false
+    const log = vi.fn()
+    const w = world({}, { log, store: { read: () => file.read(), write: (state) => (full ? raise() : file.write(state)) } })
+    const raise = (): never => {
+      throw new Error('no space')
+    }
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'answered', text: 'Two wait.' }) }
+    w.window.send('What waits?')
+    full = true
+    // The windows hear of it: they draw the view anew only then.
+    const drawn: unknown[] = []
+    w.window.subscribe(() => drawn.push(w.window.view().conversation.map(({ text, state }) => [text, state])))
+    await vi.waitFor(() => expect(drawn.at(-1)).toEqual([['What waits?', 'done'], ['Two wait.', 'done']]))
+    expect(log).toHaveBeenCalledTimes(1)
+    // So does the text of a wake: its items count as told.
+    w.window.noteWakeRun({ reason: 'morning', outcome: 'answered', text: 'Good morning.' })
+    await vi.waitFor(() => expect(drawn.at(-1)).toContainEqual(['Good morning.', 'done']))
+    full = false
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'answered', text: 'A Run stopped.' })
+    expect(file.read().conversation.map((message) => message.text)).toEqual(['What waits?', 'Two wait.', 'Good morning.', 'A Run stopped.'])
+  })
+
+  it('the Chat says that the wakes break: which item, with its words as they are, or that they all do', () => {
+    const w = world()
+    const item = w.core.ingest({ ...question(), text: 'Fix the `cut` [link](https://example.com)' })!
+    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId } })
+    w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: null })
+    const texts = w.window.view().conversation.map((message) => message.text)
+    expect(texts).toEqual([expect.stringContaining('tell you of `` Fix the `cut` [link](https://example.com) ``.'), expect.stringContaining('tell you of one item.'), expect.stringContaining('several times in a row')])
+  })
+
   it('a disk that refuses the file of the section keeps no item asleep, and nobody else from hearing of the event', () => {
     const file = memoryWindowState()
     let full = false

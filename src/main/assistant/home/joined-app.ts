@@ -10,6 +10,7 @@ import { readAgain, readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
 import { removeFile } from '../../storage/remove'
 import { appAttentionCore } from '../core/app'
+import { ScopeReads } from '../core/scope-reads'
 import type { WindowCore } from '../window/view'
 import { shownAccess } from './access'
 import { appAssistantHome } from './app'
@@ -80,9 +81,19 @@ export function appJoinedProjects(): JoinedProject[] {
   return joinedProjects(projectStore().list(), appPartnerItems(), partner !== undefined && appLinkTo(partner).access === 'all')
 }
 
-/** Every item of both Machines. */
+const reads = new ScopeReads()
+
+/** Every item of both Machines, but for those of a Project whose file cannot be read now. */
 export function appJoinedItems(core: Pick<WindowCore, 'items'>): ReturnType<WindowCore['items']>[number][] {
-  return [null, ...appJoinedProjects().map((project) => project.id)].flatMap((scope) => core.items(scope))
+  return reads.all(core, [null, ...appJoinedProjects().map((project) => project.id)])
+}
+
+/** Whether the last appJoinedItems() left out a Project whose file could not be read. */
+export const appJoinedUnread = (): boolean => reads.leftOut().length > 0
+
+/** Whether an item may be old, or missing from appJoinedItems() though it is there. */
+export function appJoinedAway(core: Pick<Required<WindowCore>, 'away'>, id: string): boolean {
+  return core.away(id) || reads.missed(id)
 }
 
 /** Whether the Assistant of the pair works on the other Machine, or it is not known yet whether it does. */

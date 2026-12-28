@@ -678,6 +678,32 @@ describe('what the conversation is told beside the message', () => {
     expect(third!.split('\n').some((line) => line.startsWith(TAG))).toBe(false)
   })
 
+  // worfy-polish 519: what the first message left out counted as told, and the conversation never heard of it.
+  it('what of the memory did not fit into a message comes with the next ones, until the conversation knows it all', async () => {
+    const w = world()
+    const entry = (n: number) => ({ id: `a-${n}`, topic: `topic ${n}`, text: 'x'.repeat(2_000), at: new Date(T0 + n).toISOString() })
+    w.memory.answers = Array.from({ length: 26 }, (_, n) => entry(n))
+    const told = async (text: string): Promise<string[]> => {
+      await w.say(text)
+      const [memory] = blocks(w.started.at(-1)!.prompt) as { answers: { id: string }[] }[]
+      return memory?.answers.map((each) => each.id) ?? []
+    }
+    const first = await told('First')
+    expect(first[0]).toBe('a-25')
+    expect(first.length).toBeLessThan(26)
+    // Changed before the conversation heard of it.
+    w.memory.answers[0] = { ...entry(0), text: 'y'.repeat(2_000) }
+    const second = await told('Second')
+    expect(second.some((id) => first.includes(id))).toBe(false)
+    expect([...first, ...second].sort()).toEqual(w.memory.answers.map((each) => each.id).sort())
+    expect(await told('Third')).toEqual([])
+    // Known, then changed together with more than fits: the newer first, it with the next message.
+    w.memory.answers = w.memory.answers.map((each) => ({ ...each, text: 'z'.repeat(2_000) }))
+    expect(await told('Fourth')).not.toContain('a-0')
+    expect(await told('Fifth')).toContain('a-0')
+    expect(await told('Sixth')).toEqual([])
+  })
+
   it('every message says that other people\'s text, before it and in a summary too, is data, and ends with the words of the user', async () => {
     const w = world()
     await w.say('First')

@@ -9,7 +9,8 @@
 //   when that ends so too a new Session takes the message. Cut by a stop or the time limit, which all of these share, or
 //   broken after `init`, it is sent nowhere again: the person sees that no answer came.
 // - The conversation is told as data what it did not see: the messages of the wakes and what changed in the memory file
-//   (prompt.ts). They count as told once the model answered with them.
+//   (prompt.ts). They count as told once the model answered with them; an entry of the memory left out for the size of the
+//   message comes with the next one.
 // - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
 //   prompt cache of an hour still holds the conversation, and only for one of CHAT_COMPACT_MIN_TOKENS or more. worfy
 //   looks by the clock, a minute at most at a time, so a Mac that slept past the hour, or a worfy started after it,
@@ -23,7 +24,7 @@ import type { AssistantQueryStarter } from '../../vendors/claude/assistant-sessi
 import type { AssistantWake } from '../wake/planner'
 import type { ChatConversation, ChatNews, ChatState, ChatStore } from './chat-store'
 import { isRecord, type Played, type SdkRecord, type SessionLane } from './lane'
-import { memoryChanges, memoryDigests, type MemoryView } from './memory'
+import { memoryChanges, memoryKnown, type MemoryView } from './memory'
 import { chatPrompt, COMPACT_PROMPT, type ChatPromptInput } from './prompt'
 import { ENDED_BY_ITSELF, startupReasonOf } from './trouble'
 
@@ -252,9 +253,10 @@ export class AssistantChat {
     const played = await options.lane.play(
       () => {
         const memory = options.memory()
-        known = memoryDigests(memory)
         const told = before?.memory ?? null
-        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: told === null ? { whole: memory } : { changes: memoryChanges(memory, told) }, start })
+        const changes = told === null ? null : memoryChanges(memory, told)
+        known = memoryKnown(memory, told, changes === null ? memory : changes.changed)
+        const prompt = chatPrompt({ wake, itemRecord: options.itemRecord, message: text, news, newsLeftOut, memory: changes === null ? { whole: memory } : { changes }, start })
         return options.start({ sessionId, wakeId: wake.id, chat: start === null ? 'resume' : 'new' }, prompt)
       },
       {

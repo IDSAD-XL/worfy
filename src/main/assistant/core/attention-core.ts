@@ -100,6 +100,8 @@ const glueOfMessage = (message: SourceMessage): Glue => {
   return { same, apart: (item) => !same(item) }
 }
 
+/** The scope in the ids of its items: `<scope>|<subject>|…`. */
+export const scopeName = (scope: string | null): string => scope ?? 'machine'
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
 
 const formats = new Map<string, Intl.DateTimeFormat>()
@@ -117,6 +119,8 @@ export class AttentionCore {
   private readonly scopes = new Map<string | null, AttentionFile>()
   private readonly listeners = new Set<AttentionListener>()
   private readonly takers = new Set<(item: AttentionItem) => void>()
+  /** The scopes that failed at the last tick(), for one line in the log each. */
+  private readonly failing = new Set<string | null>()
   /** How many batch() calls are running; while above 0, a changed scope is only marked in `dirty`. */
   private batching = 0
   private readonly dirty = new Set<string | null>()
@@ -416,7 +420,10 @@ export class AttentionCore {
       try {
         this.raise(scope, now)
         if (this.unwritten.has(scope)) this.write(scope, this.load(scope))
+        this.failing.delete(scope)
       } catch (error) {
+        if (this.failing.has(scope)) continue
+        this.failing.add(scope)
         ;(this.options.log ?? ((message, cause) => console.warn(message, cause)))(`[assistant] the attention core could not look at the conditions of ${scope ?? 'the Machine'}`, error)
       }
     }
@@ -471,7 +478,7 @@ export class AttentionCore {
   }
 
   private fresh(event: Omit<AttentionEvent, 'at'>, at: number, now: number): Omit<AttentionItem, 'events'> {
-    const id = [event.projectId ?? 'machine', event.subject.kind, event.subject.id, event.kind, at].join('|')
+    const id = [scopeName(event.projectId), event.subject.kind, event.subject.id, event.kind, at].join('|')
     return {
       id,
       source: event.source,

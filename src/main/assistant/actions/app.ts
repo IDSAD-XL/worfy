@@ -13,6 +13,7 @@ import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
 import { appAttentionCore } from '../core/app'
+import { ScopeReads } from '../core/scope-reads'
 import { appDuties } from '../duties/app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { onResume } from '../wake/loop'
@@ -61,7 +62,8 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
-  const shown = () => appDuties().look([null, ...projects.list().map((project) => project.id)].flatMap((scope) => core.items(scope)), { countShown: false }).shown
+  const reads = new ScopeReads()
+  const shown = () => appDuties().look(reads.all(core, [null, ...projects.list().map((project) => project.id)]), { countShown: false }).shown
   const waits = new LimitsWaits({
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),

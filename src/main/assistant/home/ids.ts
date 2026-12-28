@@ -155,6 +155,13 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
       ...(state.card === undefined ? {} : { card: { told: byItem(state.card.told) } }),
       ...(state.notices === undefined ? {} : { notices: { told: all(state.notices.told) } }),
     }),
-    wake: (state) => ({ ...state, delivered: byItem(state.delivered), pendingSince: byItem(state.pendingSince), escalated: all(state.escalated) }),
+    wake: (state) => ({
+      ...state,
+      delivered: byItem(state.delivered),
+      pendingSince: byItem(state.pendingSince),
+      escalated: all(state.escalated),
+      ...(state.underWay === undefined ? {} : { underWay: state.underWay.map((wake) => ({ ...wake, items: byItem(wake.items), escalated: all(wake.escalated) })) }),
+      ...(state.again === undefined ? {} : { again: byItem(state.again) }),
+    }),
   }
 }

@@ -654,7 +654,9 @@ describe('a connection that breaks off and comes back', () => {
     const notices = new AssistantNotices({ focused: () => false, show: told, reveal: () => undefined, told: { read: () => world.section.noticed(), write: (ids) => world.section.keepNoticed(ids) } })
     notices.look(world.section.view())
     expect(told).toHaveBeenCalledTimes(1)
-    expect(wakeOf(world.planner.evaluate())?.sort()).toEqual([urgentId, world.id].sort())
+    const woke = world.planner.evaluate()
+    expect(wakeOf(woke)?.sort()).toEqual([urgentId, world.id].sort())
+    world.planner.settle((woke as AssistantWake).id, { answered: true })
     world.section.cardClosed([{ id: world.id }, { id: urgentId }])
 
     // Restarted without the PC, and with it: what the Mac does meanwhile cleans nothing away.

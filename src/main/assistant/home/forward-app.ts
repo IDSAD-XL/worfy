@@ -5,6 +5,7 @@ import { appLinkService, onAppLinkStart } from '../../link/service'
 import { assistantHomeChanged, type SentScreen } from '../../../shared/ipc/assistant-home-view'
 import { projectStore } from '../../projects/store'
 import { appAttentionCore } from '../core/app'
+import { ScopeReads } from '../core/scope-reads'
 import { openTargetOf, NOT_THIS_MACHINE, type StartedThere } from '../window/view'
 import { appAssistantHome } from './app'
 import { HomeForward } from './forward'
@@ -23,6 +24,9 @@ export function appSelf(): { id: string; name: string; build: string } {
 
 let shared: HomeForward | undefined
 
+/** A Project whose items cannot be read now costs only its own. */
+const reads = new ScopeReads()
+
 export function appHomeForward(): HomeForward {
   shared ??= new HomeForward({
     pair: () => {
@@ -34,7 +38,7 @@ export function appHomeForward(): HomeForward {
     call: callOn,
     items: () => {
       const core = appAttentionCore()
-      return core === null ? [] : [null, ...projectStore().list().map((project) => project.id)].flatMap((scope) => core.items(scope))
+      return core === null ? [] : reads.all(core, [null, ...projectStore().list().map((project) => project.id)])
     },
     openOf: (item) => openTargetOf(item, appNodeOf),
     knownAt: () => appPartnerItems().readAt(),
