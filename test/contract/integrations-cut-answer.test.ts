@@ -264,7 +264,7 @@ describe('a call that got no answer for another reason', () => {
   }
 
   it('cut before the headers: the text says the service may have run it', async () => {
-    expect(await answered((response) => cut(response))).toEqual(refused(`Acme: fetch failed${MAY_HAVE_RUN}`))
+    expect(await answered((response) => cut(response))).toEqual(refused(`Acme: No answer from ${new URL(stub.url).host}: UND_ERR_SOCKET${MAY_HAVE_RUN}`))
     expect(ran('cut')).toBe(1)
   }, ms(20_000))
 
@@ -274,19 +274,19 @@ describe('a call that got no answer for another reason', () => {
       response.write('{"jsonrpc":')
       cut(response)
     })
-    expect(got).toEqual(refused(`Acme: terminated${MAY_HAVE_RUN}`))
+    expect(got).toEqual(refused(`Acme: No answer from ${new URL(stub.url).host}: UND_ERR_SOCKET${MAY_HAVE_RUN}`))
   }, ms(20_000))
 
   const because = (cause: object) => (): Promise<Response> => Promise.reject(new TypeError('fetch failed', { cause }))
   const connect = { code: 'ECONNREFUSED', syscall: 'connect' }
-  it.each<[string, boolean, () => Promise<Response>]>([
-    ['nobody listens at the address', false, nobodyListens],
-    ['no address of the host answers', false, because({ code: 'ECONNREFUSED', errors: [connect, connect] })],
-    ['the name of the host is not found', false, because({ code: 'ENOTFOUND', syscall: 'getaddrinfo' })],
-    ['the connection took too long to open', false, because({ code: 'UND_ERR_CONNECT_TIMEOUT' })],
-    ['the network went away with the request out', true, because({ code: 'ECONNRESET', syscall: 'read' })],
-    ['the service was silent for too long', true, because({ code: 'UND_ERR_HEADERS_TIMEOUT' })],
-  ])('%s: the text says it may have run — %s', async (_how, mayHaveRun, failing) => {
+  it.each<[string, boolean, () => Promise<Response>, string]>([
+    ['nobody listens at the address', false, nobodyListens, 'ECONNREFUSED'],
+    ['no address of the host answers', false, because({ code: 'ECONNREFUSED', errors: [connect, connect] }), 'ECONNREFUSED'],
+    ['the name of the host is not found', false, because({ code: 'ENOTFOUND', syscall: 'getaddrinfo' }), 'ENOTFOUND'],
+    ['the connection took too long to open', false, because({ code: 'UND_ERR_CONNECT_TIMEOUT' }), 'UND_ERR_CONNECT_TIMEOUT'],
+    ['the network went away with the request out', true, because({ code: 'ECONNRESET', syscall: 'read' }), 'ECONNRESET'],
+    ['the service was silent for too long', true, because({ code: 'UND_ERR_HEADERS_TIMEOUT' }), 'UND_ERR_HEADERS_TIMEOUT'],
+  ])('%s: the text says it may have run — %s', async (_how, mayHaveRun, failing, code) => {
     await service(() => false)
     const signed: typeof fetch = (input, init) => {
       if (typeof init?.body === 'string' && init.body.includes('"tools/call"')) return failing()
@@ -297,7 +297,7 @@ describe('a call that got no answer for another reason', () => {
     const store = new IntegrationStore(join(root, 'signed'))
     id = store.add({ service: 'custom', label: 'Acme', auth: 'oauth', transport: { kind: 'http', url: stub.url } }).id
     proxy = new IntegrationProxy({ store, oauth: () => ({ fetch: signed }) })
-    expect(await soon((await tool('whoami'))())).toEqual(refused(`Acme: fetch failed${mayHaveRun ? MAY_HAVE_RUN : ''}`))
+    expect(await soon((await tool('whoami'))())).toEqual(refused(`Acme: ${mayHaveRun ? 'No answer from' : 'Could not reach'} ${new URL(stub.url).host}: ${code}${mayHaveRun ? MAY_HAVE_RUN : ''}`))
   }, ms(20_000))
 
   it('an HTTP error whose body has the type of a stream keeps its own text', async () => {

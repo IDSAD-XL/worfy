@@ -285,6 +285,16 @@ describe('what the service says back is scrubbed of the token (review round 2, 2
     for (const secret of [WRONG, API_TOKEN, basic64, HEADER_TOKEN]) expect(JSON.stringify(answers)).not.toContain(secret)
   })
 
+  it('a masked token is told as such, without a request, and signs nobody in (worfy-polish ticket 525)', async () => {
+    const b = bench()
+    const id = await b.add('Stub', 'bearer')
+    const asked = stub.log.length
+    const { status } = (await setSecret(b, id, 'tok-masked\u2026SECRET')) as { status: { state: string; message: string } }
+    expect(status).toEqual({ state: 'error', message: 'The token has a character that cannot be sent: copy it whole, not masked, and put it in again' })
+    expect(stub.log).toHaveLength(asked)
+    expect(b.store.get(id)?.signIn).toBeNull()
+  })
+
   it('a failure to reach the service that names the token shows no token', async () => {
     const integration: Integration = { id: 'unreach1', service: 'custom', label: 'Stub', transport: { kind: 'http', url: stub.url }, auth: 'bearer', headerName: null, signIn: null }
     const failing = (async () => {

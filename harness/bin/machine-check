@@ -69,6 +69,10 @@ function compareVersions(a, b) {
 }
 
 const installCommand = (name) => (WINDOWS ? `winget install ${WINGET_IDS[name]}` : `brew install ${name}`)
+/** What a `brew install` line needs, said where the tool is not there at all. */
+const HOMEBREW = WINDOWS ? "" : "; the command needs Homebrew (brew.sh)"
+/** The git of macOS without the Command Line Tools: a stand-in that names xcode-select or xcrun and exits. */
+const NO_COMMAND_LINE_TOOLS = /\b(?:xcode-select|xcrun)\b/
 const isWindowsAbsolute = (dir) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(dir)
 /** The folders of the PATH on Windows: full paths only, quotes taken off. */
 const windowsPathDirs = () =>
@@ -145,8 +149,9 @@ function tool(name) {
     // On Windows jq is not required: missing or broken, it warns.
     const optional = WINDOWS && name === "jq"
     const status = optional ? "warn" : "fail"
-    if (run.missing) return row(status, NOT_FOUND, optional ? JQ_WINDOWS_HINT : "worfy does not install it: run the command in a terminal", install)
+    if (run.missing) return row(status, NOT_FOUND, optional ? JQ_WINDOWS_HINT : `worfy does not install it: run the command in a terminal${HOMEBREW}`, install)
     if (run.timedOut) return optional ? { ...unanswered(run), status: "warn", hint: JQ_WINDOWS_HINT } : unanswered(run)
+    if (run.code !== 0 && name === "git" && NO_COMMAND_LINE_TOOLS.test(run.stderr)) return row("fail", "git needs the Command Line Tools of macOS", "Run the command in a terminal: macOS opens a window that installs them", "xcode-select --install")
     if (run.code !== 0) return row(status, `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : "Reinstall it", install)
     return row("ok", firstLine(run.stdout))
 }
@@ -154,7 +159,7 @@ function tool(name) {
 function node() {
     const run = runTool("node", ["--version"])
     const install = installCommand("node")
-    if (run.missing) return row("fail", NOT_FOUND, `The Harness scripts need node ${MIN_NODE_MAJOR} or newer`, install)
+    if (run.missing) return row("fail", NOT_FOUND, `The Harness scripts need node ${MIN_NODE_MAJOR} or newer${HOMEBREW}`, install)
     if (run.timedOut) return unanswered(run)
     const found = semver(run.stdout)
     if (run.code !== 0 || found === null) return row("fail", `node --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, "Reinstall it", install)

@@ -31,7 +31,9 @@ const TABLE: Record<string, BrowseAnswer> = {
   },
   'C:\\Users\\someone\\locked': { ok: false, path: 'C:\\Users\\someone\\locked', parent: 'C:\\Users\\someone', reason: 'No permission to read C:\\Users\\someone\\locked' },
   'C:\\Users': { ok: true, path: 'C:\\Users', parent: 'C:\\', truncated: false, folders: [folder('me', 'C:\\Users\\someone')] },
-  'C:\\': { ok: true, path: 'C:\\', parent: null, truncated: false, folders: [folder('Users', 'C:\\Users')] },
+  'C:\\': { ok: true, path: 'C:\\', parent: 'This PC', truncated: false, folders: [folder('Users', 'C:\\Users')] },
+  'This PC': { ok: true, path: 'This PC', parent: null, truncated: false, drives: true, folders: [folder('C:', 'C:\\'), folder('D:', 'D:\\')] },
+  'D:\\': { ok: true, path: 'D:\\', parent: 'This PC', truncated: false, folders: [] },
 }
 
 /** The `path` of every browse M was asked for, in order. */
@@ -88,7 +90,7 @@ const rowNamed = (name: string) => screen.getAllByTestId('folder-row').find((row
 const settled = () => waitFor(() => expect(screen.getByTestId('folder-browser').getAttribute('data-loading')).toBe('no'))
 
 describe('FolderBrowser', () => {
-  it('starts in the home folder of the Machine, goes into a folder and up by `parent`; Up is off at a root', async () => {
+  it('starts in the home folder of the Machine, goes into a folder and up by `parent`; Up is off where nothing is above', async () => {
     await open()
     expect(asked).toEqual([null])
     expect(shownPath()).toBe('C:\\Users\\someone')
@@ -107,9 +109,28 @@ describe('FolderBrowser', () => {
     await waitFor(() => expect(shownPath()).toBe('C:\\Users'))
     fireEvent.click(screen.getByRole('button', { name: 'Up' }))
     await waitFor(() => expect(shownPath()).toBe('C:\\'))
+    fireEvent.click(screen.getByRole('button', { name: 'Up' }))
+    await waitFor(() => expect(shownPath()).toBe('This PC'))
     expect((screen.getByRole('button', { name: 'Up' }) as HTMLButtonElement).disabled).toBe(true)
     // Exactly the paths the answers gave: nothing was parsed or joined on this side.
-    expect(asked).toEqual([null, 'C:\\Users\\someone\\code', 'C:\\Users\\someone', 'C:\\Users', 'C:\\'])
+    expect(asked).toEqual([null, 'C:\\Users\\someone\\code', 'C:\\Users\\someone', 'C:\\Users', 'C:\\', 'This PC'])
+  })
+
+  // worfy-polish ticket 525: the list of drives of a Windows Machine.
+  it('the drives are rows to go into and nothing to choose; a drive is a folder like any other', async () => {
+    const { chosen } = await open()
+    for (const path of ['C:\\Users', 'C:\\', 'This PC']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Up' }))
+      await waitFor(() => expect(shownPath()).toBe(path))
+    }
+    expect(screen.getByRole('list', { name: 'Drives' })).toBeTruthy()
+    expect(rows()).toEqual(['C:', 'D:'])
+    const choose = screen.getByRole('button', { name: 'Choose' }) as HTMLButtonElement
+    expect(choose.disabled).toBe(true)
+    fireEvent.click(within(rowNamed('D:')).getByRole('button'))
+    await waitFor(() => expect(shownPath()).toBe('D:\\'))
+    fireEvent.click(choose)
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('D:\\')
   })
 
   it('hidden folders are not shown until "Show hidden folders" is on', async () => {

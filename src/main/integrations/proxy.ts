@@ -35,6 +35,7 @@
 // The first version passes tools only (the spec's decision 4, confirmed by the owner; the spike of ticket 01 found
 // the stub, Claude and Codex need nothing else): text, images and links to resources as the service gave them.
 import type { ChildProcess } from 'node:child_process'
+import { basename } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { StreamableHTTPClientTransportOptions } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, IntegrationTools, ProjectIntegration } from '../../shared/integrations/types'
@@ -47,7 +48,7 @@ import { integrationOAuth } from './auth/oauth'
 import { CUT_MESSAGE, cutAnswers, RECONNECTION } from './cut-answers'
 import { endServers } from './end-servers'
 import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
-import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
+import { connectionHeaders, couldNotReach, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
 import { keysOf } from './private-parts'
 import type { IntegrationRowFacts } from './rows'
@@ -126,6 +127,13 @@ export function filterTools<T extends ServiceTool>(tools: readonly T[], filter: 
 
 // ── the status ────────────────────────────────────────────────────────────────
 
+/**
+ * What failed under an error status, for the advice of Health check (health.ts): the service gave no answer
+ * (`unreachable`), the command of a local server is not there (`command`), or the service refused the sign-in's access,
+ * HTTP 403 (`access`).
+ */
+export type Trouble = 'unreachable' | 'command' | 'access'
+
 /** What the proxy knows of an Integration: its sign-in, the price of its tools, and the tools no agent sees. */
 export interface IntegrationProxyStatus {
   status: Exclude<IntegrationStatus, { state: 'checking' }>
@@ -133,6 +141,8 @@ export interface IntegrationProxyStatus {
   tools: ToolsCost | null
   /** Tools the last Session's server left out: their full name would pass TOOL_NAME_MAX. */
   hidden: string[]
+  /** What failed, with the status `error`, when the proxy can tell. */
+  trouble?: Trouble | undefined
 }
 
 /** The answer of a tool call that needs a sign-in. */
@@ -168,10 +178,10 @@ export interface IntegrationProxyOptions {
   callTimeoutMs?: number
   /**
    * Told each time an Integration's status changes — signed in, a sign-in needed, an error — and with null when the
-   * status is forgotten (clearStatus): the Health check rows of the Integrations (src/main/integrations/health.ts,
+   * status is forgotten (clearStatus); `trouble` tells what failed, when the proxy can: the Health check rows of the Integrations (src/main/integrations/health.ts,
    * worfy-integrations ticket 09). A listener that throws changes nothing here.
    */
-  onStatus?: (id: string, status: IntegrationProxyStatus['status'] | null) => void
+  onStatus?: (id: string, status: IntegrationProxyStatus['status'] | null, trouble?: Trouble) => void
 }
 
 /** How long a tool call may take: a service's tool may run long, and the agent can cancel it. */
@@ -246,9 +256,10 @@ export type Failure =
    * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
    * `status` — the HTTP status, when the service answered with one; `retryAfterMs` — how long it asked to wait then
    * (`Retry-After`; worfy-jira ticket 04). Neither changes the text a Session sees. `unanswered` — no answer came to a
-   * request that may have reached the service, which may have run it (worfy-polish ticket 544).
+   * request that may have reached the service, which may have run it (worfy-polish ticket 544). `trouble` — why there was
+   * no answer, when known, for the advice of the Health check.
    */
-  | { kind: 'connection'; message: string; refresh?: true; status?: number; retryAfterMs?: number; unanswered?: true }
+  | { kind: 'connection'; message: string; refresh?: true; status?: number; retryAfterMs?: number; unanswered?: true; trouble?: Trouble }
 
 /** What request answers: the service's answer, its secrets hidden, or why there is none. */
 export type IntegrationAnswer = { ok: true; result: McpToolResult } | { ok: false; failure: Failure | { kind: 'timeout' } }
@@ -260,6 +271,22 @@ export function retryAfterMs(header: string | null, now = Date.now()): number | 
   // A date of HTTP starts with the day of the week: Date.parse alone takes «-5» for a year.
   const at = /^[A-Z][a-z]{2}/u.test(text) ? Date.parse(text) : Number.NaN
   return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+}
+
+/** What starts or marks an argument after the program's path, not a folder with a space in its name: an option, a value, an address, a package, a path. */
+const ARGUMENT = /^[-/~]|^[A-Za-z]:|[=@]|:\/\//u
+
+/**
+ * The name of a local server's program, for a person: no folder, and none of the words after it when a whole command
+ * line stands there (`npx some-server <key>`), which may hold a key. A name found on the PATH is the first word; a path
+ * may have spaces in its folders, but of the program's own name only the first word is told, since a key may stand next.
+ */
+function programName(command: string): string {
+  const words = command.trim().split(/\s+/u)
+  if (!/[\\/]/u.test(words[0]!)) return words[0]!
+  const end = words.findIndex((word, index) => index > 0 && ARGUMENT.test(word))
+  const path = (end === -1 ? words : words.slice(0, end)).join(' ')
+  return basename(path.replaceAll('\\', '/')).split(' ')[0]!
 }
 
 /**
@@ -338,7 +365,8 @@ export class IntegrationProxy {
    * a Project turned it on or off, and the Health check rows follow the Projects that have it on.
    */
   retell(id: string): void {
-    this.tell(id, this.statuses.get(id)?.status ?? null)
+    const known = this.statuses.get(id)
+    this.tell(id, known?.status ?? null, known?.trouble)
   }
 
   /**
@@ -353,14 +381,15 @@ export class IntegrationProxy {
   private setStatus(id: string, change: Partial<IntegrationProxyStatus>): void {
     const known = this.statuses.get(id)
     const was = known ?? { status: { state: 'signed-in' }, tools: null, hidden: [] }
-    const next = { ...was, ...change }
+    // What failed goes with its status: a new status without it forgets the old one's.
+    const next = { ...was, ...(change.status === undefined ? {} : { trouble: undefined }), ...change }
     this.statuses.set(id, next)
-    if (change.status !== undefined && (known === undefined || JSON.stringify(known.status) !== JSON.stringify(next.status))) this.tell(id, next.status)
+    if (change.status !== undefined && (known === undefined || JSON.stringify([known.status, known.trouble]) !== JSON.stringify([next.status, next.trouble]))) this.tell(id, next.status, next.trouble)
   }
 
-  private tell(id: string, status: IntegrationProxyStatus['status'] | null): void {
+  private tell(id: string, status: IntegrationProxyStatus['status'] | null, trouble?: Trouble): void {
     try {
-      this.options.onStatus?.(id, status)
+      this.options.onStatus?.(id, status, trouble)
     } catch (error) {
       console.warn(`[integrations] ${id}: a listener of the status failed: ${error instanceof Error ? error.name : 'an error'}`)
     }
@@ -531,7 +560,7 @@ export class IntegrationProxy {
         if (failure.kind === 'expired' && attempt === 0) continue
         const newest = live === null || this.generations.get(id) === live.generation
         if (newest && failure.kind === 'sign-in') this.setStatus(id, { status: { state: 'needs-sign-in' } })
-        if (newest && failure.kind === 'connection') this.setStatus(id, { status: { state: 'error', message: failure.message } })
+        if (newest && failure.kind === 'connection') this.setStatus(id, { status: { state: 'error', message: failure.message }, trouble: failure.trouble ?? (failure.status === 403 ? 'access' : undefined) })
         if (failure.kind !== 'service' && failure.kind !== 'call') console.warn(`[integrations] ${id}: ${failure.kind === 'connection' ? 'the connection failed' : failure.kind === 'sign-in' ? 'sign-in needed' : failure.kind}`)
         return { ok: false, failure }
       }
@@ -641,6 +670,8 @@ export class IntegrationProxy {
     const secrets = this.secretsOf(id)
     const fingerprint = this.fingerprint(id)
     const client = new sdk.Client({ name: 'worfy', version: '1.0.0' }, { capabilities: {} })
+    /** Why the command did not start, when that is known only after its start: on Windows cmd.exe starts first and ends with 1. */
+    let notStarted: Error | undefined
     try {
       if (integration.transport.kind === 'http') {
         const headers = connectionHeaders(this.store, id)
@@ -663,7 +694,7 @@ export class IntegrationProxy {
           if (this.store.get(id) === undefined) throw new IntegrationGone()
           // The process is there before the promise settles: a quit in between must find it.
           const started = start()
-          this.follow(id, transport)
+          this.follow(id, transport, (error) => (notStarted = error))
           await started
         }
         await client.connect(transport)
@@ -672,7 +703,7 @@ export class IntegrationProxy {
       // A server that started but failed `initialize` is not left running; the calls that wait hear of the failure now.
       void client.close().catch(() => undefined)
       // Removed while it opened: its server was ended for that (close).
-      throw this.store.get(id) === undefined ? new IntegrationGone() : error
+      throw this.store.get(id) === undefined ? new IntegrationGone() : (notStarted ?? error)
     }
     const live: Live = { client, secrets, fingerprint, generation, inFlight: 0, retired: false }
     client.onclose = () => {
@@ -720,11 +751,22 @@ export class IntegrationProxy {
       // 404 to a request of an open session: the service forgot it. 404 to `initialize`: nothing answers MCP there.
       if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration', status: 404 }
     }
+    const hidden = [...secrets, ...this.keysOfRecord(id)]
+    const transport = this.store.get(id)?.transport
+    const { syscall, code } = (error instanceof Error ? error : {}) as NodeJS.ErrnoException
+    if (transport?.kind === 'stdio' && syscall?.startsWith('spawn') === true) {
+      const failed = code === 'ENOENT' ? 'was not found' : `could not be started: ${String(code)}`
+      return { kind: 'connection', message: scrubServiceText(`the command "${programName(transport.command)}" ${failed}`, hidden), trouble: 'command' }
+    }
     // Without the «MCP error -32000: » the MCP SDK puts before it. Cut while it opened, no call went out on it.
     if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) {
       return opened ? { kind: 'connection', message: CUT_MESSAGE, unanswered: true } : { kind: 'connection', message: 'the connection to the service was cut while it opened' }
     }
-    const message = scrubServiceText(error instanceof Error ? error.message : String(error), [...secrets, ...this.keysOfRecord(id)])
+    // No answer of the service at all: its host and the code of the system.
+    const sent = opened && !neverSent(error)
+    const unreachable = transport?.kind === 'http' ? couldNotReach(transport.url, error, sent) : null
+    if (unreachable !== null) return { kind: 'connection', message: unreachable, trouble: 'unreachable', ...(sent ? { unanswered: true as const } : {}) }
+    const message = scrubServiceText(error instanceof Error ? error.message : String(error), hidden)
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
     // limit (shared/protocol.js): that request fails, the connection and every other call on it go on.
@@ -732,16 +774,16 @@ export class IntegrationProxy {
     if (error instanceof sdk.McpError && error.code !== -32000 && error.code !== -32001) return { kind: 'service', message }
     const failure: Failure = { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
     // The MCP SDK gives -1 for an answer it could not take: that is no status.
-    if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return opened && !neverSent(error) ? { ...failure, unanswered: true } : failure
+    if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return sent ? { ...failure, unanswered: true } : failure
     const wait = this.waits.get(id)
     return { ...failure, status: error.code, ...(wait === undefined ? {} : { retryAfterMs: wait }) }
   }
 
   /**
    * Keeps the process of the stdio server of Integration `id` that just started in `servers` until it is over, and has
-   * whatever closes its connection, the MCP SDK included, end it (endServer).
+   * whatever closes its connection, the MCP SDK included, end it (endServer). `onError` is told that it did not start.
    */
-  private follow(id: string, transport: { close(): Promise<void> }): void {
+  private follow(id: string, transport: { close(): Promise<void> }, onError: (error: Error) => void): void {
     // The SDK gives the pid alone, and only until close(); whether that pid is still the server's, only its ChildProcess tells.
     const server = (transport as { _process?: ChildProcess })._process
     if (server === undefined) return
@@ -749,6 +791,7 @@ export class IntegrationProxy {
     transport.close = () => this.endServer(server, close)
     this.servers.set(server, { id, close: transport.close })
     server.once('close', () => this.servers.delete(server))
+    server.once('error', onError)
   }
 
   /**

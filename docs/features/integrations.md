@@ -167,7 +167,7 @@ Under «worfy integrations» each Integration of the Project has a row:
   above the rows says that All lets a work Integration reach a personal account too. When All ticked takes a Vendor's
   line away, the focus goes to On in of the same row.
 - **«…»**: Test (asks the service for the tools again; at `Sign-in needed` only while a token is kept, see below), Rename (the label changes on the whole Machine), Re-sign in
-  and Sign in in a worfy window (only for an Integration that signs in through the service's page), Sign out, Disable or Enable in this Project, and
+  and Sign in in a worfy window (only for an Integration that signs in through the service's page), New token… (only for one that signs in with a token, at any status), Sign out, Disable or Enable in this Project, and
   Remove from Machine…, which asks first when another Project has the Integration on, and then takes it out of every
   Project of the Machine.
 
@@ -226,7 +226,7 @@ under them «Used in» (the Projects that use it), On in and Accounts; Remove as
 the service answered to an error stands on a line of its own. The status is the one a Project's section shows, as far as
 worfy knows it without asking the service: a sign-in refused or an error met in a Session stands here too. An Integration that signs in through the service's page and
 needs a sign-in or has an error has Sign in too, through the first Project that uses it, with the lines of
-[a sign-in that goes on](#a-sign-in-that-goes-on). One no Project uses shows «Not used in any
+[a sign-in that goes on](#a-sign-in-that-goes-on). One that signs in with a token has New token… in the same two states. One no Project uses shows «Not used in any
 Project»; one on in all Projects shows «All Projects» and names those that turned it off. On in and Accounts work as in
 a Project's section, with the same hint once above the rows; an Integration none of the Machine's accounts is allowed for
 says «Not available to any account: tick one under Accounts.» Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
@@ -249,8 +249,8 @@ buttons still work on this Machine, and the sign-in opens here.
   that sends nothing at all for 5 minutes counts as a cut connection. When the connection to
   the service is cut before the answer, the agent hears of it at once: «<label>: the connection to the service was cut
   before its answer. The service may have run the call all the same: check before you repeat it.» The second sentence
-  stands after every such failure, `fetch failed` and `terminated` too, but for a request that surely never went out:
-  the host was not found, refused the connection or took too long to open it.
+  stands after every such failure, «No answer from <host>: <code>» too, but for a request that surely never went out —
+  the host was not found, refused the connection or took too long to open it —, which says «Could not reach <host>: <code>».
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
@@ -281,9 +281,18 @@ its own rules for errors.
 #### Health check
 
 Health check has a non-critical row per enabled Integration of each Project whose sign-in the service refused or that
-failed: «<label>: sign-in needed» or «<label>: <the service's text>», tokens hidden. A row of an Integration that signs in
-through the service's page has Sign in; the others say to put in a new token in Project settings → Integrations. Turning
-the Integration off in a Project takes that Project's row away at once, and turning it on in another gives that one a
+failed: «<label>: sign-in needed» or «<label>: <what failed>», tokens hidden. What failed is said by its true reason:
+
+| What failed | The text | What the row says to do |
+|---|---|---|
+| The service refused the sign-in | «sign-in needed» | Sign in, for an Integration that signs in through the service's page; a new token otherwise |
+| No answer: no network, a wrong address, a connection that was lost | «Could not reach <host>: <code>» or «No answer from <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
+| The command of a local server is not there | «the command "<name>" was not found»: the program alone, `npx` of a whole line typed as the command | Install it, or add the Integration again with another command |
+| The token has a character a header does not take: a masked copy, a letter of another alphabet | «The token has a character that cannot be sent: copy it whole, not masked, and put it in again»; no request is sent | As for anything else: «New token…» |
+| The service does not let the token in (HTTP 403) | The service's text | Another token, with «New token…» |
+| Anything else | The service's text | Test again; then Sign in, or «New token…» if the service refuses the token |
+
+No text carries a key of the Integration's address, nor its user and password. Turning the Integration off in a Project takes that Project's row away at once, and turning it on in another gives that one a
 row. A sign-in that works again, or a Remove, takes the rows away.
 
 #### On a Linked machine

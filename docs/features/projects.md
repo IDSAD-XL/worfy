@@ -192,8 +192,12 @@ of each Vendor the step is not shown, and nothing else changes.
    | A subfolder or a linked worktree of a repository | Its repository root is taken, and a notice says so |
    | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted, and neither is a linked worktree: it is part of its repository |
    | Outside git, with one repository | Refused: choose that repository itself |
-   | Outside git, without repositories | Refused, with the reason |
+   | Outside git, without repositories | Refused, with the reason; `git init` in a folder makes it a repository |
+   | git could not read it: it belongs to another user, it is a worktree whose repository is gone, git is not installed or gave no answer within 5 s | Refused with git's own words, the command git gives included, and never called "not a git repository". In a folder over several repositories the dialog lists such a repository apart, with the reason, and connects the others; with fewer than two others the folder is refused with that reason |
    | The Harness could not answer whether it knows the folder | Refused, with the reason. The folder is not treated as new |
+
+   git runs here with the environment First run checks it in. When it is not found there, worfy reads that environment
+   again, so git installed a moment ago works without a restart of worfy.
 
    When the profile script is missing and the Harness step would stop the dialog anyway, the folder does go on, and that
    step says what to do.

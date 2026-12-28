@@ -6,7 +6,8 @@
 //
 // Paths are in the form of the other Machine's OS. This screen never parses, joins or rewrites one:
 // it only goes on by `path` and `parent` of an answer and chooses `path` as it came, so it works
-// with a Machine on another OS (`C:\Users\you` passes as it is).
+// with a Machine on another OS (`C:\Users\you` passes as it is). Above a drive of a Windows Machine
+// stands the list of its drives (`drives`): a row goes into a drive, and there is nothing to choose.
 //
 // A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc
 // and its backdrop. Opened from the "Add project" dialog (ConnectProject.tsx) for the Workflow
@@ -112,7 +113,7 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
 
   const folders = answer?.ok === true ? answer.folders.filter((folder) => showHidden || !folder.hidden) : []
   const hiddenCount = answer?.ok === true ? answer.folders.filter((folder) => folder.hidden).length : 0
-  const canChoose = answer?.ok === true && failure === null && !loading
+  const canChoose = answer?.ok === true && answer.drives !== true && failure === null && !loading
   const parent = failure === null ? (answer?.parent ?? null) : null
 
   let content
@@ -135,10 +136,10 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
       <>
         {folders.length === 0 ? (
           <p style={styles.muted} data-testid="folder-browser-empty">
-            {hiddenCount > 0 ? 'Only hidden folders here' : 'No folders here'}
+            {answer.drives === true ? 'No drive answered' : hiddenCount > 0 ? 'Only hidden folders here' : 'No folders here'}
           </p>
         ) : (
-          <ul style={styles.list} aria-label="Folders">
+          <ul style={styles.list} aria-label={answer.drives === true ? 'Drives' : 'Folders'}>
             {folders.map((folder) => (
               <li key={folder.path} data-testid="folder-row" data-hidden={folder.hidden ? 'yes' : 'no'} title={folder.path}>
                 <ListRow

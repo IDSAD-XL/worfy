@@ -562,10 +562,7 @@ export function appSaveSignal(): SaveSignal {
     projectRoot: async (projectId) => (await import('../projects/store')).projectStore().get(projectId).path,
     layout: async (root) => (await import('../workflow/folder')).projectLayouts().get(root),
     // The login shell's environment: `git status` and `hash-object` start the clean filters of the repository (git-lfs).
-    git: async (args) => {
-      const [{ runGit }, { harnessScriptEnv }] = await Promise.all([import('../projects/store'), import('../harness/script-env')])
-      return runGit(args, await harnessScriptEnv())
-    },
+    git: async (args) => (await import('../projects/store')).runGitAsChecked(args),
     unattended: async (projectId) => (await import('../agent/app-orchestrators')).sharedOrchestrators().isUnattended(projectId),
     send: async (projectId, text) => {
       const [{ sharedOrchestrators }, { sharedRegistry }] = await Promise.all([import('../agent/app-orchestrators'), import('../agent/app-registry')])

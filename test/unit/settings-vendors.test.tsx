@@ -143,7 +143,7 @@ describe('Settings → Vendors', () => {
     expect(await lineOf('claude', 'vendor-signed-out')).toBe('Not signed in. worfy needs Claude Code for its Sessions.')
     fireEvent.click(await buttonOf('claude', 'Sign in to Claude Code'))
     main.finishLogin({ ok: true, value: { connections: null, command: 'claude' } })
-    expect(await lineOf('claude', 'vendor-terminal-hint')).toBe('Run claude in a Terminal Node and sign in there, then check again.')
+    expect(await lineOf('claude', 'vendor-terminal-hint')).toBe('Run claude in a terminal, your own or a Terminal Node, and sign in there, then check again. If the terminal does not know claude, install Claude Code first: claude.com/claude-code.')
     main.account.claude = ok([CLAUDE])
     fireEvent.click(await buttonOf('claude', 'Check again'))
     expect(await lineOf('claude', 'vendor-account')).toBe('Signed in: me@example.com · Claude Max')
@@ -155,7 +155,7 @@ describe('Settings → Vendors', () => {
     await renderSection()
     fireEvent.click(await buttonOf('claude', 'Sign in to Claude Code'))
     main.finishLogin({ ok: true, value: { connections: null, command: 'claude' } })
-    expect(await lineOf('claude', 'vendor-terminal-hint')).toBe('Run claude in a Terminal Node of a Project of this Machine and sign in there, then check again.')
+    expect(await lineOf('claude', 'vendor-terminal-hint')).toBe('Run claude in a terminal, your own or a Terminal Node of a Project of this Machine, and sign in there, then check again. If the terminal does not know claude, install Claude Code first: claude.com/claude-code.')
   })
 
   it('a Vendor not in the build says so and asks nothing; a check that fails is a line with «Check again», no alert', async () => {

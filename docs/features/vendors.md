@@ -38,7 +38,8 @@ is signed in to has "Sign in to <Vendor>". For Codex, main starts the ChatGPT si
 the row says "Finish the sign-in in your browser…", offers "Cancel", and then shows the account the sign-in ended with. Pressed
 again while that sign-in goes on, in Health check or after Settings was closed, the button opens the page of the same sign-in
 once more. The address of the page is in no message and no log. A sign-in left open is cancelled after 10 minutes, and when
-worfy quits. For Claude Code the row names the command to run in a Terminal Node, `claude`, and offers "Check again"; in
+worfy quits. For Claude Code the row names the command to run in a terminal, one's own or a Terminal Node, `claude`, says where to get
+Claude Code when the terminal does not know that command, and offers "Check again"; in
 a window that shows a Linked machine it says that the Node must be of a Project of this Machine, whose sign-in the row
 shows. A Vendor this build does not carry says `Codex is not part of this build of worfy.` and offers nothing. A check or a
 sign-in that fails is a line in its row; nothing pops up. worfy keeps no tokens: each Vendor keeps its sign-in in its own home

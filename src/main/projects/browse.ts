@@ -7,6 +7,9 @@
 // answer, so the same screen works with a Machine on another OS. git is never run: a folder is a
 // repository when it holds a `.git` (a folder, or the file of a linked worktree). Nothing is written.
 //
+// On Windows no folder is above a drive, so Up from `C:\` leads to the list of drives (worfy-polish ticket 525), which
+// goes by the name DRIVES: no absolute path, so no folder has it.
+//
 // On Windows stat of a link to `\\host\share\…` makes the system contact that host with the
 // user's credentials, and the folder walked into may be a cloned repository that carries such a
 // link. So a link is read before it is asked about (remote-links.ts; worfy-windows ticket 20): one
@@ -20,6 +23,12 @@ import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 /** Past this many folders the answer holds the first ones by name and says it is cut. */
 export const BROWSE_LIMIT = 2000
 
+/** The place above the drives of a Windows Machine: what the screen shows as its path, and asks for to come back to it. */
+export const DRIVES = 'This PC'
+
+/** How long a drive may take to answer: a network drive that is away holds the list no longer. */
+const DRIVE_WAIT_MS = 2_000
+
 export interface BrowsedFolder {
   name: string
   path: string
@@ -30,7 +39,7 @@ export interface BrowsedFolder {
 }
 
 export type BrowseAnswer =
-  | { ok: true; path: string; parent: string | null; folders: BrowsedFolder[]; truncated: boolean }
+  | { ok: true; path: string; parent: string | null; folders: BrowsedFolder[]; truncated: boolean; drives?: true }
   | { ok: false; path: string; parent: string | null; reason: string }
 
 export interface BrowseOptions {
@@ -43,6 +52,8 @@ export interface BrowseOptions {
   links?: LinkFs
   /** The calls on the file system; replaced in tests. */
   fs?: BrowseFs
+  /** How long a drive may take to answer; DRIVE_WAIT_MS by default. */
+  driveWaitMs?: number
 }
 
 /** What a browse asks of the file system. `isFolder` follows a link; the other two do not. */
@@ -86,6 +97,22 @@ function unreadable(path: string, error: unknown): string {
   return `${path} cannot be read: ${error instanceof Error ? error.message : String(error)}`
 }
 
+/** The drives of a Windows Machine that answer in time, by letter: Node has no list of them, so each letter is asked. */
+async function browseDrives(fs: BrowseFs, waitMs: number): Promise<BrowseAnswer> {
+  const roots = Array.from({ length: 26 }, (_, index) => `${String.fromCharCode(65 + index)}:\\`)
+  const found = await Promise.all(
+    roots.map(async (root): Promise<BrowsedFolder | null> => {
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), waitMs)
+      })
+      const asked = fs.isFolder(root).then(async (there) => (there ? { name: root.slice(0, 2), path: root, hidden: false, gitRepo: await fs.there(`${root}.git`) } : null))
+      return Promise.race([asked, late]).finally(() => clearTimeout(timer))
+    }),
+  )
+  return { ok: true, path: DRIVES, parent: null, folders: found.filter((drive) => drive !== null), truncated: false, drives: true }
+}
+
 /**
  * The folders of `path` (null: the home folder). A folder that cannot be read is an answer too —
  * `ok: false` with the reason and the parent, so the screen can go up from it. A relative path
@@ -94,12 +121,14 @@ function unreadable(path: string, error: unknown): string {
 export async function browseFolder(path: string | null, options: BrowseOptions = {}): Promise<BrowseAnswer> {
   const rules = options.path ?? nodePath
   const limit = options.limit ?? BROWSE_LIMIT
+  const fs = options.fs ?? nodeBrowseFs
+  const windows = rules.sep === '\\'
+  if (windows && path === DRIVES) return browseDrives(fs, options.driveWaitMs ?? DRIVE_WAIT_MS)
   const start = path ?? (options.home ?? homedir)()
   if (!rules.isAbsolute(start)) throw new Error(`${start} is not an absolute path`)
   const folder = rules.resolve(start)
-  const parent = parentOf(folder, rules)
+  const parent = parentOf(folder, rules) ?? (windows ? DRIVES : null)
 
-  const fs = options.fs ?? nodeBrowseFs
   let entries
   try {
     entries = await fs.list(folder)

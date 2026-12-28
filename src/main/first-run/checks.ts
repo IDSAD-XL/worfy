@@ -4,7 +4,8 @@
 // Checks only read. The tools run with the login shell environment (ADR-0007): the PATH a Terminal
 // Node and a Session get, not the one worfy was started with from Finder. What each check asks:
 // - Sign-in: accountInfo() of a Claude Code process (ADR-0009). The user signs in themselves:
-//   `claude` in a Terminal Node, then /login.
+//   `claude` in a Terminal Node, then /login; without a Project, in a terminal, and without `claude` there
+//   the row first says to install it (worfy-polish ticket 525).
 // - Claude Code in the terminal: `claude --version` against the version this build carries (Q20).
 //   Older or missing is a warning with `claude update`; worfy runs its own copy either way.
 // - git, gh, node 22 or newer, jq: `--version`. Missing is `fail` with `brew install <tool>`; worfy
@@ -347,7 +348,11 @@ export async function askAccount(open: () => Promise<AccountQuery>, timeoutMs: n
 /** What askAccount rejects with when its signal stopped it. */
 export const ACCOUNT_ASK_STOPPED = 'the account question was stopped'
 
-async function signIn(deps: CheckDeps): Promise<Row> {
+/** What the row of a missing `claude` says to do, and the sign-in that needs it. */
+const INSTALL_CLAUDE = 'install Claude Code (claude.com/claude-code)'
+
+/** `terminal`: the run of `claude --version`, which tells whether there is a `claude` to sign in with. */
+async function signIn(deps: CheckDeps, terminal: Promise<ToolRun>): Promise<Row> {
   let account: AccountInfoLike
   try {
     account = await withTimeout(deps.accountInfo(), deps.accountTimeoutMs ?? SIGN_IN_GUARD_MS, 'Claude Code')
@@ -355,7 +360,13 @@ async function signIn(deps: CheckDeps): Promise<Row> {
     return row('fail', 'Claude Code did not answer', `Could not ask Claude Code: ${error instanceof Error ? error.message : String(error)}`)
   }
   // The Claude driver's reading of accountInfo() (ADR-0009).
-  if (!claudeSignedIn(account)) return row('fail', 'not signed in', 'Run claude in a Terminal Node, then /login: you sign in yourself', 'claude')
+  if (!claudeSignedIn(account)) {
+    // A Terminal Node stands on the Canvas of a Project; without one any terminal does.
+    const projects = await deps.projects().catch(() => [])
+    const where = projects.length > 0 ? 'in a Terminal Node' : 'in a terminal'
+    if ((await terminal).missing) return row('fail', 'not signed in', `First ${INSTALL_CLAUDE}, then run claude ${where} and /login: you sign in yourself`)
+    return row('fail', 'not signed in', `Run claude ${where}, then /login: you sign in yourself`, 'claude')
+  }
   const who = [account.email, account.subscriptionType].filter((part): part is string => typeof part === 'string' && part !== '')
   return row('ok', who.length > 0 ? who.join(' · ') : 'signed in')
 }
@@ -370,13 +381,13 @@ interface Machine {
 /** Where a missing tool was looked for: the login shell off Windows, the environment worfy builds on Windows. */
 const notFound = (machine: Machine): string => (machine.windows ? 'not found on the PATH' : 'not found on the PATH of the login shell')
 
-async function claudeVersion(deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
+async function claudeVersion(deps: CheckDeps, machine: Machine, terminal: Promise<ToolRun>): Promise<Row> {
   const bundled = deps.bundledClaudeCodeVersion
-  const run = await machine.probes.run('claude', ['--version'], deps.env, timeoutMs)
+  const run = await terminal
   const builtIn = bundled === null ? 'its own copy' : `its own ${bundled}`
   if (run.missing) {
     // `claude update` needs a `claude` to run: here the line only says to install it.
-    return row('warn', notFound(machine), `Sessions in worfy still run ${builtIn}; install Claude Code (claude.com/claude-code) to use it in a terminal`)
+    return row('warn', notFound(machine), `Sessions in worfy still run ${builtIn}; ${INSTALL_CLAUDE} to use it in a terminal`)
   }
   const found = semver(run.stdout)
   if (run.code !== 0 || found === null) {
@@ -416,13 +427,20 @@ function runGh(args: readonly string[], deps: CheckDeps, machine: Machine, timeo
 /** The row of a tool that gave no answer in time: a slow machine, not a broken tool, so there is nothing to reinstall. */
 const unanswered = (run: ToolRun): Row => row('unknown', `Couldn't check: ${redactSecrets(lastLine(run.stderr))}`)
 
+/** What a `brew install` line needs, said where the tool is not there at all: a new Mac has no Homebrew either. */
+const homebrew = (machine: Machine): string => (machine.windows ? '' : '; the command needs Homebrew (brew.sh)')
+
+/** The git of macOS without the Command Line Tools: a stand-in that names xcode-select or xcrun and exits. */
+const NO_COMMAND_LINE_TOOLS = /\b(?:xcode-select|xcrun)\b/u
+
 async function tool(name: 'git' | 'gh' | 'jq', deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
   const run = name === 'gh' ? await runGh(['--version'], deps, machine, timeoutMs) : await machine.probes.run(name, ['--version'], deps.env, timeoutMs)
   const install = installCommand(machine.windows, name)
   // On Windows jq is not required (owner's decision of 2026-10-09): missing or broken, it warns.
   const optional = machine.windows && name === 'jq'
-  if (run.missing) return row(optional ? 'warn' : 'fail', notFound(machine), optional ? JQ_WINDOWS_HINT : 'worfy does not install it: run the command in a terminal', install)
+  if (run.missing) return row(optional ? 'warn' : 'fail', notFound(machine), optional ? JQ_WINDOWS_HINT : `worfy does not install it: run the command in a terminal${homebrew(machine)}`, install)
   if (run.timedOut) return optional ? { ...unanswered(run), status: 'warn', hint: JQ_WINDOWS_HINT } : unanswered(run)
+  if (run.code !== 0 && name === 'git' && NO_COMMAND_LINE_TOOLS.test(run.stderr)) return row('fail', 'git needs the Command Line Tools of macOS', 'Run the command in a terminal: macOS opens a window that installs them', 'xcode-select --install')
   if (run.code !== 0) return row(optional ? 'warn' : 'fail', `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : 'Reinstall it', install)
   return row('ok', firstLine(run.stdout))
 }
@@ -462,7 +480,7 @@ async function gitIdentity(deps: CheckDeps, machine: Machine, timeoutMs: number)
 async function node(deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
   const run = await machine.probes.run('node', ['--version'], deps.env, timeoutMs)
   const install = installCommand(machine.windows, 'node')
-  if (run.missing) return row('fail', notFound(machine), `The Harness scripts need node ${MIN_NODE_MAJOR} or newer`, install)
+  if (run.missing) return row('fail', notFound(machine), `The Harness scripts need node ${MIN_NODE_MAJOR} or newer${homebrew(machine)}`, install)
   if (run.timedOut) return unanswered(run)
   const found = semver(run.stdout)
   if (run.code !== 0 || found === null) return row('fail', `node --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, 'Reinstall it', install)
@@ -1146,14 +1164,17 @@ export async function runChecks(deps: CheckDeps): Promise<FirstRunReport> {
   // One read of the installer's state feeds the Harness plugin and its dependencies.
   const harnessStatus = Promise.resolve().then(() => deps.harness())
   harnessStatus.catch(() => undefined)
+  // One `claude --version` feeds its own row and the advice of the sign-in.
+  const claude = Promise.resolve().then(() => machine.probes.run('claude', ['--version'], deps.env, timeoutMs))
+  claude.catch(() => undefined)
   // One snapshot of Update feeds "worfy version" and the Harness row; none where Update is off.
   const update = updateOf(deps)
   const behind = (): HarnessBehind | null => behindOf(update)
   const listed = CHECKS.filter((check) => (machine.windows || check.windows !== true) && (check.id !== 'worfy-update' || update !== undefined))
   const onWindows = (run: () => Promise<Row> | Row): Promise<Row> | null => (machine.windows ? guarded(run) : null)
   const rows: Record<MachineCheckId, Promise<Row> | null> = {
-    'claude-login': guarded(() => signIn(deps)),
-    'claude-version': guarded(() => claudeVersion(deps, machine, timeoutMs)),
+    'claude-login': guarded(() => signIn(deps, claude)),
+    'claude-version': guarded(() => claudeVersion(deps, machine, claude)),
     limits: onWindows(() => limits(deps, machine)),
     windows: onWindows(() => windowsVersion(machine)),
     arch: onWindows(() => architecture(machine)),

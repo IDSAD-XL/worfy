@@ -383,6 +383,8 @@ describe('the kind of the folder (step 1)', () => {
     const above = join(scratch, 'bare')
     mkdirSync(above)
     git(shop, 'clone', '-q', '--bare', shop, join(above, '.git'))
+    // Without a worktree there is none to name.
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is inside a git repository but not in its working tree.` })
     git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'one', join(above, 'one'))
     git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'two', join(above, 'two'))
     const one = join(realpathSync.native(above), 'one')
@@ -396,7 +398,7 @@ describe('the kind of the folder (step 1)', () => {
     mkdirSync(join(plain, 'docs'), { recursive: true })
     expect(await inspectFolder(plain, runGit)).toEqual({
       ok: false,
-      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
+      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project. "git init" in a folder makes it a repository.`,
     })
     const one = makeRepo(join(plain, 'only'))
     const single = await inspectFolder(plain, runGit)

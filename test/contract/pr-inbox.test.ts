@@ -432,13 +432,19 @@ describe('the search of a Project', () => {
       expect(found(inbox)).toEqual([{ group: 'ready', state: 'CLEAN', head: 'sha-1' }])
     })
 
-    it('says nothing of a new head, nor of a state other than a conflict', async () => {
+    it('says nothing of a new head, of another base, nor of a state other than a conflict', async () => {
       const gh = world([conflict])
       const inbox = reader(gh, [project('p1', [API])])
       await inbox.tick()
       gh.set([computing({ headRefOid: 'sha-new' })])
       await inbox.refresh(API, 1)
       expect(found(inbox)).toMatchObject([{ state: 'UNKNOWN', head: 'sha-new' }])
+
+      gh.set([conflict])
+      await inbox.refresh(API, 1)
+      gh.set([computing({}, { baseRefName: 'release' })])
+      await inbox.refresh(API, 1)
+      expect(found(inbox)).toMatchObject([{ state: 'UNKNOWN', head: 'sha-1' }])
 
       gh.set([quietPull(API, 1, { reviewDecision: 'APPROVED' })])
       await inbox.refresh(API, 1)

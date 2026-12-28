@@ -469,7 +469,7 @@ const unsettled = ({ pull, again }: CachedRead): boolean => again || pull.ci ===
  * `read` with the conflict of `before`, the same PR as last read, while GitHub works out the merge state anew (worfy-polish
  * ticket 522): it answers UNKNOWN each time the base branch moves, and that ends no conflict of a head that is the same on the same base.
  */
-function keptConflict(read: Omit<CachedPull, 'readAt'>, before: InboxPull | undefined): Omit<CachedPull, 'readAt'> {
+function keptConflict(read: Omit<CachedPull, 'readAt'>, before: ReadPull | undefined): Omit<CachedPull, 'readAt'> {
   const { pull } = read
   if (pull.state !== 'OPEN' || !mergeStateUnknown(pull) || before?.mergeStateStatus !== 'DIRTY' || pull.headRefOid === null || before.headRefOid !== pull.headRefOid || before.baseRefName !== pull.baseRefName) return read
   return { pull: { ...pull, mergeable: before.mergeable, mergeStateStatus: before.mergeStateStatus }, again: true }
@@ -519,7 +519,7 @@ export interface PrInboxOptions {
 }
 
 interface CachedPull {
-  pull: InboxPull
+  pull: ReadPull
   /** When its details were read last. */
   readAt: number
   /** The rest of its threads or comments did not read, short of the limit, or its conflict is the one read before (keptConflict): the next search reads the PR again. */

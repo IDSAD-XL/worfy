@@ -67,12 +67,14 @@ export const browseAnswerSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     path: z.string().min(1),
-    /** The folder above; null at a root. */
+    /** The folder above; at the root of a Windows drive the list of drives; null at `/` and in that list. */
     parent: z.string().min(1).nullable(),
     /** Only folders (a symbolic link to a folder too), by name; at most 2000. */
     folders: z.array(browsedFolderSchema),
     /** More than 2000 folders: the first 2000 by name are here. */
     truncated: z.boolean(),
+    /** These are the drives of a Windows Machine: `path` is their name on the screen, no folder to choose (worfy-polish ticket 525). */
+    drives: z.literal(true).optional(),
   }),
   /** The folder cannot be read (no permission, gone): the reason, and its parent to go up. */
   z.object({ ok: z.literal(false), path: z.string().min(1), parent: z.string().min(1).nullable(), reason: z.string().min(1) }),
@@ -383,6 +385,8 @@ export const connectFolderSchema = z.object({
   /** The repositories: the one of a git folder, every one of a multi-repo folder, by name. */
   repos: z.array(connectRepoSchema),
   notice: z.string().nullable(),
+  /** The subfolders of a multi-repo folder with a `.git` that git could not read, with its words; they are not connected (worfy-polish ticket 525). */
+  refused: z.array(z.object({ name: z.string().min(1), why: z.string().min(1) })).optional(),
   /**
    * The root lies inside %TEMP% of Windows, where Storage Sense may delete files (worfy-windows
    * ticket 61): the Folder step warns. Set only by step 1, and only when true; adding stays allowed.

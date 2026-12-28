@@ -283,6 +283,24 @@ describe('sign-in with OAuth', () => {
     expect(destroyedWindows).toHaveLength(3)
   })
 
+  // worfy-polish ticket 525: «fetch failed» alone named neither what was not reached nor why.
+  it.each([
+    { cut: 'the whole sign-in', of: (url: string) => url !== '', reason: 'ENOTFOUND' },
+    { cut: 'the registration alone', of: (url: string) => new URL(url).pathname.includes('register'), reason: 'ENOTFOUND' },
+  ])('without a network the sign-in names the host and the code, never the address ($cut)', async ({ of, reason }) => {
+    const id = addOAuth('Acme — client A')
+    const offline = new IntegrationOAuth({
+      store,
+      openExternal: async () => undefined,
+      fetch: (input, init) => (of(String(input)) ? Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: reason }) })) : fetch(input, init)),
+    })
+    const said = await offline.signIn(id, { via: 'browser' }).then(
+      () => 'signed in',
+      (error: Error) => error.message,
+    )
+    expect(said).toMatch(/^Acme — client A: Could not reach 127\.0\.0\.1:\d+: ENOTFOUND$/u)
+  })
+
   it('refuses a redirect that brings the service’s refusal, and keeps no token', async () => {
     const id = addOAuth('Acme — client A')
     const refusing = new IntegrationOAuth({
