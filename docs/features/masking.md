@@ -16,7 +16,7 @@ be turned on or off over the level.
 |---|---|
 | Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `DB_PASS=…`, `password: …` of YAML, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
-| Contacts | Emails and phone numbers: with `+` and 10 to 15 digits, grouped in any way or not at all, with `(0)` too; without `+` in the usual groups, and written together only as a Russian, Ukrainian or Belarusian number (`8 9…`, `380…`, `375…`) |
+| Contacts | Emails and phone numbers: with `+`, a country code in use and 10 to 15 digits in all (11 with the codes 1 and 7), written together or in groups with one space, dash or full stop between them, with `(0)` too; without `+` in the usual groups, and written together only as a Russian, Ukrainian or Belarusian number (`8 9…`, `380…`, `375…`) |
 | Network | IPv4 addresses and hosts of internal domains |
 | People | Addresses, document numbers, also with letters in them (`passport AB1234567`), and birth dates, also with the month as a word (`born on March 12, 1990`), after their keywords, in English and in Russian; names only in a name column of a table dump |
 | Identifiers | UUIDs and long hex strings such as git SHAs |
@@ -38,12 +38,20 @@ amounts, dates of orders, `NULL`) stay as they are, so the model still sees the 
 **The password in a URL** goes up to the last `@` before a `/`, `?`, `#`, a space or a quote, where Node ends it too: of
 `postgres://app:Kq9x@7Wz2@db.example.com` the model sees the user and, at «Secrets», the host. Such a password is two values of the table
 beside each other, the part before its first `@` and the rest, so a later text that repeats either is hidden too. A
-password with a `/` or a `'` in it, which people paste though Node refuses it, is one value. A port with a path
-(`localhost:8080/@scope/pkg`), a URL without a password, a reference (`https://$USER:$TOKEN@host`) and `git@github.com:org/repo` stay.
+password with a `/` or a `'` in it, which people paste though Node refuses it, is one value. A URL without a password, a
+reference (`https://$USER:$TOKEN@host`) and `git@github.com:org/repo` stay. So does the address of a dev server with an
+`@` in its path: behind a port (`localhost:8080/@scope/pkg`), a word or a reference in its place (`localhost:PORT/@vite/client`,
+`localhost:$PORT/@scope`) and an IPv6 address (`http://[::1]:5173/@vite/client`). In doubt the address stays readable: a
+password that starts as a port does, with up to five digits and a `/` (`://app:12345/x@host`), or with letters of one case
+and a `/`, is not found.
 
-**What is no phone number.** An added or removed line of a diff (`+1234567890`), a time, an offset of a time zone, a
-version, an amount, seconds since 1970, and digits written together with no country code of the table above. A list of
-phones, one a line, is no diff and is hidden.
+**What is no phone number.** An added or removed line of a diff (`+1234567890`), a time, an offset of a time zone with
+the number behind it (`05:30 +1200 1234567`), a version, an amount with its unit or currency, seconds since 1970, a number
+with one full stop (`+3.1415926535`, and so `+1.4155550132`), a number whose first digits are no country code
+(`+4294967295`), and digits written together with no country code of the table above. A list of phones, one a line, is no
+diff and is hidden. A phone ends before a card number, an email or an IPv4 address behind it, which is hidden as what it
+is, and an email whose name is a phone is one email. A sum or an offset of 10 to 15 digits with a `+` that starts as a
+country code does (`+5512345678`) still reads as a phone.
 
 **Where a value ends.** A command on an added or removed line of a diff (`+curl -u …`) is read like any other. A password
 without quotes ends at the backtick that closes its inline code, and before a `|`, `}`, `>`, `/` or `…` right after it:
@@ -525,9 +533,10 @@ this version, the table counts as an old one.
   [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking; made again, it also sends the questions with the person's answers after Masking. When the settings cannot be read, nothing is sent.
 - **A question about lines of a Code story** ([Code stories](code-stories.md)) goes to the model by a request of its own,
   no Session. The story, the diff, the text and the verdicts of the pull request, the Ticket, the selected lines and the
-  question are masked by the Project's categories and own words; the answer gets the values back before the person sees
+  question are masked by the Project's categories and own words; the answer gets the values back, each in the spelling it had, before the person sees
   it. What the agent reads in the checkout is not masked. When the settings cannot be read, or the diff holds more values
-  than Masking takes, the question is refused with the reason. A story worfy writes itself is made of the diff as it is,
+  than Masking takes, the question is refused with the reason. A verdict too long to send is cut at the end of a line or a word, so
+  no half of a value is left. A story worfy writes itself is made of the diff as it is,
   for it quotes the code word for word.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
