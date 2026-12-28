@@ -111,6 +111,7 @@ import { programStart } from '../program'
 import { readProjectIntegrations, readProjectSettings, writeProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { vendorAccountStore } from '../vendors/accounts-store'
+import { endOnExit } from '../workflow/profile'
 import { defineHandler, type HandlerModule } from './index'
 
 /** The Projects of this Machine, as the handlers need them; ProjectStore is one. */
@@ -245,6 +246,9 @@ function runClaude(binary: string, args: readonly string[], env: Readonly<Record
         )
       }, limits.timeoutMs),
     )
+    // The limits above end with worfy, and the binary lies in the copy an Update replaces (worfy-polish ticket 575).
+    const release = endOnExit(child)
+    child.once('exit', release)
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       if (stdout.length < CLAUDE_AI_OUTPUT_LIMIT) stdout += chunk
     })
@@ -254,6 +258,7 @@ function runClaude(binary: string, args: readonly string[], env: Readonly<Record
     const ended = (code: number | null): ClaudeRun => ({ code, stdout, stderr, failure: timedOut ? `Claude Code did not answer in ${limits.timeoutMs / 1000} s` : null })
     // A program that did not start gets `error` and no `exit`.
     child.on('error', (error: NodeJS.ErrnoException) => {
+      release()
       settle({ code: null, stdout, stderr, failure: `Claude Code did not start (${error.code ?? error.name})` })
     })
     child.on('exit', (code) => {

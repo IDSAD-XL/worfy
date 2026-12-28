@@ -73,7 +73,7 @@ const { installStable, previousPaths, WAIT_LIMIT_MS, WAIT_EVERY_MS, waitForCopyT
   WAIT_EVERY_MS: number
   waitForCopyToQuit: (look: () => string[], clock?: WaitClock) => string[]
   describeProcess: (line: string) => string
-  copyStillRuns: (running: string[], limit?: number) => string
+  copyStillRuns: (running: string[], retry: string, limit?: number) => string
   runningCopies: (platform: string, targets: string[], listing: string, spell?: (path: string) => string) => string[]
   copyProcesses: (platform: string, targets: string[], listing: string, options?: { spell?: (path: string) => string; own?: Set<number>; worfy?: number }) => CopyProcess[]
   startedOutside: (outside: string[], retry: string) => string
@@ -440,7 +440,7 @@ describe('a wait for the processes of the copy after worfy quit (worfy-polish ti
     copyAt(target, 'current')
     copyAt(previousPaths(PLATFORM, target).copy, 'previous')
     const before = readdirSync(join(dir, 'apps')).sort()
-    const reason = `the stable copy still ran 120 s after worfy quit: quit it, then try again. Nothing was changed. Still running: ${childNamed}`
+    const reason = `the stable copy still ran 120 s after worfy quit: quit it, then press Roll back again. Nothing was changed. Still running: ${childNamed}`
     expect(() => install(['--rollback', target, '--wait-pid', '4242', '--result', result], { now: time.now, sleep: time.sleep, alive: gone, listing: sessionChildAt(target) })).toThrow(reason)
     expect(read(result)).toMatchObject({ ok: false, reason })
     expect(time.state.sleeps.reduce((sum, each) => sum + each, 0)).toBe(WAIT_LIMIT_MS)
@@ -512,10 +512,10 @@ describe('the functions of the wait for the copy (worfy-polish ticket 53), on ei
 
   it('copyStillRuns says what to do first, names two processes and counts the rest', () => {
     const lines = ['1 /a/claude --resume=x', '2 /a/claude --resume=y', '3 /a/claude --resume=z']
-    const reason = copyStillRuns(lines)
-    expect(reason).toBe('the stable copy still ran 120 s after worfy quit: quit it, then try again. Nothing was changed. Still running: pid 1 (claude --resume=x), pid 2 (claude --resume=y) and 1 more')
+    const reason = copyStillRuns(lines, 'press Restart now again')
+    expect(reason).toBe('the stable copy still ran 120 s after worfy quit: quit it, then press Restart now again. Nothing was changed. Still running: pid 1 (claude --resume=x), pid 2 (claude --resume=y) and 1 more')
     // A toast shows three lines (src/renderer/toast/toast.css): what to do stays in the first ones.
-    expect(reason.indexOf('then try again')).toBeLessThan(80)
+    expect(reason.indexOf('Restart now again') + 'Restart now again'.length).toBeLessThan(90)
   })
 })
 

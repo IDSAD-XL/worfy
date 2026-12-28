@@ -74,8 +74,10 @@ import {
 } from '../../shared/ipc/harness'
 import { programStart } from '../program'
 import { claudeHome } from '../storage/paths'
+import { endOnExit } from '../workflow/profile'
 import type { CodexHarness, CodexPlan, CodexStepError } from './codex-install'
 import { claudeInstallsOf, recordDependencyInstall, retireDependencies } from './dependency-cleanup'
+import { harnessWork } from './in-flight'
 import { HARNESS_PLUGIN_NAME, locateHarness } from './locate'
 
 /** The marketplace of harness/.claude-plugin/marketplace.json. */
@@ -93,7 +95,9 @@ export const DEPENDENCY_MARKETPLACE_SOURCE = 'anthropics/claude-plugins-official
 
 /** Lines of a failed command's output kept in the error. */
 const TAIL_LINES = 5
-const COMMAND_TIMEOUT_MS = 120_000
+export const COMMAND_TIMEOUT_MS = 120_000
+/** How long a command may take to end after SIGTERM at its limit, before SIGKILL. */
+const KILL_AFTER_MS = 2_000
 /** The limit of a command that downloads (the dependency's marketplace and plugin come from GitHub). */
 export const DOWNLOAD_TIMEOUT_MS = 600_000
 
@@ -634,7 +638,9 @@ export interface Tool {
 /**
  * Runs one command of `tool` in a folder without project settings, so a list shows only what the
  * user scope holds. A missing binary, a non-zero exit or a timeout rejects with an Error whose
- * message is the command line, what happened and the last lines of the output (tail()).
+ * message is the command line, what happened and the last lines of the output (tail()). At `timeout` the command gets
+ * SIGTERM, and SIGKILL when it goes on; on the exit of worfy, which ends that limit, it is ended with worfy (endOnExit):
+ * the binary lies in the copy, and left behind it would keep an Update from replacing that (worfy-polish ticket 575).
  */
 export function runTool(tool: Tool, args: string[], timeout = COMMAND_TIMEOUT_MS): Promise<{ stdout: string; stderr: string }> {
   const { binary, command, product, env } = tool
@@ -646,7 +652,9 @@ export function runTool(tool: Tool, args: string[], timeout = COMMAND_TIMEOUT_MS
   const [script] = start.args
   if (script !== undefined && !existsSync(script)) return Promise.reject(new Error(`${line}: ${product} not found at ${binary} (ENOENT)`))
   return new Promise((resolve, reject) => {
-    execFile(start.file, [...start.args, ...args], { env: { ...env, ...start.env }, cwd: tmpdir(), timeout, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+    const child = execFile(start.file, [...start.args, ...args], { env: { ...env, ...start.env }, cwd: tmpdir(), timeout, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+      release()
+      clearTimeout(kill)
       if (error === null) {
         resolve({ stdout, stderr })
         return
@@ -660,6 +668,8 @@ export function runTool(tool: Tool, args: string[], timeout = COMMAND_TIMEOUT_MS
       const output = tail(stderr, stdout)
       reject(new Error(`${line} ${exit}${output === '' ? '' : `:\n${output}`}`))
     })
+    const release = endOnExit(child)
+    const kill = setTimeout(() => child.kill('SIGKILL'), timeout + KILL_AFTER_MS)
   })
 }
 
@@ -677,7 +687,11 @@ export class HarnessInstaller {
   }
 
   /** The state, as the toolbar shows it. Writes nothing; runs `plugin list` only when the plugin folder is there. */
-  async status(): Promise<HarnessStatus> {
+  status(): Promise<HarnessStatus> {
+    return harnessWork(this.readStatus())
+  }
+
+  private async readStatus(): Promise<HarnessStatus> {
     // Side by side: the Codex read is bounded (CodexHarness.status), and the Claude Code read does not wait for it to start.
     const [claude, codex] = await Promise.all([this.withAccounts(), this.options.codex?.status()])
     return withCodexPart(claude, codex)
@@ -784,9 +798,11 @@ export class HarnessInstaller {
     if (!this.options.canInstall) {
       return Promise.reject(new Error('a dev run does not install the Harness: start the packaged app, or set WORFY_CLAUDE_HOME to a sandbox'))
     }
-    this.running ??= this.runInstall(confirm).finally(() => {
-      this.running = null
-    })
+    this.running ??= harnessWork(
+      this.runInstall(confirm).finally(() => {
+        this.running = null
+      }),
+    )
     return this.running
   }
 
@@ -803,9 +819,11 @@ export class HarnessInstaller {
     if (!this.options.canInstall) {
       return Promise.reject(new Error('a dev run does not install the Harness: start the packaged app, or set WORFY_CLAUDE_HOME to a sandbox'))
     }
-    this.enabling ??= this.runEnable().finally(() => {
-      this.enabling = null
-    })
+    this.enabling ??= harnessWork(
+      this.runEnable().finally(() => {
+        this.enabling = null
+      }),
+    )
     return this.enabling
   }
 

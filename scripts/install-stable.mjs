@@ -36,7 +36,8 @@
 //
 //   --wait-pid <pid>   first waits for that process to quit, 120 s at most; still running then, and a
 //                      copy at the target runs — a refusal, nothing changed (no copy runs: the number
-//                      may be another program's by now, and the run goes on).
+//                      may be another program's by now, and the run goes on). A command worfy ran from the copy
+//                      and left behind is ended after 20 s more (worfy-polish ticket 575, leftBehind).
 //   --keep-previous    keeps the copy it replaces next to the target as <name>.previous
 //                      (worfy-stable.previous) and its file as <name>.previous.json, instead of removing
 //                      them; the one kept before is removed first. Sets no deploy mark.
@@ -143,19 +144,77 @@ const pidOf = (value) => (typeof value === 'number' && Number.isInteger(value) ?
  */
 const RUNS_A_SCRIPT = /^-?(?:\/(?:(?! [-/]).)*\/|\S*\/)?(?:node[\d.]*|bun|deno|[Pp]ython[\d.]*|perl[\d.]*|ruby[\d.]*|env|(?:ba|z|da|k|c|tc|fi)?sh)(?= )/
 
+/** The start of a process as `ps -o lstart=` prints it with LC_TIME=C: `Mon Dec 28 10:20:00 2026`. */
+const LSTART = '[A-Z][a-z]{2} [A-Z][a-z]{2} [ \\d]\\d \\d\\d:\\d\\d:\\d\\d \\d{4}'
+const PS_LINE = new RegExp(`^\\s*(\\d+)\\s+(?:(\\d+)\\s+)?(?:(${LSTART})\\s+)?(\\S.*)$`)
+
+/**
+ * Every process of a list, as copyProcesses describes the list. `inside`: a process of the copy; `program`: its program
+ * itself lies in the copy, not only a script it runs; `main`: the main program of the copy; `started`: when it started,
+ * in UTC, so that two compare as text; null when the list does not say.
+ */
+function processRows(platform, targets, listing, spell) {
+  const processes = []
+  if (platform !== 'win32') {
+    const needles = targets.map((target) => `${target}/Contents/`)
+    const mains = targets.map((target) => `${target}/Contents/MacOS/${APP}`)
+    for (const line of listing.split('\n')) {
+      if (line.trim() === '') continue
+      const match = PS_LINE.exec(line)
+      const command = match === null ? line : match[4]
+      const program = needles.some((needle) => command.startsWith(needle))
+      processes.push({
+        pid: match === null ? null : Number(match[1]),
+        ppid: match?.[2] === undefined ? null : Number(match[2]),
+        started: match?.[3] === undefined ? null : new Date(`${match[3]} UTC`).toISOString(),
+        line: match === null ? line : `${match[1]} ${command}`,
+        inside: program || (RUNS_A_SCRIPT.test(command) && needles.some((needle) => command.includes(needle))),
+        program,
+        main: mains.some((main) => command === main || command.startsWith(`${main} `)),
+      })
+    }
+    return processes
+  }
+  const text = listing.trim()
+  const parsed = text === '' ? [] : JSON.parse(text)
+  const prefixes = targets.map((target) => `${target.toLowerCase()}\\`)
+  const inCopy = (path) => prefixes.some((prefix) => path.toLowerCase().startsWith(prefix))
+  const mains = targets.map((target) => `${target.toLowerCase()}\\${APP}.exe`)
+  const main = (path) => mains.includes(path.toLowerCase())
+  for (const each of Array.isArray(parsed) ? parsed : [parsed]) {
+    const path = each?.ExecutablePath
+    const known = { pid: pidOf(each?.ProcessId), ppid: pidOf(each?.ParentProcessId), started: typeof each?.CreationDate === 'string' ? each.CreationDate : null }
+    if (typeof path === 'string') {
+      const inside = inCopy(path) || inCopy(spell(path))
+      processes.push({ ...known, line: `${each.ProcessId} ${path}`, inside, program: inside, main: main(path) || main(spell(path)) })
+    } else if (typeof each?.Name === 'string' && each.Name.toLowerCase() === `${APP}.exe`) {
+      processes.push({ ...known, line: `${each.ProcessId} ${each.Name} (Windows does not say where it runs from: another user's, or an elevated one)`, inside: true, program: true, main: true })
+    } else {
+      processes.push({ ...known, line: '', inside: false, program: false, main: false })
+    }
+  }
+  return processes
+}
+
+const rowsByPid = (rows) => new Map(rows.filter((each) => each.pid !== null).map((each) => [each.pid, each]))
+/** The process with the pid of the parent of `each`; undefined when there is none, or it is launchd. */
+const parentIn = (byPid, each) => (each.ppid === null || each.ppid <= 1 ? undefined : byPid.get(each.ppid))
+/** `child` did not start before `parent`: else the pid of its parent was given out again since. */
+const startedAfter = (child, parent) => child.started !== null && parent.started !== null && parent.started <= child.started
+
 /**
  * The processes of the copy that run, each as { pid, line, outside }: `line` is `<pid> <command>` (the
  * line runningCopies answers), `outside` says the process was started outside worfy (worfy-polish
  * ticket 58), see below.
  *
- * macOS: `listing` is the output of `ps -axo pid=,ppid=,command=` (a list without the ppid column,
- * `pid command`, reads too: the parent of each is then unknown). A process counts when its program
- * lies inside one of `targets` (the path as written and its real path: a process started through a
+ * macOS: `listing` is the output of `ps -axo pid=,ppid=,lstart=,command=` (a list without the ppid column,
+ * `pid command`, reads too: the parent of each is then unknown; and one without the start). A process counts
+ * when its program lies inside one of `targets` (the path as written and its real path: a process started through a
  * symlinked folder shows the path it was started by), or when it is node, python or a shell that runs
  * something inside one, such as a hook of the Harness. A path of the copy among the arguments of another
  * program (`tail -f <copy>/Contents/…`) is no process of the copy (worfy-polish ticket 531).
  * Windows: `listing` is the JSON PowerShell prints for `Get-CimInstance Win32_Process` with
- * ProcessId, ParentProcessId, Name and ExecutablePath. A process counts when its executable lies
+ * ProcessId, ParentProcessId, CreationDate, Name and ExecutablePath. A process counts when its executable lies
  * inside one of `targets`, in any case of the letters, as Windows shows it or as `spell` gives it:
  * Windows shows the path a program was started by, so one started through a `subst` drive or an 8.3
  * short name shows that spelling, and `spell` (onDisk) brings it to the spelling of the disk. So does
@@ -172,43 +231,9 @@ const RUNS_A_SCRIPT = /^-?(?:\/(?:(?! [-/]).)*\/|\S*\/)?(?:node[\d.]*|bun|deno|[
  * that runs and is none of the above makes it one started outside worfy.
  */
 export function copyProcesses(platform, targets, listing, { spell = (path) => path, own = new Set(), worfy } = {}) {
-  const processes = []
-  if (platform !== 'win32') {
-    const needles = targets.map((target) => `${target}/Contents/`)
-    const mains = targets.map((target) => `${target}/Contents/MacOS/${APP}`)
-    for (const line of listing.split('\n')) {
-      if (line.trim() === '') continue
-      const match = /^\s*(\d+)\s+(?:(\d+)\s+)?(\S.*)$/.exec(line)
-      const command = match === null ? line : match[3]
-      processes.push({
-        pid: match === null ? null : Number(match[1]),
-        ppid: match?.[2] === undefined ? null : Number(match[2]),
-        line: match === null ? line : `${match[1]} ${command}`,
-        inside: needles.some((needle) => command.startsWith(needle) || (RUNS_A_SCRIPT.test(command) && command.includes(needle))),
-        main: mains.some((main) => command === main || command.startsWith(`${main} `)),
-      })
-    }
-  } else {
-    const text = listing.trim()
-    const parsed = text === '' ? [] : JSON.parse(text)
-    const prefixes = targets.map((target) => `${target.toLowerCase()}\\`)
-    const inside = (path) => prefixes.some((prefix) => path.toLowerCase().startsWith(prefix))
-    const mains = targets.map((target) => `${target.toLowerCase()}\\${APP}.exe`)
-    const main = (path) => mains.includes(path.toLowerCase())
-    for (const each of Array.isArray(parsed) ? parsed : [parsed]) {
-      const path = each?.ExecutablePath
-      const known = { pid: pidOf(each?.ProcessId), ppid: pidOf(each?.ParentProcessId) }
-      if (typeof path === 'string') {
-        processes.push({ ...known, line: `${each.ProcessId} ${path}`, inside: inside(path) || inside(spell(path)), main: main(path) || main(spell(path)) })
-      } else if (typeof each?.Name === 'string' && each.Name.toLowerCase() === `${APP}.exe`) {
-        processes.push({ ...known, line: `${each.ProcessId} ${each.Name} (Windows does not say where it runs from: another user's, or an elevated one)`, inside: true, main: true })
-      } else {
-        processes.push({ ...known, line: '', inside: false, main: false })
-      }
-    }
-  }
-  const byPid = new Map(processes.filter((each) => each.pid !== null).map((each) => [each.pid, each]))
-  const parentOf = (each) => (each.ppid === null || each.ppid <= 1 ? undefined : byPid.get(each.ppid))
+  const processes = processRows(platform, targets, listing, spell)
+  const byPid = rowsByPid(processes)
+  const parentOf = (each) => parentIn(byPid, each)
   const worfys = (pid) => pid !== null && (pid === worfy || own.has(pid))
   const outside = (start) => {
     let top = start
@@ -223,6 +248,58 @@ export function copyProcesses(platform, targets, listing, { spell = (path) => pa
     return parentOf(top) !== undefined
   }
   return processes.filter((each) => each.inside).map((each) => ({ pid: each.pid, line: each.line, outside: outside(each) }))
+}
+
+/**
+ * The commands worfy itself ran from the copy, in a list read while worfy (`worfy`, its pid) runs: a Map of the pid of
+ * each to its start (worfy-polish ticket 575). A program of the copy that worfy started, or that another such command did
+ * (Claude Code and its ripgrep). Not one with another program between it and worfy, such as the shell of a Terminal card
+ * or of an agent: a person or an agent started it. Nor the main program, nor a script of the copy another node runs.
+ */
+export function commandsOf(platform, targets, listing, worfy, spell = (path) => path) {
+  const rows = processRows(platform, targets, listing, spell)
+  const byPid = rowsByPid(rows)
+  const commands = new Map()
+  if (byPid.get(worfy)?.inside !== true) return commands
+  for (const each of rows) {
+    let at = each
+    // A bounded walk, as in copyProcesses.
+    for (let steps = 0; at !== undefined && at.pid !== worfy && at.program && steps <= rows.length; steps++) {
+      const parent = parentIn(byPid, at)
+      at = parent !== undefined && startedAfter(at, parent) ? parent : undefined
+    }
+    if (at?.pid === worfy && each.pid !== worfy && !each.main) commands.set(each.pid, each.started)
+  }
+  return commands
+}
+
+/**
+ * Which of `commands` (commandsOf) worfy left behind: they still run in this list, the same ones by pid, start and
+ * program, and their parent is gone. Each as { pid, line, tree }; `tree` says that `taskkill /T` takes only what the
+ * command started: Windows keeps the pid of a parent that is gone, and a process older than its "parent" is not its child.
+ */
+export function leftBehind(platform, targets, listing, commands, spell = (path) => path) {
+  const rows = processRows(platform, targets, listing, spell)
+  const byPid = rowsByPid(rows)
+  const orphan = (each) => {
+    if (each.ppid === null) return false
+    const parent = parentIn(byPid, each)
+    return parent === undefined || (each.started !== null && parent.started !== null && parent.started > each.started)
+  }
+  const ownTree = (root) => {
+    const tree = new Set([root])
+    for (const each of tree) {
+      for (const child of rows) {
+        if (child.ppid !== each.pid || child === each) continue
+        if (!startedAfter(child, each)) return false
+        tree.add(child)
+      }
+    }
+    return true
+  }
+  return rows
+    .filter((each) => each.program && !each.main && each.started !== null && commands.get(each.pid) === each.started && orphan(each))
+    .map((each) => ({ pid: each.pid, line: each.line, tree: ownTree(each) }))
 }
 
 /** The lines of a process list that show the copy running (copyProcesses). */
@@ -376,6 +453,11 @@ export function registerCommand(platform, target, env) {
 /** How long --wait-pid waits for the process to quit, and how often it looks. */
 export const WAIT_LIMIT_MS = 120_000
 export const WAIT_EVERY_MS = 500
+/** How long a command worfy left behind may take to end by itself, and then after SIGTERM (worfy-polish ticket 575). */
+export const LEFT_GRACE_MS = 20_000
+export const LEFT_KILL_MS = 5_000
+/** How often the processes are listed while worfy quits; PowerShell takes about a second for a list. */
+const listEvery = (platform) => (platform === 'win32' ? 5_000 : 1_000)
 
 /**
  * The flags and the target of a run: `{ options, problem }`. `problem` is the reason the arguments
@@ -482,12 +564,13 @@ function programOf(line) {
 
 /**
  * The refusal when processes of the copy still run `limit` ms after worfy quit. What to do comes
- * first: a toast shows three lines of it (worfy-polish ticket 53). Two processes are named, the rest counted.
+ * first: a toast shows three lines of it (worfy-polish ticket 53). `retry` is that of startedOutside. Two
+ * processes are named, the rest counted.
  */
-export function copyStillRuns(running, limit = WAIT_LIMIT_MS) {
+export function copyStillRuns(running, retry, limit = WAIT_LIMIT_MS) {
   const named = running.slice(0, 2).map(describeProcess).join(', ')
   const more = running.length > 2 ? ` and ${running.length - 2} more` : ''
-  return `the stable copy still ran ${limit / 1000} s after worfy quit: quit it, then try again. Nothing was changed. Still running: ${named}${more}`
+  return `the stable copy still ran ${limit / 1000} s after worfy quit: quit it, then ${retry}. Nothing was changed. Still running: ${named}${more}`
 }
 
 /** True for a line of runningCopies whose program is the bundled Codex (`codex`, `codex resume`, codex.exe). */
@@ -592,12 +675,18 @@ export function markDeploy({ repo, commit, dirty, prebuilt, env }, exec = spawnS
   return `install-stable: deploy mark: deploy success on ${commit.slice(0, 7)} (${owner}/${name})`
 }
 
-function processListing(platform) {
-  if (platform !== 'win32') return run('ps', ['-axo', 'pid=,ppid=,command='])
+export function processListing(platform) {
+  if (platform !== 'win32') {
+    // The start of a process is printed in the language of LC_TIME and in the time zone. Not LC_ALL=C: `ps` would print
+    // the letters of a path outside ASCII as codes.
+    const { LC_ALL: all, ...env } = process.env
+    return run('ps', ['-axo', 'pid=,ppid=,lstart=,command='], { env: { ...env, ...(all ? { LANG: all, LC_CTYPE: all } : {}), LC_TIME: 'C', TZ: 'UTC' }, maxBuffer: 64 * 1024 * 1024 })
+  }
   // Windows PowerShell prints in the console code page unless told otherwise: a path with letters
   // outside it would not match.
-  const script = '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath | ConvertTo-Json -Compress'
-  const listing = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 64 * 1024 * 1024, timeout: LISTING_TIMEOUT_MS })
+  const script =
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, @{ Name = 'CreationDate'; Expression = { if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') } } }, Name, ExecutablePath | ConvertTo-Json -Compress"
+  const listing = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { maxBuffer: 64 * 1024 * 1024, timeout: LISTING_TIMEOUT_MS, windowsHide: true })
   // Some process always runs: an empty answer, or one that is not a list, says nothing about the copy.
   if (listing.trim() === '') fail('PowerShell printed no list of processes: whether the copy is running is not known')
   try {
@@ -616,6 +705,15 @@ function processAlive(pid) {
   } catch (error) {
     return error?.code === 'EPERM'
   }
+}
+
+/**
+ * Ends a command worfy left behind: SIGTERM, or SIGKILL when `hard`; on Windows, which has no SIGTERM for it, taskkill,
+ * with what the command started when `tree`. Throws when the system refuses.
+ */
+function endProcess(platform, pid, { hard, tree }) {
+  if (platform !== 'win32') process.kill(pid, hard ? 'SIGKILL' : 'SIGTERM')
+  else run(win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), ...(tree ? ['/T'] : []), '/F'], { timeout: LISTING_TIMEOUT_MS, windowsHide: true })
 }
 
 /** True when something is at the path: a link counts, wherever it leads. */
@@ -948,7 +1046,7 @@ function writeResult(file, outcome) {
  * removeInRounds runs it again while the answer is "busy"; elsewhere it is run once.
  * `listing(platform)` gives the list of processes runningCopies reads; processListing by default.
  * `alive(pid)`, `now()` and `sleep(ms)` are what --wait-pid asks and waits with; `start(command, args)`
- * starts the copy for --relaunch, detached.
+ * starts the copy for --relaunch, detached. `end(platform, pid, { hard, tree })` ends a command worfy left behind.
  */
 export function installStable(argv, deps = {}) {
   const { platform = process.platform, env = process.env, home = homedir(), start = startDetached } = deps
@@ -997,26 +1095,34 @@ export function installStable(argv, deps = {}) {
 }
 
 /** The work of installStable between its arguments and its relaunch; `outcome` and `known` are filled as it goes. */
-function changeCopy(options, { platform = process.platform, env = process.env, home = homedir(), repo = defaultRepo(), build = packageApp, rename = renameSync, removeFolder = removeTree, mark = markDeploy, listing = processListing, alive = processAlive, now = Date.now, sleep = pause } = {}, outcome, known) {
+function changeCopy(options, { platform = process.platform, env = process.env, home = homedir(), repo = defaultRepo(), build = packageApp, rename = renameSync, removeFolder = removeTree, mark = markDeploy, listing = processListing, alive = processAlive, now = Date.now, sleep = pause, end = endProcess } = {}, outcome, known) {
   const rules = rulesOf(platform)
   const target = checkTarget(platform, options.target ?? defaultTarget(platform, env, home), env, home)
   known.target = rules.resolve(target)
   // The list of processes while worfy still runs (worfy-polish ticket 58): what descends from it then
   // is its own, also once it has quit and its children have lost their parent (copyProcesses). Read
   // before the wait; what it shows is read once the target's spellings are known (`own` below). A
-  // list that cannot be read here leaves `own` empty: the chain of parents decides alone.
-  let early = null
-  if (options.waitPid !== undefined) {
+  // list that cannot be read here leaves `own` empty: the chain of parents decides alone. The lists read
+  // during the wait only add the commands worfy starts while it quits (`commands` below, ticket 575).
+  const early = []
+  let listedAt = 0
+  const listWorfys = () => {
+    listedAt = now()
     try {
-      early = listing(platform)
+      early.push(listing(platform))
     } catch {
-      early = null
+      early.push(null)
     }
+  }
+  if (options.waitPid !== undefined) listWorfys()
+  const sleepAndList = (wait) => {
+    sleep(wait)
+    if (now() - listedAt >= listEvery(platform)) listWorfys()
   }
   // The running worfy holds the files of the copy: nothing of the copy is looked at or changed before
   // it has quit. When it still runs at the limit, the list of processes decides (refuseIfRunning):
   // Windows gives a number out again, so the process may be another program by now, and no copy runs.
-  const waited = options.waitPid === undefined || waitForExit(options.waitPid, alive, { now, sleep })
+  const waited = options.waitPid === undefined || waitForExit(options.waitPid, alive, { now, sleep: sleepAndList })
   const prior = previousPaths(platform, known.target)
   known.previous = prior.copy
   if (options.rollback && !plainFolder(prior.copy)) fail(`there is no previous copy at ${prior.copy} to roll back to`)
@@ -1062,7 +1168,9 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
   }
 
   const spell = platform === 'win32' ? onDisk : undefined
-  const own = new Set(early === null ? [] : copyProcesses(platform, [...spellings], early, { spell, worfy: options.waitPid }).filter((each) => !each.outside).map((each) => each.pid))
+  const [first = null] = early
+  const own = new Set(first === null ? [] : copyProcesses(platform, [...spellings], first, { spell, worfy: options.waitPid }).filter((each) => !each.outside).map((each) => each.pid))
+  const commands = new Map(early.flatMap((list) => (list === null ? [] : [...commandsOf(platform, [...spellings], list, options.waitPid, spell)])))
   const retry = options.waitPid === undefined ? 'run this again' : options.rollback ? 'press Roll back again' : 'press Restart now again'
 
   // The refusal of a copy that did not run a moment ago. Under --wait-pid it is worfy, opened by hand too early: it
@@ -1076,11 +1184,37 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
   // a child of that worfy: the same program runs scripts as node. Windows lists no arguments, so there none is known.
   const openedByHand = (each) => platform !== 'win32' && !own.has(each.pid) && [...spellings].some((spelling) => each.line === `${each.pid} ${spelling}/Contents/MacOS/${APP}`)
 
+  // worfy has quit, and a command it ran from the copy hangs: the limit of that command was worfy's, so nobody ends it
+  // (worfy-polish ticket 575). After LEFT_GRACE_MS it is asked to end, LEFT_KILL_MS later it is killed. Right before each
+  // signal the processes are listed again: the pid may be another program's by then. The lines go to restart.log.
+  let quitAt = null
+  const asked = new Map()
+  const endLeftBehind = (list) => {
+    quitAt ??= now()
+    if (now() - quitAt < LEFT_GRACE_MS) return
+    for (const { pid } of leftBehind(platform, [...spellings], list, commands, spell)) {
+      const before = asked.get(pid)
+      if (before !== undefined && (before.hard || now() - before.at < LEFT_KILL_MS)) continue
+      const hard = before !== undefined
+      const found = leftBehind(platform, [...spellings], listing(platform), commands, spell).find((each) => each.pid === pid)
+      if (found === undefined) continue
+      asked.set(pid, { at: now(), hard })
+      const name = `${describeProcess(found.line)}, a command worfy left behind,`
+      try {
+        end(platform, pid, { hard, tree: found.tree })
+        process.stderr.write(`install-stable: ${name} did not end by itself: ${platform === 'win32' ? 'taskkill' : hard ? 'SIGKILL' : 'SIGTERM'} sent\n`)
+      } catch (error) {
+        process.stderr.write(`install-stable: ${name} could not be ended (${why(error)})\n`)
+      }
+    }
+  }
+
   // `wait`: worfy has quit (--wait-pid), and its children get WAIT_LIMIT_MS to quit too (worfy-polish ticket 53).
   // A process of the copy started outside worfy is not waited for: it is refused at once, by name (ticket 58).
   const refuseIfRunning = (wait = false) => {
     const look = () => {
-      const found = copyProcesses(platform, [...spellings], listing(platform), { spell, own, worfy: options.waitPid })
+      const list = listing(platform)
+      const found = copyProcesses(platform, [...spellings], list, { spell, own, worfy: options.waitPid })
       const lines = found.map((each) => each.line)
       const outside = found.filter((each) => each.outside).map((each) => each.line)
       if (outside.length > 0) {
@@ -1092,6 +1226,7 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
         process.stderr.write(`${lines.join('\n')}\n`)
         fail(opened())
       }
+      if (wait) endLeftBehind(list)
       return lines
     }
     const running = wait ? waitForCopyToQuit(look, { now, sleep }) : look()
@@ -1103,7 +1238,7 @@ function changeCopy(options, { platform = process.platform, env = process.env, h
     }
     process.stderr.write(`${running.join('\n')}\n`)
     if (!waited) fail(`process ${options.waitPid} is still running after ${WAIT_LIMIT_MS / 1000} s: nothing was changed`)
-    if (wait) fail(copyStillRuns(running))
+    if (wait) fail(copyStillRuns(running, retry))
     fail(opened())
   }
 

@@ -362,13 +362,15 @@ const KILL_SYSTEM: KillSystem = {
  * those signals and node emits 'exit', and killRunningHarnessScripts ends them then, the scripts
  * started with no signal of their own (qmd-collections, src/main/harness/qmd.ts) included. A script
  * leaves the list when it has answered (done in runHarnessScript). The commands of
- * src/main/harness/qmd.ts (`qmd pull`, `npm install`) are on the list too (endOnExit).
+ * src/main/harness/qmd.ts (`qmd pull`, `npm install`) are on the list too (endOnExit). So are the programs worfy runs
+ * from its own copy, `codex` and `claude` (worfy-polish ticket 575): their time limits end with worfy, and one that
+ * hangs would keep an Update from replacing the copy. They lead no group.
  */
 const runningScripts = new Set<ChildProcess>()
 
 /**
- * Puts `child`, started detached outside Windows, on the list killRunningHarnessScripts ends on the
- * exit of worfy. The returned function takes it off, and is called when the child has answered.
+ * Puts `child` on the list killRunningHarnessScripts ends on the exit of worfy: outside Windows with its process group
+ * when it was started detached, else alone. The returned function takes it off, and is called when the child has answered.
  */
 export function endOnExit(child: ChildProcess): () => void {
   runningScripts.add(child)
@@ -392,17 +394,18 @@ export function killRunningHarnessScripts(): void {
     const running = child.exitCode === null && child.signalCode === null
     if (process.platform === 'win32') {
       if (running) killTree(child)
-    } else if (child.pid !== undefined) signalGroup(child.pid, 'SIGTERM')
+    } else if (child.pid !== undefined && !signalGroup(child.pid, 'SIGTERM') && running) child.kill('SIGTERM')
   }
   runningScripts.clear()
 }
 
-/** `signal` to the process group `pid` leads; a group that has ended already is no error. */
-function signalGroup(pid: number, signal: NodeJS.Signals): void {
+/** `signal` to the process group `pid` leads; false when there is none: it has ended, or `pid` never led one. */
+function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
   try {
     process.kill(-pid, signal)
+    return true
   } catch {
-    // ESRCH: nothing is left in the group.
+    return false
   }
 }
 

@@ -35,6 +35,8 @@ import { z } from 'zod'
 import type { RestartAnswer, UpdateSnapshot, UpdateState } from '../../shared/ipc/update'
 import { numberedVersion } from '../../shared/version-number'
 import { toolStart } from '../first-run/checks'
+import { harnessWorks } from '../harness/in-flight'
+import { COMMAND_TIMEOUT_MS } from '../harness/install'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import { missingTools, withoutTokens } from './build'
@@ -305,6 +307,8 @@ export interface RestartsOptions {
   timer?: RestartTimer
   /** Hears that the result of the last restart came after the start (settleLate). */
   onLateResult?: () => void
+  /** Whether a read or an install of the Harness runs (harnessWorks). */
+  harnessWorks?: () => boolean
   /** Whether the helper of the last restart still runs (stillRuns). */
   helperRuns?: (helper: StartedProcess) => Promise<boolean>
 }
@@ -313,6 +317,11 @@ export interface RestartsOptions {
 const HELPER_LOOK_MS = 1000
 /** And for how long: the helper waits four minutes at most (WAIT_LIMIT_MS of scripts/install-stable.mjs, twice), then copies the app. */
 export const HELPER_LIMIT_MS = 10 * 60 * 1000
+
+/** How often a restart worfy makes by itself looks whether the Harness is still read. */
+const HARNESS_LOOK_MS = 250
+/** And for how long: the limit of one command of that read. */
+export const HARNESS_LIMIT_MS = COMMAND_TIMEOUT_MS
 
 /** What a restart that may go ahead does. */
 interface Plan {
@@ -503,11 +512,26 @@ export class Restarts {
     const ahead = await this.aheadOfRunning(first.record)
     if (ahead !== null) return ahead
     if (generation !== this.generation) return { outcome: 'cancelled' }
+    await this.harnessRead(flight, generation)
+    if (generation !== this.generation) return { outcome: 'cancelled' }
     // The restart that waits for nothing to work asks nobody: launch() looks at the Canvases with the work.
     if (!flight.untilIdle && this.options.mayLose !== undefined) {
       if (!(await this.options.mayLose('restart')) || generation !== this.generation) return { outcome: 'cancelled' }
     }
     return this.launch(env, flight, first.record.sha)
+  }
+
+  /**
+   * Waits while the Harness is read or installed, HARNESS_LIMIT_MS at most (worfy-polish ticket 575): a quit in the middle
+   * would cut off the commands of Claude Code and Codex. Only for a restart worfy makes by itself: "Restart now", also
+   * pressed during the wait, does not wait, and the quit ends those commands.
+   */
+  private async harnessRead(flight: Flight, generation: number): Promise<void> {
+    const works = this.options.harnessWorks ?? harnessWorks
+    const deadline = Date.now() + HARNESS_LIMIT_MS
+    while (flight.untilIdle && !this.quittingNow && generation === this.generation && Date.now() < deadline && works()) {
+      await new Promise((resolve) => setTimeout(resolve, HARNESS_LOOK_MS))
+    }
   }
 
   /**
