@@ -127,7 +127,10 @@ export interface LinkSafeWatchOptions {
   onError: (error: unknown) => void
   /** The quiet time before the links are looked for again after a change (default 100 ms). */
   scanDelayMs?: number
-  /** On macOS a link comes or goes by a 'rename' alone, so a 'change' looks for none (workflow/folder-watch.ts). */
+  /**
+   * On macOS a link comes or goes by a 'rename' that names it or a folder above it (workflow/folder-watch.ts): with this no
+   * other event has the links looked for again, which lists every folder `enter` names.
+   */
   linksComeByRename?: boolean
   /** The time until a root that could not be watched is looked at again (default 2 s). */
   retryDelayMs?: number
@@ -489,9 +492,17 @@ export class LinkSafeWatch {
     const { root } = this.options
     const interesting = path === root || this.options.wanted(path, event)
     if (interesting) this.options.onChange(path)
-    if (event === 'change' && this.options.linksComeByRename === true) return
     // A link may have come or gone where links are looked for.
-    if (interesting || this.entered(this.paths.dirname(path))) this.scheduleScan()
+    if (!interesting && !this.entered(this.paths.dirname(path))) return
+    if (this.options.linksComeByRename !== true || event === undefined || path === root) this.scheduleScan()
+    else if (event === 'rename') void this.scanForLink(path)
+  }
+
+  /** Looks for the links again when the entry that came or went at `path` is a link or a folder, or had a watched link at or below it. */
+  private async scanForLink(path: string): Promise<void> {
+    const had = [...this.linkWatches.keys()].some((link) => link === path || link.startsWith(`${path}${this.paths.sep}`))
+    const kind = had ? null : await this.fs.kind(path).catch(() => null)
+    if (had || kind === 'link' || kind === 'folder') this.scheduleScan()
   }
 
   private entered(path: string): boolean {

@@ -2198,7 +2198,8 @@ async function startSilent(repo: string, folder: string, scratch: string, deltas
     claudeHome: home,
     env: ownEnv,
     onChange: (delta) => deltas.push(delta),
-    ticketsWatch: 'chokidar',
+    // This system's own; on a Mac the watch of the folder (folder-watch.ts) keeps chokidar's rules.
+    ticketsWatch: process.platform === 'darwin' ? 'folders' : 'chokidar',
     ticketsRootRetryMs: RETRY_MS,
     ...extra,
   })

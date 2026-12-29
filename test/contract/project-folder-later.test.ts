@@ -463,6 +463,27 @@ describe('the Project folder goes, and no event tells', () => {
     await shows(watcher, 'work')
   })
 
+  it('Silent mode: the Workflow folder goes with the disk it is on, the Project folder stays; back, it is read and watched again', async () => {
+    harness('silent')
+    silentWorkflow()
+    silentRepository()
+    renameSync(away, root)
+    const { options, speak } = silent()
+    const watcher = await start(options)
+    await shows(watcher, 'work')
+    await watcher.idle()
+    const unplugged = join(dir, 'unplugged')
+    renameSync(workflowFolder, unplugged)
+    await vi.waitFor(() => expect(stateOf(watcher.current)).toBeUndefined(), WAIT)
+    write(unplugged, TICKET, ticket('done 2026-12-02'))
+    speak()
+    renameSync(unplugged, workflowFolder)
+    await shows(watcher, 'done')
+    await watcher.idle()
+    write(workflowFolder, TICKET, ticket('claimed 2026-12-02'))
+    await shows(watcher, 'work')
+  })
+
   it('another folder at the same path between two looks: the refs of the new one are watched', async () => {
     harness('full')
     const land = repository()

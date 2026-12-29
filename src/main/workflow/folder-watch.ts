@@ -14,9 +14,10 @@
 // later (claude-home/registry.ts, WatchOptions.settleMs).
 //
 // A folder removed together with the one above it often says nothing: macOS tells only the watch of the topmost folder
-// that went (measured: a removed Project gave the watches of its `.scratch` and `.git` no event). So the folder the
-// Tickets root is in and the Project folder are watched as well, for themselves alone (`watchItself`). What goes with a
-// folder still higher is found by the look once a minute (WorkflowWatcher.followFolder).
+// that went (measured: a removed Project gave the watches of its `.scratch` and `.git` no event, a removed `.scratch` told
+// the watch of the Project). So the folder the Tickets root is in and the Project folder are watched as well, for
+// themselves and that one entry (`watchPlace`). What goes with a folder still higher is found by the look once a minute
+// (WorkflowWatcher.followFolder).
 import { EventEmitter } from 'node:events'
 import { realpathSync, statSync } from 'node:fs'
 import * as nativePath from 'node:path'
@@ -87,14 +88,14 @@ export const watchFolder: NodeWatch = (path, recursive, onEvent, onError) => {
 /** The name a watch of the folder at `path` gives the folder itself in its events: that of its real path. */
 const ownName = (path: string): string => basename(realpathSync.native(path))
 
-/** Watches whether the folder at `path` itself goes or comes, and nothing in it. */
-function watchItself(path: string, onEvent: () => void, onError: (error: unknown) => void): { close: () => void } {
+/** Watches whether the folder at `path` itself, or its entry `inside`, goes or comes, and nothing else in it. */
+function watchPlace(path: string, inside: string, onEvent: () => void, onError: (error: unknown) => void, watchPath: NodeWatch = watchFolder): { close: () => void } {
   const own = ownName(path)
-  return watchFolder(
+  return watchPath(
     path,
     false,
-    (name) => {
-      if (name === null || name === own) onEvent()
+    (name, event) => {
+      if (name === null || name === own || (name === inside && event !== 'change')) onEvent()
     },
     onError,
   )
@@ -102,7 +103,7 @@ function watchItself(path: string, onEvent: () => void, onError: (error: unknown
 
 /**
  * The watch of a Tickets root: one recursive watch of it, and one for each local link among its Tickets
- * (link-safe-watch.ts); and one of the folder it is in, for itself. `ignored` is ticketsIgnored: what `epic-status` does
+ * (link-safe-watch.ts); and one of the folder it is in (`watchPlace`). `ignored` is ticketsIgnored: what `epic-status` does
  * not read is dropped.
  */
 export function ticketsFolderWatch(ticketsRoot: string, ignored: (path: string) => boolean): FolderWatch {
@@ -140,7 +141,7 @@ export function ticketsFolderWatch(ticketsRoot: string, ignored: (path: string) 
     await links.start()
     if (watch.over) return
     try {
-      above = watchItself(dirname(root), () => watch.changed(root), (error) => watch.failed(error))
+      above = watchPlace(dirname(root), basename(root), () => watch.changed(root), (error) => watch.failed(error))
     } catch (error) {
       // Not there: the root is looked for, and its watch is then made anew (WorkflowWatcher.awaitTicketsRoot).
       if (!notThere(error)) watch.failed(error)
@@ -165,8 +166,8 @@ function isRef(path: string, event?: WatchEvent): boolean {
 
 /**
  * The watch of the refs of the git folder `common`: the folder itself, not recursive, for `packed-refs` and for a
- * `worktrees` that comes later, and `refs` and `worktrees` with everything below; and the Project folder `root`, for
- * itself. The objects of git are not watched.
+ * `worktrees` that comes later, and `refs` and `worktrees` with everything below; and the Project folder `root`
+ * (`watchPlace`). The objects of git are not watched.
  */
 export function refsFolderWatch(common: string, root: string, watchPath: NodeWatch = watchFolder): FolderWatch {
   const handles = new Map<string, { close: () => void }>()
@@ -244,7 +245,7 @@ export function refsFolderWatch(common: string, root: string, watchPath: NodeWat
     if (watch.over) return
     try {
       add('')
-      handles.set(root, watchItself(root, () => watch.changed(root), fail))
+      handles.set(root, watchPlace(root, basename(common), () => watch.changed(root), fail, watchPath))
     } catch (error) {
       return fail(error)
     }
