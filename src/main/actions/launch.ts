@@ -102,7 +102,7 @@ import { itemTextHash } from '../acceptance/sent-store'
 import type { Session } from '../agent/session'
 import { cutMasked, workflowIdentifiers } from '../agent/session/masking'
 import { errorForLinked } from '../link/caller'
-import { SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
+import { GATE_QUEUE, SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
  * The live Session an action talks to, as far as it needs it. `keepUnmasked` (worfy-prompt-privacy ticket 03): absent,
@@ -297,9 +297,6 @@ export function gateQueueUnderWayHint(now: 'sending' | WaveNow, mask: (text: str
   if (now === 'running') return 'The Orchestrator is busy with the gate queue: send it again when it ends'
   return tasksAtWorkHint('gate queue', now.tasks, mask)
 }
-
-/** "Process gate queue" among the Waves sent by hand (SentWaves): it has no Epic, and no Epic has an empty name. */
-const GATE_QUEUE = ''
 
 /** Why "Process gate queue" by hand is refused while Autopilot runs in the Project. */
 export const GATE_QUEUE_AUTOPILOT_HINT = 'Autopilot is running in this Project: it processes the gate queue itself'
@@ -563,16 +560,20 @@ export class ActionLauncher {
   async gateQueue(projectId: string): Promise<GateQueueResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(GATE_QUEUE_AUTOPILOT_HINT)
     const key = JSON.stringify([projectId, GATE_QUEUE])
-    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, GATE_QUEUE) ?? null)
-    if (now !== null) throw new Error(gateQueueUnderWayHint(now, (text) => errorForLinked({ projectId }, text)))
+    const refuse = (now: 'sending' | WaveNow | null = this.waves?.underWay(projectId, GATE_QUEUE) ?? null): void => {
+      if (now !== null) throw new Error(gateQueueUnderWayHint(now, (text) => errorForLinked({ projectId }, text)))
+    }
+    refuse(this.sendingWaves.has(key) ? 'sending' : undefined)
     this.sendingWaves.add(key)
     try {
       const text = await this.gateQueueText(projectId)
       if (text.refusal !== null) throw new Error(text.refusal)
       const view = await this.deps.orchestrators.open(projectId)
       if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
+      // Asked again, as sendWave does: a Session that started now took the queue of the one before.
+      refuse()
       let given = text.text
-      const delivery = this.deps.registry.get(view.sessionId).send(text.text, [], { onText: (masked) => (given = masked) })
+      const delivery = this.deps.registry.get(view.sessionId).send(text.text, [], { gateQueue: true, onText: (masked) => (given = masked) })
       this.waves?.sent(projectId, GATE_QUEUE, given, delivery, { ownTurn: true })
       return { sessionId: view.sessionId, text: text.text, delivery }
     } finally {

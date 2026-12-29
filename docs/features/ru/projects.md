@@ -630,7 +630,11 @@ worfy. Удаление Project-а из списка его паузу не сн
   Пока идёт run Autopilot этого Project-а, поле говорит об этом и предлагает «Stop run»; аккаунт меняется, только когда run
   остановлен. Пока на этом Vendor-е работают Session-ы Project-а, поле перечисляет их по именам («Orchestrator», «Claude Code
   Session 1f2e3d4c», «Session 0a0b0c0d» для той, чей Vendor worfy не знает) и спрашивает; «Stop Sessions and change»
-  останавливает ровно их, затем записывает аккаунт; остановленный Orchestrator сам снова не запускается: его запускает
+  останавливает ровно их, затем записывает аккаунт. Ваши сообщения из их очередей возвращаются в поля их Node-ов, в том же
+  порядке и со своими файлами, как при Close у Session Node ([Sessions](sessions.md)); список говорит об этом, например
+  «Orchestrator: 2 queued messages go back to its field». В полях они сразу; аккаунт меняется, когда Session-ы завершились, это
+  может занять несколько секунд. Смена, которая потеряла бы их, отклоняется и ничего не
+  останавливает: из старого окна, от Assistant-а или когда сообщения ждут в Session без Node-а. Остановленный Orchestrator сам снова не запускается: его запускает
   сообщение в его Session view, и следующий запуск берёт новый аккаунт. Limits, о которых сообщает Session
   Claude Code, считаются за тем аккаунтом, на котором она запущена, какой бы аккаунт Project к тому времени
   ни называл. Session, которая запустилась за это время, названа в новом подтверждении. Save
@@ -877,8 +881,10 @@ Project, отмеченный как локальный для своей Machin
 - `src/main/projects/accounts.ts`: `ProjectAccounts`, смена Vendor account-а Project-а, и `bindProjectsToFirstAccount` с
   `addMachineVendorAccount`, привязка к первому аккаунту, которую `vendors.addAccount` (`src/main/ipc/vendors.ts`) выполняет после
   каждого добавления; `projectsUsingAccount`, Project-ы, которые называет Remove аккаунта. `src/main/ipc/project-accounts.ts`: его
-  каналы и имена работающих Session. `src/renderer/projects/ProjectAccount.tsx`: шаг аккаунта в «Add project» и поле в Project
-  settings.
+  каналы, имена работающих Session и их очереди, которые для окна берёт `src/main/agent/returned-queue.ts`.
+  `projects.accounts.set` отвечает `stopped` с сообщениями до завершения Session; окно вызывает его ещё раз, и этот вызов ждёт их
+  завершения и записывает аккаунт.
+  `src/renderer/projects/ProjectAccount.tsx`: шаг аккаунта в «Add project» и поле в Project settings.
 - `src/main/projects/remove.ts`: «Remove project…», его предпросмотр, проверки перед ним и порядок его шагов;
   `src/main/projects/missing-folder.ts`: Profile папки, которой нет, по её пути в gate registry;
   `src/renderer/projects/RemoveProject.tsx`: его диалог; `src/renderer/projects/RemoveUnsaved.tsx`: вопрос «Remove from list»,

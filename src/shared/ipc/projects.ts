@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { projectSettingsAnswerSchema, projectSettingsInputSchema } from '../projects/action-templates'
 import { vendorIdSchema } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
+import { returnedMessageSchema } from './sessions'
 import { replaySizeSchema, sizesInOrder } from './terminal'
 
 /** A Project as the renderer sees it. */
@@ -226,8 +227,19 @@ export type ProjectAccountChoices = z.output<typeof projectAccountChoicesSchema>
 export const projectsAccountsChoices = invokeChannel('projects.accounts.choices', z.void(), projectAccountChoicesSchema, 'project', 'read')
 
 /** A running Session of a Project as the confirmation of an account change names it. */
-export const runningSessionSchema = z.object({ sessionId: z.string().min(1), name: z.string().min(1) })
+export const runningSessionSchema = z.object({
+  sessionId: z.string().min(1),
+  name: z.string().min(1),
+  /** The Node it runs on, whose field gets the messages of its queue: a Session Node has its own, the Orchestrator's is in its Session view. Absent: on none, or an older worfy. */
+  node: z.object({ id: z.string().min(1), kind: z.enum(['orchestrator', 'session']) }).optional(),
+  /** How many messages of a person wait in its queue; absent: none, or an older worfy does not say. */
+  waiting: z.number().int().positive().optional(),
+})
 export type RunningSession = z.output<typeof runningSessionSchema>
+
+/** What waited in the queue of a Session the change of the account stopped, for the field of its Node (worfy-polish ticket 581). */
+export const returnedSessionSchema = z.object({ sessionId: z.string().min(1), node: runningSessionSchema.shape.node.unwrap(), messages: z.array(returnedMessageSchema) })
+export type ReturnedSession = z.output<typeof returnedSessionSchema>
 
 /**
  * Moves Project `id` to Vendor account `accountId` of `vendor` (worfy-accounts ticket 05; owner's decision 7, advisor's
@@ -237,14 +249,19 @@ export type RunningSession = z.output<typeof runningSessionSchema>
  * started after the confirmation is named in a new one. An account that is not one of this Machine's for `vendor` is
  * refused. A Linked machine changes it with Full access only (ADR-0066); adding an account and signing in to one stay
  * on the Machine (`vendors.*`, `local`).
+ * `takeQueue`: the caller puts the messages of a person that wait in the queues of the stopped Sessions back into the
+ * fields of their Nodes; without it such messages refuse the change (worfy-polish ticket 581). It gets them in `stopped`,
+ * at once: the Sessions are told to end, which may take each of them seconds, and the account is not changed yet. The
+ * caller then calls again without `stop`: that call waits for them to end and answers as any other.
  */
 export const projectsAccountsSet = invokeChannel(
   'projects.accounts.set',
-  z.object({ id: z.string().min(1), vendor: vendorIdSchema, accountId: z.string().min(1), stop: z.array(z.string().min(1)).optional() }),
+  z.object({ id: z.string().min(1), vendor: vendorIdSchema, accountId: z.string().min(1), stop: z.array(z.string().min(1)).optional(), takeQueue: z.boolean().optional() }),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('changed'), settings: projectSettingsAnswerSchema }),
     z.object({ status: z.literal('confirm'), sessions: z.array(runningSessionSchema).min(1) }),
     z.object({ status: z.literal('autopilot') }),
+    z.object({ status: z.literal('stopped'), returned: z.array(returnedSessionSchema) }),
   ]),
   'project',
   'write',

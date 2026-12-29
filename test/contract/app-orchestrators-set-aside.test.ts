@@ -571,6 +571,20 @@ describe('what waits in the queue over «New Orchestrator Session» and a quit o
     alwaysOnce('then the docs')
   })
 
+  it('a «Process gate queue» in it is known as one after the restart, and a second one is refused (worfy-polish 581)', async () => {
+    const first = await start()
+    first.session().send('count')
+    await first.state('busy')
+    expect(first.session().send('process the queue', [], { gateQueue: true })).toBe('queued')
+    await interrupted(first)
+    expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'process the queue', gateQueue: true }] } }])
+    await first.quit()
+
+    const second = await start()
+    expect(second.queue()).toEqual(HELD('process the queue'))
+    expect(second.session().queued().items).toMatchObject([{ gateQueue: true }])
+  })
+
   it('a «Run wave» in it is bound to the conversation it runs in after the restart, and is under way until then', async () => {
     const first = await start()
     first.session().send('count')

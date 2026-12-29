@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
 import type { MessageMaskingChoice } from '../../shared/ipc/agent'
-import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
+import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT, QUEUE_MAY_BE_LOST } from '../../shared/ipc/linked'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
@@ -22,7 +22,7 @@ import { ImageGallery } from './MessageAttachments'
 import { hideKnown, MASKING_OFF, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { ApartMessages } from './ApartMessage'
-import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readDraft, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
+import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readDraft, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, useQueueLost, whereBack, type FieldAttachments } from './drafts'
 import { takeFieldFocus } from './field-focus'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
@@ -321,6 +321,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [error, setError] = useFieldProblem(key, text)
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(key)
+  const queueLost = useQueueLost(key)
   const [sending, setSending] = useState(false)
   // The key of the field a message Masking could not check came back into: «Send as is» stands there beside the refusal.
   const [unmasked, setUnmasked] = useState<string | null>(null)
@@ -739,7 +740,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
 
   const gone = chips.flatMap(({ problem }) => (problem === undefined ? [] : [problem]))
   // The line of the previous message speaks of its files too.
-  const problems = [doubted && error !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, error === GONE_NOT_SENT && gone.length === 0 ? null : error].filter((each) => each !== null)
+  const problems = [doubted && error !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, queueLost ? QUEUE_MAY_BE_LOST : null, ...gone, error === GONE_NOT_SENT && gone.length === 0 ? null : error].filter((each) => each !== null)
   const errorLine =
     problems.length > 0 ? (
       <div className="w-composer__error" role="alert" data-testid="input-error">

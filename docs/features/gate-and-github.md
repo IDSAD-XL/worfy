@@ -442,7 +442,7 @@ the later of the PR's creation and its last commit.
 - The action sends the Project's template to its Orchestrator. With the Harness plugin the template is `/worfy:gate-queue` by
   default. The action is refused with the reason when Autopilot runs in the Project, when the role of this Machine is not `serve`,
   when the template is empty, or while the one the last click sent is on its way, waits in the Orchestrator's queue, runs or
-  has background tasks at work that it began in its own turn, not those of a Wave beside it: a second click, also from a Linked machine that lost the answer of the first, does not send it twice.
+  has background tasks at work that it began in its own turn, not those of a Wave beside it: a second click, also from a Linked machine that lost the answer of the first or after a restart of worfy while it waits, does not send it twice.
 - A PR that has waited over an hour gets one notification per PR and last commit, on either Machine. While a worfy window has
   focus, it waits for the next read of the queue. A click raises the window and opens nothing.
 - Autopilot on the Machine with `serve` sends the same text once before it stops for want of a Wave.

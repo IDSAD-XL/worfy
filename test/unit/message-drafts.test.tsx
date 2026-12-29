@@ -738,12 +738,22 @@ describe('the Session view field keeps its draft', () => {
       expect(line()).toBe(MAY)
     })
 
+    it('an empty field says that the messages of a closed Session may be lost, until the next send (worfy-polish 581)', async () => {
+      const { drafts, key, type, clickSend } = await mount()
+      act(() => drafts.queueClosed(key, { queue: null }, undefined, true))
+      expect(line()).toBe('Messages that waited in the queue may be lost: check the transcript')
+      await type('deploy it')
+      expect(line()).toBe('Messages that waited in the queue may be lost: check the transcript')
+      await clickSend()
+      expect(screen.queryByTestId('input-error')).toBeNull()
+    })
+
     it('a Node that left the Layout takes the mark out of the storage with its draft', async () => {
       const { drafts, key, type, clickSend } = await mount(() => Promise.resolve(LOST))
       await type('deploy it')
       await clickSend()
       drafts.flushDrafts()
-      expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((name) => name?.endsWith(key))).toHaveLength(2)
+      expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((name) => name?.endsWith(key)).sort()).toEqual([`${STORED}${key}`, `worfy.draftBacks:${key}`, `worfy.draftMayBeSent:${key}`])
       act(() => drafts.dropGoneDrafts('p1', layout(node('n1')), layout()))
       expect(localStorage.length).toBe(0)
       expect(line()).toBeNull()
@@ -833,5 +843,134 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     drafts.keepDraft(key, 'look at it')
     drafts.returnQueue(key, [{ text: 'ok', chips: [] }], true)
     expect(shown(key).text).toBe('ok\n\nlook at it')
+  })
+
+  /** What a close brings after the window loaded again: `lost` came back from one whose answer the link lost, `next` from the one after. */
+  const reloaded = async (lost: string[], between: () => void = () => undefined) => {
+    const before = await load()
+    before.drafts.returnQueue(before.key, lost.map((text) => ({ text, chips: [] })), true)
+    between()
+    vi.resetModules()
+    return load()
+  }
+
+  it.each([['in the same window', false], ['after the window loaded again', true]])('a message that is a paragraph of a longer one is not taken for it, %s (worfy-polish ticket 581)', async (_name, again) => {
+    const long = 'then the docs\n\nand the tests'
+    const { drafts, key, shown } = again ? await reloaded([long]) : await load()
+    if (!again) drafts.returnQueue(key, [{ text: long, chips: [] }], true)
+    // Queued since then; the long one went to the agent before the next close.
+    drafts.returnQueue(key, [{ text: 'and the tests', chips: [] }])
+    expect(shown(key).text).toBe(`${long}\n\nand the tests`)
+  })
+
+  it('and in a draft of an older worfy, with no record of its messages, the longest takes its place first', async () => {
+    const long = 'then the docs\n\nand the tests'
+    const { drafts, key, shown } = await reloaded([long], () => localStorage.removeItem('worfy.draftBacks:node:p1/n1'))
+    drafts.returnQueue(key, [{ text: 'and the tests', chips: [] }, { text: long, chips: [] }])
+    expect(shown(key).text).toBe(`and the tests\n\n${long}`)
+  })
+
+  it('after the window loaded again a message that comes back stands after the ones sent before it, and before what was typed; a draft of an older worfy is read as before', async () => {
+    const three = ['one', 'two', 'three'].map((text) => ({ text, chips: [] }))
+    const now = await reloaded(['one', 'two'], () => localStorage.setItem(`${STORED}node:p1/n1`, 'one\n\ntwo\n\ntyped'))
+    now.drafts.returnQueue(now.key, three)
+    expect(now.shown(now.key).text).toBe('one\n\ntwo\n\nthree\n\ntyped')
+    now.drafts.clearDraft(now.key)
+    vi.resetModules()
+    const old = await reloaded(['one', 'two'], () => localStorage.removeItem('worfy.draftBacks:node:p1/n1'))
+    old.drafts.returnQueue(old.key, three)
+    expect(old.shown(old.key).text).toBe('three\n\none\n\ntwo')
+  })
+
+  it.each([
+    ['a text and its file', 'look at it\n\nAttached files: /data/a.txt', { text: 'look at it', files: ['a.txt'] }, 'look at it\n\ntyped'],
+    ['a file alone', 'Attached files: /data/a.txt', { text: '', files: ['a.txt'] }, 'typed'],
+    ['two files, one named in the text as Masking changed its path', 'look at it\n\nAttached files: /data/a.txt, /data/masked.txt', { text: 'look at it\n\nAttached files: /data/masked.txt', files: ['a.txt'] }, 'look at it\n\nAttached files: /data/masked.txt\n\ntyped'],
+  ])('the line that names the files goes once the files come: %s', async (_name, seen, came, text) => {
+    const { drafts, key, file, shown } = await reloaded([seen, 'then the docs'], () => localStorage.setItem(`${STORED}node:p1/n1`, `${seen}\n\nthen the docs\n\ntyped`))
+    drafts.returnQueue(key, [{ text: came.text, chips: came.files.map(file) }, { text: 'then the docs', chips: [] }])
+    expect(shown(key)).toEqual({ text: text.replace('typed', 'then the docs\n\ntyped'), files: came.files })
+    // The place of each message is known after it: one more comes after both.
+    drafts.returnQueue(key, [{ text: 'and the tests', chips: [] }])
+    expect(shown(key).text).toBe(text.replace('typed', 'then the docs\n\nand the tests\n\ntyped'))
+  })
+
+  it.each([
+    ['a name with a comma', 'look at it', 'Invoice, March.pdf'],
+    ['a text that ends with a line break', 'look at it\n', 'a.txt'],
+    ['a text that ends with such a line of its own', 'look at it\n\nAttached files: /own/b.txt', 'a.txt'],
+  ])('a message whose lines do not read back is known by its text and its file, and comes no second time: %s', async (_name, text, name) => {
+    const { messageText } = await import('../../src/shared/agent/attachments')
+    const path = `/data/${name}`
+    const { drafts, key, file, shown } = await reloaded([messageText(text, [{ kind: 'file', name, path, size: 1, copied: true }]), 'then the docs'])
+    drafts.returnQueue(key, [{ text, chips: [file(name)] }, { text: 'then the docs', chips: [] }])
+    expect(shown(key)).toEqual({ text: `${text}\n\nthen the docs`, files: [name] })
+  })
+
+  it.each([
+    ['in the same window', false],
+    ['after the window loaded again', true],
+  ])('of a message and a longer one that ends with it, the person deleted the first: the next close brings that one alone, in its place (%s)', async (_name, again) => {
+    const [short, long] = ['and the tests', 'then the docs\n\nand the tests']
+    const queue = [short, long].map((text) => ({ text, chips: [] }))
+    const before = await load()
+    before.drafts.returnQueue(before.key, queue, true)
+    before.drafts.keepDraft(before.key, long)
+    before.drafts.flushDrafts()
+    if (again) vi.resetModules()
+    const { drafts, key, shown } = await load()
+    drafts.returnQueue(key, queue)
+    expect(shown(key).text).toBe(`${short}\n\n${long}`)
+  })
+
+  it('one sent later comes after those that still stand, also once the first of them was deleted', async () => {
+    const { drafts, key, shown } = await load()
+    drafts.returnQueue(key, ['one', 'two'].map((text) => ({ text, chips: [] })))
+    drafts.keepDraft(key, 'two')
+    drafts.returnQueue(key, [{ text: 'three', chips: [] }])
+    expect(shown(key).text).toBe('two\n\nthree')
+  })
+
+  it('of two messages with one text, the line goes from the one whose file came', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.returnQueue(key, ['again', 'again\n\nAttached files: /data/a.txt'].map((text) => ({ text, chips: [] })), true)
+    drafts.returnQueue(key, [{ text: 'again', chips: [file('a.txt')] }, { text: 'again', chips: [] }])
+    expect(shown(key)).toEqual({ text: 'again\n\nagain', files: ['a.txt'] })
+  })
+
+  it('a record that does not read, or does not fit its text, is no record', async () => {
+    const stays = 'worfy.draftBacks:node:p1/n1'
+    for (const damaged of ['{', '[[1,0,"3"]]', '[[1,0,2],[2,900,3]]']) {
+      localStorage.clear()
+      vi.resetModules()
+      const { drafts, key, shown } = await reloaded(['one', 'two'], () => localStorage.setItem(stays, damaged))
+      drafts.returnQueue(key, [{ text: 'three', chips: [] }])
+      expect(shown(key).text).toBe('three\n\none\n\ntwo')
+    }
+  })
+
+  it('a queue that may be lost is noted under an empty field too, over a reload, until the next send, or until its Node goes', async () => {
+    const ends: ((drafts: Awaited<ReturnType<typeof load>>['drafts'], key: string) => void)[] = [
+      (drafts, key) => drafts.clearDraft(key),
+      (drafts) => drafts.dropGoneDrafts('p1', layout(node('n1')), layout()),
+    ]
+    for (const end of ends) {
+      const before = await load()
+      before.drafts.queueClosed(before.key, { queue: null }, undefined, true)
+      vi.resetModules()
+      const { drafts, key } = await load()
+      const { renderHook } = await import('@testing-library/react')
+      const { result, unmount } = renderHook(() => drafts.useQueueLost(key))
+      expect(result.current).toBe(true)
+      // A close that brings a queue says nothing of the one before it: the Session may have been resumed under its id since.
+      act(() => drafts.queueClosed(key, { queue: null }, [], false))
+      expect(result.current).toBe(true)
+      act(() => end(drafts, key))
+      expect(result.current).toBe(false)
+      drafts.flushDrafts()
+      expect(localStorage.length).toBe(0)
+      unmount()
+      vi.resetModules()
+    }
   })
 })
