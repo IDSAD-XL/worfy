@@ -27,6 +27,7 @@ Close не спрашивает зря, предупреждение не наз
 
 - [ ] Test на каждый пункт с настоящими zsh и bash, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-running.test.ts test/contract/memory-watch-list.test.ts` exit 0 · mac - · 0f54fe4380e8689c1759eea1b87f4e7ed58da059
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-running.test.ts test/contract/memory-watch-list.test.ts` exit 0 · mac - · 12bf4459e1765d8ad46a65e42998aef54ec3037c
 - [ ] CI PR-а зелёный.
 
 ## Итог
