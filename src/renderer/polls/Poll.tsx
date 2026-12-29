@@ -442,7 +442,9 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
 
   /** Home and End choose as the arrows do: the kit would press the option, and a press is the answer. */
   const toTheEnds = (event: KeyboardEvent<HTMLElement>): void => {
-    if (inactive || (event.key !== 'Home' && event.key !== 'End') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    // A link of the advice stands in the group too, and its keys scroll.
+    if (inactive || !(event.target instanceof HTMLElement && event.target.getAttribute('role') === 'radio')) return
+    if ((event.key !== 'Home' && event.key !== 'End') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
     event.preventDefault()
     const at = event.key === 'Home' ? 0 : options.length - 1
     event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus()
