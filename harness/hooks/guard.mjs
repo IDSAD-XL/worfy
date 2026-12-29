@@ -843,8 +843,8 @@ if (
 // bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
 // and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
 // file. The memory is read only for a command that names one of them. A line whose pipe would lose the code of the check
-// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section; where the code of a
-// pipe decides what comes next (pipeDecides), it gets no line, and the check with its output in a file is proposed.
+// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section, but only where that is known
+// to change nothing it prints (pipefailIsSafe); else it gets no line, and the check with its output in a file is proposed.
 // Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
 // itself).
 // A failure inside lets the call through.
@@ -918,16 +918,34 @@ function heavyLine(src) {
     line += src.slice(done)
     return line !== src && lex(line).map(shape).join("\n") === expected.join("\n") ? line : null
 }
-// Whether the exit code of a pipe in the line may decide what is run or printed next: there `set -o pipefail` before the
-// line changes what it does (`if pnpm lint | grep -q error; then …; else echo clean; fi` would say "clean" of a red lint).
-// It reads words, not the shell's grammar, and errs on the side of yes: a condition, a loop with one, `!`, `set -e` or an
-// ERR trap anywhere, and `&&` or `||` after the first pipe, one of a substitution too. Quoted text is data, but a
-// double-quoted string with a substitution is read as the line is.
-function pipeDecides(src) {
-    const text = maskQuotes(src, true).replace(/"(?:[^"\\]|\\.)*"/g, (quoted) => (/\$\(|`/.test(quoted) ? quoted : " "))
-    if (/(^|[\s;&|(){}])(!|if|elif|while|until|case|trap)(?=\s|$)|\berr_?exit\b|(^|[\s;&|(){}])set\s[^;&|\n]*-[A-Za-z]*e/i.test(text)) return true
-    const pipe = text.search(/(?<![|>])\|(?!\|)/)
-    return pipe >= 0 && /&&|\|\|/.test(text.slice(pipe))
+// Whether `set -o pipefail` before the line changes nothing it does but the exit code of a check in a pipe. Elsewhere the line
+// would print something else: `if pnpm lint | grep -q error; then …; else echo clean; fi` says "clean" of a red lint. So
+// this is a list of what is known to be safe, and a line it does not know has no ready line:
+// - each pipe leads from a check through programs that only show what it printed, and read all of it (PIPE_SHOWS): `grep` has a
+//   code of its own, and after `head` a green check may end by SIGPIPE;
+// - after a pipe comes no `&&` or `||`, and in a loop, where the pipe of the round before is read, no `$?`;
+// - no word that reads a code or sets how the shell takes one (CODE_WORDS), and nothing that runs a text in this shell (RUNS_HERE);
+// - no comment, `$'…'` or substitution: maskQuotes takes a quote in one for the start of a string, and hides what follows.
+const PIPE_SHOWS = /^(tail|cat|tee|sort)$/
+const CODE_WORDS = /(^|[\s;&|(){}])(!|if|elif|while|until|case|select|repeat|coproc)(?=\s|$)/
+const RUNS_HERE = /^(eval|source|\.|trap|set|setopt|unsetopt|shopt|emulate|nvm)$/
+function pipefailIsSafe(src) {
+    if (/#|\$'|`|[$<>=]\(/.test(src) || CODE_WORDS.test(maskQuotes(src))) return false
+    if (/(^|[\s;&|(){}])for\s/.test(maskQuotes(src)) && /\$\{?(\?|status\b)/.test(src)) return false
+    const cmds = lex(src).filter((c) => c.length > 0)
+    let piped = false
+    for (let k = 0; k < cmds.length; k++) {
+        const w = pastRunners(cmds[k])
+        if (RUNS_HERE.test(programName(w[0] ?? ""))) return false
+        const join = joinAfter(src, cmds, k)
+        if (pipesOn(join)) {
+            const first = k === 0 || !pipesOn(joinAfter(src, cmds, k - 1))
+            if (first && !heavyCheck(w, false, cmds[k]) && !isCheck(cmds[k])) return false
+            if (/[({]/.test(join) || !PIPE_SHOWS.test(cmds[k + 1]?.[0] ?? "")) return false
+            piped = true
+        } else if (piped && /&&|\|\|/.test(join)) return false
+    }
+    return true
 }
 if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) {
     let heavy
@@ -945,7 +963,7 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
         try {
             piped = pipeLoss(cmd, 0, false) !== null
             line = heavyLine(cmd)
-            if (line !== null && pipeLoss(line, 0, false)) line = pipeDecides(cmd) ? null : `set -o pipefail; ${line}`
+            if (line !== null && pipeLoss(line, 0, false)) line = pipefailIsSafe(cmd) ? `set -o pipefail; ${line}` : null
             if (line !== null && pipeLoss(line, 0, false)) line = null
         } catch {
             line = null

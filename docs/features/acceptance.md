@@ -246,7 +246,8 @@ changes, so the default command ends with a short hash of the item's text, and t
 whose item has another text by then, writing nothing. When another agent changes the list while the skill is writing, the
 line and the tick follow the text to its new number; when no item has that text any more, or several have it and nothing
 tells which one was meant, the skill refuses. If that happens after the line and before the tick, it says that the line is
-written and the tick is not. The mark of an item with another number by then moves there with it and says that it changed. It stays until the owner decides again on that item, the item no longer waits, or the line comes after all
+written and the tick is not. A Pass on a rework Ticket goes to the item with the same text, and of several to the one whose
+last `owner-check` is a fail; with none or several of those the skill only says that the reworked item is not recorded. The mark of an item with another number by then moves there with it and says that it changed. It stays until the owner decides again on that item, the item no longer waits, or the line comes after all
 (the skill may have written it before the change). When the text itself was rewritten or removed,
 the mark goes and no other row says anything: the owner decided nothing on the item that has the number now. The skill
 compares the hash in the branch of the day's documents PR, so in Full mode it first merges the base into that branch, and

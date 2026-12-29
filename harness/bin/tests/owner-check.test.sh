@@ -408,5 +408,33 @@ awk '{ if ($0 == "- [ ] (manual) The panel opens") print "- [ ] (manual) The pan
 run bash "$FR" FENV shift-fail 03 1 pass abcdef1
 [[ "$out" == *"[x] shift-fail 02 item 4"* && "$out" == *"EXIT=0"* ]] && [ "$(lines_of "$F" '\[x\] (manual)')" = 1 ] && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
     && ok "a Pass on the rework reaches the item, moved once more" || bad "a Pass on the rework of a moved item: [$out]"$'\n'"$(cat "$F")"
+# Of two items with one text the rework is of the one that failed last, whatever number each has by now.
+# twins <epic> <item that failed>…: a ticket with two such items, a Fail on each named one, and then an item put in above them.
+twins() {
+    I="$FR/.scratch/$1/issues"; ticket02 "$I"; F="$I/02-demo.md"
+    awk '{ print; if ($0 == "  - needs: mac stable") print "- [ ] (manual) The panel shows the list\n  - needs: windows stable" }' "$F" >"$T/twin" && cp "$T/twin" "$F"
+    for item in "${@:2}"; do run bash "$FR" FENV "$1" 02 "$item" fail abcdef1; done
+    awk '{ if ($0 == "- [ ] (manual) The panel shows the list" && !put++) print "- [ ] (manual) The panel opens"; print }' "$F" >"$T/shifted" && cp "$T/shifted" "$F"
+}
+ticked() { awk '/^- \[/ { n++ } /^- \[x\] \(manual\)/ { printf "%s ", n }' "$F"; }
+for item in 2 3; do
+    twins "twin-rework-$item" "$item"
+    run bash "$FR" FENV "twin-rework-$item" 03 1 pass abcdef1
+    [[ "$out" == *"[x] twin-rework-$item 02 item $((item + 1))"* && "$out" == *"EXIT=0"* ]] && [ "$(ticked)" = "$((item + 1)) " ] \
+        && ok "two items with the text, item $item failed: a Pass on its rework ticks that one" || bad "two items, the rework of item $item: [$out]"$'\n'"$(cat "$F")"
+    cp "$F" "$T/before"
+    run bash "$FR" FENV "twin-rework-$item" 03 1 pass abcdef1
+    [[ "$out" == *"already recorded: twin-rework-$item 02 item $((item + 1))"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+        && ok "the same Pass again finds the same item and adds nothing" || bad "two items, the Pass on the rework of item $item again: [$out]"$'\n'"$(cat "$F")"
+done
+twins twin-both 2 3
+cp "$F" "$T/before"
+run bash "$FR" FENV twin-both 04 1 pass abcdef1
+[[ "$out" == *"note: the reworked item is not recorded: "* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+    && ok "both items with the text failed: a note, and neither is recorded" || bad "both items failed, a Pass on a rework: [$out]"$'\n'"$(cat "$F")"
+sed '/owner-check fail/d' "$F" >"$T/before" && cp "$T/before" "$F"
+run bash "$FR" FENV twin-both 04 1 pass abcdef1
+[[ "$out" == *"note: the reworked item is not recorded: "* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+    && ok "neither item with the text failed: a note, and neither is recorded" || bad "neither item failed, a Pass on a rework: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

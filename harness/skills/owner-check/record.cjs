@@ -43,6 +43,21 @@ const itemOf = (e, n, k, want, count) => {
     if (!it.manual) return { why: `item ${k} of ${e} ${n} is not a manual item: an owner check proves only a manual item` }
     return { file, it, count: items.length }
 }
+// The item a rework ticket reworks: it has the text `want` too, and its number `k` in `Source:` is of the day of the Fail. Of
+// several items with the text it is the one whose last owner-check is a fail, or, when this Pass comes again, the one that has
+// it already: its line ends with `mark`.
+const reworkedItem = (e, n, k, want, mark) => {
+    const file = ticketFile(e, n)
+    if (!file) return itemOf(e, n, k, want)
+    const items = parseDoneSection(fs.readFileSync(file, "utf8"), opts)
+    const same = items.filter((x) => x.manual && itemTextHash(x.text) === want)
+    if (same.length < 2) return itemOf(e, n, k, want)
+    const checks = (x) => x.evidence.filter((line) => line.kind === "owner-check")
+    const had = same.filter((x) => checks(x).some((line) => line.ref.endsWith(mark)))
+    const found = had.length ? had : same.filter((x) => checks(x).at(-1)?.verdict === "fail")
+    if (found.length !== 1) return { why: `${same.length} items of ${e} ${n} have its text, and ${found.length} of them wait after a Fail, so nothing tells which it is` }
+    return { file, it: found[0], count: items.length }
+}
 const first = itemOf(epic, nn, Number(itemArg))
 if (first.why) stop(first.why)
 if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} of ${epic} ${nn} is not the item the owner decided on: its text has changed, or another item has this number now`)
@@ -149,8 +164,7 @@ const record = (e, n, read, lineRef) => {
     const end = lines.findIndex((l) => /^## /.test(l))
     const src = lines.slice(0, end < 0 ? lines.length : end).map((l) => /^Source: owner-check fail \S+ of (\S+) (\d+), item (\d+)/.exec(l)).find(Boolean)
     if (!src) return
-    // The number there is of the day of the Fail, and the item has the same text as this one.
-    const from = itemOf(src[1], src[2], Number(src[3]), want)
+    const from = reworkedItem(src[1], src[2], Number(src[3]), want, `(rework ${e} ${n})`)
     if (from.why) return console.log(`note: the reworked item is not recorded: ${from.why}`)
     record(src[1], src[2], from, `${ref} (rework ${e} ${n})`)
 }

@@ -436,7 +436,7 @@ describe('around the queue', () => {
   // Every rule of the guard reads the line, not the one about the queue alone (worfy-polish ticket 585).
   it('the guard lets its own ready line through, whatever follows the check', () => {
     // Each line is two processes of the guard: every check before one pipe, and one check before every other end.
-    const ends = ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' | tee out | grep -c error; echo "EXIT=$?"', ' && echo done | cat']
+    const ends = ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' | tee out | tail -1; echo "EXIT=$?"', ' && echo done | cat']
     for (const line of [...HEAVY_CHECKS.map(([command]) => `${command} 2>&1 | tail -1`), ...ends.map((after) => `pnpm lint${after}`)]) {
       const ready = readyLine(line)
       expect(ready, line).not.toBeNull()
@@ -474,20 +474,26 @@ describe('around the queue', () => {
   })
 
   // The programs are stand-ins, first on the PATH: each writes down its name, folder, words and FLAG, and fails in a
-  // folder that holds `red`. Git Bash starts no such script through cmd.exe.
-  it.skipIf(process.platform === 'win32')('the line of the guard does what the refused one would have done', () => {
+  // folder that holds `red`; with FLAG=long one prints more than a pipe holds. Git Bash starts no such script through cmd.exe.
+  const standIns = () => {
     const bin = join(root, 'bin')
     const log = join(root, 'log')
     for (const folder of [bin, join(root, 'web'), join(root, 'docs')]) mkdirSync(folder)
     writeFileSync(join(root, 'web', 'red'), '')
-    const stand = `#!/bin/sh\nprintf '%s in %s: %s (%s)\\n' "$(basename "$0")" "$(basename "$(pwd)")" "$*" "$FLAG" >> '${log}'\necho "$1 said"\n[ ! -e red ]\n`
+    const stand = `#!/bin/sh\nprintf '%s in %s: %s (%s)\\n' "$(basename "$0")" "$(basename "$(pwd)")" "$*" "$FLAG" >> '${log}'\necho "$1 said"\n[ "$FLAG" != long ] || { yes | head -200000; echo end; }\n[ ! -e red ]\n`
     for (const name of ['pnpm', 'npm', 'npx']) writeFileSync(join(bin, name), stand, { mode: 0o755 })
     writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec '${NODE}' "$@"\n`, { mode: 0o755 })
-    const run = (line: string) => {
+    return (line: string, shell = 'bash') => {
       writeFileSync(log, '')
-      const { status, stdout } = spawnSync('bash', ['-c', line], { cwd: root, env: env('48:40', { PATH: `${bin}:/usr/bin:/bin`, FLAG: '' }), encoding: 'utf8' })
+      const { status, stdout } = spawnSync(shell, [...(shell === 'zsh' ? ['-f'] : []), '-c', line], { cwd: root, env: env('48:40', { PATH: `${bin}:/usr/bin:/bin`, FLAG: '' }), encoding: 'utf8' })
       return { status, stdout, log: readFileSync(log, 'utf8') }
     }
+  }
+  /** The shells of this computer that an agent's call may run in: CI's Linux has no zsh. */
+  const shells = () => ['bash', 'zsh'].filter((shell) => spawnSync(shell, ['-c', ':']).status === 0)
+
+  it.skipIf(process.platform === 'win32')('the line of the guard does what the refused one would have done', () => {
+    const run = standIns()
     // The line, its exit code, how many checks stand in it and how many run.
     for (const [line, status, places, checks] of [
       ['cd web && npm run lint', 1, 1, 1],
@@ -511,21 +517,68 @@ describe('around the queue', () => {
       expect(run(ready!), line).toEqual(refused)
       expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
     }
-    // Before a pipe the code of the check is kept, which the refused line lost; all it prints stays as it was.
-    for (const [piped, status] of [
-      ['cd web && pnpm lint 2>&1 | tail -1', 1],
-      ['cd web && pnpm lint 2>&1 | tail -1; echo after', 0],
-      ['for part in web docs; do (cd "$part" && pnpm lint | tail -1); done', 0],
-      ['x=$(printf "a\\nb\\n" | tail -1); cd web; pnpm lint | grep "said|&& if"; echo "$x"', 0],
-    ] as const) {
-      const refused = run(piped)
-      const ready = readyLine(piped)
-      expect(ready, piped).toContain('set -o pipefail; ')
-      expect(run(ready!), piped).toEqual({ ...refused, status })
+  }, 60_000)
+
+  // The lines are in the folder of a red check (web) and of a green one (docs).
+  it.skipIf(process.platform === 'win32')('before a pipe the ready line keeps the code of the check, and prints what the refused one printed', () => {
+    const run = standIns()
+    // The line and its exit code after a red check, after a green one always 0; an `EXIT=` it prints was 0 of any check.
+    for (const [piped, red] of [
+      ['pnpm lint 2>&1 | tail -1', 1],
+      ['pnpm lint 2>&1 | tail -1; echo after', 0],
+      ['pnpm lint | tee out | tail -1; echo "EXIT=$?"', 0],
+      ['cd . || exit 1; echo "it is said && if"; pnpm lint | cat', 1],
+      ['(cd .; pnpm lint) | sort', 1],
+      ['for part in . ../docs; do (cd "$part" && pnpm lint | tail -1); done', 0],
+    ] as const)
+      for (const folder of ['web', 'docs']) {
+        const line = `cd ${folder} && ${piped}`
+        const ready = readyLine(line)
+        expect(ready, line).toContain('set -o pipefail; ')
+        const code = folder === 'web' ? 1 : 0
+        for (const shell of shells()) {
+          const refused = run(line, shell)
+          expect(run(ready!, shell), `${shell}: ${line}`).toEqual({ ...refused, stdout: refused.stdout.replace('EXIT=0', `EXIT=${code}`), status: code && red })
+        }
+      }
+  }, 60_000)
+
+  // With pipefail before them these lines print something else, some of them "clean" for a red check: the code of a pipe
+  // decides what is run or printed next, or it is no word on the check.
+  it.skipIf(process.platform === 'win32')('the guard gives no ready line that would print something else', () => {
+    const run = standIns()
+    writeFileSync(join(root, 'lib.sh'), 'grep b /dev/null | cat && echo shown\n')
+    const without = (line: string) => {
+      for (const shell of shells()) expect(run(`set -o pipefail; ${line}`, shell).stdout, `${shell}: ${line}`).not.toBe(run(line, shell).stdout)
+      expect(readyLine(line), line).toBeNull()
     }
-    // Here the code of a pipe decides what is run or printed next, so pipefail would turn a red check into "clean" and the
-    // like: with it the same line prints something else, and the guard gives no such line.
+    // After a green check.
     for (const piped of [
+      'pnpm lint | grep nothing | tail -1; echo "EXIT=$?"',
+      'pnpm lint | grep -v said | cat; echo "EXIT=$?"',
+      'FLAG=long pnpm lint | head -1; echo "EXIT=$?"',
+      "eval 'grep b /dev/null | cat && echo shown'; pnpm lint | tail -1",
+      '. ../lib.sh; pnpm lint | tail -1',
+      'source ../lib.sh; pnpm lint | tail -1',
+      'grep b /dev/null | cat; echo "other=$?"; pnpm lint | tail -1',
+      '{ grep b /dev/null; } | cat; echo "other=$?"; pnpm lint | tail -1',
+      '(pnpm lint; false) | cat; echo "other=$?"',
+    ])
+      without(`cd docs; ${piped}`)
+    for (const piped of [
+      "# don't stop\nif pnpm lint 2>&1 | grep -q said; then echo bad; else echo clean; fi",
+      '# Let\'s see\npnpm lint 2>&1 | grep -q said || echo "no errors"',
+      'cd . # it\'s here\npnpm lint | tail -1 && echo "after"',
+      'echo $\'don\\\'t\'; pnpm lint | grep -q said || echo "no errors"',
+      'echo "$(echo "it\'s")"; pnpm lint | grep -q said || echo "no errors"',
+      'pnpm lint | grep -q said; echo "found=$?"',
+      'pnpm lint | awk \'/said/ { f = 1 } END { exit !f }\'; echo "found=$?"',
+      'for n in 1 2; do [ $? -eq 0 ] && echo ok; pnpm lint | tail -1; done',
+      'pnpm lint | tail -1 && echo "after"',
+      'pnpm lint | tail -1 || echo "red"',
+      '(pnpm lint | tail -1) && echo "after"',
+      'if pnpm lint | tail -1; then echo "clean"; else echo "red"; fi',
+      'while pnpm lint | tail -1; do echo "again"; break; done',
       'if pnpm lint 2>&1 | grep -q said; then echo "lint has errors"; else echo "lint is clean"; fi',
       'pnpm lint 2>&1 | grep -q said || echo "no errors"',
       'pnpm lint 2>&1 | grep -q said && echo "errors found"',
@@ -541,12 +594,11 @@ describe('around the queue', () => {
       'x=$(yes | head -1) && pnpm lint | tail -1',
       'x="$(yes | head -1)" && pnpm lint | tail -1',
       'x=`yes | head -1` && pnpm lint | tail -1',
-    ]) {
-      const line = `cd web; ${piped}`
-      expect(run(`set -o pipefail; ${line}`).stdout, line).not.toBe(run(line).stdout)
-      expect(readyLine(line), line).toBeNull()
-    }
-  })
+    ])
+      without(`cd web; ${piped}`)
+    // The caller reads the code of these, and that of grep is no word on the check.
+    for (const line of ['pnpm lint | grep -q error', 'pnpm lint | grep error']) expect(readyLine(line), line).toBeNull()
+  }, 60_000)
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {
     for (const event of ['UserPromptSubmit', 'PreToolUse']) {
