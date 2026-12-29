@@ -7,6 +7,7 @@ import { markPlatform } from '../../src/renderer/platform'
 import { usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
+import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -134,11 +135,35 @@ describe('a poll', () => {
     render(<Chat events={[SKILL, says(ROUND.replace('(b), it is instant.', reason))]} />)
     expect(question(2).queryByTestId('poll-advice')).toBeNull()
     const under = question(2).getByTestId('poll-reason')
-    expect(under.textContent).toBe(reason)
+    expect(under.textContent).toBe(reason.slice('(b), '.length))
     // Base UI's hidden input stands between.
     expect(under.previousElementSibling?.previousElementSibling).toBe(options(2)[1])
     expect(options(2).map((option) => option.getAttribute('aria-describedby'))).toEqual([null, under.id, null])
     expect(question(1).getByTestId('poll-advice').textContent).toBe('AdviceS3, it survives a move of the server.')
+  })
+
+  it.each([
+    ['(b): it is instant.', 'it is instant.'],
+    ['(b) — it is instant.', 'it is instant.'],
+    ['(b)—it is instant.', 'it is instant.'],
+    ['b) Balance, it is instant.', 'Balance, it is instant.'],
+    ['b: it is instant.', 'it is instant.'],
+    ['(b). it is instant.', 'it is instant.'],
+    ['(B) - it is instant.', 'it is instant.'],
+    ['**(b)**: it is instant.', 'it is instant.'],
+    ['**(b):** it is instant.', 'it is instant.'],
+    ['**(b) Balance**: it is instant.', 'Balance: it is instant.'],
+    ['(b) -5 % on each refund.', '-5 % on each refund.'],
+    ['(b):\n\n- it is instant;\n- it is free.', '\nit is instant;\nit is free.\n'],
+    // Nothing to read without the letter, or it does not begin with one.
+    ['(b).', '(b).'],
+    ['(b)...', '(b)...'],
+    ['(b)-(c) cost the same.', '(b)-(c) cost the same.'],
+    ['Option (b): it is instant.', 'Option (b): it is instant.'],
+    ['Balance, it is instant.', 'Balance, it is instant.'],
+  ])('leaves out of the reason the letter of the option it stands under: %s', (advice, reason) => {
+    render(<Chat events={[SKILL, says(ROUND.replace('(b), it is instant.', advice))]} />)
+    expect(question(2).getByTestId('poll-reason').textContent).toBe(reason)
   })
 
   it('shows advice that names none of the options on a line of its own, and says when it is the answer', () => {
@@ -280,6 +305,76 @@ describe('an answered question', () => {
     expect(tell()).toHaveLength(2)
   })
 
+  it('waits for the end of a press of any button, and takes the next Tab for its end when none came', async () => {
+    render(<Chat events={ASKED} />)
+    type(1, 'on the server')
+    fireEvent.pointerDown(line(3), { button: 2 })
+    goTo(line(3))
+    expect(folded()).toEqual([])
+    fireEvent.pointerUp(line(3), { button: 2 })
+    await waitFor(() => expect(folded()).toEqual([1]))
+    change(1)
+    // A menu of the system takes the end of the press.
+    fireEvent.pointerDown(line(3), { button: 2 })
+    goTo(line(3))
+    expect(folded()).toEqual([])
+    fireEvent.keyDown(line(3), { key: 'Tab' })
+    goTo(yes(4))
+    expect(folded()).toEqual([1])
+  })
+
+  it.each(['dialog', 'menu'])('stays open under a %s that takes the focus, and the person goes on in the same field', async (kind) => {
+    const Page = ({ open }: { open: boolean }) => (
+      <>
+        <Chat events={ASKED} />
+        {kind === 'dialog' ? (
+          <Dialog open={open} onClose={() => undefined} className="" label="Commands">
+            <button>Run</button>
+          </Dialog>
+        ) : open ? (
+          <div role="menu">
+            <button role="menuitem">Run</button>
+          </div>
+        ) : null}
+      </>
+    )
+    const { rerender } = render(<Page open={false} />)
+    const field = own(2)
+    goTo(field)
+    type(2, 'half and')
+    rerender(<Page open />)
+    const run = await screen.findByText('Run')
+    goTo(run)
+    fireEvent.pointerDown(run)
+    fireEvent.pointerUp(run)
+    await act(() => new Promise((done) => setTimeout(done)))
+    expect([folded(), focused()]).toEqual([[], run])
+    // What keeps Tab inside the dialog has the focus for a moment.
+    const guards = document.querySelectorAll<HTMLElement>('[data-base-ui-focus-guard]')
+    expect(guards.length > 0).toBe(kind === 'dialog')
+    for (const guard of guards) goTo(guard)
+    expect(folded()).toEqual([])
+    goTo(run)
+    rerender(<Page open={false} />)
+    if (kind === 'menu') goTo(field)
+    await waitFor(() => expect(focused()).toBe(field))
+    expect(field.isConnected).toBe(true)
+    goTo(yes(4))
+    expect([folded(), given(2)]).toEqual([[2], 'half and'])
+  })
+
+  it('folds when it is left inside the dialog the chat itself is in', () => {
+    render(
+      <div role="dialog">
+        <Chat events={ASKED} />
+      </div>,
+    )
+    goTo(own(2))
+    type(2, 'Card')
+    goTo(yes(4))
+    expect(folded()).toEqual([2])
+  })
+
   it('pressed inside, or on something that takes no focus, does not lose the field', async () => {
     render(<Chat events={ASKED} />)
     goTo(own(1))
@@ -342,6 +437,32 @@ describe('an answered question', () => {
     fireEvent.keyDown(focused()!, { key: 'Home' })
     goTo(yes(4))
     expect([folded(), given(2)]).toEqual([[2], 'Card'])
+  })
+
+  it('chooses nothing by the keys of a link or a code block in the advice: they scroll', async () => {
+    render(<Chat events={[SKILL, says(ROUND.replace('it is instant.', 'see [the price list](https://example.com/prices).'))]} />)
+    type(2, 'my own words')
+    const link = question(2).getByRole('link', { name: 'the price list' })
+    const reached: string[] = []
+    const seen = (event: KeyboardEvent) => void reached.push(event.key)
+    window.addEventListener('keydown', seen, true)
+    for (const way of ['Tab', 'click']) {
+      goTo(link)
+      if (way === 'click') fireEvent.click(link, { detail: 1 })
+      for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+        // Not prevented: the browser scrolls.
+        expect(fireEvent.keyDown(link, { key })).toBe(true)
+        await act(() => new Promise((done) => setTimeout(done)))
+        expect([way, key, chosen(2), focused()]).toEqual([way, key, [], link])
+      }
+    }
+    window.removeEventListener('keydown', seen, true)
+    expect(reached).toHaveLength(12)
+    expect(question(2).queryByTestId('poll-left-out')).toBeNull()
+    // The options still take them.
+    goTo(options(2)[0]!)
+    fireEvent.keyDown(options(2)[0]!, { key: 'ArrowDown' })
+    await waitFor(() => expect(chosen(2)).toEqual([1]))
   })
 
   it('takes nothing from a key still held, nor from the second press of a double click', () => {

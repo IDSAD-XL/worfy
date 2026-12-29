@@ -13,6 +13,7 @@ import { MaskingContext, maskedText, unmask } from '../session/transcript-view'
 import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
+import { layerOf } from '../theme/open-layers'
 import { answersOf, changePoll, EMPTY_DRAFT, givenTo, isFolded, pollDraft, usePollDrafts, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
 import { PollsContext, type PollsHere } from './polls'
 import type { ShownPoll } from './read-polls'
@@ -27,10 +28,10 @@ import './poll.css'
 // under the option it names, else on a line of its own. The last action replaces the one before it.
 //
 // An answered question stands as one line with «Change» (poll-store.ts, `isFolded`): at once after a press, and once the
-// person has left it after words or the arrows. Then the focus goes on to the next question without an answer, and after the
-// last one to «Send answers». It goes to the question, not to a button of it: one more Enter must not answer what nobody
-// has read (as ../theme/kept-focus.ts). A field with words in it is never taken away while its question is open, and the
-// words an option replaced stay in the draft, with a note on the line.
+// person has left it after words or the arrows. A press moves the focus on to the next question without an answer, and after
+// the last one to «Send answers»; a person who has left is where they went. The question takes it, not a button of it: one
+// more Enter must not answer what nobody has read (as ../theme/kept-focus.ts). A field with words in it is never taken
+// away while its question is open, and the words an option replaced stay in the draft, with a note on the line.
 // «Yes to all advice» fills the questions that have no answer and sends nothing; «Send answers» (⌘↩) sends all of them as
 // one ordinary message (../../shared/polls/answer.ts), the ones left out as «no answer». The input field and the comments on
 // quotes are not touched. An inactive control is `aria-disabled`, never `disabled`: that would take the focus from under the
@@ -262,6 +263,8 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
         event.stopPropagation()
       }}
       onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
+        // The reason stands among the options: the kit would choose one by the arrows of a link in it. Here they scroll.
+        if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) return event.stopPropagation()
         if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ') || event.target instanceof HTMLTextAreaElement) return
         event.preventDefault()
         event.stopPropagation()
@@ -347,6 +350,13 @@ function Question(props: QuestionProps) {
   )
 }
 
+/** Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. */
+function inLayerOver(place: Node | null, node: EventTarget | null): boolean {
+  // The portal holds what keeps the focus in the layer, too: it has the focus for a moment.
+  const layer = layerOf(node) ?? (node instanceof Element ? node.closest('[data-base-ui-portal]') : null)
+  return layer !== null && !layer.contains(place)
+}
+
 /**
  * Calls `left` when the person goes away from `place`: the focus moved out of it, or they pressed something else. A press
  * is waited for to its end: what `left` draws moves the page, and the click would land on another control or on none.
@@ -357,12 +367,16 @@ function useLeft(place: RefObject<HTMLElement | null>, watch: boolean, left: () 
     if (!watch) return
     let pressed = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const outside = (node: EventTarget | null): boolean => !(node instanceof Node && place.current?.contains(node) === true)
+    const outside = (node: EventTarget | null): boolean => !(node instanceof Node && place.current?.contains(node) === true) && !inLayerOver(place.current, node)
     const check = (): void => {
       if (outside(document.activeElement)) onLeft()
     }
-    const onDown = ({ target, button }: PointerEvent): void => {
-      pressed = button === 0 && outside(target)
+    const onDown = ({ target }: PointerEvent): void => {
+      pressed = outside(target)
+    }
+    // The end of a press can go to a menu of the system: with the next Tab it is over.
+    const onKey = ({ key }: globalThis.KeyboardEvent): void => {
+      if (key === 'Tab') pressed = false
     }
     const onUp = (): void => {
       if (pressed) timer = setTimeout(check)
@@ -374,12 +388,14 @@ function useLeft(place: RefObject<HTMLElement | null>, watch: boolean, left: () 
     document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('pointerup', onUp, true)
     document.addEventListener('pointercancel', onUp, true)
+    document.addEventListener('keydown', onKey, true)
     document.addEventListener('focusin', onFocusIn)
     return () => {
       clearTimeout(timer)
       document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('pointerup', onUp, true)
       document.removeEventListener('pointercancel', onUp, true)
+      document.removeEventListener('keydown', onKey, true)
       document.removeEventListener('focusin', onFocusIn)
     }
   }, [watch, place])
@@ -492,7 +508,7 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
             </Radio>,
             at === recommended ? (
               <div key="reason" id={reason} className="w-poll__reason" data-lettered={option.letter !== null} data-testid="poll-reason">
-                <Said text={advice} {...text} />
+                <Said text={withoutLetter(advice, option.letter)} {...text} />
               </div>
             ) : null,
           ])}
@@ -547,6 +563,24 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
       </div>
     </>
   )
+}
+
+/** What ends a letter: one sign, a dash, or both. Not «...», and not the minus of «-5 %». */
+const LETTER_ENDS = /^[ \t]*(?:[.,:;](?![.,:;]))?[ \t]*(?:[\u2013\u2014]|-(?=\s))?/
+
+/**
+ * The advice without the letter it begins with («(b): …», «b) …», «**(b)** …»): it stands under the option that has it.
+ * Whole when nothing would be left to read. `letter` is one letter (../../shared/polls/round.ts).
+ */
+function withoutLetter(advice: string, letter: string | null): string {
+  const start = letter === null ? null : new RegExp(`^\\s*(\\*\\*?|__?|)(?:\\(?${letter}\\)(?!-\\S)|${letter}(?= ?[:\\u2013\\u2014]))`, 'iu').exec(advice)
+  if (start === null) return advice
+  const mark = start[1]!
+  let rest = advice.slice(start[0].length).replace(LETTER_ENDS, '')
+  // Of «**(b)**: …» nothing is left in bold; of «**(b) Card**: …» the name is.
+  const closed = mark !== '' && rest.startsWith(mark)
+  if (closed) rest = rest.slice(mark.length).replace(LETTER_ENDS, '')
+  return /[\p{L}\p{N}]/u.test(rest) ? (closed ? '' : mark) + rest.replace(/^[ \t]+/, '') : advice
 }
 
 const countOf = (answers: readonly PollAnswer[]): string => `${answers.filter(({ given }) => given !== null).length} of ${answers.length}`

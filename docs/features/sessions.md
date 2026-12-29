@@ -661,8 +661,8 @@ the card shows why with «Send as is» ([Masking](masking.md), "Settings that ca
 **Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
 Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
 agent's advice. Options stand one under another as lines of text, and only the chosen one has a frame. The option the
-advice names carries the mark "Advice", with the reason under it. Advice that names no option, or belongs to a question
-without options, stands on a line of its own.
+advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice
+that names no option, or belongs to a question without options, stands on a line of its own.
 
 A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
 your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay,
@@ -673,9 +673,10 @@ Nothing is chosen in advance.
 
 An answered question folds into one line: its number, its title, the answer and "Change", which opens it again with the
 answer as it was. A click, Space or Enter folds it at once. The arrows, Home and End only choose; such a question, and one
-answered in words, folds when the person goes on to something else. The focus then stands on the next question without an
-answer, and after the last one on "Send answers"; a screen reader hears which answer was taken. The chat does not move
-under the pointer: at the bottom it stays at the bottom.
+answered in words, folds when the person goes on to something else; a dialog or a menu over the chat does not fold it. After
+a press the focus stands on the next question without an answer, and after the last one on "Send answers"; a person who went
+on is where they went. A screen reader hears which answer was taken. The chat does not move under the pointer: at the bottom
+it stays at the bottom.
 
 "Yes to all advice" fills the questions that have no answer, folds them and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
 ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
