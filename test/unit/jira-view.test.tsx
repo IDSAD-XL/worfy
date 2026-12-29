@@ -94,6 +94,8 @@ async function view(): Promise<(shown: boolean) => void> {
   const { JiraView } = await import('../../src/renderer/jira/JiraView')
   const rendered = render(<JiraView shown />)
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Jira' })).toBeTruthy())
+  // «Open a Project» has that heading too, until the list of Projects is read: only then does the view ask main.
+  if (activeId !== null && window.location.search === '') await waitFor(() => expect(screen.getByRole('region', { name: 'Jira epics' })).toBeTruthy())
   return (shown) => rendered.rerender(<JiraView shown={shown} />)
 }
 
