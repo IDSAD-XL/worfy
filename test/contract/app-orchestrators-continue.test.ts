@@ -3,8 +3,8 @@
 // reads the windows anew before a continuation after the Limits, and it can only do that with the two
 // deps the app gives it — the windows as last read (appOrchestratorLimits(projectId).windowsOf) and the free read
 // (refreshAppUsage, account/rateLimits/read on Codex), both of the account the Orchestrator runs under (worfy-polish
-// ticket 583). Without them a continuation would go into a window still used up. The module itself is real; the Limits tracker, the read and the registry stand in, and
-// the settings store lives in a data folder of the test.
+// ticket 583). Without them a continuation would go into a window still used up. The module itself is real; the Limits
+// tracker, the read and the registry stand in, and the settings store lives in a data folder of the test.
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,6 +23,7 @@ const WINDOWS: LimitWindow[] = [
 ]
 
 const stand = vi.hoisted(() => ({
+  /** Kept between the repeats of the test: the app makes its module once. */
   deps: null as OrchestratorContinueDeps | null,
   windowsOf: null as unknown as (vendor: string) => readonly LimitWindow[] | null,
   refresh: null as unknown as (maxAgeMs: number, vendor?: string, projectId?: string, account?: string) => Promise<void>,
@@ -61,13 +62,13 @@ let data: string
 beforeEach(() => {
   data = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-app-orchestrators-continue-')))
   vi.stubEnv('WORFY_DATA_DIR', data)
-  stand.deps = null
   stand.windowsOf = vi.fn((vendor: string) => (vendor === 'codex' ? WINDOWS : null))
   stand.refresh = vi.fn(() => Promise.resolve())
   stand.accounts = []
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(data)
 })

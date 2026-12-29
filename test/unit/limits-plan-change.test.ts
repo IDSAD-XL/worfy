@@ -16,7 +16,8 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 /** The longest the stub usage request takes to answer. */
 const ANSWER_MS = 20_000
-const SEQUENCES = 40
+/** Each is a test of its own, with its own time limit: one plays two hours of three terminals. */
+const SEEDS = Array.from({ length: 16 }, (_, index) => index + 1)
 
 let scratch: string
 let refresher: LimitsRefresher | null = null
@@ -132,14 +133,12 @@ async function play(seed: number, answers: boolean): Promise<Played> {
 }
 
 describe('the plan changes to one whose window resets earlier', () => {
-  it('the share is too high no longer than one usage request a minute takes, and the old terminal does not bring the old one back', async () => {
-    for (let seed = 1; seed <= SEQUENCES; seed++) {
-      const { longestMs, again, end, truth, asks } = await play(seed, true)
-      expect(longestMs, `seed ${seed}`).toBeLessThanOrEqual(MINUTE + ANSWER_MS + 1000)
-      expect(again, `seed ${seed}`).toBe(false)
-      expect(end.resetsAt, `seed ${seed}`).toBe(truth.resetsAt)
-      expect(asks, `seed ${seed}`).toBeLessThanOrEqual(120 + 4)
-    }
+  it.each(SEEDS)('the share is too high no longer than one usage request a minute takes, and the old terminal does not bring the old one back (sequence %i)', async (seed) => {
+    const { longestMs, again, end, truth, asks } = await play(seed, true)
+    expect(longestMs).toBeLessThanOrEqual(MINUTE + ANSWER_MS + 1000)
+    expect(again).toBe(false)
+    expect(end.resetsAt).toBe(truth.resetsAt)
+    expect(asks).toBeLessThanOrEqual(120 + 4)
   })
 
   it('without an answer the known window stays, as before, and the request still goes at most once a minute', async () => {

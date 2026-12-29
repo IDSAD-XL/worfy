@@ -503,7 +503,7 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run and
   the Assistant's actions on an Orchestrator read the window of the account the Project names
   ([Projects](projects.md)); a Project on "Work" never waits for another account's reset. The Assistant's own wake and
-  its budget check, Terminal AI and the Auto-continue of a turn started by hand still read the first account's window:
+  its budget check and Terminal AI still read the first account's window:
   they run on the Machine, not on a Project's account. The Plan preset in Settings reads the plan of the account the
   Session works in, and names it when the Vendor has two accounts. The Limits ledger counts, in an account's window, only
   the Sessions in that account's folders, the Project's own among them, and the Assistant's calls only in the first
