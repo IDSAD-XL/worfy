@@ -16,8 +16,13 @@
 .w-asst-pair .w-setting-row__text {
   flex-basis: 220px;
 }
+/* A Machine may have a long name. */
+.w-asst-pair .w-setting-row__control {
+  max-width: 100%;
+}
 .w-asst-pair__buttons {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 .w-asst-pair__lines {

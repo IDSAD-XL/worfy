@@ -156,6 +156,8 @@ describe('the states of the second Machine', () => {
     ['access off', { kind: 'off' }, { access: 'off' }, 'Assistant is on Mac', 'Turn on access there: Settings → Machines'],
     ['no link', { kind: 'offline' }, { online: false }, 'Assistant is on Mac, offline', 'Mac is gone for good? Remove it in Settings → Machines, then turn the Assistant on here'],
     ['a move under way', { kind: 'moving' }, { online: false }, 'Moving to Mac', 'It continues when Mac is connected'],
+    ['a move whose last try failed', { kind: 'moving', reason: 'Update worfy on Mac' }, {}, 'Moving to Mac', 'Last try: Update worfy on Mac. worfy tries again by itself'],
+    ['a move here', { kind: 'moving', here: true }, {}, 'Moving to this machine', 'It takes a moment'],
     ['an answer of another form', { kind: 'update', machines: ['PC'] }, {}, 'Update worfy on PC', 'Assistant is on Mac, and the worfy of the two Machines do not understand each other'],
     ['the screen on its way', { kind: 'reading' }, {}, 'Assistant is on Mac', 'Reading its screen…'],
     ['a refusal of the home', { kind: 'failed', reason: 'the disk is full' }, {}, 'Assistant is on Mac', 'Its screen did not come: the disk is full. worfy asks again by itself'],

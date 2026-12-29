@@ -248,6 +248,63 @@ describe('«nothing happened»', () => {
   })
 })
 
+// worfy-assistant-home ticket 05: they are of the Assistant, not of a Machine, and move with it.
+describe('the messages of no Project', () => {
+  const message = (id: string, projectId: string | null = null): AttentionEvent => ({
+    source: 'slack',
+    id,
+    revision: '1',
+    projectId,
+    subject: { kind: 'message', id, label: id },
+    kind: 'message',
+    text: `the message ${id}`,
+    message: { source: 'slack', id, author: 'Ada', at: '2026-11-13T09:00:00Z', url: `https://example.com/${id}`, concernsUser: true, urgent: false, project: null, ticket: null },
+  })
+  const worlds = () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const [old, next] = [dataRoot(), dataRoot()]
+    return { old, next, now: time.now, from: coreOver(old, time.now), to: coreOver(next, time.now) }
+  }
+
+  it('go to another core with what was seen: read once more there, none gives a second item', () => {
+    const { from, to, now, next } = worlds()
+    from.ingest(message('m1'))
+    from.ingest(message('m2', PROJECT))
+    from.ingest(waits(1, 'r1'))
+    to.ingest(message('own'))
+    to.takeMessages(from.messages())
+    expect(to.items(null).map((item) => item.subject.id)).toEqual(['m1'])
+    // What a Project of the old Machine has stays with it, but is not news on the new one.
+    expect(to.ingest(message('m2'))).toBeNull()
+    expect(coreOver(next, now).ingest(message('m1'))).toBeNull()
+    expect(coreOver(next, now).items(null)).toEqual(from.items(null))
+    // Of a Project no Linked machine sees not even a key goes.
+    expect(Object.keys(from.messages().seen)).toHaveLength(2)
+    expect(Object.keys(from.messages(new Set([PROJECT])).seen)).toHaveLength(1)
+  })
+
+  it('leave nothing on the old one that could come back a second time, and the rest as it was', () => {
+    const { from, old, now } = worlds()
+    from.ingest(message('m1'))
+    from.ingest(waits(1, 'r1'))
+    from.ingest({ ...waits(2, 'r1'), projectId: null })
+    from.dropMessages()
+    const again = coreOver(old, now)
+    expect(again.items(null).map((item) => item.subject.id)).toEqual(['worfy-x/2'])
+    expect(again.items(PROJECT)).toHaveLength(1)
+    expect(again.ingest(message('m1'))).toBeNull()
+  })
+
+  it('are looked for at each change of the pair: with none there, nothing is written and nobody is told', () => {
+    const { from } = worlds()
+    from.ingest({ ...waits(2, 'r1'), projectId: null })
+    const told: unknown[] = []
+    from.subscribe((scope) => told.push(scope))
+    from.dropMessages()
+    expect(told).toEqual([])
+  })
+})
+
 describe('keeping the items', () => {
   it('the items lie in the Project’s data folder and live through a restart; a repeat after it gives nothing', () => {
     const root = dataRoot()

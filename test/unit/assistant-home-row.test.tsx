@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { useAssistant } from '../../src/renderer/assistant/useAssistant'
 import AssistantSection from '../../src/renderer/settings/AssistantSection'
 import { SettingsShownContext, SHOWN_WHOLE } from '../../src/renderer/settings/search'
 import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
@@ -40,8 +41,10 @@ const THERE: HomeChoice = {
 }
 
 const PC = { id: 'pc', name: 'PC' }
-const paired = (over: Partial<NonNullable<PairView['pair']>> = {}): PairView => ({ self: 'Mac', pair: { machine: PC, here: true, moving: null, move: null, separate: null, ...over }, machines: [] })
-const alone = (...machines: PairView['machines']): PairView => ({ self: 'Mac', pair: null, machines })
+const paired = (over: Partial<NonNullable<PairView['pair']>> = {}): PairView => ({ self: 'Mac', on: over.here ?? true, pair: { machine: PC, here: true, version: 3, online: true, moving: null, problem: null, move: null, separate: null, ...over }, machines: [] })
+const alone = (...machines: PairView['machines']): PairView => ({ self: 'Mac', on: true, pair: null, machines })
+/** What the dialogs of paired() say of the pair they tell of. */
+const seen = (here = true) => ({ machineId: 'pc', here, version: 3 })
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 
@@ -70,8 +73,31 @@ afterEach(() => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
+/** An answer of main that comes when the test says so. */
+function later(): { answer: Promise<Answer>; come(value: unknown): Promise<void> } {
+  let give: (value: Answer) => void = () => undefined
+  const answer = new Promise<Answer>((resolve) => {
+    give = resolve
+  })
+  return {
+    answer,
+    come: (value) =>
+      act(async () => {
+        give({ ok: true, value })
+        await answer
+      }),
+  }
+}
+
+/** Main says `assistant.changed`: the window reads anew. */
+const changed = (): Promise<void> =>
+  act(async () => {
+    useAssistant.setState({ view: { ...useAssistant.getState().view } as never })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
 interface Shown {
-  pair: PairView
+  pair: PairView | Promise<Answer>
   view?: AssistantSettingsView | Promise<Answer>
   own?: Partial<AppSettings>
   /** The label of the one row a search has found. */
@@ -83,7 +109,7 @@ async function mount({ pair, view = settingsView(), own = {}, search }: Shown): 
   answers['appSettings.get'] = () => ({ ok: true, value: state })
   answers['appSettings.set'] = () => ({ ok: true, value: state })
   answers['assistant.settings'] = () => (view instanceof Promise ? view : { ok: true, value: view })
-  answers['assistant.pair'] = () => ({ ok: true, value: pair })
+  answers['assistant.pair'] = () => (pair instanceof Promise ? pair : { ok: true, value: pair })
   answers['assistant.pairNotes'] = () => ({ ok: true, value: { notes: [] } })
   answers['assistant.pairChange'] = () => ({ ok: true, value: undefined })
   acceptAppSettings(state)
@@ -131,12 +157,46 @@ describe('the states of the pair', () => {
   })
 
   it.each([
-    ['there', false, 'Moving to PC. It continues when PC is connected'],
-    ['here', true, 'Moving to this Mac. It continues when PC is connected'],
-  ] as const)('on its way %s: no button', async (moving, here, text) => {
-    await mount({ pair: paired({ moving, here }) })
-    expect(label(home())).toBe(text)
+    ['there', {}, 'Moving to PC', 'It takes a moment'],
+    ['here', {}, 'Moving to this Mac', 'It takes a moment'],
+    ['there', { online: false }, 'Moving to PC', 'It continues when PC is connected'],
+    ['here', { online: false, problem: 'Update worfy on Mac' }, 'Moving to this Mac', 'It continues when PC is connected. Last try: Update worfy on Mac'],
+    ['there', { problem: 'Update worfy on PC' }, 'Moving to PC', 'Last try: Update worfy on PC. worfy tries again by itself'],
+  ] as const)('on its way %s, %o: how it goes on, and no button', async (moving, over, text, note) => {
+    await mount({ pair: paired({ moving, here: false, move: 'held', separate: 'held', ...over }) })
+    expect([label(home()), reason(home())]).toEqual([text, note])
     expect(within(home()).queryAllByRole('button')).toEqual([])
+  })
+
+  it('on a PC the texts say PC', async () => {
+    await mount({ pair: { ...paired({ machine: { id: 'mac', name: 'Mac' } }), self: 'PC', machines: [] } })
+    expect(label(home())).toBe('Assistant runs on this PC, for this PC and Mac')
+    expect(screen.getByRole('switch', { name: 'Assistant on this PC' })).toBeDefined()
+    expect(screen.getByRole('combobox', { name: 'Time zone' }).textContent).toContain('This PC\'s zone')
+  })
+
+  it('main says that something changed: the pair and the settings are asked again', async () => {
+    await mount({ pair: paired() })
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ here: false }) })
+    answers['assistant.settings'] = () => ({ ok: true, value: settingsView({ home: { machine: 'PC', choice: THERE } }) })
+    await changed()
+    expect(label(home())).toBe('Assistant runs on PC, for this Mac and PC')
+    expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('Change these on PC')
+  })
+
+  it('an answer that comes after a newer one does not take its place', async () => {
+    await mount({ pair: paired() })
+    const [pair, view] = [later(), later()]
+    answers['assistant.pair'] = () => pair.answer
+    answers['assistant.settings'] = () => view.answer
+    await changed()
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ here: false }) })
+    answers['assistant.settings'] = () => ({ ok: true, value: settingsView({ home: { machine: 'PC', choice: THERE } }) })
+    await changed()
+    await pair.come(paired())
+    await view.come(settingsView())
+    expect(label(home())).toBe('Assistant runs on PC, for this Mac and PC')
+    expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('Change these on PC')
   })
 
   it.each(['PC is offline', 'Update worfy on PC', 'PC gives this Mac read-only access: Settings → Machines there'])('held: «%s» stands beside inactive buttons, once', async (why) => {
@@ -179,6 +239,44 @@ describe('what a click asks', () => {
     expect(sent('assistant.pairChange')).toEqual([{ op: 'join', machineId: 'pc' }])
   })
 
+  it('«Use one for both…» while the Assistant is off here: that none works after it', async () => {
+    await mount({ pair: { ...alone({ ...PC, join: null }), on: false } })
+    fireEvent.click(button('Use one for both…'))
+    expect(lines()[0]).toBe("PC's own turns off, and its rules are put aside. This Mac's Assistant is off, so none works until you turn it on here")
+  })
+
+  it('a second click before main has answered asks nothing more', async () => {
+    await mount({ pair: paired() })
+    const asked = later()
+    answers['assistant.pairChange'] = () => asked.answer
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Separate'))
+    expect(button('Separate').disabled).toBe(true)
+    fireEvent.click(button('Separate'))
+    expect(sent('assistant.pairChange')).toHaveLength(1)
+    await asked.come({})
+    expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
+  })
+
+  it.each<[string, string, PairView, PairView]>([
+    ['the Assistant moved', 'Move to PC', paired(), paired({ here: false, version: 4 })],
+    ['it moved there and back', 'Move to PC', paired(), paired({ version: 5 })],
+    ['the pair ended', 'Separate…', paired(), alone({ ...PC, join: null })],
+    ['there is a pair now', 'Use one for both…', alone({ ...PC, join: null }), paired()],
+    ['the Machine is not linked any more', 'Use one for both…', alone({ ...PC, join: null }), alone()],
+  ])('the dialog closes when the pair changes under it: %s', async (_what, name, before, after) => {
+    await mount({ pair: before })
+    fireEvent.click(button(name))
+    // The same pair, with another reason beside it, is no reason to close it.
+    answers['assistant.pair'] = () => ({ ok: true, value: before.pair === null ? { ...before, on: false } : { ...before, pair: { ...before.pair, online: false, move: 'PC is offline' } } })
+    await changed()
+    expect(dialog()).toBeDefined()
+    answers['assistant.pair'] = () => ({ ok: true, value: after })
+    await changed()
+    expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
+    expect(sent('assistant.pairChange')).toEqual([])
+  })
+
   it('a move: the login there, what stays on screen, and what the two Machines keep apart', async () => {
     await mount({ pair: paired() })
     answers['assistant.pairNotes'] = () => ({ ok: true, value: { notes: ['On PC the chat may do everything: files, commands, the web'] } })
@@ -190,7 +288,7 @@ describe('what a click asks', () => {
     expect(lines()).toEqual(['Uses the Claude login and connectors of PC', 'The chat stays on screen; the Assistant remembers its notes, not every word', 'On PC the chat may do everything: files, commands, the web'])
     fireEvent.click(yes)
     await waitFor(() => expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull())
-    expect(sent('assistant.pairChange')).toEqual([{ op: 'move' }])
+    expect(sent('assistant.pairChange')).toEqual([{ op: 'move', seen: seen() }])
   })
 
   it('«Run here» names this Mac', async () => {
@@ -200,7 +298,7 @@ describe('what a click asks', () => {
     const yes = within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Run here' })
     await waitFor(() => expect(yes.disabled).toBe(false))
     fireEvent.click(yes)
-    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'move' }]))
+    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'move', seen: seen(false) }]))
   })
 
   it.each([
@@ -211,7 +309,7 @@ describe('what a click asks', () => {
     fireEvent.click(button('Separate…'))
     expect(lines()).toEqual([text])
     fireEvent.click(button('Separate'))
-    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'separate' }]))
+    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'separate', seen: seen(here) }]))
   })
 
   it('Cancel asks main nothing; a refusal of main stays in the window', async () => {
@@ -277,18 +375,33 @@ describe('the section where the Assistant does not work', () => {
   })
 
   it('until the settings of PC are here, this Mac’s own switch is not offered', async () => {
-    let answer: (value: Answer) => void = () => undefined
-    const pending = new Promise<Answer>((resolve) => {
-      answer = resolve
-    })
-    await mount({ ...there, view: pending })
+    const view = later()
+    await mount({ ...there, view: view.answer })
     expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('Reading the settings of PC…')
     expect(screen.queryByTestId('settings-assistant-switch')).toBeNull()
-    await act(async () => {
-      answer({ ok: true, value: there.view })
-      await pending
-    })
+    await view.come(there.view)
     expect(screen.getByRole('switch', { name: 'Assistant on PC' }).matches(':disabled')).toBe(true)
+  })
+
+  it('until main says whose Assistant it is, nothing of it can be changed; when it cannot say, all can', async () => {
+    const pair = later()
+    await mount({ pair: pair.answer })
+    expect(active()).toEqual(['In the window', 'System notifications'])
+    await pair.come(alone())
+    expect(active()).toContain('Assistant on this Mac')
+    cleanup()
+    await mount({ pair: Promise.resolve({ ok: false, error: 'not here' }) })
+    expect(active()).toContain('Assistant on this Mac')
+  })
+
+  it('a list open while the Assistant moves away closes', async () => {
+    await mount({ pair: paired() })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Slack interval' }))
+    expect(screen.getByRole('listbox')).toBeDefined()
+    answers['assistant.pair'] = () => ({ ok: true, value: there.pair })
+    answers['assistant.settings'] = () => ({ ok: true, value: there.view })
+    await changed()
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 })
 

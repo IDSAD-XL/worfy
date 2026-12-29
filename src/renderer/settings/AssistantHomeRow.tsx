@@ -1,9 +1,10 @@
 // Where the Assistant works (worfy-assistant-home ticket 05; ADR-0129): the top of Settings → Assistant while a machine is
 // linked. Without a pair each Linked machine has «Use one for both…»; a pair has where its Assistant runs, the button that
 // moves it and «Separate…». Main says why a button does not work now (`assistant.pair`), and the reason stands beside it;
-// a click asks first, and main holds it to the same reasons again.
+// a click asks first, and main holds it to the same reasons again. A dialog tells of the pair as it was when it opened, so
+// it closes once that is another one.
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { PairChange, PairView } from '../../shared/assistant/pair'
+import { movingNote, pairSeenOf, type PairChange, type PairView } from '../../shared/assistant/pair'
 import { invoke, readableReason } from '../ipc'
 import { MachineDialogFrame } from '../machines/ChangeAddressDialog'
 import { dialogStyles } from '../machines/machine-dialogs'
@@ -20,32 +21,46 @@ interface Question {
   yes: string
 }
 
-function joinQuestion(self: string, machine: { id: string; name: string }): Question {
+type Pair = NonNullable<PairView['pair']>
+
+/** `on`: whether the Assistant works on this Machine, which is then that of both. */
+function joinQuestion({ self, on }: PairView, machine: { id: string; name: string }): Question {
+  const other = `${machine.name}'s own turns off, and its rules are put aside`
   return {
     change: { op: 'join', machineId: machine.id },
     title: `Use one Assistant for this ${self} and ${machine.name}?`,
-    lines: [`This ${self}'s Assistant takes over. ${machine.name}'s own turns off, and its rules are put aside`, `Uses the Claude login and connectors of this ${self}`],
+    lines: [on ? `This ${self}'s Assistant takes over. ${other}` : `${other}. This ${self}'s Assistant is off, so none works until you turn it on here`, `Uses the Claude login and connectors of this ${self}`],
     yes: 'Use one for both',
   }
 }
 
-function moveQuestion(self: string, name: string, here: boolean): Question {
+function moveQuestion(self: string, pair: Pair): Question {
+  const { here, machine: { name } } = pair
   const to = here ? name : `this ${self}`
   return {
-    change: { op: 'move' },
+    change: { op: 'move', seen: pairSeenOf(pair) },
     title: here ? `Move Assistant to ${name}?` : `Run Assistant on this ${self}?`,
     lines: [`Uses the Claude login and connectors of ${to}`, 'The chat stays on screen; the Assistant remembers its notes, not every word'],
     yes: here ? `Move to ${name}` : 'Run here',
   }
 }
 
-function separateQuestion(self: string, name: string, here: boolean): Question {
+function separateQuestion(self: string, pair: Pair): Question {
+  const { here, machine: { name } } = pair
   return {
-    change: { op: 'separate' },
+    change: { op: 'separate', seen: pairSeenOf(pair) },
     title: `Separate this ${self} and ${name}?`,
     lines: [here ? `It stays on this ${self}. ${name}'s own Assistant is off until you turn it on` : `It stays on ${name}. This ${self}'s own Assistant is off until you turn it on`],
     yes: 'Separate',
   }
+}
+
+/** Whether what the dialog of `change` tells of is still so. */
+function stands(change: PairChange, { pair, machines }: PairView): boolean {
+  if (change.op === 'join') return pair === null && machines.some((machine) => machine.id === change.machineId)
+  if (pair === null) return false
+  const [then, now] = [change.seen, pairSeenOf(pair)]
+  return then.machineId === now.machineId && then.here === now.here && then.version === now.version
 }
 
 /** Cancel does nothing; the other button has main do it, and a refusal stays in the window. */
@@ -113,9 +128,15 @@ function PairDialog({ question, onClose }: { question: Question; onClose: () => 
 export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElement | null {
   const [question, setQuestion] = useState<Question | null>(null)
   const found = useSettingsShown().shows(PAIR_ROW)
+  if (question !== null && view !== null && !stands(question.change, view)) setQuestion(null)
   if (view === null || (view.pair === null && view.machines.length === 0)) return null
   const { self, pair, machines } = view
-  const why = pair === null || pair.moving !== null ? null : [...new Set([pair.move, pair.separate].filter((reason) => reason !== null))].join('. ')
+  const why =
+    pair === null
+      ? ''
+      : pair.moving !== null
+        ? movingNote({ name: pair.machine.name, online: pair.online, problem: pair.problem })
+        : [...new Set([pair.move, pair.separate].filter((reason) => reason !== null))].join('. ')
   return (
     <div className="w-asst-pair" data-setting={PAIR_ROW.label} data-testid="settings-assistant-pair" hidden={!found}>
       {/* Its rows are named by the machines, so the search finds the block as a whole. */}
@@ -125,17 +146,17 @@ export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElem
             label={
               pair.moving === null
                 ? `Assistant runs on ${pair.here ? `this ${self}` : pair.machine.name}, for this ${self} and ${pair.machine.name}`
-                : `Moving to ${pair.moving === 'there' ? pair.machine.name : `this ${self}`}. It continues when ${pair.machine.name} is connected`
+                : `Moving to ${pair.moving === 'there' ? pair.machine.name : `this ${self}`}`
             }
-            description={why === null || why === '' ? undefined : why}
+            description={why === '' ? undefined : why}
             testId="settings-assistant-pair-home"
           >
             {pair.moving !== null ? null : (
               <span className="w-asst-pair__buttons">
-                <Button disabled={pair.move !== null} onClick={() => setQuestion(moveQuestion(self, pair.machine.name, pair.here))}>
+                <Button disabled={pair.move !== null} onClick={() => setQuestion(moveQuestion(self, pair))}>
                   {pair.here ? `Move to ${pair.machine.name}` : 'Run here'}
                 </Button>
-                <Button disabled={pair.separate !== null} onClick={() => setQuestion(separateQuestion(self, pair.machine.name, pair.here))}>
+                <Button disabled={pair.separate !== null} onClick={() => setQuestion(separateQuestion(self, pair))}>
                   Separate…
                 </Button>
               </span>
@@ -145,7 +166,7 @@ export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElem
         {machines.map((machine) => (
           <SettingRow key={machine.id} label={`${machine.name} has its own Assistant`} description={machine.join ?? undefined} testId="settings-assistant-pair-machine">
             {pair !== null ? null : (
-              <Button disabled={machine.join !== null} onClick={() => setQuestion(joinQuestion(self, machine))}>
+              <Button disabled={machine.join !== null} onClick={() => setQuestion(joinQuestion(view, machine))}>
                 Use one for both…
               </Button>
             )}

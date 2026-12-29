@@ -55,6 +55,9 @@ export function appPairServing(): PairServing {
   return shared
 }
 
+/** The Projects of this Machine that no Linked machine sees (the Demo project). */
+export const appLocalProjects = (): ReadonlySet<string> => new Set(projectStore().list().flatMap((project) => (project.localOnly === true ? [project.id] : [])))
+
 /** The other Machine of the pair, while the Assistant works here, and what the Assistant may do there now; null: none. */
 export function appPartner(): { id: string; name: string; access: PartnerAccess } | null {
   const record = appAssistantHome().record()
@@ -74,7 +77,12 @@ export function startPairServing(events: PowerEvents): () => void {
   const serving = appPairServing()
   const settings = appSettingsStore()
   const duties = appDuties()
-  const serve = new PartnerServe({ ...partnerCalls, agreed: () => appAssistantHome().agreed(), settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }) })
+  const serve = new PartnerServe({
+    ...partnerCalls,
+    agreed: () => appAssistantHome().agreed(),
+    settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }),
+    local: appLocalProjects,
+  })
   const lookThere = (): void => serve.look()
   const look = (): void => {
     serving.look()

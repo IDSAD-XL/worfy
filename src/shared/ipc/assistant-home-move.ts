@@ -1,7 +1,7 @@
 // The `assistantHome` channels by which two Linked machines come to share one Assistant, move it from one to the other and
 // part again (worfy-assistant-home ticket 05; ADR-0129). Main of one Machine calls them on the other, never a window: a
 // click goes through `assistant.pairChange` of its own main. `join`, `yield` and `separate` are `write`, so Full access is
-// the consent of the Machine that is called; `set` and `settings` are `read`. Handled in src/main/ipc/assistant-home-move.ts:
+// the consent of the Machine that is called; `set`, `stuck` and `settings` are `read`. Handled in src/main/ipc/assistant-home-move.ts:
 // all but `join` answer the other Machine of the pair alone, and `join` refuses while this Machine shares with a third one.
 import { z } from 'zod'
 import { homeChoiceSchema, assistantSettingsViewSchema } from '../assistant/settings-view'
@@ -9,6 +9,9 @@ import { invokeChannel } from './channels'
 
 /** The `version` of a record of the pair. */
 const version = z.number().int().min(1)
+
+/** The longest reason of `assistantHome.stuck`. */
+export const STUCK_REASON_MAX = 500
 
 /**
  * The caller becomes the home of a new pair with this Machine, which puts its own Assistant's data aside, writes the
@@ -38,6 +41,12 @@ export const assistantHomeSeparate = invokeChannel('assistantHome.separate', z.v
  */
 export const assistantHomeSet = invokeChannel('assistantHome.set', z.strictObject({ version }), z.object({ version, set: z.unknown() }), 'project', 'read')
 
+/**
+ * The new home could not take what moves, under the `version` of the record: `reason` is for the person, the same words on
+ * both Machines. Nothing here changes but what is shown of the move until it is done, so it is `read`, as `set` is.
+ */
+export const assistantHomeStuck = invokeChannel('assistantHome.stuck', z.strictObject({ version, reason: z.string().min(1).max(STUCK_REASON_MAX) }), z.object({}), 'project', 'read')
+
 /** Settings → Assistant of this Machine for the other one of the pair, its Projects and duties by their names on the way out. */
 export const assistantHomeSettings = invokeChannel(
   'assistantHome.settings',
@@ -54,6 +63,7 @@ declare module './channels' {
     'assistantHome.yield': typeof assistantHomeYield
     'assistantHome.separate': typeof assistantHomeSeparate
     'assistantHome.set': typeof assistantHomeSet
+    'assistantHome.stuck': typeof assistantHomeStuck
     'assistantHome.settings': typeof assistantHomeSettings
   }
 }

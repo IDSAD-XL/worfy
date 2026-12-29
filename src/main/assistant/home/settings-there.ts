@@ -57,7 +57,7 @@ export function settingsOut({ view, settings, self, local, ruleOf, hideOf }: Set
     ...rest,
     projects: rest.projects.filter((project) => !stays(project.id)),
     duties: rest.duties.filter((duty) => !stays(duty.projectId)).map((duty) => ({ ...duty, title: duty.projectId === null ? duty.title : hideOf(duty.projectId)(duty.title), projects: Array.isArray(duty.projects) ? duty.projects.filter((id) => !stays(id)) : duty.projects })),
-    rules: rest.rules.filter((rule) => !stays(ruleOf(rule.id))).map((rule) => ({ ...rule, text: redactSecrets(rule.text) })),
+    rules: rest.rules.filter((rule) => !stays(ruleOf(rule.id))).map((rule) => ({ ...rule, text: hideOf(ruleOf(rule.id))(rule.text) })),
     checks: rest.checks.map(reason),
     ...(rest.jira === undefined ? {} : { jira: { sites: rest.jira.sites.map(reason), waiting: rest.jira.waiting.map((each) => ({ ...each, reason: redactSecrets(each.reason) })) } }),
   }

@@ -43,17 +43,21 @@ export function useAssistantSettings(): AssistantSettingsView | null {
   return view
 }
 
-/** The pair of Machines that shares one Assistant (AssistantHomeRow.tsx); null until main has answered once. Asked again after each `assistant.changed` and each change of the Linked machines. */
-export function useAssistantPair(): PairView | null {
-  const [pair, setPair] = useState<PairView | null>(null)
+/**
+ * The pair of Machines that shares one Assistant (AssistantHomeRow.tsx); undefined until main has answered once, null while
+ * it could not say. Asked again after each `assistant.changed` and each change of the Linked machines.
+ */
+export function useAssistantPair(): PairView | null | undefined {
+  const [pair, setPair] = useState<PairView | null>()
   const heard = useAssistant((state) => state.view)
   const [machines, linked] = [useMachines(), useLinked()]
   useEffect(() => {
     let live = true
     void invoke('assistant.pair').then((result) => {
       if (!live) return
-      if (result.ok) setPair(result.value)
-      else console.error('assistant.pair failed:', result.error)
+      if (result.ok) return setPair(result.value)
+      console.error('assistant.pair failed:', result.error)
+      setPair((before) => before ?? null)
     })
     return () => {
       live = false

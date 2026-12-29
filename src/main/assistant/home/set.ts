@@ -5,9 +5,13 @@
 //   the other Machine has, turned to its point of view (turn, ids.ts). Each file is written whole and the same set can be
 //   taken any number of times, so a move that broke off between two of them is simply made anew. What the process holds of
 //   the files is read anew, or the next change would write the old state over the new one.
+// - What is of a Project no Linked machine sees (the Demo project) does not go, and is not written over (portion.ts). No
+//   text goes with a token in it (redacted.ts).
+// - The messages of Slack and Jira of no Project are the Assistant's, so they go along; the old home lets go of its own once
+//   the other one has them (HomeMove.look). Limits and Health are of their Machine.
+// - whole() finds what a set of a newer worfy has and this one does not know: it would be lost here, so nothing is taken.
 // - keepBefore() puts what the second Machine had of its own aside before it enters a pair. Nobody deletes it.
-// - dropForeign(), once there is no pair: what names a Project or an item of the other Machine goes, and a duty chosen for
-//   Projects of that Machine alone is turned off, for without them its scope would read as All Projects.
+// - dropForeign(), once there is no pair: what names a Project or an item of the other Machine goes.
 //
 // Of the newer files (worfy-polish 556–573): `starts` of window.json moves with it. Of assistant/jira-sites.json only how far
 // each site was checked goes along. assistant/partner-items.json is what one Machine knows of the other: PartnerItems drops
@@ -16,23 +20,26 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
-import type { AttentionItem } from '../../../shared/assistant/attention'
-import type { AssistantProposal } from '../../../shared/assistant/proposals'
+import { attentionItemSchema, type AttentionItem } from '../../../shared/assistant/attention'
 import { assistantScheduleChoiceSchema, SOURCE_CHECK_KINDS, type AssistantScheduleChoice, type AssistantScheduleSettings } from '../../../shared/assistant/schedule/settings'
 import { dailyWakeLimitOf, dailyWakeLimitSchema, type AssistantSettings } from '../../../shared/assistant/settings'
 import { readAgain, readJsonFile, writeJsonFile } from '../../storage/json-file'
+import { removeFile } from '../../storage/remove'
+import type { AttentionCore } from '../core/attention-core'
+import { attentionFileSchema } from '../core/store'
 import type { Duties } from '../duties/duties'
 import { assistantMemoryPath, assistantMemorySchema, type AssistantMemory } from '../duties/memory'
 import type { ProposalBook } from '../proposals/book'
-import { removeFile } from '../../storage/remove'
 import { CHECK_MARKS_FILE, checkMarksSchema, type CheckScheduler } from '../schedule/scheduler'
 import { chatStateFile, chatStatePath } from '../session/chat-store'
 import { movedJiraSitesSchema, type JiraSites } from '../sources/jira-sites'
 import { WAKE_FILE } from '../wake/loop'
 import { wakeStateSchema } from '../wake/planner'
-import { windowStateFile, windowStatePath, windowStateSchema } from '../window/store'
+import { windowStateFile, windowStatePath, windowStateSchema, type WindowState } from '../window/store'
 import type { AssistantWindow } from '../window/view'
-import { isForeign, projectOfDuty, turn } from './ids'
+import { turn } from './ids'
+import { FOREIGN, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type Portion } from './portion'
+import { memoryRedacted, messageRedacted, windowRedacted } from './redacted'
 import { scheduleInForce } from './serve'
 
 export const movedSetSchema = z.object({
@@ -40,6 +47,8 @@ export const movedSetSchema = z.object({
   window: windowStateSchema,
   /** Absent: the Assistant decided on no wake yet. */
   wake: wakeStateSchema.optional(),
+  /** The messages of outside sources of no Project, and the keys of all that were taken (AttentionCore.messages). */
+  messages: z.object({ items: z.array(attentionItemSchema), seen: z.record(z.string(), z.number()) }),
   /** Of the outside sources; the CI of the main branches each Machine reads for itself. */
   marks: checkMarksSchema,
   jira: movedJiraSitesSchema.optional(),
@@ -57,20 +66,31 @@ export interface SetParts {
   duties: Pick<Duties, 'reload'>
   proposals: Pick<ProposalBook, 'reload'>
   window: Pick<AssistantWindow, 'reload'>
+  /** The attention core: it holds the messages. */
+  messages: Pick<AttentionCore, 'messages' | 'takeMessages'>
   checks: Pick<CheckScheduler, 'marksOf' | 'takeMarks'>
   jira: Pick<JiraSites, 'moved' | 'goOn'>
+  /** The Projects of this Machine that no Linked machine sees. */
+  local(): ReadonlySet<string>
+  /** The Project of a Schedule of this Machine. */
+  projectOfSchedule?(scheduleId: string): string | null
 }
 
 const memoryOf = (root: string): AssistantMemory => readAgain(() => readJsonFile(assistantMemoryPath(root), assistantMemorySchema)) ?? { duties: {}, rules: [], items: {} }
+const windowOf = (root: string): WindowState => readAgain(() => windowStateFile(windowStatePath(root)).read())
+const wakeOf = (root: string) => readAgain(() => readJsonFile(join(root, WAKE_FILE), wakeStateSchema))
+const staysOf = ({ local, projectOfSchedule }: SetParts): Portion => ofLocal(local(), projectOfSchedule)
 
 /** What moves, as this Machine keeps and names it. Throws while a file of it cannot be read. */
-export function setOf({ root, settings, checks, jira }: SetParts): MovedSet {
-  const wake = readAgain(() => readJsonFile(join(root, WAKE_FILE), wakeStateSchema))
-  const sites = jira.moved()
+export function setOf(parts: SetParts): MovedSet {
+  const { root, settings, checks, jira } = parts
+  const [memory, window, wake, sites, stays] = [memoryOf(root), windowOf(root), wakeOf(root), jira.moved(), staysOf(parts)]
+  const messages = parts.messages.messages(parts.local())
   return {
-    memory: memoryOf(root),
-    window: readAgain(() => windowStateFile(windowStatePath(root)).read()),
-    ...(wake === undefined ? {} : { wake }),
+    memory: memoryRedacted(memoryWithout(memory, stays)),
+    window: windowRedacted(windowWithout(window, stays), memory.proposals),
+    ...(wake === undefined ? {} : { wake: wakeWithout(wake, stays) }),
+    messages: { ...messages, items: messages.items.map(messageRedacted) },
     marks: checks.marksOf(SOURCE_CHECK_KINDS),
     ...(sites === null ? {} : { jira: sites }),
     dailyWakeLimit: dailyWakeLimitOf(settings.get()),
@@ -78,16 +98,36 @@ export function setOf({ root, settings, checks, jira }: SetParts): MovedSet {
   }
 }
 
+/** Whether `known`, what the parse of `raw` gave, has every field and every entry of it, at any depth. */
+function whole(raw: unknown, known: unknown): boolean {
+  // A text may come out trimmed; a value of no meaning here reads as none (`.catch(undefined)`).
+  if (typeof raw !== 'object' || raw === null) return known !== undefined && (typeof known !== 'object' || known === null)
+  if (typeof known !== 'object' || known === null || Array.isArray(raw) !== Array.isArray(known)) return false
+  if (Array.isArray(raw)) return raw.length === (known as unknown[]).length && raw.every((each, index) => whole(each, (known as unknown[])[index]))
+  return Object.entries(raw).every(([key, value]) => value === undefined || (Object.hasOwn(known, key) && whole(value, (known as Record<string, unknown>)[key])))
+}
+
+/** The set `raw` of the other Machine; null when this worfy does not know all of it, so that taking it would lose something. */
+export function knownSet(raw: unknown): MovedSet | null {
+  const parsed = movedSetSchema.safeParse(raw)
+  return parsed.success && whole(raw, parsed.data) ? parsed.data : null
+}
+
 /** Puts the set Machine `from` gave in place of what this one, `to`, has; `items` are its own. Throws when the disk refuses any of it: the move is then made anew. */
 export function takeSet(parts: SetParts, set: MovedSet, names: { from: string; to: string; items: readonly Pick<AttentionItem, 'id' | 'revision'>[] }): void {
   const { root } = parts
-  const turned = turn(names)
+  const turned = turn({ ...names, moved: new Set(set.messages.items.map((item) => item.id)) })
+  const stays = staysOf(parts)
   try {
-    writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, turned.memory(set.memory))
-    windowStateFile(windowStatePath(root)).write(turned.window(set.window))
+    parts.messages.takeMessages({ ...set.messages, items: set.messages.items.map((item) => ({ ...item, duty: item.duty === null ? null : turned.duty(item.duty) })) })
+    writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, memoryWith(turned.memory(set.memory), memoryOf(root), stays))
+    windowStateFile(windowStatePath(root)).write(windowWith(turned.window(set.window), windowOf(root), stays))
     // Without one the decision to wake begins as it would have there, not from what this Machine had before the pair.
     if (set.wake === undefined) removeFile(join(root, WAKE_FILE))
-    else writeJsonFile(join(root, WAKE_FILE), wakeStateSchema, turned.wake(set.wake))
+    else {
+      const [came, own] = [turned.wake(set.wake), wakeOf(root)]
+      writeJsonFile(join(root, WAKE_FILE), wakeStateSchema, own === undefined ? came : wakeWith(came, own, stays))
+    }
     parts.checks.takeMarks(SOURCE_CHECK_KINDS, set.marks)
     if (set.jira !== undefined) parts.jira.goOn(set.jira)
     clearChat(root)
@@ -98,7 +138,7 @@ export function takeSet(parts: SetParts, set: MovedSet, names: { from: string; t
   }
 }
 
-function reload({ duties, proposals, window }: SetParts): void {
+function reload({ duties, proposals, window }: Pick<SetParts, 'duties' | 'proposals' | 'window'>): void {
   duties.reload()
   proposals.reload()
   window.reload()
@@ -118,58 +158,42 @@ export function clearChat(root: string): void {
 /** The folder of what a Machine had of its own before it entered a pair. */
 export const BEFORE_PAIR = 'before-pair'
 
-const beforeSettingsSchema = z.object({ assistantSchedule: assistantScheduleChoiceSchema.optional() })
+const beforeSettingsSchema = z.object({ assistant: z.object({ dailyWakeLimit: dailyWakeLimitSchema }).optional(), assistantSchedule: assistantScheduleChoiceSchema.optional() })
 
 /** Copies what a pair would write over; a folder that is there from an earlier pair stays, and the new one has the date in its name. Answers its path. */
-export function keepBefore(root: string, settings: AssistantScheduleSettings, now: number): string {
+export function keepBefore({ root, settings, messages }: Pick<SetParts, 'root' | 'settings' | 'messages'>, now: number): string {
+  // Read before anything is written: what cannot be read must not be lost with the pair.
+  const { items } = messages.messages()
   const first = join(root, 'assistant', BEFORE_PAIR)
   const dated = `${first}-${new Date(now).toISOString().slice(0, 10)}`
   let folder = existsSync(first) ? dated : first
   for (let number = 2; existsSync(folder); number += 1) folder = `${dated}-${number}`
   mkdirSync(folder, { recursive: true })
   for (const file of [assistantMemoryPath(root), windowStatePath(root), join(root, WAKE_FILE), join(root, CHECK_MARKS_FILE)]) if (existsSync(file)) copyFileSync(file, join(folder, basename(file)))
-  // `assistantSchedule` of app-settings.json, whose other fields no pair touches.
-  const { assistantSchedule } = settings
-  writeJsonFile(join(folder, 'app-settings.json'), beforeSettingsSchema, assistantSchedule === undefined ? {} : { assistantSchedule })
+  // The messages of no Project, in the form of assistant/items.json; its other items stay in place.
+  if (items.length > 0) writeJsonFile(join(folder, 'items.json'), attentionFileSchema, { since: now, items, seen: {}, conditions: [] })
+  // Of app-settings.json what a pair writes over.
+  const { assistant, assistantSchedule } = settings.get()
+  writeJsonFile(join(folder, 'app-settings.json'), beforeSettingsSchema, {
+    ...(assistant?.dailyWakeLimit === undefined ? {} : { assistant: { dailyWakeLimit: assistant.dailyWakeLimit } }),
+    ...(assistantSchedule === undefined ? {} : { assistantSchedule }),
+  })
   return folder
 }
 
-/** `memory` without what names a Project or an item of another Machine; the same object when nothing does. */
-export function withoutForeign(memory: AssistantMemory): AssistantMemory {
-  const far = (id: string | null | undefined): boolean => id != null && isForeign(id)
-  const ofFar = (duty: string): boolean => far(projectOfDuty(duty))
-  const card = ({ item, prepare, schedule, change }: AssistantProposal): boolean =>
-    far(prepare?.projectId) || far(schedule?.fields?.projectId) || (far(item) && change == null && schedule == null) || Object.keys(change?.duties ?? {}).some(ofFar)
-  const next: AssistantMemory = {
-    ...memory,
-    duties: Object.fromEntries(
-      Object.entries(memory.duties).flatMap(([id, state]) => {
-        if (ofFar(id)) return []
-        if (state.projects?.some(far) !== true) return [[id, state]]
-        const { projects, ...rest } = state
-        const own = projects.filter((project) => !far(project))
-        return [[id, own.length === 0 ? { ...rest, enabled: false } : { ...rest, projects: own }]]
-      }),
-    ),
-    rules: memory.rules.filter((rule) => !far(rule.projectId) && !ofFar(rule.duty)),
-    items: Object.fromEntries(Object.entries(memory.items).filter(([id]) => !far(id))),
-    ...(memory.proposals === undefined ? {} : { proposals: memory.proposals.flatMap((proposal) => (card(proposal) ? [] : [far(proposal.item) ? { ...proposal, item: null } : proposal])) }),
-  }
-  return JSON.stringify(next) === JSON.stringify(memory) ? memory : next
-}
-
-/** There is no pair: nothing of the other Machine is left in the duties, the rules, the cards and the Snoozes. Writes nothing when nothing is. */
-export function dropForeign(parts: SetParts): void {
+/**
+ * There is no pair: nothing that names a Project or an item of the other Machine is left in the duties, the rules, the cards
+ * and the section. Writes nothing when nothing is.
+ */
+export function dropForeign(parts: Pick<SetParts, 'root' | 'duties' | 'proposals' | 'window'>): void {
   const { root } = parts
-  const memory = memoryOf(root)
-  const own = withoutForeign(memory)
-  const store = windowStateFile(windowStatePath(root))
-  const window = readAgain(() => store.read())
-  const snoozes = window.snoozes.filter((snooze) => !isForeign(snooze.itemId))
-  if (own === memory && snoozes.length === window.snoozes.length) return
+  const [memory, window] = [memoryOf(root), windowOf(root)]
+  const [ownMemory, ownWindow] = [memoryWithout(memory, FOREIGN), windowWithout(window, FOREIGN)]
+  const [memoryStays, windowStays] = [JSON.stringify(ownMemory) === JSON.stringify(memory), JSON.stringify(ownWindow) === JSON.stringify(window)]
+  if (memoryStays && windowStays) return
   try {
-    if (own !== memory) writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, own)
-    if (snoozes.length !== window.snoozes.length) store.write({ ...window, snoozes })
+    if (!memoryStays) writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, ownMemory)
+    if (!windowStays) windowStateFile(windowStatePath(root)).write(ownWindow)
   } finally {
     reload(parts)
   }

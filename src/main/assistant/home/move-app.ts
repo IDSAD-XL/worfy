@@ -7,9 +7,12 @@ import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService } from '../../link/service'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
+import { scheduleStore } from '../../schedules/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { appAttentionCore } from '../core/app'
+import type { AttentionCore } from '../core/attention-core'
+import { ScopeReads } from '../core/scope-reads'
 import { appDuties } from '../duties/app'
 import { appProposals } from '../proposals/book'
 import { checkScheduler } from '../schedule/app'
@@ -17,10 +20,18 @@ import { appJiraSites } from '../sources/jira-sites-app'
 import { appAssistantWindow } from '../window/app'
 import { accessOfMachine } from './access'
 import { assistantHomeMessage } from './agreement'
-import { appAssistantHome, useTakeSet } from './app'
+import { appAssistantHome, useMover } from './app'
 import { appSelf } from './forward-app'
-import { HomeMove, type MoveLink } from './move'
+import { HomeMove, MoveProblem, type MoveLink } from './move'
+import { appLocalProjects } from './serve-app'
 import { clearChat, dropForeign, keepBefore, setOf, takeSet, type SetParts } from './set'
+
+/** The attention core, which starts after this module. */
+function core(): AttentionCore {
+  const started = appAttentionCore()
+  if (started === null) throw new MoveProblem(`worfy is still starting on ${appSelf().name}`)
+  return started
+}
 
 const parts = (): SetParts => ({
   root: dataRoot(),
@@ -28,16 +39,17 @@ const parts = (): SetParts => ({
   duties: appDuties(),
   proposals: appProposals(),
   window: appAssistantWindow(),
+  messages: core(),
   checks: checkScheduler(),
   jira: appJiraSites(),
+  local: appLocalProjects,
+  projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
 })
 
-/** Every item of this Machine; throws while those of a Project cannot be read: what waits for one of them would not find it. */
-function ownItems(): AttentionItem[] {
-  const core = appAttentionCore()
-  if (core === null) throw new Error('worfy is still starting here')
-  return [null, ...projectStore().list().map((project) => project.id)].flatMap((scope) => core.items(scope))
-}
+const reads = new ScopeReads()
+
+/** Every item of this Machine that can be read. A Snooze of one that cannot is not found again; the move goes on. */
+const ownItems = (): AttentionItem[] => reads.all(core(), [null, ...projectStore().list().map((project) => project.id)])
 
 function machines(): MoveLink[] {
   const service = appLinkService()
@@ -63,10 +75,12 @@ export function appHomeMove(): HomeMove {
     agreement: appAssistantHome(),
     works: () => assistantOn(appSettingsStore().get()),
     call: callOn,
-    keepBefore: () => void keepBefore(dataRoot(), appSettingsStore().get(), appNow()),
+    keepBefore: () => void keepBefore(parts(), appNow()),
     set: () => setOf(parts()),
     take: (set, from, to) => takeSet(parts(), set, { from, to, items: ownItems() }),
     clearChat: () => clearChat(dataRoot()),
+    // Looked at again whenever the pair or its connection changes: not at a start, before the core.
+    dropMessages: () => appAttentionCore()?.dropMessages(),
     dropForeign: () => dropForeign(parts()),
     changed: () => appAssistantWindow().changed(),
   })
@@ -76,7 +90,7 @@ export function appHomeMove(): HomeMove {
 /** Brings the Assistant here when it moves, and clears up after a pair; answers the function that stops it. */
 export function startHomeMove(): () => void {
   const move = appHomeMove()
-  useTakeSet((record, stands) => move.takeSet(record, stands))
+  useMover(move)
   const stop = appAssistantHome().onChange(() => {
     move.look()
     appAssistantWindow().changed()
@@ -84,6 +98,6 @@ export function startHomeMove(): () => void {
   move.look()
   return () => {
     stop()
-    useTakeSet(null)
+    useMover(null)
   }
 }

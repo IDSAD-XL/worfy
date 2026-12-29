@@ -59,9 +59,14 @@ export interface HomeLink {
   hasFullAccess(machineId: string): boolean
 }
 
-/** How long after a step that failed it is tried again, in ms: twice as long after each retry that fails too, up to the longest. */
+/**
+ * How long after a step that failed it is tried again, in ms: twice as long after each retry that fails too, up to the
+ * longest. That is more for a move here: nobody works until it is done, so nothing can go wrong by waiting, and what holds
+ * it is often for the person to put right.
+ */
 export const FIRST_RETRY_MS = 3_000
 export const LONGEST_RETRY_MS = 60_000
+export const LONGEST_MOVE_RETRY_MS = 5 * 60_000
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -81,6 +86,10 @@ export class HomeAgreement {
   /** By sender, the newest record that came and is not dealt with: another is being taken, or the disk refused. */
   private readonly waiting = new Map<string, HomeRecord | null>()
   private taking = false
+  /** What coming() answers. */
+  private onItsWay: { version: number; problem: unknown } | null = null
+  /** The Machine this one asks for a pair right now (asks). */
+  private asked: string | null = null
   /** `assistant.on` is being changed by the agreement itself, not by the person. */
   private turning = false
   private arrivingNow = false
@@ -92,6 +101,8 @@ export class HomeAgreement {
   private readonly untold = new Set<string>()
   /** Cancels the retry that is due; null while none is. */
   private cancelRetry: (() => void) | null = null
+  /** The longest that one may have waited. */
+  private retryLongest = LONGEST_RETRY_MS
   private retryMs = FIRST_RETRY_MS
   private started = false
   private stopped = false
@@ -124,6 +135,23 @@ export class HomeAgreement {
   agreed(): boolean {
     const [own, heard] = [this.record(), this.heard]
     return own !== null && heard !== null && heard.partner === own.partner && heard.version === own.version && heard.home === own.home && heard.on === own.on
+  }
+
+  /**
+   * The Assistant is on its way here: the `version` of the other Machine's record that names this one as the home, from when
+   * it came until it is in force here, and why the last try failed (`problem`, another one after each; null: none did yet).
+   * Null: it is not. Not known after a restart until the two are connected.
+   */
+  coming(): Readonly<{ version: number; problem: unknown }> | null {
+    return this.onItsWay
+  }
+
+  /**
+   * This Machine asks Machine `machineId` for a pair (HomeMove); null: it has its answer, or gave up. That one writes its
+   * record, and says so, first: without this the word of a pair that is none here is answered with null.
+   */
+  asks(machineId: string | null): void {
+    this.asked = machineId
   }
 
   /** Whether `assistant.on` changes right now because of a record that came, not by the person. */
@@ -162,8 +190,9 @@ export class HomeAgreement {
     this.changed()
   }
 
-  /** The access of a Linked machine changed. */
+  /** The access of a Linked machine changed. The other Machine tries at once to bring here what it could not read here before. */
   accessChanged(): void {
+    if (this.own?.moving === true) this.tell(this.own.partner)
     this.changed()
   }
 
@@ -314,7 +343,12 @@ export class HomeAgreement {
           this.log(`the record of Machine ${from} was not taken: ${messageOf(error)}`)
           // The pair ended meanwhile, and the same two may have begun another: the record must not wait for the next one.
           if (this.own === null || this.pair !== pair) continue
-          this.retryLater()
+          const moves = this.onItsWay !== null && came?.version === this.onItsWay.version
+          if (moves) {
+            this.onItsWay = { version: came.version, problem: error }
+            this.changed()
+          }
+          this.retryLater(moves ? LONGEST_MOVE_RETRY_MS : LONGEST_RETRY_MS)
           const newer = this.waiting.get(from)
           if (newer === null || (newer !== undefined && came !== null && newer.version >= came.version)) continue
           this.waiting.set(from, came)
@@ -336,10 +370,20 @@ export class HomeAgreement {
     if (counts && came.partner === this.link?.self) this.heard = { ...came, partner: from }
     if (!agreed && this.agreed()) this.changed()
     const answer = this.answer(from, came)
+    if (own?.partner === from) this.expect(answer.do === 'take' && isHomeHere(answer.record) && !isHomeHere(own) ? answer.record.version : null)
+    // It keeps a record of a pair this Machine has none of: it hears so, unless it is just being asked for one.
+    if (answer.do === 'reply' && own === null && this.asked === from) return
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
     else if (answer.do === 'arrived') this.arrived()
     this.settle()
+  }
+
+  /** By the last word of the other Machine the Assistant comes here with the record of `version`; null: it does not. */
+  private expect(version: number | null): void {
+    if (version === (this.onItsWay?.version ?? null)) return
+    this.onItsWay = version === null ? null : { version, problem: null }
+    this.changed()
   }
 
   /** The other Machine has what this one gave away: nothing new to tell it. */
@@ -398,6 +442,8 @@ export class HomeAgreement {
       if (this.heard?.partner !== record?.partner || this.heard?.version !== record?.version) this.heard = null
     }
     this.own = record
+    // What was on its way here has come, or the pair is another one.
+    this.onItsWay = null
     this.unheard = true
     if (partner !== undefined) this.untold.add(partner)
   }
@@ -406,11 +452,16 @@ export class HomeAgreement {
     for (const listener of [...this.listeners]) this.tried('a listener of where the Assistant works failed', listener)
   }
 
-  /** One retry at a time. */
-  private retryLater(): void {
-    if (this.stopped || this.cancelRetry !== null) return
-    this.cancelRetry = (this.deps.later ?? laterByTimeout)(() => void this.retry(), this.retryMs)
-    this.retryMs = Math.min(this.retryMs * 2, LONGEST_RETRY_MS)
+  /** One retry at a time; one that may wait longer than `longest` gives way. */
+  private retryLater(longest = LONGEST_RETRY_MS): void {
+    if (this.stopped) return
+    if (this.cancelRetry !== null) {
+      if (this.retryLongest <= longest) return
+      this.cancelRetry()
+    }
+    this.retryLongest = longest
+    this.cancelRetry = (this.deps.later ?? laterByTimeout)(() => void this.retry(), Math.min(this.retryMs, longest))
+    this.retryMs = Math.min(this.retryMs * 2, LONGEST_MOVE_RETRY_MS)
   }
 
   private dropRetry(): void {

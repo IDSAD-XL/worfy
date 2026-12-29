@@ -87,7 +87,7 @@ const record = (home: string, change: Partial<HomeRecord> = {}): HomeRecord => (
 /** worfy starts, as src/main/index.ts starts it, without the link; `on` is `assistant.on` as its file holds it, with every check turned on; `before` runs before any part of worfy follows the settings. */
 async function start(on?: boolean, before: (settings: AppSettingsStore) => void = () => undefined) {
   vi.resetModules()
-  const [{ appSettingsStore }, { appAssistantHome, startAssistantHome, useTakeSet }, { checkScheduler, startCheckScheduler }, { sourceChecks }, { startDuties }, { startAssistantSwitch }, { appAssistantIntro }] = await Promise.all([
+  const [{ appSettingsStore }, { appAssistantHome, startAssistantHome, useMover }, { checkScheduler, startCheckScheduler }, { sourceChecks }, { startDuties }, { startAssistantSwitch }, { appAssistantIntro }] = await Promise.all([
     import('../../src/main/settings/store'),
     import('../../src/main/assistant/home/app'),
     import('../../src/main/assistant/schedule/app'),
@@ -102,7 +102,7 @@ async function start(on?: boolean, before: (settings: AppSettingsStore) => void 
   const power = { on: () => undefined, removeListener: () => undefined }
   before(settings)
   // What moves is the subject of assistant-home-move.test.ts.
-  useTakeSet(() => Promise.resolve())
+  useMover({ takeSet: () => Promise.resolve(), moving: () => null })
   stops.push(startAssistantHome())
   stops.push(startCheckScheduler(power))
   for (const kind of ['slack', 'jira'] as const) {

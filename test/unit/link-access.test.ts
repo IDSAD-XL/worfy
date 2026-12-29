@@ -229,6 +229,8 @@ describe('the initial marks', () => {
       'assistantHome.separate': ['invoke', 'project', 'write'],
       'assistantHome.set': ['invoke', 'project', 'read'],
       'assistantHome.settings': ['invoke', 'project', 'read'],
+      // A sentence for the screen: a move away needs no Full access there.
+      'assistantHome.stuck': ['invoke', 'project', 'read'],
     })
   })
 
@@ -316,6 +318,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'assistantHome.set',
     'assistantHome.settings',
     'assistantHome.steps',
+    // Why it could not take what moves (worfy-assistant-home ticket 05).
+    'assistantHome.stuck',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',

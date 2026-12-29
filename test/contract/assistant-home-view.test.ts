@@ -326,7 +326,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   })
   const unread: string[] = []
   const forward = new HomeForward({
-    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true }),
+    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true ? { to: 'there', problem: null } : null }),
     self: () => ({ id, name, build: link.build[side] }),
     link: state,
     call: (_machine, channel, input) => link.call(there, channel, input),

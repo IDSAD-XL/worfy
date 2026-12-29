@@ -34,7 +34,7 @@ export const isHomeHere = (record: HomeRecord): boolean => record.home !== recor
 /** What a Machine does with a record that came. */
 export type HomeAnswer =
   | { do: 'nothing' }
-  /** Its own record is the one in force: the sender gets it. */
+  /** Its own record is the one in force, or that there is none: the sender gets it. */
   | { do: 'reply' }
   /** The sender has no pair with this Machine: the own record goes. */
   | { do: 'end' }
@@ -64,8 +64,11 @@ function prevails(own: HomeRecord, came: HomeRecord, from: string): boolean | nu
 
 /** What Machine `self` with the record `own` does with `came`, sent by Machine `from`; `came` null: the sender has none for it. */
 export function answerTo(own: HomeRecord | null, came: HomeRecord | null, { from, self }: { from: string; self: string }): HomeAnswer {
-  // Only `join` makes a pair (ticket 05), and only the other Machine of the pair is heard.
-  if (own === null || own.partner !== from) return NOTHING
+  // Only `join` makes a pair (ticket 05). A sender that keeps a record of one with this Machine, which knows of none, hears
+  // so: a `join` that came through after this one gave it up would leave it without an Assistant.
+  if (own === null) return came?.partner === self ? { do: 'reply' } : NOTHING
+  // Only the other Machine of the pair is heard.
+  if (own.partner !== from) return NOTHING
   if (came === null) return { do: 'end' }
   // A record of the sender's pair with a third Machine is none of this one's.
   if (came.partner !== self || (came.home !== self && came.home !== from)) return NOTHING

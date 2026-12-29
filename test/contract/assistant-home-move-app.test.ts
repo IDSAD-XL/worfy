@@ -89,7 +89,7 @@ const rule = (id: string, projectId: string, text = `Do not show it in ${project
 const memory = (over: object = {}) => ({ duties: {}, rules: [], items: {}, ...over })
 const said = (text: string) => ({ snoozes: [], ratings: [], conversation: [{ id: `said-${text}`, at: T0, who: 'you', text, state: 'done', reason: 'user', rating: null }] })
 /** What the Mac gives. */
-const macSet = { memory: memory({ pauseAfter: 7, rules: [rule('rule-mac', SHOP)] }), window: said('mac'), marks: { slack: { startedAt: 5, succeededAt: 5 } }, dailyWakeLimit: 11, assistantSchedule: { checks: { slack: { enabled: true, intervalMinutes: 60, sleepOutsideWorkHours: true } } } }
+const macSet = { memory: memory({ pauseAfter: 7, rules: [rule('rule-mac', SHOP)] }), window: said('mac'), messages: { items: [], seen: {} }, marks: { slack: { startedAt: 5, succeededAt: 5 } }, dailyWakeLimit: 11, assistantSchedule: { checks: { slack: { enabled: true, intervalMinutes: 60, sleepOutsideWorkHours: true } } } }
 
 /** worfy starts on the PC with the Mac linked and connected. */
 async function start() {
@@ -179,6 +179,30 @@ describe('the move in the running app', () => {
     expect(file('assistant', 'memory.json')).toMatchObject({ pauseAfter: 9, rules: [{ id: 'rule-mac' }] })
   })
 
+  it('a Project whose items cannot be read costs no more than its own: the move goes on, and what its Demo project has stays', async () => {
+    put({ partner: MAC, home: MAC, on: true, version: 3 } satisfies HomeRecord, 'assistant', 'home.json')
+    put(memory({ rules: [rule('rule-demo', DEMO)] }), 'assistant', 'memory.json')
+    // A folder in place of the file of the items: it is there, and no read of it succeeds.
+    mkdirSync(join(temp, 'pc', DOCS, 'assistant-items.json'), { recursive: true })
+    const app = await start()
+    app.answers['assistantHome.set'] = (input) => ({ ok: true, value: { ...(input as object), set: macSet } })
+    await app.come({ partner: PC, home: PC, on: true, version: 4 })
+    await until(() => expect(pc.model).toEqual(['start']))
+    expect(app.duties.rules().map((each) => each.id)).toEqual(['rule-mac', 'rule-demo'])
+  })
+
+  it('a set of a newer worfy is not taken in part: nothing is written, and the Mac is told that this worfy is the old one', async () => {
+    put({ partner: MAC, home: MAC, on: true, version: 3 } satisfies HomeRecord, 'assistant', 'home.json')
+    put(memory({ rules: [rule('rule-pc', DOCS)] }), 'assistant', 'memory.json')
+    const app = await start()
+    app.answers['assistantHome.set'] = (input) => ({ ok: true, value: { ...(input as object), set: { ...macSet, window: { ...macSet.window, polls: [] } } } })
+    await app.come({ partner: PC, home: PC, on: true, version: 4 })
+    await until(() => expect(app.asked.at(-1)).toEqual({ channel: 'assistantHome.stuck', input: { version: 4, reason: 'Update worfy on PC' } }))
+    expect(file('assistant', 'memory.json')).toMatchObject({ rules: [{ id: 'rule-pc' }] })
+    expect(pc.model).toEqual([])
+    expect(await app.own('assistant.pair')).toMatchObject({ pair: { moving: 'here', problem: 'Update worfy on PC' } })
+  })
+
   it('away from it: the click stops the Assistant and gives the set to the Mac; the talk of the model goes', async () => {
     put({ partner: MAC, home: PC, on: true, version: 3 } satisfies HomeRecord, 'assistant', 'home.json')
     put(memory({ rules: [rule('rule-pc', DOCS)] }), 'assistant', 'memory.json')
@@ -186,10 +210,15 @@ describe('the move in the running app', () => {
     const app = await start()
     app.settings.set({ assistant: { on: true } })
     await until(() => expect(pc.model).toEqual(['start']))
-    expect(await app.own('assistant.pair')).toEqual({ self: process.platform === 'win32' ? 'PC' : 'Mac', pair: { machine: { id: MAC, name: 'Mac' }, here: true, moving: null, move: null, separate: null }, machines: [] })
     const { version } = record()!
+    expect(await app.own('assistant.pair')).toEqual({
+      self: process.platform === 'win32' ? 'PC' : 'Mac',
+      on: true,
+      pair: { machine: { id: MAC, name: 'Mac' }, here: true, version, online: true, moving: null, problem: null, move: null, separate: null },
+      machines: [],
+    })
     expect((await app.call('assistantHome.set', { version })).ok).toBe(false)
-    await app.own('assistant.pairChange', { op: 'move' })
+    await app.own('assistant.pairChange', { op: 'move', seen: { machineId: MAC, here: true, version } })
     expect(pc.model).toEqual(['start', 'stop'])
     const moved = { home: MAC, version: version + 1 }
     expect(record()).toMatchObject({ ...moved, moving: true })

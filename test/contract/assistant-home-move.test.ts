@@ -8,20 +8,23 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AttentionItem, AttentionState } from '../../src/shared/assistant/attention'
+import type { AttentionEvent, AttentionItem, AttentionState } from '../../src/shared/assistant/attention'
 import type { UsageSummary } from '../../src/shared/assistant/budget'
-import { projectRuleDutyId } from '../../src/shared/assistant/duties'
-import type { PairChange } from '../../src/shared/assistant/pair'
+import { projectRuleDutyId, sourceDutyId } from '../../src/shared/assistant/duties'
+import { movingNote, pairSeenOf, type PairChange } from '../../src/shared/assistant/pair'
 import { assistantOn, chatRightsOf } from '../../src/shared/assistant/settings'
+import type { AssistantView } from '../../src/shared/assistant/window'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
+import { AttentionCore } from '../../src/main/assistant/core/attention-core'
+import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore, type AssistantMemory } from '../../src/main/assistant/duties/memory'
-import { HomeAgreement } from '../../src/main/assistant/home/agreement'
+import { FIRST_RETRY_MS, HomeAgreement, LONGEST_MOVE_RETRY_MS } from '../../src/main/assistant/home/agreement'
 import { homeRecordFile, homeRecordPath } from '../../src/main/assistant/home/app'
 import { NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { digestOf, idOn, outward } from '../../src/main/assistant/home/ids'
-import { BOTH_ASKED, HomeMove, ON_ITS_WAY, OTHER_VERSION, TAKE_SET_MS } from '../../src/main/assistant/home/move'
+import { BOTH_ASKED, HomeMove, ON_ITS_WAY, OTHER_VERSION, STALE, TAKE_SET_MS } from '../../src/main/assistant/home/move'
 import { homeRecordSchema, isHomeHere, type HomeRecord } from '../../src/main/assistant/home/record'
 import { BEFORE_PAIR, clearChat, dropForeign, keepBefore, setOf, takeSet, type MovedSet, type SetParts } from '../../src/main/assistant/home/set'
 import { memoryProposalStore, ProposalBook } from '../../src/main/assistant/proposals/book'
@@ -30,8 +33,10 @@ import { CHECK_MARKS_FILE, CheckScheduler } from '../../src/main/assistant/sched
 import { chatStatePath, type ChatState } from '../../src/main/assistant/session/chat-store'
 import { assistantSettingsView } from '../../src/main/assistant/settings/panel'
 import { JiraSites, jiraSitesFile, jiraSitesPath, type JiraSitesState } from '../../src/main/assistant/sources/jira-sites'
+import { SummaryTeller } from '../../src/main/assistant/summary/teller'
 import { WAKE_FILE } from '../../src/main/assistant/wake/loop'
 import type { WakeState } from '../../src/main/assistant/wake/planner'
+import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { windowStateFile, windowStatePath, type WindowState } from '../../src/main/assistant/window/store'
 import { AssistantWindow, type WindowCore } from '../../src/main/assistant/window/view'
 import { assistantHomeMoveHandlers } from '../../src/main/ipc/assistant-home-move'
@@ -62,6 +67,10 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhe
 const [MAC, PC, LAPTOP] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']
 /** A Project of the Mac and one of the PC. */
 const [SHOP, DOCS] = ['shop-0a1b2c3d', 'docs-9a8b7c6d']
+/** The Demo project, which no Linked machine sees. */
+const DEMO = 'demo-5e6f7a8b'
+/** The duty of the messages of Slack. */
+const SLACK = sourceDutyId('slack')
 const SITE = 'acme-cloud-id'
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -83,12 +92,29 @@ const item = (id: string, projectId: string | null, state: AttentionState = 'new
   events: 1,
 })
 
+/** A message of Slack that names no Project, as its check gives it. */
+const message = (id: string, texts: { text?: string; whole?: string } = {}): AttentionEvent => ({
+  source: 'slack',
+  id: `slack:${id}`,
+  revision: new Date(T0 - HOUR).toISOString(),
+  projectId: null,
+  subject: { kind: 'message', id: `slack:${id}`, label: 'Robin' },
+  kind: 'message',
+  text: `Message ${id}`,
+  at: T0 - HOUR,
+  duty: SLACK,
+  message: { source: 'slack', id, author: 'Robin', at: new Date(T0 - HOUR).toISOString(), url: `https://chat.example.com/${encodeURIComponent(id)}`, concernsUser: true, urgent: false, project: null, ticket: null },
+  ...texts,
+})
+
 interface Machine {
   id: string
   name: string
   dir: string
   project: string
-  /** Its attention core: the items of its Project. */
+  /** Its Projects that no Linked machine sees (the Demo project). */
+  local: string[]
+  /** Its attention core: the items of its Projects and its Limits; the messages of no Project are in the real one. */
   items: AttentionItem[]
   /** What the other Machine may do here. */
   level: AccessLevel
@@ -97,6 +123,7 @@ interface Machine {
   writesLeft: number | null
 }
 type Process = Awaited<ReturnType<World['run']>>
+type Click = PairChange | { op: 'move' | 'separate' }
 
 const usage: UsageSummary = (() => {
   const none = { tokens: 0, calls: 0, costUsd: 0 } as never
@@ -111,12 +138,17 @@ class World {
   connected = false
   /** The channels whose next answer the link loses, once the other Machine has done what was asked. */
   readonly loses = new Set<string>()
+  /** The channel whose next call the caller gives up before it arrives; it does with `held`. */
+  late: string | null = null
+  held: (() => Promise<unknown>) | null = null
   /** The channels that answer nothing. */
   readonly silent = new Set<string>()
   /** The channels the worfy of the other Machine does not have. */
   readonly unknown = new Set<string>()
   /** Every call, in order, by the name of the caller. */
   readonly calls: string[] = []
+  /** Each set that went over the wire. */
+  readonly sets: string[] = []
   /** What went into the log, by the name of the Machine. */
   readonly logged: string[] = []
   /** The reads of an outside source: by which Machine, and from when on. */
@@ -131,7 +163,7 @@ class World {
   private readonly peers = new Map<string, LinkPeer>()
 
   constructor(root: string) {
-    const machine = (id: string, name: string, project: string): Machine => ({ id, name, dir: join(root, name), project, items: [], level: 'all', process: null, writesLeft: null })
+    const machine = (id: string, name: string, project: string): Machine => ({ id, name, dir: join(root, name), project, local: [], items: [], level: 'all', process: null, writesLeft: null })
     this.mac = machine(MAC, 'Mac', SHOP)
     this.pc = machine(PC, 'PC', DOCS)
     disk.before = (file) => this.beforeWrite(file)
@@ -221,20 +253,26 @@ class World {
     const lost = { ok: false as const, error: `${channel}: the connection to ${to.name} was lost` }
     const holds = (): boolean => this.connected && this.epoch === epoch
     if (!this.connected) return { ok: false, error: `${channel}: ${to.name} is not connected` }
+    if (this.late === channel) {
+      this.late = null
+      this.held = () => this.deliver(from, channel, input)
+      return { ok: false, error: `${channel}: ${to.name} did not answer in time` }
+    }
     await this.inOrder()
     const [peer, process] = [this.peers.get(from.id), to.process]
     if (!holds() || peer === undefined || process === null) return lost
     if (this.unknown.has(channel)) return { ok: false, error: `${channel}: not open to Linked machines` }
     const answer = await process.ipc.call(peer, channel, input === undefined ? undefined : JSON.parse(JSON.stringify(input)), to.name)
     await this.inOrder()
+    if (channel === 'assistantHome.set' && answer.ok) this.sets.push(JSON.stringify(answer.value))
     if (!holds() || this.loses.delete(channel)) return lost
     return JSON.parse(JSON.stringify(answer)) as IpcResult<unknown>
   }
 
-  /** A click of the person on `machine`: null when it was done, or the reason shown. */
-  async click(machine: Machine, change: PairChange): Promise<string | null> {
+  /** A click of the person on `machine`, in a dialog of what it shows now unless `seen` is given: null when it was done, or the reason shown. */
+  async click(machine: Machine, change: Click): Promise<string | null> {
     const process = machine.process!
-    const done = process.move.change(change).then(
+    const done = process.move.change('machineId' in change || 'seen' in change ? change : { ...change, seen: pairSeenOf(process.move.view().pair!) }).then(
       () => null,
       (error: unknown) => (error as Error).message,
     )
@@ -271,17 +309,21 @@ class World {
   third = (at: Machine, channel: string, input?: unknown): Promise<IpcResult<unknown>> => at.process!.ipc.call(this.peer(LAPTOP, at, 'all'), channel, input, at.name)
 
   /** The attention cores of both Machines as `machine` sees them, by the names of ids.ts. */
-  private core(machine: Machine): WindowCore {
+  private core(machine: Machine, messages: AttentionCore): WindowCore {
     const other = this.other(machine)
     const names = outward(other.id)
     // An item of no Project (its Limits) is shown to its own Machine alone.
-    const there = (): AttentionItem[] => other.items.filter((each) => each.projectId !== null).map((each) => ({ ...each, id: names.item(each.id)!, revision: digestOf(each.revision), projectId: names.project(each.projectId!) }))
+    const there = (): AttentionItem[] => other.items.filter((each) => each.projectId === other.project).map((each) => ({ ...each, id: names.item(each.id)!, revision: digestOf(each.revision), projectId: names.project(each.projectId!) }))
     const paired = (): boolean => machine.process?.agreement.record() != null
     return {
-      items: (scope) => (scope === null || scope === machine.project ? machine.items.filter((each) => each.projectId === scope) : paired() && scope === names.project(other.project) ? there() : []),
-      mark: (_scope, id, state) => {
+      items: (scope) => {
+        if (scope === null || scope === machine.project || machine.local.includes(scope)) return [...machine.items.filter((each) => each.projectId === scope), ...(scope === null ? messages.items(null) : [])]
+        return paired() && scope === names.project(other.project) ? there() : []
+      },
+      mark: (scope, id, state) => {
         const [own, far] = [machine.items.find((each) => each.id === id), other.items.find((each) => names.item(each.id) === id)]
-        if (own !== undefined) own.state = state
+        if (scope === null && messages.items(null).some((each) => each.id === id)) messages.mark(null, id, state)
+        else if (own !== undefined) own.state = state
         else if (far !== undefined && this.connected) far.state = state
         else throw new Error('it is gone')
       },
@@ -331,8 +373,10 @@ class World {
     settings.on('changed', () => checks.reschedule())
     checks.start()
     for (const kind of ['slack', 'jira'] as const) checks.register(kind, ({ since }) => Promise.resolve(void this.reads.push({ by: machine.name, kind, since })))
-    const ids = (): string[] => [machine.project, ...(agreement.record() === null ? [] : [idOn(other.id, other.project)])]
-    const projects = (): { id: string; name: string; path: string | null }[] => ids().map((id) => ({ id, name: id.includes(SHOP) ? 'shop' : 'docs', path: null }))
+    const ids = (): string[] => [machine.project, ...machine.local, ...(agreement.record() === null ? [] : [idOn(other.id, other.project)])]
+    const projects = (): { id: string; name: string; path: string | null; localOnly?: true }[] =>
+      ids().map((id) => ({ id, name: id.includes(SHOP) ? 'shop' : id.includes(DOCS) ? 'docs' : 'demo', path: null, ...(machine.local.includes(id) ? { localOnly: true } : {}) }))
+    const messages = new AttentionCore({ now, store: attentionFileStore(attentionPaths((id) => at('projects', id), machine.dir)), projects: () => [] })
     const duties = new Duties({ now, store: memoryFileStore(assistantMemoryPath(machine.dir)), projects: ids })
     const proposals = new ProposalBook({ now, store: memoryProposalStore(assistantMemoryPath(machine.dir)) })
     const jira = new JiraSites(jiraSitesFile(jiraSitesPath(machine.dir)), now)
@@ -342,7 +386,7 @@ class World {
     }
     const window = new AssistantWindow({
       now,
-      core: () => this.core(machine),
+      core: () => this.core(machine, messages),
       duties,
       projects,
       elsewhere,
@@ -358,7 +402,7 @@ class World {
       },
       log,
     })
-    const parts: SetParts = { root: machine.dir, settings, duties, proposals, window, checks, jira }
+    const parts: SetParts = { root: machine.dir, settings, duties, proposals, window, checks, jira, messages, local: () => new Set(machine.local) }
     const move = new HomeMove({
       self: () => ({ id: machine.id, name: machine.name }),
       kind: machine.name === 'PC' ? 'PC' : 'Mac',
@@ -376,10 +420,11 @@ class World {
         const answer = await this.counted(this.deliver(machine, channel, input))
         return running.alive && !this.silent.has(channel) ? answer : new Promise(() => undefined)
       },
-      keepBefore: () => void keepBefore(machine.dir, settings.get(), this.now),
+      keepBefore: () => void keepBefore(parts, this.now),
       set: () => setOf(parts),
       take: (set: MovedSet, from, to) => takeSet(parts, set, { from, to, items: machine.items }),
       clearChat: () => clearChat(machine.dir),
+      dropMessages: () => messages.dropMessages(),
       dropForeign: () => dropForeign(parts),
       changed: () => window.changed(),
       later,
@@ -400,14 +445,14 @@ class World {
       record: () => agreement.record(),
       view,
       settings: () => settings.get(),
-      projects: () => [{ id: machine.project, path: machine.dir }],
+      projects: () => [{ id: machine.project, path: machine.dir }, ...machine.local.map((id) => ({ id, path: machine.dir, localOnly: true as const }))],
       rules: () => duties.rules(),
       sessions: () => ({ masking: null }) as never,
     })
     const ipc: LinkIpcAdapter = await createLinkIpc({ modules: { './assistant-home-move.ts': () => Promise.resolve(handlers) }, isLinked: () => true })
     const process = {
       ...running,
-      ...{ agreement, settings, checks, duties, proposals, jira, window, move, view, ipc },
+      ...{ agreement, settings, checks, duties, proposals, jira, window, messages, move, view, ipc },
       working: () => working,
     }
     Object.defineProperty(process, 'alive', { get: () => running.alive, set: (alive: boolean) => void (running.alive = alive) })
@@ -578,15 +623,34 @@ describe('one Assistant for both', () => {
     world.loses.clear()
     expect(await asked).toMatch(/was lost/u)
     // Nothing is said on connecting here: the record of the PC still stands when the click comes.
-    const tell = vi.spyOn(world.mac.process!.agreement, 'tell').mockImplementation(() => undefined)
+    const tells = [world.mac, world.pc].map((machine) => vi.spyOn(machine.process!.agreement, 'tell').mockImplementation(() => undefined))
     world.connect()
     await world.quiet()
-    tell.mockRestore()
+    for (const tell of tells) tell.mockRestore()
     expect(world.record(world.pc)).toMatchObject({ version: 1 })
     await pair()
     expect([world.record(world.mac), world.record(world.pc)]).toMatchObject([{ version: 2 }, { version: 2, home: MAC }])
     // What it had of its own was put aside with the first record.
     expect(beforePair(world.pc)).toEqual([BEFORE_PAIR])
+  })
+
+  it('the other Machine agrees only after this one gave up: it hears at once that there is no pair', async () => {
+    world.late = 'assistantHome.join'
+    expect(await world.click(world.mac, { op: 'join', machineId: PC })).toMatch(/did not answer in time/u)
+    expect(world.record(world.pc)).toBeNull()
+    await world.held!()
+    await world.quiet()
+    // Without a new connection: else it would stay in a pair of its own, its Assistant off.
+    expect([world.record(world.mac), world.record(world.pc)]).toEqual([null, null])
+  })
+
+  it('what the second Machine had of its own in its settings and its messages is put aside too', async () => {
+    world.pc.process!.settings.set({ assistant: { dailyWakeLimit: 7 } })
+    world.pc.process!.messages.ingest(message('pc-1'))
+    await pair()
+    expect(world.read(world.pc, 'assistant', BEFORE_PAIR, 'app-settings.json')).toMatchObject({ assistant: { dailyWakeLimit: 7 } })
+    expect(world.read(world.pc, 'assistant', BEFORE_PAIR, 'items.json')).toMatchObject({ items: [{ text: 'Message pc-1' }] })
+    expect(world.pc.process!.messages.items(null)).toEqual([])
   })
 })
 
@@ -756,12 +820,401 @@ describe('a move', () => {
     expect(world.working()).toEqual(['PC'])
   })
 
-  it('a set this worfy does not know changes nothing', async () => {
+  /** The move as each Machine shows it. */
+  const shown = () => [world.mac, world.pc].map((machine) => machine.process!.move.view().pair).map((pair) => [pair?.moving, pair?.problem])
+  /** What a later worfy on the Mac would send. */
+  function later(change: (set: MovedSet) => unknown): void {
+    const { move } = world.mac.process!
+    const real = move.setFor.bind(move)
+    vi.spyOn(move, 'setFor').mockImplementation((caller, version) => change(structuredClone(real(caller, version))) as MovedSet)
+  }
+
+  it.each<[string, (set: MovedSet) => unknown]>([
+    ['another kind of value', (set) => ({ ...set, memory: 'of a later worfy' })],
+    ['a field of the set', (set) => ({ ...set, moods: ['good'] })],
+    ['a field deep in a rule', (set) => ({ ...set, memory: { ...set.memory, rules: set.memory.rules.map((rule) => ({ ...rule, until: T0 })) } })],
+    ['a field of an entry kept by id', (set) => ({ ...set, memory: { ...set.memory, duties: Object.fromEntries(Object.entries(set.memory.duties).map(([id, duty]) => [id, { ...duty, mood: 'good' }])) } })],
+    ['a field of a message of the chat', (set) => ({ ...set, window: { ...set.window, conversation: set.window.conversation.map((each) => ({ ...each, mood: 'good' })) } })],
+  ])('a set with something this worfy does not know is refused before the first write: %s', async (_what, change) => {
     await pair()
-    vi.spyOn(world.mac.process!.move, 'setFor').mockReturnValue({ memory: 'of a later worfy' } as never)
+    later(change)
+    const written: string[] = []
+    const before = disk.before
+    disk.before = (file) => (file.startsWith(world.pc.dir + sep) && written.push(file), before(file))
     await world.click(world.mac, { op: 'move' })
-    expect([world.working(), memoryOf(world.pc)]).toEqual([[], pcFiles.memory])
-    expect(world.logged).toContainEqual(expect.stringMatching(/^PC: .*Update worfy on both machines/u))
+    expect([world.working(), written]).toEqual([[], []])
+    expect(shown()).toEqual([['there', 'Update worfy on PC'], ['here', 'Update worfy on PC']])
+  })
+
+  describe('that cannot finish', () => {
+    /** The disk of `machine` refuses `file` until the function it answers is called. */
+    function refuse(machine: Machine, file: string): () => void {
+      const before = disk.before
+      disk.before = (path) => {
+        if (path === join(machine.dir, 'assistant', file)) throw new Error('EACCES: permission denied')
+        before(path)
+      }
+      return () => void (disk.before = before)
+    }
+    const DISK = 'PC could not write what moves with the Assistant: check its disk'
+
+    it('both Machines show it under way with the last reason, which goes when the next try succeeds', async () => {
+      await pair()
+      const mend = refuse(world.pc, 'memory.json')
+      await world.click(world.mac, { op: 'move' })
+      expect([world.working(), shown()]).toEqual([[], [['there', DISK], ['here', DISK]]])
+      // What the disk said is in the log alone.
+      expect(world.logged).toContainEqual(expect.stringMatching(/^PC: PC could not write .*EACCES/u))
+      for (const machine of [world.mac, world.pc]) expect(machine.process!.move.view().pair).toMatchObject({ move: ON_ITS_WAY, separate: ON_ITS_WAY })
+      mend()
+      await world.pass(FIRST_RETRY_MS)
+      expect([world.working(), shown()]).toEqual([['PC'], [[null, null], [null, null]]])
+    })
+
+    it('a second reason takes the place of the first on both', async () => {
+      await pair()
+      const mend = refuse(world.pc, 'memory.json')
+      await world.click(world.mac, { op: 'move' })
+      mend()
+      later((set) => ({ ...set, moods: ['good'] }))
+      await world.pass(FIRST_RETRY_MS)
+      expect(shown()).toEqual([['there', 'Update worfy on PC'], ['here', 'Update worfy on PC']])
+    })
+
+    it('what the old home cannot read is named with its Machine, on both', async () => {
+      await pair()
+      const { messages } = world.mac.process!
+      const broken = vi.spyOn(messages, 'messages').mockImplementation(() => {
+        throw new Error('EACCES: permission denied')
+      })
+      await world.click(world.mac, { op: 'move' })
+      const reason = 'Mac could not read what its Assistant keeps: check its disk'
+      expect(shown()).toEqual([['there', reason], ['here', reason]])
+      broken.mockRestore()
+      await world.pass(FIRST_RETRY_MS)
+      expect(world.working()).toEqual(['PC'])
+    })
+
+    it('the tries come after a growing pause of five minutes at most, and at once when the link comes back', async () => {
+      await pair()
+      const mend = refuse(world.pc, 'memory.json')
+      await world.click(world.mac, { op: 'move' })
+      const tries = (): number => world.calls.filter((call) => call.endsWith('assistantHome.set')).length
+      expect(tries()).toBe(1)
+      // After 3, 6, 12, 24, 48, 96 and 192 s, and every 300 s from then on.
+      await world.pass(381_000)
+      expect(tries()).toBe(8)
+      await world.pass(LONGEST_MOVE_RETRY_MS - 1)
+      expect(tries()).toBe(8)
+      await world.pass(1)
+      expect(tries()).toBe(9)
+      world.cut()
+      mend()
+      world.connect()
+      await world.quiet()
+      expect(world.working()).toEqual(['PC'])
+    })
+
+    it('it continues when the other Machine is connected only while it is not', async () => {
+      await pair()
+      refuse(world.pc, 'memory.json')
+      await world.click(world.mac, { op: 'move' })
+      const notes = (): string[] => [world.mac, world.pc].map((machine) => machine.process!.move.view().pair!).map(({ machine: { name }, online, problem }) => movingNote({ name, online, problem }))
+      expect(notes()).toEqual([`Last try: ${DISK}. worfy tries again by itself`, `Last try: ${DISK}. worfy tries again by itself`])
+      world.cut()
+      expect(notes()).toEqual([`It continues when PC is connected. Last try: ${DISK}`, `It continues when Mac is connected. Last try: ${DISK}`])
+    })
+
+    it('the old home that lets the other one read nothing says so on both, and the move goes on at once when it does', async () => {
+      await pair()
+      world.silent.add('assistantHome.set')
+      await world.click(world.mac, { op: 'move' })
+      world.silent.clear()
+      world.allow(world.mac, 'off')
+      await world.pass(TAKE_SET_MS + FIRST_RETRY_MS)
+      const reason = 'Mac gives PC no access: Settings → Machines on Mac'
+      expect(shown()).toEqual([['there', reason], ['here', reason]])
+      world.allow(world.mac, 'all')
+      await world.quiet()
+      expect(world.working()).toEqual(['PC'])
+    })
+
+    it('worfy starts anew on the new home: it shows the move and its reason once the two are connected', async () => {
+      await pair()
+      refuse(world.pc, 'memory.json')
+      await world.click(world.mac, { op: 'move' })
+      await world.restart(world.pc)
+      expect(shown()).toEqual([['there', DISK], [null, null]])
+      world.connect()
+      await world.quiet()
+      expect(shown()).toEqual([['there', DISK], ['here', DISK]])
+    })
+
+    it('a reason of an earlier move, or of a third Machine, says nothing of this one', async () => {
+      await pair()
+      world.silent.add('assistantHome.set')
+      await world.click(world.mac, { op: 'move' })
+      const stuck = (version: number): Promise<IpcResult<unknown>> => world.mac.process!.ipc.call(world['peer'](PC, world.mac), 'assistantHome.stuck', { version, reason: 'of old' }, 'Mac')
+      expect(await world.third(world.mac, 'assistantHome.stuck', { version: 2, reason: 'of another' })).toMatchObject({ ok: false, error: expect.stringContaining(NOT_THE_PAIR) })
+      expect(await stuck(1)).toMatchObject({ ok: true })
+      expect(shown()[0]).toEqual(['there', null])
+      await stuck(2)
+      expect(shown()[0]).toEqual(['there', 'of old'])
+    })
+  })
+
+  it('there and back in one process: what the notifications and Summary hold in memory is what came, not what was here', async () => {
+    await pair()
+    const shows: string[] = []
+    /** As startAssistantWindow() and startAssistantSummary() make them, on `machine` until worfy ends. */
+    const hold = (machine: Machine) => {
+      const { window } = machine.process!
+      const notices = new AssistantNotices({ focused: () => false, show: ({ body }) => void shows.push(`${machine.name}: ${body}`), reveal: () => undefined, told: { read: () => window.noticed(), write: (ids) => window.keepNoticed(ids) } })
+      const teller = new SummaryTeller({ now: () => world.now, on: () => false, entries: () => [], digest: () => ({ text: '', open: (text) => text }), instructions: () => '', ask: () => Promise.reject(new Error('none goes out')), gate: () => ({ ok: true }), spent: () => undefined, kept: () => window.keptSummary(), keep: (text) => window.keepSummary(text), closed: (text) => text, newId: () => 'new', changed: () => undefined, log: () => undefined })
+      window.onReload(() => teller.reload())
+      const urgent = (id: string) => ({ ...window.view(), on: true, workHours: true, items: [{ id, title: id, projectName: 'shop', urgent: true, state: 'new' } as AssistantView['items'][number]] })
+      return { look: (id: string) => notices.look(urgent(id)), summary: () => teller.view().shown?.text }
+    }
+    const [mac, pc] = [hold(world.mac), hold(world.pc)]
+    const [own, there] = ['run-2', idOn(MAC, digestOf('run-2'))]
+    mac.look('an old one')
+    expect([shows.splice(0), mac.summary()]).toEqual([['Mac: shop: an old one'], 'The summary of Mac'])
+    await world.click(world.mac, { op: 'move' })
+    expect(pc.summary()).toBe('The summary of Mac')
+    // Told of on the PC, and a new text written there.
+    pc.look(there)
+    world.pc.process!.window.keepSummary({ id: 'summary-2', at: T0, text: 'Written on the PC', marks: [] })
+    expect(shows.splice(0)).toHaveLength(1)
+    await world.click(world.mac, { op: 'move' })
+    expect(mac.summary()).toBe('Written on the PC')
+    mac.look(own)
+    expect(shows).toEqual([])
+  })
+
+  it('while it is on its way here, neither Machine ends the pair or moves it again', async () => {
+    await pair()
+    world.silent.add('assistantHome.set')
+    await world.click(world.mac, { op: 'move' })
+    const ask = (at: Machine, channel: string, input?: unknown): Promise<IpcResult<unknown>> => at.process!.ipc.call(world['peer'](world.other(at).id, at), channel, input, at.name)
+    for (const at of [world.mac, world.pc]) expect(await ask(at, 'assistantHome.separate'), at.name).toMatchObject({ ok: false, error: expect.stringContaining(ON_ITS_WAY) })
+    for (const machine of [world.mac, world.pc]) for (const op of ['move', 'separate'] as const) expect(await world.click(machine, { op })).toBe(ON_ITS_WAY)
+    expect([world.record(world.mac)?.version, world.record(world.pc)?.version]).toEqual([2, 1])
+  })
+
+  it('the pair ends while the set is on its way: nothing of it is written', async () => {
+    await pair()
+    later((set) => (world.pc.process!.agreement.unlinked(MAC), set))
+    await world.click(world.mac, { op: 'move' })
+    expect([world.record(world.pc), memoryOf(world.pc)]).toEqual([null, pcFiles.memory])
+  })
+
+  it('a dialog of the pair as it was before is refused: the Assistant does not go back by the same click', async () => {
+    await pair()
+    const pairs = [world.mac, world.pc].map((machine) => pairSeenOf(machine.process!.move.view().pair!))
+    await world.click(world.mac, { op: 'move' })
+    const before = [world.record(world.mac), world.record(world.pc)]
+    for (const [index, machine] of [world.mac, world.pc].entries()) for (const op of ['move', 'separate'] as const) expect(await world.click(machine, { op, seen: pairs[index]! })).toBe(STALE)
+    expect([world.record(world.mac), world.record(world.pc)]).toEqual(before)
+    // Also once it is back where it was: that is another record.
+    await world.click(world.mac, { op: 'move' })
+    expect(await world.click(world.mac, { op: 'separate', seen: pairs[0]! })).toBe(STALE)
+    // And once there is no pair, or one with another Machine.
+    await world.click(world.mac, { op: 'separate' })
+    expect(await world.click(world.mac, { op: 'move', seen: pairs[0]! })).toBe(STALE)
+  })
+})
+
+describe('what is of a Project no Linked machine sees', () => {
+  const counters = { shown: 1, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
+  const RUN = `${DEMO}|run|run-1|run-stopped|1`
+  const own = filled('Demo', DEMO, RUN)
+  const demoRule = projectRuleDutyId(DEMO, 'release')
+  const memory: AssistantMemory = {
+    ...macFiles.memory,
+    duties: {
+      ...macFiles.memory.duties,
+      [demoRule]: own.memory.duties[demoRule]!,
+      // For the Demo project and another one; for it alone, on and off.
+      'waits-for-user': { projects: [SHOP, DEMO], counters, streak: 0 },
+      'main-ci-red': { projects: [DEMO], thresholdMinutes: 20, counters, streak: 0 },
+      [SLACK]: { projects: [DEMO], enabled: false, counters, streak: 0 },
+    },
+    rules: [...macFiles.memory.rules, ...own.memory.rules],
+    items: { ...macFiles.memory.items, ...own.memory.items },
+    proposals: [...macFiles.memory.proposals!, ...own.memory.proposals!],
+  }
+  const { snoozes, ratings, card, notices, starts } = own.window
+  const window: WindowState = {
+    ...macFiles.window,
+    snoozes: [...macFiles.window.snoozes, ...snoozes],
+    ratings: [...macFiles.window.ratings, ...ratings],
+    card: { told: { ...macFiles.window.card!.told, ...card!.told } },
+    notices: { told: [MAC_RUN, ...notices!.told] },
+    starts: [...macFiles.window.starts!, ...starts!],
+  }
+  const wake: WakeState = { ...macFiles.wake, delivered: { [MAC_RUN]: 1, [RUN]: 1 }, escalated: [MAC_RUN, RUN], pendingSince: { [MAC_RUN]: T0 - HOUR, [RUN]: T0 - HOUR } }
+  const has = async (machine: Machine): Promise<void> => {
+    machine.local = [DEMO]
+    machine.items.push(item(RUN, DEMO, 'snoozed'))
+    world.put(machine, memory, 'assistant', 'memory.json')
+    world.put(machine, window, 'assistant', 'window.json')
+    world.put(machine, wake, WAKE_FILE)
+    await world.restart(machine)
+    world.connect()
+    await world.quiet()
+  }
+
+  it('stays there, and is whole again once the Assistant is back; a duty chosen for it alone is off meanwhile, not for All Projects', async () => {
+    const { mac, pc } = world
+    await has(mac)
+    await pair()
+    await world.click(mac, { op: 'move' })
+    expect(world.working()).toEqual(['PC'])
+    expect(world.sets).toHaveLength(1)
+    expect(world.sets[0]).not.toContain(DEMO)
+    expect(world.sets[0]).not.toContain('Demo')
+    const there = memoryOf(pc)
+    expect([there.duties['waits-for-user'], there.duties['main-ci-red'], there.duties[SLACK]]).toEqual([
+      { projects: [idOn(MAC, SHOP)], counters, streak: 0 },
+      { enabled: false, thresholdMinutes: 20, counters, streak: 0 },
+      { enabled: false, counters, streak: 0 },
+    ])
+    // The person changes one of them there, and turns another on for All Projects.
+    pc.process!.duties.configure('waits-for-user', { projects: [DOCS] })
+    pc.process!.duties.configure(SLACK, { enabled: true })
+    await world.click(mac, { op: 'move' })
+    expect(world.working()).toEqual(['Mac'])
+    const back = memoryOf(mac)
+    expect(back.duties['waits-for-user']!.projects).toEqual([idOn(PC, DOCS), DEMO])
+    expect(back.duties[SLACK]).toEqual({ enabled: true, counters, streak: 0 })
+    // The rest, that of the Demo project alone among it, is as it was.
+    expect({ ...back, duties: { ...back.duties, 'waits-for-user': null, [SLACK]: null } }).toEqual({ ...memory, duties: { ...memory.duties, 'waits-for-user': null, [SLACK]: null } })
+    expect(windowOf(mac)).toEqual(window)
+    expect(world.read(mac, WAKE_FILE)).toEqual(wake)
+  })
+
+  it('of the second Machine waits for the Assistant to come there; the rest of what it had does not come back', async () => {
+    const { mac, pc } = world
+    await has(pc)
+    await pair()
+    await world.click(mac, { op: 'move' })
+    expect(memoryOf(pc).rules.map((rule) => rule.id)).toEqual(['rule-Mac', 'rule-Demo'])
+    expect(memoryOf(pc).duties['main-ci-red']).toMatchObject({ projects: [DEMO], thresholdMinutes: 20 })
+    expect(windowOf(pc).snoozes.map((snooze) => snooze.itemId)).toEqual([idOn(MAC, digestOf(MAC_RUN)), RUN])
+    // Its time comes there.
+    await world.pass(3 * HOUR + MIN)
+    expect(pc.items.at(-1)).toMatchObject({ id: RUN, state: 'new' })
+  })
+
+  it('is still there when the pair ends while the Assistant is away', async () => {
+    const { mac } = world
+    await has(mac)
+    await pair()
+    await world.click(mac, { op: 'move' })
+    await world.click(mac, { op: 'separate' })
+    mac.process!.settings.set({ assistant: { on: true } })
+    expect(memoryOf(mac)).toEqual(memory)
+    expect(windowOf(mac)).toEqual(window)
+  })
+})
+
+it('a token in any text goes to the other Machine without its letters; a word of Masking stays as it is', async () => {
+  const { mac, pc } = world
+  const token = `ghp_${'a1B2'.repeat(9)}`
+  const words = (what: string): string => `${what} of the project Blue Heron with ${token}`
+  const { memory, window } = macFiles
+  world.put(
+    mac,
+    {
+      ...memory,
+      rules: [{ ...memory.rules[0]!, text: words('The rule') }],
+      proposals: [
+        // As long as each may be: what stands for the token must not make it longer than the other Machine takes.
+        { ...memory.proposals![0]!, title: words('The title'), why: words('The why').padEnd(2_000, '.'), prepare: { projectId: SHOP, text: words('The text') } },
+        { id: 'card-2', title: 'A Schedule', why: 'Each day', item: null, prepare: null, createdAt: T0, updatedAt: T0, closed: { at: T0, by: 'assistant', why: words('Done') }, schedule: { kind: 'change', scheduleId: 'aaaaaaaa-1111-4111-8111-111111111111', action: 'edit', fields: { prompt: words('The prompt') } } },
+      ],
+      commitments: [{ ...memory.commitments![0]!, text: words('The promise') }],
+      answers: [{ ...memory.answers![0]!, topic: 'keys', text: words('The answer') }],
+    },
+    'assistant',
+    'memory.json',
+  )
+  world.put(mac, { ...window, conversation: [{ ...window.conversation[0]!, text: words('The word') }], summary: { ...window.summary!, text: words('The summary') } }, 'assistant', 'window.json')
+  await world.restart(mac)
+  mac.process!.messages.ingest(message('9', { text: words('The message'), whole: words('The whole message') }))
+  world.connect()
+  await world.quiet()
+  await pair()
+  await world.click(mac, { op: 'move' })
+  expect(world.working()).toEqual(['PC'])
+  expect(world.sets[0]).not.toContain(token)
+  const there = JSON.stringify([memoryOf(pc), windowOf(pc), world.read(pc, 'assistant', 'items.json')])
+  expect(there).not.toContain(token)
+  for (const what of ['The rule', 'The title', 'The why', 'The text', 'Done', 'The prompt', 'The promise', 'The answer', 'The word', 'The summary', 'The message', 'The whole message']) expect(there).toContain(words(what).replace(token, '[redacted]'))
+  // What stays on the Mac is as it was.
+  expect(memoryOf(mac).rules[0]!.text).toContain(token)
+})
+
+describe('messages of Slack and Jira of no Project', () => {
+  const waiting = (machine: Machine): (string | undefined)[] => machine.process!.window.view().items.map((each) => each.title).filter((title) => title.startsWith('Message'))
+  const stored = (machine: Machine): { text: string; state: string }[] => machine.process!.messages.items(null).map(({ text, state }) => ({ text, state }))
+
+  it('move with their Snoozes: the new home shows them and one comes due there, though the old one is offline, and none is taken twice', async () => {
+    const { mac, pc } = world
+    for (const id of ['1', '2']) mac.process!.messages.ingest(message(id))
+    const [first] = mac.process!.messages.items(null)
+    await mac.process!.window.snooze(first!.id, 'hour')
+    await pair()
+    await world.click(mac, { op: 'move' })
+    expect(waiting(pc)).toEqual(['Message 2'])
+    expect(windowOf(pc).snoozes).toContainEqual(expect.objectContaining({ itemId: first!.id, revision: first!.revision, scope: null }))
+    // No second copy that could come back.
+    expect(stored(mac)).toEqual([])
+    world.cut()
+    await world.pass(HOUR + MIN)
+    expect(waiting(pc).sort()).toEqual(['Message 1', 'Message 2'])
+    // A read that goes over the same time brings nothing new, on either Machine.
+    for (const machine of [mac, pc]) expect(machine.process!.messages.ingest(message('1'))).toBeNull()
+    expect(waiting(pc)).toHaveLength(2)
+    // Dismissed there, it is that on the way back too.
+    await pc.process!.window.item(first!.id, 'dismiss')
+    world.connect()
+    await world.quiet()
+    await world.click(mac, { op: 'move' })
+    expect(stored(mac)).toEqual([
+      { text: 'Message 1', state: 'dismissed' },
+      { text: 'Message 2', state: 'new' },
+    ])
+    expect(stored(pc)).toEqual([])
+    // Still so in a new process.
+    await world.restart(mac)
+    expect(stored(mac)).toHaveLength(2)
+  })
+
+  it('of the second Machine are put aside when the pair is made', async () => {
+    const { mac, pc } = world
+    pc.process!.messages.ingest(message('of the PC'))
+    mac.process!.messages.ingest(message('of the Mac'))
+    await pair()
+    expect(stored(pc)).toEqual([])
+    expect(world.read<{ items: AttentionItem[] }>(pc, 'assistant', BEFORE_PAIR, 'items.json')!.items.map((each) => each.text)).toEqual(['Message of the PC'])
+    await world.click(mac, { op: 'move' })
+    expect(stored(pc)).toEqual([{ text: 'Message of the Mac', state: 'new' }])
+  })
+
+  it('are kept on the old home until the other one has them', async () => {
+    const { mac, pc } = world
+    mac.process!.messages.ingest(message('1'))
+    await pair()
+    world.loses.add('assistantHome.set')
+    await world.click(mac, { op: 'move' })
+    world.cut()
+    await world.quiet()
+    await world.restart(mac)
+    expect([stored(mac), stored(pc)]).toEqual([[{ text: 'Message 1', state: 'new' }], []])
+    world.connect()
+    await world.quiet()
+    expect([stored(mac), stored(pc)]).toEqual([[], [{ text: 'Message 1', state: 'new' }]])
   })
 })
 
@@ -841,6 +1294,18 @@ describe('main refuses a click, and nothing was written', () => {
     expect([files(), world.calls]).toEqual([before, []])
   })
 
+  it.each([
+    ['the home', () => world.mac, 'This Mac gives PC no access: Settings → Machines', null],
+    ['the other Machine', () => world.pc, 'This PC gives Mac no access: Settings → Machines', null],
+  ])('to move, while %s lets the other one read nothing: it could not read the set, or who works', async (_what, at, reason, separate) => {
+    await pair()
+    world.allow(at(), 'off')
+    const before = files()
+    expect(at().process!.move.view().pair).toMatchObject({ move: reason, separate })
+    expect(await world.click(at(), { op: 'move' })).toBe(reason)
+    expect(files()).toEqual(before)
+  })
+
   it('to move it away needs no Full access there: the other Machine only reads the set', async () => {
     await pair()
     world.allow(world.pc, 'read')
@@ -884,7 +1349,7 @@ describe('main refuses a click, and nothing was written', () => {
     world.mac.process!.settings.on('changed', () => undefined)
     vi.spyOn(world.mac.process!.agreement, 'settingsChanged').mockImplementation(() => undefined)
     world.mac.process!.settings.set({ assistant: { on: true } })
-    expect(await ask(2)).toMatchObject({ ok: false, error: expect.stringContaining('has not stopped here yet') })
+    expect(await ask(2)).toMatchObject({ ok: false, error: expect.stringContaining('has not stopped on Mac yet') })
   })
 
   it('a click that waits for the other one refuses what that one asks', async () => {
@@ -903,7 +1368,7 @@ describe('worfy ends after any write of any step', () => {
     /** What was done before; the click, by whom; whether it is done. */
     before(on: World): Promise<unknown>
     by(on: World): Machine
-    change: PairChange
+    change: Click
     done(on: World): boolean
     /** Holds at the end. */
     after(on: World): void

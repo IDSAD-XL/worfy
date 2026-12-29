@@ -14,6 +14,7 @@ import type { Duties } from '../assistant/duties/duties'
 import { appAssistantHome } from '../assistant/home/app'
 import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf, turn } from '../assistant/home/ids'
+import { memoryWith, ofLocal } from '../assistant/home/portion'
 import { isHomeHere, type HomeRecord } from '../assistant/home/record'
 import { appPairServing } from '../assistant/home/serve-app'
 import { ITEM_GONE } from '../assistant/window/view'
@@ -31,7 +32,7 @@ export interface AssistantHomeActsDeps {
   /** The attention core; null while it does not run. */
   core(): { items(scope: string | null): readonly AttentionItem[] } | null
   projects(): readonly { id: string; localOnly?: true }[]
-  duties: Pick<Duties, 'replace'>
+  duties: Pick<Duties, 'replace' | 'shared'>
   setSchedule(schedule: AssistantScheduleChoice): void
   /** The duties and the schedule of a home are in force here, sent under this version of the record. */
   taken(served: { home: string; version: number }): void
@@ -83,7 +84,9 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
       const home = servedHome(event, version)
       const self = localMachineOf(event)
       if (self === undefined) throw new Error(NOT_READY)
-      deps.duties.replace(turn({ from: home, to: self.id, items: items() }).memory(duties))
+      // What is of a Project the home does not see stays in force here: the home sent nothing of it, or in place of it.
+      const local = new Set(deps.projects().flatMap((project) => (project.localOnly === true ? [project.id] : [])))
+      deps.duties.replace(memoryWith(turn({ from: home, to: self.id, items: items() }).memory(duties), deps.duties.shared(), ofLocal(local)))
       deps.setSchedule(assistantSchedule)
       deps.taken({ home, version })
       return { version }
@@ -104,7 +107,7 @@ export default assistantHomeActsHandlers({
   home: { record: () => appAssistantHome().record(), servesPair: () => appAssistantHome().servesPair(), tell: (machineId) => appAssistantHome().tell(machineId) },
   core: appAttentionCore,
   projects: () => projectStore().list(),
-  duties: { replace: (memory) => appDuties().replace(memory) },
+  duties: { replace: (memory) => appDuties().replace(memory), shared: () => appDuties().shared() },
   setSchedule: (assistantSchedule) => void appSettingsStore().set({ assistantSchedule }),
   taken: (served) => appPairServing().taken(served),
   closedList: appClosedList,

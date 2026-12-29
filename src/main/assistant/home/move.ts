@@ -10,18 +10,30 @@
 // - The person clicked on both at once: the Machine with the greater id goes on with its own, and refuses the other's.
 // - A move: only the home gives the Assistant away, by its own click or asked by the other (`yield`). Once it has written
 //   the record the move is decided, and it goes on by itself whenever the two are connected: the new home takes the set
-//   (`set`) before it writes its own record.
+//   (`set`) before it writes its own record. Until it has, both show the move, and why its last try failed: the new home
+//   tells the old one (`stuck`). A reason names the Machine where something has to be done, so it reads the same on both.
+// - A dialog tells of the pair as it was when it opened. If that is another one by the click, main refuses it (`seen`).
 import type { z } from 'zod'
 import type { AssistantState } from '../../../shared/assistant/settings'
-import type { PairChange, PairView } from '../../../shared/assistant/pair'
+import type { PairChange, PairSeen, PairView } from '../../../shared/assistant/pair'
 import type { AssistantSettingsView } from '../../../shared/assistant/settings-view'
-import { assistantHomeJoin, assistantHomeSeparate, assistantHomeSet, assistantHomeSettings, assistantHomeYield, type HomeSettings } from '../../../shared/ipc/assistant-home-move'
+import {
+  assistantHomeJoin,
+  assistantHomeSeparate,
+  assistantHomeSet,
+  assistantHomeSettings,
+  assistantHomeStuck,
+  assistantHomeYield,
+  STUCK_REASON_MAX,
+  type HomeSettings,
+} from '../../../shared/ipc/assistant-home-move'
 import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
 import { notOpenRefusal } from '../../link/ipc-adapter'
 import type { PartnerAccess } from './access'
 import type { HomeAgreement } from './agreement'
+import type { Moving } from './app'
 import { isHomeHere, type HomeRecord } from './record'
-import { movedSetSchema, type MovedSet } from './set'
+import { knownSet, type MovedSet } from './set'
 import { settingsIn } from './settings-there'
 
 /** How long the set of the other Machine is waited for, in ms; the move is then tried again (agreement.ts). */
@@ -32,6 +44,10 @@ export const OTHER_VERSION = 'The two Machines do not agree yet on where the Ass
 export const UNREAD = 'worfy could not read yet whether this Machine shares its Assistant: try again in a moment'
 export const ON_ITS_WAY = 'The Assistant is on its way to the other machine'
 export const BOTH_ASKED = 'The other machine asks for the same right now'
+export const STALE = 'Where the Assistant works has changed meanwhile: look at it again'
+
+/** Why a try of a move failed, in words for the person on either Machine. Any other error goes to the log alone. */
+export class MoveProblem extends Error {}
 
 /** A Linked machine as a click needs to know it. */
 export interface MoveLink {
@@ -51,7 +67,7 @@ export interface HomeMoveDeps {
   /** What the texts call this computer. */
   kind: PairView['self']
   machines(): readonly MoveLink[]
-  agreement: Pick<HomeAgreement, 'record' | 'unread' | 'pairUp' | 'handOver' | 'separate' | 'tell'>
+  agreement: Pick<HomeAgreement, 'record' | 'unread' | 'coming' | 'asks' | 'pairUp' | 'handOver' | 'separate' | 'tell'>
   /** Whether the Assistant works on this Machine. */
   works(): boolean
   /** Calls a channel there; never rejects (RemoteCalls.call). */
@@ -63,6 +79,8 @@ export interface HomeMoveDeps {
   take(set: MovedSet, from: string, to: string): void
   /** The model's side of the chat goes (clearChat). */
   clearChat(): void
+  /** The messages of no Project went with the Assistant (AttentionCore.dropMessages). */
+  dropMessages(): void
   /** Nothing of another Machine is left here (dropForeign). */
   dropForeign(): void
   /** What the view shows changed. */
@@ -73,6 +91,7 @@ export interface HomeMoveDeps {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+const noAccessOn = (machine: string, other: string): string => `${machine} gives ${other} no access: Settings → Machines on ${machine}`
 
 const laterByTimeout = (run: () => void, ms: number): (() => void) => {
   const timer = setTimeout(run, ms)
@@ -83,25 +102,64 @@ const laterByTimeout = (run: () => void, ms: number): (() => void) => {
 export class HomeMove {
   /** The Machine asked to join, until it answered. */
   private joining: string | null = null
-  /** The set of the other Machine is on its way here. */
-  private taking = false
+  /** Why the other Machine could not take what this one gave away, by the version of the record. */
+  private stuck: { version: number; reason: string } | null = null
+  /** The failure of a move here the other Machine was last told of. */
+  private told: unknown = null
   private readonly log: (message: string) => void
 
   constructor(private readonly deps: HomeMoveDeps) {
     this.log = deps.log ?? ((message) => console.warn(`[assistant] ${message}`))
   }
 
-  /** The pair changed, or worfy started: what must not be left of the Assistant where it no longer works. Never throws. */
+  /** The pair changed, or worfy started: what must not be left of the Assistant where it no longer works, and what the other Machine has to hear of a move. Never throws. */
   look(): void {
     const { agreement } = this.deps
     if (agreement.unread()) return
-    const record = agreement.record()
+    const [record, coming] = [agreement.record(), agreement.coming()]
     try {
       if (record === null) this.deps.dropForeign()
       else if (record.moving === true) this.deps.clearChat()
+      // The other Machine has the messages; those that are just coming here stay.
+      else if (!isHomeHere(record) && coming === null) this.deps.dropMessages()
     } catch (error) {
       this.log(`what the other Machine of the pair left here was not cleaned up, it is tried at the next start: ${messageOf(error)}`)
     }
+    // Each failure is told once; the answer says nothing.
+    const { told } = this
+    this.told = coming?.problem ?? null
+    if (record !== null && coming !== null && this.told !== null && this.told !== told) {
+      void this.deps.call(record.partner, assistantHomeStuck.name, { version: coming.version, reason: this.wordsOf(this.told).slice(0, STUCK_REASON_MAX) })
+    }
+  }
+
+  /** A failure of a move here for the person: what is no MoveProblem is a file that was not written, last of all the record. */
+  private wordsOf(problem: unknown): string {
+    return problem instanceof MoveProblem ? problem.message : this.notWritten()
+  }
+  private notWritten(): string {
+    return `${this.deps.self().name} could not write what moves with the Assistant: check its disk`
+  }
+
+  /** The move under way, as this Machine sees it; null: none is. */
+  moving(): Moving | null {
+    const { agreement } = this.deps
+    const record = agreement.record()
+    if (record?.moving === true) {
+      const { name, mayRead } = this.linkTo(record.partner)
+      // Without access the other Machine cannot say so here.
+      return { to: 'there', problem: !mayRead ? noAccessOn(this.deps.self().name, name) : this.stuck?.version === record.version ? this.stuck.reason : null }
+    }
+    const coming = agreement.coming()
+    return coming === null ? null : { to: 'here', problem: coming.problem === null ? null : this.wordsOf(coming.problem) }
+  }
+
+  /** The other Machine of the pair, `caller`, could not take what moves by the record of `version`. */
+  stuckThere(caller: string, version: number, reason: string): void {
+    const own = this.inPair()
+    if (own.partner !== caller || own.version !== version || own.moving !== true) return
+    this.stuck = { version, reason }
+    this.deps.changed()
   }
 
   view(): PairView {
@@ -109,19 +167,38 @@ export class HomeMove {
     const record = agreement.record()
     const machines = this.deps.machines()
     const others = machines.filter((each) => each.id !== record?.partner).map(({ id, name }) => ({ id, name, join: this.whyNotJoin(id) }))
-    if (record === null) return { self: kind, pair: null, machines: others }
-    const { id, name } = this.linkTo(record.partner)
-    const here = isHomeHere(record)
-    const moving = record.moving === true ? 'there' : this.taking ? 'here' : null
-    return { self: kind, pair: { machine: { id, name }, here, moving, move: this.whyNotMove(record), separate: this.whyNotSeparate(record) }, machines: others }
+    const own = { self: kind, on: this.deps.works(), machines: others }
+    if (record === null) return { ...own, pair: null }
+    const { id, name, access } = this.linkTo(record.partner)
+    const moving = this.moving()
+    return {
+      ...own,
+      pair: {
+        machine: { id, name },
+        here: isHomeHere(record),
+        version: record.version,
+        online: access !== 'offline',
+        moving: moving?.to ?? null,
+        problem: moving?.problem ?? null,
+        move: this.whyNotMove(record),
+        separate: this.whyNotSeparate(record),
+      },
+    }
   }
 
   /** The person's click; rejects with the reason, and nothing was written then but for what a lost answer leaves on the other Machine. */
   async change(change: PairChange): Promise<void> {
     if (change.op === 'join') await this.join(change.machineId)
-    else if (change.op === 'move') await this.move()
-    else await this.separate()
+    else if (change.op === 'move') await this.move(this.pairAsSeen(change.seen))
+    else await this.separate(this.pairAsSeen(change.seen))
     this.deps.changed()
+  }
+
+  /** The record, if it is the pair the dialog told of. */
+  private pairAsSeen({ machineId, here, version }: PairSeen): HomeRecord {
+    const record = this.deps.agreement.record()
+    if (record?.partner !== machineId || isHomeHere(record) !== here || record.version !== version) throw new Error(STALE)
+    return record
   }
 
   private async join(id: string): Promise<void> {
@@ -129,6 +206,7 @@ export class HomeMove {
     if (reason !== null) throw new Error(reason)
     const { agreement } = this.deps
     this.joining = id
+    agreement.asks(id)
     try {
       const on = this.deps.works()
       let version = 1
@@ -141,6 +219,8 @@ export class HomeMove {
       if (!answer.ok) throw new Error(OTHER_VERSION)
       if (agreement.record() === null) agreement.pairUp({ partner: id, home: this.deps.self().id, on, version })
     } catch (error) {
+      // What it still says of the pair is answered from here on.
+      agreement.asks(null)
       const record = agreement.record()
       // Its own click was quicker: this Machine is in that pair now.
       if (record?.partner === id) return
@@ -149,11 +229,11 @@ export class HomeMove {
       throw error
     } finally {
       this.joining = null
+      agreement.asks(null)
     }
   }
 
-  private async move(): Promise<void> {
-    const record = this.inPair()
+  private async move(record: HomeRecord): Promise<void> {
     const reason = this.whyNotMove(record)
     if (reason !== null) throw new Error(reason)
     if (isHomeHere(record)) this.giveAway()
@@ -171,8 +251,7 @@ export class HomeMove {
     }
   }
 
-  private async separate(): Promise<void> {
-    const record = this.inPair()
+  private async separate(record: HomeRecord): Promise<void> {
     const reason = this.whyNotSeparate(record)
     if (reason !== null) throw new Error(reason)
     await this.ask(assistantHomeSeparate, record.partner, undefined)
@@ -214,7 +293,8 @@ export class HomeMove {
 
   /** The other Machine of the pair ends it. */
   separated(): void {
-    if (this.inPair().moving === true) throw new Error(ON_ITS_WAY)
+    this.inPair()
+    if (this.moving() !== null) throw new Error(ON_ITS_WAY)
     this.deps.agreement.separate()
     this.deps.changed()
   }
@@ -222,24 +302,37 @@ export class HomeMove {
   /** The set for Machine `caller`, the home by the record of `version`; the Assistant has stopped here. */
   setFor(caller: string, version: number): MovedSet {
     const own = this.inPair()
+    const { name } = this.deps.self()
     if (own.version !== version || own.home !== caller) throw new Error(OTHER_VERSION)
-    if (this.deps.works()) throw new Error('The Assistant has not stopped here yet: try again in a moment')
-    return this.deps.set()
+    if (this.deps.works()) throw new Error(`The Assistant has not stopped on ${name} yet`)
+    return this.plainly(() => this.deps.set(), `${name} could not read what its Assistant keeps: check its disk`)
   }
 
-  /** What the agreement asks before this Machine becomes the home (HomeAgreementDeps.takeSet). */
+  /** What the agreement asks before this Machine becomes the home (HomeAgreementDeps.takeSet). Rejects with a MoveProblem. */
   async takeSet(record: HomeRecord, stands: () => boolean): Promise<void> {
-    this.taking = true
-    this.deps.changed()
+    const [self, there] = [this.deps.self(), this.linkTo(record.partner)]
+    if (there.access === 'off') throw new MoveProblem(noAccessOn(there.name, self.name))
+    let raw: unknown
     try {
-      const { set } = await this.within(this.ask(assistantHomeSet, record.partner, { version: record.version }), TAKE_SET_MS)
-      if (!stands()) throw new Error('the pair is another one by now')
-      const moved = movedSetSchema.safeParse(set)
-      if (!moved.success) throw new Error(`Update worfy on both machines: this one does not know what ${this.linkTo(record.partner).name} keeps of the Assistant`)
-      this.deps.take(moved.data, record.partner, this.deps.self().id)
-    } finally {
-      this.taking = false
-      this.deps.changed()
+      raw = (await this.within(this.ask(assistantHomeSet, record.partner, { version: record.version }), there.name, TAKE_SET_MS)).set
+    } catch (error) {
+      throw new MoveProblem(messageOf(error), { cause: error })
+    }
+    if (!stands()) throw new Error('the pair is another one by now')
+    // Before the first write: what this worfy does not know would be lost for good, for the old home lets go of its own.
+    const set = knownSet(raw)
+    if (set === null) throw new MoveProblem(`Update worfy on ${self.name}`)
+    this.plainly(() => this.deps.take(set, record.partner, self.id), this.notWritten())
+  }
+
+  /** What `work` gives; an error it throws goes to the log, and `words` to the person. */
+  private plainly<T>(work: () => T, words: string): T {
+    try {
+      return work()
+    } catch (error) {
+      if (error instanceof MoveProblem) throw error
+      this.log(`${words}: ${messageOf(error)}`)
+      throw new MoveProblem(words, { cause: error })
     }
   }
 
@@ -249,7 +342,7 @@ export class HomeMove {
     if (record === null || isHomeHere(record)) return own()
     const machine = this.linkTo(record.partner).name
     try {
-      if (record.moving === true) throw new Error(ON_ITS_WAY)
+      if (this.moving() !== null) throw new Error(ON_ITS_WAY)
       return settingsIn(await this.settingsThere(), { from: record.partner, to: this.deps.self().id, machine })
     } catch (error) {
       return { ...own(), home: { machine, reason: messageOf(error) } }
@@ -320,13 +413,13 @@ export class HomeMove {
   }
 
   private whyNotMove(record: HomeRecord): string | null {
-    if (record.moving === true || this.taking) return ON_ITS_WAY
+    if (this.moving() !== null) return ON_ITS_WAY
     const link = this.linkTo(record.partner)
     return this.held(link, !isHomeHere(record)) ?? this.mayNotRead(link)
   }
 
   private whyNotSeparate(record: HomeRecord): string | null {
-    if (record.moving === true || this.taking) return ON_ITS_WAY
+    if (this.moving() !== null) return ON_ITS_WAY
     return this.held(this.linkTo(record.partner), true)
   }
 
@@ -340,9 +433,9 @@ export class HomeMove {
     throw new Error(result.error === notOpenRefusal(channel.name) ? `Update worfy on ${this.linkTo(machineId).name}` : shownReason(channel.name, result.error))
   }
 
-  private within<T>(work: Promise<T>, ms: number): Promise<T> {
+  private within<T>(work: Promise<T>, name: string, ms: number): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const cancel = (this.deps.later ?? laterByTimeout)(() => reject(new Error('the other Machine did not send what moves in time')), ms)
+      const cancel = (this.deps.later ?? laterByTimeout)(() => reject(new Error(`${name} did not send what moves in time`)), ms)
       work.then(resolve, reject).finally(cancel)
     })
   }

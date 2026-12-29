@@ -81,15 +81,17 @@ type Own = Pick<AttentionItem, 'id' | 'revision'>
 /**
  * What Machine `from` names, as Machine `to` names it: an own `x` of `from` becomes `<from>/x`, and `<to>/x` becomes `x`.
  * `items` are those of `to`: a digest is looked for among them, and what is kept of an item that is not there goes. Turned
- * back with the items of `from`, everything is as it was.
+ * back with the items of `from`, everything is as it was. `moved`: the items that go along (a move takes the messages of no
+ * Project), which are of `to` from now on and keep their ids.
  */
-export function turn({ from, to, items }: { from: string; to: string; items: readonly Own[] }): Turned {
+export function turn({ from, to, items, moved = new Set() }: { from: string; to: string; items: readonly Own[]; moved?: ReadonlySet<string> }): Turned {
   const own = new Map<string, Own>(items.map((item) => [digestOf(item.id), item]))
   const [here, there] = [idOn(to, ''), idOn(from, '')]
   const ownItem = (id: string): Own | undefined => (id.startsWith(here) ? own.get(id.slice(here.length)) : undefined)
 
   const project = (id: string): string => (id.startsWith(here) ? id.slice(here.length) : isForeign(id) ? id : there + id)
   const item = (id: string): string | null => {
+    if (moved.has(id)) return id
     if (id.startsWith(here)) return ownItem(id)?.id ?? null
     // Named by its digest already, as on a screen; or of a third Machine, which neither has.
     if (isForeign(id)) return id.startsWith(there) ? id : null
@@ -122,6 +124,7 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
 
   /** `kept`, a revision of the item `id`, as the item has it there; null: the item is another by now. */
   const revision = (id: string, kept: string): string | null => {
+    if (moved.has(id)) return kept
     const mine = ownItem(id)
     if (mine === undefined) return isForeign(id) ? kept : digestOf(kept)
     return digestOf(mine.revision) === kept ? mine.revision : null

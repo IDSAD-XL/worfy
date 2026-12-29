@@ -24,6 +24,7 @@
 // Output: items. Waking the model is ticket 06. The duty of an item (ticket 07) is the one its event names, else
 // the one `dutyOf` answers (src/main/assistant/duties/); the duties listen to the items taken (onItem).
 import { OPEN_STATES, type AttentionEvent, type AttentionItem, type AttentionSource, type AttentionState, type AttentionSubject, type SourceMessage } from '../../../shared/assistant/attention'
+import { SOURCE_CHECK_KINDS } from '../../../shared/assistant/schedule/settings'
 import { siteOf, topicOf } from '../../../shared/assistant/source-items'
 import type { AttentionCondition, AttentionFile, AttentionStore } from './store'
 
@@ -101,7 +102,16 @@ const glueOfMessage = (message: SourceMessage): Glue => {
   return { same, apart: (item) => !same(item) }
 }
 
-/** The scope in the ids of its items: `<scope>|<subject>|…`. */
+/** What AttentionCore.messages() gives. */
+export interface AttentionMessages {
+  items: AttentionItem[]
+  seen: Record<string, number>
+}
+const isMessage = (item: AttentionItem): boolean => item.message !== undefined
+/** Whether `key` is that of an event of a source of messages (keyOf). */
+const isMessageKey = (key: string): boolean => SOURCE_CHECK_KINDS.some((kind) => key.startsWith(`${kind}\0`))
+
+/** The scope in the ids of its items:`<scope>|<subject>|…`. */
 export const scopeName = (scope: string | null): string => scope ?? 'machine'
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
 
@@ -278,6 +288,38 @@ export class AttentionCore {
   /** The items of a Project (null: of the Machine), oldest first. */
   items(scope: string | null): readonly AttentionItem[] {
     return [...this.load(scope).items]
+  }
+
+  /**
+   * The messages of outside sources of no Project, which belong to the Assistant and go with it to the other Machine of a
+   * pair (worfy-assistant-home ticket 05), and the keys of all messages taken here: a read there that goes over the same time
+   * brings none of them anew. Those of the scopes `but` stay.
+   */
+  messages(but: ReadonlySet<string> = new Set()): AttentionMessages {
+    const items = structuredClone(this.load(null).items.filter(isMessage))
+    const seen: Record<string, number> = {}
+    for (const scope of this.everyScope(null)) {
+      if (scope !== null && but.has(scope)) continue
+      for (const [key, at] of Object.entries(this.readable(scope)?.seen ?? {})) if (isMessageKey(key)) seen[key] = Math.max(at, seen[key] ?? 0)
+    }
+    return { items, seen }
+  }
+
+  /** Puts `messages` in place of those of no Project here. */
+  takeMessages({ items, seen }: AttentionMessages): void {
+    const file = this.load(null)
+    file.items = [...file.items.filter((item) => !isMessage(item)), ...structuredClone(items)]
+    file.seen = { ...file.seen, ...seen }
+    this.save(null, file)
+  }
+
+  /** The messages of no Project went with the Assistant: none is left here that could come back a second time. Their keys stay. */
+  dropMessages(): void {
+    const file = this.load(null)
+    const rest = file.items.filter((item) => !isMessage(item))
+    if (rest.length === file.items.length) return
+    file.items = rest
+    this.save(null, file)
   }
 
   /**

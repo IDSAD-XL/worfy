@@ -141,11 +141,28 @@ describe('the duties on their way to the other Machine', () => {
   })
 
   it('no item of the home is named in them: neither among the counted ones, nor as the one a rule came from', () => {
-    const rule = { duty: 'work-stalled', projectId: `${PC}/docs`, source: 'session', kind: 'waiting', at: 1 }
+    const rule = { duty: 'work-stalled', projectId: `${PC}/docs`, source: 'session', kind: 'waiting', text: 'Do not show it in docs', createdAt: 1 }
     const counted = { duty: 'work-stalled', shownAt: 1 }
     const memory = { ...NONE, rules: [{ ...rule, from: 'a private text' }, { ...rule, from: `${PC}/d1` }], items: { 'a private text': counted, [`${PC}/d1`]: counted } } as unknown as DutyMemory
     expect(dutiesFor(PC, memory)).toMatchObject({ rules: [{ ...rule, from: '' }, { ...rule, from: `${PC}/d1` }], items: { [`${PC}/d1`]: counted } })
     expect(JSON.stringify(dutiesFor(PC, memory))).not.toContain('a private text')
+  })
+
+  // worfy-assistant-home ticket 05: what no Linked machine sees, and a token in the words of a rule.
+  it('what is of a Project the other Machine does not see stays; a duty chosen for it alone goes turned off', () => {
+    const counters = { shown: 0, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
+    const [secret, rule] = [`ghp_${'a'.repeat(36)}`, { id: 'r', duty: 'work-stalled' as const, source: 'autopilot' as const, kind: 'run-stopped', createdAt: 1, from: `${PC}/d1` }]
+    const memory: DutyMemory = {
+      duties: { 'work-stalled': { counters, streak: 0, projects: ['demo'] }, 'waits-for-user': { counters, streak: 0, projects: ['demo', 'docs'] } },
+      rules: [{ ...rule, projectId: 'demo', text: 'a demo rule' }, { ...rule, projectId: 'docs', text: `not ${secret}` }],
+      items: {},
+    }
+    const sent = dutiesFor(PC, memory, new Set(['demo']))
+    expect(sent.duties).toEqual({ 'work-stalled': { counters, streak: 0, enabled: false }, 'waits-for-user': { counters, streak: 0, projects: ['docs'] } })
+    expect(sent.rules.map((each) => each.projectId)).toEqual(['docs'])
+    expect(sent.rules[0]?.text).toMatch(/^not /)
+    expect(JSON.stringify(sent)).not.toContain(secret)
+    expect(JSON.stringify(sent)).not.toContain('demo')
   })
 
   it.each<[string, HomeRecord | null, PartnerAccess]>([

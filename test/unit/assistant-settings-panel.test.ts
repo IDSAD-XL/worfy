@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import type { AssistantMemory, MemoryStore } from '../../src/main/assistant/duties/memory'
 import { CheckScheduler, memoryCheckMarks } from '../../src/main/assistant/schedule/scheduler'
+import { settingsOut } from '../../src/main/assistant/home/settings-there'
 import { applySettingsChange, assistantSettingsView, checkDutyProjects } from '../../src/main/assistant/settings/panel'
 import { emptyUsageLedger, usageSummary, type UsageLedger } from '../../src/shared/assistant/budget'
 import type { AssistantScheduleSettings } from '../../src/shared/assistant/schedule/settings'
@@ -34,7 +35,7 @@ const call = (over: Partial<UsageLedger['calls'][number]>): UsageLedger['calls']
 
 function world({
   settings = { assistant: { on: true }, assistantSchedule: { checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } } } as AssistantScheduleSettings & AssistantSettings,
-  projects = [] as { id: string; name: string }[],
+  projects = [] as { id: string; name: string; machine?: string }[],
 } = {}) {
   const store = memory()
   const duties = new Duties({ now: () => NOW, store, projects: () => projects.map((project) => project.id) })
@@ -116,6 +117,26 @@ describe('the view of Settings → Assistant', () => {
     expect(view().rules[0]!.text).toMatch(/\bdocs\b/)
     expect(view().rules[0]!.text).not.toContain('far:pc')
   })
+
+  it('one repository on both Machines of a pair: the Project of the other one has the name of its Machine beside', () => {
+    const { view } = world({ projects: [{ id: 'p-shop', name: 'shop' }, { id: 'pc/shop', name: 'shop', machine: 'PC' }, { id: 'pc/docs', name: 'docs', machine: 'PC' }] })
+    expect(view().projects).toEqual([{ id: 'p-shop', name: 'shop' }, { id: 'pc/shop', name: 'shop on PC' }, { id: 'pc/docs', name: 'docs' }])
+  })
+})
+
+it('for the other Machine of a pair the texts of a rule and of a duty are hidden by the Masking of their own Project (worfy-assistant-home 05)', () => {
+  const rule = { id: 'rule-1', text: 'Do not show items of Robin in shop', duty: 'work-stalled', createdAt: NOW }
+  const duty = { ...world().view().duties[0]!, id: 'project-rule:p-shop:release', projectId: 'p-shop', title: 'Tell Robin' }
+  const given = settingsOut({
+    view: { ...world().view(), rules: [rule, { ...rule, id: 'rule-2' }], duties: [duty] },
+    settings: {},
+    self: 'mac',
+    local: new Set(),
+    ruleOf: (id) => (id === 'rule-1' ? 'p-shop' : null),
+    hideOf: (projectId) => (text) => text.replaceAll('Robin', projectId === null ? 'NAME' : `NAME of ${projectId}`),
+  })
+  expect(given.rules.map((each) => each.text)).toEqual(['Do not show items of NAME of p-shop in shop', 'Do not show items of NAME in shop'])
+  expect(given.duties[0]!.title).toBe('Tell NAME of p-shop')
 })
 
 describe('the Projects a duty covers (ticket 25)', () => {

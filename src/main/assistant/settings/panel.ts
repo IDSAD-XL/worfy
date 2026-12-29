@@ -17,8 +17,8 @@ export interface SettingsPanelDeps {
   /** Whether the Assistant runs now (appAssistant). */
   running(): boolean
   duties: Pick<Duties, 'look' | 'rules' | 'pauseAfter'>
-  /** The Projects a duty may cover, of the other Machine of the pair too, and the names of the rules of a Project. */
-  projects(): readonly { id: string; name: string }[]
+  /** The Projects a duty may cover, of the other Machine of the pair (`machine`: its name) too, and the names of the rules of a Project. */
+  projects(): readonly { id: string; name: string; machine?: string }[]
   checks: Pick<CheckScheduler, 'failures' | 'failureReason' | 'nextRun' | 'running' | 'waitsForLimits'>
   /** The Jira sites with their switches; null when their file cannot be read. */
   jira(): JiraSitesView | null
@@ -81,13 +81,15 @@ const percent = (share: number): number => Math.round(share * 1000) / 10
 
 /** What the section shows now. */
 export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSettingsView {
-  const projects = deps.projects()
+  const all = deps.projects()
+  // One repository on both Machines of a pair: two Projects of one name.
+  const projects = all.map(({ id, name, machine }) => ({ id, name: machine !== undefined && all.some((each) => each.id !== id && each.name === name) ? `${name} on ${machine}` : name }))
   const names = new Map(projects.map((project) => [project.id, project.name]))
   const usage = deps.usage()
   const jira = deps.jira()
   return {
     running: deps.running(),
-    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    projects,
     duties: deps.duties.look([], { countShown: false }).duties.map((duty) => ({
       id: duty.id,
       title: duty.title,

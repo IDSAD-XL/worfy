@@ -7,7 +7,7 @@ import { chatRightsOf, type AssistantSettings } from '../../shared/assistant/set
 import type { AssistantScheduleSettings } from '../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView } from '../../shared/assistant/settings-view'
 import { assistantPair, assistantPairChange, assistantPairNotes } from '../../shared/ipc/assistant'
-import { assistantHomeJoin, assistantHomeSeparate, assistantHomeSet, assistantHomeSettings, assistantHomeYield } from '../../shared/ipc/assistant-home-move'
+import { assistantHomeJoin, assistantHomeSeparate, assistantHomeSet, assistantHomeSettings, assistantHomeStuck, assistantHomeYield } from '../../shared/ipc/assistant-home-move'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-events'
@@ -25,7 +25,7 @@ import { appSettingsStore } from '../settings/store'
 import { defineHandler, type HandlerModule } from './index'
 
 export interface AssistantHomeMoveDeps {
-  move(): Pick<HomeMove, 'view' | 'change' | 'joined' | 'yielded' | 'separated' | 'setFor' | 'notes'>
+  move(): Pick<HomeMove, 'view' | 'change' | 'joined' | 'yielded' | 'separated' | 'setFor' | 'stuckThere' | 'notes'>
   /** The record of the pair (src/main/assistant/home/). */
   record(): HomeRecord | null
   /** What Settings → Assistant shows here besides the app settings. */
@@ -52,6 +52,10 @@ export function assistantHomeMoveHandlers(deps: AssistantHomeMoveDeps): HandlerM
       return {}
     }),
     defineHandler(assistantHomeSet, ({ version }, { event }) => ({ version, set: deps.move().setFor(partner(event), version) })),
+    defineHandler(assistantHomeStuck, ({ version, reason }, { event }) => {
+      deps.move().stuckThere(partner(event), version, reason)
+      return {}
+    }),
     defineHandler(assistantHomeSettings, (_input, { event }) => {
       partner(event)
       const self = localMachineOf(event)
