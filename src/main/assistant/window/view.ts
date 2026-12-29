@@ -370,6 +370,12 @@ export class AssistantWindow {
     return this.state
   }
 
+  /** The file was written over by a move of the Assistant (worfy-assistant-home ticket 05): what is in memory goes. */
+  reload(): void {
+    this.state = null
+    this.changed()
+  }
+
   private save(edit: (state: WindowState) => void): void {
     const next = structuredClone(this.load())
     edit(next)
@@ -900,6 +906,8 @@ export class AssistantWindow {
     const due: AttentionItem[] = []
     for (const snooze of snoozes) {
       if (waits(snooze.itemId)) continue
+      // An item of the other Machine and of no Project (its Limits) is not known here: its Snooze waits for a move back.
+      if (snooze.scope === null && foreignOf(snooze.itemId) !== null) continue
       const items = itemsOf(snooze.scope)
       if (items === null) continue
       const item = items.find((each) => each.id === snooze.itemId)

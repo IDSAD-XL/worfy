@@ -226,6 +226,12 @@ export class Duties {
     this.tell()
   }
 
+  /** The file was written over by a move of the Assistant (worfy-assistant-home ticket 05): what is in memory goes. */
+  reload(): void {
+    this.memory = undefined
+    this.tell()
+  }
+
   /**
    * Changes what the user chose of a duty; a mode or an action the duty does not know, or a mode its action may not
    * have (DUTY_ACTION_ALLOWED_MODES: `pr-follow` only `ask` or `hand-over`), throws, and nothing changes.

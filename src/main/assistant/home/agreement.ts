@@ -36,8 +36,12 @@ export interface HomeAgreementDeps {
   works(): boolean
   /** Sets it; the Assistant has started or stopped when this returns. Throws when it was not written. */
   setWorks(on: boolean): void
-  /** Brings what moves with the Assistant from the other Machine, before it starts here; rejects when it could not. */
-  takeSet?(record: HomeRecord): Promise<void>
+  /**
+   * Brings what moves with the Assistant from the other Machine, before it starts here; rejects when it could not, or not
+   * in time: no other record is dealt with meanwhile. It writes nothing here once `stands` is false: the pair ended, or is
+   * another one with the same Machine.
+   */
+  takeSet?(record: HomeRecord, stands: () => boolean): Promise<void>
   /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
@@ -70,6 +74,8 @@ function laterByTimeout(run: () => void, ms: number): () => void {
 export class HomeAgreement {
   /** The record as the file holds it; undefined until it could be read. */
   private own: HomeRecord | null | undefined
+  /** Another one after each beginning and each end of a pair: what waited for something of the one before finds it changed. */
+  private pair = {}
   private link: HomeLink | null = null
   private readonly listeners = new Set<() => void>()
   /** By sender, the newest record that came and is not dealt with: another is being taken, or the disk refused. */
@@ -202,6 +208,27 @@ export class HomeAgreement {
     this.orRetry(() => this.settle())
   }
 
+  /**
+   * A new pair (ticket 05): `record`, as this Machine keeps it, is what the other Machine asked for, or has just agreed to.
+   * So that one is known to hold it, whatever of its earlier words still comes. Throws when the disk refused.
+   */
+  pairUp(record: HomeRecord): void {
+    this.orRetry(() => {
+      this.waiting.delete(record.partner)
+      this.keep(record)
+      this.pair = {}
+      this.heard = { ...record }
+      this.settle()
+    })
+  }
+
+  /** The pair ends by the person's click, on both Machines. The Assistant stays where it works. Throws when the disk refused. */
+  separate(): void {
+    this.orRetry(() => {
+      if (this.known() !== null) this.end()
+    })
+  }
+
   private known(): HomeRecord | null {
     if (this.own === undefined) {
       this.own = this.deps.store.read()
@@ -279,13 +306,14 @@ export class HomeAgreement {
     try {
       for (const [from, came] of this.waiting) {
         this.waiting.delete(from)
+        const { pair } = this
         try {
           if (came === null) this.takeNull(from)
           else await this.deal(from, came)
         } catch (error) {
-          this.log(`the record of Machine ${from} was not taken, it is tried again: ${messageOf(error)}`)
-          // The pair ended meanwhile: the record must not wait for the next one.
-          if (this.own === null) continue
+          this.log(`the record of Machine ${from} was not taken: ${messageOf(error)}`)
+          // The pair ended meanwhile, and the same two may have begun another: the record must not wait for the next one.
+          if (this.own === null || this.pair !== pair) continue
           this.retryLater()
           const newer = this.waiting.get(from)
           if (newer === null || (newer !== undefined && came !== null && newer.version >= came.version)) continue
@@ -328,11 +356,12 @@ export class HomeAgreement {
     if (!isHomeHere(record)) return this.keep(record)
     const before = this.known()
     if (before !== null && !isHomeHere(before)) {
-      await this.deps.takeSet?.(record)
+      const stands = (): boolean => this.own === before
+      await this.deps.takeSet?.(record, stands)
       // Turned on meanwhile and not back off yet: it must not go on as it is, without what moved.
       this.settle()
       // The pair ended meanwhile.
-      if (this.own !== before) return
+      if (!stands()) return
     }
     this.arrive(record)
   }
@@ -363,8 +392,11 @@ export class HomeAgreement {
   private keep(record: HomeRecord | null): void {
     const partner = (record ?? this.own)?.partner
     this.deps.store.write(record)
-    // A pair begins or ends: its versions start anew, so what was heard before says nothing of it, unless it is its record.
-    if (record?.partner !== this.own?.partner && (this.heard?.partner !== record?.partner || this.heard?.version !== record?.version)) this.heard = null
+    if (record?.partner !== this.own?.partner) {
+      this.pair = {}
+      // The versions of a pair start anew, so what was heard before says nothing of it, unless it is its record.
+      if (this.heard?.partner !== record?.partner || this.heard?.version !== record?.version) this.heard = null
+    }
     this.own = record
     this.unheard = true
     if (partner !== undefined) this.untold.add(partner)

@@ -46,6 +46,8 @@ import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-events'
 import type { HomeForward } from '../assistant/home/forward'
 import { appHomeForward } from '../assistant/home/forward-app'
+import type { HomeMove } from '../assistant/home/move'
+import { appHomeMove } from '../assistant/home/move-app'
 import { appAssistantIntro } from '../assistant/intro/app'
 import type { AssistantIntro } from '../assistant/intro/intro'
 import { appAssistantSettings, type AssistantSettingsPanel } from '../assistant/settings/app'
@@ -84,7 +86,7 @@ function routed(handler: InvokeHandler, forward: () => Forward): InvokeHandler {
 /**
  * The handlers over a section; tests pass their own, their own reveal of a clicked notification, their own Settings →
  * Assistant, their own introduction (worfy-assistant ticket 16), their own writer of the text of Summary (worfy-polish 370) and
- * their own other Machine of a pair (worfy-assistant-home ticket 03).
+ * their own other Machine of a pair (worfy-assistant-home tickets 03 and 05).
  */
 export function assistantHandlers(
   section: () => AssistantWindow,
@@ -94,6 +96,7 @@ export function assistantHandlers(
   sessions: () => MaskedSessions = sharedRegistry,
   summary: () => Pick<SummaryTeller, 'open' | 'close' | 'again'> | null = appAssistantSummary,
   forward: () => Forward = appHomeForward,
+  home: () => Pick<HomeMove, 'settings'> = appHomeMove,
 ): HandlerModule {
   const subscribed = new WeakSet<Client>()
   const view = (): AssistantView => forward().view(section().view())
@@ -178,7 +181,8 @@ export function assistantHandlers(
       section().undo(proposalId)
       return {}
     }),
-    defineHandler(assistantSettings, () => settings().view()),
+    // Where the Assistant of a pair does not work: the settings of the Machine where it does (worfy-assistant-home ticket 05).
+    defineHandler(assistantSettings, () => home().settings(() => settings().view())),
     defineHandler(assistantConfigureDuty, ({ dutyId, ...choice }) => {
       settings().configureDuty(dutyId, choice)
       return {}

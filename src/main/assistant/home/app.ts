@@ -25,6 +25,14 @@ export function homeRecordFile(file: string): HomeAgreementDeps['store'] {
   }
 }
 
+type TakeSet = NonNullable<HomeAgreementDeps['takeSet']>
+let taker: TakeSet | null = null
+
+/** What brings the set of a move here (./move-app.ts, which needs parts of the app that need this module); null: nothing does. */
+export function useTakeSet(take: TakeSet | null): void {
+  taker = take
+}
+
 let shared: HomeAgreement | undefined
 
 /** The agreement of the running app; creating it reads no disk, and it knows of no pair before startAssistantHome. */
@@ -34,6 +42,8 @@ export function appAssistantHome(): HomeAgreement {
     // A change of nothing writes nothing, and throws while the settings cannot be read, where get() answers the defaults.
     works: () => assistantOn(appSettingsStore().set({})),
     setWorks: (on) => void appSettingsStore().set({ assistant: { on } }),
+    // Without what moves the Assistant does not start here: it would go on by what this Machine had before.
+    takeSet: (record, stands) => (taker === null ? Promise.reject(new Error('worfy has not started what brings the Assistant here')) : taker(record, stands)),
   })
   return shared
 }

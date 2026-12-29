@@ -44,6 +44,9 @@ export const jiraSitesSchema = z.object({
   before: z.record(z.string(), z.object({ since: z.number(), read: z.boolean() })).optional(),
 })
 export type JiraSitesState = z.output<typeof jiraSitesSchema>
+/** What of it moves with the Assistant to the other Machine of a pair (worfy-assistant-home ticket 05). */
+export const movedJiraSitesSchema = z.object({ sites: z.record(z.string(), siteSchema.pick({ url: true, on: true, told: true, succeededAt: true })), before: jiraSitesSchema.shape.before })
+export type MovedJiraSites = z.output<typeof movedJiraSitesSchema>
 type SiteState = z.output<typeof siteSchema>
 type Tries = Pick<SiteState, 'triedAt' | 'failures' | 'reason'>
 
@@ -202,6 +205,30 @@ export class JiraSites {
     this.edit((state) => {
       const { url, told, succeededAt } = site
       state.sites[id] = { url, told, on, succeededAt: on ? Math.max(succeededAt, this.now() - FIRST_CHECK_LOOKBACK_MS) : succeededAt }
+    })
+  }
+
+  /** How far each site was checked, for the Machine the Assistant moves to (worfy-assistant-home ticket 05); null while worfy knows of none. */
+  moved(): MovedJiraSites | null {
+    if (this.store.read() === undefined) return null
+    const { sites, before } = this.read()
+    return structuredClone({ sites: Object.fromEntries(Object.entries(sites).map(([id, { url, on, told, succeededAt }]) => [id, { url, on, told, succeededAt }])), ...(before === undefined ? {} : { before }) })
+  }
+
+  /**
+   * Goes on from where the Machine the Assistant comes from left off. The switch of a site is each Machine's own: it stays,
+   * but for a site not known here, which must not be on when it was off there. The connectors are of this Machine's sign-in.
+   */
+  goOn(moved: MovedJiraSites): void {
+    this.edit((state) => {
+      for (const [id, site] of Object.entries(moved.sites)) {
+        const kept = state.sites[id]
+        state.sites[id] = kept === undefined ? { ...site } : { url: kept.url, on: kept.on, told: kept.told || site.told, succeededAt: site.succeededAt }
+      }
+      // One that named its sites here has them above.
+      const before = Object.entries({ ...state.before, ...moved.before }).filter(([connector]) => state.connectors[connector]?.sites === undefined)
+      if (before.length > 0) state.before = Object.fromEntries(before)
+      else delete state.before
     })
   }
 
