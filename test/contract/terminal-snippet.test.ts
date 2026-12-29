@@ -499,7 +499,8 @@ describe('a real shell', () => {
   const zshFiles = (zshrc: string): string => {
     const dir = mkdtempSync(join(home, 'zsh-'))
     writeFileSync(join(dir, '.zshenv'), 'skip_global_compinit=1\n')
-    writeFileSync(join(dir, '.zshrc'), zshrc)
+    // zsh gives what it runs in the background a lower priority: on a loaded machine it did not get to its first line in 20 s.
+    writeFileSync(join(dir, '.zshrc'), `unsetopt bg_nice\n${zshrc}`)
     return dir
   }
   const real = (shell = '/bin/sh', zshrc = '') => {
