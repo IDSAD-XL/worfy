@@ -4721,11 +4721,16 @@ export class Autopilot {
     const asleep = run.limits !== null && !run.limits.keepAwake && !this.turnUnderWay(run) && this.liveTasks(run).length === 0
     if (asleep === run.asleep) return
     run.asleep = asleep
+    this.setAwake(run, !asleep)
+  }
+
+  /** Takes or releases the run's keep-awake; a failure is a line in the log. */
+  private setAwake(run: Run, awake: boolean): void {
     try {
-      if (asleep) run.awake.stop()
-      else run.awake.start()
+      if (awake) run.awake?.start()
+      else run.awake?.stop()
     } catch (error) {
-      console.error(`[autopilot] ${run.projectId}: could not ${asleep ? 'release' : 'take'} keep-awake`, error)
+      console.error(`[autopilot] ${run.projectId}: could not ${awake ? 'take' : 'release'} keep-awake`, error)
     }
   }
 
@@ -5149,13 +5154,7 @@ export class Autopilot {
       if (returned) linger = false
       if (linger) {
         // keep-awake released for a far Limits wait comes back for that turn or those tasks (worfy-retry ticket 05).
-        if (run.asleep) {
-          try {
-            run.awake?.start()
-          } catch (error) {
-            console.error(`[autopilot] ${run.projectId}: could not take keep-awake`, error)
-          }
-        }
+        if (run.asleep) this.setAwake(run, true)
         this.linger(run)
       } else if (!returned) {
         this.noticeDecisions(run)
@@ -5238,17 +5237,10 @@ export class Autopilot {
       unsubscribe()
       return true
     }
-    const stopAwake = (): void => {
-      try {
-        run.awake?.stop()
-      } catch (error) {
-        console.error(`[autopilot] ${run.projectId}: could not release keep-awake`, error)
-      }
-    }
     const finish = async (last: JournalEventFields): Promise<void> => {
       if (!end()) return
       await this.write(run, last)
-      stopAwake()
+      this.setAwake(run, false)
       this.noticeDecisions(run)
       await this.closeApproval(run)
     }
@@ -5257,7 +5249,7 @@ export class Autopilot {
     // one's journal follows its run-stopped.
     const takeOver = (): void => {
       if (!end()) return
-      stopAwake()
+      this.setAwake(run, false)
       this.noticeDecisions(run)
       void this.closeApproval(run, false)
     }
@@ -5318,33 +5310,20 @@ export class Autopilot {
    * a turn ran).
    */
   private watchReturned(run: Run, session: RunSession, tasks: number): void {
-    const stopAwake = (): void => {
-      try {
-        run.awake?.stop()
-      } catch (error) {
-        console.error(`[autopilot] ${run.projectId}: could not release keep-awake`, error)
-      }
-    }
     const working = (): boolean => this.liveTasks(run).length > 0 || inTurn(session.state)
     run.returnedTasks = tasks
     if (!working()) {
       run.returnedTasks = 0
-      stopAwake()
+      this.setAwake(run, false)
       return
     }
     // keep-awake released for a far Limits wait comes back for that turn or those tasks (worfy-retry ticket 05).
-    if (run.asleep) {
-      try {
-        run.awake?.start()
-      } catch (error) {
-        console.error(`[autopilot] ${run.projectId}: could not take keep-awake`, error)
-      }
-    }
+    if (run.asleep) this.setAwake(run, true)
     let unsubscribe: () => void = () => undefined
     const end = (): boolean => {
       if (!this.lingering.delete(quit)) return false
       unsubscribe()
-      stopAwake()
+      this.setAwake(run, false)
       return true
     }
     const count = (n: number): void => {
@@ -5390,13 +5369,7 @@ export class Autopilot {
         console.warn(`[autopilot] ${run.projectId}: a cleanup failed`, error)
       }
     }
-    if (stopAwake) {
-      try {
-        run.awake?.stop()
-      } catch (error) {
-        console.error(`[autopilot] ${run.projectId}: could not release keep-awake`, error)
-      }
-    }
+    if (stopAwake) this.setAwake(run, false)
     if (giveBack) {
       try {
         await this.deps.orchestrators.setUnattended(run.projectId, false, undefined, how.waitForWork === true ? { waitForWork: true } : {})
