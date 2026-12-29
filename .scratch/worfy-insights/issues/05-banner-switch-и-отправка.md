@@ -92,15 +92,24 @@ Windows: `agentEnv()` там читает постоянные переменн�
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Contract test клиента с Worker-ом из Ticket-а 04 в одном процессе: register, report, ответ; `last.json` равен принятому телу байт в байт.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Contract test: до показа banner-а и при выключенном switch-е — ноль запросов, в том числе `register`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Contract test: каждая строка таблицы ответов; token не найден в `app.log` и `last.json`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Contract test: выключение посреди отправки — запрос оборван, `outbox/` пуст, новых файлов нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Unit test: пустая константа и нет переменной — выключено всё; `http://` не на `localhost` отклонён; `.dirty` на настоящий адрес не шлёт.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Unit test: файлы, собранные до первого показа, удалены и не отправлены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Typecheck test: новая группа полей без фразы не компилируется.
+  - evidence: test-run pass · `tsc --noEmit` of TypeScript 7 over tsconfig.node, web, test.node and test.web, exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Component test: banner показан один раз на два окна; новая группа показывает его снова; `Open Diagnostics` открывает раздел; First run содержит тот же текст.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] Снимки banner-а, First run и Diagnostics: обе темы, широкое и узкое окно; отступы посмотрены.
 - [ ] `grep` по «never sent», «nothing is sent», «ничего не отправляется», «stay on this Machine» — ни одной неверной строки; вывод в PR.
+  - evidence: commit pass · worfy-insights/05: the documents and the Guide say what leaves the computer · - - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
 - [ ] (вручную) Сделай: задай `WORFY_INSIGHTS_URL`, перезапусти worfy, 7 дней раз в день читай свой Report (`Show what was sent`) → Должно быть: нет имён, путей и чужого
   текста. Тогда разреши PR с адресом и отметь свою установку знакомой.
   - needs: mac stable
@@ -167,4 +176,5 @@ Ticket-ы 04 и 05; решений, которые меняли бы план, �
 
 **Не проверено**
 
-- Полный `pnpm test`, gate fast, e2e и Windows не запускались: их запускает CI. В настоящем приложении с настоящим адресом отправку не запускали.
+- Полный `pnpm test`, `pnpm lint` целиком, `pnpm typecheck` (TypeScript 6), gate fast, e2e и Windows не запускались: их запускает CI. Типы проверены TypeScript 7 по всем четырём
+  tsconfig, eslint — по изменённым файлам. В настоящем приложении с настоящим адресом отправку не запускали.
