@@ -159,6 +159,10 @@ describe('a poll', () => {
     ['(b).', '(b).'],
     ['(b)...', '(b)...'],
     ['(b)-(c) cost the same.', '(b)-(c) cost the same.'],
+    // At the start of a line such a sign is Markdown, not what was said.
+    ['(b): > 90 % of them pay so.', '(b): > 90 % of them pay so.'],
+    ['(b): + 3 days for each.', '(b): + 3 days for each.'],
+    ['(b): 2. is the price.', '(b): 2. is the price.'],
     ['Option (b): it is instant.', 'Option (b): it is instant.'],
     ['Balance, it is instant.', 'Balance, it is instant.'],
   ])('leaves out of the reason the letter of the option it stands under: %s', (advice, reason) => {
