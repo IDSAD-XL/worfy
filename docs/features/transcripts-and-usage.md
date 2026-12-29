@@ -452,9 +452,13 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **Another plan or account.** The window of the new one may reset earlier than the known one, and then its status line looks like
   that of an old terminal: worfy leaves it out, and asks the usage request at once. The answer decides, so the bar and the
   threshold of Autopilot show the new share within about a minute. This request goes at most once a minute, however many terminals
-  draw, and a failed one is not repeated by itself: until an answer comes, the merge rule below holds. An answer that names another
-  window counts over a status line that came while it was on its way. Once the answer, or an SDK event, has
-  replaced a window by one that resets earlier, an old terminal does not bring the replaced one back.
+  draw, and a failed one is not repeated by itself: until an answer comes, the merge rule below holds. An old terminal may draw
+  for days, so the pause grows with each such request that told of no other window or failed: 1, 2, 5, 10, then 30 minutes. A
+  reset not seen before starts it anew. An answer that names another window counts over a status line that came while it was on
+  its way. Once the answer, or an SDK event, has replaced a window by one that resets earlier, an old terminal does not bring the
+  replaced one back: worfy remembers the last five such windows until their resets, and asks about their lines every 30
+  minutes only. So a return to the plan of before may show up to 30 minutes late, unless a Session reports it. When that request
+  fails, the line counts, as if the window had never been replaced.
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.
@@ -492,13 +496,14 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   `statusline-limits.json` of the data folder, as before accounts, any other in `limits-<id>.json` and
   `statusline-limits-<id>.json`, named by the account's id, never its e-mail
   ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), Amendment of 2026-12-09). A Session's `rate_limit_event` goes to the
-  account of the Project it runs in, in a worktree outside the Project's root too. The status line of an account's folder names the account to the script
+  account it was started under, whatever its Project names by then. The status line of an account's folder names the account to the script
   (`--worfy-account <id>`); "Set up…" of "Limits from terminal" points the status line of every account folder that exists,
   after the same consent. The usage request and the Codex poll of an account other than the first run in that account's
   folder, only while a Project uses it.
 - **A wait reads the account of its Session.** The Limits wait of an Autopilot run, the Auto-continue of an Orchestrator and the
-  Limits wait of a Session on the Canvas go by the account the waiting Session runs under. A Session keeps that account, so
-  when the Project moves to another one during the wait, the Limits of the new account neither end the wait nor prolong it.
+  Limits wait of a Session on the Canvas go by the account the waiting Session runs under. The app never leaves a Session
+  waiting under another account than its Project's: while an Autopilot run goes on the account does not change, and otherwise
+  "Stop Sessions and change" stops the Project's Sessions first, which ends their waits ([Projects](projects.md)).
 - **Everything else reads the Project's account.** The budget of a run before a Wave, the
   threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run and
   the Assistant's actions on an Orchestrator read the window of the account the Project names

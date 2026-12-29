@@ -49,11 +49,11 @@ export const limitWindowStateSchema = z.object({
    */
   liftedUntil: z.number().optional(),
   /**
-   * The reset (Unix seconds) of the window a live source replaced by this one, which resets earlier: another plan or
-   * account. Until then a status line that names it is of an old terminal (mergeLimits, worfy-polish ticket 583). Absent
-   * otherwise.
+   * The resets (Unix seconds) of the windows a live source replaced by one that resets earlier: another plan or account.
+   * Until then a status line that names one is of an old terminal (mergeLimits, worfy-polish ticket 583). The ones still
+   * ahead, the last REPLACED_KEPT of them; absent when there is none.
    */
-  replacedReset: z.number().optional(),
+  replacedResets: z.array(z.number()).optional(),
 })
 export type LimitWindowState = z.infer<typeof limitWindowStateSchema>
 
@@ -293,8 +293,8 @@ function clean(state: LimitWindowState): LimitWindowState {
  * here (worfy-daily ticket 05). An update without a status keeps the known one in the same window
  * (keepKnownStatus): the status line bridge has no status, and an SDK `allowed_warning` must not
  * vanish when the bridge writes (worfy-daily ticket 26); a refusal goes by afterRefusal. An update of a window that
- * ended before the known one changes nothing, however late it came (ofAnEarlierWindow), nor does a status line of the
- * window a live source replaced (ofTheReplacedWindow); leavesDoubt tells of such a one. A word that the plan has no such window
+ * ended before the known one changes nothing, however late it came (ofAnEarlierWindow), nor does a status line of a
+ * window a live source replaced (ofAReplacedWindow); doubtsOf tells of such a one. A word that the plan has no such window
  * (`absentAt`) removes the window known before it, and data received before that word is dropped;
  * data received after it brings the window back. Returns `state` itself when nothing changed.
  */
@@ -314,7 +314,7 @@ export function mergeLimits(state: LimitsState, updates: readonly LimitUpdate[])
     }
     if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) continue
     if (absentAt !== undefined && absentAt > update.state.receivedAt) continue
-    if (known !== undefined && (ofAnEarlierWindow(known, update.state) || ofTheReplacedWindow(known, update.state))) continue
+    if (known !== undefined && (ofAnEarlierWindow(known, update.state) || ofAReplacedWindow(known, update.state))) continue
     const next = keepReplaced(known, keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state))))
     if (known !== undefined && sameWindow(known, next)) continue
     windows = { ...windows, [window]: next }
@@ -361,7 +361,7 @@ function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowS
  * - from the status line, which a terminal draws anew with its own last answer (worfy-polish ticket 570): a reset more
  *   than SAME_WINDOW_RESET_GAP_S before the known one, or any numbers while a lifted refusal would have lasted. The known
  *   one counts whoever told it: after a new window began, the first terminal that has its numbers hides the live source.
- * The usage request tells whether the window of the status line is the one of now (leavesDoubt).
+ * The usage request tells whether the window of the status line is the one of now (doubtsOf).
  */
 function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
   const live = LIVE_SOURCES.includes(next.source)
@@ -401,33 +401,78 @@ function answersMeanwhile(known: LimitWindowState, next: LimitWindowState): bool
   return apart(known.resetsAt, next.resetsAt) && next.resetsAt * 1000 > known.receivedAt
 }
 
-/** Whether `next` is a status line of the window a live source replaced by one that resets earlier (LimitWindowState.replacedReset). */
-function ofTheReplacedWindow(known: LimitWindowState, next: LimitWindowState): boolean {
-  if (isLive(next) || known.replacedReset === undefined || next.resetsAt === null) return false
-  return known.replacedReset * 1000 > next.receivedAt && !apart(next.resetsAt, known.replacedReset)
-}
+/** How many replaced windows are remembered (LimitWindowState.replacedResets): more changes of the plan in one week are no use of worfy. */
+const REPLACED_KEPT = 5
 
-/** `next`, with the reset of the window it replaces, or of one replaced before it, while that is ahead and later than its own. */
-function keepReplaced(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
-  if (known === undefined) return next
-  const laterThanNext = (reset: number | null | undefined): reset is number =>
-    reset !== null && reset !== undefined && reset * 1000 > next.receivedAt && (next.resetsAt === null || reset - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
-  if (isLive(next) && next.resetsAt !== null && laterThanNext(known.resetsAt)) return { ...next, replacedReset: known.resetsAt }
-  return laterThanNext(known.replacedReset) ? { ...next, replacedReset: known.replacedReset } : next
+/** Whether `next` is a status line of a window a live source replaced (LimitWindowState.replacedResets), and not of the known one. */
+function ofAReplacedWindow(known: LimitWindowState, next: LimitWindowState): boolean {
+  const { resetsAt, receivedAt } = next
+  if (isLive(next) || resetsAt === null || (known.resetsAt !== null && !apart(resetsAt, known.resetsAt))) return false
+  return (known.replacedResets ?? []).some((reset) => reset * 1000 > receivedAt && !apart(resetsAt, reset))
 }
 
 /**
- * Whether a status line among `updates` was left out of `state`, what mergeLimits made of them, although it names another
- * window that is still on at `now` (ms): the plan or the account may have changed, or an old terminal draws. Only the
- * usage request can tell (worfy-polish ticket 583; LimitsRefresher asks it).
+ * `next`, with the resets of the windows replaced before it that are still ahead, and of the known one when `next`, of a
+ * live source, resets earlier. The window of `next` itself is none of them: the live source is back at it.
  */
-export function leavesDoubt(state: LimitsState, updates: readonly LimitUpdate[], now: number): boolean {
-  return updates.some((update) => {
-    if ('absentAt' in update || isLive(update.state)) return false
-    const { resetsAt, receivedAt } = update.state
-    const known = state.windows[update.window]
-    if (resetsAt === null || resetsAt * 1000 <= Math.max(receivedAt, now) || known === undefined || known.resetsAt === null) return false
-    return known.receivedAt <= receivedAt && apart(known.resetsAt, resetsAt)
+function keepReplaced(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
+  if (known === undefined) return next
+  const others = (known.replacedResets ?? []).filter((reset) => reset * 1000 > next.receivedAt && (next.resetsAt === null || apart(reset, next.resetsAt)))
+  const replaces = isLive(next) && known.resetsAt !== null && next.resetsAt !== null && known.resetsAt * 1000 > next.receivedAt && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S
+  const resets = replaces ? [...others.filter((reset) => apart(reset, known.resetsAt!)), known.resetsAt!].slice(-REPLACED_KEPT) : others
+  return resets.length === 0 ? next : { ...next, replacedResets: resets }
+}
+
+/** A status line that was left out although it names another window than the known one (doubtsOf). */
+export interface LimitDoubt extends LimitWindowUpdate {
+  /** It names a window a live source replaced: an old terminal, unless the person is back on the plan of before. */
+  replaced: boolean
+}
+
+/** Whether two lines name one window. */
+export const sameDoubt = (a: LimitWindowUpdate, b: LimitWindowUpdate): boolean => a.window === b.window && a.state.resetsAt !== null && b.state.resetsAt !== null && !apart(a.state.resetsAt, b.state.resetsAt)
+
+/** The doubt `line` leaves beside `state` at `now` (ms): null when it is no status line of another window that is still on. */
+export function doubtOf(state: LimitsState, { window, state: line }: LimitWindowUpdate, now: number): LimitDoubt | null {
+  const known = state.windows[window]
+  if (isLive(line) || line.resetsAt === null || line.resetsAt * 1000 <= Math.max(line.receivedAt, now)) return null
+  if (known === undefined || known.resetsAt === null || !apart(known.resetsAt, line.resetsAt)) return null
+  return { window, state: line, replaced: ofAReplacedWindow(known, line) }
+}
+
+/**
+ * The status lines among `updates` that were left out of `state`, what mergeLimits made of them, although each names
+ * another window that is still on at `now` (ms): the plan or the account may have changed, or an old terminal draws.
+ * Only the usage request can tell (worfy-polish ticket 583; LimitsRefresher asks it).
+ */
+export function doubtsOf(state: LimitsState, updates: readonly LimitUpdate[], now: number): LimitDoubt[] {
+  return updates.flatMap((update) => {
+    if ('absentAt' in update || (state.windows[update.window]?.receivedAt ?? 0) > update.state.receivedAt) return []
+    return doubtOf(state, update, now) ?? []
+  })
+}
+
+/**
+ * `state` after the usage request gave no answer about `doubts`: nothing tells that a line of a replaced window is of an old
+ * terminal, so the window is no longer held for replaced, and the line counts by the rules of mergeLimits alone.
+ */
+export function withoutAnswer(state: LimitsState, doubts: readonly LimitDoubt[]): LimitsState {
+  const lines = doubts.filter((doubt) => doubt.replaced)
+  if (lines.length === 0) return state
+  const windows = Object.entries(state.windows).map(([id, known]): [string, LimitWindowState] => {
+    const { replacedResets = [], ...rest } = known
+    const kept = replacedResets.filter((reset) => !lines.some(({ window, state: line }) => window === id && line.resetsAt !== null && !apart(line.resetsAt, reset)))
+    return [id, kept.length === replacedResets.length ? known : kept.length === 0 ? rest : { ...rest, replacedResets: kept }]
+  })
+  return mergeLimits({ ...state, windows: Object.fromEntries(windows) }, lines)
+}
+
+/** Whether `after` names another window than `before` for one of its names, or a window `before` did not know. */
+export function namesAnotherWindow(before: LimitsState, after: LimitsState): boolean {
+  return Object.entries(after.windows).some(([id, { resetsAt }]) => {
+    const was = before.windows[id]
+    if (was === undefined || was.resetsAt === null || resetsAt === null) return was?.resetsAt !== resetsAt
+    return apart(was.resetsAt, resetsAt)
   })
 }
 
@@ -494,7 +539,7 @@ function stampedAt(window: LimitWindowState, to: number): LimitWindowState {
 }
 
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {
-  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil && a.replacedReset === b.replacedReset
+  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil && a.replacedResets?.join() === b.replacedResets?.join()
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -3,10 +3,11 @@
 // LimitsTracker, next to the two passive sources (src/main/agent/limits.ts). The ask is skipped
 // while the passive sources keep the windows fresh.
 //
-// Sooner, but once a minute at most (DOUBT_REFRESH_MS), it asks when the store left out a status line that names another
-// window than the known one (LimitsTracker.observeDoubts, worfy-polish ticket 583): the person moved to another plan or
-// account, or an old terminal draws last week's numbers, and only the answer tells which. A failed ask changes nothing
-// and is not repeated by itself.
+// Sooner, but once a minute at most, it asks when the store left out a status line that names another window than the
+// known one (LimitsTracker.observeDoubts, worfy-polish ticket 583): the person moved to another plan or account, or an
+// old terminal draws last week's numbers, and only the answer tells which. An old terminal may draw for days, so the
+// pause grows with each ask that told of no other window or failed (DOUBT_PAUSES_MS). A failed ask is not repeated by
+// itself.
 //
 // The ask itself is the Limits probe of the Claude driver (src/main/vendors/claude/limits.ts): a
 // short-lived Claude Code process that spends no model tokens and leaves no Session behind. A missing
@@ -23,7 +24,7 @@
 // That refresher is the first account's of each Vendor (worfy-accounts ticket 07). Every other Vendor account a Project
 // of the Machine uses has a refresher of its own (AccountRefreshers): its ask runs in the account's folder
 // (CLAUDE_CONFIG_DIR, CODEX_HOME) and records in that account's Limits, so the windows of two accounts never mix.
-import { CLOCK_SLACK_MS, LIMIT_WINDOWS, limitUpdatesFromUsage, type LimitUpdate, type LimitWindow, type LimitsState } from '../../shared/agent/limits'
+import { CLOCK_SLACK_MS, doubtOf, LIMIT_WINDOWS, limitUpdatesFromUsage, namesAnotherWindow, sameDoubt, type LimitDoubt, type LimitUpdate, type LimitWindow, type LimitWindowUpdate, type LimitsState } from '../../shared/agent/limits'
 import { firstVendorAccountId } from '../../shared/vendors/account'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
@@ -34,8 +35,13 @@ const CLAUDE_VENDOR = 'claude'
 /** How often the usage is asked, and how fresh the data must be for an ask to be skipped. */
 export const USAGE_REFRESH_MS = 1_800_000
 
-/** The least time between an ask and the next one for a doubt of the store, however many terminals draw. */
-export const DOUBT_REFRESH_MS = 60_000
+/**
+ * The least time between an ask and the next one for a doubt of the store, however many terminals draw: the next one of
+ * the list after each ask for a doubt that told of no other window or gave no answer. A line that names a reset not seen
+ * before starts anew; for lines of windows known to be replaced it is the last one at once.
+ */
+export const DOUBT_PAUSES_MS: readonly number[] = [1, 2, 5, 10, 30].map((minutes) => minutes * 60_000)
+const LONGEST_PAUSE = DOUBT_PAUSES_MS.length - 1
 
 /**
  * One ask: the SDK's answer, null when there is none to give; throws on a failure. `signal` aborts
@@ -52,7 +58,9 @@ export interface LimitsStore {
   /** The windows of a Vendor other than Claude as last read (LimitsTracker.windowsOf); without it refreshIfOlder always polls. */
   windowsOf?(vendor: string): readonly LimitWindow[] | null
   /** Calls `listener` when only an ask can tell which window is on (LimitsTracker.observeDoubts); answers the unsubscribe. */
-  observeDoubts?(listener: () => void): () => void
+  observeDoubts?(listener: (doubts: readonly LimitDoubt[]) => void): () => void
+  /** The ask for `doubts` gave no answer (LimitsTracker.unanswered). */
+  unanswered?(doubts: readonly LimitDoubt[]): void
 }
 
 /**
@@ -88,9 +96,16 @@ export class LimitsRefresher {
   private readonly log: (message: string, error?: unknown) => void
   private timer: ReturnType<typeof setInterval> | null = null
   private unobserve: (() => void) | null = null
-  /** When the last ask began (ms), and the timer of the one a doubt waits for (doubt). */
+  /** When the last ask began (ms). */
   private askedAt: number | null = null
-  private doubtTimer: ReturnType<typeof setTimeout> | null = null
+  /** The doubts since the last ask began, the last line of each window, and the timer of the ask they wait for with its time (ms). */
+  private doubts: readonly LimitDoubt[] = []
+  private doubtTimer: { timer: ReturnType<typeof setTimeout>; at: number } | null = null
+  /** The doubts met before, whose windows are still on, and how many asks for doubts in a row told nothing new (DOUBT_PAUSES_MS). */
+  private met: readonly LimitDoubt[] = []
+  private quiet = 0
+  /** The lines the last answer replaced though they came after it was asked: it may tell of the plan before them. */
+  private unsure: readonly LimitWindowUpdate[] = []
   /** The ask in flight, if any: a second caller waits for it instead of asking again. */
   private running: Promise<void> | null = null
   private stopped = false
@@ -111,7 +126,7 @@ export class LimitsRefresher {
   start(): void {
     if (this.timer !== null || this.stopped) return
     // A doubt of before the start is told at once: its ask is then the one of the start, too.
-    if (this.options.read !== undefined) this.unobserve = this.options.limits.observeDoubts?.(() => this.doubt()) ?? null
+    if (this.options.read !== undefined) this.unobserve = this.options.limits.observeDoubts?.((doubts) => this.doubt(doubts)) ?? null
     // At start any fresh data counts, the usage recorded by the last run of the app included.
     void this.check(false)
     void this.pollVendors()
@@ -132,26 +147,49 @@ export class LimitsRefresher {
     this.quit.abort()
   }
 
-  /** The store left out a status line only an ask can judge: asks now, or once DOUBT_REFRESH_MS have passed since the last ask. */
-  private doubt(): void {
-    if (this.stopped || this.doubtTimer !== null) return
-    // The clock may have been set back since: never longer than the pause itself.
-    const left = this.askedAt === null ? 0 : Math.min(this.askedAt + DOUBT_REFRESH_MS - this.now(), DOUBT_REFRESH_MS)
-    if (left <= 0 && this.running === null) void this.ask()
-    else this.askLater(left <= 0 ? DOUBT_REFRESH_MS : left)
+  /** The store left out status lines only an ask can judge; what an ask that runs now leaves open is asked after it. */
+  private doubt(doubts: readonly LimitDoubt[]): void {
+    if (this.stopped) return
+    this.doubts = [...this.doubts.filter((known) => !doubts.some((each) => sameDoubt(known, each))), ...doubts]
+    if (this.running === null) this.askForDoubts()
   }
 
-  private askLater(delay: number): void {
-    this.doubtTimer = setTimeout(() => {
+  /** Asks for the doubts still open: now, or once the pause since the last ask has passed (DOUBT_PAUSES_MS). */
+  private askForDoubts(): void {
+    if (!this.stillOpen()) return this.dropDoubt()
+    const now = this.now()
+    for (const doubt of this.doubts) {
+      if (this.met.some((each) => sameDoubt(each, doubt))) continue
+      this.met = [...this.met.filter((each) => (each.state.resetsAt ?? 0) * 1000 > now), doubt]
+      if (!doubt.replaced) this.quiet = 0
+    }
+    const replaced = (doubt: LimitDoubt): boolean => doubt.replaced && !this.unsure.some((each) => sameDoubt(each, doubt))
+    const pause = DOUBT_PAUSES_MS[this.doubts.every(replaced) ? LONGEST_PAUSE : Math.min(Math.max(this.quiet - 1, 0), LONGEST_PAUSE)]!
+    // The clock may have been set back since: never longer than the pause itself.
+    const left = this.askedAt === null ? 0 : Math.min(this.askedAt + pause - now, pause)
+    if (left <= 0) void this.ask()
+    else this.askLater(now + left, left)
+  }
+
+  /** Whether a doubt is left: what the store learnt since may have settled some, and may hold others for replaced now. */
+  private stillOpen(): boolean {
+    this.doubts = this.doubts.flatMap((doubt) => doubtOf(this.options.limits.snapshot(), doubt, this.now()) ?? [])
+    return this.doubts.length > 0
+  }
+
+  private askLater(at: number, delay: number): void {
+    if (this.doubtTimer !== null && this.doubtTimer.at <= at) return
+    this.dropDoubt()
+    const timer = setTimeout(() => {
       this.doubtTimer = null
-      if (this.running === null) void this.ask()
-      else this.askLater(DOUBT_REFRESH_MS)
+      if (this.running === null && this.stillOpen()) void this.ask()
     }, delay)
-    this.doubtTimer.unref?.()
+    timer.unref?.()
+    this.doubtTimer = { timer, at }
   }
 
   private dropDoubt(): void {
-    if (this.doubtTimer !== null) clearTimeout(this.doubtTimer)
+    if (this.doubtTimer !== null) clearTimeout(this.doubtTimer.timer)
     this.doubtTimer = null
   }
 
@@ -233,6 +271,7 @@ export class LimitsRefresher {
     this.dropDoubt()
     const ask = this.askOnce().finally(() => {
       this.running = null
+      if (!this.stopped) this.askForDoubts()
     })
     this.running = ask
     return ask
@@ -242,6 +281,16 @@ export class LimitsRefresher {
     // The answer counts as of the ask: a refusal that came while it was on its way is newer than it (worfy-polish ticket 528).
     const askedAt = this.now()
     this.askedAt = askedAt
+    const { doubts } = this
+    this.doubts = []
+    const nothingNew = (): void => {
+      // The lines of replaced windows have their own pause; with those alone, the next doubt of another window is a new one.
+      if (doubts.some((doubt) => !doubt.replaced)) this.quiet += 1
+    }
+    const noAnswer = (): void => {
+      nothingNew()
+      this.options.limits.unanswered?.(doubts)
+    }
     try {
       const answer = await this.options.read!(this.quit.signal)
       if (this.stopped) return
@@ -249,11 +298,20 @@ export class LimitsRefresher {
       if (updates.length === 0) {
         if (!this.logged.unavailable) this.log('[limits] the usage request gave no rate limits (no method, an API key, Bedrock or Vertex): the Limits come from Sessions and the status line only')
         this.logged.unavailable = true
-        return
+        return noAnswer()
       }
       this.logged = { unavailable: false, failed: false }
+      const before = this.options.limits.snapshot()
       this.options.limits.record(updates)
+      const after = this.options.limits.snapshot()
+      if (namesAnotherWindow(before, after)) this.quiet = 0
+      else nothingNew()
+      this.unsure = Object.entries(before.windows).flatMap(([window, state]) => {
+        const now = after.windows[window]
+        return state.receivedAt > askedAt && now !== undefined && !sameDoubt({ window, state }, { window, state: now }) ? [{ window, state }] : []
+      })
     } catch (error) {
+      if (!this.stopped) noAnswer()
       if (!this.logged.failed) this.log('[limits] the usage request failed: the Limits come from Sessions and the status line only', error)
       this.logged.failed = true
     }

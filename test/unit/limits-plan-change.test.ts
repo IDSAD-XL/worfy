@@ -8,8 +8,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LimitsTracker } from '../../src/main/agent/limits'
 import { LimitsRefresher } from '../../src/main/agent/limits-usage'
-import { limitUpdatesFromStatusline } from '../../src/shared/agent/limits'
+import { limitUpdatesFromStatusline, limitUpdatesFromUsage } from '../../src/shared/agent/limits'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const START = Date.UTC(2026, 9, 5, 5, 0)
 const MINUTE = 60_000
@@ -145,6 +146,99 @@ describe('the plan changes to one whose window resets earlier', () => {
     const { end, asks } = await play(1, false)
     expect(end.resetsAt).toBeGreaterThan(START / 1000 + 3 * 24 * 3600)
     expect(asks).toBeGreaterThan(4)
-    expect(asks).toBeLessThanOrEqual(120 + 4)
+    expect(asks).toBeLessThanOrEqual(12)
+  })
+
+  const DAY = 24 * HOUR
+  const usage = ({ share, resetsAt }: Line) => ({ rate_limits: { seven_day: { utilization: share * 100, resets_at: new Date(resetsAt * 1000).toISOString() } } })
+  const lineOf = ({ share, resetsAt }: Line) => limitUpdatesFromStatusline({ seven_day: { used_percentage: share * 100, resets_at: resetsAt } }, Date.now())
+  const old: Line = { share: 0.9, resetsAt: (START + 6 * DAY) / 1000 }
+
+  // Each ask starts a Claude Code process, and an old terminal may stay open until the reset of its window, days later.
+  it.each<[string, Line, (truth: Line) => Promise<unknown>]>([
+    ['the new window resets earlier', { share: 0.1, resetsAt: old.resetsAt - 24 * 3600 }, (truth) => Promise.resolve(usage(truth))],
+    ['the new window resets later', { share: 0.1, resetsAt: old.resetsAt + 24 * 3600 }, (truth) => Promise.resolve(usage(truth))],
+    ['every ask fails', { share: 0.1, resetsAt: old.resetsAt - 24 * 3600 }, () => Promise.reject(new Error('no answer'))],
+    ['no answer has rate limits', { share: 0.1, resetsAt: old.resetsAt - 24 * 3600 }, () => Promise.resolve({ rate_limits: null })],
+  ])(
+    'an old terminal that draws all day beside a new one costs about two asks an hour, not one a minute: %s',
+    async (_what, truth, answer) => {
+      const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+      const read = vi.fn(() => answer(truth))
+      refresher = new LimitsRefresher({ limits: tracker, read, now: Date.now, log: () => undefined })
+      tracker.record(lineOf(old))
+      refresher.start()
+      const inHour: number[] = []
+      for (let hour = 0; hour < 24; hour++) {
+        const before = read.mock.calls.length
+        for (let minute = 0; minute < 60; minute++) {
+          await vi.advanceTimersByTimeAsync(MINUTE)
+          tracker.record(lineOf(minute % 2 === 0 ? truth : old))
+        }
+        inHour.push(read.mock.calls.length - before)
+      }
+      expect(inHour[0]).toBeLessThanOrEqual(8)
+      expect(Math.max(...inHour.slice(1))).toBeLessThanOrEqual(3)
+      expect(read.mock.calls.length).toBeLessThanOrEqual(60)
+    },
+    ms(20_000),
+  )
+
+  it('two changes in a row: the terminals of both plans before bring nothing back', async () => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    const second: Line = { share: 0.5, resetsAt: old.resetsAt - 24 * 3600 }
+    const third: Line = { share: 0.1, resetsAt: old.resetsAt - 48 * 3600 }
+    tracker.record(lineOf(old))
+    for (const truth of [second, third]) {
+      vi.advanceTimersByTime(MINUTE)
+      tracker.record(limitUpdatesFromUsage(usage(truth), Date.now()))
+    }
+    for (const line of [old, second, third, old, second]) {
+      vi.advanceTimersByTime(MINUTE)
+      tracker.record(lineOf(line))
+      expect(tracker.snapshot().windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: third.resetsAt })
+    }
+  })
+
+  it('an answer asked just before the change and come after the first line of the new plan is asked once more after a minute', async () => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    const later: Line = { share: 0.1, resetsAt: old.resetsAt + 24 * 3600 }
+    let truth = old
+    const read = vi.fn(() => {
+      const asked = truth
+      return new Promise((resolve) => setTimeout(() => resolve(usage(asked)), 5000))
+    })
+    refresher = new LimitsRefresher({ limits: tracker, read, now: Date.now, log: () => undefined })
+    refresher.start()
+    await vi.advanceTimersByTimeAsync(2000)
+    truth = later
+    tracker.record(lineOf(later))
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(tracker.snapshot().windows.seven_day).toMatchObject({ utilization: 0.9, resetsAt: old.resetsAt })
+    tracker.record(lineOf(later))
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(tracker.snapshot().windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: later.resetsAt })
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('back on the first plan while every ask fails: its lines count after one failed ask, as before', async () => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    const second: Line = { share: 0.1, resetsAt: old.resetsAt - 24 * 3600 }
+    tracker.record(lineOf(old))
+    tracker.record(limitUpdatesFromUsage(usage(second), Date.now()))
+    const read = vi.fn(() => Promise.reject(new Error('no answer')))
+    refresher = new LimitsRefresher({ limits: tracker, read, now: Date.now, log: () => undefined })
+    refresher.start()
+    const back: Line = { share: 0.97, resetsAt: old.resetsAt }
+    // The ask of the start told nothing of it: only the one for these lines, 30 minutes after that, does.
+    const shares: (number | null | undefined)[] = []
+    for (let minute = 0; minute < 35; minute++) {
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      tracker.record(lineOf(back))
+      shares.push(tracker.snapshot().windows.seven_day?.utilization)
+    }
+    expect(shares.slice(0, 29)).toEqual(Array(29).fill(0.1))
+    expect(shares.slice(30)).toEqual(Array(5).fill(0.97))
+    expect(read.mock.calls.length).toBeLessThanOrEqual(3)
   })
 })

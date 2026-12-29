@@ -31,7 +31,7 @@
 // is false while the continuation is more than MAX_WAIT_MS away, and wait() calls its `awake` then,
 // for run.ts to take keep-awake again. A Mac that sleeps through the reset continues at its first
 // wake after it (the wall-clock timer).
-import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
+import type { LimitsState, LimitWindow, LimitWindowState } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
 import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { LimitsSource, SessionLimitsStatus } from '../agent/limits'
@@ -277,8 +277,9 @@ export class LimitsWait {
    * What tells, at each look at the clock, that the wait until `at` is over before its time (worfy-polish ticket 528):
    * - the window it waits for was refused when it began, by the store or by the record of a wait a restart cut off, and by
    *   newer data no window refuses now, while its reset is still ahead: the Limits were reset early, or the plan was
-   *   raised (mergeLimits lifts a refusal; a plan without the window makes it absent). A window the store never knew as
-   *   refused ends no wait of this run of the app early: nothing there says that the refusal is over;
+   *   raised (mergeLimits lifts a refusal; a plan without the window makes it absent). One known used up, though no
+   *   status came, counts as refused. A window the store never knew as such ends no wait of this run of the app early:
+   *   nothing there says that the refusal is over;
    * - a try again that is more than RECHECK_MS away: the clock was set back meanwhile.
    */
   private sooner(at: number): () => boolean {
@@ -286,7 +287,8 @@ export class LimitsWait {
     if (recheck) return () => at - this.now() > RECHECK_MS
     if (window === null || this.rateLimitedValue) return () => false
     const known = this.waitingState().windows[window]
-    const refusedAt = known?.status === 'rejected' ? known.receivedAt : this.restoredRefusal
+    const full = (state: LimitWindowState): boolean => state.status === 'rejected' || (state.status === null && (state.utilization ?? 0) >= 1)
+    const refusedAt = known !== undefined && full(known) ? known.receivedAt : this.restoredRefusal
     if (refusedAt === null) return () => false
     return () => {
       const now = this.now()
@@ -294,7 +296,7 @@ export class LimitsWait {
       const state = this.waitingState()
       const known = state.windows[window]
       // Refused still, though its reset may have passed by newer data, which name it minutes earlier: the margin holds.
-      if (known?.status === 'rejected') return false
+      if (known !== undefined && full(known)) return false
       const told = known?.receivedAt ?? state.absent?.[window]
       // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
       return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
