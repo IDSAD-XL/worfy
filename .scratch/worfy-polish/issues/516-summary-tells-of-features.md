@@ -61,8 +61,9 @@ Source: сообщение владельца, 2026-12-28: «много техн
 - [ ] Orchestrator сравнил ответы настоящей Haiku до и после на одном состоянии: фичи названы, слов о проверках и счётчиков нет. Числа в «Итоге».
   - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] CI PR-а зелёный.
-- [ ] (вручную) Владелец читает Summary в Stable: из текста понятно, какие фичи делаются и какие готовы.
+- [x] (вручную) Владелец читает Summary в Stable: из текста понятно, какие фичи делаются и какие готовы.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 

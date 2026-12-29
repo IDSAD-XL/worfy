@@ -43,9 +43,10 @@ Source: слова владельца при приёмке worfy-limits-ledger 
       у KPI часов признака нет.
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 (red before the change: 3 failed) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
   - evidence: review pass · PR #2495 · - - · fa1b07aa5156801789e4596c5cd47d05307127d7
-- [ ] (вручную) Сделай: Runs → Work track, Week, посмотри на итог «Limits by Epic», не наводя мышь →
+- [x] (вручную) Сделай: Runs → Work track, Week, посмотри на итог «Limits by Epic», не наводя мышь →
       Должно быть: видно, что итог нажимается и открывает разбивку; щелчок открывает её, признак меняется.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [ ] Все unit- и contract-test-ы модуля work-track (renderer) зелёные — exit code в «Итог».
   - evidence: test-run pass · `pnpm test` on the 9 work-track unit and contract files exit 0 (133 tests) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
   - evidence: gate pass · `gate fast` exit 0 · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0

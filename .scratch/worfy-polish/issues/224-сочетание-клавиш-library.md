@@ -78,9 +78,10 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: Lib
   - evidence: review pass · PR #2739 · - - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47655259134/job/146116144451 · ci - · eefcbf0f1c4ca13ba75800386cad07edd46a96f5
-- [ ] (вручную) Сделай: в Stable worfy нажми ⇧⌘L на Canvas, в разговоре и в Terminal Node → Должно быть: Library
+- [x] (вручную) Сделай: в Stable worfy нажми ⇧⌘L на Canvas, в разговоре и в Terminal Node → Должно быть: Library
       открывается везде, служба macOS не перехватывает.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Итог
 

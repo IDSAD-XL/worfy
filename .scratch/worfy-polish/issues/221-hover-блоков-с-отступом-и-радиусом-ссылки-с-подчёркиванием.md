@@ -85,10 +85,11 @@ Source: владелец 2026-12-06, Work panel screenshots
   - evidence: review pass · PR #2736 · - - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47667295345/job/146142776272 · ci - · 8909bcad3c59dac9b6e3b08c2aefb029a932f36d
-- [ ] (вручную) Сделай: на Mac Stable после обновления до main наведи указатель на плитку Results, вкладку панели,
+- [x] (вручную) Сделай: на Mac Stable после обновления до main наведи указатель на плитку Results, вкладку панели,
       «View all» и «Open Ticket» в тёмной теме → Должно быть: у плитки и вкладки hover со скруглёнными углами и
       отступом, у ссылок — подчёркивание без прямоугольника.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Решения владельца
 

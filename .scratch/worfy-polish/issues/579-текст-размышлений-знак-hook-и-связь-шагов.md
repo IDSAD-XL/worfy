@@ -44,8 +44,9 @@ Source: владелец 2026-12-28, снимок строки значков Se
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
   - evidence: review pass · PR #3627 · - - · 17fe27175022e9c0c11cd510a2e6c19deb587e81
 - [ ] CI green.
-- [ ] (manual) Владелец открывает Thinking в новой Session и видит текст.
+- [x] (manual) Владелец открывает Thinking в новой Session и видит текст.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 
@@ -82,3 +83,5 @@ qmd: решения о строке значков — в 559 и 558; ADR о с�
 
 ![Светлая тема](../evidence/579-strip-light.png)
 ![Тёмная тема](../evidence/579-strip-dark.png)
+
+**Владелец, 2026-12-29:** текст размышлений в чате виден. Вопросов о виде больше нет.
