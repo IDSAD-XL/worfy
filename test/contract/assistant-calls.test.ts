@@ -44,6 +44,7 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
 
 const PROJECT = 'demo-0a1b2c3d'
+const SHOP = 'shop-1b2c3d4e'
 const HOUR = 3_600_000
 const RULE = { freq: 'WEEKLY', interval: 1, byDay: ['MO'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'Europe/Berlin' } as const
 const FIELDS = { name: 'daily-audit', projectId: PROJECT, vendor: 'claude', model: 'claude-opus-5-6', modelAlias: null, prompt: 'Audit the modules by the profile.', rule: RULE, limits: 'global' }
@@ -206,6 +207,7 @@ beforeEach(async () => {
   })
   const catalog = new FunctionCatalog(() => functions.channels())
   const { changeCardsFile, changeCardsPath } = await import('../../src/main/assistant/calls/cards-file')
+  const { projectStore } = await import('../../src/main/projects/store')
   file = changeCardsPath(dataDir)
   journal = []
   told = []
@@ -219,6 +221,7 @@ beforeEach(async () => {
       now: () => 1_000,
       request: () => 'Please do it',
       record: (line) => void journal.push(line),
+      localOnly: (id) => projectStore().list().some((project) => project.id === id && project.localOnly === true),
       tell: ({ text }) => {
         if (on) told.push(text)
         return on
@@ -928,6 +931,55 @@ describe('consent to a Schedule', () => {
     tool = toolOf('turn-2')
     await now('schedules.pause', { id })
     expect(textOf(await tool('worfy_call', { channel: 'schedules.pause', input: { id } }))).toContain('nothing would change')
+  })
+})
+
+// A line without its Project goes to the other Machine of a pair, that of the Demo project too (worfy-polish ticket 584).
+describe('the Project of a line of the journal', () => {
+  const lines = (): [string | undefined, string | null][] => journal.map(({ action, projectId }) => [action, projectId])
+
+  it('is that of the Schedule: for a new one, each change of it, their Undo, and one that is deleted', async () => {
+    await ask('schedules.create', { fields: FIELDS })
+    await accept()
+    const [schedule] = await schedules()
+    const id = schedule!.id
+    tool = toolOf('turn-2')
+    await ask('schedules.update', { id, fields: { name: 'nightly-audit' } })
+    await ask('schedules.pause', { id })
+    await accept()
+    // Undo after a restart: the card keeps whose it was.
+    cards = newCards()
+    await undo(1)
+    tool = toolOf('turn-3')
+    await now('schedules.update', { id, fields: { prompt: 'Audit less.' } })
+    await ask('schedules.accept', { id, fields: { ...FIELDS, name: 'nightly-audit', prompt: 'Audit less.' } })
+    await ask('schedules.delete', { id })
+    await accept()
+    expect(await schedules()).toEqual([])
+    expect(lines()).toEqual(['schedules.create', 'schedules.update', 'schedules.pause', 'schedules.pause', 'schedules.accept', 'schedules.delete'].map((action) => [action, PROJECT]))
+  })
+
+  it.each([
+    ['from', PROJECT, SHOP],
+    ['to', SHOP, PROJECT],
+  ] as const)('is the one local to this Machine when a Schedule moves %s it', async (_name, from, to) => {
+    writeFileSync(join(scratch, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'demo', path: join(scratch, 'repo'), localOnly: true }, { id: SHOP, name: 'shop', path: join(scratch, 'repo') }], activeId: PROJECT }))
+    const id = await made({ ...FIELDS, projectId: from })
+    await ask('schedules.update', { id, fields: { projectId: to } })
+    expect(card().changes[0]?.rows).toContainEqual(expect.objectContaining({ label: 'Project' }))
+    await accept()
+    await undo()
+    expect(lines()).toEqual([['schedules.update', PROJECT], ['schedules.update', PROJECT]])
+  })
+
+  it('is that of a Habit, and on another Machine the Project there', async () => {
+    await ask('habits.add', { projectId: PROJECT, text: 'Run the tests first', scope: 'project', source: 'typed' })
+    await accept()
+    const id = await made()
+    tool = toolOf('turn-2')
+    await ask('schedules.pause', { id }, { machine: 'mini' })
+    await accept()
+    expect(lines()).toEqual([['habits.add', PROJECT], ['schedules.pause', `${machine.id}/${PROJECT}`]])
   })
 })
 

@@ -11,13 +11,13 @@
 import type { z } from 'zod'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { NO_OFFER } from '../../../shared/assistant/intro'
-import type { AssistantView, HomeTrouble, HomeView, OpenTarget } from '../../../shared/assistant/window'
+import type { AssistantView, HomeTrouble, HomeView, OpenTarget, StartedView } from '../../../shared/assistant/window'
 import * as assistantChannels from '../../../shared/ipc/assistant'
 import { homeScreenSchema, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, type HomeOp, type HomeScreen, type SentScreen } from '../../../shared/ipc/assistant-home-view'
 import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
 import type { AccessLevel } from '../../../shared/ipc/link'
 import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
-import { outward, turn } from './ids'
+import { isForeign, outward, turn } from './ids'
 import { turnInput, turnScreen } from './screen'
 import { MAY_HAVE_BEEN_STARTED } from './start-there'
 
@@ -46,6 +46,8 @@ export interface HomeForwardDeps {
   items(): readonly AttentionItem[]
   /** Where Open leads for one of them. */
   openOf(item: AttentionItem): OpenTarget | null
+  /** Whether the Canvas of a Project of this Machine still has the Node, archived or not. */
+  hasNode(projectId: string, nodeId: string): boolean
   /** The Assistant works here: when the items of the other Machine were last read. */
   knownAt(): number | null
   /** The Projects of the other Machine, by their names here, whose items it could not read then. */
@@ -184,7 +186,16 @@ export class HomeForward {
     const items = this.deps.items()
     const byId = new Map(items.map((item) => [item.id, item]))
     const turned = turnScreen(this.screen, turn({ from: pair.partner, to: this.deps.self().id, items }))
-    const here = (item: AssistantView['items'][number]): AssistantView['items'][number] => {
+    /** The home does not know that a Session on a Canvas of this Machine was deleted: this Canvas does. */
+    const standing = <T extends { started?: StartedView | undefined }>(card: T): T => {
+      const open = card.started?.open
+      if (open?.kind !== 'session' || isForeign(open.projectId) || this.deps.hasNode(open.projectId, open.nodeId)) return card
+      const left = { ...card }
+      delete left.started
+      return left
+    }
+    const here = (card: AssistantView['items'][number]): AssistantView['items'][number] => {
+      const item = standing(card)
       const mine = byId.get(item.id)
       if (mine === undefined) return item
       // An item of this Machine: it can always be asked, and it knows where its Session stands.
@@ -197,6 +208,7 @@ export class HomeForward {
       items: turned.items.map(here),
       snoozed: turned.snoozed.map(here),
       hidden: turned.hidden.map(({ item, rule }) => ({ item: here(item), rule })),
+      proposals: turned.proposals.map(standing),
       conversation: this.chat,
       // By this clock: the home sends no screen for a minute that went by.
       summary: { ...turned.summary, since: own.summary.since },

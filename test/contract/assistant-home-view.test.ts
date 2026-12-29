@@ -332,6 +332,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     call: (_machine, channel, input) => link.call(there, channel, input),
     items: () => [null, ...projects.map((project) => project.id)].flatMap((scope) => core.items(scope)),
     openOf: (item) => openTargetOf(item, nodeOf),
+    hasNode: (_project, nodeId) => !deleted.has(nodeId),
     knownAt: () => partner.readAt(),
     notRead: () => unread,
     later: soon,
@@ -377,6 +378,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     './layout.ts': () =>
       Promise.resolve([
         defineHandler(layoutGet, ({ projectId }) => {
+          // As ProjectStore.get().
+          if (!projects.some((project) => project.id === projectId)) throw new Error(`No Project with id ${projectId}`)
           const ids = [...started.map((_each, index) => `n-${index + 1}`), ...sessions.made.map((_each, index) => `n-there-${index + 1}`)].filter((node) => !deleted.has(node))
           return { projectId, layout: { nodes: ids.map((node) => ({ id: node, kind: 'session', x: 0, y: 0, w: 10, h: 10, z: 0, data: {} })), viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 } as never
         }),
@@ -1146,6 +1149,77 @@ describe('Start of a prepared Session', () => {
     expect((await Promise.all([start('mac'), start('pc')])).map((result) => result.ok)).toEqual([true, false])
     expect(made()).toBe(2)
     await until(() => expect(shownOn('pc')?.started?.open).toMatchObject({ nodeId: side === 'mac' ? 'n-2' : 'n-there-2' }))
+  })
+
+  // worfy-polish 584.
+  it('a Session deleted on the Machine it stands on: the cards there say no more that one was started; before, and at the home, they do', async () => {
+    const { mac, pc, ids, until } = await pair()
+    propose(mac, idOn(PC, DOCS))
+    // Its text did not go, so the proposal stays, with its Session.
+    pc.sessions.refuse = 'the Session is busy'
+    expect(await mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: null, proposalId: 'p-1' })).toMatchObject({ ok: true })
+    pc.sessions.refuse = null
+    const { id: red } = pc.core.ingest({ source: 'ci', id: 'ci:acme/docs@main', revision: 'aaa', projectId: DOCS, at: T0 - HOUR, subject: { kind: 'check', id: 'ci:acme/docs@main', label: 'CI of main' }, kind: 'main-red', text: 'Red', duty: 'main-ci-red' })!
+    await until(() => expect(itemIn(pc.window.view(), red)?.prepare).toMatchObject({ by: 'worfy' }))
+    expect(await pc.window.ask('assistant.start', { projectId: DOCS, text: TEXT, itemId: red, proposalId: null })).toMatchObject({ ok: true })
+    const nodes = (view: AssistantView, item: string) => [itemIn(view, item), view.proposals.find((proposal) => proposal.id === 'p-1')].map((card) => (card?.started?.open as { nodeId: string } | undefined)?.nodeId)
+    await until(() => expect(nodes(pc.window.view(), red)).toEqual(['n-there-2', 'n-there-1']))
+    pc.deleted.add('n-there-2')
+    pc.section.changed()
+    await until(() => expect(nodes(pc.window.view(), red)).toEqual([undefined, 'n-there-1']))
+    pc.deleted.add('n-there-1')
+    pc.section.changed()
+    await until(() => expect(nodes(pc.window.view(), red)).toEqual([undefined, undefined]))
+    expect(itemIn(pc.window.view(), red)?.prepare).toMatchObject({ by: 'worfy' })
+    // The home learns it from the PC when Start is pressed: until then its cards say what it knows.
+    expect(nodes(mac.window.view(), idOn(PC, digestOf(red)))).toEqual(['n-there-2', 'n-there-1'])
+    expect(itemIn(pc.window.view(), ids.onPc.pc)).not.toHaveProperty('started')
+  })
+
+  /** An item of the Mac whose Session the Assistant's proposal made on the PC. */
+  async function madeThere() {
+    const world = await pair()
+    const { mac } = world
+    const { id } = mac.core.ingest({ source: 'ci', id: 'ci:acme/shop@main', revision: 'aaa', projectId: SHOP, at: T0 - HOUR, subject: { kind: 'check', id: 'ci:acme/shop@main', label: 'CI of main' }, kind: 'main-red', text: 'Red', duty: 'main-ci-red' })!
+    const proposeThere = () => mac.proposals.create({ item: id, title: 'Fix it there', why: 'The code is there.', prepare: { projectId: idOn(PC, DOCS), text: TEXT } } as never)
+    expect(await mac.window.ask('assistant.start', { projectId: idOn(PC, DOCS), text: TEXT, itemId: id, proposalId: proposeThere().id })).toMatchObject({ ok: true })
+    const start = () => mac.window.ask('assistant.start', { projectId: SHOP, text: TEXT, itemId: id, proposalId: null })
+    expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining(START_MADE) as unknown })
+    return { ...world, id, proposeThere, start }
+  }
+
+  // worfy-polish 584.
+  it.each(['the pair ended', 'the Project left the PC'] as const)('an item whose Session was made on the PC is an ordinary one again once %s', async (why) => {
+    const { link, mac, pc, until, id, proposeThere, start } = await madeThere()
+    // The Assistant proposed the PC once more: nothing can start that by then.
+    proposeThere()
+    await until(() => expect(itemIn(mac.window.view(), id)).toMatchObject({ prepare: { projectId: idOn(PC, DOCS), by: 'assistant' }, started: { again: true } }))
+    link.drop()
+    // It cannot be asked, so nothing says that the Session is gone.
+    expect(await start()).toMatchObject({ ok: false, error: expect.stringContaining('PC does not say whether it is still there') as unknown })
+    if (why === 'the pair ended') {
+      mac.machine.record = null
+      mac.partner.look()
+    } else {
+      pc.projects.splice(0)
+      link.connect()
+    }
+    await until(() => {
+      const shown = itemIn(mac.window.view(), id)
+      expect([shown?.prepare?.projectId, shown?.prepare?.by, shown?.proposalId, shown?.why, shown?.started]).toEqual([SHOP, 'worfy', null, 'The code is there.', undefined])
+    })
+    // The card of a proposal of no item has nothing to start either.
+    propose(mac, idOn(PC, DOCS))
+    await until(() => expect(mac.window.view().proposals.map((each) => each.prepare)).toEqual([null]))
+    expect(await start()).toMatchObject({ ok: true })
+    expect(mac.started).toEqual([{ projectId: SHOP, text: TEXT }])
+  })
+
+  it('a Session whose Project left the PC since it was last read there: Start hears it from the PC (worfy-polish 584)', async () => {
+    const { mac, pc, start } = await madeThere()
+    pc.projects.splice(0)
+    expect(await start()).toMatchObject({ ok: true })
+    expect(mac.started).toHaveLength(1)
   })
 
   it('a Start that was refused before a Session lets the proposal be started again', async () => {

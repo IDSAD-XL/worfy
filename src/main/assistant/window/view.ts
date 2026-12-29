@@ -594,7 +594,7 @@ export class AssistantWindow {
     const startable = new Set(projects.filter((project) => project.machine === undefined || project.starts === true).map((project) => project.id))
     const known = new Set(projects.filter((project) => project.machine !== undefined).map((project) => project.id))
     const prepareOf = (prepare: { projectId: string; text: string }, by: PrepareView['by']): PrepareView | null =>
-      known.has(prepare.projectId) && !startable.has(prepare.projectId) ? null : { ...prepare, projectName: names.get(prepare.projectId) ?? null, by }
+      (known.has(prepare.projectId) && !startable.has(prepare.projectId)) || this.leftPair(prepare.projectId) ? null : { ...prepare, projectName: names.get(prepare.projectId) ?? null, by }
     const titles = new Map(look.duties.map((duty) => [duty.id, duty.title]))
     const proposalOf = new Map<string, AssistantProposal>()
     // A proposal that changes a setting has its card among the proposals, never on its item (ticket 15).
@@ -611,7 +611,9 @@ export class AssistantWindow {
     }
 
     const windowItem = (item: AttentionItem, shown?: ShownItem): WindowItem => {
-      const proposal = proposalOf.get(item.id)
+      const about = proposalOf.get(item.id)
+      // One that nothing can start any more says why the item matters, and leaves the rest of it to worfy.
+      const proposal = about?.prepare != null && this.leftPair(about.prepare.projectId) ? undefined : about
       const fix = shown?.proposals.find((each) => each.action === 'fix-session')
       const prepare =
         proposal?.prepare != null
@@ -624,7 +626,7 @@ export class AssistantWindow {
       return {
         id: item.id,
         title: item.text,
-        why: proposal?.why ?? null,
+        why: about?.why ?? null,
         source: item.source,
         sourceLabel: sourceLabelOf(item.source, this.deps.siteOf?.(item) ?? null),
         subject: item.subject,
@@ -1121,10 +1123,20 @@ export class AssistantWindow {
     return proposal === undefined || (proposal.prepare === null && itemId !== null) ? item : [suggestedText(proposal.id, proposal.prepare?.text ?? ''), ...item]
   }
 
-  /** The Node of the Session a suggestion started, unless it is known to be gone. One of the other Machine may be gone: only that Machine knows. */
+  /**
+   * The Node of the Session a suggestion started, unless it is known to be gone. One of the other Machine may be gone: only
+   * that Machine knows, while it is in the pair and has the Project.
+   */
   private madeOf({ kind, id, version }: Suggestion): StartedOf['node'] {
     const node = this.load().starts?.find((made) => made.kind === kind && made.id === id && made.version === version)?.node
-    return node === undefined || (!isForeign(node.projectId) && this.deps.hasNode?.(node.projectId, node.nodeId) === false) ? undefined : node
+    if (node === undefined) return undefined
+    const gone = isForeign(node.projectId) ? this.leftPair(node.projectId) : this.deps.hasNode?.(node.projectId, node.nodeId) === false
+    return gone ? undefined : node
+  }
+
+  /** Whether `projectId` is of a Machine this one is in no pair with any more, or a Project the other Machine no longer has. */
+  private leftPair(projectId: string): boolean {
+    return isForeign(projectId) && !this.away(projectId) && !this.deps.projects().some((project) => project.id === projectId)
   }
 
   /** The Session is there: whatever cannot be written after it, the answer says so, and no second one starts. */

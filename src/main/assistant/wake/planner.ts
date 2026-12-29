@@ -290,11 +290,12 @@ export class WakePlanner {
     // Of two halves of one size the urgent one goes first; one that broke alone still goes after those that did not.
     const [size, rank] = [(group: AttentionItem[]): number => most(group[0]!), (group: AttentionItem[]): number => tries(group[0]!) * 2 - Number(group.some(urgent))]
     groups.sort((a, b) => size(b) - size(a) || b.length - a.length || rank(a) - rank(b))
-    const left = this.dailyLimit() - this.options.ledger.automaticWakesToday()
+    // The wakes of the day are the morning's only when work hours start before the count of the day starts anew.
+    const kept = !inWorkHours(now, hours) && nextWorkHoursStart(now, hours) < nextLocalMidnight(now) ? groups.filter((group) => tries(group[0]!) === 0).length : null
     for (const [n, carried] of [all.filter((item) => most(item) === Number.POSITIVE_INFINITY), ...groups].entries()) {
       if (carried.length === 0) continue
       // An urgent one that broke alone tries at night too, but leaves each group that waits for the morning a wake.
-      if (tries(carried[0]!) > 0 && !inWorkHours(now, hours) && left <= groups.filter((group) => tries(group[0]!) === 0).length) continue
+      if (tries(carried[0]!) > 0 && kept !== null && this.wakesLeft() <= kept) continue
       if (carried.some(urgent)) return { reason: 'urgent', carried }
       if (!inWorkHours(now, hours)) continue
       if (this.morningDue(carried, now, hours)) return { reason: 'morning', carried }
@@ -329,6 +330,10 @@ export class WakePlanner {
 
   private dailyLimit(): number {
     return this.options.dailyWakeLimit?.() ?? ASSISTANT_DAILY_WAKE_LIMIT
+  }
+
+  private wakesLeft(): number {
+    return this.dailyLimit() - this.options.ledger.automaticWakesToday()
   }
 
   /** What an automatic wake may take now: the pending items, and the escalated ones, but for those that wait after a failure. */
@@ -427,9 +432,11 @@ export class WakePlanner {
     if (this.held !== null) return Math.min(this.held.verdict.until, retry)
     if (this.due(items, now) !== null) return now
     const hours = this.options.workHours()
-    if (!inWorkHours(now, hours)) return Math.min(nextWorkHoursStart(now, hours), retry)
+    // With the wakes of the day used nothing but a try goes before midnight.
+    const first = this.wakesLeft() > 0 || this.state.trouble?.outside === true ? now : nextLocalMidnight(now)
+    if (!inWorkHours(now, hours)) return Math.min(Math.max(nextWorkHoursStart(now, hours), first), retry)
     const together = this.ready(items, now).ready.filter((item) => this.mostWith(item.id) === Number.POSITIVE_INFINITY)
-    const next = Math.min(together.length > 0 ? this.batchDueAt(together, now) : Number.POSITIVE_INFINITY, retry)
+    const next = Math.min(together.length > 0 ? Math.max(this.batchDueAt(together, now), first) : Number.POSITIVE_INFINITY, retry)
     return next === Number.POSITIVE_INFINITY ? null : next
   }
 
