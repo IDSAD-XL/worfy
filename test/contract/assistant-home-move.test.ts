@@ -12,6 +12,7 @@ import type { AttentionEvent, AttentionItem, AttentionState } from '../../src/sh
 import type { UsageSummary } from '../../src/shared/assistant/budget'
 import { projectRuleDutyId, sourceDutyId } from '../../src/shared/assistant/duties'
 import { movingNote, pairSeenOf, type PairChange } from '../../src/shared/assistant/pair'
+import type { AssistantProposal } from '../../src/shared/assistant/proposals'
 import { assistantOn, chatRightsOf } from '../../src/shared/assistant/settings'
 import type { AssistantView } from '../../src/shared/assistant/window'
 import type { IpcResult } from '../../src/shared/ipc/channels'
@@ -429,7 +430,7 @@ class World {
       },
       keepBefore: () => void keepBefore(parts, this.now),
       set: () => setOf(parts),
-      take: (set: MovedSet, from, to, left) => takeSet(parts, set, { from, to, items: machine.items, left }),
+      take: (set: MovedSet, from, to, left) => takeSet(parts, set, { from, to, items: machine.items.filter((each) => [null, machine.project, ...machine.localProjects].includes(each.projectId)), left }),
       left: (joins) => leftOf(parts, joins),
       cardsLeft: () => cardsLeft(parts),
       clearChat: () => clearChat(machine.dir),
@@ -1270,6 +1271,60 @@ describe('what is of a Project no Linked machine sees', () => {
   })
 
   // worfy-polish ticket 591.
+  it('a Project removed while the Assistant is away and put back after its return: its card, its Snooze and its rating waited for it', async () => {
+    const { mac } = world
+    await pair()
+    await world.click(mac, { op: 'move' })
+    mac.project = 'another-1a2b3c4d'
+    // Both look at the Snoozes meanwhile: the item is not to be found, but it was not dealt with.
+    await world.pass(MIN)
+    await world.click(mac, { op: 'move' })
+    await world.pass(MIN)
+    const shown = (): unknown[] => {
+      const { items, snoozed, proposals } = mac.process!.window.view()
+      return [...items.filter((each) => each.projectId === SHOP), ...snoozed.filter((each) => each.projectId === SHOP)].map((each) => [each.id, each.state, each.proposalId, each.rating]).concat(proposals.map((card) => [card.id]))
+    }
+    expect(shown()).toEqual([])
+    mac.project = SHOP
+    expect([memoryOf(mac), windowOf(mac)]).toEqual([macFiles.memory, macFiles.window])
+    expect(shown()).toContainEqual([MAC_RUN, 'snoozed', 'card-Mac', 'like'])
+    await world.pass(3 * HOUR)
+    expect(mac.items.find((each) => each.id === MAC_RUN)!.state).toBe('new')
+    expect(windowOf(mac).snoozes).toEqual([])
+  })
+
+  it('of such a Project a card and a Snooze that were changed there come back as they are there, and a card closed there stays closed', async () => {
+    const { mac, pc } = world
+    const [open, closed] = ['card-Mac', 'card-done'].map((id) => ({ ...macFiles.memory.proposals![0]!, id })) as [AssistantProposal, AssistantProposal]
+    world.put(mac, { ...macFiles.memory, proposals: [open, closed] }, 'assistant', 'memory.json')
+    await world.restart(mac)
+    world.connect()
+    await world.quiet()
+    await pair()
+    await world.click(mac, { op: 'move' })
+    pc.process!.proposals.update('card-Mac', { title: 'Look again' })
+    pc.process!.proposals.remove('card-done', { by: 'assistant', why: 'It goes on' })
+    await pc.process!.window.snooze(idOn(MAC, digestOf(MAC_RUN)), 'hour')
+    const until = world.now + HOUR
+    mac.project = 'another-1a2b3c4d'
+    await world.click(mac, { op: 'move' })
+    expect(memoryOf(mac).proposals).toMatchObject([{ id: 'card-Mac', title: 'Look again', item: MAC_RUN }, { id: 'card-done', item: MAC_RUN, closed: { why: 'It goes on' } }])
+    expect(windowOf(mac).snoozes).toEqual([{ ...macFiles.window.snoozes[0], until }])
+  })
+
+  it('what is kept of an item that is gone from a Project of the list goes, as before', async () => {
+    const { mac } = world
+    const gone = `${SHOP}|run|r-1|run-stopped|1`
+    world.put(mac, { ...macFiles.memory, proposals: [{ ...macFiles.memory.proposals![0]!, id: 'card-gone', item: gone }] }, 'assistant', 'memory.json')
+    await world.restart(mac)
+    world.connect()
+    await world.quiet()
+    await pair()
+    await world.click(mac, { op: 'move' })
+    await world.click(mac, { op: 'move' })
+    expect(memoryOf(mac).proposals).toEqual([])
+  })
+
   it('a Project removed before the move and put back while the Assistant is away: what stayed of it is in use again', async () => {
     const { mac, pc } = world
     await pair()
@@ -1433,6 +1488,24 @@ describe('what is of a Project no Linked machine sees', () => {
     await world.quiet()
     mac.process!.proposals.remove('card-duty')
     expect([await stay(mac), await stay(pc)]).toEqual([[], []])
+  })
+
+  it('the dialog counts only the cards the section shows now: none of a removed Project, and none of an item dealt with', async () => {
+    const { mac } = world
+    const stay = async (): Promise<string[]> => (await mac.process!.move.notes({ chat: 'everything', jira: mac.process!.view().jira })).filter((note) => note.includes('card'))
+    const done = `${DEMO}|run|r-1|run-stopped|1`
+    await has(mac)
+    mac.items.push(item(done, DEMO, 'closed'))
+    await pair()
+    for (const id of ['card-limit', 'card-schedule', 'card-duty']) mac.process!.proposals.remove(id)
+    expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
+    mac.process!.proposals.create({ title: 'Of an item dealt with', why: 'Why', item: done, prepare: null })
+    expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
+    // Of the shop nothing is on the screen, and nothing is said.
+    mac.project = 'another-1a2b3c4d'
+    expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
+    mac.localProjects = []
+    expect(await stay()).toEqual([])
   })
 
   it('is still there when the pair ends while the Assistant is away', async () => {

@@ -39,7 +39,7 @@ import { windowStateFile, windowStatePath, windowStateSchema, type WindowState }
 import type { AssistantWindow } from '../window/view'
 import { turn } from './ids'
 import type { Left } from './left'
-import { FOREIGN, leftIn, localAmong, localIn, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type AssistantFiles, type IsLocal } from './portion'
+import { FOREIGN, itemsOutOfList, leftIn, localAmong, localIn, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type AssistantFiles, type IsLocal } from './portion'
 import { memoryRedacted, messageRedacted, windowRedacted } from './redacted'
 import { scheduleInForce } from './serve'
 
@@ -66,7 +66,7 @@ export interface SetParts {
   settings: { get(): AssistantSettings & AssistantScheduleSettings; set(patch: { assistant?: { dailyWakeLimit: number }; assistantSchedule?: AssistantScheduleChoice }): unknown }
   duties: Pick<Duties, 'reload'>
   proposals: Pick<ProposalBook, 'reload'>
-  window: Pick<AssistantWindow, 'reload'>
+  window: Pick<AssistantWindow, 'reload' | 'cardsShown'>
   /** The attention core: it holds the messages. */
   messages: Pick<AttentionCore, 'messages' | 'takeMessages'>
   checks: Pick<CheckScheduler, 'marksOf' | 'takeMarks'>
@@ -110,10 +110,10 @@ export function leftOf({ root, projects, projectOfSchedule }: Pick<SetParts, 'ro
   return leftIn(filesOf(root), ofLocal(joins ? localIn(projects()) : isLocalIn({ projects }), projectOfSchedule))
 }
 
-/** How many open cards setOf() leaves here: they are on no screen while the Assistant works on the other Machine. */
-export function cardsLeft(parts: Parameters<typeof leftOf>[0]): number {
-  const cards = new Set(leftOf(parts).cards)
-  return (memoryOf(parts.root).proposals ?? []).filter((card) => cards.has(card.id) && card.closed == null).length
+/** How many of the cards on the screen setOf() leaves here: they are on none while the Assistant works on the other Machine. */
+export function cardsLeft(parts: Pick<SetParts, 'root' | 'projects' | 'projectOfSchedule' | 'window'>): number {
+  const shown = parts.window.cardsShown()
+  return leftOf(parts).cards.filter((id) => shown.has(id)).length
 }
 
 /** Whether `known`, what the parse of `raw` gave, has every field and every entry of it, at any depth. */
@@ -133,12 +133,16 @@ export function knownSet(raw: unknown): MovedSet | null {
 
 /**
  * Puts the set Machine `from` gave in place of what this one, `to`, has, beside what was `left` here; `items` are its own.
- * Without a note of that, by a worfy from before it, what setOf() would leave here now counts. Throws when the disk refuses
- * any of it: the move is then made anew.
+ * Without a note of that, by a worfy from before it, what setOf() would leave here now counts. What went along of a Project
+ * that was removed here meanwhile is still known by the files here, and waits in them for the Project. Throws when the disk
+ * refuses any of it: the move is then made anew.
  */
 export function takeSet(parts: SetParts, set: MovedSet, names: { from: string; to: string; items: readonly Pick<AttentionItem, 'id' | 'revision'>[]; left?: Left | undefined }): void {
   const { root } = parts
-  const turned = turn({ ...names, moved: new Set(set.messages.items.map((item) => item.id)) })
+  const listed = new Set(parts.projects().map((project) => project.id))
+  const [found, removed] = [new Set(names.items.map((item) => item.id)), itemsOutOfList(filesOf(root), (id) => listed.has(id))]
+  const items = [...names.items, ...removed.filter((item) => !found.has(item.id))]
+  const turned = turn({ ...names, items, moved: new Set(set.messages.items.map((item) => item.id)) })
   const left = names.left ?? leftOf(parts)
   try {
     parts.messages.takeMessages({ ...set.messages, items: set.messages.items.map((item) => ({ ...item, duty: item.duty === null ? null : turned.duty(item.duty) })) })

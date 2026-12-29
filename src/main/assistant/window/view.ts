@@ -599,6 +599,12 @@ export class AssistantWindow {
     this.save((state) => void (state.notices = { told: kept }))
   }
 
+  /** The ids of the proposals the view shows now: each of its own, or on its item. An item a rule hides shows none. */
+  cardsShown(): Set<string> {
+    const { proposals, items, snoozed } = this.view()
+    return new Set([...proposals.map((card) => card.id), ...[...items, ...snoozed].flatMap((item) => item.proposalId ?? [])])
+  }
+
   /** The view the window draws; `shared`: sources(). */
   view({ shared = false }: { shared?: boolean } = {}): AssistantView {
     const now = this.deps.now()
@@ -913,6 +919,7 @@ export class AssistantWindow {
       return read.get(scope) ?? null
     }
     const { snoozes } = this.load()
+    const listed = new Set(this.scopes())
     const over = new Set<string>()
     const confirmed = new Set<string>()
     const due: AttentionItem[] = []
@@ -920,6 +927,8 @@ export class AssistantWindow {
       if (waits(snooze.itemId)) continue
       // An item of the other Machine and of no Project (its Limits) is not known here: its Snooze waits for a move back.
       if (snooze.scope === null && foreignOf(snooze.itemId) !== null) continue
+      // Nor is one of a Project removed from the list, on either Machine: its Snooze waits for the Project (worfy-polish 591).
+      if (!listed.has(snooze.scope)) continue
       const items = itemsOf(snooze.scope)
       if (items === null) continue
       const item = items.find((each) => each.id === snooze.itemId)

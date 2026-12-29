@@ -157,6 +157,37 @@ export function leftIn({ memory, window, wake }: AssistantFiles, portion: Portio
   }
 }
 
+/**
+ * The items the files name that are of no Project of the list, each with every revision they have of it. No list of items
+ * has them, and what comes back about one finds it by this: it is out of use while its Project is gone, not dealt with.
+ * One of a Project `isListed`, or of the Machine, is not among them: that it is not in their lists says that it is over.
+ */
+export function itemsOutOfList({ memory, window, wake }: AssistantFiles, isListed: (projectId: string) => boolean): { id: string; revision: string }[] {
+  const ids: (string | null)[] = [
+    ...memory.rules.map((rule) => rule.from),
+    ...(memory.proposals ?? []).map((card) => card.item),
+    ...[memory.items, window?.card?.told, wake?.delivered, wake?.pendingSince, wake?.again].flatMap((record) => Object.keys(record ?? {})),
+    ...(window?.notices?.told ?? []),
+    ...(wake?.escalated ?? []),
+  ]
+  for (const { key, counted } of window?.ratings ?? []) {
+    if (counted !== undefined) ids.push(counted.item)
+    if (key.startsWith('item:')) ids.push(key.slice('item:'.length))
+    if (key.startsWith('journal:')) journalIdWith(key.slice('journal:'.length), (id) => (ids.push(id), id))
+  }
+  const revised = [
+    ...(window?.snoozes ?? []).map(({ itemId, revision }) => ({ id: itemId, revision })),
+    ...(window?.starts ?? []).filter((start) => start.kind === 'item').map(({ id, version }) => ({ id, revision: version })),
+  ]
+  const out = (id: string): boolean => {
+    if (id === '' || isForeign(id)) return false
+    const scope = id.slice(0, Math.max(id.indexOf('|'), 0))
+    return scope !== scopeName(null) && !isListed(scope)
+  }
+  const named = [...new Set(ids)].flatMap((id) => (id === null ? [] : [{ id, revision: '' }]))
+  return [...named, ...revised].filter(({ id }) => out(id))
+}
+
 /** `left` for a Machine whose list of Projects `isKnown` reads: a duty chosen for Projects that are not in it covers All Projects (Duties), and stays as it came. */
 export function leftFor(left: Left, isKnown: (projectId: string) => boolean): Left {
   const chosen = Object.entries(left.chosen).map(([id, choice]) => [id, { ...choice, projects: choice.projects.filter(isKnown) }] as const)
