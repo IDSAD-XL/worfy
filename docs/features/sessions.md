@@ -763,7 +763,8 @@ a click outside the window puts nothing in, also while main is still masking the
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
-to comment". The popover shows the quote, takes a text and up to 3 images (a file from "Add image", ⌘V, or a drop), and
+to comment". In a table the person sorted, a selection inside one row can be commented on; one over rows that do not follow each other in the
+agent's order says "Select inside one row to comment: the table is sorted", and a quote over such rows shows its light again in that order. The popover shows the quote, takes a text and up to 3 images (a file from "Add image", ⌘V, or a drop), and
 saves with ⌘↵; Cancel discards it. An Esc, in it or outside it, or a click outside closes a popover left unchanged; with
 a text or an image added it stays, shakes and asks to save or cancel first. A comment may be images alone. The images of one message's comments are 10
 at most, and an image's long side is scaled down to 1568 pixels before main checks it. The popover belongs to the Session
