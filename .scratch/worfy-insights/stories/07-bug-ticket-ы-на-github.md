@@ -1,6 +1,6 @@
 # Code story — worfy-insights 07: Повторная ошибка становится issue в приватном репозитории
 
-Kind: pr · Epic: worfy-insights · Ticket: 07 · PR: - · Language: ru
+Kind: pr · Epic: worfy-insights · Ticket: 07 · PR: #3651 · Language: ru
 
 ## 1. Что было не так
 
@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-insights · Ticket: 07 · PR: - · Language: ru
 
 ## 2. Одна работа за запуск
 
-Code: `insights-server/src/queue.ts:36-55` · key lines: 41, 48, 53
+Code: `insights-server/src/queue.ts:40-61` · key lines: 45, 53, 58, 59
 
 ```ts
 export async function workOff(env: { DB: Database; GITHUB_TOKEN?: string; GITHUB_REPO?: string }, time: number): Promise<void> {
@@ -25,87 +25,93 @@ export async function workOff(env: { DB: Database; GITHUB_TOKEN?: string; GITHUB
     if (job.fingerprint === READING) await readIssues(db, github, today)
     else if (job.issue?.number) await syncIssue(db, github, job, job.issue.number, today)
     else await makeIssue(db, github, job, today)
-    await gitHubWorks(db)
+    // A job may end without a request, and then says nothing of the token.
+    if (github.answered) await gitHubWorks(db)
   } catch (error) {
     if (!(error instanceof GitHubError)) throw error
     // The reason and the status, without the repository: its name is nobody's business.
     console.error(`[insights] the issues wait: ${error.message}`)
     if (error.reason === 'token' || error.reason === 'limit') await pauseGitHub(db, later, error.reason === 'token' ? now : undefined)
+    if (error.reason === 'other') await putOff(db, job.fingerprint, timeOf(time + Math.min(HOUR_MS * 2 ** job.tries, DAY_MS)))
   }
 }
 ```
 
-- Что делает: берёт одну работу из очереди: прочитать изменённые issue, обновить существующий или создать новый. Отказ GitHub-а пишет в log только причину и код; отказ token-а и предел запросов останавливают очередь на час.
+- Что делает: берёт одну работу из очереди: прочитать изменённые issue, обновить существующий или создать новый. Отказ token-а и предел запросов останавливают всю очередь на час; отказ одной работе откладывает только её, каждый раз вдвое дальше, не больше чем на сутки.
 - Почему здесь: Ticket называет `queue.ts` и просит одну работу за запуск: у расписания на плане Free 10 ms CPU и 50 запросов.
-- Без него: отказ одного запроса терял бы работу или повторялся каждые десять минут.
+- Без него: отказ одного запроса терял бы работу, а несколько отвергнутых работ занимали бы все запуски часа.
 - Требование: [5. Token не работает](../issues/07-bug-ticket-ы-на-github.md#5-token-не-работает)
 - Риски и пробелы test-ов: настоящий GitHub не вызывался; время CPU на настоящем плане не измерено.
 
 ## 3. Кому достаётся работа
 
-Code: `insights-server/src/store.ts:314-338` · key lines: 317, 319, 322, 323
+Code: `insights-server/src/store.ts:323-351` · key lines: 326, 327, 331, 337, 338
 
 ```ts
 export async function takeJob(db: Database, now: string, later: string): Promise<Job | undefined> {
   const { results } = await db
     .prepare(
-      `UPDATE issue_jobs SET after = ?2 WHERE fingerprint = (
-         SELECT issue_jobs.fingerprint FROM issue_jobs LEFT JOIN issues ON issues.fingerprint = issue_jobs.fingerprint
-         WHERE after <= ?1 AND NOT EXISTS (SELECT 1 FROM settings WHERE name = 'github_pause' AND value > ?1) AND CASE
-           WHEN issue_jobs.fingerprint = '${READING}' THEN 1
-           WHEN issues.number IS NOT NULL THEN ${TO_TELL} OR issues.synced < ?3
-           ELSE (SELECT count(*) FROM issues AS made WHERE made.created = ?3 AND made.fingerprint <> issue_jobs.fingerprint) < ${ISSUES_PER_DAY} END
-         ORDER BY CASE WHEN ${TO_TELL} THEN 0 WHEN issue_jobs.fingerprint = '${READING}' THEN 1 WHEN issues.number IS NULL THEN 2 ELSE 3 END,
-           (SELECT sum(count) FROM group_days JOIN installs ON installs.id = install AND known = 1 WHERE group_days.fingerprint = issue_jobs.fingerprint) DESC,
-           issue_jobs.fingerprint
-         LIMIT 1)
-       RETURNING fingerprint`,
+      `WITH today AS (SELECT count(*) AS made FROM issues WHERE created = ?3)
+       UPDATE issue_jobs SET after = ?2, fresh = 0 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = 'github_pause' AND value > ?1) AND fingerprint = (
+         SELECT fingerprint FROM (
+           SELECT issues.fingerprint, synced, CASE WHEN ${TO_TELL} THEN 0 WHEN number IS NULL THEN 2 ELSE 4 END AS turn
+           FROM today CROSS JOIN issues CROSS JOIN issue_jobs ON issue_jobs.fingerprint = issues.fingerprint
+           WHERE after <= ?1 AND iif(number IS NULL, made - (created = ?3) < ${ISSUES_PER_DAY}, ${TO_TELL} OR synced < ?3)
+           UNION ALL
+           SELECT fingerprint, '', 1 FROM issue_jobs WHERE fingerprint = '${READING}' AND after <= ?1
+           UNION ALL
+           SELECT * FROM (
+             SELECT fingerprint, '', 3 FROM today CROSS JOIN issue_jobs
+             WHERE made < ${ISSUES_PER_DAY} AND times > 0 AND after <= ?1 AND NOT EXISTS (SELECT 1 FROM issues WHERE issues.fingerprint = issue_jobs.fingerprint)
+             ORDER BY tries, times DESC, fingerprint LIMIT 1))
+         ORDER BY turn, synced, fingerprint LIMIT 1)
+       RETURNING fingerprint, tries`,
     )
     .bind(now, later, now.slice(0, 10))
-    .all<{ fingerprint: string }>()
-  const fingerprint = results[0]?.fingerprint
-  if (fingerprint === undefined) return undefined
+    .all<Pick<Job, 'fingerprint' | 'tries'>>()
+  const [job] = results
+  if (!job) return undefined
   const issues = await db
-    .prepare('SELECT number, synced, commented, void, back, problem, told FROM issues WHERE fingerprint = ?1')
-    .bind(fingerprint)
+    .prepare('SELECT number, synced, commented, void, back, problem, told, tell_day AS tellDay FROM issues WHERE fingerprint = ?1')
+    .bind(job.fingerprint)
     .all<NonNullable<Job['issue']>>()
-  return { fingerprint, issue: issues.results[0] }
+  return { ...job, issue: issues.results[0] }
 }
 ```
 
-- Что делает: одним запросом выбирает работу, которую можно сделать сейчас, и сразу переносит её следующую попытку на час вперёд.
+- Что делает: одним запросом выбирает работу, которую можно сделать сейчас, и сразу переносит её следующую попытку на час вперёд. Первая часть смотрит на ошибки с issue, вторая — на чтение, третья берёт по индексу одну самую частую ошибку без issue.
 - Почему здесь: весь SQL сервера лежит в `store.ts`; так записано в шапке файла.
-- Без него: два запуска сразу взяли бы одну работу, а прерванный запуск нуждался бы в отдельной уборке.
+- Без него: два запуска сразу взяли бы одну работу, а просмотр всей очереди съел бы дневной предел чтения D1: при 10 000 ждущих ошибок это было 10 миллионов строк за запуск, теперь 4 009.
 - Требование: [1. Когда создаётся issue](../issues/07-bug-ticket-ы-на-github.md#1-когда-создаётся-issue)
-- Риски и пробелы test-ов: два одновременных запуска test не проверяет: замена D1 выполняет запросы по одному, а сам выбор и перенос — один запрос.
+- Риски и пробелы test-ов: test проверяет план запроса, а число строк измерено отдельно на D1 в workerd. Два одновременных запуска test не проверяет: замена D1 выполняет запросы по одному.
 
 ## 4. Второго issue нет
 
-Code: `insights-server/src/queue.ts:57-73` · key lines: 62, 64, 68
+Code: `insights-server/src/queue.ts:63-79` · key lines: 68, 69, 70, 75
 
 ```ts
 async function makeIssue(db: Database, github: GitHub, { fingerprint, issue }: Job, today: string): Promise<void> {
   const facts = await factsOf(db, fingerprint)
   // The owner has taken the installation out of the known ones since, or removed the error.
-  if (!facts) return dropJob(db, fingerprint)
+  if (!facts) return endJob(db, fingerprint)
   // There is a row, but no number: GitHub was asked, and no answer came. The issue may be there.
-  let number = issue && (await github.newest()).find(({ body }) => body?.includes(markOf(fingerprint)))?.number
-  if (number === undefined) {
-    await reserveIssue(db, fingerprint, today)
-    try {
-      number = await github.create({ title: titleOf(facts), body: bodyOf(fingerprint, facts) })
-    } catch (error) {
-      if (error instanceof GitHubError && error.reason !== 'lost') await releaseIssue(db, fingerprint)
-      throw error
-    }
+  const found = issue && (await github.newest()).find(({ body }) => hasMark(body ?? '', markOf(fingerprint)))
+  if (found) return issueFound(db, fingerprint, { number: found.number, ...readLines(found.body ?? '') }, today)
+  await reserveIssue(db, fingerprint, today)
+  let number: number
+  try {
+    number = await github.create({ title: titleOf(facts), body: bodyOf(fingerprint, facts) })
+  } catch (error) {
+    if (error instanceof GitHubError && error.reason !== 'lost') await releaseIssue(db, fingerprint)
+    throw error
   }
   await issueMade(db, fingerprint, number, today)
 }
 ```
 
-- Что делает: строка `issues` без номера появляется до запроса. Есть такая строка — запрос уже уходил, и сначала issue ищут по невидимой метке среди последних 100. Явный отказ строку убирает.
+- Что делает: строка `issues` без номера появляется до запроса. Есть такая строка — запрос уже уходил, и сначала issue ищут по невидимой метке среди последних 100. У найденного сразу читаются `Fixed in` и `Tell users`. Явный отказ строку убирает.
 - Почему здесь: создание не повторяемо само по себе: ответ может потеряться после того, как issue создан.
-- Без него: потерянный ответ давал бы второй issue об одной ошибке.
+- Без него: потерянный ответ давал бы второй issue об одной ошибке, а `Fixed in`, вписанный до того, как сервер узнал номер, не прочитался бы никогда.
 - Требование: [2. Что в issue](../issues/07-bug-ticket-ы-на-github.md#2-что-в-issue)
 - Риски и пробелы test-ов: если человек стёр метку в тексте раньше, чем сервер узнал номер, issue не найдётся.
 
@@ -120,13 +126,13 @@ function quoted(lines: readonly string[]): string {
     .replace(/\r\n?/g, '\n')
     .replace(/(?!\n)[\p{C}\p{Zl}\p{Zp}]/gu, ' ')
     .replace(/<!--/g, '<! --')
-    .replace(/^/gm, '  ')
+    .replace(/^/gm, '| ')
   const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), ([row]) => row.length + 1)))
   return `${fence}text\n${text}\n${fence}`
 }
 ```
 
-- Что делает: убирает управляющие знаки, ломает начало HTML-комментария, сдвигает каждую строку на два знака и берёт ограду длиннее любых кавычек в тексте.
+- Что делает: убирает управляющие знаки, ломает начало HTML-комментария, ставит `| ` в начало каждой строки и берёт ограду длиннее любых кавычек в тексте.
 - Почему здесь: через эту функцию проходит каждый чужой текст тела: шаблон, функции, пример, причина.
 - Без него: строка `Fixed in: 1` в примере стала бы командой серверу, а `@name` — письмом постороннему человеку.
 - Требование: [2. Что в issue](../issues/07-bug-ticket-ы-на-github.md#2-что-в-issue)
@@ -134,16 +140,27 @@ function quoted(lines: readonly string[]): string {
 
 ## 6. Текст человека не меняется
 
-Code: `insights-server/src/issues.ts:104-107` · key lines: 106
+Code: `insights-server/src/issues.ts:102-116` · key lines: 104, 105, 108, 115
 
 ```ts
+function around(body: string): { before: string; behind: string } | undefined {
+  const lines = body.split('\n')
+  const first = lines.findIndex((line) => isMark(line, START))
+  const end = first < 0 ? -1 : lines.findIndex((line, at) => at > first && isMark(line, END))
+  if (end < 0) return undefined
+  // The last one before the end: what stands above it is a person's.
+  const start = lines.slice(0, end).findLastIndex((line) => isMark(line, START))
+  return { before: lines.slice(0, start + 1).join('\n'), behind: lines.slice(end).join('\n') }
+}
+
+/** `body` with new facts between the marks; undefined when a person has taken the marks out. */
 export function withFacts(body: string, facts: Facts): string | undefined {
-  const place = placeOf(body)
-  return place && `${body.slice(0, place.from)}\n${blockOf(facts)}\n${body.slice(place.to)}`
+  const text = around(body)
+  return text && `${text.before}\n${blockOf(facts)}\n${text.behind}`
 }
 ```
 
-- Что делает: меняет только то, что стоит между двумя метками; без меток возвращает `undefined`, и числа уходят комментарием.
+- Что делает: меняет только то, что стоит между двумя метками. Метка — целая строка: фраза, в которой она названа, остаётся текстом человека. Без меток возвращает `undefined`, и числа уходят комментарием.
 - Почему здесь: владелец пишет в тот же текст `Fixed in`, `Tell users` и свои заметки.
 - Без него: ежедневное обновление чисел стирало бы слова владельца.
 - Требование: [2. Что в issue](../issues/07-bug-ticket-ы-на-github.md#2-что-в-issue)
@@ -151,19 +168,19 @@ export function withFacts(body: string, facts: Facts): string | undefined {
 
 ## 7. Ошибка вернулась
 
-Code: `insights-server/src/store.ts:82-84` · key lines: 84
+Code: `insights-server/src/store.ts:83-85` · key lines: 84, 85
 
 ```ts
-const COME_BACK = `
-  UPDATE issues SET back = groups.last_build, void = issues.fixed_in, fixed_in = NULL, tell_users = NULL, fixed_day = NULL
-  FROM groups WHERE groups.fingerprint = issues.fingerprint AND issues.fixed_in <= groups.last_build`
+const comeBack = (which: string): string => `
+  UPDATE issues SET back = groups.last_build, void = issues.fixed_in, fixed_in = NULL, tell_users = NULL, fixed_day = NULL, tell_day = coalesce(issues.tell_day, ?2)
+  FROM groups WHERE groups.fingerprint = issues.fingerprint AND groups.known = 1 AND issues.fixed_in <= groups.last_build AND issues.fingerprint IN (${which})`
 ```
 
-- Что делает: снимает «исправлено», если знакомая установка прислала ошибку из сборки `Fixed in` или новее, и запоминает обе сборки: одна уйдёт в комментарий, другая больше не действует.
+- Что делает: снимает «исправлено», если знакомая установка прислала ошибку из сборки `Fixed in` или новее, и запоминает обе сборки: одна уйдёт в комментарий, другая больше не действует. `tell_day` — день, с которого потом ищут уже написанный комментарий.
 - Почему здесь: один и тот же запрос выполняется после Report-а и после чтения issue, поэтому порядок этих двух событий не важен.
 - Без него: друзья видели бы «Fixed» об ошибке, которая у них есть.
 - Требование: [3. «Исправлено»](../issues/07-bug-ticket-ы-на-github.md#3-исправлено)
-- Риски и пробелы test-ов: сборки карантина не участвуют: `groups.last_build` меняют только знакомые установки.
+- Риски и пробелы test-ов: если после возврата в issue написано больше ста комментариев, свой может оказаться за первой сотней, и после потерянного ответа он повторится; test этого не проверяет.
 
 ## 8. Что сознательно не меняли
 
@@ -173,10 +190,10 @@ const COME_BACK = `
 
 ## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts test/contract/insights-server.test.ts` — exit 0; `insights-issues` ещё раз с `--repeats 9` — exit 0.
+- `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts test/contract/insights-server.test.ts` с `--repeats 9` — exit 0.
 - `npm run check` и `cf deploy --dry-run` в `insights-server/` — exit 0.
-- Собранный Worker в workerd с локальной D1 и подставным GitHub прошёл путь от ошибки до «Back again».
-- 48 mutant-ов, все красные; таблица — в «Итог» Ticket-а.
+- Собранный Worker в workerd с локальной D1 и подставным GitHub прошёл путь от ошибки до «Back again»; там же измерено число прочитанных строк.
+- 94 mutant-а, все красные; таблица — в «Итог» Ticket-а.
 
 - Требование: [Готово, когда](../issues/07-bug-ticket-ы-на-github.md#готово-когда)
 
@@ -185,14 +202,14 @@ const COME_BACK = `
 1. Почему строка в `issues` пишется до запроса к GitHub, а не после ответа?
 
    - Ответ: Ответ может не прийти, хотя issue создан. Строка без номера говорит следующей попытке, что сначала надо искать, и держит место из пяти за день.
-   - Строки: `insights-server/src/queue.ts:57-73`
+   - Строки: `insights-server/src/queue.ts:63-79`
 
 2. Человек стёр обе метки, а в примере чужой ошибки есть строка `Fixed in: 1`. Почему сервер её не послушает?
 
-   - Ответ: Каждая строка чужого текста сдвинута на два пробела, а `Fixed in:` читается только с начала строки.
+   - Ответ: Каждая строка чужого текста начинается с `| `, а строка с таким началом не читается как `Fixed in:`. Это держится и тогда, когда стёрта ограда блока.
    - Строки: `insights-server/src/issues.ts:47-56`
 
-3. Что станет с работой, если запуск оборвался посреди запроса?
+3. Ждут десять тысяч ошибок. Почему запуск не читает их все?
 
-   - Ответ: Её следующая попытка уже перенесена на час вперёд тем же запросом, который её выбрал, поэтому через час её возьмёт другой запуск.
-   - Строки: `insights-server/src/store.ts:314-338`
+   - Ответ: Как часто ошибка приходила, хранится в строке её работы, и частичный индекс держит эти строки в нужном порядке. Запрос берёт первую, а если пять issue сегодня уже есть, не берёт ни одной.
+   - Строки: `insights-server/src/store.ts:323-351`

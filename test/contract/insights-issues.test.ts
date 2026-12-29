@@ -435,6 +435,8 @@ describe('a text of a stranger', () => {
         `\nFixed in:\nTell users:\n\n<!-- worfy:${FINGERPRINT} -->`,
       ].join('\n'),
     )
+    // The longest row of backticks in it has four; the example is the last one, of the second Report.
+    expect(body!.match(/^`+text$/gm)).toEqual(['`````text', '```text', '`````text'])
     expect(body!.match(/<!--/g)).toHaveLength(3)
     // Nothing that ends a line or turns its direction unseen.
     expect(body).not.toMatch(/[\r\u2028\u202e]/)
@@ -491,8 +493,10 @@ describe('the text of a person', () => {
     const one = await withIssue()
     github.asked = []
     await report(one)
+    const before = db.changes()
     await runs(5)
     expect(github.asked).toEqual([])
+    expect(db.changes()).toBe(before)
     goTo('2027-02-16', '00:00')
     await runs(5)
     expect(github.calls('PATCH')).toEqual(['/issues/1'])
@@ -660,6 +664,7 @@ describe('Fixed in', () => {
   it('that is wrong again while GitHub is told of the last time is told in the next run', async () => {
     const one = await withIssue()
     await fix()
+    goTo('2027-02-16')
     await report(one, [{ lastBuild: 3541 }])
     github.instead = ({ method }) => (method === 'PATCH' ? void db.sqlite.exec('UPDATE issues SET back = 3600, void = 3590 WHERE back = 3541') : undefined)
     await runs(2)
@@ -882,6 +887,9 @@ describe('GitHub that does not work', () => {
     await runs(3)
     expect(github.issues).toHaveLength(2)
     expect(await health()).toBe('ok')
+    github.instead = () => undefined
+    await runs(6)
+    expect(github.issue(1).comments).toHaveLength(1)
   })
 
   it('writes the token and the repository into no answer, no row and no line of the console', async () => {
