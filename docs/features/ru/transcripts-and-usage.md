@@ -159,7 +159,7 @@ snippet-ом в 120 символов, в пределах 200 transcript-ов и
 
 **Read-only view.** Session, запущенная в другом месте, открывается в том же view с пометкой «Read-only: started in terminal» или
 «Read-only: started in Claude desktop». Transcript Subagent-а открывается как «Read-only: Subagent transcript». Без файла view пишет
-«No transcript of this Session yet». Session, которую запускал worfy, в том числе Product Session и прежний разговор
+«No transcript of this Session yet», а о thread-е, которого Codex не нашёл в папке, отличной от `~/.codex`, — где искал и где лежат прежние ([Vendors](vendors.md)). Session, которую запускал worfy, в том числе Product Session и прежний разговор
 Orchestrator-а, открывается здесь, пока она не работает, например после перезапуска worfy или из «In transcripts». Источник у
 неё — «worfy», строка — «Not running — Resume to continue», рядом
 кнопка Resume. Resume продолжает Session на её Node с Vendor и kind этого Node, как Resume самого Node, или на новом Node,
@@ -271,7 +271,9 @@ Session, а не принимает отсутствующий transcript за �
 прошлая Session, найденная в папке аккаунта, несёт id этого аккаунта, по которому интерфейс может показать метку аккаунта;
 Session из `~/.claude` или из папки shell — первый аккаунт — его не несёт. Canvas и правило Resume читают список вместе с
 id. Thread-ов Codex из папки аккаунта на Canvas пока нет: worfy спрашивает у Codex его историю через один app-server,
-который читает папку собственного окружения worfy.
+который читает папку, где работает первый аккаунт: `CODEX_HOME` из login shell, иначе из окружения самого worfy, иначе
+`~/.codex`, и до перезапуска worfy это одна и та же папка. Thread-ов, начатых в другой папке, в списке нет
+([Vendors](vendors.md)).
 
 **Live Session** — запись в registry Session-ов Claude Code, процесс которой работает и время старта которой совпадает, поэтому
 повторно использованный id процесса не считается. Её статус — idle, busy или unknown. Session, запущенная вне worfy, получает read-only Node

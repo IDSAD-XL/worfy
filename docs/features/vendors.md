@@ -243,7 +243,7 @@ not installed or gave no answer in time leaves the row as it was. Neither the no
 **Codex sign-in in Health check.** Health check has a "Codex sign-in" row in its group Codex, always non-critical,
 because Claude Code is the default Vendor and a Codex Session says itself what it lacks. Signed in, the row shows
 `<email> · <plan>`. Signed out, it warns and offers "Sign in to Codex…", the same sign-in as in Settings → Vendors, whose page a
-second press opens again; the checks run again once it is over. A Codex app-server that does not start or does not answer
+second press opens again; the checks run again once it is over. When `CODEX_HOME` names a folder that is not there, the row warns with its path. A Codex app-server that does not start or does not answer
 makes the row "Couldn't check" instead of a failure. A build without Codex, or a Machine where Codex was never run (no Codex home folder), has
 no row, so a user who never chose Codex gets no warning for it. The row never opens First run by itself.
 
@@ -320,7 +320,15 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   A `CODEX_HOME` set in a file of the login shell, such as `.zshrc`, counts however worfy was opened: the Sessions of the
   first account run in that folder, the same one `codex login` in a Terminal signs in to, and its account, its Limits, its
   settings and the Harness are read and written there. When the shell sets none, or gave no environment in time, worfy's own
-  `CODEX_HOME` counts. worfy looks at `.codex` in the home folder and at `CODEX_HOME` of the login shell's environment, the one the Sessions get
+  `CODEX_HOME` counts. The folder is taken once and stays the same until worfy starts again, also when the shell answers late.
+  A relative path does not count, and `~` at the start is the home folder. A folder that is not there is named in the row
+  "Codex sign-in" of Health check when that row is shown, and in worfy's log.
+- **Conversations of another folder.** worfy moves no thread: those begun in `~/.codex` before `CODEX_HOME` named another
+  folder stay there and are not in the list. Resume and the empty transcript of such a Session, and the Orchestrator that
+  begins a new conversation instead, say "Codex looked in <folder>; older conversations are in ~/.codex". They are still
+  there for `CODEX_HOME=~/.codex codex resume` in a Terminal, and in worfy when `CODEX_HOME` is taken out of the file of the
+  shell and worfy starts again.
+- **The folders worfy looks for.** worfy looks at `.codex` in the home folder and at `CODEX_HOME` of the login shell's environment, the one the Sessions get
   (`src/main/storage/vendor-homes.ts`), and only whether one of them exists: without any Codex counts as not signed in, and
   no Codex process starts for the account, the Limits or the history.
 
