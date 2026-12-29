@@ -264,7 +264,8 @@ describe('the name of a claude.ai connector', () => {
     })
     // Cleaned already, it stays as it is; a group without lines of the log gets none.
     expect(withoutConnectorNames(cleaned)).toEqual(cleaned)
-    const { context: _context, ...group } = report.errors[0]!
+    const group = { ...report.errors[0]! }
+    delete group.context
     expect(withoutConnectorNames({ ...report, errors: [group] }).errors[0]).not.toHaveProperty('context')
   })
 })
