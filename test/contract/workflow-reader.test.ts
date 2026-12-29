@@ -2198,8 +2198,7 @@ async function startSilent(repo: string, folder: string, scratch: string, deltas
     claudeHome: home,
     env: ownEnv,
     onChange: (delta) => deltas.push(delta),
-    // This system's own; on a Mac the watch of the folder (folder-watch.ts) keeps chokidar's rules.
-    ticketsWatch: process.platform === 'darwin' ? 'folders' : 'chokidar',
+    // Watched as this system watches: by chokidar, on a Mac by the folder (folder-watch.ts), which keeps chokidar's rules.
     ticketsRootRetryMs: RETRY_MS,
     ...extra,
   })
@@ -2238,7 +2237,7 @@ function countedChokidar(): { made: FSWatcher[]; open: Set<FSWatcher>; make: Non
 
 // The rule is the chokidar path's; on Windows link-safe-watch.ts watches the Tickets root, and a
 // folder chokidar watches there that is removed sends events without end (worfy-windows ticket 37).
-describe.skipIf(process.platform === 'win32')('workflow watcher: a Tickets root that is not a folder (chokidar path)', () => {
+describe.skipIf(process.platform === 'win32')('workflow watcher: a Tickets root that is not a folder (chokidar path, on a Mac the watch of folders)', () => {
   it('a Tickets root removed and made again 2 s later with another Epic: the model with it comes within 5 s, an edit of its Ticket is one more, and the looks stop once it is there', async () => {
     const { repo, folder, scratch } = makeSilent(dir)
     const deltas: WorkflowDelta[] = []

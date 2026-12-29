@@ -13,6 +13,10 @@
 // reads after `ready` anyway. `ready` comes SETTLE_MS after the watches are made, since their stream starts a moment
 // later (claude-home/registry.ts, WatchOptions.settleMs).
 //
+// What it costs: libuv makes that one stream of the process again whenever any watch of a folder starts or stops, and an
+// event of that moment is lost (registry.ts, WatchOptions.pollMs). An edit of a Ticket that falls into it is seen at the next
+// change; a watch of the file itself did not have that gap, a new or replaced file had it before too.
+//
 // A folder removed together with the one above it often says nothing: macOS tells only the watch of the topmost folder
 // that went (measured: a removed Project gave the watches of its `.scratch` and `.git` no event, a removed `.scratch` told
 // the watch of the Project). So the folder the Tickets root is in and the Project folder are watched as well, for
@@ -123,8 +127,7 @@ export function ticketsFolderWatch(ticketsRoot: string, ignored: (path: string) 
     paths: nativePath,
     fs: { ...nodeWatchFs, watch: watchFolder },
     enter: cares,
-    // A "change" of an entry right under the root is of a file's text or of a folder's own times: no Epic changes by it.
-    wanted: (path, event) => cares(path) && !(event === 'change' && underRoot(path)),
+    wanted: cares,
     linksComeByRename: true,
     onChange: (path) => {
       if (underRoot(path)) void entryChanged(path)
