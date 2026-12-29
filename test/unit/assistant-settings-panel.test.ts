@@ -106,6 +106,16 @@ describe('the view of Settings → Assistant', () => {
     expect(view().rules).toEqual([expect.objectContaining({ duty: 'source:slack', text: expect.any(String) })])
     expect(view().pauseAfter).toBe(1)
   })
+
+  // worfy-assistant-home ticket 05: the id of a Project of the other Machine of a pair says nothing to the person.
+  it('a rule of a Project is shown with its name, though the memory file has its id', () => {
+    const { duties, view, store } = world({ projects: [{ id: 'far:pc/docs-1a2b', name: 'docs' }] })
+    const item = { id: 'i1', source: 'autopilot', projectId: 'far:pc/docs-1a2b', subject: { kind: 'run', id: 'r', label: 'Autopilot' }, kind: 'run-stopped', text: 'x', startedAt: NOW, updatedAt: NOW, revision: '1', state: 'new', duty: 'work-stalled', events: 1 } as const
+    duties.rate(item as never, 'dislike')
+    expect(store.saved()!.rules[0]!.text).toContain('far:pc/docs-1a2b')
+    expect(view().rules[0]!.text).toMatch(/\bdocs\b/)
+    expect(view().rules[0]!.text).not.toContain('far:pc')
+  })
 })
 
 describe('the Projects a duty covers (ticket 25)', () => {
