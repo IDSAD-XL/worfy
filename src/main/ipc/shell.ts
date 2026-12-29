@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import * as nativePath from 'node:path'
 import { BrowserWindow, dialog, shell, type Dialog } from 'electron'
 import { FILE_MISSING, shellOpenExternal, shellOpenInEditor, type RevealPlatform } from '../../shared/ipc/shell'
+import { parseWorktreeList } from '../git/worktree-list'
 import { projectStore } from '../projects/store'
 import { isInside, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
@@ -14,13 +15,7 @@ import { defineHandler, type HandlerModule } from './index'
 function worktreeFolders(root: string): Promise<string[]> {
   return new Promise((done) => {
     execFile('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8', timeout: 10_000, env: gitEnv(process.env) }, (error, stdout) => {
-      if (error) return done([])
-      done(
-        stdout
-          .split('\n')
-          .filter((line) => line.startsWith('worktree '))
-          .map((line) => line.slice('worktree '.length)),
-      )
+      done(error ? [] : parseWorktreeList(stdout).map(({ path }) => path))
     })
   })
 }

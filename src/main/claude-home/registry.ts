@@ -34,6 +34,7 @@ import type { HistorySession, LiveSession } from '../../shared/ipc/claude-home'
 import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
+import { parseWorktreeList } from '../git/worktree-list'
 import { ownSessionFolders } from '../storage/own-sessions'
 import { gitEnv } from '../workflow/main-ref'
 import { newestFirst } from './newest-copy'
@@ -118,10 +119,8 @@ export async function listGitWorktrees(root: string): Promise<string[]> {
     if (noWorktreesPossible(error)) return []
     throw error
   }
-  return stdout
-    .split('\n')
-    .filter((line) => line.startsWith('worktree '))
-    .map((line) => resolve(line.slice('worktree '.length)))
+  return parseWorktreeList(stdout)
+    .map(({ path }) => resolve(path))
     .filter((path) => path !== resolve(root))
 }
 

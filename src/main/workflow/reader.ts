@@ -29,6 +29,7 @@ import { accepted, DEFAULT_DOC_HEADINGS, docHeadings, escapeRegExp, OLD_DOC_HEAD
 import { codeLines, evidenceItems } from '../../shared/workflow/evidence'
 import { manualChecks } from '../../shared/workflow/manual-checks'
 import { rebasedBranch } from '../git/rebase'
+import { parseWorktreeList } from '../git/worktree-list'
 import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
@@ -732,15 +733,10 @@ export async function ticketWorktrees(
     throw error
   }
   const result: TicketWorktree[] = []
-  const blocks = output.split(/\n\n+/).filter((block) => block.trim())
-  for (const block of withMain ? blocks : blocks.slice(1)) {
-    const field = (name: string) => block.split('\n').find((line) => line.startsWith(`${name} `))?.slice(name.length + 1)
-    const path = field('worktree')
-    const head = field('HEAD')
-    if (!path || !head) continue
-    const ref = field('branch')
-    const held = ref ? null : await rebasedBranch(path)
-    const branch = held?.branch ?? ref?.replace(/^refs\/heads\//, '')
+  for (const { path, head, branch: checkedOut } of parseWorktreeList(output).slice(withMain ? 0 : 1)) {
+    if (!head) continue
+    const held = checkedOut ? null : await rebasedBranch(path)
+    const branch = held?.branch ?? checkedOut
     if (branch && names(branch)) result.push({ path, branch, head: held?.tip ?? head, ...(held ? { rebasing: true } : {}) })
   }
   return result
