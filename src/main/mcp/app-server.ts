@@ -21,7 +21,8 @@
 //   runs, is refused with the Machine it is of.
 // - One Assistant for two machines (worfy-assistant-home ticket 04): the Projects and items of `partner` stand among this
 //   Machine's, with its name and the access it gives. With Full access an action of the closed list, a Prepare, a proposal
-//   and item_close go through, and that Machine's main does them; else they are refused as above. Autopilot and Schedules
+//   and item_close go through, and that Machine's main does them; else they are refused as above. Its workflow, PRs, runs
+//   and the tail of its Sessions are read there too, with Read only as well, by that Machine's main (ticket 06). Autopilot and Schedules
 //   are confirmed on the screen of their own Machine, so there they are always refused.
 // - Actions: only APP_ACTIONS, only when the mode of that action in the item's duty is `self` or `pre-approved`
 //   (ticket 07), and only through main's own functions, which check for themselves: the closed list of ticket 08
@@ -57,12 +58,11 @@ import {
 } from '../../shared/assistant/app-tools'
 import type { ActionJournalLine, ActionResult, ClosedAction } from '../../shared/assistant/actions'
 import { dutyActionModeAllowed, type DutyActionMode, type DutyLook } from '../../shared/assistant/duties'
+import { foreignOf } from '../../shared/assistant/foreign'
 import { isUrgentItem } from '../../shared/assistant/window'
-import type { JournalEvent } from '../../shared/autopilot/journal'
 import type { LimitsState } from '../../shared/agent/limits'
-import type { PrInboxComment, PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
-import type { WorkflowModel } from '../../shared/workflow/types'
+import type { AppReadAnswer, AppReadName, OutsideText } from '../../shared/assistant/app-reads'
 import type { AssistantProposal } from '../../shared/assistant/proposals'
 import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeFields } from '../../shared/assistant/schedule-proposal'
 import { dutyChangeProblems } from '../../shared/assistant/settings-change'
@@ -81,16 +81,9 @@ import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
 import instructions from './agent-instructions-app.md?raw'
 import { instructionsFor } from './app-instructions'
+import { appReadDeps, AS_IT_IS, NoSessionHere, outsideText, readHere, ToolError, type AppReadDeps } from './app-reads'
 
-/** Text worfy did not write, given to the agent as data: where it came from and who wrote it (null: not known). */
-export interface OutsideText {
-  kind: 'outside-text'
-  source: string
-  author: string | null
-  text: string
-}
-
-export const outsideText = (text: string, source: string, author: string | null = null): OutsideText => ({ kind: 'outside-text', source, author, text })
+export { outsideText, type OutsideText }
 
 /**
  * A machine and its Projects; only this Machine's may be acted on. A Linked machine carries what waits there, read-only,
@@ -119,14 +112,8 @@ export interface AppPartner {
   act(action: ClosedAction, itemId: string): Promise<ActionResult>
   /** Closes an open item of it by the Assistant, with why, as `closeItem` does here; rejects with the reason when it did not. */
   close(item: AttentionItem, why: string): Promise<void>
-}
-
-/** One line of a Session's tail. */
-export interface TailLine {
-  /** ISO time; null when the transcript does not say. */
-  at: string | null
-  who: 'user' | 'agent'
-  text: string
+  /** Reads there as `readHere` does here, the arguments and the answer under this Machine's names, masked by that Machine; rejects with a ToolError. */
+  read<Name extends AppReadName>(name: Name, args: AppToolArgs[Name]): Promise<AppReadAnswer<Name>>
 }
 
 /** A request to main's closed list (ticket 08, ActionRequest of src/shared/assistant/actions.ts): no text in it. */
@@ -206,12 +193,14 @@ export function closedListOf(current: () => ClosedListSeam | null): ClosedListSe
 }
 
 /** What the server reads and calls; the app's parts in the app (appWorfyAppDeps), stand-ins in tests. */
-export interface WorfyAppDeps {
+export interface WorfyAppDeps extends AppReadDeps {
   now(): number
   /** This Machine and the Linked machines but `partner`, with their Projects; a Linked machine with what waits there, read afresh. */
   machines(): Promise<readonly AppMachine[]>
   /** The other Machine of the pair; null, or absent: none. */
   partner?(): AppPartner | null
+  /** Whether the Assistant is on its way from one Machine of the pair to the other: neither reads the other then. Never, when absent. */
+  moving?(): boolean
   /** This Machine's Projects. An action or a Prepare may name one of them, or one of `partner`. */
   projects(): readonly { id: string; name: string }[]
   /** The items of the attention core, every scope of this Machine that can be read, and those of `partner`. */
@@ -223,12 +212,6 @@ export interface WorfyAppDeps {
   /** Closes an open item of the attention core by the Assistant, with why (AttentionCore.close; worfy-polish 172). */
   closeItem(item: AttentionItem, why: string): void
   duties: { look(items: readonly AttentionItem[], options?: { countShown?: boolean }): DutyLook }
-  workflow(projectId: string): Promise<Pick<WorkflowModel, 'epics' | 'tickets' | 'error'>>
-  /** The PR inbox of a Project; null when it has none. */
-  prInbox(projectId: string): PrInboxSnapshot | null
-  sessionTail(sessionId: string, lines: number): Promise<readonly TailLine[]>
-  /** The newest runs of a Project, newest first, each its journal's events. */
-  autopilotRuns(projectId: string, runs: number): Promise<readonly (readonly JournalEvent[])[]>
   limits(): LimitsState
   proposals: Pick<ProposalBook, 'list' | 'create' | 'update' | 'remove'>
   closedList: ClosedListSeam
@@ -264,25 +247,8 @@ export interface AppSchedules {
   projectOf(id: string): Promise<AcceptProject | undefined>
 }
 
-/** A refusal the agent reads; anything else thrown is answered the same way. */
-class ToolError extends Error {
-  /** `reason`: text worfy did not write that the refusal rests on; answered beside the message as data. */
-  constructor(
-    message: string,
-    readonly reason?: OutsideText,
-  ) {
-    super(message)
-  }
-}
-
-const DEFAULT_TAIL_LINES = 20
 /** The pages features_search answers without a limit. */
 const DEFAULT_FEATURE_HITS = 5
-/** The most events of one run an answer carries: the newest. */
-const RUN_EVENTS_MAX = 40
-/** The keys every journal event has, answered beside its details. */
-const RUN_KEYS: ReadonlySet<string> = new Set(['at', 'kind', 'run', 'project', 'epic'])
-
 const iso = (ms: number): string => new Date(ms).toISOString()
 
 /** `ms` on the wall clock of `timeZone`, `YYYY-MM-DDTHH:MM <timeZone>`: a Schedule's date as its rule names it, so the Assistant repeats it and never converts it. */
@@ -461,7 +427,13 @@ const NO_ACTION_THERE: Readonly<Record<Exclude<PartnerAccess, 'full'>, (name: st
   unknown: (name) => `${name} has not said yet what this Machine may do in its Projects: try again in a moment`,
 }
 
-const commentView = (comment: PrInboxComment) => ({ author: comment.author, at: comment.createdAt, url: comment.url, body: outsideText(comment.body, 'github', comment.author) })
+/** Why nothing can be read on the other Machine of the pair now. One that has not said its access yet is asked: the call tells. */
+const NO_READ_THERE: Readonly<Partial<Record<PartnerAccess, (name: string) => string>>> = {
+  off: (name) => `the access ${name} gives this Machine is Off: nothing is read in its Projects`,
+  offline: (name) => `${name} is offline: nothing is read in its Projects until it is connected`,
+}
+
+const ON_ITS_WAY = 'The Assistant is on its way from one of the two machines to the other: the Projects of the other one are read again once it is there.'
 
 type Handlers = { [Name in AppToolName]: (args: AppToolArgs[Name]) => Promise<unknown> | unknown }
 
@@ -490,29 +462,25 @@ function handlers(deps: WorfyAppDeps): Handlers {
     throw new ToolError(`${what}: ${projectId} is not a Project of this Machine. The Projects of a Linked machine that has its own Assistant are read-only.`)
   }
   const linkedMachines = async (): Promise<AppMachine[]> => (await deps.machines()).filter((machine) => !machine.thisMachine)
-  /** A read of a Project this Machine does not have: refused, with the Linked machine it is of when it is one's. */
-  const readableProject = async (projectId: string): Promise<void> => {
-    if (isOwn(projectId)) return
+  /** Where a Project is read: null, on this Machine; else on the other one of the pair. One of any other Linked machine is refused, with its name. */
+  const readableProject = async (projectId: string): Promise<AppPartner | null> => {
+    if (isOwn(projectId)) return null
     const there = partnerOf(projectId)
-    if (there !== null) throw new ToolError(`${projectId} is a Project of ${there.name}: read what waits there with items_list; its workflow, PRs, runs and Schedules are read on that machine.`)
+    if (there !== null) return there
+    if (foreignOf(projectId) !== null && deps.moving?.() === true) throw new ToolError(ON_ITS_WAY)
     const machine = (await linkedMachines()).find((each) => each.projects.some((project) => project.id === projectId))
     if (machine === undefined) throw new ToolError(`${projectId} is not a Project of this Machine: projects_list lists them`)
     throw new ToolError(`${projectId} is a Project of the Linked machine ${machine.name}: read what waits there with items_list; its workflow, PRs, runs and Schedules are read on that machine.`)
   }
-  /**
-   * Why the PR inbox holds no row of a PR: it is off, its last read failed or waits, it was never read, the PR's
-   * details did not read, or the search gave a full page and more PRs may be open. Only an inbox whose whole search
-   * did not find the PR says that it is not an open one of it.
-   */
-  const missingPr = (snapshot: PrInboxSnapshot, repo: string, number: number): ToolError => {
-    const inbox = `the PR inbox of ${snapshot.projectId}`
-    const unknown = `so worfy cannot tell whether ${repo}#${number} is open`
-    if (!snapshot.enabled) return new ToolError(`${inbox} is off, ${unknown}: the Project's settings turn it off, or none of its repositories is on GitHub`)
-    if (snapshot.error !== null) return new ToolError(`${inbox} could not be read last time, ${unknown}`, outsideText(snapshot.error, 'github'))
-    if (snapshot.readAt === null) return new ToolError(`${inbox} is not read yet, ${unknown}: try again in a few minutes`)
-    if (snapshot.search?.found.includes(`${repo}#${number}`.toLowerCase()) === true) return new ToolError(`${repo}#${number} is an open PR of ${inbox}, but its threads and comments are not read: try again in a few minutes`)
-    if (snapshot.search?.complete !== true) return new ToolError(`the last search of ${inbox} gave as many PRs as one page holds and ${repo}#${number} is not among them, ${unknown}`)
-    return new ToolError(`${repo}#${number} is not an open PR of ${inbox}`)
+  const readOn = async <Name extends AppReadName>(there: AppPartner, name: Name, args: AppToolArgs[Name], here = ''): Promise<AppReadAnswer<Name>> => {
+    const reason = NO_READ_THERE[there.access]?.(there.name)
+    if (reason !== undefined) throw new ToolError(here + reason)
+    return there.read(name, args)
+  }
+  const readOwn = async <Name extends AppReadName>(name: Name, args: AppToolArgs[Name]): Promise<AppReadAnswer<Name>> => (await readHere(deps, name, args))(AS_IT_IS)
+  const readProject = async <Name extends AppReadName>(name: Name, args: AppToolArgs[Name] & { projectId: string }): Promise<AppReadAnswer<Name>> => {
+    const there = await readableProject(args.projectId)
+    return there === null ? readOwn(name, args) : readOn(there, name, args)
   }
   /** An id of an item of a Linked machine (linkedItemId): refused, with the Machine; anything else goes on. */
   const refuseLinkedItem = async (id: string, what: string): Promise<void> => {
@@ -702,71 +670,23 @@ function handlers(deps: WorfyAppDeps): Handlers {
       return answer(page, end < matching.length ? String(end) : null)
     },
 
-    workflow_read: async ({ projectId, epic }) => {
-      await readableProject(projectId)
-      const model = await deps.workflow(projectId)
-      const tickets = model.tickets.filter((ticket) => (epic === undefined ? ticket.state !== 'done' : ticket.epic === epic))
-      return {
-        projectId,
-        error: model.error === null ? null : outsideText(model.error.message, 'workflow'),
-        epics: model.epics.filter((each) => epic === undefined || each.epic === epic).map((each) => ({ epic: each.epic, title: each.title === null ? null : outsideText(each.title, 'workflow') })),
-        tickets: tickets.map((ticket) => ({
-          epic: ticket.epic,
-          num: ticket.num,
-          title: outsideText(ticket.title, 'workflow'),
-          state: ticket.state,
-          pr: ticket.pr ?? null,
-          blockedBy: ticket.blockedNums,
-          blockedReason: ticket.blockedReason == null ? null : outsideText(ticket.blockedReason, 'workflow'),
-          waits: ticket.waits == null ? null : outsideText(ticket.waits, 'workflow'),
-        })),
+    workflow_read: (args) => readProject('workflow_read', args),
+
+    pr_threads_read: (args) => readProject('pr_threads_read', args),
+
+    // An id of a Session names no Machine: this one is asked first, then the other one of the pair.
+    session_tail_read: async (args) => {
+      try {
+        return await readOwn('session_tail_read', args)
+      } catch (error) {
+        if (!(error instanceof NoSessionHere)) throw error
+        const there = partner()
+        if (there !== null) return readOn(there, 'session_tail_read', args, `${error.message} here, and `)
+        throw deps.moving?.() === true ? new ToolError(`${error.message} here. ${ON_ITS_WAY}`) : error
       }
     },
 
-    pr_threads_read: async ({ projectId, repo, number }) => {
-      await readableProject(projectId)
-      const snapshot = deps.prInbox(projectId)
-      if (snapshot === null) throw new ToolError(`Project ${projectId} has no PR inbox`)
-      const row = snapshot.groups.flatMap((group) => group.rows).find((each) => each.repo.toLowerCase() === repo.toLowerCase() && each.number === number)
-      if (row === undefined) throw missingPr(snapshot, repo, number)
-      return {
-        repo: row.repo,
-        number: row.number,
-        url: row.url,
-        author: row.author,
-        title: outsideText(row.title, 'github', row.author),
-        // A path is the PR author's text too.
-        threads: row.threads.map((thread) => ({ path: thread.path === null ? null : outsideText(thread.path, 'github', row.author), line: thread.line, resolved: thread.isResolved, outdated: thread.isOutdated, comments: thread.comments.map(commentView) })),
-        comments: row.comments.map(commentView),
-      }
-    },
-
-    session_tail_read: async ({ sessionId, lines }) => ({
-      sessionId,
-      lines: (await deps.sessionTail(sessionId, lines ?? DEFAULT_TAIL_LINES)).map((line) => ({ at: line.at, who: line.who, text: outsideText(line.text, 'session', `Session ${sessionId} · ${line.who}`) })),
-    }),
-
-    autopilot_runs_read: async ({ projectId, runs }) => {
-      await readableProject(projectId)
-      return {
-        runs: (await deps.autopilotRuns(projectId, runs ?? 1)).flatMap((events) => {
-          const first = events[0]
-          if (first === undefined) return []
-          return [
-            {
-              run: first.run,
-              epic: first.epic,
-              startedAt: first.at,
-              events: events.slice(-RUN_EVENTS_MAX).map((event) => {
-                const { at, kind } = event
-                const details = Object.fromEntries(Object.entries(event).filter(([key]) => !RUN_KEYS.has(key)))
-                return { at, kind, details: Object.keys(details).length === 0 ? null : outsideText(JSON.stringify(details), 'autopilot', 'Autopilot journal') }
-              }),
-            },
-          ]
-        }),
-      }
-    },
+    autopilot_runs_read: (args) => readProject('autopilot_runs_read', args),
 
     limits_read: () => ({
       windows: Object.fromEntries(Object.entries(deps.limits().windows).map(([name, window]) => [name, { utilization: window.utilization, resetsAt: window.resetsAt === null ? null : iso(window.resetsAt * 1000), status: window.status }])),
@@ -894,7 +814,8 @@ function handlers(deps: WorfyAppDeps): Handlers {
     // worfy-schedules ticket 09: reading; the prompt is text a person or the Assistant wrote, so it comes as data.
     schedules_list: async ({ projectId }) => {
       const store = schedulesHere()
-      if (projectId !== undefined) await readableProject(projectId)
+      const there = projectId === undefined ? null : await readableProject(projectId)
+      if (there !== null) throw new ToolError(`${projectId} is a Project of ${there.name}: its Schedules are read on that machine.`)
       return {
         ...(projectId === undefined ? {} : skillsAnswer(await store.projectOf(projectId))),
         schedules: store
@@ -1053,14 +974,7 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { projectStore },
     { appAttentionCore },
     { appDuties },
-    { readWorkflow },
-    { claudeHome, dataRoot },
-    { harnessScriptEnv },
-    { sharedPrInbox },
-    { sharedRegistry },
-    { vendorDriver },
-    { VENDOR_IDS },
-    { readRecentRuns },
+    { dataRoot },
     { appLimits },
     { appProposals },
     { appAutopilotStarter },
@@ -1072,19 +986,16 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { appJoinedCore, appJoinedItems, appJoinedLeftOut, appPartnerItems },
     { appActThere, appPartner },
     { appJiraSiteOf },
+    { appMoving },
+    { readThere },
+    { callOn },
+    reads,
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
       import('../assistant/core/app'),
       import('../assistant/duties/app'),
-      import('../workflow/reader'),
       import('../storage/paths'),
-      import('../harness/script-env'),
-      import('../ipc/pr-inbox'),
-      import('../agent/app-registry'),
-      import('../vendors/registry'),
-      import('../../shared/vendors/vendor'),
-      import('../autopilot/journal'),
       import('../agent/limits'),
       import('../assistant/proposals/book'),
       import('../autopilot/chat-confirm'),
@@ -1096,9 +1007,14 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/home/joined-app'),
       import('../assistant/home/serve-app'),
       import('../assistant/sources/jira-sites-app'),
+      import('../assistant/home/app'),
+      import('../assistant/home/read-there'),
+      import('../link/remote-calls'),
+      appReadDeps(),
     ])
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
+    ...reads,
     now: appNow,
     // This Machine, and each Linked machine as it answers now (worfy-assistant ticket 18): read-only.
     machines: async () => [
@@ -1119,8 +1035,10 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
         projects: appPartnerItems().projects(),
         act: appActThere,
         close: (item, why) => appPartnerItems().close(item.id, item.state, why),
+        read: (name, args) => readThere({ partner: there, call: callOn }, name, args),
       }
     },
+    moving: () => appMoving() !== null,
     leftOut: () => appJoinedLeftOut(),
     siteOf: appJiraSiteOf,
     closeItem: (item, why) => {
@@ -1128,29 +1046,6 @@ export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       if (core === null || core.close(item.projectId, item.id, { by: 'assistant', why }) === null) throw new Error(`The item could not be closed: the attention core is not running or the item is no longer open`)
     },
     duties: appDuties(),
-    workflow: async (projectId) => (await readWorkflow({ root: projectStore().get(projectId).path, claudeHome: claudeHome(), env: harnessScriptEnv })).model,
-    prInbox: (projectId) => sharedPrInbox().snapshot(projectId),
-    sessionTail: async (sessionId, lines) => {
-      const { sdkSessionId, cwd } = sharedRegistry().get(sessionId).info()
-      if (sdkSessionId === null) return []
-      for (const vendor of VENDOR_IDS) {
-        const entries = await vendorDriver(vendor)
-          .history.read(sdkSessionId, cwd)
-          .catch(() => null)
-        if (entries === null) continue
-        return entries
-          .filter((entry) => !entry.sidechain)
-          .flatMap((entry): TailLine[] => {
-            const event = entry.event
-            if (event.type === 'text' && !event.synthetic) return [{ at: entry.timestamp ?? null, who: 'agent', text: event.text }]
-            if (event.type === 'notice' && event.kind === 'user') return [{ at: entry.timestamp ?? null, who: 'user', text: event.text }]
-            return []
-          })
-          .slice(-lines)
-      }
-      throw new Error(`The transcript of Session ${sessionId} cannot be read`)
-    },
-    autopilotRuns: (projectId, runs) => readRecentRuns(projectId, { limit: runs }),
     limits: () => appLimits().snapshot(),
     proposals: appProposals(),
     // The closed list of ticket 08 the Assistant started; a refusal while it is off.
