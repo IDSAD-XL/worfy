@@ -47,6 +47,9 @@
 // (`retryRefs`), and the Project is read again once git names it.
 // A Workflow folder that is gone is looked for with them. Each find is told to whoever else reads those folders
 // (`onProjectFolder`): the documents, HANDOFF.md and the ADRs, look for no folder of their own (worfy-polish ticket 322).
+// A folder moved as a whole sends no event, so nothing would be read: the hub has the
+// Project folder itself looked at once a minute (`followFolder`, PROJECT_FOLDER_LOOK_MS; worfy-polish ticket 580). When it
+// went, came back or is another one now, the Project is read, and what is said above goes on from that read.
 //
 // The Profile may change while the Project is watched: `worktree.base`, `workflow.finish`, `tickets.root` (worfy-polish
 // ticket 517). Its file is looked at every PROFILE_LOOK_MS (`followProfile`), by its stat and with no handle kept: Windows
@@ -102,6 +105,9 @@ export const LAYOUT_RETRY_MS: readonly number[] = Object.freeze([10_000, 30_000,
 
 /** The time between two looks at the file of the Profile. */
 export const PROFILE_LOOK_MS = 2000
+
+/** The time between two looks at the Project folder itself. */
+export const PROJECT_FOLDER_LOOK_MS = 60_000
 
 /** How much older than the ask of the Profile its file may say it is and still have been written after it: the clock of a file system is coarser than ours. */
 const FILE_CLOCK_MS = 100
@@ -164,6 +170,8 @@ export interface WatchOptions {
   onProfileChange?: () => void
   /** The time between two looks at the file of the Profile (default PROFILE_LOOK_MS). */
   profileLookMs?: number
+  /** The time between two looks at the Project folder itself (`followFolder`); not given, there are none. The hub gives PROJECT_FOLDER_LOOK_MS. */
+  folderLookMs?: number
   /** What the first read that has the folders of the Project says of them (`projectFolderFound`); 'there' by default. */
   folderFound?: FolderFound
   /** The time between two looks for a Tickets root that is not a folder (default TICKETS_ROOT_RETRY_MS). */
@@ -427,6 +435,8 @@ export class WorkflowWatcher {
   /** The timer of the next look for a Project folder that is gone, and whether those looks go on. */
   private folderLook: NodeJS.Timeout | null = null
   private awaitingFolder = false
+  /** The timer of the next look at the Project folder itself (`followFolder`). */
+  private folderTimer: NodeJS.Timeout | null = null
   /** What the next read that has the folders says of them (`projectFolderFound`); null once it is said. */
   private folderFound: FolderFound | null
   /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
@@ -494,6 +504,7 @@ export class WorkflowWatcher {
     const run = options.run ?? epicStatusRunner(options.claudeHome, options.env)
     const watcher = new WorkflowWatcher({ ...options, root, run })
     try {
+      watcher.followFolder()
       watcher.layout = await watcher.readLayout()
       // A failed layout names no Tickets root to watch: the reads ask it again (readOnce).
       if (!watcher.layout.failed) await watcher.watch()
@@ -538,6 +549,8 @@ export class WorkflowWatcher {
     this.rootLook = null
     if (this.folderLook) clearTimeout(this.folderLook)
     this.folderLook = null
+    if (this.folderTimer) clearTimeout(this.folderTimer)
+    this.folderTimer = null
     this.stopRefsRetry()
     if (this.profileTimer) clearTimeout(this.profileTimer)
     this.profileTimer = null
@@ -696,6 +709,32 @@ export class WorkflowWatcher {
       })
     }
     run()
+  }
+
+  /**
+   * Looks at the Project folder every `folderLookMs`, the first time at once, to know which folder it is. When it went, came
+   * back or is another one, the Project is read, and that read finds what is to be watched anew (`checkFolder`,
+   * `awaitTicketsRoot`, `checkRootReplaced`); a layout that failed is asked again once the folder came. One look at a time:
+   * on a network disk it may take long.
+   */
+  private followFolder(): void {
+    const { root, folderLookMs } = this.options
+    if (folderLookMs === undefined) return
+    const look = async (before?: string | null): Promise<void> => {
+      const now = await folderIdentity(root)
+      if (this.closed) return
+      // Without a layout yet, the first read is still to come.
+      if (before !== undefined && now !== before && this.layout !== null) {
+        if (!this.layout.failed) {
+          // The branches too: what is read from a commit is not read again for a change of the folder alone.
+          this.schedule('checkout')
+          this.schedule('branches')
+        } else if (now !== null) this.retryFailedLayout()
+      }
+      this.folderTimer = setTimeout(() => void look(now), folderLookMs)
+      this.folderTimer.unref?.()
+    }
+    void look()
   }
 
   /** Asks the failed layout again after the next wait of `layoutRetryMs`, with a read; one timer at a time. */
@@ -1303,6 +1342,7 @@ export class WorkflowHub {
   /** Starts the watcher of `key` for the subscribers of `project`. */
   private start(key: string, project: Pick<HubProject, 'subscribers'>, folderFound: FolderFound = 'there'): Promise<WorkflowWatcher> {
     return WorkflowWatcher.start({
+      folderLookMs: PROJECT_FOLDER_LOOK_MS,
       ...this.options,
       root: key,
       folderFound,

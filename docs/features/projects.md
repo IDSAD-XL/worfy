@@ -344,12 +344,12 @@ answer:
 |---|---|
 | No Profile: exit code 3, no script, a Harness older than Silent mode | Full mode, with the Project root as the Workflow folder and the Tickets in `<root>/.scratch` |
 | The call failed: another exit code, a timeout, output of the wrong shape | The mode is unknown. In place of the Tickets worfy shows "worfy could not ask the Harness where the workflow of this Project lives:" and the first three lines of the reason. It asks again after 10, 30 and 60 seconds, then every 5 minutes, and needs no restart. HANDOFF and the ADRs are read from the Project root meanwhile |
-| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
+| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask, at most a minute later, reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
 
 Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
 
-**A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. The next read
-says `Project folder not found:` and the path, and worfy looks for the folder every 2 seconds. When it is back, the Project
+**A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. Within a minute
+worfy says `Project folder not found:` and the path, also when the folder was moved as a whole, and looks for the folder every 2 seconds. When it is back, the Project
 is read, and in Full mode the branches are followed again. A folder that comes back by copying may be there before its
 repository is whole: worfy then shows the Tickets of the folder and asks git again after 2, 4, 8 seconds and so on, at most
 5 minutes apart. Once git names the repository, the Project is read from it. A folder that was in no repository is not
