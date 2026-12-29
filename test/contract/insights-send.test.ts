@@ -2,7 +2,7 @@
 // of ticket 04, in one process: a server on 127.0.0.1 hands each request to the Worker over the stand-in for its database, or
 // answers as a test says. No other address is asked.
 import { timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,10 +10,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../../insights-server/src/index'
 import { LocalD1 } from '../../insights-server/test/d1'
+import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
 import { writePrivate, writeReport } from '../../src/main/insights/outbox'
 import { FIRST_SEND_MS, Insights, SEND_EVERY_MS, type InsightsOptions } from '../../src/main/insights/service'
-import { reportSchema, type OutboxReport } from '../../src/shared/insights/schema'
+import { REPORT_BYTES_MAX, reportSchema, TEXT_MAX, type OutboxReport } from '../../src/shared/insights/schema'
 import { z } from 'zod'
+import { linesOf, MAC, secretsOf, WINDOWS } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -73,6 +75,7 @@ afterEach(async () => {
   server.closeAllConnections()
   await new Promise((resolve) => server.close(resolve))
   vi.useRealTimers()
+  chmodSync(folder, 0o700)
   removeTestTree(folder)
 })
 
@@ -99,6 +102,7 @@ const waits = (over: Partial<OutboxReport> = {}): OutboxReport => {
 }
 
 let on = true
+const NOBODY: PrivateNames = { folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }
 /** The Insights of a person who was told, unless `told` says otherwise. */
 function insights({ told = true, ...over }: Partial<InsightsOptions> & { told?: boolean } = {}): Insights {
   on = true
@@ -109,6 +113,8 @@ function insights({ told = true, ...over }: Partial<InsightsOptions> & { told?: 
     platform: 'darwin',
     build: '3490',
     isOn: () => on,
+    setOn: (next) => void (on = next),
+    cleaner: () => Promise.resolve(new Cleaner(NOBODY, '/app')),
     count: () => () => undefined,
     changed: () => undefined,
     now: Date.now,
@@ -151,7 +157,7 @@ describe('a Report that waits', () => {
     expect(readFileSync(at('sent', 'last.json')).equals(Buffer.from(asked[2]!.body))).toBe(true)
     expect(made.lastSent()).toBe(asked[2]!.body)
     expect(read('answers.json')).toEqual({ v: 1, at: '2027-02-15T12:00:00.000Z', build: '3490', answer: { groups: [{ fingerprint: FINGERPRINT, state: 'known' }], diagnosis: 'off' } })
-    expect(made.state()).toEqual({ available: true, on: true, stopped: false, toTell: false, lastSent: '2027-02-15T12:00:00.000Z', install: id })
+    expect(made.state()).toEqual({ available: true, on: true, stopped: false, toTell: false, lastSent: '2027-02-15T12:00:00.000Z', refused: null, install: id })
     const { reports } = db.dump()
     expect(reports).toHaveLength(2)
     expect(warned).toEqual([])
@@ -211,7 +217,7 @@ describe('no request at all', () => {
   })
 
   it('once a later worfy has a group of fields the person was not told of', async () => {
-    writeFileSync(at('notice.json'), JSON.stringify({ v: 1, groups: ['errors', 'usage', 'code'] }))
+    writeFileSync(at('notice.json'), JSON.stringify({ v: 1, groups: ['errors', 'usage'] }))
     const made = insights({ told: false })
     waits()
     await made.send()
@@ -277,6 +283,47 @@ describe('the answers of the server', () => {
     expect(outbox()).toHaveLength(1)
   })
 
+  // A folder that takes no new file stands in for a disk that is full; Windows knows no such mode.
+  it.skipIf(process.platform === 'win32').each([
+    ['from the start on', true, []],
+    ['once the server answered', false, ['/v1/register', '/v1/report']],
+  ])('a disk that is full %s: the server is not asked for an installation every hour', async (_name, atOnce, first) => {
+    const made = insights()
+    waits({ day: '2027-02-13' })
+    const full = (): Reply => {
+      chmodSync(folder, 0o500)
+      return undefined
+    }
+    if (atOnce) full()
+    else reply = full
+    await made.send()
+    expect(asked.map(({ path }) => path)).toEqual(first)
+    for (let hour = 1; hour < 5; hour += 1) {
+      vi.setSystemTime(NOON + hour * SEND_EVERY_MS)
+      waits()
+      await made.send()
+      // After a restart too.
+      await insights().send()
+    }
+    expect(asked.filter(({ path }) => path === '/v1/register')).toHaveLength(first.length === 0 ? 0 : 1)
+    reply = () => undefined
+    chmodSync(folder, 0o700)
+    vi.setSystemTime(NOON + DAY)
+    waits({ day: '2027-02-15' })
+    await insights().send()
+    expect(outbox()).toEqual([])
+  })
+
+  it('a registration nobody answered is tried again in an hour', async () => {
+    const made = insights()
+    waits()
+    reply = () => ({ status: 503 })
+    await made.send()
+    reply = () => undefined
+    await made.send()
+    expect(asked.map(({ path }) => path)).toEqual(['/v1/register', '/v1/register', '/v1/report'])
+  })
+
   it('401: one new registration a day', async () => {
     install()
     const made = insights()
@@ -309,6 +356,16 @@ describe('the answers of the server', () => {
     expect(outbox()).toEqual([])
     expect(warned).toEqual([`the server refused the report of 2027-02-13 with ${status}: it was deleted, for sending it again would not help`])
     expect(JSON.parse(readFileSync(at('sent', 'last.json'), 'utf8'))).toMatchObject({ day: '2027-02-14' })
+    expect(open.at(-1)!.state().refused).toBeNull()
+    waits({ day: '2027-02-15' })
+    reply = () => ({ status })
+    await open.at(-1)!.send()
+    // The screen says it, after a restart too, until the server takes one again.
+    expect([open.at(-1)!.state().refused, insights().state().refused]).toEqual([{ day: '2027-02-15', status }, { day: '2027-02-15', status }])
+    waits({ day: '2027-02-15' })
+    reply = () => taken()
+    await open.at(-1)!.send()
+    expect(open.at(-1)!.state().refused).toBeNull()
   })
 
   it('429: nothing until the next day by UTC, over a restart too', async () => {
@@ -356,6 +413,20 @@ describe('the answers of the server', () => {
     next.start()
     await next.send()
     expect([asked.length, count.mock.calls.length, next.state().stopped]).toEqual([2, 2, true])
+  })
+
+  it('a field a later server adds does not stop this build: the Report is taken, and `stop` is heard', async () => {
+    const id = crypto.randomUUID()
+    const made = insights()
+    waits()
+    reply = ({ path }) =>
+      path === '/v1/register'
+        ? { status: 200, body: JSON.stringify({ id, token: TOKEN, later: 1 }) }
+        : taken({ stop: true, later: { a: 1 }, groups: [{ fingerprint: FINGERPRINT, state: 'known', later: 1 }] })
+    await made.send()
+    expect([outbox(), made.state()]).toEqual([[], expect.objectContaining({ stopped: true, install: id })])
+    expect(read('answers.json')).toMatchObject({ answer: { groups: [{ fingerprint: FINGERPRINT, state: 'known' }], stop: true } })
+    expect(insights().state().stopped).toBe(true)
   })
 
   it('the errors it wants lines of the log for are those it diagnoses itself', async () => {
@@ -433,11 +504,9 @@ describe('the switch turned off', () => {
     const id = install()
     const count = vi.fn(() => () => undefined)
     const made = insights({ count })
-    on = false
-    made.update()
+    made.turn(false)
     expect(made.state()).toMatchObject({ on: false, toTell: false, install: id })
-    on = true
-    made.update()
+    made.turn(true)
     expect(count).toHaveBeenCalledTimes(2)
     waits()
     reply = () => taken()
@@ -445,12 +514,82 @@ describe('the switch turned off', () => {
     expect(asked).toHaveLength(1)
   })
 
-  it('before the notice: there is nothing to tell', () => {
+  it('before the notice: there is nothing to tell; on again there is', () => {
     const made = insights({ told: false })
-    on = false
-    expect(made.state().toTell).toBe(false)
+    made.turn(false)
+    expect(made.state()).toMatchObject({ on: false, toTell: false })
     made.tell()
-    expect(existsSync(at('notice.json'))).toBe(false)
+    expect(read('notice.json')).toEqual({ v: 1, groups: [], refused: true })
+    made.turn(true)
+    expect(made.state()).toMatchObject({ on: true, toTell: true })
+    expect(insights({ told: false }).state()).toMatchObject({ on: true, toTell: true })
+  })
+
+  it('stays off, whatever the settings say later, until the switch is pressed', async () => {
+    insights().turn(false)
+    expect(read('notice.json')).toMatchObject({ refused: true })
+    // The file of the settings is gone, and their default is on.
+    const count = vi.fn(() => () => undefined)
+    const made = insights({ told: false, count })
+    made.start()
+    waits()
+    await made.send()
+    expect([on, made.state().on, made.state().toTell, count.mock.calls.length, asked.length]).toEqual([true, false, false, 0, 0])
+    made.turn(true)
+    expect([made.state().on, made.state().toTell, count.mock.calls.length]).toEqual([true, false, 1])
+    expect(insights({ told: false }).state().on).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('stays off in this run when the refusal could not be written, and is not on when that could not be', () => {
+    const made = insights()
+    chmodSync(folder, 0o500)
+    made.turn(false)
+    expect([on, made.state().on, warned.length]).toEqual([false, false, 1])
+    on = true
+    expect(made.state().on).toBe(false)
+    expect(() => made.turn(true)).toThrow()
+    expect(made.state().on).toBe(false)
+    chmodSync(folder, 0o700)
+    made.turn(true)
+    expect([made.state().on, read('notice.json')]).toEqual([true, { v: 1, groups: expect.any(Array) as string[] }])
+  })
+
+  it('a refusal that cannot be read is one', () => {
+    writeFileSync(at('notice.json'), JSON.stringify({ v: 1, groups: ['errors'], refused: 'perhaps' }))
+    expect(insights({ told: false }).state().on).toBe(false)
+  })
+
+  it('takes everything that was counted, also what a write left half done and what was set aside; each file by itself', async () => {
+    const made = insights()
+    waits()
+    const id = crypto.randomUUID()
+    // A folder with the name of a Report: it cannot be deleted as a file.
+    mkdirSync(at('outbox', `2027-02-14-${id}.json`))
+    const counted = ['day.json', 'merged.json', '.day.json.77.tmp', '.merged.json.77.tmp', 'day.json.unreadable-2027-02-14T01-02-03-004Z', 'merged.json.unreadable-2027-02-14T01-02-03-004Z-1', join('outbox', `.2027-02-14-${id}.json.77.tmp`), join('outbox', `2027-02-13-${id}.json.unreadable-2027-02-14T01-02-03-004Z`)]
+    const kept = ['install.json', 'day.json.txt', 'notes.txt', join('outbox', 'notes.txt')]
+    for (const name of [...counted, ...kept]) writeFileSync(at(name), '{}')
+    made.turn(false)
+    expect(counted.filter((name) => existsSync(at(name)))).toEqual([])
+    expect(kept.filter((name) => existsSync(at(name)))).toEqual(kept)
+    expect(outbox().filter((name) => name.endsWith('.json'))).toHaveLength(1)
+    expect(warned).toEqual([expect.stringContaining('could not be deleted')])
+  })
+
+  it('and on again: a Report that could not be deleted is not sent in this run', async () => {
+    install()
+    const made = insights()
+    const { day, id } = waits()
+    const file = at('outbox', `${day}-${id}.json`)
+    const text = readFileSync(file, 'utf8')
+    // Busy, as a file may be on Windows: a folder of its name stands in for it.
+    rmSync(file)
+    mkdirSync(file)
+    made.turn(false)
+    rmdirSync(file)
+    writeFileSync(file, text)
+    made.turn(true)
+    await made.send()
+    expect([asked, outbox()]).toEqual([[], []])
   })
 })
 
@@ -465,4 +604,62 @@ it('the quit cuts the request off, and the file waits for the next start', async
   await sending
   expect(outbox()).toHaveLength(1)
   expect(warned).toEqual([])
+})
+
+describe('the texts of a Report that waits', () => {
+  const texts = (template: string, examples: string[], context?: string[]): Partial<OutboxReport> => ({ errors: [{ ...report().errors[0]!, label: 'git', template, examples, ...(context === undefined ? {} : { context }) }] })
+  const sent = () => reportSchema.parse(JSON.parse(asked.at(-1)!.body)).errors[0]!
+
+  it('are cleaned once more by the names known as it goes; last.json has what went', async () => {
+    install()
+    waits(texts('Velvet Lantern could not be read <n> times', ['[git] Velvet Lantern could not be read 3 times'], ['2027-02-14T12:00:00.000Z 3522 error [git] Velvet Lantern could not be read 3 times', '  in feature/lantern-checkout']))
+    reply = () => taken()
+    const made = insights({ cleaner: () => Promise.resolve(new Cleaner(MAC.names, MAC.app)) })
+    await made.send()
+    expect(sent()).toMatchObject({
+      fingerprint: FINGERPRINT,
+      template: '<project> could not be read <n> times',
+      examples: ['[git] <project> could not be read 3 times'],
+      context: ['2027-02-14T12:00:00.000Z 3522 error [git] <project> could not be read 3 times', '  in <branch>'],
+    })
+    expect(made.lastSent()).toBe(asked[0]!.body)
+  })
+
+  it('stay as they are when they were clean, whatever stands in them', async () => {
+    install()
+    reply = () => taken()
+    for (const person of [MAC, WINDOWS]) {
+      const cleaner = new Cleaner(person.names, person.app)
+      const lines = linesOf(person).map((line) => cleaner.clean(line.replace(/^\[[^\]]+\] /, '')).text.split('\n')[0]!.slice(0, TEXT_MAX - 60))
+      for (let index = 0; index < lines.length; index += 3) {
+        const some = lines.slice(index, index + 3)
+        waits(texts(some[0]!, some.map((line) => `[git] ${line}`), some.map((line) => `2027-02-14T12:00:00.000Z 3522 error [git] ${line}`)))
+        await insights({ cleaner: () => Promise.resolve(cleaner) }).send()
+        expect(sent().examples).toEqual(some.map((line) => `[git] ${line}`))
+        expect(sent().context).toEqual(some.map((line) => `2027-02-14T12:00:00.000Z 3522 error [git] ${line}`))
+      }
+      for (const secret of secretsOf(person)) expect(asked.map(({ body }) => body).join('\n'), secret).not.toContain(secret)
+    }
+  })
+
+  it('grow no Report over the size the server takes', async () => {
+    install()
+    reply = () => taken()
+    const group = report().errors[0]!
+    const line = 'velvet '.repeat(40)
+    waits({ errors: Array.from({ length: 50 }, (_, index) => ({ ...group, count: index + 1, fingerprint: index.toString(16).padStart(16, '0'), template: line, examples: [line, line, line], context: [line] })) })
+    await insights({ cleaner: () => Promise.resolve(new Cleaner({ ...NOBODY, names: { ...NOBODY.names, project: ['velvet'] } }, '/app')) }).send()
+    expect(asked).toHaveLength(1)
+    expect(Buffer.byteLength(asked[0]!.body)).toBeLessThanOrEqual(REPORT_BYTES_MAX)
+    expect(asked[0]!.body).not.toContain('velvet')
+    expect(Math.max(...sent().examples.map(({ length }) => length))).toBeLessThanOrEqual(TEXT_MAX)
+  })
+
+  it('wait while the names cannot be read', async () => {
+    install()
+    waits()
+    const made = insights({ cleaner: () => Promise.reject(new Error('git did not name the branches of a Project')) })
+    await made.send()
+    expect([asked, outbox().length, warned]).toEqual([[], 1, ['the reports wait: git did not name the branches of a Project']])
+  })
 })

@@ -7,7 +7,7 @@ const available = (): boolean => useInsights.getState().state?.available === tru
 export const reportRows = {
   reports: {
     label: 'Send daily reports',
-    description: 'Once a day worfy sends its developer errors of worfy with a few cleaned lines of its log, which features you used, and how many lines of code were merged. Off, worfy counts none of it, and what was not sent yet is deleted.',
+    description: 'Once a day worfy sends its developer errors of worfy with a few cleaned lines of its log, which features you used and how often, how many lines of code, branches and tickets were merged, the build of worfy, your system, and a random ID. Off, worfy counts none of it, and what was not sent yet is deleted.',
     words: 'telemetry analytics statistics privacy errors crash',
   },
   last: { label: 'Last report', words: 'show what was sent telemetry privacy', available },

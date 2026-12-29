@@ -2,10 +2,8 @@
 // a window that shows it, and the id of this installation. While worfy has no address to send to, only the switch is there,
 // off, and it says why.
 import { useEffect, useId, useState } from 'react'
-import { insightsOf } from '../../shared/settings/app-settings'
 import { invoke, readableReason } from '../ipc'
 import { SettingRow, SettingSwitch } from '../settings/controls'
-import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
@@ -70,7 +68,6 @@ function LastReport({ report, onClose }: { report: string; onClose: () => void }
 export function DailyReports() {
   useEffect(followInsights, [])
   const state = useInsights((store) => store.state)
-  const on = useAppSettings(insightsOf)
   const [problem, setProblem] = useState<string>()
   const [report, setReport] = useState<string>()
   const here = state?.available === true
@@ -90,7 +87,7 @@ export function DailyReports() {
           <>
             {reportRows.reports.description}
             {state !== null && !here ? <span className="w-insights-line">This worfy has no address to send reports to, so it counts and sends nothing.</span> : null}
-            {here && on && state.stopped ? <span className="w-insights-line">The developer asked this build to count and send nothing more. The next build starts again.</span> : null}
+            {here && state.on && state.stopped ? <span className="w-insights-line">The developer asked this build to count and send nothing more. The next build starts again.</span> : null}
             {problem === undefined ? null : (
               <span className="w-insights-line" role="alert">
                 {problem}
@@ -103,15 +100,28 @@ export function DailyReports() {
       >
         <SettingSwitch
           label={reportRows.reports.label}
-          checked={here && on}
+          checked={here && state.on}
           disabled={!here}
-          onChange={(next) => void setAppSettings({ insights: next }).then((reason) => setProblem(reason === undefined ? undefined : `Not saved: ${reason}`))}
+          onChange={(next) => void invoke('insights.turn', next).then((result) => setProblem(result.ok ? undefined : `Not saved: ${readableReason(result.error)}`))}
           testId="settings-insights"
         />
       </SettingRow>
       {here ? (
         <>
-          <SettingRow row={reportRows.last} description={state.lastSent === null ? 'Nothing sent yet' : `Last sent: ${dateOf(state.lastSent)}`} testId="settings-insights-last">
+          <SettingRow
+            row={reportRows.last}
+            description={
+              <>
+                {state.lastSent === null ? 'Nothing sent yet' : `Last sent: ${dateOf(state.lastSent)}`}
+                {state.refused === null ? null : (
+                  <span className="w-insights-line">
+                    The server refused the report of {state.refused.day} ({state.refused.status}). It was sent and then deleted here.
+                  </span>
+                )}
+              </>
+            }
+            testId="settings-insights-last"
+          >
             <Button onClick={show} disabled={state.lastSent === null}>
               Show what was sent
             </Button>

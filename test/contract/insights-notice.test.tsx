@@ -25,6 +25,7 @@ interface Main {
   told: () => string[]
   toldOf: (groups: string[]) => void
   setOn: (on: boolean) => void
+  full: (is: boolean) => void
   stop: () => void
 }
 
@@ -97,17 +98,18 @@ const notices = () => screen.queryAllByTestId('insights-notice')
 const button = (name: string) => screen.getByRole('button', { name })
 
 describe('the notice', () => {
-  it('has the words of the spec, a phrase for each group of fields', async () => {
+  it('says what goes, a phrase for each group of fields, and nothing of what worfy does not send yet', async () => {
     await startMain()
     await openWindow(1)
     const [notice] = notices()
     expect(within(notice!).getByRole('heading').textContent).toBe('worfy now reports its own errors')
     expect([...notice!.querySelectorAll('p')].map((each) => each.textContent)).toEqual([
-      'Once a day worfy sends its developer: errors of worfy with a few cleaned lines of its log, which features you used, and how many lines of code were merged.',
-      "If an error is new, Claude looks for its cause: on this computer, with a little of your Claude limits, or on the developer's server. worfy sends what it finds.",
+      'Once a day worfy sends its developer: errors of worfy with a few cleaned lines of its log, which features you used and how often, and how many lines of code, branches and tickets were merged.',
+      'With them go the build of worfy, your system, and a random ID of this installation.',
       'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
     ])
     for (const group of NOTICE_GROUPS) expect(NOTICE_TEXT.join('\n'), group).toContain(NOTICE_PHRASES[group])
+    expect(NOTICE_TEXT.join('\n')).not.toMatch(/claude|cause/i)
   })
 
   it('stands in one of two windows, stays there once the person was told, and does not come again', async () => {
@@ -147,6 +149,52 @@ describe('the notice', () => {
     expect(main.told()).toEqual([])
     await pass(1_100)
     expect(main.told()).toEqual(NOTICE_GROUPS)
+  })
+
+  it('goes to another window when the first went behind before it was seen, and is not told by a window behind that heard no blur', async () => {
+    await startMain()
+    await openWindow(1)
+    await pass(2_000)
+    // The focus was in a frame of the page: leaving worfy from there tells the page nothing.
+    front.mockReturnValue(false)
+    await pass(60_000)
+    expect([main.told(), notices().length]).toEqual([[], 0])
+    front.mockReturnValue(true)
+    await openWindow(2)
+    expect(notices()).toHaveLength(1)
+    await pass(3_100)
+    expect(main.told()).toEqual(NOTICE_GROUPS)
+  })
+
+  it('that was given back is offered to the windows that asked too early; nobody else can give it back', async () => {
+    await startMain()
+    const [first, second] = [main.window(1), main.window(2)]
+    const heard = vi.fn()
+    second.follow(heard)
+    const tell = async (window: MainWindow, asks: boolean) => ((await window.invoke('insights.tell', asks)) as { value?: boolean }).value
+    expect([await tell(first, true), await tell(second, true), await tell(second, false), await tell(second, true)]).toEqual([true, false, false, false])
+    expect(heard).not.toHaveBeenCalled()
+    expect(await tell(first, false)).toBe(false)
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(await tell(second, true)).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('comes back in this run when the disk did not take that the person was told', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    vi.spyOn(console, 'warn').mockReturnValue()
+    await startMain()
+    await openWindow(1)
+    main.full(true)
+    fireEvent.click(button('Got it'))
+    await pass(60_000)
+    expect([main.told(), notices().length]).toEqual([[], 0])
+    main.full(false)
+    fireEvent.focus(window)
+    await pass(0)
+    expect(notices()).toHaveLength(1)
+    fireEvent.click(button('Got it'))
+    await pass(0)
+    expect([main.told(), notices().length]).toEqual([NOTICE_GROUPS, 0])
   })
 
   it('goes to another window when the first was closed or loads anew before it was seen', async () => {
@@ -196,7 +244,7 @@ describe('the notice', () => {
 
   it('comes again when a later worfy sends a new group of fields', async () => {
     await startMain()
-    main.toldOf(['errors', 'usage', 'code'])
+    main.toldOf(['errors', 'usage'])
     main.start()
     await openWindow(1)
     expect(notices()).toHaveLength(1)

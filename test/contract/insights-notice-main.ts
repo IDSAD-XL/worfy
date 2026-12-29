@@ -1,10 +1,11 @@
 // Main's side of insights-notice.test.tsx (worfy-insights ticket 05): the real Insights over a folder of its own and the real
 // handlers of the `insights` domain, for several windows. The types of the web tests do not follow main's code, so the test
 // imports this file by a name that is no literal.
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
+import { Cleaner } from '../../src/main/insights/clean'
 import { Insights } from '../../src/main/insights/service'
 import { insightsHandlers } from '../../src/main/ipc/insights'
 import { registerIpc } from '../../src/main/ipc/index'
@@ -29,6 +30,8 @@ export async function insightsNoticeMain({ available = true } = {}) {
       platform: 'darwin',
       build: '1',
       isOn: () => setting.on,
+      setOn: (on) => void (setting.on = on),
+      cleaner: () => Promise.resolve(new Cleaner({ folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }, '/app')),
       count: () => () => undefined,
       changed: () => heard.forEach((listener) => listener(made.state())),
     })
@@ -69,12 +72,12 @@ export async function insightsNoticeMain({ available = true } = {}) {
     told: (): string[] => (existsSync(join(folder, 'notice.json')) ? (JSON.parse(readFileSync(join(folder, 'notice.json'), 'utf8')) as { groups: string[] }).groups : []),
     /** As an earlier worfy left it, which knew only `groups`. */
     toldOf: (groups: string[]) => writeFileSync(join(folder, 'notice.json'), JSON.stringify({ v: 1, groups })),
-    setOn: (on: boolean) => {
-      setting.on = on
-      insights?.update()
-    },
+    setOn: (on: boolean) => insights?.turn(on),
+    /** The folder takes no new file, as on a full disk. */
+    full: (is: boolean) => chmodSync(folder, is ? 0o500 : 0o700),
     stop: () => {
       insights?.stop()
+      if (existsSync(folder)) chmodSync(folder, 0o700)
       removeTestTree(folder)
     },
   }

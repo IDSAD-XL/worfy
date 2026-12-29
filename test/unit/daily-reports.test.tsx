@@ -4,31 +4,28 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
-import { defaultAppSettings, type AppSettingsPatch } from '../../src/shared/settings/app-settings'
 import { ms } from '../time-scale'
 
 const INSTALL = '33333333-3333-4333-8333-333333333333'
-const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', install: INSTALL }
+const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', refused: null, install: INSTALL }
 /** The bytes as they went: on one line. */
 const REPORT = '{"v":1,"day":"2026-11-30","errors":[]}'
 
-let patches: AppSettingsPatch[]
+let turned: unknown[]
 let copied: string[]
 let tellState: (state: InsightsState) => void
 
 function preload(state: InsightsState, { report = REPORT as string | null, saved = true } = {}): void {
-  patches = []
-  let settings = { ...defaultAppSettings(), revision: 1 }
+  turned = []
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       if (channel === 'insights.state') return Promise.resolve({ ok: true, value: state })
       if (channel === 'insights.lastReport') return Promise.resolve({ ok: true, value: report })
-      if (channel === 'appSettings.get') return Promise.resolve({ ok: true, value: settings })
-      if (channel === 'appSettings.set') {
-        patches.push(input as AppSettingsPatch)
+      if (channel === 'insights.turn') {
+        turned.push(input)
         if (!saved) return Promise.resolve({ ok: false, error: 'the disk is full' })
-        settings = { ...settings, ...(input as { insights: boolean }), revision: settings.revision + 1 }
-        return Promise.resolve({ ok: true, value: settings })
+        tellState({ ...state, on: input as boolean })
+        return Promise.resolve({ ok: true, value: undefined })
       }
       return Promise.resolve({ ok: false, error: `no ${channel} here` })
     },
@@ -75,7 +72,7 @@ describe('the daily Reports in Settings', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
     await settle()
-    expect(patches).toEqual([{ insights: false }, { insights: true }])
+    expect(turned).toEqual([false, true])
   })
 
   it('a change that was not saved says why', async () => {
@@ -125,10 +122,26 @@ describe('the daily Reports in Settings', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
     await settle()
-    expect(patches).toEqual([])
+    expect(turned).toEqual([])
     expect(text('settings-insights-row')).toContain('This worfy has no address to send reports to, so it counts and sends nothing.')
     expect(screen.queryByTestId('settings-insights-last')).toBeNull()
     expect(screen.queryByTestId('settings-insights-install')).toBeNull()
+  })
+
+  it('is off as main says, whatever the settings say', async () => {
+    // A refusal that outlived the settings: their default is on.
+    preload({ ...SENT, on: false })
+    await mount()
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('says that the server refused a Report', async () => {
+    preload({ ...SENT, lastSent: null, refused: { day: '2026-11-30', status: 413 } })
+    await mount()
+    expect(text('settings-insights-last')).toContain('Nothing sent yet')
+    expect(text('settings-insights-last')).toContain('The server refused the report of 2026-11-30 (413). It was sent and then deleted here.')
+    act(() => tellState(SENT))
+    expect(text('settings-insights-last')).not.toContain('refused')
   })
 
   it('says that the developer asked this build to stop', async () => {

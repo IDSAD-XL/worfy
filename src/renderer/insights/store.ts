@@ -1,9 +1,10 @@
 // The window's side of the daily Reports (worfy-insights ticket 05; ADR-0130, point 6): what main says of them, and whether
 // this window shows the notice that comes before the first one (InsightsNotice.tsx).
 //
-// Main gives the notice to one window: the first in front that asks (`insights.tell`). It waits for First run, which has the
-// same text of its own. The person counts as told once either stood for NOTICE_SEEN_MS in a window in front, or its button was
-// pressed. The channels are `local`: a window on a Project of a Linked machine speaks of its own Machine.
+// Main gives the notice to one window: the first in front that asks (`insights.tell`), which gives it back when it goes behind
+// before the person was told. It waits for First run, which has the same text of its own. The person counts as told once either
+// stood for NOTICE_SEEN_MS in a window in front, or its button was pressed; when main could not write that down, the notice
+// comes back as a window comes in front again. The channels are `local`: a window on a Project of a Linked machine speaks of its own Machine.
 import { useEffect, useEffectEvent } from 'react'
 import { create } from 'zustand'
 import type { InsightsState } from '../../shared/ipc/insights'
@@ -14,8 +15,8 @@ import { useFirstRun } from '../shell/first-run-store'
 interface InsightsStore {
   /** Null until main has answered. */
   state: InsightsState | null
-  /** `closed`: by the person, so it does not come back in this window, whatever main could save. */
-  notice: 'none' | 'shown' | 'closed'
+  /** `closed`: by the person. `later`: closed, but main could not save it: it is asked for when the window comes in front again. */
+  notice: 'none' | 'shown' | 'closed' | 'later'
 }
 
 export const useInsights = create<InsightsStore>(() => ({ state: null, notice: 'none' }))
@@ -41,35 +42,59 @@ export function followInsights(): void {
 function tellMain(): void {
   if (useInsights.getState().state?.toTell !== true) return
   void invoke('insights.told').then((result) => {
-    if (!result.ok) console.error('insights.told failed:', result.error)
+    if (result.ok) return
+    console.error('insights.told failed:', result.error)
+    if (useInsights.getState().notice === 'closed') useInsights.setState({ notice: 'later' })
   })
 }
 
 export function closeNotice(): void {
-  tellMain()
   useInsights.setState({ notice: 'closed' })
+  tellMain()
+}
+
+/** The window went behind before the person was told: another one may show the notice. */
+function giveBack(): void {
+  if (useInsights.getState().state?.toTell !== true) return
+  useInsights.setState({ notice: 'none' })
+  void invoke('insights.tell', false)
 }
 
 /** First run told the person: the notice has nothing left to say. */
 export const toldInFirstRun = closeNotice
 
-/** Calls `seen` once `shown` held for NOTICE_SEEN_MS in one go while the window was in front. */
-export function useSeen(shown: boolean, seen: () => void): void {
+const inFront = (): boolean => document.hasFocus() && document.visibilityState === 'visible'
+
+/** How often a window that shows the notice looks whether it is in front: a page is not always told that worfy went behind. */
+const LOOK_MS = 500
+
+/** Calls `seen` once `shown` held for NOTICE_SEEN_MS in one go while the window was in front, `behind` when it is not in front. */
+export function useSeen(shown: boolean, seen: () => void, behind?: () => void): void {
   const onSeen = useEffectEvent(seen)
+  const onBehind = useEffectEvent(() => behind?.())
   useEffect(() => {
     if (!shown) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    let held = 0
     const look = (): void => {
       clearTimeout(timer)
-      if (document.hasFocus() && document.visibilityState === 'visible') timer = setTimeout(() => onSeen(), NOTICE_SEEN_MS)
+      if (!inFront()) {
+        held = 0
+        onBehind()
+      } else if (held === NOTICE_SEEN_MS) {
+        // Once: when main could not save it, the button tries again, and so does the next time in front.
+        onSeen()
+      }
+      timer = setTimeout(() => {
+        held += LOOK_MS
+        look()
+      }, LOOK_MS)
     }
     look()
-    window.addEventListener('focus', look)
     window.addEventListener('blur', look)
     document.addEventListener('visibilitychange', look)
     return () => {
       clearTimeout(timer)
-      window.removeEventListener('focus', look)
       window.removeEventListener('blur', look)
       document.removeEventListener('visibilitychange', look)
     }
@@ -82,20 +107,23 @@ export function useInsightsNotice(): boolean {
   const state = useInsights((store) => store.state)
   const notice = useInsights((store) => store.notice)
   const firstRun = useFirstRun((store) => store.starting || store.open)
-  const asks = state?.toTell === true && notice === 'none' && !firstRun
+  const asks = state?.toTell === true && (notice === 'none' || notice === 'later') && !firstRun
+  // Each word of main asks again: another window may have given the notice back.
   useEffect(() => {
     if (!asks) return
     const ask = (): void => {
-      if (!document.hasFocus()) return
-      void invoke('insights.tell').then((result) => {
-        if (result.ok && result.value && useInsights.getState().notice === 'none') useInsights.setState({ notice: 'shown' })
+      if (!inFront()) return
+      void invoke('insights.tell', true).then((result) => {
+        const now = useInsights.getState().notice
+        if (result.ok && result.value && (now === 'none' || now === 'later')) useInsights.setState({ notice: 'shown' })
       })
     }
-    ask()
+    if (notice === 'none') ask()
     window.addEventListener('focus', ask)
     return () => window.removeEventListener('focus', ask)
-  }, [asks])
+  }, [asks, notice, state])
   const shown = notice === 'shown' && !firstRun && state?.on === true
-  useSeen(shown, tellMain)
+  // Once the person was told, nothing is asked of the clock any more.
+  useSeen(shown && state.toTell, tellMain, giveBack)
   return shown
 }

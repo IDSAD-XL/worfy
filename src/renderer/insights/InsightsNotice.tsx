@@ -50,7 +50,8 @@ export function FirstRunInsights() {
   const titleId = useId()
   useEffect(followInsights, [])
   const shown = useInsights(({ state }) => state?.available === true && state.on)
-  useSeen(shown, toldInFirstRun)
+  const toTell = useInsights(({ state }) => state?.toTell === true)
+  useSeen(shown && toTell, toldInFirstRun)
   if (!shown) return null
   return (
     <section className="w-insights-first-run" aria-labelledby={titleId} data-testid="first-run-insights">

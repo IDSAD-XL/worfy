@@ -84,6 +84,16 @@ describe('a merged pull request', () => {
     expect(pullsOf(counted)).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0])
   })
 
+  it('that comes after a clock was put back counts, though the last one was looked for in the future', async () => {
+    const at = (day: string, hour: string) => ({ now: () => Date.parse(`${day}T${hour}:00:00Z`) })
+    await merged(() => [], at(DAYS[4]!, '13')).count(DAYS.slice(4, 5), Date.parse(`${DAYS[4]}T12:00:00Z`))
+    const early = merged(() => [], at(DAYS[1]!, '09'))
+    await early.count(DAYS.slice(0, 1))
+    const counted = merged(() => [pull(1, DAYS[1]!)], at(DAYS[2]!, '00'))
+    await counted.count(DAYS.slice(1, 2))
+    expect(pullsOf(counted)).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0])
+  })
+
   it('writes nothing once the reports were turned off, though the count still runs', async () => {
     let answer = (): void => undefined
     const counted = merged(() => [pull(1, DAYS[0]!)], { branches: () => new Promise((resolve) => (answer = () => resolve(new Map([['sale/1', true]])))) })

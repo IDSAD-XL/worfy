@@ -115,20 +115,18 @@ export const diagnosisSchema = z.strictObject({
 })
 export type Diagnosis = z.infer<typeof diagnosisSchema>
 
+const answerGroupSchema = z.strictObject({
+  fingerprint: fingerprintSchema,
+  state: z.enum(['new', 'known', 'fixed']),
+  /** The number of the first build with the fix. */
+  fixedIn: z.int().positive().optional(),
+  tellUsers: z.string().min(1).max(120).optional(),
+  diagnose: z.boolean().optional(),
+})
+
 /** What the server answers to a Report. */
 export const answerSchema = z.strictObject({
-  groups: z
-    .array(
-      z.strictObject({
-        fingerprint: fingerprintSchema,
-        state: z.enum(['new', 'known', 'fixed']),
-        /** The number of the first build with the fix. */
-        fixedIn: z.int().positive().optional(),
-        tellUsers: z.string().min(1).max(120).optional(),
-        diagnose: z.boolean().optional(),
-      }),
-    )
-    .max(ERRORS_MAX),
+  groups: z.array(answerGroupSchema).max(ERRORS_MAX),
   diagnosis: z.enum(['local', 'server', 'off']),
   stop: z.boolean().optional(),
 })
@@ -137,3 +135,10 @@ export type Answer = z.infer<typeof answerSchema>
 /** What the server answers to a new installation. */
 export const registerAnswerSchema = z.strictObject({ id, token: z.string().min(16).max(200) })
 export type RegisterAnswer = z.infer<typeof registerAnswerSchema>
+
+/**
+ * The two answers as a worfy reads them: a field it does not know is dropped, for the server may be newer. The one object here
+ * that is not strict, and it leaves no computer. A new value of `state` or `diagnosis` would still be no answer to an older build.
+ */
+export const answerReadSchema = z.object({ ...answerSchema.shape, groups: z.array(z.object(answerGroupSchema.shape)).max(ERRORS_MAX) })
+export const registerAnswerReadSchema = z.object(registerAnswerSchema.shape)

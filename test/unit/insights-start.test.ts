@@ -1,13 +1,13 @@
 // The start of the daily Report (src/main/insights/index.ts) and the names it hides (names.ts), worfy-insights ticket 02:
 // nothing without the address of a server, nothing over the network, and a name that could not be read stops the texts.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner } from '../../src/main/insights/clean'
-import { collectInsights, onInsightsChange, startInsights } from '../../src/main/insights'
+import { appInsights, collectInsights, onInsightsChange, startInsights } from '../../src/main/insights'
 import { findAddress, INSIGHTS_URL, insightsAddress } from '../../src/main/insights/address'
 import { countUse } from '../../src/main/insights/usage/count'
 import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
@@ -123,12 +123,58 @@ describe('without the address of a server', () => {
     startInsights()()
     expect([heard.log, existsSync(day())]).toEqual([1, false])
     const again = startInsights()
-    heard.settings!.set({ insights: true })
+    appInsights()!.turn(true)
     expect(heard.log).toBe(2)
     again()
     expect(existsSync(day())).toBe(true)
     deaf()
-    expect(states).toEqual([true, false, false, false, true])
+    expect([states.slice(0, 3), new Set(states.slice(3, -1)), states.at(-1)]).toEqual([[true, false, false], new Set([false]), true])
+  })
+
+  it.each<[string, () => void]>([
+    ['cut off', () => writeFileSync(join(root, 'app-settings.json'), '{"insights":')],
+    ['refused by the system', () => {
+      rmSync(join(root, 'app-settings.json'))
+      mkdirSync(join(root, 'app-settings.json'))
+    }],
+    ['put back as it was before', () => writeFileSync(join(root, 'app-settings.json'), '{"insights":true}')],
+  ])('and the switch the person turned off stays off when the file of the settings is %s, until the person presses it', async (_name, spoil) => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    told()
+    const stop = startInsights()
+    appInsights()!.turn(false)
+    expect(heard.settings!.get().insights).toBe(false)
+    stop()
+    spoil()
+    heard.settings = new AppSettingsStore(join(root, 'app-settings.json'))
+    expect(heard.settings.get().insights).not.toBe(false)
+    const again = startInsights()
+    expect([appInsights()!.state().on, appInsights()!.state().toTell, heard.log]).toEqual([false, false, 1])
+    if (_name === 'refused by the system') {
+      expect(() => appInsights()!.turn(true)).toThrow('the change was not saved')
+      expect([appInsights()!.state().on, heard.log]).toEqual([false, 1])
+      again()
+      return
+    }
+    // Not by any other writer of the settings.
+    heard.settings.set({ insights: true })
+    expect([appInsights()!.state().on, heard.log]).toEqual([false, 1])
+    appInsights()!.turn(true)
+    expect([appInsights()!.state().on, heard.log]).toEqual([true, 2])
+    again()
+    startInsights()()
+    expect(heard.log).toBe(3)
+  })
+
+  it('and a refusal made anywhere else than at the switch is kept the same', () => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    told()
+    const stop = startInsights()
+    heard.settings!.set({ insights: false })
+    stop()
+    heard.settings = new AppSettingsStore(join(root, 'none.json'))
+    startInsights()()
+    expect(heard.log).toBe(1)
   })
 
   it('and the name of a Project that was added and removed meanwhile is hidden', async () => {
@@ -154,6 +200,9 @@ describe('without the address of a server', () => {
     [true, '0.4.0+2f35685', 'http://localhost:8787', true],
     [true, '0.4.0+2f35685.dirty', 'https://insights.example.com', false],
     [true, '0.4.0+2f35685.dirty', 'http://localhost:8787', true],
+    // No commit in its version: nobody can say which code it is.
+    [true, '0.4.0', 'https://insights.example.com', false],
+    [true, '0.4.0', 'http://localhost:8787', true],
     [false, '0.4.0', 'https://insights.example.com', false],
     [false, '0.4.0', 'https://localhost.example.com', false],
     [false, '0.4.0', 'http://127.0.0.1:8787', true],

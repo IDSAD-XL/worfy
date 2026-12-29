@@ -26,6 +26,7 @@ import { appSettingsStore } from '../settings/store'
 import { dataRoot, diagnosticsDir } from '../storage/paths'
 import { claudeHomes, codexHomes } from '../storage/vendor-homes'
 import { findAddress } from './address'
+import { Cleaner, type PrivateNames } from './clean'
 import { Collector, type CollectorOptions } from './collect'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
@@ -64,6 +65,8 @@ export function collectInsights(options: CollectorOptions, sources: Sources = { 
   }
 }
 
+const projects = (): readonly { id: string; name: string; path: string }[] => projectStore().list()
+
 /** The Vendors that have a home folder here, whatever account it belongs to. */
 async function vendorsHere(): Promise<OutboxReport['app']['vendors']> {
   const [claude, codex] = await Promise.all([claudeHomes(), codexHomes()])
@@ -83,11 +86,18 @@ function appOfReport(version: string): OutboxReport['app'] {
   }
 }
 
-/** Counts the errors of this worfy into `folder`, for the server that wants the lines around those `wantContext` names. */
-function countHere(folder: string, about: OutboxReport['app'], wantContext: () => readonly string[]): EndCount {
+interface NamesHere {
+  /** Hears of each Project as it comes into the list; answers its end. */
+  follow(): () => void
+  read(): Promise<PrivateNames>
+  /** The same at once, for the quit. */
+  readNow(): PrivateNames
+}
+
+/** The names of this computer; `about` learns the Vendors with them. What was known once stays known until worfy quits. */
+function namesHere(about: OutboxReport['app']): NamesHere {
   const known = new KnownNames()
   let epics: readonly string[] = []
-  const projects = (): readonly { id: string; name: string; path: string }[] => projectStore().list()
   const sources: NameSources = {
     projects,
     ownWords: (projectId) => appMaskingStore().words(projectId),
@@ -101,27 +111,38 @@ function countHere(folder: string, about: OutboxReport['app'], wantContext: () =
   const learn = (): void => {
     for (const project of projects()) known.addProject(project)
   }
-  learn()
-  const forget = projectStore().onChange(learn)
-  const stop = collectInsights({
-    folder,
-    diagnostics: diagnosticsDir(),
-    processGone: processGoneLogPath(),
-    appFolder: app.getAppPath(),
-    app: () => about,
-    names: async () => {
+  return {
+    follow: () => {
+      learn()
+      return projectStore().onChange(learn)
+    },
+    read: async () => {
       // Only of the Projects worfy watches now: of the others it writes no Epic, and names.ts looks at their folders.
       const models = await Promise.all(projects().map(({ path }) => workflowHub.model(path)))
       epics = models.flatMap((model) => model?.epics.map((each) => each.epic) ?? [])
       about.vendors = await vendorsHere()
       return known.add(await readNames(sources))
     },
-    namesNow: () => known.add(readNamesNow(sources)),
+    readNow: () => known.add(readNamesNow(sources)),
+  }
+}
+
+/** Counts the errors of this worfy into `folder`, for the server that wants the lines around those `wantContext` names. */
+function countHere(folder: string, about: OutboxReport['app'], names: NamesHere, wantContext: () => readonly string[]): EndCount {
+  const unfollow = names.follow()
+  const stop = collectInsights({
+    folder,
+    diagnostics: diagnosticsDir(),
+    processGone: processGoneLogPath(),
+    appFolder: app.getAppPath(),
+    app: () => about,
+    names: () => names.read(),
+    namesNow: () => names.readNow(),
     wantContext,
     merged: appMergedLines(folder, projects),
   })
   return (drop) => {
-    forget()
+    unfollow()
     stop(drop)
   }
 }
@@ -149,6 +170,7 @@ export function startInsights(): () => void {
     const folder = join(dataRoot(), 'insights')
     const about = appOfReport(version)
     const settings = appSettingsStore()
+    const names = namesHere(about)
     const insights = new Insights({
       folder,
       address,
@@ -156,7 +178,9 @@ export function startInsights(): () => void {
       platform: about.platform,
       build: about.build === null ? version : String(about.build),
       isOn: () => insightsOf(settings.get()),
-      count: () => countHere(folder, about, () => insights.wantContext()),
+      setOn: (on) => void settings.set({ insights: on }),
+      cleaner: async () => new Cleaner(await names.read(), app.getAppPath()),
+      count: () => countHere(folder, about, names, () => insights.wantContext()),
       changed: () => listeners.forEach((listener) => listener(insights.state())),
     })
     let on = insightsOf(settings.get())

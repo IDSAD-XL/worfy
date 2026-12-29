@@ -10,7 +10,7 @@ import { eventChannel, invokeChannel } from './channels'
 export const insightsStateSchema = z.object({
   /** Whether this worfy has the address of a server. Without it nothing is counted, shown or sent, and the switch is off. */
   available: z.boolean(),
-  /** The switch «Send daily reports». */
+  /** The switch «Send daily reports», as it holds: a refusal of the person outlives the settings (src/main/insights/service.ts). */
   on: z.boolean(),
   /** The server asked this build to count and send nothing more. */
   stopped: z.boolean(),
@@ -18,6 +18,8 @@ export const insightsStateSchema = z.object({
   toTell: z.boolean(),
   /** When the server took the last Report. */
   lastSent: z.iso.datetime().nullable(),
+  /** The Report the server refused since, and the status it answered with: it was deleted. */
+  refused: z.object({ day: z.iso.date(), status: z.int() }).nullable(),
   /** The random id the server gave this installation. */
   install: z.uuid().nullable(),
 })
@@ -25,8 +27,14 @@ export type InsightsState = z.infer<typeof insightsStateSchema>
 
 export const insightsState = invokeChannel('insights.state', z.void(), insightsStateSchema, 'local')
 
-/** A window in front asks to show the notice; false when there is none to show or another window has it. */
-export const insightsTell = invokeChannel('insights.tell', z.void(), z.boolean(), 'local')
+/** The person pressed the switch. The one way to turn the reports on again: the settings alone do not. */
+export const insightsTurn = invokeChannel('insights.turn', z.boolean(), z.void(), 'local')
+
+/**
+ * True: a window in front asks to show the notice; the answer is false when there is none to show or another window has it.
+ * False: the window has it no more, for it went behind before the person had seen it; another one may ask then.
+ */
+export const insightsTell = invokeChannel('insights.tell', z.boolean(), z.boolean(), 'local')
 
 /** The person has seen the notice in the calling window, or answered it: from now on the Reports are counted and sent. */
 export const insightsTold = invokeChannel('insights.told', z.void(), z.void(), 'local')
@@ -39,6 +47,7 @@ export const insightsChanged = eventChannel('insights.changed', insightsStateSch
 declare module './channels' {
   interface IpcContract {
     'insights.state': typeof insightsState
+    'insights.turn': typeof insightsTurn
     'insights.tell': typeof insightsTell
     'insights.told': typeof insightsTold
     'insights.lastReport': typeof insightsLastReport

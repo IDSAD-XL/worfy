@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appLogLines, type AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
-import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions } from '../../src/main/insights/collect'
+import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions, type MergedLines } from '../../src/main/insights/collect'
 import { fitted, OUTBOX_FILES, outboxFiles, pruneOutbox, writeReport } from '../../src/main/insights/outbox'
 import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxReportSchema, REPORT_BYTES_MAX, type ErrorGroup, type OutboxReport } from '../../src/shared/insights/schema'
@@ -254,6 +254,9 @@ describe('the Report of a day', () => {
     }
     looksClean()
     wanted = counted().flatMap(({ groups }) => groups.map(({ fingerprint }) => fingerprint))
+    for (const line of lines) made.take({ ...line, at: line.at + 60_000 })
+    await round(() => countOf() === 2 * lines.length)
+    looksClean()
     const written = await report(made)
     expect(written.errors).toHaveLength(lines.length)
     expect(written.errors.every(({ template, examples, context }) => template !== '' && examples.length === 1 && context!.length > 5)).toBe(true)
@@ -318,23 +321,79 @@ describe('the Report of a day', () => {
   })
 
   it('has lines of the log only for the errors the server asked about, 40 at most, the error among them', async () => {
-    const lines = Array.from({ length: 100 }, (_, index) => record(index === 60 ? '[update] it failed Error: x\n    at a (b)' : `[link] step ${index}`, { at: NOON + index }))
-    writeFileSync(join(folder, 'diagnostics', 'app.log'), lines.map((line) => `${appLogLines(line)}\n`).join(''))
+    const lines = Array.from({ length: 100 }, (_, index) => record(index === 60 ? '[update] it failed Error: x\n    at a (b)' : `[link] step ${index}`, { at: NOON + 60_000 + index }))
     let wanted: string[] = []
     const made = collector(MAC, { wantContext: () => wanted })
-    made.take(lines[60]!)
-    made.take(lines[70]!)
-    await round(() => countOf() === 2)
-    wanted = counted()[0]!.groups.filter(({ label }) => label === 'update').map(({ fingerprint }) => fingerprint)
+    made.take({ ...lines[60]!, at: NOON })
+    await round(() => countOf() === 1)
+    wanted = [counted()[0]!.groups[0]!.fingerprint]
+    for (const line of lines) made.take(line)
+    await round(() => countOf() === 101)
     const { errors } = await report(made)
     expect(errors.map(({ label, context }) => [label, context?.length])).toEqual([
-      ['update', 40],
       ['link', undefined],
+      ['update', 40],
     ])
-    const context = errors[0]!.context!
-    expect(context).toContain('2026-12-28T12:00:00.060Z 3522 error [update] it failed Error: x')
+    const context = errors[1]!.context!
+    expect(context).toContain('2026-12-28T12:01:00.060Z 3522 error [update] it failed Error: x')
     expect(context.at(-1)).toContain('[link] step 69')
     expect(context[0]).toContain('[link] step 31')
+  })
+
+  describe('and those lines', () => {
+    /** The fingerprint of `text`, learned from a count of its own. */
+    const fingerprintOf = async (text: string): Promise<string> => {
+      const made = collector(MAC, { folder: insights('of-one') })
+      made.take(record(text))
+      made.stop()
+      return (JSON.parse(readFileSync(insights('of-one', 'day.json'), 'utf8')) as { days: { groups: ErrorGroup[] }[] }).days[0]!.groups[0]!.fingerprint
+    }
+    const nobody: PrivateNames = { folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }
+
+    it('are cleaned by the names known as they were written: a branch deleted before the day ends is in no file', async () => {
+      const wanted = [await fingerprintOf('[update] it failed')]
+      let names = MAC.names
+      const made = collector(MAC, { wantContext: () => wanted, names: () => Promise.resolve(names), namesNow: () => names })
+      made.take(record(`[git] fetch origin ${MAC.branch} was slow`))
+      made.take(record('[update] it failed', { at: NOON + 1 }))
+      await round(() => countOf() === 2)
+      // The branch is deleted; worfy starts again and knows nothing of it. Its log has the line as it was.
+      names = nobody
+      made.stop()
+      writeFileSync(join(folder, 'diagnostics', 'app.log'), `${appLogLines(record(`[git] fetch origin ${MAC.branch} was slow`))}\n${appLogLines(record('[update] it failed', { at: NOON + 1 }))}\n`)
+      const next = collector(MAC, { wantContext: () => wanted, names: () => Promise.resolve(names), namesNow: () => names })
+      const { errors } = await report(next)
+      expect(errors.find(({ label }) => label === 'update')?.context).toEqual(['2026-12-28T12:00:00.000Z 3522 error [git] fetch origin <branch> was slow', '2026-12-28T12:00:00.001Z 3522 error [update] it failed'])
+      expect(bytes()).not.toContain(MAC.branch)
+    })
+
+    it('are of this process only: what another one wrote into the log is in no Report', async () => {
+      const wanted = [await fingerprintOf('[update] it failed')]
+      writeFileSync(join(folder, 'diagnostics', 'app.log'), `${appLogLines(record('[git] a line of before'))}\n${appLogLines(record('[update] it failed', { at: NOON + 1 }))}\n`)
+      const made = collector(MAC, { wantContext: () => wanted, names: () => Promise.resolve(nobody) })
+      made.take(record('[update] it failed', { at: NOON + 1 }))
+      expect((await report(made)).errors[0]!.context).toEqual(['2026-12-28T12:00:00.001Z 3522 error [update] it failed'])
+    })
+
+    it('are there for an error of the last minute too, with what came minutes before it', async () => {
+      const wanted = [await fingerprintOf('[update] it failed')]
+      const made = collector(MAC, { wantContext: () => wanted })
+      made.take(record('[link] step 1'))
+      await round(() => countOf() === 1)
+      made.take(record('[update] it failed', { at: NOON + 90_000 }))
+      made.stop()
+      const { errors } = await report(collector(MAC, { wantContext: () => wanted }))
+      expect(errors.find(({ label }) => label === 'update')?.context?.map((line) => line.slice(25))).toEqual(['3522 error [link] step 1', '3522 error [update] it failed'])
+    })
+
+    it('go no more once the server does not ask for them', async () => {
+      let wanted = [await fingerprintOf('[update] it failed')]
+      const made = collector(MAC, { wantContext: () => wanted })
+      made.take(record('[update] it failed'))
+      await round(() => countOf() === 1)
+      wanted = []
+      expect((await report(made)).errors.map(({ context }) => context)).toEqual([undefined])
+    })
   })
 })
 
@@ -652,20 +711,40 @@ describe('a count that begins in the middle of a day', () => {
     writeFileSync(join(folder, 'process-gone.jsonl'), `${gone(NOON - HOUR, 'GPU')}\n${gone(NOON + HOUR, 'Utility')}\n`)
     const blocks = [blockLine({ at: NOON - HOUR, ms: 5_000, label: 'timer:early' }), blockLine({ at: NOON + HOUR, ms: 5_000, label: 'timer:late' })]
     writeFileSync(join(folder, 'diagnostics', 'main-thread.log'), `${blocks.map((line) => line.trimEnd()).join('\n')}\n`)
-    const early = record('[update] the early one', { at: NOON - HOUR })
     collector().stop()
-    const error = record('[update] the late one', { at: NOON + 1 })
-    writeFileSync(join(folder, 'diagnostics', 'app.log'), `${appLogLines(early)}\n${appLogLines(error)}\n`)
-    const wanted: string[] = []
-    const made = collector(MAC, { wantContext: () => wanted })
-    made.take(error)
+    const made = collector()
+    made.take(record('[update] the late one', { at: NOON + 1 }))
     await round(() => countOf() === 1)
-    wanted.push(counted()[0]!.groups[0]!.fingerprint)
     const { errors } = await report(made)
     expect(errors.map(({ examples }) => examples).flat().sort()).toEqual(['Utility: crashed, exit code 5', '[update] the late one', 'the longest took 5000 ms'])
     expect(errors.map(({ label }) => label)).not.toContain('timer:early')
-    expect(errors.flatMap(({ context = [] }) => context).join('\n')).toContain('the late one')
     expect(JSON.stringify(errors)).not.toContain('early')
+  })
+
+  it.each([
+    ['while worfy ran', false],
+    ['while worfy was away', true],
+  ])('by a clock that was ahead and was put right %s: from then on everything counts', async (_name, restart) => {
+    const since: number[] = []
+    const merged: MergedLines = { count: (_days, from) => Promise.resolve(since.push(from) > 0), of: () => ({ added: { code: 0, tests: 0, docs: 0 }, deleted: { code: 0, tests: 0, docs: 0 }, branches: 0, tickets: 0 }) }
+    vi.setSystemTime(NOON + 5 * HOUR)
+    let made = collector(MAC, { merged })
+    if (restart) made.stop()
+    vi.setSystemTime(NOON)
+    if (restart) made = collector(MAC, { merged })
+    else made.look()
+    writeFileSync(join(folder, 'process-gone.jsonl'), `${gone(NOON + HOUR, 'Utility')}\n`)
+    expect((await report(made)).errors.map(({ examples }) => examples)).toEqual([['Utility: crashed, exit code 5']])
+    expect(since).toEqual([NOON])
+  })
+
+  it('and its end, by whatever way, ends the count of the merged lines, which writes a file of its own', () => {
+    const none = { code: 0, tests: 0, docs: 0 }
+    for (const way of ['stop', 'drop'] as const) {
+      const drop = vi.fn()
+      collector(MAC, { merged: { count: () => Promise.resolve(true), of: () => ({ added: none, deleted: none, branches: 0, tickets: 0 }), drop } })[way]()
+      expect(drop, way).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('and one that is dropped writes nothing any more, not at the quit either', async () => {

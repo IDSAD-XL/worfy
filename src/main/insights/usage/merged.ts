@@ -67,6 +67,7 @@ export interface MergedOptions {
   git: ChangesGit
   /** Told that a Project was passed over: once for each time. */
   failed: (error: unknown) => void
+  now?: () => number
 }
 
 const short = (...parts: readonly string[]): string => hash('sha256', JSON.stringify(parts), 'hex').slice(0, 16)
@@ -163,6 +164,8 @@ export class Merged implements MergedLines {
       const key = short(project.id, repository.folder)
       // What was merged before worfy began to count is not its work of today.
       const kept = (this.repositories[key] ??= { upTo: Math.max(startOf(days[0]!), since), counted: [], waiting: [] })
+      // The clock was ahead, and was put right since.
+      kept.upTo = Math.min(kept.upTo, (this.options.now ?? Date.now)())
       return { key, kept, repository }
     })
     /** The first of `days` from `day` on with room for one more pull request of this Project. */
