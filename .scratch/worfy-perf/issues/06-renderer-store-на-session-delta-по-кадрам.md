@@ -85,10 +85,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения �
 - [ ] E2e кадров Ticket-а 02 на heavy-user fixture: кадр ≤ 16 ms при стриминге (в CI — порог из «Итог» Ticket-а 02);
       файл `test/perf/known/06-frames-streaming.ts` удалён; числа до и после — в «Итог».
   - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
-- [ ] (вручную) Сделай: в Stable worfy открой большой Project с несколькими Session-ами и деревьями Subagent-ов, запусти
+- [x] (вручную) Сделай: в Stable worfy открой большой Project с несколькими Session-ами и деревьями Subagent-ов, запусти
       длинный ответ в одной Session и двигай Canvas, пока она стримит → Должно быть: Canvas двигается без рывков, текст
       ответа идёт плавно, деревья других Session не мигают.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46838486396/job/143318455013 · ci - · bfc9822e5949088856ee234d45f6a2816fbdb818
 

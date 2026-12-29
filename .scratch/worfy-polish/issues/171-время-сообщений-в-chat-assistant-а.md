@@ -86,10 +86,11 @@ Source: просьба владельца 2026-11-28 со screenshot-ом пан
   - evidence: review pass · PR #2357 · - - · 3f18da78345a4cca4dfcefe9b0b7e9ec19a1b63d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46112038732/job/140894417290 · ci - · 3f18da78345a4cca4dfcefe9b0b7e9ec19a1b63d
-- [ ] (вручную) Сделай: в Stable worfy открой панель Assistant → Chat, напиши Assistant-у и дождись ответа → Должно
+- [x] (вручную) Сделай: в Stable worfy открой панель Assistant → Chat, напиши Assistant-у и дождись ответа → Должно
       быть: под обоими сообщениями — время в 24 h, под ответом — время ответа; у вчерашних сообщений — дата; наведение
       на время показывает полное время.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Итог
 

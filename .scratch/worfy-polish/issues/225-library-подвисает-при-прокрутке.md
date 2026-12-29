@@ -83,9 +83,10 @@ Source: владелец 2026-12-06, скриншот Results в Work panel: п�
   - evidence: review pass · PR #2734 · - - · 643f4480f7f247f80574dbb656f32e3baea99847
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47669959835/job/146155577951 · ci - · 643f4480f7f247f80574dbb656f32e3baea99847
-- [ ] (вручную) Сделай: в Stable worfy открой Library Project-а worfy, прокрути до конца и обратно, нажми «Show older»
+- [x] (вручную) Сделай: в Stable worfy открой Library Project-а worfy, прокрути до конца и обратно, нажми «Show older»
       и прокрути снова → Должно быть: прокрутка не подвисает.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Итог
 
