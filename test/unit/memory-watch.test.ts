@@ -352,7 +352,7 @@ describe('the name of a program', () => {
     // An agent by its own path alone, not by an argument; one that may be either is not named.
     ['/opt/tools/claude --resume 1', 'claude'],
     ['claude -p x', 'claude'],
-    ['"C:\\Users\\Demo User\\bin\\claude.exe" --resume 1', 'claude'],
+    ['"D:\\my own tools\\bin\\claude.exe" --resume 1', 'claude'],
     ['node /opt/tools/bin/claude --resume 1', 'claude'],
     ['node /opt/tools/bin/claude', 'claude'],
     // A script in `bin` without an extension may be a folder cut at its space.
