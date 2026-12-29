@@ -1,7 +1,8 @@
 # 22: Мелочи вида Jira, оставшиеся от review
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: 20
 Source: review ticket-ов 19, 20 и 21, 2026-12-28
 
@@ -18,8 +19,10 @@ Source: review ticket-ов 19, 20 и 21, 2026-12-28
 
 - [ ] По test-у на каждый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx test/unit/jira-scoping-screen.test.tsx test/unit/jira-view.test.tsx test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · fb4c5a09066f0e0e7182fc68961cd8958be4ca52
+  - evidence: review pass · PR #3639 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Страница `docs/features/` о виде Jira верна (en и ru).
   - evidence: commit pass · fix(jira): Node.js/React is searched for, saved own words win over an old draft, a damaged link.json forgets no words · - - · 5ffcdefde877eaadfed6dfab09f65ba5f0818564
+  - evidence: review pass · PR #3639 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 
 ## Где в коде
 

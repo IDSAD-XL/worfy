@@ -1,7 +1,8 @@
 # 588: Test «pushes the turn again as its files grow» не мигает
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: None — can start immediately
 Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера строк — по голове batch-а 63, перечитать перед правкой)
 
@@ -26,6 +27,7 @@ CI не краснеет без причины.
 
 - [ ] `--repeats 9` под нагрузкой (три vitest-а рядом) — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 9 --retry 0`, three runs side by side for each of the two files, exit 0 in all six · mac - · cf183f9d8a548b687d4071f452630f8b483633b0
+  - evidence: review pass · PR #3637 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] CI PR-а зелёный.
 
 ## Итог

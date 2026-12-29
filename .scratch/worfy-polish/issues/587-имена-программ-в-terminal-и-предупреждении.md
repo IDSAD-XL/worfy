@@ -1,7 +1,8 @@
 # 587: Terminal и предупреждение о памяти: точнее узнать, чья это команда
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: None — can start immediately
 Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера строк — по голове batch-а 63, перечитать перед правкой)
 
@@ -28,6 +29,7 @@ Close не спрашивает зря, предупреждение не наз
 - [ ] Test на каждый пункт с настоящими zsh и bash, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-running.test.ts test/contract/memory-watch-list.test.ts` exit 0 · mac - · 0f54fe4380e8689c1759eea1b87f4e7ed58da059
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-running.test.ts test/contract/memory-watch-list.test.ts` exit 0 · mac - · 12bf4459e1765d8ad46a65e42998aef54ec3037c
+  - evidence: review pass · PR #3636 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] CI PR-а зелёный.
 
 ## Итог

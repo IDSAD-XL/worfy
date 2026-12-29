@@ -1,7 +1,8 @@
 # 589: Summary: имя Project-а один раз, между Project-ами черта
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: None — can start immediately
 Source: сообщение владельца, 2026-12-29, со снимком Summary: «постоянное повторение названий проектов выглядит шумно, лучше один раз и сепаратор между проектами»
 
@@ -31,20 +32,27 @@ Source: сообщение владельца, 2026-12-29, со снимком S
 - [ ] Test: разбор `## `, склейка двух блоков с одним именем, снятое повторение имени, прежний текст без `## `.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-marks.test.ts` exit 0 · mac - · d7008cb3c7d551ba043635b89ab90a42a51a11ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-marks.test.ts` exit 0 · mac - · 4972af2d734eb2a0f48c8879ef51a87726307cf0
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Test: черта стоит только между Project-ами; один Project — без имени и черты; уровни заголовков по порядку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · d7008cb3c7d551ba043635b89ab90a42a51a11ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 4972af2d734eb2a0f48c8879ef51a87726307cf0
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Test: в инструкции есть правила из пунктов 1, 2 и 5; данные сводки в неё не попадают.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · d7008cb3c7d551ba043635b89ab90a42a51a11ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 4972af2d734eb2a0f48c8879ef51a87726307cf0
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Test: запись о закрытом деле не названа ждущей (если причина в записи).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · d7008cb3c7d551ba043635b89ab90a42a51a11ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-digest.test.ts test/unit/assistant-window.test.ts` exit 0 · mac - · 4972af2d734eb2a0f48c8879ef51a87726307cf0
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Снимки в обеих темах, sidebar 224 и 330 px: три Project-а и один Project.
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] `docs/features/assistant.md` говорит то же.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · d7008cb3c7d551ba043635b89ab90a42a51a11ad
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4972af2d734eb2a0f48c8879ef51a87726307cf0
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Orchestrator сравнил ответы настоящей Haiku до и после: имя Project-а один раз, форма держится в шести ответах из шести.
+  - evidence: review pass · PR #3634 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Владелец смотрит Summary в Stable: Project-ы разделены, имена не повторяются.
   - needs: mac stable

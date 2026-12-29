@@ -1,7 +1,8 @@
 # 581: Сообщения, вернувшиеся после Close: порядок, причина, файлы
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: None — can start immediately
 Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера строк — по голове batch-а 63, перечитать перед правкой)
 
@@ -47,8 +48,11 @@ Ticket 568 возвращает сообщения из очереди в пол
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-account.test.tsx` exit 0 · mac - · e129637441ca572a185bdbbcc491e634d63b36e8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts` exit 0 · mac - · e129637441ca572a185bdbbcc491e634d63b36e8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder-places.test.ts` exit 0 · mac - · e129637441ca572a185bdbbcc491e634d63b36e8
+  - evidence: review pass · PR #3645 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Снимки маленького Node в обеих темах.
+  - evidence: review pass · PR #3645 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] `docs/features/sessions.md`, `vendors.md` и русские страницы верны. CI PR-а зелёный.
+  - evidence: review pass · PR #3645 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 
 ## Итог
 

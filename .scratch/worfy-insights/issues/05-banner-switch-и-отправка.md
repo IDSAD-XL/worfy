@@ -1,7 +1,8 @@
 # 05: Banner, switch и отправка Report
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Banner и настройка (Ticket 05)»; «Отправка»; «Как проверяем», остановка после Wave 4; «Waves», Wave 4
 
@@ -95,43 +96,54 @@ Windows: `agentEnv()` там читает постоянные переменн�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Contract test: до показа banner-а и при выключенном switch-е — ноль запросов, в том числе `register`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Contract test: каждая строка таблицы ответов; token не найден в `app.log` и `last.json`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Contract test: выключение посреди отправки — запрос оборван, `outbox/` пуст, новых файлов нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Unit test: пустая константа и нет переменной — выключено всё; `http://` не на `localhost` отклонён; `.dirty` на настоящий адрес не шлёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Unit test: файлы, собранные до первого показа, удалены и не отправлены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Typecheck test: новая группа полей без фразы не компилируется.
   - evidence: test-run pass · `tsc --noEmit` of TypeScript 7 over tsconfig.node, web, test.node and test.web, exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `tsc --noEmit` of TypeScript 7 over tsconfig.node, web, test.node and test.web, exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `tsc --noEmit` of TypeScript 7 over tsconfig.node, web, test.node and test.web, exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Component test: banner показан один раз на два окна; новая группа показывает его снова; `Open Diagnostics` открывает раздел; First run содержит тот же текст.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx` exit 0 · mac - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx --repeats 9` exit 0 · mac - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx --repeats 9` exit 0 · mac - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] Снимки banner-а, First run и Diagnostics: обе темы, широкое и узкое окно; отступы посмотрены.
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] `grep` по «never sent», «nothing is sent», «ничего не отправляется», «stay on this Machine» — ни одной неверной строки; вывод в PR.
   - evidence: commit pass · worfy-insights/05: the documents and the Guide say what leaves the computer · - - · 4d087f445775ee7c52a42610d7cd28bb24ddfbda
   - evidence: commit pass · worfy-insights/05: the pages, the Guide and the ADRs say what goes and what holds · - - · 9a0415f8ce29d85ea6e233aff6d9574ece0092a1
   - evidence: commit pass · worfy-insights/05: Reports go when the names cannot be read, without their texts, and the rest of the second review · - - · 89af2c9ed9085250bbaa283d68de375a3b5c5666
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] (вручную) Сделай: задай `WORFY_INSIGHTS_URL`, перезапусти worfy, 7 дней раз в день читай свой Report (`Show what was sent`) → Должно быть: нет имён, путей и чужого
   текста. Тогда разреши PR с адресом и отметь свою установку знакомой.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: review pass · PR #3641 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог

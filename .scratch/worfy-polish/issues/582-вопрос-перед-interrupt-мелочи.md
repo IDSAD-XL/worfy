@@ -1,7 +1,8 @@
 # 582: Вопрос перед Interrupt: везде, быстро и верными словами
 
 Type: task
-Status: open
+Status: done 2026-12-29T20:04Z
+PR: #3648
 Blocked by: None — can start immediately
 Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера строк — по голове batch-а 63, перечитать перед правкой)
 
@@ -36,8 +37,10 @@ Ticket 561: Interrupt спрашивает, если работают фонов
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-watch.test.ts test/unit/assistant-calls-outcomes.test.ts test/unit/assistant-calls-catalog.test.ts test/contract/assistant-calls.test.ts test/contract/agent-controls.test.ts test/contract/agent-session.test.ts` exit 0 · mac - · 88aaca42a51cd6839a41678bd823fccb40f27297
   - evidence: screenshot pass · `../evidence/582-question-light.png` · mac dev · 88aaca42a51cd6839a41678bd823fccb40f27297 · scrub: 2026-12-29
   - evidence: screenshot pass · `../evidence/582-question-dark.png` · mac dev · 88aaca42a51cd6839a41678bd823fccb40f27297 · scrub: 2026-12-29
+  - evidence: review pass · PR #3635 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 - [ ] `docs/features/sessions.md` и русская страница верны. CI PR-а зелёный.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 88aaca42a51cd6839a41678bd823fccb40f27297
+  - evidence: review pass · PR #3635 · - - · b4dfae37d23a0e1a7c17c5aee98f7b2ea128473f
 
 ## Итог
 
