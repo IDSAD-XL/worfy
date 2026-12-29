@@ -179,6 +179,16 @@ describe('the notice', () => {
     expect(await tell(second, true)).toBe(true)
   })
 
+  it.skipIf(process.platform === 'win32')('is free for another window when the disk did not take that the person was told', async () => {
+    vi.spyOn(console, 'error').mockReturnValue()
+    await startMain()
+    const [first, second] = [main.window(1), main.window(2)]
+    expect(await first.invoke('insights.tell', true)).toMatchObject({ value: true })
+    main.full(true)
+    expect(await first.invoke('insights.told', undefined)).toMatchObject({ ok: false })
+    expect(await second.invoke('insights.tell', true)).toMatchObject({ value: true })
+  })
+
   it.skipIf(process.platform === 'win32')('comes back in this run when the disk did not take that the person was told', async () => {
     vi.spyOn(console, 'error').mockReturnValue()
     vi.spyOn(console, 'warn').mockReturnValue()
@@ -280,6 +290,20 @@ describe('First run', () => {
     fireEvent.click(button('Close'))
     await pass(0)
     expect([block(), notices().length]).toEqual([null, 0])
+  })
+
+  it('counts only the time in front, in one go', async () => {
+    await startMain()
+    await openWindow(1, { firstRun: true })
+    await pass(2_000)
+    front.mockReturnValue(false)
+    await pass(60_000)
+    expect(main.told()).toEqual([])
+    front.mockReturnValue(true)
+    await pass(2_500)
+    expect(main.told()).toEqual([])
+    await pass(1_000)
+    expect(main.told()).toEqual(NOTICE_GROUPS)
   })
 
   it('closed by its button at once counts too; closed by Esc it leaves the notice to come', async () => {

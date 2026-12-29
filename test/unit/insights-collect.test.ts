@@ -329,6 +329,8 @@ describe('the Report of a day', () => {
     wanted = [counted()[0]!.groups[0]!.fingerprint]
     for (const line of lines) made.take(line)
     await round(() => countOf() === 101)
+    // On the disk too only for those.
+    expect(counted()[0]!.groups.map(({ context }) => context?.length)).toEqual([40, undefined])
     const { errors } = await report(made)
     expect(errors.map(({ label, context }) => [label, context?.length])).toEqual([
       ['link', undefined],
@@ -391,6 +393,7 @@ describe('the Report of a day', () => {
       const made = collector(MAC, { wantContext: () => wanted })
       made.take(record('[update] it failed'))
       await round(() => countOf() === 1)
+      expect(bytes()).toContain('"context":')
       wanted = []
       expect((await report(made)).errors.map(({ context }) => context)).toEqual([undefined])
     })

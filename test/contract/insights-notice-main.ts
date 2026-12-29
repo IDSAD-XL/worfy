@@ -32,6 +32,7 @@ export async function insightsNoticeMain({ available = true } = {}) {
       isOn: () => setting.on,
       setOn: (on) => void (setting.on = on),
       cleaner: () => Promise.resolve(new Cleaner({ folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }, '/app')),
+      withoutConnectors: (report) => report,
       count: () => () => undefined,
       changed: () => heard.forEach((listener) => listener(made.state())),
     })

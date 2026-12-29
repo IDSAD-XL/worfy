@@ -63,6 +63,8 @@ export interface SenderOptions {
   build: string
   /** Cleans by the names known now; rejects while they cannot be read. */
   cleaner: () => Promise<Cleaner>
+  /** Hides the names of the claude.ai connectors, after that cleaning; throws while they cannot be read. */
+  withoutConnectors: (report: OutboxReport) => OutboxReport
   now: () => number
   warn: (message: string) => void
   fetch?: typeof fetch
@@ -153,13 +155,16 @@ export class Sender {
       this.sayOnce(`the report of ${day} could not be read: ${reasonOf(error)}`)
       return null
     }
+    let report: OutboxReport
     try {
-      return fitted(cleanedAgain(outboxReportSchema.parse(JSON.parse(text)), cleaner))
+      report = outboxReportSchema.parse(JSON.parse(text))
     } catch {
       this.options.warn(`the report of ${day} was deleted: it does not have the form the server takes`)
       removeFile(file)
       return null
     }
+    // Outside of the `try`: a Report that cannot be cleaned now waits. The size comes last, for a tag may be longer than a name.
+    return fitted(this.options.withoutConnectors(cleanedAgain(report, cleaner)))
   }
 
   /** Asks for an installation, once a day at most: the server gives a few a day to all computers together. */

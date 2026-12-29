@@ -115,6 +115,7 @@ function insights({ told = true, ...over }: Partial<InsightsOptions> & { told?: 
     isOn: () => on,
     setOn: (next) => void (on = next),
     cleaner: () => Promise.resolve(new Cleaner(NOBODY, '/app')),
+    withoutConnectors: (report) => report,
     count: () => () => undefined,
     changed: () => undefined,
     now: Date.now,
@@ -653,6 +654,40 @@ describe('the texts of a Report that waits', () => {
     expect(Buffer.byteLength(asked[0]!.body)).toBeLessThanOrEqual(REPORT_BYTES_MAX)
     expect(asked[0]!.body).not.toContain('velvet')
     expect(Math.max(...sent().examples.map(({ length }) => length))).toBeLessThanOrEqual(TEXT_MAX)
+  })
+
+  it('keep the label worfy wrote, also when a Project is called so', async () => {
+    install()
+    waits(texts('it failed', ['[git] git failed'], ['2027-02-14T12:00:00.000Z 3522 error [git] git failed']))
+    reply = () => taken()
+    await insights({ cleaner: () => Promise.resolve(new Cleaner({ ...NOBODY, names: { ...NOBODY.names, project: ['git'] } }, '/app')) }).send()
+    expect(sent()).toMatchObject({ label: 'git', examples: ['[git] <project> failed'], context: ['2027-02-14T12:00:00.000Z 3522 error [git] <project> failed'] })
+  })
+
+  it('go without the names of the connectors, of a file that already waited too; one that cannot be cleaned stays', async () => {
+    install()
+    reply = () => taken()
+    const group = report().errors[0]!
+    const line = '[git] Acme Jira is failed '.padEnd(TEXT_MAX, 'x')
+    waits({ errors: Array.from({ length: 50 }, (_, index) => ({ ...group, count: index + 1, fingerprint: index.toString(16).padStart(16, '0'), examples: [line], context: Array<string>(4).fill(line) })) })
+    const seen: string[] = []
+    const lost = insights({ cleaner: () => Promise.resolve(new Cleaner(MAC.names, MAC.app)), withoutConnectors: () => { throw new Error('the sites of Jira are lost') } })
+    await lost.send()
+    expect([asked, outbox().length]).toEqual([[], 1])
+    const made = insights({
+      cleaner: () => Promise.resolve(new Cleaner(MAC.names, MAC.app)),
+      withoutConnectors: (each) => {
+        seen.push(each.errors[0]!.examples[0]!)
+        // Longer than the name, as a tag may be: the size is looked at after it.
+        return { ...each, errors: each.errors.map((one) => ({ ...one, template: 'y'.repeat(TEXT_MAX), examples: one.examples.map((text) => text.replace('Acme Jira', '<jira>')), context: Array<string>(40).fill('z'.repeat(TEXT_MAX)) })) }
+      },
+    })
+    await made.send()
+    expect(seen).toEqual([line])
+    expect(asked[0]!.body).toContain('[git] <jira> is failed')
+    expect(asked[0]!.body).not.toContain('Acme')
+    expect(Buffer.byteLength(asked[0]!.body)).toBeLessThanOrEqual(REPORT_BYTES_MAX)
+    expect(made.lastSent()).toBe(asked[0]!.body)
   })
 
   it('wait while the names cannot be read', async () => {

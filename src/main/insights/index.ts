@@ -180,6 +180,8 @@ export function startInsights(): () => void {
       isOn: () => insightsOf(settings.get()),
       setOn: (on) => void settings.set({ insights: on }),
       cleaner: async () => new Cleaner(await names.read(), app.getAppPath()),
+      // Nothing to hide until worfy-polish ticket 586 is here, with the names and withoutConnectorNames of clean.ts.
+      withoutConnectors: (report) => report,
       count: () => countHere(folder, about, names, () => insights.wantContext()),
       changed: () => listeners.forEach((listener) => listener(insights.state())),
     })

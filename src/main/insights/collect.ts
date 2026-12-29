@@ -165,7 +165,7 @@ export class Collector implements UseCounter {
   private round: Promise<void> | undefined
   private stopped = false
   /** When a count without a day.json began: `since` of its days. */
-  private since: number
+  private readonly since: number
   /** The last records of this process and those of the round, cleaned; and the errors of the round. */
   private readonly recent: CleanedRecord[] = []
   private readonly around = new Map<CountedGroup, CleanedRecord>()
@@ -184,7 +184,6 @@ export class Collector implements UseCounter {
   /** A clock that was ahead and was put right: nothing that comes from now on is of the time before the count. */
   private bringBack(): void {
     const now = this.now()
-    this.since = Math.min(this.since, now)
     for (const day of this.days) {
       if (day.since <= now) continue
       day.since = now
