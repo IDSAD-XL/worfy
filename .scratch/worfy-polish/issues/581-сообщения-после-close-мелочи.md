@@ -35,6 +35,13 @@ Ticket 568 возвращает сообщения из очереди в пол
 ## Готово, когда
 
 - [ ] Test на каждый из семи случаев, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-drop.test.tsx` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-drafts.test.tsx` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-account.test.tsx` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder-places.test.ts` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/run-wave-again.test.ts` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-set-aside.test.ts` exit 0 · mac - · c4811dc9cc88fd722cd0e87c0ad5bddd743dccf5
 - [ ] Снимки маленького Node в обеих темах.
 - [ ] `docs/features/sessions.md`, `vendors.md` и русские страницы верны. CI PR-а зелёный.
 
