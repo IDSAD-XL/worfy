@@ -93,6 +93,25 @@
   opacity: 0.6;
 }
 
+/* Dense, for a poll in the chat (../polls/Poll.tsx): a line of text with a mark before it. Only the chosen one has a frame
+   and a fill; the pointer gives the others a fill. The border keeps its room, so nothing moves when one is chosen. */
+.w-question__option--dense {
+  padding: 2px var(--space-2);
+  border-color: transparent;
+  border-radius: var(--radius-button);
+  background: transparent;
+}
+
+.w-question__option--dense:hover:where(:not(:disabled, [aria-disabled='true'])) {
+  border-color: transparent;
+  background: var(--surface-raised);
+}
+
+.w-question__option--dense[data-chosen='true'] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
 .w-question__key {
   flex: none;
   width: 10px;
@@ -127,6 +146,21 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.w-question__label--dense {
+  display: block;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.w-question__label--dense > :is(.w-question__name, .w-question__description) {
+  line-height: inherit;
+}
+
+/* The space of the text stands before it: at the start of a line there is none. */
+.w-question__label--dense .w-question__advised {
+  margin: 0 2px;
 }
 
 .w-question__name {

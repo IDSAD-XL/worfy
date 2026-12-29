@@ -1,5 +1,5 @@
 // A round of questions as a poll in the chat (src/renderer/polls/Poll.tsx, worfy-live-blocks ticket 02): the answers, the
-// one message they go in, and what stands in the poll's place afterwards. The Transcript is the real one, main a bridge.
+// one message they go in, how an answered question folds (ticket 12), and what stands in the poll's place afterwards. The Transcript is the real one, main a bridge.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SnippetRunContext, type SnippetRun } from '../../src/renderer/markdown/snippet-run'
@@ -7,6 +7,7 @@ import { markPlatform } from '../../src/renderer/platform'
 import { usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
+import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -62,7 +63,12 @@ const question = (n: number) => within(screen.getAllByTestId('poll-question')[n 
 const options = (n: number) => question(n).queryAllByRole('radio')
 const chosen = (n: number) => options(n).flatMap((option, at) => (option.getAttribute('aria-checked') === 'true' ? [at] : []))
 const yes = (n: number) => question(n).getByRole('button', { name: 'Yes' })
-const own = (n: number) => question(n).getByRole<HTMLTextAreaElement>('textbox', { name: 'In your own words' })
+/** The field for the person's own words, opened by its link where it is not open yet. */
+const own = (n: number) => {
+  const link = question(n).queryByRole('button', { name: 'Answer in your own words' })
+  if (link !== null) fireEvent.click(link)
+  return question(n).getByRole<HTMLTextAreaElement>('textbox', { name: 'In your own words' })
+}
 const type = (n: number, text: string) => fireEvent.change(own(n), { target: { value: text } })
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const status = () => screen.getByTestId('poll-status').textContent
@@ -71,6 +77,11 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', {
 const click = (element: HTMLElement) => fireEvent.click(element, { detail: 1 })
 /** Inactive, and still there for the focus. */
 const inactive = (name: string) => !button(name).disabled && button(name).getAttribute('aria-disabled') === 'true'
+const line = (n: number) => screen.getAllByTestId('poll-question')[n - 1]!
+const folded = () => screen.getAllByTestId('poll-question').flatMap((each, at) => (each.dataset.folded === 'true' ? [at + 1] : []))
+const given = (n: number) => question(n).queryByTestId('poll-done-answer')?.textContent
+const change = (n: number) => fireEvent.click(question(n).getByRole('button', { name: 'Change' }))
+const focused = () => document.activeElement
 const sendAll = async () => {
   press('Send answers')
   await act(async () => undefined)
@@ -81,10 +92,10 @@ describe('a poll', () => {
     render(<Chat events={ASKED} />)
     expect(screen.getAllByTestId('poll-question')).toHaveLength(4)
     expect(poll().textContent).not.toMatch(/❓|➡/u)
-    expect(options(2).map((option) => option.textContent)).toEqual(['aCardin 3 days', 'bBalanceAdviceat once', 'cThe buyer chooses'])
+    expect(options(2).map((option) => option.textContent)).toEqual(['aCard in 3 days', 'bBalance Advice at once', 'cThe buyer chooses'])
     expect(poll().querySelectorAll('.w-md li')).toHaveLength(0)
     expect([1, 2, 3, 4].flatMap(chosen)).toEqual([])
-    expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(3)
+    expect(folded()).toEqual([])
     expect(status()).toBe('0 of 4 answered1 question has no advice')
     expect(inactive('Send answers')).toBe(true)
   })
@@ -112,11 +123,63 @@ describe('a poll', () => {
     expect(names()).toEqual([first, second])
   })
 
-  it('has no Yes for a question without advice, and still takes words for it', () => {
+  it('has «Yes» only where there is advice and no option to press instead, and takes words everywhere', () => {
     render(<Chat events={ASKED} />)
-    expect(question(3).queryByRole('button', { name: 'Yes' })).toBeNull()
+    expect([1, 2, 3, 4].map((n) => question(n).queryByRole('button', { name: 'Yes' }) !== null)).toEqual([true, false, false, true])
     type(3, 'forty')
     expect(status()).toBe('1 of 4 answered')
+  })
+
+  it('shows the reason under the option the advice names, whole, and nothing else of the advice', () => {
+    const reason = `(b), ${'it is instant and stays in the shop, '.repeat(20)}so be it.`
+    render(<Chat events={[SKILL, says(ROUND.replace('(b), it is instant.', reason))]} />)
+    expect(question(2).queryByTestId('poll-advice')).toBeNull()
+    const under = question(2).getByTestId('poll-reason')
+    expect(under.textContent).toBe(reason.slice('(b), '.length))
+    // Base UI's hidden input stands between.
+    expect(under.previousElementSibling?.previousElementSibling).toBe(options(2)[1])
+    expect(options(2).map((option) => option.getAttribute('aria-describedby'))).toEqual([null, under.id, null])
+    expect(question(1).getByTestId('poll-advice').textContent).toBe('AdviceS3, it survives a move of the server.')
+  })
+
+  it.each([
+    ['(b): it is instant.', 'it is instant.'],
+    ['(b) — it is instant.', 'it is instant.'],
+    ['(b)—it is instant.', 'it is instant.'],
+    ['b) Balance, it is instant.', 'Balance, it is instant.'],
+    ['b: it is instant.', 'it is instant.'],
+    ['(b). it is instant.', 'it is instant.'],
+    ['(B) - it is instant.', 'it is instant.'],
+    ['**(b)**: it is instant.', 'it is instant.'],
+    ['**(b):** it is instant.', 'it is instant.'],
+    ['**(b) Balance**: it is instant.', 'Balance: it is instant.'],
+    ['(b) -5 % on each refund.', '-5 % on each refund.'],
+    ['(b):\n\n- it is instant;\n- it is free.', '\nit is instant;\nit is free.\n'],
+    // Nothing to read without the letter, or it does not begin with one.
+    ['(b).', '(b).'],
+    ['(b)...', '(b)...'],
+    ['(b)-(c) cost the same.', '(b)-(c) cost the same.'],
+    // At the start of a line such a sign is Markdown, not what was said.
+    ['(b): > 90 % of them pay so.', '(b): > 90 % of them pay so.'],
+    ['(b): + 3 days for each.', '(b): + 3 days for each.'],
+    ['(b): 2. is the price.', '(b): 2. is the price.'],
+    ['Option (b): it is instant.', 'Option (b): it is instant.'],
+    ['Balance, it is instant.', 'Balance, it is instant.'],
+  ])('leaves out of the reason the letter of the option it stands under: %s', (advice, reason) => {
+    render(<Chat events={[SKILL, says(ROUND.replace('(b), it is instant.', advice))]} />)
+    expect(question(2).getByTestId('poll-reason').textContent).toBe(reason)
+  })
+
+  it('shows advice that names none of the options on a line of its own, and says when it is the answer', () => {
+    render(<Chat events={[SKILL, says(ROUND.replace('(b), it is instant.', 'Neither: ask the bank first.'))]} />)
+    expect(question(2).queryByTestId('poll-reason')).toBeNull()
+    expect(question(2).getByTestId('poll-advice').textContent).toBe('AdviceNeither: ask the bank first.')
+    press('Yes to all advice')
+    expect(given(2)).toBe('Yes, as advised')
+    change(2)
+    expect(chosen(2)).toEqual([])
+    expect(question(2).getByTestId('poll-advice').textContent).toBe('Advice, your answerNeither: ask the bank first.')
+    expect(focused()).toBe(line(2))
   })
 
   it('names each question for a screen reader: the group, and its options', () => {
@@ -128,24 +191,28 @@ describe('a poll', () => {
 })
 
 describe('an answer to a question', () => {
-  it('is the last thing done: Yes, an option or words', () => {
+  it('is the last thing done: an option, Yes or words', () => {
     render(<Chat events={ASKED} />)
     type(2, 'let me think')
     click(options(2)[0]!)
-    expect(chosen(2)).toEqual([0])
-    fireEvent.click(yes(2))
-    expect(chosen(2)).toEqual([1])
-    expect(yes(2).getAttribute('aria-pressed')).toBe('true')
+    expect(given(2)).toBe('Card')
+    change(2)
+    expect([chosen(2), own(2).value]).toEqual([[0], 'let me think'])
     type(2, 'half and half')
-    expect([chosen(2), yes(2).getAttribute('aria-pressed'), own(2).value]).toEqual([[], 'false', 'half and half'])
-    expect(status()).toContain('1 of 4 answered')
+    expect([chosen(2), own(2).value]).toEqual([[], 'half and half'])
+    type(1, 'on the server')
+    fireEvent.click(yes(1))
+    expect(given(1)).toBe('Yes, as advised')
+    expect(status()).toContain('2 of 4 answered')
   })
 
-  it('keeps words typed before a button in sight, says they are left out, and takes them back with an edit', async () => {
+  it('keeps words typed before a button, says they are left out, folded and open, and takes them back with an edit', async () => {
     render(<Chat events={ASKED} />)
     type(1, 'on the server, in the folder of the shop')
     expect(question(1).queryByTestId('poll-left-out')).toBeNull()
     fireEvent.click(yes(1))
+    expect(question(1).getByTestId('poll-left-out').textContent).toBe('Your own words are kept, and are not in the answer')
+    change(1)
     expect(own(1).value).toBe('on the server, in the folder of the shop')
     expect(own(1).getAttribute('aria-describedby')).toBe(question(1).getByTestId('poll-left-out').id)
     type(1, `${own(1).value}!`)
@@ -154,21 +221,277 @@ describe('an answer to a question', () => {
     expect(sent[0]!.text).toContain('Q1. Storage: «on the server, in the folder of the shop!»')
   })
 
-  it('is taken back by the same button, and the words typed before count again', () => {
+  it('is taken back by «Clear answer», and the words typed before count again', () => {
     render(<Chat events={ASKED} />)
+    expect(screen.queryByRole('button', { name: 'Clear answer' })).toBeNull()
     type(1, 'on the server')
     fireEvent.click(yes(1))
-    fireEvent.click(yes(1))
-    expect([yes(1).getAttribute('aria-pressed'), own(1).value]).toEqual(['false', 'on the server'])
+    change(1)
+    press('Clear answer')
+    expect([yes(1).getAttribute('aria-pressed'), own(1).value, focused() === line(1)]).toEqual(['false', 'on the server', true])
+    expect(status()).toContain('1 of 4 answered')
     click(options(2)[2]!)
+    change(2)
+    press('Clear answer')
+    expect([chosen(2), line(2).dataset.answered, folded()]).toEqual([[], 'false', [1]])
+  })
+})
+
+describe('an answered question', () => {
+  /** Leaves the question as Tab does. */
+  const goTo = (element: HTMLElement) => act(() => element.focus())
+  const tell = () => [...screen.getByTestId('poll-told').children].map((each) => each.textContent)
+
+  it('folds to its number, its title and the answer, and «Change» opens it with the same answer', () => {
+    render(<Chat events={ASKED} />)
     click(options(2)[2]!)
-    expect(chosen(2)).toEqual([])
+    expect(folded()).toEqual([2])
+    expect(line(2).textContent).toBe('Q2Refund targetThe buyer choosesChange')
+    expect(screen.getByRole('group', { name: 'Refund target' })).toBe(line(2))
+    change(2)
+    expect([folded(), chosen(2), focused()]).toEqual([[], [2], options(2)[2]])
+    // The same option again is the answer again.
+    click(options(2)[2]!)
+    expect([folded(), given(2)]).toEqual([[2], 'The buyer chooses'])
   })
 
-  it('is the same for Yes and for the option the advice names', () => {
+  it('stays open while words are typed, and folds when the focus goes to another place, inside the poll or outside', () => {
+    render(<><Chat events={ASKED} /><input data-testid="elsewhere" /></>)
+    goTo(own(2))
+    type(2, 'half and half')
+    goTo(options(2)[0]!)
+    expect(folded()).toEqual([])
+    goTo(yes(4))
+    expect([folded(), given(2), focused()]).toEqual([[2], 'half and half', yes(4)])
+    change(2)
+    expect([focused(), own(2).selectionStart]).toEqual([own(2), 'half and half'.length])
+    goTo(screen.getByTestId('elsewhere'))
+    expect([folded(), focused()]).toEqual([[2], screen.getByTestId('elsewhere')])
+  })
+
+  it('does not fold a field without words, nor take one with words away', () => {
     render(<Chat events={ASKED} />)
-    click(options(2)[1]!)
-    expect(yes(2).getAttribute('aria-pressed')).toBe('true')
+    goTo(own(1))
+    goTo(yes(4))
+    type(1, '  ')
+    goTo(own(1))
+    goTo(yes(4))
+    expect(folded()).toEqual([])
+    type(1, 'S3')
+    goTo(own(1))
+    type(1, '')
+    // Emptied again while the person is in it.
+    expect(focused()).toBe(own(1))
+    goTo(yes(4))
+    expect(folded()).toEqual([])
+    // The same after «Change», where no link opened the field.
+    type(2, 'half')
+    goTo(own(1))
+    expect(question(2).queryByTestId('poll-left-out')).toBeNull()
+    change(2)
+    type(2, '')
+    expect([question(2).queryByTestId('poll-own'), folded()]).toEqual([focused(), []])
+  })
+
+  it('left by a press of the mouse folds after the press, not under it', async () => {
+    render(<Chat events={ASKED} />)
+    goTo(own(1))
+    type(1, 'on the server')
+    const target = options(2)[0]!
+    fireEvent.pointerDown(target)
+    goTo(target)
+    expect(folded()).toEqual([])
+    fireEvent.pointerUp(target)
+    expect(folded()).toEqual([])
+    click(target)
+    expect(folded()).toContain(2)
+    await waitFor(() => expect(folded()).toEqual([1, 2]))
+    expect(tell()).toHaveLength(2)
+  })
+
+  it('waits for the end of a press of any button, and takes the next Tab for its end when none came', async () => {
+    render(<Chat events={ASKED} />)
+    type(1, 'on the server')
+    fireEvent.pointerDown(line(3), { button: 2 })
+    goTo(line(3))
+    expect(folded()).toEqual([])
+    fireEvent.pointerUp(line(3), { button: 2 })
+    await waitFor(() => expect(folded()).toEqual([1]))
+    change(1)
+    // A menu of the system takes the end of the press.
+    fireEvent.pointerDown(line(3), { button: 2 })
+    goTo(line(3))
+    expect(folded()).toEqual([])
+    fireEvent.keyDown(line(3), { key: 'Tab' })
+    goTo(yes(4))
+    expect(folded()).toEqual([1])
+  })
+
+  it.each(['dialog', 'menu'])('stays open under a %s that takes the focus, and the person goes on in the same field', async (kind) => {
+    const Page = ({ open }: { open: boolean }) => (
+      <>
+        <Chat events={ASKED} />
+        {kind === 'dialog' ? (
+          <Dialog open={open} onClose={() => undefined} className="" label="Commands">
+            <button>Run</button>
+          </Dialog>
+        ) : open ? (
+          <div role="menu">
+            <button role="menuitem">Run</button>
+          </div>
+        ) : null}
+      </>
+    )
+    const { rerender } = render(<Page open={false} />)
+    const field = own(2)
+    goTo(field)
+    type(2, 'half and')
+    rerender(<Page open />)
+    const run = await screen.findByText('Run')
+    goTo(run)
+    fireEvent.pointerDown(run)
+    fireEvent.pointerUp(run)
+    await act(() => new Promise((done) => setTimeout(done)))
+    expect([folded(), focused()]).toEqual([[], run])
+    // What keeps Tab inside the dialog has the focus for a moment.
+    const guards = document.querySelectorAll<HTMLElement>('[data-base-ui-focus-guard]')
+    expect(guards.length > 0).toBe(kind === 'dialog')
+    for (const guard of guards) goTo(guard)
+    expect(folded()).toEqual([])
+    goTo(run)
+    rerender(<Page open={false} />)
+    if (kind === 'menu') goTo(field)
+    await waitFor(() => expect(focused()).toBe(field))
+    expect(field.isConnected).toBe(true)
+    goTo(yes(4))
+    expect([folded(), given(2)]).toEqual([[2], 'half and'])
+  })
+
+  it('folds when it is left inside the dialog the chat itself is in', () => {
+    render(
+      <div role="dialog">
+        <Chat events={ASKED} />
+      </div>,
+    )
+    goTo(own(2))
+    type(2, 'Card')
+    goTo(yes(4))
+    expect(folded()).toEqual([2])
+  })
+
+  it('pressed inside, or on something that takes no focus, does not lose the field', async () => {
+    render(<Chat events={ASKED} />)
+    goTo(own(1))
+    type(1, 'on the server')
+    for (const place of [line(1), document.body]) {
+      fireEvent.pointerDown(place)
+      fireEvent.pointerUp(place)
+      await act(() => new Promise((done) => setTimeout(done)))
+      expect([folded(), focused()]).toEqual([[], own(1)])
+    }
+  })
+
+  it('gives the focus to the next question without an answer, and after the last one to «Send answers»', () => {
+    render(<Chat events={ASKED} />)
+    click(options(2)[0]!)
+    expect(focused()).toBe(line(3))
+    // By a key: the click has no `detail`.
+    fireEvent.click(yes(4))
+    expect(focused()).toBe(line(1))
+    fireEvent.click(yes(1))
+    expect(focused()).toBe(line(3))
+    type(3, 'forty')
+    change(2)
+    fireEvent.keyDown(options(2)[1]!, { key: 'Enter' })
+    expect([focused(), folded()]).toEqual([button('Send answers'), [1, 2, 3, 4]])
+  })
+
+  it('brings the next question into view for the keyboard, and does not move the chat under the pointer', () => {
+    const seen: Element[] = []
+    const shown = function (this: Element): void { seen.push(this) }
+    HTMLElement.prototype.scrollIntoView = shown
+    try {
+      render(<Chat events={ASKED} />)
+      click(options(2)[0]!)
+      expect(seen).toEqual([line(2)])
+      fireEvent.click(yes(4))
+      expect(seen).toEqual([line(2), line(4), line(1)])
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('waits while the arrows, Home and End choose, and folds with Enter, a press, or when the person goes on', async () => {
+    render(<Chat events={ASKED} />)
+    goTo(options(2)[0]!)
+    fireEvent.keyDown(options(2)[0]!, { key: 'ArrowDown' })
+    await waitFor(() => expect(chosen(2)).toEqual([1]))
+    fireEvent.keyDown(focused()!, { key: 'End' })
+    expect([chosen(2), focused()]).toEqual([[2], options(2)[2]])
+    fireEvent.keyDown(focused()!, { key: 'Home' })
+    expect([chosen(2), focused(), folded(), status()]).toEqual([[0], options(2)[0], [], '1 of 4 answered1 question has no advice'])
+    fireEvent.keyDown(focused()!, { key: 'Enter' })
+    expect([folded(), given(2), focused()]).toEqual([[2], 'Card', line(3)])
+    change(2)
+    fireEvent.keyDown(focused()!, { key: 'End' })
+    // Space: the browser makes a click of it.
+    fireEvent.click(focused()!)
+    expect([folded(), given(2)]).toEqual([[2], 'The buyer chooses'])
+    change(2)
+    fireEvent.keyDown(focused()!, { key: 'Home' })
+    goTo(yes(4))
+    expect([folded(), given(2)]).toEqual([[2], 'Card'])
+  })
+
+  it('chooses nothing by the keys of a link or a code block in the advice: they scroll', async () => {
+    render(<Chat events={[SKILL, says(ROUND.replace('it is instant.', 'see [the price list](https://example.com/prices).'))]} />)
+    type(2, 'my own words')
+    const link = question(2).getByRole('link', { name: 'the price list' })
+    const reached: string[] = []
+    const seen = (event: KeyboardEvent) => void reached.push(event.key)
+    window.addEventListener('keydown', seen, true)
+    for (const way of ['Tab', 'click']) {
+      goTo(link)
+      if (way === 'click') fireEvent.click(link, { detail: 1 })
+      for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+        // Not prevented: the browser scrolls.
+        expect(fireEvent.keyDown(link, { key })).toBe(true)
+        await act(() => new Promise((done) => setTimeout(done)))
+        expect([way, key, chosen(2), focused()]).toEqual([way, key, [], link])
+      }
+    }
+    window.removeEventListener('keydown', seen, true)
+    expect(reached).toHaveLength(12)
+    expect(question(2).queryByTestId('poll-left-out')).toBeNull()
+    // The options still take them.
+    goTo(options(2)[0]!)
+    fireEvent.keyDown(options(2)[0]!, { key: 'ArrowDown' })
+    await waitFor(() => expect(chosen(2)).toEqual([1]))
+  })
+
+  it('takes nothing from a key still held, nor from the second press of a double click', () => {
+    render(<Chat events={ASKED} />)
+    fireEvent.click(options(2)[0]!, { detail: 2 })
+    fireEvent.click(yes(1), { detail: 2 })
+    expect(folded()).toEqual([])
+    expect(fireEvent.keyDown(options(2)[0]!, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(button('Send answers'), { key: ' ', repeat: true })).toBe(false)
+    expect(folded()).toEqual([])
+    // In the field a held key types.
+    expect(fireEvent.keyDown(own(1), { key: 'Enter', repeat: true })).toBe(true)
+  })
+
+  it('is told to a screen reader, each time anew', () => {
+    render(<Chat events={ASKED} />)
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('poll-told'))
+    click(options(2)[0]!)
+    const first = 'Question 2, Refund target: Card. 1 of 4 answered'
+    expect(tell()).toEqual([first])
+    change(2)
+    click(options(2)[0]!)
+    expect(tell()).toEqual([first, first])
+    press('Yes to all advice')
+    expect(tell()).toEqual([first, first, 'The advice is taken. 3 of 4 answered'])
   })
 })
 
@@ -178,11 +501,19 @@ describe('«Yes to all advice»', () => {
     click(options(2)[0]!)
     type(4, 'a year')
     press('Yes to all advice')
-    expect(yes(1).getAttribute('aria-pressed')).toBe('true')
-    expect([chosen(2), own(4).value, yes(4).getAttribute('aria-pressed')]).toEqual([[0], 'a year', 'false'])
+    expect([1, 2, 3, 4].map(given)).toEqual(['Yes, as advised', 'Card', undefined, 'a year'])
+    expect(folded()).toEqual([1, 2, 4])
     expect(status()).toBe('3 of 4 answered1 question has no advice')
     expect(sent).toEqual([])
     expect(inactive('Yes to all advice')).toBe(true)
+  })
+
+  it('names the option it took', () => {
+    render(<Chat events={ASKED} />)
+    press('Yes to all advice')
+    expect(given(2)).toBe('Balance, as advised')
+    change(2)
+    expect([chosen(2), focused()]).toEqual([[1], options(2)[1]])
   })
 
   it('keeps the focus, so the next press of the keys sends', async () => {
@@ -271,7 +602,7 @@ describe('«Send answers»', () => {
     act(() => queuedMessageRemoved('s1', MESSAGE))
     expect(poll().dataset.state).toBe('open')
     expect(poll().textContent).not.toContain('Answered in the chat')
-    expect([chosen(2), own(3).value]).toEqual([[0], 'forty\nor less'])
+    expect([given(2), given(3)]).toEqual(['Card', 'forty\nor less'])
     await sendAll()
     expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
   })
@@ -290,15 +621,14 @@ describe('«Send answers»', () => {
     const bridge = (globalThis as unknown as { worfy: { invoke: unknown } }).worfy
     bridge.invoke = () => new Promise((done) => (answered = () => done({ ok: false, error: 'no' })))
     render(<Chat events={ASKED} />)
-    fireEvent.click(yes(1))
     click(options(2)[2]!)
+    type(1, 'on S3')
     press('Send answers')
     const controls = [...poll().querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea')]
     expect(controls.filter((each) => each.disabled)).toEqual([])
-    click(options(2)[2]!)
-    click(options(2)[0]!)
+    change(2)
     fireEvent.click(yes(4))
-    expect([chosen(2), own(1).readOnly, yes(4).getAttribute('aria-pressed')]).toEqual([[2], true, 'false'])
+    expect([folded(), own(1).readOnly, yes(4).getAttribute('aria-pressed')]).toEqual([[2], true, 'false'])
     await act(async () => answered())
     expect(own(1).readOnly).toBe(false)
   })
@@ -309,7 +639,7 @@ describe('«Send answers»', () => {
     fill()
     await sendAll()
     expect(screen.getByRole('alert').textContent).toBe('The Session is not running')
-    expect(chosen(2)).toEqual([0])
+    expect(given(2)).toBe('Card')
     answer = ({ text }) => ({ ok: true, value: { text } })
     await sendAll()
     expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
@@ -363,8 +693,8 @@ describe('the keyboard', () => {
     render(<Chat events={ASKED} />)
     fireEvent.click(yes(1))
     expect(button('Send answers').title).toContain('⌘↩')
-    fireEvent.keyDown(yes(1), { key: 'Enter', ctrlKey: true })
-    fireEvent.keyDown(yes(1), { key: 'Enter', metaKey: true })
+    fireEvent.keyDown(options(2)[0]!, { key: 'Enter', ctrlKey: true })
+    fireEvent.keyDown(options(2)[0]!, { key: 'Enter', metaKey: true })
     await act(async () => undefined)
     expect(sent).toHaveLength(1)
   })
@@ -440,10 +770,13 @@ describe('where nothing can be answered', () => {
     fireEvent.click(yes(1))
     press('Yes to all advice')
     press('Send answers')
+    fireEvent.click(question(1).getByRole('button', { name: 'Answer in your own words' }))
+    fireEvent.keyDown(options(2)[0]!, { key: 'Enter' })
+    fireEvent.keyDown(options(2)[0]!, { key: 'End' })
     fireEvent.keyDown(yes(1), { key: 'Enter', ctrlKey: true })
     await act(async () => undefined)
     expect(chosen(2)).toEqual([])
-    expect(own(1).readOnly).toBe(true)
+    expect(screen.queryAllByTestId('poll-own')).toEqual([])
     expect(yes(1).getAttribute('aria-disabled')).toBe('true')
     expect(usePollDrafts.getState()).toEqual({})
     expect(sent).toEqual([])
