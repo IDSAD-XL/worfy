@@ -1497,13 +1497,19 @@ describe('what is of a Project no Linked machine sees', () => {
     await has(mac)
     mac.items.push(item(done, DEMO, 'closed'))
     await pair()
-    for (const id of ['card-limit', 'card-schedule', 'card-duty']) mac.process!.proposals.remove(id)
+    for (const id of ['card-goes', 'card-limit', 'card-schedule', 'card-duty']) mac.process!.proposals.remove(id)
     expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
     mac.process!.proposals.create({ title: 'Of an item dealt with', why: 'Why', item: done, prepare: null })
     expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
+    // One of an open item has no card of its own in the section: it is on the item.
+    const open = `${DEMO}|run|r-2|run-stopped|1`
+    mac.items.push({ ...item(open, DEMO), duty: 'waits-for-user' })
+    mac.process!.proposals.create({ title: 'Of an open item', why: 'Why', item: open, prepare: null })
+    expect(mac.process!.window.view().proposals.map((card) => card.title)).not.toContain('Of an open item')
+    expect(await stay()).toEqual([expect.stringMatching(/^2 cards stay/u)])
     // Of the shop nothing is on the screen, and nothing is said.
     mac.project = 'another-1a2b3c4d'
-    expect(await stay()).toEqual([expect.stringMatching(/^1 card stays/u)])
+    expect(await stay()).toEqual([expect.stringMatching(/^2 cards stay/u)])
     mac.localProjects = []
     expect(await stay()).toEqual([])
   })

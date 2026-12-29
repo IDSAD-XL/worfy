@@ -49,7 +49,9 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
   На второй Settings → Assistant и раздел Assistant-а говорят, ради какой Machine он был выключен, и дают кнопку **Turn on**. Это переживает перезапуск и уходит, когда человек
   включил Assistant или создал пару. Был выключен и раньше — вторая Machine молчит.
 - Project убрали, Assistant уехал, Project вернули, Assistant вернулся: правила, карточки, отложенное и Duty Project-а снова в деле. Удалённое на другой Machine не возвращается.
-- Диалог переезда называет число открытых карточек, которые останутся не у дел: «2 cards stay on this Mac, on no screen until the Assistant is back: PC does not see their Projects». На
+- Project убрали уже после отъезда Assistant-а и вернули после его возврата: карточка с подготовленным текстом, Snooze и оценка его пункта тоже на месте. Пока Project-а нет, их не
+  видно. Если на другой Machine карточку закрыли или Snooze перенесли, они вернутся такими.
+- Диалог переезда называет число карточек, которые раздел показывает сейчас и которые останутся не у дел: «2 cards stay on this Mac, on no screen until the Assistant is back: PC does not see their Projects». На
   «Run here» число присылает другая Machine.
 - Screen reader слышит начало переезда и его конец: заголовок строки — тоже `role="status"`.
 
@@ -60,7 +62,12 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 - Заметка пишется до ответа с набором. Не записалась — набор не уходит, и переезд повторяется.
 - В заметке id, а не Project-ы. По ней же действуют Duty, которые `home` присылает второй Machine (`assistantHome.serve`): иначе Duty убранного Project-а терялась бы ещё до возврата.
 - Вторая Machine новой пары тоже пишет заметку, но только о Project-ах только для этой машины. Прежнее её правило убранного Project-а лежит в `before-pair/` и не оживает.
-- Закрытые карточки в число не входят.
+- Набор называет чужой пункт digest-ом, а полное имя пункта убранного Project-а есть только в прежних файлах этой Machine. Оттуда его и берёт `takeSet` (`itemsOutOfList`).
+  Возвращается состояние из набора, а не прежняя копия этой Machine: иначе карточка, закрытая на другой Machine, открылась бы снова.
+- Snooze пункта, чьего Project-а нет в списке, `tick()` не снимает и не будит, на любой Machine: он ждёт Project.
+- Число в диалоге берётся из того же view, что рисует раздел (`cardsShown()`), поэтому карточки убранного Project-а и пункта, с которым разобрались, в него не входят.
+- В `assistant-home-move.test.ts` пункты теперь даёт только список Project-ов, как в приложении. На прежнем поведении стояли три test-а: «what comes back of it is there once»,
+  «what was changed there… comes back changed» и «three times there and back…». Они остались без правки и с исправлением зелёные.
 - По просьбе ticket-а «contract test на пункт 4» — это test строки Settings (`assistant-home-row.test.tsx`): live region есть только в окне.
 
 **Известные пределы**
@@ -68,9 +75,11 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 - Пара кончилась, пока Assistant был на другой Machine: заметка уходит с записью. Duty, выбранная только для убранного и возвращённого Project-а, остаётся выключенной.
 - Отложенный пункт возвращённого Project-а другая `home` может разбудить раньше срока: про Snooze она не знает. Сам пункт не теряется.
 - Человек поставил тот же «не нравится» и на другой Machine — после возврата рядом стоят два одинаковых правила.
+- Карточка, созданная только на другой Machine о пункте убранного Project-а, теряется при возврате, если прежние файлы этой Machine такого пункта не называют.
+- Пометки «об этом уже сказано» другая `home` убирает у пунктов, которых не видит: о пункте возвращённого Project-а worfy может сказать ещё раз.
 - Пока связи нет, вторая Machine после сорванного `join` ещё показывает пару. Что пары нет, она узнаёт при соединении или после Remove.
 
-**Mutant-ы**: 22, все красные. По одному на каждое новое условие; исправление убиралось из файла, test-ы запускались, файл возвращался.
+**Mutant-ы**: 29, все красные. По одному на каждое новое условие; исправление убиралось из файла, test-ы запускались, файл возвращался.
 
 | Пункт | Что убрано | Красный test |
 |---|---|---|
@@ -79,7 +88,10 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 | 1 | строка в Settings, карточка в разделе, фокус после щелчка, поле в view | `assistant-home-row.test.tsx`, `assistant-pair.test.tsx`, `assistant-home-move-app.test.ts` |
 | 2 | заметка при отправке, при согласии, при возврате; её жизнь при новой записи и при подтверждении | `assistant-home-move.test.ts`, «what is of a Project no Linked machine sees»; `assistant-home.test.ts`, «the note of what stayed here…» |
 | 2 | заметка в `serve`; отсев Project-ов, которых сейчас нет; чтение заметки приложением; нечитаемая заметка | там же, «the duties the home gives this Machine…»; `assistant-home-move-app.test.ts`, «away and back…»; `assistant-home.test.ts`, «the file…» |
+| 2 | пункты убранных Project-ов из файлов; revision Snooze-а; несколько revision одного пункта; ожидание Snooze-а в `tick()` | `assistant-home-move.test.ts`, «a Project removed while the Assistant is away and put back after its return…» |
+| 2 | отбрасывание пункта, которого нет у Project-а из списка | там же, «what is kept of an item that is gone from a Project of the list goes, as before» |
 | 3 | фраза; молчание при нуле; отсев закрытых | `assistant-home-move.test.ts`, «the dialog of a move says on either Machine…» |
+| 3 | счёт по view; карточка на открытом пункте | там же, «the dialog counts only the cards the section shows now…» |
 | 4 | live region заголовка | `assistant-home-row.test.tsx`, «a move, how it goes on and its end…» |
 
 **Проверено**: 5 изменённых test-файлов с `--repeats 9` — exit 0. 484 test-файла (называют изменённые файлы, читают стили или весь репозиторий) — exit 0. Проверка типов всех четырёх

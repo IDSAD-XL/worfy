@@ -447,9 +447,13 @@ There is no button to take a move back. **Remove** in Settings → Machines ends
 **What the other machine does not see.** The rules, proposals, snoozed items and Project duties of a local-only Project, and of a
 Project removed from worfy, stay on their machine and are out of use while the Assistant is away. That machine notes which
 they are when the Assistant leaves, and puts exactly those back when it returns: also when you have added the Project again
-meanwhile. What you deleted on the other machine stays deleted. Open proposals that stay are on no screen until then, so the
-dialog of the move counts them: "2 cards stay on this Mac, on no screen until the Assistant is back: PC does not see
-their Projects".
+meanwhile. What you deleted on the other machine stays deleted. The proposals that stay are on no screen until then, so the
+dialog of the move counts those the section shows now: "2 cards stay on this Mac, on no screen until the Assistant is back:
+PC does not see their Projects".
+
+You may also remove a Project from worfy after its rules, proposals and snoozed items went along. They come back with the
+Assistant as they are on the other machine by then, and wait out of sight for the Project: add it again, and they are in use
+again.
 
 | Moves with the Assistant | Stays with each machine |
 |---|---|

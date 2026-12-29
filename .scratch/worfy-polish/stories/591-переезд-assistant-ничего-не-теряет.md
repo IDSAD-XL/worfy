@@ -31,7 +31,7 @@ Code: `src/main/assistant/home/move.ts:326-331` · key lines: 327, 329
 
 ## 3. Возвращается ровно записанное
 
-Code: `src/main/assistant/home/portion.ts:185-193` · key lines: 185, 189
+Code: `src/main/assistant/home/portion.ts:216-224` · key lines: 216, 220
 
 ```ts
   const [rules, cards] = [own.rules.filter((rule) => left.rules.includes(rule.id)), (own.proposals ?? []).filter((card) => left.cards.includes(card.id))]
@@ -51,7 +51,24 @@ Code: `src/main/assistant/home/portion.ts:185-193` · key lines: 185, 189
 - Требование: [Что делаем](../issues/591-переезд-assistant-ничего-не-теряет.md)
 - Риски и пробелы test-ов: одинаковое «не нравится» на обеих Machine даёт два одинаковых правила с разными id.
 
-## 4. Заметка живёт, пока Assistant не вернулся
+## 4. Уехавшее ждёт Project, который за это время убрали
+
+Code: `src/main/assistant/home/set.ts:142-145` · key lines: 143, 144
+
+```ts
+  const listed = new Set(parts.projects().map((project) => project.id))
+  const [found, removed] = [new Set(names.items.map((item) => item.id)), itemsOutOfList(filesOf(root), (id) => listed.has(id))]
+  const items = [...names.items, ...removed.filter((item) => !found.has(item.id))]
+  const turned = turn({ ...names, items, moved: new Set(set.messages.items.map((item) => item.id)) })
+```
+
+- Что делает: к пунктам Project-ов из списка добавляет пункты убранных Project-ов, которые называют прежние файлы этой Machine.
+- Почему здесь: набор называет чужой пункт только его digest-ом. `turn` находит по нему полное имя, а у пункта убранного Project-а это имя есть только в файлах.
+- Без него: карточка с текстом, Snooze и оценка такого пункта пропали бы при возврате, а правило осталось бы.
+- Требование: [Что получает человек](../issues/591-переезд-assistant-ничего-не-теряет.md)
+- Риски и пробелы test-ов: карточка, созданная только на другой Machine о пункте, которого эти файлы не называют, теряется.
+
+## 5. Заметка живёт, пока Assistant не вернулся
 
 Code: `src/main/assistant/home/agreement.ts:464-470` · key lines: 466, 467, 469
 
@@ -71,7 +88,7 @@ Code: `src/main/assistant/home/agreement.ts:464-470` · key lines: 466, 467, 469
 - Требование: [Что делаем](../issues/591-переезд-assistant-ничего-не-теряет.md)
 - Риски и пробелы test-ов: если пара кончилась, пока Assistant не здесь, заметка уходит. Этот предел назван в ticket-е и в ADR-0129.
 
-## 5. Сорванная связка оставляет след
+## 6. Сорванная связка оставляет след
 
 Code: `src/main/assistant/home/agreement.ts:456-461` · key lines: 457
 
@@ -90,7 +107,7 @@ Code: `src/main/assistant/home/agreement.ts:456-461` · key lines: 457
 - Требование: [Что делаем](../issues/591-переезд-assistant-ничего-не-теряет.md)
 - Риски и пробелы test-ов: пока связи нет, вторая Machine не знает, что пары нет, и показывает пару.
 
-## 6. Отказ называет Machine, где Assistant выключен
+## 7. Отказ называет Machine, где Assistant выключен
 
 Code: `src/main/assistant/home/move.ts:244-246` · key lines: 245
 
@@ -106,7 +123,7 @@ Code: `src/main/assistant/home/move.ts:244-246` · key lines: 245
 - Требование: [Что делаем](../issues/591-переезд-assistant-ничего-не-теряет.md)
 - Риски и пробелы test-ов: «may be off»: первая не знает, работал ли он там. Точно говорит экран второй.
 
-## 7. Начало и конец переезда слышны
+## 8. Начало и конец переезда слышны
 
 Code: `src/renderer/settings/AssistantHomeRow.tsx:203-213` · key lines: 205
 
@@ -130,17 +147,18 @@ Code: `src/renderer/settings/AssistantHomeRow.tsx:203-213` · key lines: 205
 - Требование: [Что делаем](../issues/591-переезд-assistant-ничего-не-теряет.md)
 - Риски и пробелы test-ов: настоящий screen reader не запускался.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
+- Пункт, которого нет у Project-а из списка, при возврате отбрасывается вместе со своей карточкой, как и раньше: с ним разобрались.
 - Assistant второй Machine сам не включается: так решено в spec, экран только говорит об этом и даёт кнопку.
 - Файл прежней сборки без заметки читается, и переезд с ним идёт по прежнему правилу.
 - Заметка, `wasOn` и `offFor` не уходят на другую Machine.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/assistant-home-move.test.ts` — exit 0: две Machine над настоящими файлами, три переезда туда и обратно с перезапуском обеих.
 - То же для `assistant-home-move-app.test.ts`, `assistant-home.test.ts`, `assistant-home-row.test.tsx` и `assistant-pair.test.tsx` — exit 0, каждый ещё и с `--repeats 9`.
-- 22 mutant-а, все красные.
+- 29 mutant-ов, все красные.
 - Проверка типов и eslint изменённых файлов — exit 0.
 - Снимки строки, раздела и диалога в обеих темах, 321 и 540 px.
 - Не запускались e2e, полный `pnpm test`, gate fast и Windows.
@@ -149,7 +167,7 @@ Code: `src/renderer/settings/AssistantHomeRow.tsx:203-213` · key lines: 205
 
 ### 1. Почему заметка хранит id, а не Project-ы?
 Ответ: список Project-ов к возврату может быть другим, а по Project-у нельзя отличить оставшееся от того, что уехало и было удалено там. По id возвращается ровно оставшееся.
-Строки: `src/main/assistant/home/portion.ts:185-193`
+Строки: `src/main/assistant/home/portion.ts:216-224`
 
 ### 2. Что будет, если диск не дал записать заметку?
 Ответ: набор не уйдёт, другая Machine получит отказ с причиной и повторит попытку. Assistant в это время не работает нигде, но ничего не потеряно.
