@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, and `answers.json`, the last answer of the server; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, and `answers.json`, the last answer of the server; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -360,32 +360,38 @@ it quits are not in it.
 worfy can sum up its own errors of a day in one file, a Report, and send it to its developer. worfy has no address to send to
 yet: until one is set it counts nothing, makes no file and sends nothing. Today it is set only with the variable
 `WORFY_INSIGHTS_URL`, in the environment worfy starts from or in your login shell. The address is `https:`; `http:` works for the
-same computer only. A dev run and a build with uncommitted changes take only an address of the same computer.
+same computer only. A dev run, a build with uncommitted changes and a build whose version names no commit take only an address of
+the same computer.
 
 **You are told first.** After the start a notice stands above the toasts, "worfy now reports its own errors", with what goes and
 what does not. It stays until "Got it" or "Open Diagnostics", and one window of several shows it. First run has the same text
 under its checks. You count as told once the text stood for 3 seconds in a window in front, or you pressed its button (in First
-run, "Close"). Before that worfy counts nothing, sends nothing and does not even register at the server; what an earlier build
+run, "Close"). A window that goes behind sooner gives the notice back, and the next one in front shows it. If the disk did not take
+that you were told, the notice comes back when you return to worfy. Before that worfy counts nothing, sends nothing and does not even register at the server; what an earlier build
 had counted is deleted. When a later build sends a new kind of data, the notice comes again, and until then nothing is counted or sent.
 
 **Sending.** The files wait in `insights/outbox/` of the data folder, one per day by UTC, at most 30 and none older than 14
 days. One minute after the start, and then every hour, worfy sends those that wait, the oldest first; nothing is sent while worfy
 quits. With the first Report worfy registers at the server and gets a random installation ID and a token. The ID is not made of
 anything on the computer, and the pairing with a Linked machine does not use it. A Report holds this ID, the build and the
-version of worfy, the system with its major version, the kind of processor and the versions of Claude Code and Codex.
+version of worfy, the system with its major version, the kind of processor and which of Claude Code and Codex are on the computer,
+without their versions. Just before a Report goes, its texts are cleaned once more by the names worfy knows by then.
 
 | The server's answer | What worfy does |
 |---|---|
-| Taken | Deletes the file, keeps its exact text as `sent/last.json` and the answer as `answers.json` |
+| Taken | Deletes the file, keeps the exact text that went as `sent/last.json` and the answer as `answers.json` |
 | No connection, an error of the server, no answer in 15 seconds, an answer worfy does not understand, a redirect | Tries again in an hour |
-| The token is not known (401) | Registers again, once a day at most |
-| The Report is refused (400, 413) | Deletes the file: a second try would not help. `app.log` gets a line with the code |
+| The token is not known (401) | Registers again, once a day at most, also when the disk took none of it |
+| The Report is refused (400, 413) | Deletes the file: a second try would not help. `app.log` gets a line with the code, and Settings says it until the next one is taken |
 | Too many requests (429) | Waits until the next day by UTC |
 | The developer asks this build to stop | Counts and sends nothing until the build has another number |
 
+A field worfy does not know in an answer is passed over: a build stays with a newer server.
+
 **Turning it off.** The switch "Send daily reports" is in [Settings → Diagnostics](#settings--diagnostics), on until you turn
 it off. Off, worfy stops counting, breaks off a request that is on its way, and deletes the count of the day, the list of merged
-pull requests and all that waits. What the server took before stays there for its 90 days. Turned on again, worfy counts from that
+pull requests and all that waits. That you turned it off is kept beside the reports too, so it holds when `app-settings.json` is lost
+or cannot be read; only this switch turns the reports on again, and the Assistant cannot. What the server took before stays there for its 90 days. Turned on again, worfy counts from that
 moment: nothing from before it, neither an error nor a merged pull request, goes into a Report.
 
 A Report counts the same error once, with its number of times, the first and last build and up to three examples of at most
@@ -403,6 +409,9 @@ cleaned: [Masking](masking.md) with every category looks at it, and worfy replac
 - every path but the places in worfy's own code, with all that stands behind it up to a colon or the end of the line;
 - every URL, host, email and long id;
 - quoted texts, words in another script than Latin, the names of documents.
+
+For an error the server asks about, the Report has up to 40 lines of the log around its last case. worfy keeps them, cleaned, as they
+are written: it never reads `app.log` for them, so a line of an earlier run is in no Report.
 
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
 words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
@@ -591,8 +600,8 @@ an IPC call is its channel. The timers and the file watcher that read the most a
 The label follows the task across `await`, so a block that begins in a file callback the task waited for still carries
 the task's label. A block that no labelled task held is `unknown`. When the file would grow past 1 MiB it becomes
 `main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
-are no blocks. The file itself is never sent; the [daily Report](#the-daily-report) has the labels of the tasks that held the thread
-for long, with their number and lengths.
+are no blocks. The file itself is never sent; the [daily Report](#the-daily-report) has the label of a task that held the thread
+often or for long, how many times, and the longest one.
 
 The time main spends taking an answer of the transcript index's worker thread is labelled with the question:
 `transcriptIndex.<method>`, for example `transcriptIndex.subagents` or `transcriptIndex.runTimeline`. The worker sends
@@ -622,7 +631,7 @@ long, no timer runs.
 **Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
 
 - "Send daily reports", the switch. While worfy has no address to send to, it is off, cannot be pressed and says so.
-- "Last report": "Last sent: 2026-12-28" or "Nothing sent yet". "Show what was sent" opens the last Report with a line for each
+- "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field; "Copy" there gives the very text the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
 

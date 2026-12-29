@@ -29,7 +29,7 @@ export const searchRows = {
   blocks: {
     label: 'Main thread blocks and long frames',
     description:
-      'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The log files stay on this Machine: a daily report has counts and a few cleaned lines of them.',
+      'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The log files stay on this Machine: a daily report has the task, the number and the longest of main’s blocks, and nothing of the frames.',
     words: 'open log folder freeze slow performance',
   },
   profile: {
