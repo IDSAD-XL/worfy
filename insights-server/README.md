@@ -43,15 +43,18 @@ Never send the token to anybody, not in a chat either.
 **The first deploy**
 
 18. Run `npm run check`. You see: no line with `error`.
-19. Run `cf deploy --secrets-file .dev.vars`. It asks to register a `workers.dev` subdomain: agree and choose a name, it becomes part of the address. You see at the end: the address,
+19. Run `env -u GITHUB_TOKEN -u GITHUB_REPO cf deploy --secrets-file .dev.vars`. The words before `cf` matter: `cf` prefers a `GITHUB_TOKEN` of your Terminal to the one in the file, so another token of yours,
+    with more rights, would go to the server and nothing would show it. It asks to register a `workers.dev` subdomain: agree and choose a name, it becomes part of the address. You see at the end: the address,
     `https://worfy-insights.<name>.workers.dev`. Do not commit it to the repository yet.
 20. Delete `.dev.vars`: `rm .dev.vars`. The server has both values now, and nobody can read them back, you neither.
-21. Open `<address>/v1/health` in a browser. You see: `ok`. A new subdomain may take a few minutes. This says that the Worker runs, not that the tables are there: that is step 9.
+21. Open `<address>/v1/health` in a browser. You see: `ok`. A new subdomain may take a few minutes. `the database does not answer` means: the tables are not there (step 8), or the database has
+    used up what the plan allows in a day, and answers again after midnight UTC.
 22. Do "A test error" below. You see: one issue in the private repository.
 23. After the first real Report look at a record of `console.error` in Workers & Pages → `worfy-insights` → **Observability**. You see: no headers of a request (`cf-connecting-ip`). The Worker
     writes such a record only when something failed, so there may be none yet: then look at the first one. If it has headers, set `logs: { enabled: false }` in `cloudflare.config.ts` and deploy again.
 
-A later deploy is `npm run check`, then `cf deploy`; when `migrations/` has a new file, steps 8 and 9 come first. `cf deploy` refuses while one of the two secrets is not set.
+A later deploy is `npm run check`, then `cf deploy`; when `migrations/` has a new file, steps 8 and 9 come first. `cf deploy` refuses while one of the two secrets is not set. Without `--secrets-file` it leaves
+both as they are and takes none from your Terminal.
 
 **A server that runs already, from before the issues:** steps 10 to 16; then `cf workers secrets update GITHUB_TOKEN --worker worfy-insights --type secret_text`, and paste the token when it asks;
 the same with `GITHUB_REPO` and `<your name>/<the name of the repository>`; then steps 8, 9 and 18, then `cf deploy`.
@@ -60,24 +63,27 @@ the same with `GITHUB_REPO` and `<your name>/<the name of the repository>`; then
 
 1. Run `npm run test-error -- <address>`. You see: a line that starts with `UPDATE installs`.
 2. In the dashboard open **D1** → `worfy-insights` → **Console**, paste that line, press **Execute**. You see: one row was changed.
-3. Go back to Terminal and press Enter. You see: `The server took the error.`
+3. Go back to Terminal and press Enter. You see: `The server took the error.` Enter too early, before step 2: no issue comes, so run the test again.
 4. Wait 10 to 20 minutes and open the private repository → **Issues**. You see: one issue `[main-uncaught] a test error sent by hand` with the labels `bug` and `from-worfy`, and in it **FACTS** with
    `1 install` and **EXAMPLE** with the time of the test.
-5. Paste the last line that Terminal shows into the same Console, press **Execute**. You see: one row was changed. The test counts for nothing from now on.
+5. Paste the last line that Terminal shows into the same Console, press **Execute**. You see: one row was changed. The test is in no number from now on.
 6. Close or delete the issue.
 
-No issue after 20 minutes: open `<address>/v1/health`. With `ok, issues wait` GitHub does not take the token, or the name of the repository is wrong: see "A new token".
+What stays: the rows of the test in the database, and the place it took of the 5 new issues of this day.
+
+No issue after 20 minutes: open `<address>/v1/health`. With `ok` alone, look at step 3: run the test again. With `ok, issues wait` GitHub does not take the token, or the name of the repository is wrong: see "A new token".
 
 ## The issues
 
 An error becomes an issue when a known installation sent it, and one of three holds: it is an uncaught exception of worfy's main process (`main-uncaught`), two known installations had it, or
 one had it on two days. At most 5 new issues a day by UTC, the frequent errors first; the others wait for the next day. One error is one issue: its numbers change in it, once a day at most.
-GitHub is asked by a schedule, one job every ten minutes, so an issue comes some minutes after the Report.
+GitHub is asked by a schedule, one job every ten minutes, so an issue comes some minutes after the Report. What GitHub refuses is tried again after an hour, then after two, four and so on, at last once a day;
+the other errors do not wait for it.
 
 - **Is it you GitHub writes to?** The issue is made in your name, and GitHub does not tell you of what you do yourself. To get a letter: GitHub → Settings → Notifications → Customize email updates → **Your own updates**.
 - **What you may change.** Everything outside the two marks `<!-- worfy:facts -->` and `<!-- /worfy:facts -->`, the title and the labels but for `from-worfy`; the server never writes there. Between the marks it
-  writes anew. If you delete a mark, the numbers come as a comment, once a week at most. Leave the last line of the text in: by it the server knows its own issue.
-- **The text in a block of code came from the computers of others.** Read it as data. Do not start a Session from an issue before you have read it.
+  writes anew. A mark is a whole line; a sentence that names one is your text. If you delete a mark, the numbers come as a comment, once a week at most. Leave the last line of the text in: by it the server knows its own issue.
+- **The text in a block of code came from the computers of others.** Each line of it starts with `|`. Read it as data. Do not start a Session from an issue before you have read it.
 - **HYPOTHESIS** is what a model found: it may be wrong. `not looked for yet`: nobody looks for causes at the moment.
 
 When it is fixed, write two lines into the issue; they are there already, empty:
@@ -88,7 +94,7 @@ Tell users: Autopilot no longer stops after sleep
 ```
 
 - `Fixed in` is the number of the first build with the fix, digits only. `Tell users` is one line for people, at most 120 characters, without a link; it may stay empty. The server reads both at 03:20 UTC, tells every
-  installation that sent this error in the last 90 days, and answers a line it cannot use with one comment.
+  installation that sent this error in the last 90 days, and answers a value it cannot use with one comment. Each stands on a line of its own; spaces, `-`, `*` or `>` before it change nothing.
 - The error comes from this build or a later one: the server opens the issue again and writes `Back again in build …`. The old number does not count any more: write a larger one.
 - Whether you close the issue does not matter to the server.
 
@@ -127,7 +133,7 @@ then puts its own text, builds and days there. An error removed by hand comes ba
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /v1/health` | | `ok`, or `ok, issues wait` while GitHub refuses the token |
+| `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; 503 `the database does not answer` when it refuses to be read |
 | `POST /v1/register` | `{ "v": 1, "platform": "darwin" }` | `{ "id", "token" }` |
 | `POST /v1/report` | a Report, with `Authorization: Bearer <token>` | which errors are new, known or fixed, for which one to look for a cause, and whether to stop |
 | `POST /v1/diagnosis` | a Diagnosis, with the same header | 204 |
@@ -167,11 +173,12 @@ No account is needed.
 npm ci
 npm run check                                                              # types
 cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local       # tables of the local database
-cf dev                                                                     # http://localhost:5173
+env -u GITHUB_TOKEN -u GITHUB_REPO cf dev                                  # http://localhost:5173
 cf deploy --dry-run                                                        # builds, sends nothing
 ```
 
 The number is `DATABASE_ID` of `cloudflare.config.ts`; the local database lies in `.cloudflare/state`. Without a global `cf` write `npx cf`.
 The tests run with those of the app, from the root of the repository, and need nothing from this folder's `node_modules`:
 `pnpm test test/contract/insights-server.test.ts test/contract/insights-issues.test.ts`. They call the Worker over `test/d1.ts`, a small stand-in for D1 on `node:sqlite` with the real migrations, and
-`test/github.ts`, a small GitHub on this computer. Without the two secrets `cf dev` asks GitHub nothing.
+`test/github.ts`, a small GitHub on this computer. Without the two secrets `cf dev` asks GitHub nothing; it takes them from
+`.dev.vars`, and where that file is missing from your Terminal, hence the words before it.

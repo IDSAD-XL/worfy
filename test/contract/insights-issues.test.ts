@@ -215,11 +215,110 @@ describe('an issue is made', () => {
     await runs(6)
     expect(github.calls('GET')).toHaveLength(1)
     github.instead = () => undefined
-    await runs(6)
+    // The run after it writes the numbers that came since the first try.
+    await report(one, [{ label: 'main-uncaught' }])
+    await runs(7)
     expect(github.calls('POST')).toHaveLength(1)
     expect(github.issues).toHaveLength(1)
+    expect(github.issue(1).body).toContain(' 6 times')
     expect(rows('SELECT number FROM issues')).toEqual([{ number: 1 }])
     expect(jobs()).toEqual([])
+  })
+
+  it('once when the answer was lost: found among a hundred by a line of its own, and what a person wrote meanwhile counts', async () => {
+    const one = await friend()
+    await report(one, [{ label: 'main-uncaught' }])
+    github.instead = () => 'lost'
+    await runs()
+    github.instead = () => undefined
+    for (let count = 0; count < 60; count += 1) github.issues.push({ ...github.issue(1), number: count + 2, body: `The same as in <!-- worfy:${FINGERPRINT} -->?` })
+    write('3541', 'It works')
+    await read()
+    expect(rows('SELECT number, fixed_in FROM issues')).toEqual([{ number: null, fixed_in: null }])
+    await runs(6)
+    expect(rows('SELECT number, fixed_in FROM issues')).toEqual([{ number: 1, fixed_in: 3541 }])
+    expect((await report(one, [])).groups).toEqual([{ fingerprint: FINGERPRINT, state: 'fixed', fixedIn: 3541, tellUsers: 'It works' }])
+  })
+
+  it('at the place of the day it had when the answer was lost, and at one of the new day when it is asked for again then', async () => {
+    const one = await friend()
+    const errors = Array.from({ length: 6 }, (_, index) => ({ fingerprint: `${index}`.repeat(16), label: 'main-uncaught', count: 9 - index }))
+    await report(one, errors)
+    await runs(4)
+    github.instead = () => 'lost'
+    await runs()
+    github.instead = () => undefined
+    await runs(8)
+    // The fifth is found on the same day although the day is full, and the sixth waits.
+    expect(rows('SELECT number FROM issues ORDER BY number')).toEqual([1, 2, 3, 4, 5].map((number) => ({ number })))
+
+    goTo('2027-02-16', '00:00')
+    github.instead = () => ({ status: 503 })
+    await runs()
+    goTo('2027-02-17')
+    github.instead = () => undefined
+    await report(one, Array.from({ length: 5 }, (_, index) => ({ fingerprint: `a${index}`.repeat(8), label: 'main-uncaught' })))
+    await runs(20)
+    expect(github.issues).toHaveLength(10)
+  })
+
+  it.each([
+    ['is made', 'POST'],
+    ['gets its numbers', 'PATCH'],
+  ])('and the numbers of a Report that comes while it %s are written on the next day', async (_, method) => {
+    const one = await friend()
+    await report(one, [{ label: 'main-uncaught' }])
+    if (method === 'PATCH') {
+      await runs()
+      goTo('2027-02-16')
+      await report(one, [{ label: 'main-uncaught' }])
+    }
+    const answer = globalThis.fetch
+    let came = false
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (init.method === method && !came) {
+        came = true
+        await report(one, [{ label: 'main-uncaught', count: 100 }])
+      }
+      return answer(input, init)
+    })
+    await runs(3)
+    expect(came).toBe(true)
+    expect(github.issue(1).body).not.toContain(' 10')
+    goTo('2027-02-17')
+    await runs(2)
+    expect(github.issue(1).body).toContain(method === 'POST' ? ' 103 times' : ' 106 times')
+    expect(jobs()).toEqual([])
+  })
+
+  it('also of a rare error when others are refused for ever: their tries go further and further apart, to a day', async () => {
+    const one = await friend()
+    const broken = Array.from({ length: 7 }, (_, index) => ({ fingerprint: `${index}`.repeat(16), label: 'main-uncaught', template: `broken ${index}`, count: 100 - index }))
+    await report(one, [...broken, { label: 'main-uncaught', count: 1 }])
+    const tries: number[] = []
+    github.instead = ({ method, body }) => {
+      if (method !== 'POST' || !body.includes('broken')) return undefined
+      if (body.includes('broken 0')) tries.push(Date.now())
+      return { status: 422 }
+    }
+    // After one try of each of the others, although some of these are due again by then.
+    await runs(8)
+    expect(github.issues.map(({ title }) => title)).toEqual(['[main-uncaught] stopped after <n> s'])
+    await runs(6 * 24 * 5)
+    expect(tries.slice(1).map((time, index) => Math.round((time - tries[index]!) / (60 * MINUTE)))).toEqual([1, 2, 4, 8, 16, 24, 24, 24])
+    expect(await health()).toBe('ok')
+  })
+
+  it('without a look at the other errors that wait, however many', async () => {
+    const sql: string[] = []
+    const prepare = db.prepare.bind(db)
+    db.prepare = (text) => (sql.push(text), prepare(text))
+    await runs()
+    const plan = rows(`EXPLAIN QUERY PLAN ${sql[0]!.replace(/\?\d/g, "''")}`).map((row) => (row as { detail: string }).detail)
+    expect(plan).toContain('SCAN issue_jobs USING INDEX issue_jobs_new')
+    // Every other row of the queue is found by its key.
+    expect(plan.filter((step) => step.includes('issue_jobs') && !step.includes('PRIMARY KEY'))).toHaveLength(1)
+    expect(plan.filter((step) => step.includes('CORRELATED')).length).toBeLessThanOrEqual(1)
   })
 
   it('again when the first try did not arrive, or GitHub has refused it; a refused one takes no place of the day', async () => {
@@ -255,14 +354,14 @@ describe('an issue is made', () => {
         '**ERROR**',
         '',
         '```text',
-        '  [autopilot] stopped after <n> s',
-        '  at Cycle.stop',
+        '| [autopilot] stopped after <n> s',
+        '| at Cycle.stop',
         '```',
         '',
         '**EXAMPLE**',
         '',
         '```text',
-        '  [autopilot] stopped after 2 s',
+        '| [autopilot] stopped after 2 s',
         '```',
         '',
         '**HYPOTHESIS** not looked for yet',
@@ -288,12 +387,12 @@ describe('an issue is made', () => {
     await diagnose(one, { outcome: 'not-found', cause: '', source: [], log: [], build: 3600 })
     expect(await hypothesis()).toBe('**HYPOTHESIS** not found')
     await diagnose(one, { model: 'claude-haiku-5-5', weak: true, cause: 'a guess', build: 3600 })
-    expect(await hypothesis()).toMatch(/^\*\*HYPOTHESIS\*\* by Haiku 5\.5, may be wrong, weak\n\n```text\n {2}a guess\n/)
+    expect(await hypothesis()).toMatch(/^\*\*HYPOTHESIS\*\* by Haiku 5\.5, may be wrong, weak\n\n```text\n\| a guess\n/)
     await diagnose(one, { model: 'see www.example.com', cause: 'old', build: 3400 })
-    expect(await hypothesis()).toMatch(/^\*\*HYPOTHESIS\*\* by a model, may be wrong\n\n```text\n {2}old\n/)
+    expect(await hypothesis()).toMatch(/^\*\*HYPOTHESIS\*\* by a model, may be wrong\n\n```text\n\| old\n/)
     await diagnose(one)
     expect(await hypothesis()).toBe(
-      '**HYPOTHESIS** by Sonnet 5.6, may be wrong\n\n```text\n  the timer counts the time asleep\n  src/main/autopilot/cycle.ts:214 \u00absetTimeout(stop, left)\u00bb\n  [autopilot] stopped after 12 s\n```',
+      '**HYPOTHESIS** by Sonnet 5.6, may be wrong\n\n```text\n| the timer counts the time asleep\n| src/main/autopilot/cycle.ts:214 \u00absetTimeout(stop, left)\u00bb\n| [autopilot] stopped after 12 s\n```',
     )
   })
 })
@@ -342,6 +441,12 @@ describe('a text of a stranger', () => {
     expect(readLines(body!)).toEqual({ fixedIn: null, tellUsers: null, problem: null })
     // Not even without the marks, which a person may delete.
     expect(readLines(body!.replace(/<!--.*-->/g, ''))).toEqual({ fixedIn: null, tellUsers: null, problem: null })
+    // Nor without the fences of the blocks.
+    expect(readLines(body!.replace(/<!--.*-->|^`+.*$/gm, ''))).toEqual({ fixedIn: null, tellUsers: null, problem: null })
+  })
+
+  it.each(['https://example.com/a', '_https://example.com/a', '7https://example.com/a', 'www.example.com', '_www.example.com/a'])('leaves no address in a title: %s', (address) => {
+    expect(titleOf({ label: 'x', template: `see ${address} there` })).not.toMatch(/example|www|:\/\//)
   })
 
   it('is cut to a title of 100 characters, whole ones', () => {
@@ -418,8 +523,15 @@ describe('the text of a person', () => {
     [`Fixed in: 5\nTell users: ${'x'.repeat(120)}`, { fixedIn: 5, tellUsers: 'x'.repeat(120) }],
     [`Fixed in: 5\nTell users: ${'x'.repeat(121)}`, { fixedIn: 5, problem: 'Tell users is not sent: it has 121 characters, at most 120 go' }],
     ['Fixed in: 5\nTell users: see https://example.com', { fixedIn: 5, problem: 'Tell users is not sent: it has a link' }],
-    ['I wrote Fixed in: 7 here\n  Fixed in: 8', {}],
+    ['I wrote Fixed in: 7 here', {}],
+    [' Fixed in: 8\n\t> - **Tell users:** It works', { fixedIn: 8, tellUsers: 'It works' }],
+    ['- Fixed in: 5\n* Tell users: It works', { fixedIn: 5, tellUsers: 'It works' }],
+    ['1. [ ] Fixed in : 5', { fixedIn: 5 }],
+    ['> Fixed in: soon', { problem: 'Fixed in is not a build number: `soon`' }],
+    ['Fixed in: 5\nTell users: \u200b', { fixedIn: 5 }],
+    ['Fixed in: 5\nTell users: It works\nTell users: \u3164\ufe0f', { fixedIn: 5, tellUsers: 'It works' }],
     ['<!-- worfy:facts -->\nFixed in: 7\n<!-- /worfy:facts -->', {}],
+    ['Between <!-- worfy:facts --> and the next\nFixed in: 7\n<!-- worfy:facts --> \r\nFixed in: 8\r\n<!-- /worfy:facts -->\r', { fixedIn: 7 }],
   ])('%j is read', (body, expected) => {
     expect(readLines(body)).toEqual({ fixedIn: null, tellUsers: null, problem: null, ...expected })
   })
@@ -515,11 +627,80 @@ describe('Fixed in', () => {
     expect((await report(one, [])).groups).toEqual([])
   })
 
-  it('stays when a stranger sends the error from a later build', async () => {
+  it('stays when a stranger sends the error from a later build, also when the owner has removed the error', async () => {
     const one = await withIssue()
     await fix()
     await report(await register(), [{ lastBuild: 9999 }])
     expect((await report(one, [])).groups).toEqual([FIXED])
+    db.sqlite.exec('DELETE FROM groups')
+    await report(await register(), [{ lastBuild: 9999 }])
+    expect((await report(one, [])).groups).toEqual([FIXED])
+  })
+
+  it('counts again from the build it was wrong in, and each return is told', async () => {
+    const one = await withIssue()
+    await fix()
+    await report(one, [{ lastBuild: 3560 }])
+    await runs()
+    // Larger than the first number, and wrong as well: the error came from 3560.
+    await fix('3550')
+    await runs()
+    expect(github.issue(1).comments).toEqual(['Back again in build 3560\n\n<!-- worfy:back-3541-3560 -->', 'Back again in build 3560\n\n<!-- worfy:back-3550-3560 -->'])
+  })
+
+  it('keeps the day it was read on when the issue changes otherwise', async () => {
+    await withIssue()
+    await fix()
+    goTo('2027-02-20')
+    github.edit(1, (body) => `A note\n\n${body}`)
+    await read()
+    expect(rows('SELECT fixed_day FROM issues')).toEqual([{ fixed_day: TODAY }])
+  })
+
+  it('that is wrong again while GitHub is told of the last time is told in the next run', async () => {
+    const one = await withIssue()
+    await fix()
+    await report(one, [{ lastBuild: 3541 }])
+    github.instead = ({ method }) => (method === 'PATCH' ? void db.sqlite.exec('UPDATE issues SET back = 3600, void = 3590 WHERE back = 3541') : undefined)
+    await runs(2)
+    expect(github.issue(1).comments.map((text) => text.split('\n')[0])).toEqual(['Back again in build 3541', 'Back again in build 3600'])
+  })
+
+  it.each([
+    ['that the error is back', '3541', 'Back again in build 3541'],
+    ['what is wrong with the line', 'soon', 'Fixed in is not a build number: `soon`'],
+  ])('says %s once, also when the answer to the comment was lost and the token was dead for ten days', async (_, fixedIn, text) => {
+    const one = await withIssue()
+    await fix(fixedIn)
+    await report(one, [{ lastBuild: 3541 }])
+    github.instead = ({ method, path }) => (method === 'POST' && path.endsWith('/comments') ? 'lost' : undefined)
+    await runs()
+    expect(github.issue(1).comments).toHaveLength(1)
+    github.instead = () => ({ status: 401 })
+    goTo('2027-02-25')
+    await runs(6)
+    github.instead = () => undefined
+    await runs(12)
+    expect(github.issue(1).comments.map((comment) => comment.split('\n')[0])).toEqual([text])
+    expect(jobs()).toEqual([])
+  })
+
+  it('that is wrong is told before the issues are read, and these come before new issues and new numbers', async () => {
+    const one = await withIssue()
+    const other = { fingerprint: 'b'.repeat(16), label: 'main-uncaught' }
+    await report(one, [other])
+    await runs()
+    await fix()
+    goTo('2027-02-16')
+    await report(one, [{ lastBuild: 3541 }, other, { fingerprint: 'c'.repeat(16), label: 'main-uncaught' }])
+    await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
+    const firsts: string[] = []
+    for (let run = 0; run < 4; run += 1) {
+      github.asked = []
+      await runs()
+      firsts.push(`${github.asked[0]!.method} ${new URL(github.asked[0]!.path, ADDRESS).pathname.split('/issues')[1]}`)
+    }
+    expect(firsts).toEqual(['GET /1', 'GET ', 'POST ', 'GET /2'])
   })
 
   it('says once that the error is back, when the answer to the comment was lost', async () => {
@@ -599,7 +780,7 @@ describe('a template that was not cleaned', () => {
     await report(one, [{ label: 'main-uncaught' }])
     await runs()
     expect(github.issue(1).title).toBe('[main-uncaught] stopped after <n> s')
-    expect(github.issue(1).body).toContain('  [main-uncaught] stopped after <n> s\n')
+    expect(github.issue(1).body).toContain('\n| [main-uncaught] stopped after <n> s\n')
   })
 })
 
@@ -636,28 +817,71 @@ describe('GitHub that does not work', () => {
   })
 
   it.each([
-    [429, {}],
-    [403, { 'retry-after': '60' }],
-    [403, { 'x-ratelimit-remaining': '0' }],
-  ])('with too many requests (%i %j): waits an hour, and the token is not to blame', async (status, headers) => {
-    await report(await friend(), [{ label: 'main-uncaught' }])
-    github.instead = () => ({ status, headers })
+    [429, {}, ''],
+    [403, { 'retry-after': '60' }, ''],
+    [403, { 'x-ratelimit-remaining': '0' }, ''],
+    [403, {}, '{"message":"You have exceeded a secondary rate limit."}'],
+  ])('with too many requests (%i %j %s): asks nothing for an hour, and the token is not to blame', async (status, headers, body) => {
+    await report(await friend(), ['1', '2'].map((digit) => ({ label: 'main-uncaught', fingerprint: digit.repeat(16) })))
+    github.instead = () => ({ status, headers, body })
     await runs(6)
     expect(github.asked).toHaveLength(1)
     expect(await health()).toBe('ok')
   })
 
-  it('for one issue that was deleted: goes on with the others, and makes no new one for it', async () => {
+  it('is not taken for healed by a job that asked it nothing', async () => {
+    const one = await friend()
+    await report(one, [{ label: 'main-uncaught' }])
+    github.instead = () => ({ status: 401 })
+    await runs()
+    const two = await friend()
+    await report(two, [{ label: 'main-uncaught', fingerprint: 'b'.repeat(16), count: 99 }])
+    db.sqlite.prepare('UPDATE installs SET known = 0 WHERE id = ?').run(two.id)
+    await runs(6)
+    expect(jobs()).toEqual([{ fingerprint: FINGERPRINT }])
+    expect(github.asked).toHaveLength(1)
+    expect(await health()).toBe('ok, issues wait')
+  })
+
+  it.each([404, 410])('for one issue that was deleted (%i): goes on with the others, makes no new one for it, and tells nobody that it is fixed', async (status) => {
     const one = await withIssue()
-    github.issue(1).number = 77
+    write('3541')
+    await read()
+    expect((await report(one, [])).groups).toHaveLength(1)
+    github.instead = ({ path }) => (path.includes('/issues/1') ? { status } : undefined)
     goTo('2027-02-16')
     await report(one, [{}, { fingerprint: 'd'.repeat(16), label: 'main-uncaught', count: 1 }])
     await runs(3)
     expect(await health()).toBe('ok')
     expect(github.issues.map(({ title }) => title)).toEqual(['[autopilot] stopped after <n> s', '[main-uncaught] stopped after <n> s'])
     goTo('2027-02-17')
-    await report(one)
+    github.edit(1, (body) => `${body}\nA note`)
+    await read()
+    expect((await report(one)).groups).toEqual([{ fingerprint: FINGERPRINT, state: 'known' }])
     expect(jobs()).toEqual([])
+  })
+
+  it.each([401, 404, 410])('with %i to everything: an issue is not taken for deleted', async (status) => {
+    const one = await withIssue()
+    goTo('2027-02-16')
+    await report(one)
+    github.instead = () => ({ status })
+    await runs()
+    expect(await health()).toBe('ok, issues wait')
+    github.instead = () => undefined
+    await runs(7)
+    expect(github.issue(1).body).toContain(' 9 times')
+  })
+
+  it('for one issue it lets nobody change: the others go on, and the token is not to blame', async () => {
+    const one = await withIssue()
+    write('soon')
+    await read()
+    github.instead = ({ path, method }) => (path.includes('/issues/1/comments') && method === 'POST' ? { status: 403 } : undefined)
+    await report(one, [{ fingerprint: 'd'.repeat(16), label: 'main-uncaught' }])
+    await runs(3)
+    expect(github.issues).toHaveLength(2)
+    expect(await health()).toBe('ok')
   })
 
   it('writes the token and the repository into no answer, no row and no line of the console', async () => {
@@ -741,7 +965,7 @@ describe('the test error of the README', () => {
     await runs()
     expect(github.issue(1)).toMatchObject({ title: '[main-uncaught] a test error sent by hand' })
     expect(github.issue(1).body).toContain('**FACTS** 1 install \u00b7 1 time \u00b7 build 1 \u00b7 macOS 1')
-    expect(github.issue(1).body).toContain('**EXAMPLE**\n\n```text\n  [main-uncaught] a test error sent by hand at 2027-02-15')
+    expect(github.issue(1).body).toContain('**EXAMPLE**\n\n```text\n| [main-uncaught] a test error sent by hand at 2027-02-15')
     db.sqlite.exec(said.at(-1)!)
     expect(rows('SELECT known FROM installs')).toEqual([{ known: 0 }])
     // A second one is another error.
@@ -759,5 +983,13 @@ describe('the text between the marks', () => {
     expect(body).toContain('**FACTS** 1 install \u00b7 1 time \u00b7 build unknown \u00b7 macOS 1\n')
     expect(withFacts(body, facts)).toBe(body)
     for (const mark of ['<!-- worfy:facts -->', '<!-- /worfy:facts -->']) expect(withFacts(body.replace(mark, ''), facts)).toBeUndefined()
+  })
+
+  it('ends at a mark that is a whole line: a sentence that names one stays', () => {
+    const notes = 'The server writes between <!-- worfy:facts --> and <!-- /worfy:facts -->.\n\n<!-- worfy:facts -->\n\nMine as well.\n\n'
+    const body = notes + bodyOf(FINGERPRINT, facts)
+    expect(withFacts(body, facts)).toBe(body)
+    expect(withFacts(body, { ...facts, times: 5 })).toBe(notes + bodyOf(FINGERPRINT, { ...facts, times: 5 }))
+    expect(withFacts(notes, facts)).toBeUndefined()
   })
 })

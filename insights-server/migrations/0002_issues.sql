@@ -21,16 +21,29 @@ CREATE TABLE issues (
   -- What is wrong with the two lines, and the last thing the issue was told about them.
   problem TEXT,
   told TEXT,
+  -- The day since which the issue has to be told one of these; NULL when it was.
+  tell_day TEXT,
   -- 1: a person deleted the issue or moved it away. No other is made.
   gone INTEGER NOT NULL DEFAULT 0 CHECK (gone IN (0, 1))
 ) WITHOUT ROWID;
+-- For the reading of the issues, which knows them by their numbers.
+CREATE INDEX issues_number ON issues (number);
 
 -- What waits for GitHub, one row for an error; the fingerprint '' stands for the reading of the changed issues.
--- `after` is the time of the next try: a run that takes a job moves it an hour ahead, and deletes the row when it is done.
 CREATE TABLE issue_jobs (
   fingerprint TEXT NOT NULL PRIMARY KEY,
-  after TEXT NOT NULL
+  -- The time of the next try: a run that takes a job moves it an hour ahead, and deletes the row when it is done.
+  after TEXT NOT NULL DEFAULT '',
+  -- How often GitHub has refused it: each time the next try is further away.
+  tries INTEGER NOT NULL DEFAULT 0,
+  -- 1: a Report came since the job was taken, so its numbers may not be in the issue.
+  fresh INTEGER NOT NULL DEFAULT 1 CHECK (fresh IN (0, 1)),
+  -- How often an error without an issue came; 0 for every other job.
+  times INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
+-- The frequent first, those GitHub has refused behind the others. D1 on the Free plan reads 5 million rows a day: a run must not
+-- look at everything that waits.
+CREATE INDEX issue_jobs_new ON issue_jobs (tries, times DESC, fingerprint) WHERE times > 0;
 
 -- Which installation looks for the cause of an error on a day: one for each error.
 CREATE TABLE diagnose_days (

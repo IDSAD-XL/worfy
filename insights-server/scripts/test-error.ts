@@ -26,7 +26,7 @@ export async function sendTestError(address: string, { fetch, say, ready, now }:
   const { id, token } = (await post('/v1/register', { v: 1, platform: 'darwin' })) as { id: string; token: string }
   say('1. In the dashboard open D1, worfy-insights, Console. Paste this line and press Execute:')
   say(`   UPDATE installs SET known = 1 WHERE id = '${id}'`)
-  say('2. Come back here and press Enter.')
+  say('2. Only after that, come back here and press Enter.')
   await ready()
 
   const time = now.toISOString()

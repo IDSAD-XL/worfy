@@ -122,9 +122,13 @@ async function diagnosis(request: Request, db: Database, today: string): Promise
   return new Response(null, { status: 204 })
 }
 
-/** Says also that no issue can be made: the owner sees it here without the dashboard. A database that does not answer is not the question here. */
+/** Says also that no issue can be made, or that nothing can be stored: the owner sees it here without the dashboard. D1 refuses every query over the limit of the day. */
 async function health(_request: Request, db: Database): Promise<Response> {
-  return new Response((await gitHubFailed(db).catch(() => false)) ? 'ok, issues wait' : 'ok')
+  try {
+    return new Response((await gitHubFailed(db)) ? 'ok, issues wait' : 'ok')
+  } catch {
+    return new Response('the database does not answer', { status: 503 })
+  }
 }
 
 const ROUTES = new Map<string, (request: Request, db: Database, today: string) => Response | Promise<Response>>([

@@ -456,10 +456,14 @@ describe('a request that is refused', () => {
 })
 
 describe('the server', () => {
-  it('answers ok to the health check also when the database does not answer', async () => {
-    db.broken = new Error('no database')
-    const response = await send('/v1/health', undefined, {}, 'GET')
-    expect([response.status, await response.text()]).toEqual([200, 'ok'])
+  it('answers ok to the health check, and says so when the database refuses, as D1 does over the limit of the day', async () => {
+    const health = async (): Promise<unknown[]> => {
+      const response = await send('/v1/health', undefined, {}, 'GET')
+      return [response.status, await response.text()]
+    }
+    expect(await health()).toEqual([200, 'ok'])
+    db.broken = new Error('D1_ERROR: a-text')
+    expect(await health()).toEqual([503, 'the database does not answer'])
   })
 
   it('gives a new installation a random id and token and puts it in the quarantine', async () => {

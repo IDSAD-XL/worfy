@@ -34,15 +34,15 @@ const cut = (text: string, length: number): string => Array.from(text).slice(0, 
 const plain = (text: string): string =>
   text
     .replace(/[@#]/g, ' ')
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*|\bwww\.\S*/gi, ' ')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*|www\.\S*/gi, ' ')
     .replace(/[\p{C}\p{Z}\s]+/gu, ' ')
     .trim()
 
 export const titleOf = ({ label, template }: Pick<Facts, 'label' | 'template'>): string => cut(`[${plain(label)}] ${plain(template)}`, TITLE_MAX)
 
 /**
- * Foreign text as a block of code. Its fence is longer than any row of backticks in it; its lines are set in, so that none
- * is read as `Fixed in:`, also when a person has taken the marks away; and it cannot hold a mark.
+ * Foreign text as a block of code. Its fence is longer than any row of backticks in it; each line starts with `| `, so that
+ * none is read as `Fixed in:`, also when a person has taken the marks or the fence away; and it cannot hold a mark.
  */
 function quoted(lines: readonly string[]): string {
   const text = lines
@@ -50,7 +50,7 @@ function quoted(lines: readonly string[]): string {
     .replace(/\r\n?/g, '\n')
     .replace(/(?!\n)[\p{C}\p{Zl}\p{Zp}]/gu, ' ')
     .replace(/<!--/g, '<! --')
-    .replace(/^/gm, '  ')
+    .replace(/^/gm, '| ')
   const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), ([row]) => row.length + 1)))
   return `${fence}text\n${text}\n${fence}`
 }
@@ -94,16 +94,25 @@ const blockOf = (facts: Facts): string =>
 export const bodyOf = (fingerprint: string, facts: Facts): string =>
   [WARNING, `${START}\n${blockOf(facts)}\n${END}`, 'Fixed in:\nTell users:', markOf(fingerprint)].join('\n\n')
 
-const placeOf = (body: string): { from: number; to: number } | undefined => {
-  const start = body.indexOf(START)
-  const to = start < 0 ? -1 : body.indexOf(END, start)
-  return to < 0 ? undefined : { from: start + START.length, to }
+/** A mark is a whole line: in a sentence it is a person's word about it. */
+const isMark = (line: string, mark: string): boolean => line.trimEnd() === mark
+export const hasMark = (body: string, mark: string): boolean => body.split('\n').some((line) => isMark(line, mark))
+
+/** The text around the block of the server, each part with its mark; undefined when a person has taken a mark out. */
+function around(body: string): { before: string; behind: string } | undefined {
+  const lines = body.split('\n')
+  const first = lines.findIndex((line) => isMark(line, START))
+  const end = first < 0 ? -1 : lines.findIndex((line, at) => at > first && isMark(line, END))
+  if (end < 0) return undefined
+  // The last one before the end: what stands above it is a person's.
+  const start = lines.slice(0, end).findLastIndex((line) => isMark(line, START))
+  return { before: lines.slice(0, start + 1).join('\n'), behind: lines.slice(end).join('\n') }
 }
 
 /** `body` with new facts between the marks; undefined when a person has taken the marks out. */
 export function withFacts(body: string, facts: Facts): string | undefined {
-  const place = placeOf(body)
-  return place && `${body.slice(0, place.from)}\n${blockOf(facts)}\n${body.slice(place.to)}`
+  const text = around(body)
+  return text && `${text.before}\n${blockOf(facts)}\n${text.behind}`
 }
 
 /** What a person wrote behind `Fixed in:` and `Tell users:`, and what of it cannot be used. */
@@ -113,15 +122,18 @@ export interface Lines {
   problem: string | null
 }
 
-/** The last line that starts so and says something; bold or not. */
+/** What GitHub shows as nothing. */
+const UNSEEN = /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\s]/gu
+
+/** The last line that starts so and says something. Signs of a list, of a quote or of bold may stand before it, but not `|`: a line of foreign text starts so. */
 function lineOf(body: string, start: string): string {
-  const found = Array.from(body.matchAll(new RegExp(`^[*_]*${start}[*_]*:(.*)$`, 'gim')), ([, value = '']) => value.slice(0, 1_000).replace(/^[\s*_]+|[\s*_]+$/g, ''))
-  return found.filter((value) => value !== '').at(-1) ?? ''
+  const found = Array.from(body.matchAll(new RegExp(`^[^\\p{L}<|\\n]*${start}[^\\p{L}\\p{N}:\\n]*:(.*)$`, 'gimu')), ([, value = '']) => value.slice(0, 1_000).replace(/^[\s*_]+|[\s*_]+$/g, ''))
+  return found.filter((value) => value.replace(UNSEEN, '') !== '').at(-1) ?? ''
 }
 
 export function readLines(body: string): Lines {
-  const place = placeOf(body)
-  const own = place ? body.slice(0, place.from) + body.slice(place.to) : body
+  const text = around(body)
+  const own = text ? `${text.before}\n${text.behind}` : body
   const build = lineOf(own, 'Fixed in')
   const tell = lineOf(own, 'Tell users').replace(/[\p{C}\p{Z}]+/gu, ' ')
   const fixedIn = /^\d{1,9}$/.test(build) && Number(build) > 0 ? Number(build) : null

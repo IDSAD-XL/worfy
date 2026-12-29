@@ -29,7 +29,6 @@ const issueSchema = z.object({
   title: z.string(),
   body: z.string().nullable(),
   updated_at: z.iso.datetime(),
-  pull_request: z.unknown().optional(),
 })
 export type Issue = z.infer<typeof issueSchema>
 const commentSchema = z.object({ body: z.string().nullable() })
@@ -43,6 +42,8 @@ async function isLimit(response: Response): Promise<boolean> {
 export class GitHub {
   private readonly address: string
   private readonly token: string
+  /** Whether it was asked and has answered. */
+  answered = false
 
   constructor(token = '', repo = '') {
     this.token = token.trim()
@@ -77,6 +78,7 @@ export class GitHub {
     }
     const parsed = schema.safeParse(await response.json().catch(() => undefined))
     if (!parsed.success || parsed.data === undefined) throw new GitHubError('lost', status)
+    this.answered = true
     return parsed.data
   }
 
@@ -101,7 +103,7 @@ export class GitHub {
     return this.list('per_page=100')
   }
 
-  /** Those changed at `since` or later, the oldest change first. A pull request is an issue here too. */
+  /** Those changed at `since` or later, the oldest change first. A pull request is an issue here too: its number is never that of an issue. */
   changed(since: string | undefined, most: number): Promise<Issue[]> {
     return this.list(`sort=updated&direction=asc&per_page=${most}${since === undefined ? '' : `&since=${encodeURIComponent(since)}`}`)
   }
