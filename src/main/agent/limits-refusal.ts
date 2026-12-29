@@ -19,7 +19,7 @@ export interface TurnEnd {
 /**
  * The refusal a turn's end means, or null. A turn that ended with an error (not interrupted) is refused when the Session
  * was told `rejected` during the turn (`status` with `fresh`), or when its error text is a refusal of the Limits; in the
- * second case a `rejected` known from before still gives the window and time. A refusal by a quota (status `quota`) says
+ * second case a `rejected` known from before still gives the window and time, and the hit says so (`byText`). A refusal by a quota (status `quota`) says
  * so in the hit. A passing 429 of the API is RATE_LIMITED, whatever `rejected` was known before; its text is believed over
  * one of this turn only when it says outright that it is not the Limits.
  */
@@ -28,6 +28,6 @@ export function refusalOf(end: TurnEnd, status: SessionLimitsStatus | null, fres
   if (saysNotTheLimits(end.message)) return RATE_LIMITED
   const rejected = status?.status === 'rejected' ? { window: status.window, resetsAt: status.resetsAt, ...(status.quota === true ? { quota: true as const } : {}) } : null
   if (rejected !== null && fresh) return rejected
-  if (isLimitsRefusalText(end.message)) return rejected ?? { window: null, resetsAt: null }
+  if (isLimitsRefusalText(end.message)) return rejected === null ? { window: null, resetsAt: null } : { ...rejected, byText: true }
   return isPassingRateLimit(end.message) ? RATE_LIMITED : null
 }

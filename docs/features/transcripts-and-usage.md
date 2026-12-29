@@ -448,11 +448,22 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   only when its content changed, and at most once in 5 seconds. A change that comes sooner waits for the next update of
   the status line, which may come only with the next turn.
   worfy watches that file's folder and also checks the file every second (on Windows only the check, see below).
-- **Passive sources first.** The usage request goes at most every 30 minutes, and is skipped while the passive sources are fresh. It
+- **Passive sources first.** The usage request goes every 30 minutes, and is skipped while the passive sources are fresh. It
   costs no tokens: its process keeps no session and has no settings, MCP servers, tools or API keys
   ([ADR-0058](../adr/0058-terminal-ai-assist-process.md)). It times out after 30 seconds. Autopilot can ask for a fresher value.
   A window that is refused never counts as fresh, so worfy asks about it every 30 minutes until the refusal ends. The answer
   counts as of the moment of the ask: a refusal that came while the answer was on its way is newer than it.
+- **Another plan or account.** The window of the new one may reset earlier than the known one, and then its status line looks like
+  that of an old terminal: worfy leaves it out, and asks the usage request at once. The answer decides, so the bar and the
+  threshold of Autopilot show the new share within about a minute. This request goes at most once a minute, however many terminals
+  draw, and a failed one is not repeated by itself: until an answer comes, the merge rule below holds. An old terminal may draw
+  for days, so the pause grows with each such request: 1, 2, 5, 10, then 30 minutes. Only a reset worfy has not seen before, in a
+  line or in an answer, starts it anew. So where two known windows take turns, as with a Session of the old account beside a
+  terminal of the new one, the share of the other one may stand for up to 30 minutes. An answer that names another window counts over a status line that came while it was on
+  its way. Once the answer, or an SDK event, has replaced a window by one that resets earlier, an old terminal does not bring the
+  replaced one back: worfy remembers the last five such windows until their resets, and asks about their lines every 30
+  minutes only. So a return to the plan of before may show up to 30 minutes late, unless a Session reports it. When that request
+  fails, the line counts, as if the window had never been replaced, until the next request that is answered.
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.
@@ -490,15 +501,19 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   `statusline-limits.json` of the data folder, as before accounts, any other in `limits-<id>.json` and
   `statusline-limits-<id>.json`, named by the account's id, never its e-mail
   ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), Amendment of 2026-12-09). A Session's `rate_limit_event` goes to the
-  account of the Project it runs in, in a worktree outside the Project's root too. The status line of an account's folder names the account to the script
+  account it was started under, whatever its Project names by then. The status line of an account's folder names the account to the script
   (`--worfy-account <id>`); "Set up…" of "Limits from terminal" points the status line of every account folder that exists,
   after the same consent. The usage request and the Codex poll of an account other than the first run in that account's
   folder, only while a Project uses it.
-- **Waits read the Project's account.** The Limits wait of an Autopilot run, the Auto-continue of an Orchestrator, the
-  threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run, the
-  Limits wait of a Session on the Canvas and the Assistant's actions on that Session read the window of the account the Project names
+- **A wait reads the account of its Session.** The Limits wait of an Autopilot run, the Auto-continue of an Orchestrator and the
+  Limits wait of a Session on the Canvas go by the account the waiting Session runs under. The app never leaves a Session
+  waiting under another account than its Project's: while an Autopilot run goes on the account does not change, and otherwise
+  "Stop Sessions and change" stops the Project's Sessions first, which ends their waits ([Projects](projects.md)).
+- **Everything else reads the Project's account.** The budget of a run before a Wave, the
+  threshold of a Schedule ([ADR-0118](../adr/0118-schedules.md), Amendment of 2026-12-09), the forecast of a run and
+  the Assistant's actions on an Orchestrator read the window of the account the Project names
   ([Projects](projects.md)); a Project on "Work" never waits for another account's reset. The Assistant's own wake and
-  its budget check, Terminal AI and the Auto-continue of a turn started by hand still read the first account's window:
+  its budget check and Terminal AI still read the first account's window:
   they run on the Machine, not on a Project's account. The Plan preset in Settings reads the plan of the account the
   Session works in, and names it when the Vendor has two accounts. The Limits ledger counts, in an account's window, only
   the Sessions in that account's folders, the Project's own among them, and the Assistant's calls only in the first
@@ -534,7 +549,7 @@ Codex's windows go to the same tracker as a list per Vendor. A window opens `lim
 whole new view: Claude's state and the windows of each other Vendor signed in to. It redraws every 60 seconds so that a bar goes
 stale without a new value.
 
-**Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
+**Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/unit/limits-plan-change.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
 `test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the Vendor accounts: `test/contract/limits-accounts.test.ts`,
 `test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; the share of the week on the Canvas:

@@ -25,6 +25,9 @@ const stand = vi.hoisted(() => ({
   looks: 0,
   /** The Project whose items cannot be read (worfy-polish ticket 519). */
   unreadable: null as string | null,
+  /** The observers of the Sessions' events, and the account the Session runs under. */
+  sinks: [] as ((sessionId: string, event: unknown) => void)[],
+  account: null as { account: string } | null,
   /** What the duties read a Session's Limits wait with (Duties.useWaits). */
   waitOf: null as ((sessionId: string) => unknown) | null,
 }))
@@ -53,8 +56,9 @@ vi.mock('../../src/main/agent/limits', async (original) => ({
 vi.mock('../../src/main/agent/app-orchestrators', () => ({ sharedOrchestratorContinue: () => ({ sessionOf: () => ORCH, wait: () => null }) }))
 vi.mock('../../src/main/agent/app-registry', () => ({
   sharedRegistry: () => ({
-    observe: () => () => undefined,
-    get: () => ({ state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }),
+    observe: (sink: (sessionId: string, event: unknown) => void) => (stand.sinks.push(sink), () => undefined),
+    vendorOf: () => 'claude',
+    get: () => ({ account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }),
   }),
 }))
 
@@ -78,6 +82,8 @@ beforeEach(() => {
   stand.sent = []
   stand.looks = 0
   stand.unreadable = null
+  stand.sinks = []
+  stand.account = null
 })
 
 afterEach(() => {
@@ -126,6 +132,22 @@ describe('the closed list of the app and the duties', () => {
     stop!()
     stop = null
     expect(stand.waitOf).toBeNull()
+  })
+})
+
+describe('the Limits waits of the app', () => {
+  it('go by the account the Session runs under, whatever its Project names (worfy-polish ticket 583)', async () => {
+    const WORK = 'work0000example'
+    stand.account = { account: WORK }
+    const { appLimitsWaits, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3600
+    appAccountLimits().of(WORK).record([{ window: 'five_hour', state: { utilization: 1, resetsAt: reset, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } }])
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    for (const sink of stand.sinks) sink('canvas-1', { type: 'result', isError: true, interrupted: false, error: "You've hit your limit", text: null })
+    expect(appLimitsWaits()?.wait('canvas-1')).toMatchObject({ window: 'five_hour', until: reset * 1000 + 2 * 60_000 })
+    appLimitsWaits()?.resume('canvas-1')
+    appAccountLimits().stop()
   })
 })
 

@@ -72,6 +72,53 @@ describe('resumeAt', () => {
     }
   })
 
+  // worfy-polish ticket 583.
+  it('a reported reset already past, its window known to have room, does not wait for another refused window either', () => {
+    const hit = { window: 'five_hour', resetsAt: S(NOW - H) }
+    const opus = win(S(NOW + 96 * H), 'rejected')
+    for (const more of [{}, { farReset: 'wait' as const }]) {
+      for (const room of [win(S(NOW + 4 * H), 'allowed'), win(null, 'allowed'), { ...win(S(NOW + 4 * H)), utilization: 0.02 }]) {
+        expect(resumeAt({ hit, limits: limits({ five_hour: room, seven_day_opus: opus }), now: NOW, since: NOW, ...more })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+      }
+    }
+    // Nothing known of its window now, or known used up: the refused one is waited for, as before.
+    for (const five_hour of [win(S(NOW - H), 'allowed'), win(null, 'rejected'), win(null)]) {
+      expect(resumeAt({ hit, limits: limits({ five_hour, seven_day_opus: opus }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+    }
+    // A refusal that named no reset has not told that its window is over.
+    expect(resumeAt({ hit: { ...hit, resetsAt: null }, limits: limits({ five_hour: win(null, 'allowed'), seven_day_opus: opus }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+  })
+
+  // worfy-polish ticket 583.
+  it('refused again by its text alone after such a try, it waits for the window that refuses now, never for one with room', () => {
+    const hit = { window: 'seven_day', resetsAt: S(NOW - H), byText: true as const }
+    const room = win(S(NOW + 144 * H), 'allowed')
+    const refused = { kind: 'at', at: NOW + 2 * H + RESUME_MARGIN_MS, resetsAt: NOW + 2 * H, window: 'five_hour' }
+    const recheck = { kind: 'recheck', at: NOW + RECHECK_MS }
+    for (const more of [{}, { farReset: 'wait' as const }]) {
+      const again = { now: NOW, since: NOW - RECHECK_MS, retried: true as const, ...more }
+      const both = limits({ seven_day: room, five_hour: win(S(NOW + 2 * H), 'rejected') })
+      expect(resumeAt({ hit, limits: both, now: NOW, since: NOW, ...more })).toEqual(recheck)
+      expect(resumeAt({ hit, limits: both, ...again })).toEqual(refused)
+      // An event of the turn told the reset that has passed: the refusal is of that window, whatever was tried.
+      expect(resumeAt({ hit: { window: 'seven_day', resetsAt: S(NOW - H) }, limits: both, ...again })).toEqual(recheck)
+      // Nothing refuses: a try every 30 minutes up to the deadline.
+      const free = limits({ seven_day: room, five_hour: win(S(NOW + 3 * H), 'allowed') })
+      expect(resumeAt({ hit, limits: free, ...again })).toEqual(recheck)
+      expect(resumeAt({ hit, limits: free, ...again, since: NOW - MAX_WAIT_MS + 60_000 })).toEqual({ kind: 'recheck', at: NOW + 60_000 })
+      expect(resumeAt({ hit, limits: free, ...again, since: NOW - MAX_WAIT_MS })).toMatchObject({ kind: 'give-up' })
+      // Its own window refuses anew, or is used up: that one.
+      for (const full of [win(S(NOW + 2 * H), 'rejected'), { ...win(S(NOW + 2 * H)), utilization: 1 }]) {
+        expect(resumeAt({ hit: { ...hit, window: 'five_hour' }, limits: limits({ five_hour: full, seven_day: room }), ...again })).toEqual(refused)
+      }
+      // The refusal told before was lifted, or named no reset: the window has room now, and is not waited for either.
+      for (const resetsAt of [S(NOW + 100 * H), null]) {
+        expect(resumeAt({ hit: { ...hit, resetsAt }, limits: free, now: NOW, since: NOW, ...more })).toEqual(recheck)
+        expect(resumeAt({ hit: { ...hit, resetsAt }, limits: both, ...again })).toEqual(refused)
+      }
+    }
+  })
+
   it('with no reset time anywhere checks again after RECHECK_MS, never past the limit', () => {
     const state = limits({ five_hour: win(S(NOW - H), 'rejected') })
     expect(resumeAt({ hit: { window: null, resetsAt: null }, limits: state, now: NOW, since: NOW })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })

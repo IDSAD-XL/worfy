@@ -1309,6 +1309,41 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
     a.quit()
   })
 
+  it('the Project moves to another account during a wait for the Limits: the news of that account end nothing, those of the one the Orchestrator runs under do (worfy-polish ticket 583)', async () => {
+    const WORK = 'work0000example'
+    const a = await app(START_MS, 'orchestrator-continue-limits')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const { appProjectLimits } = await import('../../src/main/agent/project-limits')
+    const data = join(scratch, 'app-data')
+    const accounts = [
+      { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+      { id: WORK, vendor: 'claude', label: 'Work', folder: join(scratch, 'claude-work'), signIn: null, addedAt: '2026-12-01T00:00:00.000Z' },
+    ]
+    writeFileSync(join(data, 'vendor-accounts.json'), JSON.stringify({ version: 1, accounts }))
+    const week = (utilization: number, status: string | null) => [{ window: 'seven_day', state: { utilization, resetsAt: RESET_MS / 1000, status, receivedAt: Date.now(), source: 'sdk' } }]
+    appAccountLimits().of('claude-first').record(week(1, 'rejected'))
+    a.store.setAutoContinue(PROJECT, true)
+    a.session().send(PERSON)
+    await until(() => a.notices().length === 1, 'the line of the wait')
+    const waited = { kind: 'limits', window: 'seven_day', until: RESET_MS + RESUME_MARGIN_MS }
+    expect(a.wiring.sharedOrchestratorContinue().wait(PROJECT)).toEqual(waited)
+
+    writeFileSync(join(data, PROJECT, 'settings.json'), JSON.stringify({ actionTemplates: DEFAULT_ACTION_TEMPLATES, vendorAccounts: { claude: WORK } }))
+    await vi.advanceTimersByTimeAsync(1000)
+    appAccountLimits().of(WORK).record(week(0.1, 'allowed'))
+    expect(appProjectLimits(PROJECT).snapshot().windows.seven_day?.utilization).toBe(0.1)
+    expect(a.wiring.appOrchestratorLimits(PROJECT).snapshot().windows.seven_day?.status).toBe('rejected')
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(a.wiring.sharedOrchestratorContinue().wait(PROJECT)).toEqual(waited)
+    expect(a.messages()).toEqual([PERSON])
+
+    appAccountLimits().of('claude-first').record(week(0.1, 'allowed'))
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await until(() => a.messages().length === 2, 'the continuation')
+    a.quit()
+    appAccountLimits().stop()
+  })
+
   it('the Project paused (pause.json of its data folder): the wall-clock time passes with nothing sent; resumed, the continuation goes', async () => {
     const a = await app()
     const { projectStore } = await import('../../src/main/projects/store')
