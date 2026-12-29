@@ -6,16 +6,16 @@
 // `assistantHome.read` goes with Read only too. It runs the tools of worfy-app over what main knows here (../mcp/app-reads.ts),
 // in a Project that Linked machines see (localAmong): a Session is of the Project its folder is in. Every text of someone
 // else is masked here before it goes, that of a Session by its table, any other by the rules of its Project, and passes
-// redactSecrets; where those cannot be read NOT_SHOWN goes in its place. Whether the Assistant may read is asked again
-// once the read is over, for it may take long.
+// redactSecrets; where those cannot be read NOT_SHOWN goes in its place. Reads go one at a time, for a transcript may be
+// large, and whether the Assistant may read is asked again once the read is over, for it may take long.
 import type { ActionJournalLine, ActionResult } from '../../shared/assistant/actions'
 import type { AttentionItem } from '../../shared/assistant/attention'
 import type { AssistantScheduleChoice } from '../../shared/assistant/schedule/settings'
 import { assistantHomeAct, assistantHomeRead, assistantHomeServe, type HomeReadAnswer, type HomeReadInput } from '../../shared/ipc/assistant-home-acts'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
-import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions } from '../agent/client-events'
-import { maskedData, NOT_SHOWN } from '../agent/session/masking'
+import { linkedAnswer, maskedQuote, sessionUnder, textsOfSeveral, type LinkedText, type MaskedSessions } from '../agent/client-events'
+import { maskedData } from '../agent/session/masking'
 import { appClosedList } from '../assistant/actions/app'
 import type { ClosedList } from '../assistant/actions/closed-list'
 import { appAttentionCore } from '../assistant/core/app'
@@ -30,7 +30,9 @@ import { localAmong, memoryWith, ofLocal } from '../assistant/home/portion'
 import { isHomeHere, type HomeRecord } from '../assistant/home/record'
 import { appPairServing } from '../assistant/home/serve-app'
 import { ITEM_GONE } from '../assistant/window/view'
-import { localMachineOf } from '../link/ipc-adapter'
+import { CALL_TIMEOUT_MS } from '../link/connection'
+import { accessOffRefusal, localMachineOf } from '../link/ipc-adapter'
+import { appLinkService } from '../link/service'
 import { appReadDeps, readHere, ToolError, type AppReadDeps, type TextsOf } from '../mcp/app-reads'
 import { projectStore } from '../projects/store'
 import { appSettingsStore } from '../settings/store'
@@ -44,6 +46,9 @@ export const READS_NOT_NOW = 'The Assistant of the pair reads here only while it
 export const READS_ON_ITS_WAY = 'The Assistant is on its way from one of the two Machines to the other: nothing is read until it is there'
 /** One answer for a Project that is local to this Machine, for one it does not have and for a Session of either: which it is stays here. */
 export const NOT_SHARED = 'This Machine has no such Project, or no such Session at work, that a Linked machine may read'
+/** How many reads wait for their turn at most; the next one is refused. */
+export const READS_WAITING_MAX = 4
+export const TOO_MANY_READS = 'This Machine reads for the Assistant one thing at a time, and too many wait: try again in a moment'
 
 export interface AssistantHomeActsDeps {
   /** The agreement of the pair (src/main/assistant/home/agreement.ts). */
@@ -59,18 +64,24 @@ export interface AssistantHomeActsDeps {
   closedList(): Pick<ClosedList, 'act'> | null
   /** Whether the Assistant is on its way from one Machine to the other. */
   moving(): boolean
+  /** Whether the access this Machine gives `machineId` lets it read here now: any but Off. */
+  mayRead(machineId: string): boolean
   reads(): Promise<AppReadDeps>
   sessions(): MaskedSessions
 }
 
-/** What masks the texts of the Project at `cwd`, and of its Sessions, each text by all of those it may quote. */
-const maskedTexts = (textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string): TextsOf => (sessions = []) => {
-  // One without an id of its own yet has no table to go by; the rules of the Project hide what they find all the same.
-  const named = sessions.filter((id) => !id.startsWith('pending-'))
-  const by = (named.length === 0 ? [null] : named).map((id) => textsOf({ id, cwd }))
+/**
+ * What masks the texts of the Project at `cwd` and of its Sessions. Each Session's table is found by any id the Session has
+ * or had, a temporary one too: a resumed Session has its table before its agent has said its id. Only a temporary id that no
+ * live Session has goes by the rules of the Project, for its table is gone.
+ */
+const maskedTexts = (sessions: MaskedSessions, textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string): TextsOf => (named = []) => {
+  const idOf = (id: string): string | null => sessionUnder(sessions, id)?.id ?? (id.startsWith('pending-') ? null : id)
+  const ids = [...new Set(named.flatMap((id) => idOf(id) ?? []))]
+  const masked: ReturnType<typeof textsOfSeveral> = ids.length < 2 ? textsOf({ id: ids[0] ?? null, cwd }) : textsOfSeveral(sessions, ids, cwd)
   return {
-    text: (text) => redactSecrets(by.reduce((words, each) => each((mask) => maskedQuote(mask, words)), text)),
-    json: (value) => redactSecrets(by.reduce((words, each) => (words === NOT_SHOWN ? words : each((mask) => JSON.stringify(maskedData(JSON.parse(words), mask)))), JSON.stringify(value))),
+    text: (text) => redactSecrets(masked((mask) => maskedQuote(mask, text), null)),
+    json: (value, of) => redactSecrets(masked((mask) => JSON.stringify(maskedData(value, mask)), of === null ? null : idOf(of))),
   }
 }
 
@@ -119,11 +130,12 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
   /** The Project a read is about, when the Assistant of the pair may read it now; else why not. Throws for any other caller. */
   const readable = (event: { readonly sender?: unknown }, { tool, args }: HomeReadInput): { path: string } | string => {
     const record = deps.home.record()
-    pairCaller(event, record)
+    const { machineId } = pairCaller(event, record)
+    if (!deps.mayRead(machineId)) return accessOffRefusal(localMachineOf(event)?.name ?? 'this Machine')
     if (deps.moving()) return READS_ON_ITS_WAY
     if (isHomeHere(record!) || !record!.on) return READS_NOT_NOW
     const projects = deps.projects()
-    const session = tool === 'session_tail_read' ? deps.sessions().find(args.sessionId) : undefined
+    const session = tool === 'session_tail_read' ? sessionUnder(deps.sessions(), args.sessionId) : undefined
     const id = tool !== 'session_tail_read' ? args.projectId : session === undefined ? null : projectOfPath(projects, session.cwd)
     return (id === null || localAmong(projects)(id) ? undefined : projects.find((each) => each.id === id)) ?? NOT_SHARED
   }
@@ -145,11 +157,33 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
     }
     const project = readable(event, input)
     if (typeof project === 'string') return { ok: false, reason: project }
-    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(textsOf, project.path)))
+    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(deps.sessions(), textsOf, project.path)))
+  }
+
+  /** The reads whose turn is not over, and the end of the last one's. */
+  let asked = 0
+  let last = Promise.resolve()
+  /** `read` when those before it are over. The turn of one that does not end is over once the home waits for it no longer. */
+  const inTurn = async (event: { readonly sender?: unknown }, input: HomeReadInput): Promise<HomeReadAnswer> => {
+    const now = readable(event, input)
+    if (typeof now === 'string') return { ok: false, reason: now }
+    if (asked > READS_WAITING_MAX) return { ok: false, reason: TOO_MANY_READS }
+    asked += 1
+    const before = last
+    let over = (): void => undefined
+    last = new Promise<void>((resolve) => (over = resolve)).then(() => void (asked -= 1))
+    await before
+    const timer = setTimeout(over, CALL_TIMEOUT_MS)
+    try {
+      return await read(event, input)
+    } finally {
+      clearTimeout(timer)
+      over()
+    }
   }
 
   return [
-    defineHandler(assistantHomeRead, (input, { event }) => read(event, input)),
+    defineHandler(assistantHomeRead, (input, { event }) => inTurn(event, input)),
     defineHandler(assistantHomeServe, ({ version, duties, assistantSchedule }, { event }) => {
       const home = servedHome(event, version)
       const self = localMachineOf(event)
@@ -182,6 +216,7 @@ export default assistantHomeActsHandlers({
   taken: (served) => appPairServing().taken(served),
   closedList: appClosedList,
   moving: () => appMoving() !== null,
+  mayRead: (machineId) => (appLinkService()?.settings.levelOf(machineId) ?? 'off') !== 'off',
   reads: appReadDeps,
   sessions: sharedRegistry,
 }) satisfies HandlerModule

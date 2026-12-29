@@ -20,16 +20,20 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { MaskedSessions } from '../../src/main/agent/client-events'
-import { NOT_SHOWN } from '../../src/main/agent/session/masking'
+import { fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
+import { NOT_SHOWN, SessionMasker } from '../../src/main/agent/session/masking'
 import type { PartnerAccess } from '../../src/main/assistant/home/access'
 import { NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { idOn } from '../../src/main/assistant/home/ids'
 import { readThere } from '../../src/main/assistant/home/read-there'
 import type { HomeRecord } from '../../src/main/assistant/home/record'
-import { assistantHomeActsHandlers, NOT_SHARED, READS_NOT_NOW, READS_ON_ITS_WAY } from '../../src/main/ipc/assistant-home-acts'
-import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
+import appHandlers, { assistantHomeActsHandlers, NOT_SHARED, READS_NOT_NOW, READS_ON_ITS_WAY, READS_WAITING_MAX, TOO_MANY_READS } from '../../src/main/ipc/assistant-home-acts'
+import { CALL_TIMEOUT_MS } from '../../src/main/link/connection'
+import { accessOffRefusal, createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { appReadDeps, type AppReadDeps } from '../../src/main/mcp/app-reads'
 import { appWorfyAppDeps, worfyAppToolCaller, type WorfyAppDeps } from '../../src/main/mcp/app-server'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexAskStarter } from '../../src/main/vendors/codex/account'
 import { codexHistoryPart } from '../../src/main/vendors/codex/history'
 import type { HistoryPart } from '../../src/main/vendors/history'
@@ -37,9 +41,10 @@ import type { McpToolResult } from '../../src/main/vendors/mcp'
 import { BY_HAND, leaks, maskedSessions, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
 
-/** What the app's reading of a Session finds on «PC». */
-const pc = vi.hoisted(() => ({ find: (() => undefined) as (id: string) => unknown, codex: undefined as unknown }))
+/** What the app's reading of a Session finds on «PC»; `get` is the registry's, which knows the earlier ids too. */
+const pc = vi.hoisted(() => ({ find: (() => undefined) as (id: string) => unknown, get: ((id) => pc.find(id)) as (id: string) => unknown, codex: undefined as unknown }))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined, getPreferredSystemLanguages: () => ['en'] },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -48,16 +53,16 @@ vi.mock('electron', () => ({
     static isSupported = () => false
   },
 }))
-vi.mock('../../src/main/agent/app-registry', async (original) => ({ ...(await original<object>()), sharedRegistry: () => ({ find: (id: string) => pc.find(id) }) }))
+vi.mock('../../src/main/agent/app-registry', async (original) => ({ ...(await original<object>()), sharedRegistry: () => ({ find: (id: string) => pc.find(id), get: (id: string) => pc.get(id) }) }))
 vi.mock('../../src/main/vendors/registry', async (original) => {
   const own = await original<typeof import('../../src/main/vendors/registry')>()
   return { ...own, vendorDriver: (vendor: 'claude' | 'codex') => (vendor === 'codex' ? { ...own.vendorDriver(vendor), history: pc.codex } : own.vendorDriver(vendor)) }
 })
 
 /** This Machine's app, for its own wiring alone: the record of the pair, the move under way, the link and what goes over it. */
-const mac = vi.hoisted(() => ({ record: null as unknown, moving: null as unknown, asked: [] as unknown[] }))
+const mac = vi.hoisted(() => ({ record: null as unknown, moving: null as unknown, asked: [] as unknown[], gives: (_machineId: string): string => 'off' }))
 vi.mock('../../src/main/assistant/home/app', async (original) => ({ ...(await original<object>()), appAssistantHome: () => ({ record: () => mac.record, unread: () => false, onChange: () => () => undefined }), appMoving: () => mac.moving }))
-vi.mock('../../src/main/link/service', async (original) => ({ ...(await original<object>()), appLinkService: () => ({ linkedMachines: () => [{ id: '22222222-2222-4222-8222-222222222222', name: 'PC' }] }) }))
+vi.mock('../../src/main/link/service', async (original) => ({ ...(await original<object>()), appLinkService: () => ({ linkedMachines: () => [{ id: '22222222-2222-4222-8222-222222222222', name: 'PC' }], settings: { levelOf: (id: string) => mac.gives(id) } }) }))
 vi.mock('../../src/main/link/remote-calls', () => ({
   appRemoteCalls: () => ({ machines: () => [{ id: '22222222-2222-4222-8222-222222222222', online: true, sharing: 'yes', readOnly: true, epoch: 1 }] }),
   callOn: (...call: unknown[]) => {
@@ -142,11 +147,13 @@ const here = (args: object): object => ('projectId' in args ? { ...args, project
 let root: string
 const children: ChildProcess[] = []
 const peers: LinkPeer[] = []
+const registries: SessionRegistry[] = []
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-assistant-read-')))
 })
 afterEach(async () => {
   for (const peer of peers.splice(0)) peer.close()
+  for (const registry of registries.splice(0)) registry.closeAll()
   for (const child of children.splice(0)) {
     if (child.pid === undefined || hasExited(child)) continue
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
@@ -226,13 +233,17 @@ async function pair() {
     moving: false,
     projects: [{ id: DOCS, path: docs }, { id: DEMO, path: demo, localOnly: true }] as { id: string; path: string; localOnly?: true }[],
     inbox: INBOX,
+    runs: RUNS,
+    sessions: { ...stand.sessions, find, get: find } as unknown as MaskedSessions,
+    /** Whether «PC» still gives the Machine of the Assistant any access. */
+    access: true,
     /** Runs while a read is under way. */
-    meanwhile: (): void => undefined,
+    meanwhile: (): void | Promise<void> => undefined,
   }
-  const read: AppReadDeps = { ...(await appReadDeps()), workflow: () => Promise.resolve(WORKFLOW), prInbox: () => state.inbox, autopilotRuns: () => Promise.resolve(RUNS) }
-  const reads = vi.fn(() => {
-    state.meanwhile()
-    return Promise.resolve(read)
+  const read: AppReadDeps = { ...(await appReadDeps()), workflow: () => Promise.resolve(WORKFLOW), prInbox: () => state.inbox, autopilotRuns: () => Promise.resolve(state.runs) }
+  const reads = vi.fn(async () => {
+    await state.meanwhile()
+    return read
   })
   const refuse = (): never => {
     throw new Error('a read asked for what only an action may')
@@ -246,8 +257,9 @@ async function pair() {
     taken: refuse,
     closedList: refuse,
     moving: () => state.moving,
+    mayRead: (machineId) => machineId !== MAC || state.access,
     reads,
-    sessions: () => ({ ...stand.sessions, find }) as unknown as MaskedSessions,
+    sessions: () => state.sessions,
   })
   const adapter = await createLinkIpc({ modules: { './assistant-home-acts.ts': () => Promise.resolve(handlers) }, isLinked: () => true })
   /** What `machineId` asks of «PC», which gives it `level`. */
@@ -481,12 +493,183 @@ describe('a read that is refused says why, and with which Machine', () => {
     ['the Session closed', READS[4], (w) => void w.live.delete(CLAUDE), NOT_SHARED],
     ['the Project left the list', READS[2], (w) => void (w.state.projects = []), NOT_SHARED],
     ['the Assistant went its way', READS[0], (w) => void (w.state.moving = true), READS_ON_ITS_WAY],
+    ['the access was turned Off', READS[4], (w) => void (w.state.access = false), accessOffRefusal('PC')],
   ])('%s while it was read: what was read does not go out', async (_what, [tool, args], change, reason) => {
     const w = await pair()
     w.state.meanwhile = () => change(w)
     expect(await w.calls(MAC, 'all')('assistantHome.read', { tool, args })).toEqual({ ok: true, value: { ok: false, reason } })
     expect(w.reads).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('a Session is known by every id it has or had, and masked by its table', () => {
+  /** «PC» with a Session resumed after a restart of worfy: its agent has not said its id yet, so it has a temporary one. */
+  async function resumed() {
+    const w = await pair()
+    const docs = w.state.projects[0]!.path
+    const init = { type: 'system', subtype: 'init', cwd: docs, session_id: CLAUDE, tools: [], mcp_servers: [], model: 'm', permissionMode: 'default', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.322', uuid: 'u' }
+    writeFileSync(join(root, 'resumed.jsonl'), [{ fake: 'wait_message' }, init].map((line) => `${JSON.stringify(line)}\n`).join(''))
+    const claude = claudeSessions(fakeQueryFactory({ scriptsDir: root, script: () => 'resumed' }), { model: () => null, effort: () => null })
+    const registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS }, undefined, undefined, {}, null, w.stand.sessions.masking)
+    registries.push(registry)
+    w.state.sessions = registry
+    pc.find = (id) => registry.find(id)
+    pc.get = (id) => registry.get(id)
+    const session = registry.start(docs, CLAUDE, () => undefined)
+    await vi.waitFor(() => expect(session.state).toBe('idle'), { timeout: ms(10_000) })
+    const temporary = session.id
+    expect(temporary).toMatch(/^pending-/u)
+    const [name] = Object.entries(w.stand.store.table({ vendor: 'claude', id: CLAUDE }).snapshot().values).find(([, value]) => value === BY_HAND)!
+    const asked = async (tool: Read[0], args: object): Promise<string> => JSON.stringify(await w.calls(MAC, 'read')('assistantHome.read', { tool, args }))
+    return { ...w, session, temporary, name, asked }
+  }
+
+  it('a resumed Session under its temporary id: its last messages, and a journal that names this id alone', async () => {
+    const w = await resumed()
+    w.state.runs = [[{ ...event, at: '2026-11-25T09:00:00.000Z', kind: 'session-error', session: w.temporary, message: `${BY_HAND} failed` }]] as unknown as JournalEvent[][]
+    for (const said of [await w.asked('session_tail_read', { sessionId: w.temporary }), await w.asked('autopilot_runs_read', { projectId: DOCS })]) {
+      expect(said).toContain(w.name)
+      expect(leaks(said)).toEqual([])
+    }
+  })
+
+  it('the temporary id finds the Session once it has its own too, here and there', async () => {
+    const w = await resumed()
+    w.session.send('go')
+    await vi.waitFor(() => expect(w.session.id).toBe(CLAUDE), { timeout: ms(10_000) })
+    expect(answered(await w.own('session_tail_read', { sessionId: w.temporary }))).toMatchObject({ sessionId: w.temporary, lines: [{ who: 'user' }, { who: 'agent' }] })
+    const said = await w.asked('session_tail_read', { sessionId: w.temporary })
+    expect(said).toContain(w.name)
+    expect(leaks(said)).toEqual([])
+  })
+
+  it('a temporary id no live Session has goes by the rules of the Project', async () => {
+    const w = await pair()
+    w.state.runs = [[{ ...event, at: '2026-11-25T09:00:00.000Z', kind: 'session-error', session: 'pending-gone', message: `${CLIENT} failed: disk full` }]] as unknown as JournalEvent[][]
+    const said = JSON.stringify(answered(await w.assistant()('autopilot_runs_read', { projectId: far(DOCS) })))
+    expect(said).toContain('failed: disk full')
+    expect(said).not.toContain(CLIENT)
+  })
+})
+
+describe('an answer that quotes two Sessions', () => {
+  /** A Session that is closed: its table alone is left. Its first value is another one than that of CLAUDE. */
+  const CLOSED = 'aaaaaaaa-0000-4000-8000-000000000004'
+  const OTHER = 'Kestrel'
+  const SECOND_TOKEN = ['ghp', 'Zq7W'.repeat(9)].join('_')
+  /** The texts of the runs: `Nightjar` is hidden by hand in both Sessions, `Kestrel` in the closed one. */
+  async function texts(broken = false): Promise<string[]> {
+    const w = await pair()
+    const masker = new SessionMasker(w.stand.sessions.masking!, 'claude', w.state.projects[0]!.path, undefined)
+    masker.maskPiece(OTHER, CLOSED)
+    masker.maskPiece(BY_HAND, CLOSED)
+    const [taken] = Object.entries(w.stand.store.table({ vendor: 'claude', id: CLOSED }).snapshot().values).find(([, value]) => value === OTHER)!
+    expect(w.stand.store.table({ vendor: 'claude', id: CLAUDE }).snapshot().values).toEqual({ [taken]: BY_HAND })
+    const line = (kind: string, more: object): object => ({ ...event, at: '2026-11-25T09:00:00.000Z', kind, ...more })
+    w.state.runs = [
+      [line('wave-started', { session: CLAUDE }), line('session-error', { session: CLAUDE, message: `the agent wrote ${taken}` }), line('wave-started', { session: CLOSED }), line('session-error', { session: CLOSED, message: `the agent wrote ${taken}` }), line('run-stopped', { reason: 'error', lastText: `${BY_HAND} left, ${OTHER} came, ${TOKEN} stays` })],
+      [line('wave-started', { session: CLOSED }), line('run-stopped', { reason: 'error', lastText: `${BY_HAND} left, ${OTHER} came, ${SECOND_TOKEN} stays` })],
+    ] as unknown as JournalEvent[][]
+    if (broken) w.stand.sessions.masking!.settings = () => { throw new Error('settings.json is broken') }
+    const { runs } = answered(await w.assistant()('autopilot_runs_read', { projectId: far(DOCS), runs: 2 })) as { runs: { events: { details: OutsideText }[] }[] }
+    return runs.flatMap(({ events }) => events.map(({ details }) => details.text))
+  }
+
+  it('two values have two names in it, and one value one, in each run; a placeholder the text had is renamed with its Session', async () => {
+    const said = await texts()
+    expect([BY_HAND, OTHER, TOKEN, SECOND_TOKEN].filter((value) => said.join('\n').includes(value))).toEqual([])
+    const [first, second] = said.flatMap((text) => /"lastText":"(\S+) left, (\S+) came, (\S+) stays"/u.exec(text)?.slice(1, 4) ?? []).reduce<string[][]>((rows, name, at) => (at % 3 === 0 ? [...rows, [name]] : [...rows.slice(0, -1), [...rows.at(-1)!, name]]), [])
+    const [nightjar, kestrel, token] = first!
+    expect(second!.slice(0, 2)).toEqual([nightjar, kestrel])
+    expect(new Set([nightjar, kestrel, token, second![2]]).size).toBe(4)
+    expect(said.flatMap((text) => /the agent wrote (‹\w+›)/u.exec(text)?.[1] ?? [])).toEqual([nightjar, kestrel])
+  })
+
+  it('with settings of Masking that cannot be read, no text goes out', async () => {
+    const warned = vi.spyOn(console, 'warn').mockReturnValue(undefined)
+    const said = await texts(true)
+    warned.mockRestore()
+    expect([...new Set(said)]).toEqual([NOT_SHOWN])
+  })
+})
+
+describe('the reads of the pair go one at a time', () => {
+  const input = { tool: 'workflow_read', args: { projectId: DOCS } }
+  /** A read that is held until `go` is called. */
+  function held() {
+    let go = (): void => undefined
+    const until = new Promise<void>((resolve) => (go = resolve))
+    return { until, go }
+  }
+
+  it('in the order they came; a few wait, the next one is refused, and once they are over reads go on', async () => {
+    const w = await pair()
+    const { until, go } = held()
+    let [under, most] = [0, 0]
+    w.state.meanwhile = async () => {
+      most = Math.max(most, (under += 1))
+      await until
+      under -= 1
+    }
+    const [ask, order] = [w.calls(MAC, 'read'), [] as number[]]
+    const asked = Array.from({ length: READS_WAITING_MAX + 1 }, (_, at) => ask('assistantHome.read', input).finally(() => order.push(at)))
+    expect(await ask('assistantHome.read', input)).toEqual({ ok: true, value: { ok: false, reason: TOO_MANY_READS } })
+    expect(TOO_MANY_READS).toMatch(/try again in a moment$/u)
+    await vi.waitFor(() => expect(under).toBe(1), { timeout: ms(10_000) })
+    go()
+    for (const answer of await Promise.all(asked)) expect(answer).toMatchObject({ ok: true, value: { ok: true } })
+    expect(order).toEqual(asked.map((_, at) => at))
+    expect(most).toBe(1)
+    expect(await ask('assistantHome.read', input)).toMatchObject({ ok: true, value: { ok: true } })
+  })
+
+  it('one that waited is asked about again at its turn; one that failed lets the next go', async () => {
+    const w = await pair()
+    const { until, go } = held()
+    w.state.meanwhile = async () => {
+      await until
+      throw new Error('disk full')
+    }
+    const ask = w.calls(MAC, 'read')
+    const [failed, waited] = [ask('assistantHome.read', input), ask('assistantHome.read', { tool: 'session_tail_read', args: { sessionId: CLAUDE } })]
+    await vi.waitFor(() => expect(w.reads).toHaveBeenCalledTimes(1), { timeout: ms(10_000) })
+    w.live.delete(CLAUDE)
+    go()
+    expect(await failed).toEqual({ ok: true, value: { ok: false, reason: 'disk full' } })
+    expect(await waited).toEqual({ ok: true, value: { ok: false, reason: NOT_SHARED } })
+    expect(w.reads).toHaveBeenCalledTimes(1)
+  })
+
+  it('one that does not end holds the others no longer than the other Machine waits for it', async () => {
+    const w = await pair()
+    const ask = w.calls(MAC, 'read')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      w.state.meanwhile = () => new Promise<void>(() => undefined)
+      for (let each = 0; each <= READS_WAITING_MAX; each++) {
+        void ask('assistantHome.read', input)
+        await vi.advanceTimersByTimeAsync(CALL_TIMEOUT_MS)
+      }
+      expect(w.reads).toHaveBeenCalledTimes(READS_WAITING_MAX + 1)
+      w.state.meanwhile = () => undefined
+      expect(await ask('assistantHome.read', input)).toMatchObject({ ok: true, value: { ok: true } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+it("the app's own wiring on the Machine of the Project: the access it gives now decides", async () => {
+  Object.assign(mac, { record: { partner: MAC, home: MAC, on: true, version: 1 }, moving: null })
+  const adapter = await createLinkIpc({ modules: { './assistant-home-acts.ts': () => Promise.resolve(appHandlers) }, isLinked: () => true })
+  const peer = new LinkPeer({ machineId: MAC, describe: () => MAC, push: () => undefined, local: () => ({ id: PC, name: 'PC', protocol: 1, build: 'test' }), warn: () => undefined })
+  peer.setAccess('read')
+  peers.push(peer)
+  const ask = () => adapter.call(peer, 'assistantHome.read', { tool: 'workflow_read', args: { projectId: 'gone-1a2b3c4d' } }, 'PC')
+  mac.gives = (id) => (id === MAC ? 'read' : 'off')
+  expect(await ask()).toEqual({ ok: true, value: { ok: false, reason: NOT_SHARED } })
+  mac.gives = (id) => (id === MAC ? 'off' : 'all')
+  expect(await ask()).toEqual({ ok: true, value: { ok: false, reason: accessOffRefusal('PC') } })
 })
 
 it.each<[string, unknown, unknown, object, unknown[]]>([

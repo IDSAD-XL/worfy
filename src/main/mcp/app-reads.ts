@@ -50,10 +50,10 @@ export interface AppReadDeps {
 /** What the reader gets of the texts of one owner. */
 export interface ReadTexts {
   text(text: string): string
-  /** Data, as JSON. */
-  json(value: unknown): string
+  /** Data, as JSON; `of`: the Session whose words it holds, when that is known. */
+  json(value: unknown, of: string | null): string
 }
-/** The texts of these Sessions; of none: of the Project. */
+/** Texts that quote these Sessions, by any id each has or had; of none: those of the Project. */
 export type TextsOf = (sessions?: readonly string[]) => ReadTexts
 
 /** For the Assistant of this Machine. */
@@ -142,26 +142,35 @@ const READS: Reads = {
 
   autopilot_runs_read: async (deps, { projectId, runs }) => {
     const read = await deps.autopilotRuns(projectId, runs ?? 1)
-    return (textsOf) => ({
-      runs: read.flatMap((events) => {
-        const first = events[0]
-        if (first === undefined) return []
-        // An event quotes a Session of the run, whichever it names.
-        const { json } = textsOf([...new Set(events.flatMap((event) => ('session' in event && typeof event.session === 'string' ? [event.session] : [])))])
-        return [
-          {
-            run: first.run,
-            epic: first.epic,
-            startedAt: first.at,
-            events: events.slice(-RUN_EVENTS_MAX).map((event) => {
-              const { at, kind } = event
-              const details = Object.fromEntries(Object.entries(event).filter(([key]) => !RUN_KEYS.has(key)))
-              return { at, kind, details: Object.keys(details).length === 0 ? null : outsideText(json(details), 'autopilot', 'Autopilot journal') }
-            }),
-          },
-        ]
-      }),
-    })
+    const sessionOf = (event: JournalEvent): string | null => ('session' in event && typeof event.session === 'string' ? event.session : null)
+    return (textsOf) => {
+      // An event may quote any Session of the runs, whichever it names.
+      const { json } = textsOf([...new Set(read.flat().flatMap((event) => sessionOf(event) ?? []))])
+      return {
+        runs: read.flatMap((events) => {
+          const first = events[0]
+          if (first === undefined) return []
+          // The words of an event that names no Session are taken for those of the one named last before it.
+          let last: string | null = null
+          const said = events.map((event) => {
+            last = sessionOf(event) ?? last
+            return { event, of: last }
+          })
+          return [
+            {
+              run: first.run,
+              epic: first.epic,
+              startedAt: first.at,
+              events: said.slice(-RUN_EVENTS_MAX).map(({ event, of }) => {
+                const { at, kind } = event
+                const details = Object.fromEntries(Object.entries(event).filter(([key]) => !RUN_KEYS.has(key)))
+                return { at, kind, details: Object.keys(details).length === 0 ? null : outsideText(json(details, of), 'autopilot', 'Autopilot journal') }
+              }),
+            },
+          ]
+        }),
+      }
+    }
   },
 }
 
@@ -170,7 +179,7 @@ export const readHere = <Name extends AppReadName>(deps: AppReadDeps, name: Name
 
 /** The app's parts, loaded at the call: they load much of main. */
 export async function appReadDeps(): Promise<AppReadDeps> {
-  const [{ projectStore }, { readWorkflow }, { claudeHome }, { harnessScriptEnv }, { sharedPrInbox }, { sharedRegistry }, { vendorDriver }, { VENDOR_IDS }, { readRecentRuns }] = await Promise.all([
+  const [{ projectStore }, { readWorkflow }, { claudeHome }, { harnessScriptEnv }, { sharedPrInbox }, { sharedRegistry }, { vendorDriver }, { VENDOR_IDS }, { readRecentRuns }, { sessionUnder }] = await Promise.all([
     import('../projects/store'),
     import('../workflow/reader'),
     import('../storage/paths'),
@@ -180,12 +189,13 @@ export async function appReadDeps(): Promise<AppReadDeps> {
     import('../vendors/registry'),
     import('../../shared/vendors/vendor'),
     import('../autopilot/journal'),
+    import('../agent/client-events'),
   ])
   return {
     workflow: async (projectId) => (await readWorkflow({ root: projectStore().get(projectId).path, claudeHome: claudeHome(), env: harnessScriptEnv })).model,
     prInbox: (projectId) => sharedPrInbox().snapshot(projectId),
     sessionTail: async (sessionId, lines) => {
-      const session = sharedRegistry().find(sessionId)
+      const session = sessionUnder(sharedRegistry(), sessionId)
       if (session === undefined) return null
       const { sdkSessionId, cwd } = session.info()
       if (sdkSessionId === null) return []

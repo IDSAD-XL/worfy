@@ -411,6 +411,12 @@ describe('what the model is told of the Projects of another machine', () => {
     ['the descriptions of the tools', Object.values(appToolDescriptions).join(' ')],
   ]
 
+  it.each(['workflow_read', 'pr_threads_read', 'session_tail_read', 'autopilot_runs_read'] as const)('%s: one clause on where it reads, true without a pair too', (tool) => {
+    expect(appToolDescriptions[tool]).toMatch(/ (?:of|on) this Machine or (?:of|on) one that shares you/u)
+    expect(appToolDescriptions[tool]).not.toMatch(/the (?:other )?machine/iu)
+    expect(appToolDescriptions[tool].length).toBeLessThan(330)
+  })
+
   it.each(texts)('%s: that they are read-only no longer goes for all; Full access of the machine it is shared with is named', (_where, text) => {
     expect(text).not.toMatch(/Projects of the other machine are read-only/iu)
     expect(text).not.toMatch(/Each Machine has its own Assistant/iu)

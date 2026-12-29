@@ -62,6 +62,7 @@ async function pair() {
     taken: (served) => serving.taken(served),
     closedList: () => null,
     moving: () => false,
+    mayRead: () => true,
     reads: () => Promise.reject(new Error('nothing is read')),
     sessions: () => NO_MASKING,
   }
