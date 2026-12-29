@@ -1,10 +1,11 @@
 // The rows of the daily Reports in Settings -> Diagnostics (worfy-insights ticket 05; src/renderer/insights/DailyReports.tsx)
 // over a fake preload: the switch, when the last Report went, the window that shows it, and the id of this installation.
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
 import { defaultAppSettings, type AppSettingsPatch } from '../../src/shared/settings/app-settings'
+import { ms } from '../time-scale'
 
 const INSTALL = '33333333-3333-4333-8333-333333333333'
 const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', install: INSTALL }
@@ -51,6 +52,8 @@ const press = async (name: string) => {
   await settle()
 }
 
+// The first import takes seconds on a busy computer: not at the cost of a test.
+beforeAll(() => import('../../src/renderer/insights/DailyReports'), ms(120_000))
 beforeEach(() => {
   vi.resetModules()
   copied = []
