@@ -197,7 +197,7 @@ Code: `src/main/insights/collect.ts:479-489` · key lines: 483
 - `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0: клиент и сервер из `insights-server/` в одном процессе.
 - `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx` exit 0: несколько окон и First run над настоящим кодом main.
 - `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts` exit 0
-- 20 mutant-ов, все красные; список — в «Итог» Ticket-а.
+- 21 mutant, все красные; список — в «Итог» Ticket-а.
 
 ## Проверить себя
 
