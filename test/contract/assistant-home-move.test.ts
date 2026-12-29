@@ -141,6 +141,8 @@ class World {
   connected = false
   /** The channels whose next answer the link loses, once the other Machine has done what was asked. */
   readonly loses = new Set<string>()
+  /** The channel whose next answer is lost with the connection. */
+  cutsAt: string | null = null
   /** The channel whose next call the caller gives up before it arrives; it does with `held`. */
   late: string | null = null
   held: (() => Promise<unknown>) | null = null
@@ -266,6 +268,10 @@ class World {
     if (!holds() || peer === undefined || process === null) return lost
     if (this.unknown.has(channel)) return { ok: false, error: `${channel}: not open to Linked machines` }
     const answer = await process.ipc.call(peer, channel, input === undefined ? undefined : JSON.parse(JSON.stringify(input)), to.name)
+    if (this.cutsAt === channel) {
+      this.cutsAt = null
+      this.cut()
+    }
     await this.inOrder()
     if (channel === 'assistantHome.set' && answer.ok) this.sets.push(JSON.stringify(answer.value))
     if (!holds() || this.loses.delete(channel)) return lost
@@ -619,12 +625,8 @@ describe('one Assistant for both', () => {
   })
 
   it('the answer is lost with the connection: the click after it is over the record that is still there', async () => {
-    world.loses.add('assistantHome.join')
-    const asked = world.click(world.mac, { op: 'join', machineId: PC })
-    await vi.waitFor(() => expect(world.record(world.pc)).not.toBeNull(), { interval: 1 })
-    world.cut()
-    world.loses.clear()
-    expect(await asked).toMatch(/was lost/u)
+    world.cutsAt = 'assistantHome.join'
+    expect(await world.click(world.mac, { op: 'join', machineId: PC })).toMatch(/was lost/u)
     // Nothing is said on connecting here: the record of the PC still stands when the click comes.
     const tells = [world.mac, world.pc].map((machine) => vi.spyOn(machine.process!.agreement, 'tell').mockImplementation(() => undefined))
     world.connect()
