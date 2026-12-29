@@ -12,7 +12,7 @@ import { MoveAllToBackground } from './MoveToBackground'
 import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, NOT_WAITING, onMessages, overlapping, squash, trimRange, type CommentImage, type PendingRound, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
-import { quoteOffset, quoteRange, quoteText } from './quote-text'
+import { crossesMovedRows, quoteOffset, quoteRange, quoteText } from './quote-text'
 import { addDraft, changeQuotePopover, editDraft, imageDataOf, keepImageData, markPending, noteLiveQuotes, onQuoteStoreError, openedQuotePopover, putQuotePopover, quotePopover, readQuotes, removeDrafts, settlePending, useQuotePopover, useQuotes, type OpenPopover } from './quote-store'
 import { typedText } from '../../shared/agent/attachments'
 import type { SentQuotes } from './sent-quotes'
@@ -40,6 +40,9 @@ import './quote-comments.css'
 
 /** The names of the highlights in CSS (quote-comments.css). */
 const HIGHLIGHT = { draft: 'worfy-quote', sent: 'worfy-quote-sent', pending: 'worfy-quote-pending', hover: 'worfy-quote-hover', flash: 'worfy-quote-flash' } as const
+
+/** What to select in place of a selection no quote can hold (Selection.cross). */
+const CROSS = { messages: 'Select text inside one agent message', rows: 'Select text inside one row: the table is sorted' } as const
 
 /** How long the pointer rests on a light before its card shows, and leaves it before the card goes, in ms. */
 const HOVER_IN_MS = 280
@@ -300,7 +303,8 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     if ((first === null && last === null) || !element.contains(first ?? last)) return null
     const boxes = Array.from(range.getClientRects?.() ?? [])
     const rect = boxes.at(-1) ?? range.getBoundingClientRect?.() ?? new DOMRect()
-    if (first !== last || first === null) return { cross: true, rect }
+    if (first !== last || first === null) return { cross: 'messages', rect }
+    if (crossesMovedRows(first, range)) return { cross: 'rows', rect }
     // The quote is kept as the model got it: a hidden value Masking shows real counts as its placeholder (quote-text.ts).
     const text = quoteText(first)
     const trimmed = trimRange(text, quoteOffset(first, range.startContainer, range.startOffset, 'start'), quoteOffset(first, range.endContainer, range.endOffset, 'end'))
@@ -528,7 +532,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
       const items: MenuItem[] = []
       if (chosen !== null && inMessage && !(hit !== null && !('cross' in chosen) && chosen.overlap?.id === hit.id)) {
         const text = globalThis.getSelection?.()?.toString() ?? ''
-        if ('cross' in chosen) items.push({ label: 'Comment', keys: commentKeys, disabled: true, note: 'Select text inside one agent message.', testId: 'quote-menu-comment', run: () => undefined })
+        if ('cross' in chosen) items.push({ label: 'Comment', keys: commentKeys, disabled: true, note: `${CROSS[chosen.cross]}.`, testId: 'quote-menu-comment', run: () => undefined })
         else if (chosen.overlap !== null) {
           const overlap = chosen.overlap
           items.push(
@@ -606,7 +610,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
           else openNew(chosen)
           return
         }
-        showToast({ kind: 'info', key: 'quote-hint', text: chosen === null ? 'Select text in an agent message first' : 'Select text inside one agent message' })
+        showToast({ kind: 'info', key: 'quote-hint', text: chosen === null ? 'Select text in an agent message first' : CROSS[chosen.cross] })
         return
       }
       // One press, one action: an Esc somebody took is spent, and the one that closes something here goes no further.

@@ -232,6 +232,27 @@ describe('the find bar', () => {
     expect(painted(HIGHLIGHT.all)).toHaveLength(3)
   })
 
+  it('counts in a sorted table as it is written, paints the match it names, and gives the order back when it closes (worfy-live-blocks ticket 05)', async () => {
+    const table = ['| Area | Passed |', '| --- | --- |', '| okapi one | 5 % |', '| zebra | 90 % |', '| okapi two | 40 % |'].join('\n')
+    render(<View events={[prompt('go'), answerOf('sorted', table)]} />)
+    const areas = () => Array.from(document.querySelectorAll('tbody td:first-child'), (cell) => cell.textContent)
+    fireEvent.click(screen.getByRole('button', { name: 'Passed' }))
+    expect(areas()).toEqual(['zebra', 'okapi two', 'okapi one'])
+    await press({ key: 'f', metaKey: true })
+    // Already with an empty field: what find counts is what the reader sees from the first letter on.
+    expect(areas()).toEqual(['okapi one', 'zebra', 'okapi two'])
+    await type('okapi')
+    expect(count()).toBe('2 of 2')
+    const rowOf = () => (registry.get(HIGHLIGHT.current)!.ranges[0]!.startContainer as Text).data
+    expect(rowOf()).toBe('okapi two')
+    await key({ key: 'Enter' })
+    expect([count(), rowOf()]).toEqual(['1 of 2', 'okapi one'])
+    expect(painted(HIGHLIGHT.all)).toEqual(['okapi', 'okapi'])
+    await key({ key: 'Escape' })
+    expect(areas()).toEqual(['zebra', 'okapi two', 'okapi one'])
+    expect(registry.has(HIGHLIGHT.all)).toBe(false)
+  })
+
   it('opens the step of a line of icons the current match is in, with its text shown, and again on ⌘F after the reader closed it', async () => {
     const events = [prompt('go'), thinking('the okapi is shy'), toolUse('t1', 'Read', { file_path: 'a.ts' }), toolResult('t1'), toolUse('t2', 'Bash', { command: 'pnpm lint' }), toolResult('t2'), toolUse('t3', 'Bash', { command: 'echo okapi' }), toolResult('t3'), answer('done')]
     render(<View events={events} compact />)

@@ -6,6 +6,8 @@ import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { revealedNote } from '../toast/revealed'
 import { remarkAutolinkEdges } from './autolink-edges'
 import { CodeBlock } from './CodeBlock'
+import { DataTable } from './DataTable'
+import { DataTablesContext, rehypeDataTables } from './data-tables'
 import { epicLinkOf, remarkEpicLinks } from './epic-links'
 import { remarkGithub, textOf, type GithubOptions } from './github'
 import { classifyLink, isFileLink, linkHost, type LinkTarget } from './links'
@@ -34,6 +36,9 @@ import './markdown.css'
 //
 // A code block has a Copy button (CodeBlock.tsx, worfy-polish ticket 207); the special blocks below have none. With the
 // opt-in prop `runId`, in a Session's chat, a block that is a command also has Run (ticket 208, snippet-run.ts).
+//
+// Inside DataTablesContext, in a chat, a table has its numbers to the right, a sort by its headers and bars (DataTable.tsx,
+// worfy-live-blocks ticket 05); a table anywhere else is drawn as it is written.
 //
 // With the opt-in prop `github` it reads a comment of a pull request as GitHub shows it (worfy-polish ticket 104):
 // `@login` mentions, `#123` references, a ```suggestion block as a suggested change, an image as a link to it, and
@@ -359,6 +364,14 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
     const withGithub: NonNullable<Options['remarkPlugins']> = githubRepo === undefined ? base : [...base, [remarkGithub, { repo: githubRepo }]]
     return epics === undefined ? withGithub : [...withGithub, [remarkEpicLinks, { epics }]]
   }, [breaks, githubRepo, epics])
+  const tables = useContext(DataTablesContext)
+  const withTables = tables !== null
+  const readTables = tables?.streaming === false
+  // Last, so a number behind a placeholder of Masking is read as the page shows it.
+  const rehype = useMemo<Options['rehypePlugins']>(
+    () => (readTables ? [...(rehypePlugins ?? []), [rehypeDataTables, { message: runId ?? null }]] : rehypePlugins),
+    [readTables, runId, rehypePlugins],
+  )
   const components = useMemo<Components>(
     () => ({
       a: ({ node, href, children, className }) => {
@@ -385,6 +398,7 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
           <li {...rest}>{children}</li>
         ),
       input: TaskCheckbox,
+      ...(withTables ? { table: DataTable } : {}),
       img: ({ alt, src }) => (
         <span className="w-md__image" title={typeof src === 'string' ? src : undefined}>
           {alt || 'image'}
@@ -407,13 +421,13 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
             },
           }),
     }),
-    [projectId, baseDir, sessionDir, githubRepo, story, showLinkHost, fileLink, openEpic],
+    [projectId, baseDir, sessionDir, githubRepo, story, showLinkHost, fileLink, openEpic, withTables],
   )
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>
       <StoryLines.Provider value={storyLines}>
         <SnippetMessageContext.Provider value={runId ?? null}>
-          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={keepFileLinks}>
+          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehype} components={components} urlTransform={keepFileLinks}>
             {text}
           </ReactMarkdown>
         </SnippetMessageContext.Provider>
