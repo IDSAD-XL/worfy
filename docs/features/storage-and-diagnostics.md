@@ -375,6 +375,7 @@ cleaned: [Masking](masking.md) with every category looks at it, and worfy replac
   is taken off the list;
 - every path but the places in worfy's own code, with all that stands behind it up to a colon or the end of the line;
 - every URL, host, email and long id;
+- the name of a claude.ai connector, by its kind: `jira`, `slack` or `other`;
 - quoted texts, words in another script than Latin, the names of documents.
 
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
