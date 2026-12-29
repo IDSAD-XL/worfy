@@ -14,6 +14,8 @@ export type Effect = 'reads' | 'shows' | 'changes'
 export const READING: ReadonlySet<string> = new Set([
   'app.version',
   'appSettings.get',
+  'assistant.pair',
+  'assistant.pairNotes',
   'assistant.settings',
   'autoApproval.blockedHere',
   'browser.leaving',

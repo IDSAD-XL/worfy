@@ -15,8 +15,8 @@ import { installSettingsBridge, UPDATE } from './settings-bridge'
 
 installSettingsBridge()
 
-/** Rows of what worfy keeps, not settings with a name: a Linked machine, a day and a line of the logs. */
-const LIVE = /^settings-(machines-level-row-|diagnostics-(day|recent)$)/
+/** Rows of what worfy keeps, not settings with a name: a Linked machine, a machine the Assistant could be shared with, a day and a line of the logs. */
+const LIVE = /^settings-(machines-level-row-|assistant-pair-|diagnostics-(day|recent)$)/
 
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
@@ -54,9 +54,10 @@ async function wholeSection(section: SettingsSection): Promise<OnScreen[]> {
   await settle()
   const tabs = screen.queryAllByRole('tab')
   if (tabs.length === 0) return onScreen(container)
-  return tabs.flatMap((tab) => {
+  // What stands above the tabs is there with each of them: it counts once.
+  return tabs.flatMap((tab, index) => {
     fireEvent.click(tab)
-    return onScreen(container)
+    return onScreen(index === 0 ? container : screen.getByRole('tabpanel'))
   })
 }
 

@@ -271,13 +271,14 @@ export type SnoozeChoice = z.output<typeof snoozeChoiceSchema>
 
 /**
  * Why the other Machine of a pair does not show the Assistant's screen: the home is offline, or gives this Machine no
- * access; the Assistant is on its way there; a worfy of the two does not know what the other says; the screen has not come
+ * access; the Assistant is on its way there, or here; a worfy of the two does not know what the other says; the screen has not come
  * yet; or the home refused it.
  */
 export const homeTroubleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('offline') }),
   z.object({ kind: z.literal('off') }),
-  z.object({ kind: z.literal('moving') }),
+  /** `here`: to this Machine, not away from it. `reason`: why its last try failed. */
+  z.object({ kind: z.literal('moving'), here: z.literal(true).optional(), reason: z.string().optional() }),
   z.object({ kind: z.literal('reading') }),
   /** The names of the Machines to update. */
   z.object({ kind: z.literal('update'), machines: z.array(z.string()) }),

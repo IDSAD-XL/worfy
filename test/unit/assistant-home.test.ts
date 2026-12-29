@@ -4,7 +4,7 @@
 // from a copy, messages in any order, a disk that refuses. On the way out: never two Assistants at work, but for a stop the
 // disk refused until its retry, and exactly one once the two Machines are connected and the Assistant is on.
 import { describe, expect, it, vi } from 'vitest'
-import { followHomeLink, FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
+import { followHomeLink, FIRST_RETRY_MS, HomeAgreement, LONGEST_MOVE_RETRY_MS, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
 import { answerTo, type HomeRecord } from '../../src/main/assistant/home/record'
 
 /** The disk of a Machine: the record, `assistant.on`, and what the Assistant remembers, a number that grows as it works. */
@@ -530,8 +530,9 @@ describe('a record that came', () => {
   const sent = (change: Partial<HomeRecord>): HomeRecord => ({ partner: 'mac', home: 'mac', on: true, version: 5, ...change })
   const answer = (mine: HomeRecord | null, came: HomeRecord | null, sender = from) => answerTo(mine, came, { from: sender, self })
 
-  it('1: without an own record it is not taken, whatever it says', () => {
-    expect(answer(null, sent({ version: 9 }))).toEqual({ do: 'nothing' })
+  it('1: without an own record it is not taken, whatever it says; the sender that holds a pair with this one hears that there is none', () => {
+    expect(answer(null, sent({ version: 9 }))).toEqual({ do: 'reply' })
+    expect(answer(null, sent({ partner: 'laptop', version: 9 }))).toEqual({ do: 'nothing' })
     expect(answer(null, null)).toEqual({ do: 'nothing' })
   })
 
@@ -584,10 +585,11 @@ describe('a record that came', () => {
         log: (message) => void writes.push(message),
       })
       agreement.start()
-      agreement.linked({ self, isLinked: () => true, accepts: () => true, send: () => void writes.push('sent'), hasFullAccess: () => true })
+      agreement.linked({ self, isLinked: () => true, accepts: () => true, send: (id, said) => void writes.push(`${id}: ${JSON.stringify(said)}`), hasFullAccess: () => true })
       await agreement.receive(record === null ? 'pc' : 'laptop', sent({ home: 'pc', version: 9 }))
       await agreement.receive(record === null ? 'pc' : 'laptop', null)
-      expect(writes).toEqual([])
+      // The PC is in a pair of its own: it hears that there is none.
+      expect(writes).toEqual(record === null ? ['pc: null'] : [])
       expect(agreement.record()).toEqual(record)
     }
   })
@@ -1079,6 +1081,75 @@ describe('the agreement of one Machine', () => {
       expect(await pass()).toBe(FIRST_RETRY_MS)
     })
 
+    it('a move here is on its way from the word of the other Machine until it is in force, with the last failure; its retries wait up to five minutes', async () => {
+      const failures: Error[] = []
+      let given = false
+      const { agreement, link, pass } = machine(there, false, { takeSet: () => (given ? Promise.resolve() : (failures.push(new Error(`failure ${failures.length + 1}`)), Promise.reject(failures.at(-1)!))) })
+      link()
+      expect(agreement.coming()).toBeNull()
+      const heard: unknown[] = []
+      agreement.onChange(() => void heard.push(agreement.coming()))
+      await agreement.receive('pc', move)
+      // On its way at once, then with the failure.
+      expect(heard).toEqual([{ version: 6, problem: null }, { version: 6, problem: failures[0] }])
+      const waited: number[] = []
+      for (let turn = 0; turn < 8; turn += 1) waited.push(await pass())
+      expect(waited).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 96_000, 192_000, LONGEST_MOVE_RETRY_MS])
+      expect(agreement.coming()).toEqual({ version: 6, problem: failures.at(-1) })
+      expect(new Set(failures).size).toBe(9)
+      given = true
+      await pass()
+      expect([agreement.coming(), agreement.record()]).toEqual([null, { ...move, partner: 'pc' }])
+    })
+
+    it('a stop that the disk refused is tried within a minute, also while a move waits longer', async () => {
+      const { agreement, link, disk, refuse, timers, pass } = machine(there, false, { takeSet: () => Promise.reject(new Error('unreachable')) })
+      link()
+      await agreement.receive('pc', move)
+      for (let turn = 0; turn < 8; turn += 1) await pass()
+      expect(timers.map((timer) => timer.ms)).toEqual([LONGEST_MOVE_RETRY_MS])
+      refuse.add('settings')
+      disk.on = true
+      agreement.settingsChanged()
+      expect(timers.map((timer) => timer.ms)).toEqual([LONGEST_RETRY_MS])
+    })
+
+    it('a move is off when the other Machine takes its word back, or the pair ends', async () => {
+      const { agreement, link } = machine(there, false, { takeSet: () => Promise.reject(new Error('unreachable')) })
+      link()
+      await agreement.receive('pc', move)
+      expect(agreement.coming()).not.toBeNull()
+      await agreement.receive('pc', { ...move, home: 'pc', version: 7 })
+      expect(agreement.coming()).toBeNull()
+      await agreement.receive('pc', { ...move, version: 8 })
+      await agreement.receive('pc', null)
+      expect(agreement.coming()).toBeNull()
+    })
+
+    it('a Machine asked for a pair writes and says its record first: it is not told that there is none', async () => {
+      const { agreement, link, log } = machine(null, true)
+      link()
+      agreement.asks('pc')
+      await agreement.receive('pc', { ...here, partner: 'mac', version: 1 })
+      expect(log).toEqual([])
+      // Another Machine still is, and this one once it is asked no more.
+      await agreement.receive('laptop', { ...here, partner: 'mac', version: 1 })
+      agreement.asks(null)
+      await agreement.receive('pc', { ...here, partner: 'mac', version: 1 })
+      expect(log).toEqual(['to laptop: null', 'to pc: null'])
+    })
+
+    it('the access of the other Machine changed during a move away: it hears of the move again, and brings it on', () => {
+      const { agreement, link, log } = machine({ ...there, moving: true }, false)
+      link()
+      agreement.accessChanged()
+      expect(log).toEqual(['to pc: pc true v5'])
+      const steady = machine(here, true)
+      steady.link()
+      steady.agreement.accessChanged()
+      expect(steady.log).toEqual([])
+    })
+
     it('no retry once the pair ended, nor once worfy quits', async () => {
       const ended = machine(there, false)
       ended.link()
@@ -1105,6 +1176,54 @@ describe('the agreement of one Machine', () => {
       fail()
       await moved
       expect(timers).toEqual([])
+    })
+
+    it('nor is it, or its late coming, once the same two are a new pair: the move was of the old one', async () => {
+      for (const came of [false, true]) {
+        const ends: ((came: boolean) => void)[] = []
+        const { agreement, link, disk, log, timers } = machine(there, false, { takeSet: () => new Promise((resolve, reject) => ends.push((well) => (well ? resolve() : reject(new Error('unreachable'))))) })
+        link()
+        const moved = agreement.receive('pc', move)
+        await agreement.receive('pc', null)
+        const begun = { partner: 'pc', home: 'pc', on: true, version: 1 }
+        agreement.pairUp(begun)
+        ends[0]!(came)
+        await moved
+        expect([disk, timers, log.filter((line) => line === 'the set')]).toEqual([{ record: begun, on: false }, [], ['the set']])
+      }
+    })
+  })
+
+  describe('a new pair', () => {
+    const begun: HomeRecord = { partner: 'pc', home: 'mac', on: true, version: 1 }
+
+    it('counts for both at once, though a late word of the other Machine, that it has none, came just before the record here', async () => {
+      const { agreement, link, disk, log } = machine(null, true)
+      link()
+      const heard: boolean[] = []
+      agreement.onChange(() => heard.push(agreement.agreed()))
+      agreement.asks('pc')
+      await agreement.receive('pc', { ...begun, partner: 'mac' })
+      await agreement.receive('pc', null)
+      agreement.pairUp(begun)
+      expect([disk, agreement.agreed(), heard]).toEqual([{ record: begun, on: true }, true, [true]])
+      expect(log).toEqual(['record mac true v1', 'to pc: mac true v1'])
+    })
+
+    it('turns the Assistant off where it does not work before the other Machine hears of the record', () => {
+      const { agreement, link, disk, log } = machine(null, true)
+      link()
+      agreement.pairUp(there)
+      expect(disk).toEqual({ record: there, on: false })
+      expect(log).toEqual(['record pc true v5', 'works false', 'to pc: pc true v5'])
+    })
+
+    it('ends by the click of the person: the Assistant stays where it works, and the other Machine hears of it', () => {
+      const { agreement, link, disk, log } = machine(here, true)
+      link()
+      agreement.separate()
+      agreement.separate()
+      expect([disk, log]).toEqual([{ record: null, on: true }, ['record gone', 'to pc: null']])
     })
   })
 

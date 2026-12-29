@@ -223,6 +223,14 @@ describe('the initial marks', () => {
       'assistantHome.do': ['invoke', 'project', 'write'],
       'assistantHome.serve': ['invoke', 'project', 'write'],
       'assistantHome.act': ['invoke', 'project', 'write'],
+      // Ticket 05: Full access is the consent to share, to move and to part; what moves and the settings are only read.
+      'assistantHome.join': ['invoke', 'project', 'write'],
+      'assistantHome.yield': ['invoke', 'project', 'write'],
+      'assistantHome.separate': ['invoke', 'project', 'write'],
+      'assistantHome.set': ['invoke', 'project', 'read'],
+      'assistantHome.settings': ['invoke', 'project', 'read'],
+      // A sentence for the screen: a move away needs no Full access there.
+      'assistantHome.stuck': ['invoke', 'project', 'read'],
     })
   })
 
@@ -313,7 +321,12 @@ describe('the read-or-write mark of `project` channels', () => {
     'assistantHome.items',
     // The Assistant's screen for the other Machine of its pair (worfy-assistant-home ticket 03), which alone is answered.
     'assistantHome.open',
+    // What moves with the pair's Assistant, for its new home, and its settings (worfy-assistant-home ticket 05).
+    'assistantHome.set',
+    'assistantHome.settings',
     'assistantHome.steps',
+    // Why it could not take what moves (worfy-assistant-home ticket 05).
+    'assistantHome.stuck',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',
@@ -530,6 +543,10 @@ describe('the read-or-write mark of `project` channels', () => {
     // An action of the closed list on an item here, and the duties of its home, which this Machine goes by (ticket 04).
     'assistantHome.act',
     'assistantHome.serve',
+    // Shares one Assistant with this Machine, moves it from here and parts (worfy-assistant-home ticket 05).
+    'assistantHome.join',
+    'assistantHome.separate',
+    'assistantHome.yield',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

@@ -25,6 +25,8 @@ export const homeRecordSchema = z.object({
 export const keptRecordSchema = homeRecordSchema.extend({
   /** The Assistant went to the other Machine, which has not said yet that it took the record. It never leaves this one. */
   moving: z.literal(true).optional(),
+  /** This Machine agreed to the pair, and the other one, its home, has not said yet that it wrote the record. As `moving`, it stays here. */
+  unconfirmed: z.literal(true).optional(),
 })
 export type HomeRecord = z.output<typeof keptRecordSchema>
 
@@ -34,14 +36,14 @@ export const isHomeHere = (record: HomeRecord): boolean => record.home !== recor
 /** What a Machine does with a record that came. */
 export type HomeAnswer =
   | { do: 'nothing' }
-  /** Its own record is the one in force: the sender gets it. */
+  /** Its own record is the one in force, or that there is none: the sender gets it. */
   | { do: 'reply' }
   /** The sender has no pair with this Machine: the own record goes. */
   | { do: 'end' }
   /** The one that came is in force: `record` is it as this Machine keeps it. */
   | { do: 'take'; record: HomeRecord }
-  /** The home says the same as the own record: it took over what this Machine gave away. */
-  | { do: 'arrived' }
+  /** The home says the same as the own record, which waited for it: it took over what this Machine gave away, or the pair is made. */
+  | { do: 'settled' }
 
 const NOTHING: HomeAnswer = Object.freeze({ do: 'nothing' })
 
@@ -64,14 +66,17 @@ function prevails(own: HomeRecord, came: HomeRecord, from: string): boolean | nu
 
 /** What Machine `self` with the record `own` does with `came`, sent by Machine `from`; `came` null: the sender has none for it. */
 export function answerTo(own: HomeRecord | null, came: HomeRecord | null, { from, self }: { from: string; self: string }): HomeAnswer {
-  // Only `join` makes a pair (ticket 05), and only the other Machine of the pair is heard.
-  if (own === null || own.partner !== from) return NOTHING
+  // Only `join` makes a pair (ticket 05). A sender that keeps a record of one with this Machine, which knows of none, hears
+  // so: a `join` that came through after this one gave it up would leave it without an Assistant.
+  if (own === null) return came?.partner === self ? { do: 'reply' } : NOTHING
+  // Only the other Machine of the pair is heard.
+  if (own.partner !== from) return NOTHING
   if (came === null) return { do: 'end' }
   // A record of the sender's pair with a third Machine is none of this one's.
   if (came.partner !== self || (came.home !== self && came.home !== from)) return NOTHING
   const { home, on, version } = came
   const record: HomeRecord = { partner: from, home, on, version }
   const wins = prevails(own, record, from)
-  if (wins === null) return own.moving === true && record.home === from ? { do: 'arrived' } : NOTHING
+  if (wins === null) return (own.moving === true || own.unconfirmed === true) && record.home === from ? { do: 'settled' } : NOTHING
   return wins ? { do: 'take', record } : { do: 'reply' }
 }

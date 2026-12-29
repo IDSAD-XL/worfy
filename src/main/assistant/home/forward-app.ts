@@ -8,7 +8,7 @@ import { appAttentionCore } from '../core/app'
 import { ScopeReads } from '../core/scope-reads'
 import { appHasNode } from '../window/app'
 import { openTargetOf, NOT_THIS_MACHINE, type StartedThere } from '../window/view'
-import { appAssistantHome } from './app'
+import { appAssistantHome, appMoving } from './app'
 import { HomeForward } from './forward'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import { appLinkTo, appNodeOf, appPartnerItems } from './joined-app'
@@ -32,7 +32,7 @@ export function appHomeForward(): HomeForward {
   shared ??= new HomeForward({
     pair: () => {
       const record = appAssistantHome().record()
-      return record === null ? null : { partner: record.partner, here: isHomeHere(record), moving: record.moving === true }
+      return record === null ? null : { partner: record.partner, here: isHomeHere(record), moving: appMoving() }
     },
     self: appSelf,
     link: appLinkTo,

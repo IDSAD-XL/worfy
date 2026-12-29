@@ -1,6 +1,6 @@
 # Assistant
 
-The **Assistant** is worfy's own agent: one per Machine, over every Project of that Machine. It notices that work stands
+The **Assistant** is worfy's own agent: one per Machine, over every Project of that Machine, or one for two Linked machines. It notices that work stands
 or waits for the user, says why, and prepares the next step. By itself it does only a short closed list of internal
 steps of worfy, such as continuing a Session after the Limits reset; everything else it proposes, and the user decides.
 By itself it writes no code, queues no Epic and posts nothing outside worfy. In its chat it is a full Session of Claude
@@ -14,7 +14,7 @@ of one Project, nor Terminal AI. Terms are explained in [Concepts](concepts.md).
 
 ### Behaviour
 
-**The switch.** Settings → Assistant → General has the switch "Assistant on this Mac". Its description says the state:
+**The switch.** Settings → Assistant → General has the switch "Assistant on this Mac" ("on this PC" there). Its description says the state:
 
 - off: "Off. worfy runs no part of it: no wake, no check of a source.";
 - on: "On. Only worfy’s own duties work until you turn a source on below." Next to the switch: "On since today, 09:12",
@@ -388,9 +388,96 @@ place of the values Masking hides ([Masking](masking.md)).
 
 #### One Assistant for two machines
 
-Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). worfy has
-no control that makes such a pair yet; this is how the list behaves in one. The Assistant works on one Machine of the
-two, its home. The list there holds the items of both Machines, each under its own Project; a Project both have under the
+Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). It works
+on one Machine of the two, its home, for the Projects of both, and can move to the other one. While a machine is linked,
+the top of Settings → Assistant says how things stand:
+
+| State | What is shown |
+|---|---|
+| No Linked machine | nothing new |
+| No pair | for each Linked machine "PC has its own Assistant" and **Use one for both…** |
+| A pair, the Assistant here | "Assistant runs on this Mac, for this Mac and PC", **Move to PC** and **Separate…** |
+| A pair, the Assistant there | "Assistant runs on PC, for this Mac and PC", **Run here** and **Separate…** |
+| It is on its way | "Moving to PC" on this Mac and "Moving to this PC" there, no button; under it "It takes a moment", while the two are not connected "It continues when PC is connected", and after a try that failed "Last try: …" with the reason |
+| A third machine | "This Mac already shares its Assistant with PC", no button: a pair is two machines |
+
+On a PC the texts say "this PC".
+
+Both machines have to be connected for each of these clicks, with a worfy that knows them. A button that cannot work now is inactive,
+and the reason stands beside it: "PC is offline", "Update worfy on PC", "PC gives this Mac read-only access: Settings →
+Machines there". What a click needs:
+
+| Click | What PC gives this Mac | What this Mac gives PC |
+|---|---|---|
+| Use one for both… | Full access | Read only or Full access |
+| Move to PC | Read only or Full access | Read only or Full access |
+| Run here | Full access | Read only or Full access |
+| Separate… | Full access | any |
+
+Every click asks first, and its window closes when the pair changes meanwhile: a yes counts only for what it told of. A
+notice says so then: "The question was closed: where the Assistant works has changed".
+**Use one for both…**: the Assistant of the machine you click on takes over, on or off as it is, with its Claude login and
+connectors. While it is off the window says so: none works then until you turn it on. The other one's own turns off. Its rules, memory,
+daily limit of wakes, check settings and messages of Slack and Jira go to `assistant/before-pair` in the data folder there, and nothing
+deletes them. The messages leave its list only once both machines have the pair: when the click comes to nothing, they are
+where they were, snoozed ones too. When both machines are clicked at once, one pair comes of it.
+
+**Moving it.** The Assistant stops on the one machine before it starts on the other. It then uses the Claude login and
+the claude.ai connectors of the other machine. The chat stays on screen; the Assistant remembers its notes, not every
+word, and starts a new conversation. When the two machines differ in what the chat may do, or in the switch of a Jira
+site, the dialog says so, for these stay with each machine: a narrow chat may become a full one. When the connection
+breaks off halfway, no Assistant works until the two are connected, and the move then goes on by itself. Two clicks, one
+on each machine, make one move.
+
+**A move that cannot finish.** worfy tries again by itself, after a few seconds at first and after five minutes at most, and
+at once when the two connect. Until a try succeeds both machines show the reason of the last one, with the machine where
+something has to be done:
+
+| Reason | What to do |
+|---|---|
+| "Update worfy on PC" | The Assistant keeps something the worfy of PC does not know. It would be lost there, so nothing is taken |
+| "Mac gives PC no access: Settings → Machines on Mac" | Give access there; the move goes on at once |
+| "PC could not write what moves with the Assistant: check its disk", "Mac could not read what its Assistant keeps: check its disk" | See to the disk of that machine; its log has the details |
+| "Mac did not send what moves in time", "The Assistant has not stopped on Mac yet" | Nothing: the next try comes by itself |
+
+There is no button to take a move back. **Remove** in Settings → Machines ends the pair instead.
+
+| Moves with the Assistant | Stays with each machine |
+|---|---|
+| Whether it is on, the work hours, the checks with their intervals, the daily limit of wakes | What the chat may do; "In the window" and "System notifications" |
+| The duties with their modes, Projects, counters and pauses, the rules | The Projects, items and permissions of the machine |
+| The proposals, commitments and answers | The Journal and the usage of the Assistant |
+| Snoozed items: each comes back at its time; ratings | The cards of changes of the chat, with their Undo |
+| The conversation on screen, the text of Summary, what the card and the notifications told of, the Sessions started by a proposal | The steps of the chat's answers: on the other machine an old answer has its text alone; what Claude Code itself keeps of the conversation |
+| What it was woken for, and what it still has to be woken for | What is of a local-only Project |
+| The messages of Slack and Jira of no Project | The Limits and the rows of the Health check |
+| How far Slack, Jira and each Jira site were read, so nothing is read twice | The switch of a Jira site both machines know; the claude.ai connectors; how far the CI of the main branches was read |
+
+What the home last knew of the other machine's items is read anew after a move. The introduction is not shown again.
+
+- **A message of Slack or Jira of no Project** is the Assistant's: the new home shows it, and brings a snoozed one back at
+  its time, without the old one being connected. The old one keeps no copy.
+- **What is of a local-only Project**, such as the Demo project, does not leave its machine: its rules, cards, Snoozes and duties of
+  its own lie there, out of use, until the Assistant is back or the pair ends. A duty chosen for such Projects alone arrives
+  turned off; one chosen for others too goes on for those. A card of the settings or of a Schedule that was proposed from an
+  item of such a Project stays too, and so does a card about a duty chosen for such Projects alone. A Project you removed
+  from worfy counts as local-only, for nobody can say any more that it was not.
+- **A token** in a text that moves (the chat, a rule, a card and what it changed, the text of Summary) shows as "[redacted]" from then on. What
+  Masking hides stays readable: a rule or a card says the same on both machines ([Masking](masking.md)).
+- **How far a Jira site was read** never goes back: the later time of the two machines counts, also for a site that is
+  turned off on either.
+
+**Settings on the other Machine.** Below its row the section shows the settings of the home, inactive, with "Change these
+on PC". Only "In the window" and "System notifications" are the machine's own there. When PC cannot be asked, the section
+says why and shows these two alone. It asks anew after each change it hears of, so a counter may lag.
+
+**The end of the pair.** After **Separate…** the Assistant stays where it works, without the rules, counters, cards, Snoozes and
+ratings of the other machine's Projects and items; a duty chosen for those Projects alone is turned off. The conversation, the text of
+Summary and the note of what it was woken for stay as they are, and may name them. The other machine's own Assistant is off, and you can turn it on at
+once: it works by the last duties it had from the home. **Remove** in Settings → Machines ends the pair too, on each of the
+two as soon as it knows; that is the way when a machine is gone for good.
+
+The list at the home holds the items of both Machines, each under its own Project; a Project both have under the
 same folder path stays two. An item and a line of the Journal of the other Machine have its name in a chip, and the
 Journal holds what was done on both, by time. The other Machine then has no "read-only" group, and the rules of its
 Projects are duties too.
@@ -406,7 +493,7 @@ the home (Settings → Machines there):
 | Read only | everything is shown; only Open works, and the tooltip of every other button says why |
 | Off | "Assistant is on Mac", and to turn on access there |
 | No connection | "Assistant is on Mac, offline", and what to do when Mac is gone for good |
-| The Assistant is on its way there | "Moving to Mac. It continues when Mac is connected" |
+| The Assistant is on its way | "Moving to Mac" on the machine it leaves, "Moving to this machine" on the one it comes to, and under it the same as in Settings → Assistant |
 | The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
 
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
@@ -575,14 +662,16 @@ an older worfy has none of the three: the section says to update worfy there.
 - The receiver holds the screen to its own schema. One it does not know is not shown, and the versions both Machines said
   when they connected tell which worfy is older. After one it did not know it asks for the whole screen again, for the chat
   that went with it.
-- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
+- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …". It
+  marks a new pair the home has not confirmed as well: the Machine keeps its own messages of no Project that long, unseen.
 
 **What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
 of the Machine that acts: the caller is the Machine of the pair, its record has the same version, and the Assistant is on,
 works there and still has Full access.
 
 - `assistantHome.serve` takes the duties, their counters and rules, and the work hours and checks in force. Of the counted
-  items only those of the other Machine go. They go once that Machine has said that it holds the record of the pair in
+  items only those of the other Machine go, and nothing of a local-only Project of either; a token in a rule goes as "[redacted]". What
+  that Machine has for its own local-only Projects stays in force there. They go once that Machine has said that it holds the record of the pair in
   force. A call that fails is made again a minute later; a worfy too old for the call is asked again only over another
   connection. A duty narrowed to Projects of the home alone covers none on the other Machine. `assistant/served.json`
   there names the home whose settings are in force and the version of the record they came under. The closed list runs
@@ -596,6 +685,35 @@ works there and still has Full access.
 - The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the
   home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
   pair wake nobody. A row of a Project the other Machine could not read waits while the home does not know its item.
+
+**The pair, the move and its end.** Six channels between the two mains: `join`, `yield` and `separate` of `assistantHome` need Full access,
+`set`, `stuck` and `settings` go with Read only too. All but `join` answer the Machine of the pair alone. The window asks its own
+main over `assistant.pair`, `assistant.pairNotes` and `assistant.pairChange`; the chat cannot call the last one. Main
+holds a click to the same reasons that make a button inactive, and a click names the pair its window told of (the other
+Machine, where the Assistant works, the version of the record): one about another pair is refused.
+
+- `join`: the called Machine copies what it has to `assistant/before-pair` (the date in the name when the folder is
+  there), writes the record of the pair, turns its Assistant off and answers; then the caller writes its record. When the
+  answer is lost, the caller says that it has no pair, and the record there goes; so it does when the other Machine agrees only
+  after the caller gave up. The called Machine drops its messages of no Project once the caller has said the record back. A record left from an earlier pair of the two is
+  answered with its version, and the caller asks once more with the next one.
+- A move: the home writes the record with the other Machine as the home, marked as under way, stops the Assistant and
+  tells the other Machine. That one asks for `set`, turns the names of Projects and items to its own point of view, writes the files, reads anew what the process holds of
+  them, and only then turns the Assistant on and writes the record. worfy may end after any of these writes: the step is
+  made again. `set` is given only to the home of the record in force, of the same version, and once the Assistant
+  has stopped; it is waited for 60 s.
+- The receiving Machine compares the `set` with what its own schema kept of it, at every depth, before the first write. Anything
+  dropped is something its worfy does not know, and the move stops there.
+- What is of a local-only Project is left out of `set`, and the receiving Machine puts its own of that kind beside what came.
+- After a failed try the new home tells the old one why over `stuck`, with the version of the record: a reason of an earlier
+  move shows nowhere. After a restart of the new home the move shows there once the two are connected.
+- The old home clears its side of the chat Session as soon as it has given the Assistant away, so a move back starts a new one. Its
+  messages of no Project go once the other Machine said that it has the record; their keys stay, so none is taken twice.
+- Everything in the process that holds something of the section's file reads it anew after a move: the section, the
+  system notifications and the teller of Summary, whose request that is under way is dropped.
+- `assistant/partner-items.json` and `assistant/served.json` are dropped with the change of the home.
+  `assistant/before-pair` is nobody's to delete but yours.
+- `settings` goes with the texts of the Projects closed by Masking, and without what is of a local-only Project.
 
 ### Implementation
 
@@ -615,6 +733,7 @@ works there and still has Full access.
 | Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
 | What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
 | The duties and the actions on the other Machine of a pair | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
+| The pair, the move of the Assistant and its end: the clicks and their reasons, what moves, the settings of the home | `src/main/assistant/home/move.ts`, `src/main/assistant/home/move-app.ts`, `src/main/assistant/home/set.ts`, `src/main/assistant/home/portion.ts`, `src/main/assistant/home/redacted.ts`, `src/main/assistant/home/settings-there.ts`, `src/main/ipc/assistant-home-move.ts`, `src/shared/ipc/assistant-home-move.ts`, `src/shared/assistant/pair.ts`, `src/renderer/settings/AssistantHomeRow.tsx` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Answers about worfy from the feature pages | `src/main/assistant/help/feature-pages.ts` |
@@ -628,6 +747,8 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
 `test/unit/assistant-home-serve.test.ts`,
+`test/contract/assistant-home-move.test.ts`, `test/contract/assistant-home-move-app.test.ts`, `test/unit/assistant-home-row.test.tsx`,
+`test/e2e/linked-assistant.spec.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`,
 `test/contract/assistant-calls.test.ts`, `test/unit/assistant-calls-catalog.test.ts`, `test/unit/assistant-change-cards.test.tsx`,
@@ -694,7 +815,7 @@ four modes.
 **Settings → Assistant → Duties.** Each duty has its switch, its sources, its threshold ("After 15 min"), its counters
 (Shown, Accepted, Dismissed, Ignored, Liked, Disliked) and the mode of each action, offering only the modes the action
 may have. Work stands, CI of the main branch is red and Waits for you have "Projects": "All Projects", or a button per
-Project of this Machine. A duty narrowed to some Projects does not show the items of other Projects, or of no Project;
+Project of this Machine and, in a pair, of the other one; two of one name have the Machine beside it, "shop on PC". A duty narrowed to some Projects does not show the items of other Projects, or of no Project;
 when every Project it named is gone from worfy, it covers all Projects again. Unpicking the last Project goes back to
 "All Projects".
 
@@ -814,7 +935,7 @@ The switches belong to the Machine: when one Assistant serves two Machines and m
 its own sites, all on. A Project works with one Jira site of its own
 ([Which Jira site a Project works with](app-shell.md#which-jira-site-a-project-works-with)); these switches do not change it.
 
-**Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
+**Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone", on a PC "This PC's zone", or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen
 edits the first and shows the others as text. A window that ends before it starts runs past midnight and belongs to the
 day it starts. "Checks that sleep wait outside work hours. Urgent items still reach you."
@@ -1261,6 +1382,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/home.json` | Of a pair with one Assistant: the other Machine, where the Assistant works, whether it is on |
 | `assistant/partner-items.json` | At the home of a pair: the last known items and journal of the other Machine, their hidden values as placeholders, and which rows "escalated" were dealt with |
 | `assistant/served.json` | On the other Machine of a pair: the home whose duties are in force here, and the version of the pair's record they came under |
+| `assistant/before-pair/`, and with a date in its name | On the other Machine of a pair: the memory, the section, the wakes, the check marks, the messages of no Project, the check settings and the daily limit of wakes its own Assistant had when the pair was made |
 | `assistant/session` | The empty folder its Sessions run in |
 | `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |
 | `assistant-sources` | The empty folder the checks of Slack and Jira run in |

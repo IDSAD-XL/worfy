@@ -56,7 +56,7 @@ async function pair() {
     home: { record: () => pc.agreement.record(), servesPair: () => pc.agreement.servesPair(), tell: (id) => pc.agreement.tell(id) },
     core: () => ({ items: () => [] }),
     projects: () => [],
-    duties: { replace: ({ pauseAfter }) => void (inForce = pauseAfter ?? 0) },
+    duties: { shared: () => ({ duties: {}, rules: [], items: {} }), replace: ({ pauseAfter }) => void (inForce = pauseAfter ?? 0) },
     setSchedule: () => undefined,
     taken: (served) => serving.taken(served),
     closedList: () => null,
@@ -146,6 +146,8 @@ it('a new pair over the same connection, which the other Machine writes first (t
   write(pc, null)
   await until(() => expect(pcHears).toHaveBeenCalledWith(ofPc.partner, null))
   expect([mac.record(), world.runs()]).toEqual([null, false])
+  // The Mac asks it for the pair, and has no answer yet.
+  mac.asks(ofMac.partner)
   write(pc, ofPc)
   await until(() => expect(macHears).toHaveBeenCalledWith(ofMac.partner, ofPc))
   world.chosen.pauseAfter = 7

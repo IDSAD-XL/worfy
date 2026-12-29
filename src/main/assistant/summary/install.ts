@@ -54,7 +54,8 @@ export interface SummarySources {
   ledger: { noteCall(call: UsageCallInput): void }
   /** The language of the text, in English: «Russian». */
   language(): string
-  store: { kept(): KeptSummary | undefined; keep(text: KeptSummary | undefined): void }
+  /** `onReload` tells that the kept text is another one, and answers the function that stops it. */
+  store: { kept(): KeptSummary | undefined; keep(text: KeptSummary | undefined): void; onReload?(listener: () => void): () => void }
   /** Told after each change of the writer's view. */
   changed(): void
   newId(): string
@@ -223,6 +224,7 @@ export function installSummary(sources: SummarySources): { teller: SummaryTeller
     ),
     sources.autopilot.follow(takeState),
     sources.schedules.follow(again),
+    ...(sources.store.onReload === undefined ? [] : [sources.store.onReload(() => teller.reload())]),
   ]
   for (const project of sources.projects()) {
     sources.autopilot.state(project.id).then(

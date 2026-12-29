@@ -99,6 +99,12 @@ export class ProposalBook {
     this.commit(next)
   }
 
+  /** The file was written over by a move of the Assistant (worfy-assistant-home ticket 05): what is in memory goes. */
+  reload(): void {
+    this.proposals = null
+    this.tell()
+  }
+
   private kept(): Map<string, AssistantProposal> {
     this.proposals ??= new Map((this.options.store?.read() ?? []).map((proposal) => [proposal.id, proposal]))
     return this.proposals
@@ -116,6 +122,10 @@ export class ProposalBook {
     for (const [id, proposal] of next) if (proposal.closed != null && proposal.closed.at < oldest) next.delete(id)
     this.options.store?.write([...next.values()])
     this.proposals = next
+    this.tell()
+  }
+
+  private tell(): void {
     const list = this.list()
     for (const listener of this.listeners) listener(list)
   }
