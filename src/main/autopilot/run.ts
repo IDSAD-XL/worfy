@@ -1646,28 +1646,33 @@ export class Autopilot {
   state(projectId: string): AutopilotState {
     const run = this.runs.get(projectId)
     if (run === undefined) {
-      const harnessBehind = this.harness.get(projectId) ?? null
       const cut = this.cutOffs.get(projectId)
-      if (cut !== undefined) return this.cutOffState(projectId, cut, harnessBehind)
+      if (cut !== undefined) return this.cutOffState(projectId, cut)
       const last = this.last.get(projectId)
-      if (last !== undefined) return this.withLeft({ ...last, harnessBehind })
-      return this.withLeft({
-        projectId,
-        epic: null,
-        status: 'stopped',
-        wave: 0,
-        backgroundTasks: 0,
-        resumesAt: null,
-        reason: null,
-        message: null,
-        resumable: [],
-        stopping: false,
-        ticketsInWork: 0,
-        harnessBehind,
-        revision: this.revision,
-      })
+      return this.withLeft(last === undefined ? this.atRest(projectId, null) : { ...last, harnessBehind: this.harness.get(projectId) ?? null })
     }
     return this.snapshot(run)
+  }
+
+  /** The state of a Project without a run in this app: nothing goes on, and `own` says the rest. `checkpoint`: its last Run; null before any. */
+  private atRest(projectId: string, checkpoint: RunCheckpoint | null, own: Partial<AutopilotState> = {}): AutopilotState {
+    return {
+      projectId,
+      epic: checkpoint?.epic ?? null,
+      status: 'stopped',
+      wave: checkpoint?.wave ?? 0,
+      backgroundTasks: 0,
+      resumesAt: null,
+      reason: null,
+      message: null,
+      resumable: [],
+      stopping: false,
+      ticketsInWork: 0,
+      harnessBehind: this.harness.get(projectId) ?? null,
+      ...(checkpoint === null ? {} : { run: checkpoint.run }),
+      revision: this.revision,
+      ...own,
+    }
   }
 
   /** `state` of a stopped run with what is left on the Epics it is not of (AutopilotState.left); absent without any. */
@@ -2887,23 +2892,8 @@ export class Autopilot {
   private stoppedState(projectId: string, checkpoint: RunCheckpoint, end: { reason: AutopilotStopReason; resumable: number[]; marks: SideEffectsMark[] }): void {
     const marked = new Set(end.marks.filter((mark) => mark.epic === checkpoint.epic).map((mark) => mark.ticket))
     this.revision += 1
-    this.last.set(projectId, {
-      projectId,
-      epic: checkpoint.epic,
-      status: 'stopped',
-      wave: checkpoint.wave,
-      backgroundTasks: 0,
-      resumesAt: null,
-      reason: end.reason,
-      message: null,
-      resumable: [...new Set(end.resumable)].filter((num) => !marked.has(num)).sort((a, b) => a - b),
-      ...marksField(end.marks),
-      stopping: false,
-      ticketsInWork: 0,
-      harnessBehind: this.harness.get(projectId) ?? null,
-      run: checkpoint.run,
-      revision: this.revision,
-    })
+    const resumable = [...new Set(end.resumable)].filter((num) => !marked.has(num)).sort((a, b) => a - b)
+    this.last.set(projectId, this.atRest(projectId, checkpoint, { reason: end.reason, resumable, ...marksField(end.marks) }))
     this.publish(projectId)
   }
 
@@ -2915,26 +2905,13 @@ export class Autopilot {
   }
 
   /** The state of a Project whose last Run a restart cut off and that waits for Resume or Discard. */
-  private cutOffState(projectId: string, cut: CutOffRun, harnessBehind: HarnessBehind | null): AutopilotState {
+  private cutOffState(projectId: string, cut: CutOffRun): AutopilotState {
     const checkpoint = cut.checkpoint
     const at = Date.parse(checkpoint.cutOff?.at ?? '')
-    return {
-      projectId,
-      epic: checkpoint.epic,
-      status: 'stopped',
-      wave: checkpoint.wave,
-      backgroundTasks: 0,
-      resumesAt: null,
-      reason: null,
+    return this.atRest(projectId, checkpoint, {
       message: cut.message,
-      resumable: [],
-      stopping: false,
-      ticketsInWork: 0,
-      harnessBehind,
-      run: checkpoint.run,
       cutOff: { at: Number.isFinite(at) ? at : 0, after: checkpoint.cutOff?.after ?? 'crash', ...(cut.byItself === 'goes' ? { goesOn: true as const } : {}) },
-      revision: this.revision,
-    }
+    })
   }
 
   /** A continuation that did not go: the Run stays cut off, with why in its state, for Resume or Discard. */
@@ -3232,23 +3209,7 @@ export class Autopilot {
     const marks = marksOf(checkpoint)
     if (marks.length === 0 || this.ranHere(projectId)) return this.state(projectId)
     this.revision += 1
-    this.last.set(projectId, {
-      projectId,
-      epic: checkpoint.epic,
-      status: 'stopped',
-      wave: checkpoint.wave,
-      backgroundTasks: 0,
-      resumesAt: null,
-      reason: null,
-      message: null,
-      resumable: checkpoint.resumable.map(Number),
-      stopping: false,
-      ticketsInWork: 0,
-      harnessBehind: this.harness.get(projectId) ?? null,
-      run: checkpoint.run,
-      ...marksField(marks),
-      revision: this.revision,
-    })
+    this.last.set(projectId, this.atRest(projectId, checkpoint, { resumable: checkpoint.resumable.map(Number), ...marksField(marks) }))
     this.publish(projectId)
     return this.state(projectId)
   }
