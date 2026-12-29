@@ -627,7 +627,7 @@ describe('GitHub that does not work', () => {
 
   it('without a token, or with a broken name of the repository: asks nothing, and says so', async () => {
     await report(await friend(), [{ label: 'main-uncaught' }])
-    for (const broken of [{ DB: db }, { ...env, GITHUB_REPO: 'https://github.com/someone/private-errors' }, { ...env, GITHUB_TOKEN: 'two words' }]) {
+    for (const broken of [{ DB: db }, { ...env, GITHUB_REPO: 'https://example.com/someone/private-errors' }, { ...env, GITHUB_TOKEN: 'two words' }]) {
       env = broken
       await runs(7)
       expect(await health()).toBe('ok, issues wait')
