@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { docsTreeOf } from '../../src/main/docs/watch'
-import { fullLayout, layoutFailure, readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
+import { failedLayout, fullLayout, layoutFailure, readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
 import { PLACE_TTL_MS } from '../../src/main/workflow/main-ref'
 import { harnessScriptRunner, readResolvedProfile } from '../../src/main/workflow/profile'
 import { epicStatusRunner, type EpicStatusRunner } from '../../src/main/workflow/reader'
@@ -380,7 +380,7 @@ describe('the Project folder goes away and comes back while worfy runs', () => {
   })
 })
 
-// The folder moved as a whole, or its disk was unplugged: the system says nothing of it (worfy-polish ticket 580).
+// The folder moved as a whole: the system says nothing of it (worfy-polish ticket 580).
 describe('the Project folder goes, and no event tells', () => {
   const GONE = (): string => `Project folder not found: ${root}`
   /** Options of a watcher whose watches made before `speak` report nothing; those made after it are the real ones. */
@@ -499,6 +499,35 @@ describe('the Project folder goes, and no event tells', () => {
     expect(cleared.mock.calls.map(([timer]) => timer as unknown)).toContain(looks().at(-1))
     await manyLooks()
     expect(looks()).toHaveLength(last)
+  })
+
+  it('close() while a look is under way: no look comes after it', async () => {
+    write(root, TICKET, ticket('open'))
+    // A pace no other timer has, and too long to come by itself.
+    const pace = ms(600_000) + 1
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const looks = () => timers.mock.calls.filter(([, wait]) => wait === pace)
+    const watcher = await start({ ...silent().options, folderLookMs: pace, run: () => Promise.resolve(EMPTY) })
+    await vi.waitFor(() => expect(looks()).toHaveLength(1), WAIT)
+    // The look asks the system; the close comes before its answer.
+    ;(looks()[0]![0] as () => void)()
+    await watcher.close()
+    await manyLooks()
+    expect(looks()).toHaveLength(1)
+  })
+
+  it('a layout that failed is not asked again when the folder goes, only when it comes', async () => {
+    mkdirSync(root)
+    let asked = 0
+    const layout = (at: string): Promise<ProjectLayout> => ((asked += 1), Promise.resolve(failedLayout(at, 'no answer')))
+    await start({ layout, folderLookMs: 40, layoutRetryMs: ms(600_000) })
+    await manyLooks()
+    expect(asked).toBe(1)
+    renameSync(root, away)
+    await manyLooks()
+    expect(asked).toBe(1)
+    renameSync(away, root)
+    await vi.waitFor(() => expect(asked).toBe(2), WAIT)
   })
 
   it('the hub has the folder of each open Project looked at once a minute', async () => {

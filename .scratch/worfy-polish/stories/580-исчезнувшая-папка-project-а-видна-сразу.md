@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 580 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Папку Project-а перенесли целиком или вынули её диск — система не присылает ни одного события, и worfy показывал прежние Ticket-ы до
+Папку Project-а перенесли целиком — система не присылает ни одного события, и worfy показывал прежние Ticket-ы до
 случайного следующего чтения. На двух машинах один Project, чьи пункты не читаются, останавливал Assistant-а и для всех остальных.
 
 - Требование: [Что случилось](../issues/580-исчезнувшая-папка-project-а-видна-сразу.md#что-случилось)
@@ -39,7 +39,7 @@ Code: `src/main/workflow/watch.ts:720-738` · key lines: 724, 727, 730, 731, 732
 - Почему здесь: `watch.ts` назван в ticket-е, и он же требует сообщать тем же путём, что и о Workflow folder. Поэтому взгляд только просит чтение, а причину, поиск папки и новое слежение дают прежние `checkFolder` и `awaitTicketsRoot`.
 - Без него: после переноса папки чтения нет, и причина не появляется. Диск, вставленный после старта, ждал бы повтора вопроса о Profile до 5 минут.
 - Требование: [Что делаем](../issues/580-исчезнувшая-папка-project-а-видна-сразу.md#что-делаем)
-- Риски и пробелы test-ов: диск, который вынули и вставили между двумя взглядами, незаметен, если система даёт папке те же номера. Настоящий диск не вынимали: test-ы переносят папку, а слежение в них молчит.
+- Риски и пробелы test-ов: test-ы переносят папку, а слежение в них молчит. Вынутый диск этот взгляд не спасает: см. шаг 5. Windows и сетевой диск не проверены.
 
 ## 3. Минута задаётся в hub-е
 
@@ -82,12 +82,15 @@ Code: `src/main/ipc/assistant-home-acts.ts:76-84` · key lines: 82, 83
 
 ## 5. Что сознательно не меняли
 
+Диск, вынутый на ходу, на Mac обрывает весь процесс worfy: libuv падает на слежении chokidar за одиночным файлом. Это старше правки, его
+чинит worfy-polish 590. Поэтому страницы обещают только перенесённую папку.
+
 Ответы `assistantHome.serve` и `assistantHome.act` не получили поля `notRead`: пропущенный Project home узнаёт из `assistantHome.items`, где это
 поле уже есть. Needs you по-прежнему держит вопросы Ticket-ов из последнего удачного чтения (worfy-polish 428) и о папке не говорит.
 
 ## 6. Как проверено
 
-- `node scripts/vitest-electron.mjs --repeats 9 -t "no event tells" test/contract/project-folder-later.test.ts`: exit 0; без правки все семь test-ов красные.
+- `node scripts/vitest-electron.mjs --repeats 9 -t "no event tells" test/contract/project-folder-later.test.ts`: exit 0. Семь test-ов красные без правки; ещё два держат `close()` во время взгляда и `now !== null`, каждый красный на своём mutant-е.
 - `node scripts/vitest-electron.mjs --repeats 9 -t "ticket 572" test/contract/acceptance-service.test.ts`: exit 0, теперь через настоящий hub.
 - `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts`: exit 0; без правки новый test красный.
 - `types.sh`, eslint по изменённым файлам, `node scripts/check-feature-docs.mjs`: exit 0.

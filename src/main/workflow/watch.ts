@@ -47,7 +47,7 @@
 // (`retryRefs`), and the Project is read again once git names it.
 // A Workflow folder that is gone is looked for with them. Each find is told to whoever else reads those folders
 // (`onProjectFolder`): the documents, HANDOFF.md and the ADRs, look for no folder of their own (worfy-polish ticket 322).
-// A folder moved as a whole, or on a disk that was unplugged, sends no event, so nothing would be read: the hub has the
+// A folder moved as a whole sends no event, so nothing would be read: the hub has the
 // Project folder itself looked at once a minute (`followFolder`, PROJECT_FOLDER_LOOK_MS; worfy-polish ticket 580). When it
 // went, came back or is another one now, the Project is read, and what is said above goes on from that read.
 //

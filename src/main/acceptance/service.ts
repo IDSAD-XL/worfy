@@ -8,7 +8,7 @@
 // whose answers come later and compute the queue again, as does each tick, so a line asked again in time is seen.
 // A read of the Tickets that failed changes nothing: the checks of the last good read stay, as the Ticket Asks do
 // (src/main/asks/sources.ts). The Project is named with the reason (`unread`; worfy-polish tickets 543, 572): `kept` says
-// that it was read well before and its checks are of that read. So is one whose folder was moved or whose disk went: the hub
+// that it was read well before and its checks are of that read. So is one whose folder was moved: the hub
 // looks for that itself (`followFolder`; worfy-polish ticket 580).
 //
 // It also offers the Epics of worfy itself for "Accept by use" (worfy-guided-acceptance ticket 08): the rule is
