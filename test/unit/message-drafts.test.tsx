@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
+import { noteWindowListeners } from './window-listeners'
 
 const STORED = 'worfy.draft:'
 const STORED_MASKING = 'worfy.draftMasking:'
@@ -35,6 +36,8 @@ const stored = (): Record<string, string> =>
       .map((name) => [name.slice(STORED.length), localStorage.getItem(name) ?? '']),
   )
 
+const forgetListeners = noteWindowListeners()
+
 beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
@@ -55,6 +58,7 @@ afterEach(async () => {
   ;(await import('../../src/renderer/session/drafts')).flushDrafts()
   vi.useRealTimers()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
+  forgetListeners()
 })
 
 describe('the drafts module', () => {
