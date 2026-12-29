@@ -364,9 +364,12 @@ worfy ничего не пишет в репозитории Project-ов — н
   | `home.json` | запись пары: id другой Machine, id Machine, где работает Assistant, включён ли он, номер записи; у Machine, которая отдала Assistant, — отметка `moving`, пока другая Machine не подтвердила ту же запись (Ticket 03). Отметка на другую Machine не уходит | Ticket 01, `src/main/assistant/home/`; конец пары и Remove связи его удаляют |
   | `partner-items.json` | последний снимок пунктов другой Machine, её тексты закрыты Masking-ом там | Ticket 02, `src/main/assistant/home/joined-app.ts`; конец пары его удаляет |
   | `served.json` | id Machine, чьи Duties и проверки действуют здесь, и `version` записи, с которой они пришли: по ним закрытый список идёт и после перезапуска без связи с ней | Ticket 04, `src/main/assistant/home/serve-app.ts`; есть только у второй Machine пары, удаляется с концом пары и с переездом Assistant-а сюда |
-  | `before-pair/` | прежние правила, память и отметки второй Machine на момент создания пары; не удаляются | Ticket 05; на дату поправки папки ещё нет |
+  | `before-pair/`, а если она есть — `before-pair-<дата>/` | прежнее своё второй Machine на момент создания пары: копии `memory.json`, `window.json`, `wake.json`, `assistant-check-marks.json` и `assistantSchedule` из `app-settings.json`; не удаляются | Ticket 05, `src/main/assistant/home/set.ts` |
 
   Между двумя Machine идёт только запись и то, что переезжает с Assistant-ом; файлы сами не синхронизируются.
+  Переезд (Ticket 05) пишет `memory.json`, `window.json`, `wake.json`, отметки Slack и Jira в `assistant-check-marks.json`, отметки сайтов в
+  `jira-sites.json`, `dailyWakeLimit` и `assistantSchedule` в `app-settings.json` поверх того, что было. Остальные файлы у каждой Machine свои;
+  таблица — в `docs/features/assistant.md`, «One Assistant for two machines».
 - 2026-12-28 — Epic `worfy-insights`, Ticket 01: новый файл `<WORFY_DATA_DIR>/diagnostics/app.log` — собственный log worfy
   (`src/main/diagnostics/app-log.ts`). Пишет только main: предупреждения и ошибки своей консоли с меткой в начале,
   необработанные исключения и rejection-ы, ошибки окон (локальный канал `diagnostics.windowError`), сбой сборки Update.

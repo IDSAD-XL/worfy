@@ -2,7 +2,7 @@
 
 > Перевод [английской версии](../assistant.md), commit `99930c06`.
 
-**Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine. Он замечает, что
+**Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine, или один на две Linked machines. Он замечает, что
 работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг. Сам он делает только короткий закрытый
 список внутренних шагов worfy, например продолжает Session после сброса Limits; всё остальное он предлагает, а решает
 пользователь. Сам он не пишет код, не ставит Epic-и в очередь и ничего не публикует вне worfy. В своём чате он — полная
@@ -392,8 +392,63 @@ Read only так же, как с Full access, а с Off — нет ([Link](link.
 #### One Assistant for two machines
 
 У двух Linked machines может быть один общий Assistant ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)).
-Создать такую пару в worfy пока нечем; здесь описано, как список ведёт себя в паре. Assistant работает на одной Machine
-из двух, это его home. Список там содержит пункты обеих Machines, каждый под своим Project-ом; Project, который есть на
+Он работает на одной Machine из двух, это его home, для Project-ов обеих, и может переехать на другую. Пока есть
+Linked machine, верх Settings → Assistant говорит, как обстоят дела:
+
+| Состояние | Что показано |
+|---|---|
+| Linked machine нет | ничего нового |
+| Пары нет | для каждой Linked machine «PC has its own Assistant» и **Use one for both…** |
+| Пара, Assistant здесь | «Assistant runs on this Mac, for this Mac and PC», **Move to PC** и **Separate…** |
+| Пара, Assistant там | «Assistant runs on PC, for this Mac and PC», **Run here** и **Separate…** |
+| Идёт переезд | «Moving to PC. It continues when PC is connected», кнопок нет |
+| Третья Machine | «This Mac already shares its Assistant with PC», кнопки нет: пара — это две Machine |
+
+Для каждого из этих щелчков обе Machine должны быть соединены, и worfy на обеих должен их знать. Кнопка, которая сейчас сработать не может, неактивна, а
+причина стоит рядом: «PC is offline», «Update worfy on PC», «PC gives this Mac read-only access: Settings → Machines
+there». Что нужно щелчку:
+
+| Щелчок | Что PC даёт этому Mac | Что этот Mac даёт PC |
+|---|---|---|
+| Use one for both… | Full access | Read only или Full access |
+| Move to PC | Read only или Full access | Read only или Full access |
+| Run here | Full access | Read only или Full access |
+| Separate… | Full access | любой |
+
+Каждый щелчок сначала спрашивает. **Use one for both…**: дальше работает Assistant той Machine, на которой нажали, —
+включённый или выключенный, каким он был, — с её входом в Claude и её connectors. Свой Assistant другой Machine
+выключается, а его правила, память и настройки проверок ложатся в `assistant/before-pair` в её папке данных; никто их
+не удаляет. Если нажать на обеих Machine сразу, получится одна пара.
+
+**Переезд.** Assistant останавливается на одной Machine раньше, чем начинает на другой. Дальше он пользуется входом в
+Claude и connectors claude.ai другой Machine. Чат остаётся на экране; Assistant помнит свои записи, но не каждое слово,
+и начинает новый разговор. Если Machine различаются тем, что можно чату, или выключателем сайта Jira, окно вопроса
+говорит об этом: это у каждой Machine своё, и узкий чат может стать полным. Если связь оборвалась посередине, Assistant
+не работает нигде, пока Machine не соединятся, а потом переезд продолжается сам. Два щелчка, по одному на каждой
+Machine, дают один переезд. Если две сборки worfy хранят разное, переезд ждёт, пока обновят обе.
+
+| Переезжает с Assistant-ом | Остаётся у каждой Machine |
+|---|---|
+| Включён ли он, work hours, проверки с их интервалами, дневной предел пробуждений | Что можно чату; «In the window» и «System notifications» |
+| Duty с их режимами, Project-ами, счётчиками и паузами, правила | Project-ы, пункты и разрешения Machine |
+| Proposal-ы, обязательства и ответы | Journal и расход Assistant-а |
+| Отложенные пункты: каждый вернётся в свой срок; оценки | Карточки изменений чата с их Undo |
+| Разговор на экране, текст Summary, о чём сказали карточка и уведомления, Session-ы, запущенные по Proposal-у | Шаги ответов чата: на другой Machine у старого ответа есть только текст; то, что о разговоре хранит сам Claude Code |
+| Ради чего его уже будили и ради чего ещё надо разбудить | |
+| До какого времени прочитаны Slack, Jira и каждый сайт Jira, так что дважды не читается ничего | Выключатель сайта Jira, известного обеим Machine; connectors claude.ai; до какого времени прочитан CI основных веток |
+
+Последнее, что home знал о пунктах другой Machine, после переезда читается заново. Знакомство второй раз не показывается.
+
+**Настройки на другой Machine.** Под своей строкой раздел показывает настройки home, неактивные, с надписью «Change
+these on PC». Свои у Machine там только «In the window» и «System notifications». Если PC спросить нельзя, раздел говорит
+почему и показывает лишь эти две. Он спрашивает заново после каждого изменения, о котором узнал, поэтому счётчик может отставать.
+
+**Конец пары.** После **Separate…** Assistant остаётся там, где работает, и ничего о Project-ах другой Machine в нём не
+остаётся; Duty, выбранная только для них, выключается. Свой Assistant другой Machine выключен, и включить его можно
+сразу: он работает по последним Duty, полученным от home. **Remove** в Settings → Machines тоже кончает пару, на каждой
+из двух, как только она об этом узнала; этот путь — для Machine, которая пропала насовсем.
+
+Список на home содержит пункты обеих Machines, каждый под своим Project-ом; Project, который есть на
 обеих по одному и тому же пути папки, остаётся двумя Project-ами. У пункта и строки Journal другой Machine её имя стоит
 в chip-е, а Journal содержит сделанное на обеих, по времени. Группы «read-only» у другой Machine тогда нет, и правила её
 Project-ов — тоже Duty.
@@ -596,6 +651,25 @@ home. Третьей Linked machine отказано и при Full access.
   старше пары, никого не будят. Строка Project-а, который другая Machine не прочитала, ждёт,
   пока home не знает её пункта.
 
+**Пара, переезд и её конец.** Пять каналов между двумя main: `join`, `yield` и `separate` из `assistantHome` требуют
+Full access, `set` и `settings` идут и с Read only. Все, кроме `join`, отвечают только Machine пары. Окно спрашивает свой
+main через `assistant.pair`, `assistant.pairNotes` и `assistant.pairChange`; последний чату закрыт. Main проверяет
+щелчок по тем же причинам, по которым кнопка неактивна.
+
+- `join`: вызванная Machine копирует своё в `assistant/before-pair` (с датой в имени, если папка уже есть), пишет запись
+  о паре, выключает свой Assistant и отвечает; потом свою запись пишет вызвавшая. Если ответ потерян, вызвавшая говорит,
+  что пары у неё нет, и запись там удаляется. На запись, оставшуюся от прежней пары этих двух, другая Machine отвечает её версией, и
+  вызвавшая спрашивает ещё раз, со следующей.
+- Переезд: home пишет запись, где home — другая Machine, с отметкой, что он идёт, останавливает Assistant и сообщает другой Machine. Та
+  запрашивает `set`, переводит имена Project-ов и пунктов на свою точку зрения, пишет файлы, перечитывает то, что из них
+  держит процесс, и лишь потом включает Assistant и пишет запись. worfy может оборваться после любой из этих записей:
+  шаг делается заново. `set` отдаётся только home действующей записи, той же версии и только после остановки
+  Assistant-а; его ждут 60 с.
+- Старый home, едва отдав Assistant, очищает свою сторону Session чата, поэтому возврат начинает новую.
+- `assistant/partner-items.json` и `assistant/served.json` удаляются со сменой home. `assistant/before-pair` удаляете
+  только вы.
+- `settings` идёт с текстами Project-ов, закрытыми Masking-ом, и без того, что относится к Project-у только для этой машины.
+
 ### Implementation
 
 | Что | Где |
@@ -614,6 +688,7 @@ home. Третьей Linked machine отказано и при Full access.
 | Start в Project-е другой Machine | `src/main/assistant/home/start-there.ts` |
 | Что Assistant может делать на другой Machine пары | `src/main/assistant/home/access.ts` |
 | Duty и действия на другой Machine пары | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
+| Пара, переезд Assistant-а и её конец: щелчки и причины отказа, что переезжает, настройки home | `src/main/assistant/home/move.ts`, `src/main/assistant/home/move-app.ts`, `src/main/assistant/home/set.ts`, `src/main/assistant/home/settings-there.ts`, `src/main/ipc/assistant-home-move.ts`, `src/shared/ipc/assistant-home-move.ts`, `src/shared/assistant/pair.ts`, `src/renderer/settings/AssistantHomeRow.tsx` |
 | Каналы | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | Раздел в окне | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
 | Ответы о worfy по страницам описаний | `src/main/assistant/help/feature-pages.ts` |
@@ -627,6 +702,8 @@ home. Третьей Linked machine отказано и при Full access.
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
 `test/unit/assistant-home-serve.test.ts`,
+`test/contract/assistant-home-move.test.ts`, `test/contract/assistant-home-move-app.test.ts`, `test/unit/assistant-home-row.test.tsx`,
+`test/e2e/linked-assistant.spec.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
 `test/unit/assistant-schedule-card.test.tsx`, `test/e2e/schedules-assistant.spec.ts`,
 `test/contract/assistant-calls.test.ts`, `test/unit/assistant-calls-catalog.test.ts`, `test/unit/assistant-change-cards.test.tsx`,
@@ -1290,6 +1367,7 @@ Code, не делается без Allow пользователя, и файлы
 | `assistant/home.json` | О паре с одним Assistant-ом: другая Machine, где работает Assistant, включён ли он |
 | `assistant/partner-items.json` | На home пары: последние известные пункты и журнал другой Machine, где скрытые значения стоят placeholder-ами, и какие строки «escalated» уже обработаны |
 | `assistant/served.json` | На другой Machine пары: home, чьи Duty здесь действуют, и версия записи о паре, с которой они пришли |
+| `assistant/before-pair/`, и с датой в имени | На другой Machine пары: память, раздел, пробуждения, отметки и настройки проверок, которые были у её собственного Assistant-а, когда создали пару |
 | `assistant/session` | Пустая папка, в которой идут его Session-ы |
 | `assistant-check-marks.json` | Последний старт, последний успех, неудачи подряд и причина последней неудачи каждой проверки |
 | `assistant-sources` | Пустая папка, в которой идут проверки Slack и Jira |

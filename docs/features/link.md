@@ -476,8 +476,10 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   Each `hello` lists what that build accepts, and a message added later, such as `ticket-note`, goes only to a Machine
   that named it, so an older build keeps working
   ([ADR-0079](../adr/0079-link-machines-announce-accepted-messages.md)). `assistant-home` says on which of two Machines
-  their one Assistant works; no two Machines share one yet, so each says that it has none with the other
-  ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). `hello` also carries the build version and,
+  their one Assistant works, or that the sender shares none with the other
+  ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). The pair itself is made, moved and ended over IPC
+  channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
+  needs Full access there, what moves with the Assistant is read with Read only too, and only the Machine of the pair gets it. `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
   calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
   receiver drops the field.
