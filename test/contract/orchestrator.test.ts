@@ -106,6 +106,8 @@ interface HarnessOptions {
   releases?: FakeReleases
   /** The Project's facts of the built status block (OrchestratorDeps.statusFacts). */
   statusFacts?: (projectId: string) => ProjectStatusFacts
+  /** Why a session that was not found may still be there (OrchestratorDeps.unsure). */
+  unsure?: () => Promise<string | null>
 }
 
 const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
@@ -141,6 +143,7 @@ function harness(options: HarnessOptions = {}) {
     broadcast: (sessionId, event) => broadcast.push({ sessionId, event }),
     publish: (view) => published.push(view),
     ...(options.statusFacts === undefined ? {} : { statusFacts: options.statusFacts }),
+    ...(options.unsure === undefined ? {} : { unsure: options.unsure }),
   })
   const node = (): LayoutNode => {
     const found = layout.get(PROJECT).layout.nodes.filter((each) => each.kind === 'orchestrator')
@@ -935,6 +938,35 @@ describe('a saved session that cannot be resumed', () => {
     next.sendQueued()
     await vi.waitFor(() => expect(sent()).toEqual(['one', 'two']))
     await vi.waitFor(() => expect(h.orchestrators.busy(PROJECT)).toBeNull())
+  })
+
+  it('that is not found while the folder is a guess is kept: each message fails with the reason, and once the folder is known the session is gone', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
+    let reason: string | null = 'The login shell did not answer. Start worfy again'
+    const h = harness({
+      factory: (fake) => (request) => (request.resume === undefined ? fake(request) : Promise.reject(new Error(`No conversation found with session ID: ${request.resume}`))),
+      unsure: () => Promise.resolve(reason),
+    })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(h.view().state).toBe('error'), { timeout: ms(10_000) })
+    const error = `The saved conversation (sdk-saved) was not found, and worfy keeps it. ${reason}`
+    expect(h.view().error).toBe(error)
+    const told = () => h.broadcast.flatMap(({ event }) => (event.type === 'notice' && event.text === error ? [event.text] : []))
+    expect(told()).toHaveLength(1)
+    expect(h.data()).toStrictEqual({ sessionId: 'sdk-saved', costUsd: 2 })
+
+    h.registry.get(h.sessionId()).send('one')
+    await vi.waitFor(() => expect(told()).toHaveLength(2), { timeout: ms(10_000) })
+    expect(h.view()).toMatchObject({ state: 'error', error })
+    expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved', 'sdk-saved'])
+    expect(h.data()).toStrictEqual({ sessionId: 'sdk-saved', costUsd: 2 })
+
+    reason = null
+    h.registry.get(h.sessionId()).send('two')
+    await vi.waitFor(() => expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved', 'sdk-saved', 'sdk-saved', undefined]), { timeout: ms(10_000) })
+    expect(h.data()).toStrictEqual({ sessionId: null, costUsd: 0, reportedUsd: 0 })
+    warn.mockRestore()
   })
 
   it('a start that fails for another reason keeps the session: the Node shows the error', async () => {

@@ -94,6 +94,9 @@ export const CODEX_THREAD_FILE = 'codex-thread'
 export type LiveSession = z.infer<typeof liveSessionSchema>
 export type HistorySession = z.infer<typeof historySessionSchema>
 
+/** The longest `codexElsewhere`: a path and the words around it. */
+export const CODEX_ELSEWHERE_MAX = 5000
+
 /**
  * Live Sessions and the history of a Project. The call also subscribes the calling window to
  * `claudeHome.changed` for this Project, until `claudeHome.close` (or until the window is gone),
@@ -118,9 +121,9 @@ export const claudeHomeSessions = invokeChannel(
     codexLoading: z.boolean().optional(),
     /**
      * Where a Codex thread `history` lacks may be, in the words the window shows with an empty transcript: Codex runs in
-     * another folder than `~/.codex` (worfy-polish ticket 586). Absent when there is nothing to say.
+     * another folder than `~/.codex`, or in one that is a guess (worfy-polish ticket 586). Masked for a Linked machine. Absent when there is nothing to say.
      */
-    codexElsewhere: z.string().max(5000).optional(),
+    codexElsewhere: z.string().max(CODEX_ELSEWHERE_MAX).optional(),
   }),
   'project',
   'read',

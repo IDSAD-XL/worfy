@@ -18,13 +18,13 @@ vi.mock('electron', () => ({
   dialog: { showMessageBox: () => Promise.reject(new Error('no dialog in this test')) },
   powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
 }))
-const stand = vi.hoisted(() => ({ shell: {} as Record<string, string>, answered: Promise.resolve(), asked: 0, started: [] as (string | undefined)[] }))
+const stand = vi.hoisted(() => ({ shell: {} as Record<string, string>, from: 'login-shell', answered: Promise.resolve(), asked: 0, started: [] as (string | undefined)[] }))
 vi.mock('../../src/main/agent/env', async (original) => ({
   ...(await original<object>()),
   agentEnv: async () => {
     stand.asked += 1
     await stand.answered
-    return { env: stand.shell, from: 'login-shell', error: null }
+    return { env: stand.shell, from: stand.from, error: null }
   },
 }))
 vi.mock('node:child_process', async (original) => ({
@@ -47,6 +47,7 @@ beforeEach(() => {
   shellFolder = join(base, 'codex-of-the-shell')
   for (const folder of [join(home, '.codex'), shellFolder]) mkdirSync(folder, { recursive: true })
   stand.shell = { CODEX_HOME: shellFolder }
+  stand.from = 'login-shell'
   stand.answered = Promise.resolve()
   stand.asked = 0
   stand.started = []
@@ -94,15 +95,25 @@ it('is one folder until worfy starts again, whatever the shell says later', asyn
   let answer = (): void => undefined
   stand.answered = new Promise((done) => (answer = done))
   stand.shell = {}
+  stand.from = 'fallback'
   // Asked by two at once, before the shell answered.
   const both = Promise.all([codexEnv({ PATH: '/bin' }), codexEnv({ PATH: '/bin' })])
   answer()
   expect(await both).toEqual([{ PATH: '/bin' }, { PATH: '/bin' }])
   // The shell that did not answer in time has answered since (recaptureAgentEnv), and names a folder.
   stand.shell = { CODEX_HOME: shellFolder }
+  stand.from = 'login-shell'
   expect(await codexEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin' })
-  expect(await (await homes()).olderCodexThreads({ PATH: '/bin' })).toBeNull()
+  // The folder is still the guess, though the shell has answered since (homesKnown).
+  const { codexFolderUnsure, homesKnown, olderCodexThreads } = await homes()
+  expect(await homesKnown()).toBe(true)
+  const guess = (folder: string): string => `The login shell did not answer when worfy first asked it, so Codex looked in ${folder}, and CODEX_HOME may name another folder. Start worfy again to look there`
+  expect(await codexFolderUnsure({ PATH: '/bin' })).toBe(guess(join('~', '.codex')))
+  expect(await codexFolderUnsure({ PATH: '/bin', CODEX_HOME: shellFolder })).toBe(guess(shellFolder))
+  expect(await olderCodexThreads({ PATH: '/bin' })).toBe(guess(join('~', '.codex')))
+  expect(await codexFolderUnsure({ WORFY_CLAUDE_HOME: '/test' })).toBeNull()
   restarted({ CODEX_HOME: shellFolder })
+  expect(await (await homes()).codexFolderUnsure()).toBeNull()
   expect(await codexEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', CODEX_HOME: shellFolder })
   stand.shell = { CODEX_HOME: join(base, 'another') }
   expect(await codexEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', CODEX_HOME: shellFolder })
@@ -115,7 +126,7 @@ it('is no relative path, and `~` at its start is the home folder, as a quoted on
   expect(await codexEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin' })
   expect(await codexEnv({ PATH: '/bin', CODEX_HOME: './codex' })).toEqual({ PATH: '/bin' })
   expect(await codexEnv({ PATH: '/bin', CODEX_HOME: '/elsewhere' })).toEqual({ PATH: '/bin', CODEX_HOME: '/elsewhere' })
-  expect(lines()).toEqual(['[codex] CODEX_HOME of the login shell is a relative path, so it does not count: codex-work'])
+  expect(lines()).toEqual(['[codex] CODEX_HOME of the login shell is a relative path, so it does not count'])
   mkdirSync(join(home, 'codex-work'))
   restarted({ CODEX_HOME: '~/codex-work' })
   expect(await codexEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', CODEX_HOME: join(home, 'codex-work') })

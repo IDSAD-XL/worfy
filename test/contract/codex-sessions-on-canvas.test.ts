@@ -357,6 +357,15 @@ describe('the claudeHome channels with the Codex Sessions', () => {
     expect(await codex.elsewhere(PROJECT)).toBeNull()
   })
 
+  it('claudeHome.sessions says it too when no folder of Codex is here: the folder may be one the shell did not name', async () => {
+    const guess = 'The login shell did not answer. Start worfy again'
+    const codex = new CodexSessionsOnCanvas({ history: counted(() => [THREAD]).history, roots: async (root) => [root], present: () => Promise.resolve(false), elsewhere: () => Promise.resolve(guess) })
+    const call = await ipcOver(codex)
+    expect(await codex.settled(PROJECT)).toEqual([])
+    expect(await codex.elsewhere(PROJECT)).toBe(guess)
+    expect(await call('claudeHome.sessions', { projectRoot: PROJECT })).toEqual({ ok: true, value: { live: [], history: [], codexElsewhere: guess } })
+  })
+
   it('a Codex that never answers holds back nothing: the Claude part comes at once, the threads with a later answer', async () => {
     let release = (): void => undefined
     const history: Pick<HistoryPart, 'list' | 'read'> = {

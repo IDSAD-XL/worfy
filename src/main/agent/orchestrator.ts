@@ -214,6 +214,12 @@ export interface OrchestratorDeps {
    */
   elsewhere?(vendor: VendorId): Promise<string | null>
   /**
+   * Why a session of `vendor` that it does not find may still be there, in the words a person sees: the login shell did
+   * not answer, so its folder is a guess (codexFolderUnsure). The Orchestrator then keeps the session. Null, and absent:
+   * a session it does not find is gone.
+   */
+  unsure?(vendor: VendorId): Promise<string | null>
+  /**
    * What `vendor` can do (its driver's capabilities): Autopilot takes the Orchestrator only on a
    * Vendor whose `harness` holds (unattendedRefusal). Absent: no Vendor is refused.
    */
@@ -1049,7 +1055,8 @@ export class Orchestrators {
         if (inTurn(event.state) && (run.session?.backgroundTasks().length ?? 0) === 0) run.turnSinceTasks = true
         if (event.state === 'error') {
           if (run.resume !== undefined && !run.initSeen && NO_CONVERSATION.test(event.error ?? '')) {
-            this.startOver(entry, run)
+            if (this.deps.unsure === undefined) this.startOver(entry, run)
+            else void this.lost(entry, run, sessionId)
             return
           }
         }
@@ -1105,6 +1112,25 @@ export class Orchestrators {
     const subagentIds = new Set(run.subagents.keys())
     const tasks = run.tasks.filter((task) => !subagentIds.has(task.taskId)).map((task) => task.description ?? task.taskType ?? task.taskId)
     return { ...project, subagents: [...run.subagents.values()], tasks, activity: run.activity }
+  }
+
+  /**
+   * The agent did not find the saved session. It is gone only when the agent looked in the right folder (deps.unsure):
+   * then the Orchestrator starts over. Otherwise it keeps the session, and the message fails with the reason, as at any
+   * other error of a start: the next one tries again.
+   */
+  private async lost(entry: Entry, run: Run, sessionId: string): Promise<void> {
+    const reason = await this.deps.unsure!(entry.savedVendor).catch((error: unknown) => {
+      console.warn(`[orchestrator] could not tell whether the conversation of ${entry.projectId} is gone`, error)
+      return null
+    })
+    if (!run.current || entry.run !== run) return
+    if (reason === null) return this.startOver(entry, run)
+    console.warn(`[orchestrator] ${run.resume ?? ''} was not found; ${entry.projectId} keeps it: the login shell did not answer`)
+    const error = `The saved conversation (${run.resume ?? ''}) was not found, and worfy keeps it. ${reason}`
+    run.session?.notice(error)
+    this.setView(entry, { ...this.current(entry), sessionId, state: 'error', error })
+    if (entry.wanted !== null) this.relaunchLater(entry, run)
   }
 
   /**

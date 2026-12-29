@@ -58,7 +58,7 @@ import { readProjectSettings } from '../projects/settings'
 import { projectStore, type StoredProject } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
-import { claudeHomes, homesKnown, olderCodexThreads } from '../storage/vendor-homes'
+import { claudeFolderUnsure, claudeHomes, codexFolderUnsure, homesKnown, olderCodexThreads } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { accountAuth, ghRunner, type GhEnv } from '../github/prs'
 import { harnessScriptEnv, type HarnessScriptEnv } from '../harness/script-env'
@@ -317,6 +317,7 @@ export function sharedOrchestrators(): Orchestrators {
       account: appSessionAccount,
       transcript: (projectRoot, sdkSessionId, vendor) => transcripts[vendor](projectRoot, sdkSessionId),
       elsewhere: (vendor) => (vendor === 'codex' ? olderCodexThreads() : Promise.resolve(null)),
+      unsure: (vendor) => (vendor === 'codex' ? codexFolderUnsure() : claudeFolderUnsure()),
       capabilities: (vendor) => vendorDriver(vendor).capabilities(),
       harnessHooks: (vendor) => vendorDriver(vendor).harnessHooks,
       waveEpic: runningEpic,

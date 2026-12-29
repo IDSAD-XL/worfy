@@ -170,20 +170,22 @@ export async function homesKnown(env: Env = process.env): Promise<boolean> {
   return env.WORFY_CLAUDE_HOME ? true : (await agentEnv()).from !== 'fallback'
 }
 
-/** The folder the login shell named when it was first asked, which holds until worfy starts again (firstCodexFolder). */
-let shellCodexFolder: Promise<string | undefined> | undefined
+/** What the login shell said of CODEX_HOME when it was first asked, which holds until worfy starts again (firstCodexFolder). */
+let shellCodexFolder: Promise<{ folder: string | undefined; answered: boolean }> | undefined
 
 /**
  * CODEX_HOME of the login shell for the first account. The first answer holds for this run of worfy, that of a shell that
- * did not answer too: a folder that came later would take the conversations begun since out of the list.
+ * did not answer too: a folder that came later would take the conversations begun since out of the list. `answered` tells
+ * the two apart, also once a later read of the shell succeeded (homesKnown).
  */
-function firstCodexFolder(): Promise<string | undefined> {
-  shellCodexFolder ??= agentEnv().then(({ env }) => {
+function firstCodexFolder(): Promise<{ folder: string | undefined; answered: boolean }> {
+  shellCodexFolder ??= agentEnv().then(({ env, from }) => {
     const value = variable(env, 'CODEX_HOME', process.platform)
     const folder = codexFolderOf(value, process.platform)
-    if (value && folder === undefined) console.warn(`[codex] CODEX_HOME of the login shell is a relative path, so it does not count: ${value}`)
+    // Without the value: it is no path to the cleaning of a Report.
+    if (value && folder === undefined) console.warn('[codex] CODEX_HOME of the login shell is a relative path, so it does not count')
     else if (folder !== undefined && !existsSync(folder)) console.warn(`[codex] the folder CODEX_HOME of the login shell names is not there: ${folder}`)
-    return folder
+    return { folder, answered: from !== 'fallback' }
   })
   return shellCodexFolder
 }
@@ -196,7 +198,7 @@ function firstCodexFolder(): Promise<string | undefined> {
 export async function codexEnv(env: Env = process.env): Promise<Env> {
   if (env.WORFY_CLAUDE_HOME) return env
   const own = variable(env, 'CODEX_HOME', process.platform)
-  const folder = (await firstCodexFolder()) ?? codexFolderOf(own, process.platform)
+  const folder = (await firstCodexFolder()).folder ?? codexFolderOf(own, process.platform)
   if (folder === own || (folder === undefined && own === '')) return env
   const { withCodexHome, withoutCodexHome } = await import('../harness/codex-install')
   return folder === undefined ? withoutCodexHome(env) : withCodexHome(env, folder)
@@ -210,18 +212,37 @@ export async function missingCodexFolder(env: Env = process.env): Promise<string
 }
 
 /**
+ * Why the folder Codex runs in for the first account may not be the one with a person's conversations, in the words they
+ * see: the login shell did not answer when it was first asked. A conversation missing there is not gone. Null when the
+ * shell answered, and in a test run.
+ */
+export async function codexFolderUnsure(env: Env = process.env): Promise<string | null> {
+  if (env.WORFY_CLAUDE_HOME || (await firstCodexFolder()).answered) return null
+  const folder = variable(await codexEnv(env), 'CODEX_HOME', process.platform) || join(homedir(), '.codex')
+  return `The login shell did not answer when worfy first asked it, so Codex looked in ${shownFolder(folder)}, and CODEX_HOME may name another folder. Start worfy again to look there`
+}
+
+/** The same for Claude Code and CLAUDE_CONFIG_DIR: null while every folder is known (homesKnown). */
+export async function claudeFolderUnsure(env: Env = process.env): Promise<string | null> {
+  return (await homesKnown(env)) ? null : 'The login shell did not answer, so Claude Code may have looked in another folder than CLAUDE_CONFIG_DIR names. Start worfy again to look there'
+}
+
+/** `folder` as a person sees it: `~` for the home folder. */
+const shownFolder = (folder: string): string => (folder.startsWith(homedir() + sep) ? `~${folder.slice(homedir().length)}` : folder)
+
+/**
  * Where a conversation Codex does not list may be, in the words a person sees: Codex looks in one folder, and those begun
- * before CODEX_HOME named it are in `~/.codex`, which nobody moves. Null when Codex runs in `~/.codex`, when there is none,
- * and in a test run.
+ * before CODEX_HOME named it are in `~/.codex`, which nobody moves; or that the folder is a guess (codexFolderUnsure). Null
+ * when Codex runs in `~/.codex`, when there is none, and in a test run.
  */
 export async function olderCodexThreads(env: Env = process.env): Promise<string | null> {
   if (env.WORFY_CLAUDE_HOME) return null
+  const unsure = await codexFolderUnsure(env)
+  if (unsure !== null) return unsure
   const folder = variable(await codexEnv(env), 'CODEX_HOME', process.platform)
-  const home = homedir()
-  const own = join(home, '.codex')
+  const own = join(homedir(), '.codex')
   if (!folder || !existsSync(own) || folderKey(folder, process.platform) === folderKey(own, process.platform)) return null
-  const shown = folder.startsWith(home + sep) ? `~${folder.slice(home.length)}` : folder
-  return `Codex looked in ${shown}; older conversations are in ~${sep}.codex`
+  return `Codex looked in ${shownFolder(folder)}; older conversations are in ~${sep}.codex`
 }
 
 /** Whether Codex has run on this Machine: one of its folders exists. */

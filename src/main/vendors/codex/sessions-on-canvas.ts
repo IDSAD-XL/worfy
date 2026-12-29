@@ -185,11 +185,11 @@ export class CodexSessionsOnCanvas {
 
   /**
    * Where a thread the last list of the Project at `root` lacks may be, in the words a person sees; null when there is
-   * nothing to say, and until Codex gave a list.
+   * nothing to say, and until Codex gave a list, or worfy saw that no folder of Codex is here.
    */
   async elsewhere(root: string): Promise<string | null> {
     const known = this.known.get(this.key(root))
-    return known?.answered === true && known.available ? ((await this.options.elsewhere?.()) ?? null) : null
+    return known?.answered === true && (known.available || known.failure === undefined) ? ((await this.options.elsewhere?.()) ?? null) : null
   }
 
   /**
