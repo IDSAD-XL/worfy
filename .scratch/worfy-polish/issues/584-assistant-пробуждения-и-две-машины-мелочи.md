@@ -31,6 +31,8 @@ Assistant говорит точное время следующей провер
 - [ ] Test на каждый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <file>`, each alone: test/unit/assistant-wake-planner.test.ts, test/unit/assistant-window.test.ts, test/unit/growing-field.test.tsx, test/unit/assistant-pair.test.tsx, test/contract/assistant-home-view.test.ts, test/contract/assistant-calls.test.ts exit 0 · mac - · d73c8dc15736dcf5a8488847f47dc98be023e2f2
 - [ ] Снимок узкой панели в обеих темах.
+  - evidence: screenshot pass · `../evidence/584-panel-light-240.png`, the panel in headless Chrome, not the app window · mac dev · d73c8dc15736dcf5a8488847f47dc98be023e2f2 · scrub: 2026-12-29
+  - evidence: screenshot pass · `../evidence/584-panel-dark-240.png`, the panel in headless Chrome, not the app window · mac dev · d73c8dc15736dcf5a8488847f47dc98be023e2f2 · scrub: 2026-12-29
 - [ ] `docs/features/assistant.md` и русская страница верны. CI PR-а зелёный.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · d73c8dc15736dcf5a8488847f47dc98be023e2f2
 
