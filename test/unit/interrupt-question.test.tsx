@@ -21,6 +21,8 @@ const task = (taskId: string, taskType: string | null = 'local_agent', descripti
 let listed: BackgroundTask[] | undefined
 /** More of what main answers in `agent.controls`. */
 let more: { turn?: boolean }
+/** Main fails `agent.controls`, once it is no longer held back. */
+let fails: boolean
 /** Holds the answer of `agent.controls` back until it resolves. */
 let held: Promise<void>
 
@@ -28,12 +30,14 @@ beforeEach(() => {
   vi.resetModules()
   listed = []
   more = {}
+  fails = false
   held = Promise.resolve()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string) => {
       if (channel !== 'agent.controls') return { ok: false, error: `no ${channel}` }
       const value = { settings: SETTINGS, queue: { items: [], paused: false }, quietSince: null, ...(listed === undefined ? {} : { backgroundTasks: listed }), ...more }
       await held
+      if (fails) return { ok: false, error: 'the Machine is unreachable' }
       return { ok: true, value }
     },
     on: () => 1,
@@ -213,6 +217,21 @@ describe('the question before an Interrupt', () => {
     expect(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).toBeTruthy()
     await accept({ type: 'state', state: 'idle', error: null })
     expect(said()).toBe('Nothing works any more: there is nothing left to interrupt.')
+    // A turn that waits for an answer is a turn.
+    await accept({ type: 'state', state: 'needs_permission', error: null })
+    expect(said()).toBe('Nothing works in the background now. Interrupt stops only the turn.')
+  })
+
+  it('a turn that ended while main was asked has ended: the answer is older than its event (worfy-polish ticket 582)', async () => {
+    let letGo = () => {}
+    held = new Promise((resolve) => (letGo = resolve))
+    listed = [task('a')]
+    more = { turn: true }
+    const { press } = await mount()
+    await press()
+    await accept({ type: 'state', state: 'idle', error: null })
+    await act(async () => letGo())
+    expect(screen.getByRole('dialog', { name: 'Interrupt the background tasks?' })).toBeTruthy()
   })
 
   describe('main does not answer (worfy-polish ticket 582)', () => {
@@ -251,6 +270,23 @@ describe('the question before an Interrupt', () => {
       await wait(0)
       expect(said()).toBe('Nothing works in the background now. Interrupt stops only the turn.')
       expect(done).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['of an older worfy, which does not say what works', () => (listed = undefined)],
+      ['that is an error', () => (fails = true)],
+    ])('a late answer %s changes nothing: what works is still not known', async (_what, answers) => {
+      answers()
+      const unknown = 'worfy does not answer: what works in the background is not known. Interrupt may stop it too.'
+      const { press } = await mount()
+      await press()
+      await wait(2_000)
+      expect(said()).toBe(unknown)
+      letGo()
+      await wait(0)
+      expect(said()).toBe(unknown)
+      await accept({ type: 'background_tasks', tasks: [task('a')] })
+      expect(said()).toBe('worfy does not answer. As far as this window knows, 1 agent works in the background. Interrupt stops it too:')
     })
 
     it('Keep working is the end of that press: its late answer opens nothing, and the next press asks again', async () => {

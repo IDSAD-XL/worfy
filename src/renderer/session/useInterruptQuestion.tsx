@@ -18,7 +18,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { vendorSubagentsAtWork } from '../claude-home/subagents'
 import { workOf } from './background-work'
 import { InterruptQuestion, type InterruptAction } from './InterruptQuestion'
-import { loadControls, tasksOf } from './store'
+import { loadControls, saysTasks, tasksOf } from './store'
 
 /** How long a press waits for main before the window opens without its answer; the call itself goes on. */
 const ANSWER_WAIT_MS = 2_000
@@ -33,7 +33,7 @@ interface Asked {
   sessionId: string
   action: InterruptAction
   act: Act
-  /** Main has not answered yet: the window shows what is known here. */
+  /** Main has not said yet what works: the window shows what is known here. */
   silent: boolean
 }
 
@@ -61,7 +61,8 @@ export function useInterruptQuestion(sessionId: string | null, turn: boolean): {
     void loadControls(sessionId).then((answered) => {
       // An ask that failed leaves what the events told; the action itself says what is wrong with the Session.
       if (waits) decide(false)
-      else if (answered) setAsked((now) => (now?.sessionId === sessionId ? { ...now, silent: false } : now))
+      // An older worfy answers without the tasks: what works is as unknown as before.
+      else if (answered && saysTasks(sessionId)) setAsked((now) => (now?.sessionId === sessionId ? { ...now, silent: false } : now))
     })
   }
 

@@ -32,20 +32,18 @@ Ticket 561: Interrupt спрашивает, если работают фонов
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/unit/quiet-turn.test.tsx test/unit/memory-watch.test.ts test/unit/assistant-calls-outcomes.test.ts test/unit/assistant-calls-catalog.test.ts test/unit/session-view.test.tsx test/contract/assistant-calls.test.ts test/contract/agent-controls.test.ts test/contract/agent-session.test.ts` exit 0 · mac - · 7d7a00e770eac3334df6ce709c5e504e894a1c08
 - [ ] `docs/features/sessions.md` и русская страница верны. CI PR-а зелёный.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7d7a00e770eac3334df6ce709c5e504e894a1c08
 
 ## Итог
 
 - **Чат Assistant-а.** Карточка с Interrupt теперь переспрашивает: «3 background tasks of this Session are still running, and this
   Interrupt would end them. Accept once more to end them.» Число берётся там же, где у `agent.close`: `Session.backgroundTasks()`
   и слова `tasksWouldEnd`. У `agent.interrupt` появилось необязательное `endTasks`; main отказывает, только когда оно есть: окно уже
-  спросило само, а старый worfy поля не знает. Чат всегда шлёт `endTasks: 0` (`src/main/assistant/calls/yes.ts`), сама модель число
+  спросило само. Старый worfy на Linked machine поля не знает, и Interrupt из чата проходит там без вопроса. Чат всегда шлёт `endTasks: 0` (`src/main/assistant/calls/yes.ts`), сама модель число
   задать не может.
 - **Нет ответа 2 с.** Окно открывается с тем, что известно по событиям: «The Linked machine does not answer. As far as this window knows, …»;
   не известно ничего — так и сказано. Предел только у окна, вызов идёт дальше. Поздний ответ меняет числа в открытом окне и сам
-  ничего не останавливает, даже если в фоне никого нет.
+  ничего не останавливает, даже если в фоне никого нет. Старый worfy отвечает без списка задач: тогда окно так и пишет «is not known».
 - **Restart тихого turn-а.** `agent.controls` отдаёт `restarts`; у Session без человека и у остановленной кнопки нет. Строка спрашивает
   main при появлении и раз в минуту, поэтому после «забрать Session себе» кнопка возвращается. Старый worfy поля не шлёт: до ticket-а 561 он
   отклонял Restart при любой живой фоновой задаче, поэтому кнопки нет, только пока такая задача есть.

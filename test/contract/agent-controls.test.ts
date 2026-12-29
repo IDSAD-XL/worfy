@@ -686,6 +686,15 @@ describe('the queue over IPC', () => {
     expect(h.ofType('prompt').map((event) => event.text)).toEqual(['count', 'keep'])
   })
 
+  it('agent.controls says that a halted Session is not restarted, as agent.restart does (worfy-polish ticket 582)', async () => {
+    const h = await harness('interrupt')
+    const id = await h.start()
+    await h.registry.get(id).halt()
+    expect(await h.ok('agent.controls', { sessionId: id })).toMatchObject({ restarts: false })
+    const refused = await h.call('agent.restart', { sessionId: id })
+    expect(!refused.ok && refused.error).toContain('This Session was stopped')
+  })
+
   it.each([
     ['an empty queued id', 'agent.queueRemove', { sessionId: 's', id: '' }],
     ['a queued id of the wrong type', 'agent.queueRemove', { sessionId: 's', id: 3 }],

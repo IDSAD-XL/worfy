@@ -752,7 +752,7 @@ async function askControls(sessionId: string): Promise<boolean> {
     return false
   }
   const { queue, settings, quietSince, backgroundTasks, turn } = result.value
-  const restarts = result.value.restarts ?? (backgroundTasks === undefined ? 'without-tasks' : undefined)
+  const restarts = result.value.restarts ?? (backgroundTasks === undefined ? 'without-tasks' : true)
   update(sessionId, (log) => ({
     ...log,
     queue: log.queue ?? queue,
@@ -761,7 +761,7 @@ async function askControls(sessionId: string): Promise<boolean> {
     // Main's answer replaces a list kept from before the ask: Interrupt decides by it (useInterruptQuestion.tsx).
     ...(backgroundTasks !== undefined && log.backgroundTasks === tasksBefore ? { backgroundTasks } : {}),
     ...(turn !== undefined && log.turn === turnBefore ? { turn } : {}),
-    ...(restarts === undefined ? {} : { restarts }),
+    restarts,
   }))
   return true
 }
@@ -773,6 +773,9 @@ export const tasksOf = (sessionId: string): readonly BackgroundTask[] | undefine
 export function useTasksOf(sessionId: string): readonly BackgroundTask[] | undefined {
   return useSession(sessionId, (log) => log?.backgroundTasks)
 }
+
+/** Whether the last answer of main to `agent.controls` said which background tasks live: an older one does not. */
+export const saysTasks = (sessionId: string): boolean => useSessionLogs.getState().logs[sessionId]?.restarts !== 'without-tasks'
 
 /** Whether a turn of the Session runs, kept current; true while nothing says so: who asks shows a turn. */
 export function useTurnOf(sessionId: string): boolean {

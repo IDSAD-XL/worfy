@@ -354,7 +354,8 @@ Interrupt stops only the turn.", and when the turn ends by itself, the window cl
 worfy asks the Session's Machine at each press what works now. When no answer comes in 2 seconds, a Linked machine that hangs say,
 the window opens all the same, with what it knows from the events before: "The Linked machine does not answer. As far as this window knows,
 2 agents work in the background. Interrupt stops them too:", or, when it knows of none, "what works in the background is not
-known". An answer that comes later brings the numbers of now into the open window and does nothing else.
+known". An answer that comes later brings the numbers of now into the open window and does nothing else; one of an older worfy, which
+does not say what works, changes nothing.
 
 The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
@@ -362,7 +363,8 @@ Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window
 worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
 with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
 does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
-An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)).
+An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
+question, it goes through without it.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
