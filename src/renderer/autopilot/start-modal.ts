@@ -140,9 +140,7 @@ export function askFromAgent(ask: AutopilotConfirmAsk, now: () => number = Date.
     start: async (mode, chosen) => {
       // The window always has a mode for an ask of this Machine; without one, the default main sent with the ask.
       const reason = await answerAsk(ask.id, mode ?? ask.mode, ask.epics === undefined ? undefined : chosen)
-      // No projectId: such a toast shows only while its Project is the active one, and an ask comes from any Project.
-      if (reason !== undefined) showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${ask.projectId}`, testId: START_REFUSED_TOAST, text: `Autopilot did not start in ${ask.project}: ${reason}` })
-      return reason
+      return reason === undefined ? undefined : startRefused(ask.projectId, reason, ask.project)
     },
     cancel: () => void answerAsk(ask.id, 'cancel'),
   })
@@ -154,12 +152,17 @@ export function agentTimeUp(id: string): void {
   if (open?.agent?.id === id && open.timeUp !== true) useStartModal.setState({ open: { ...open, timeUp: true } })
 }
 
-/** The key and `data-testid` of the toast of a refused start: the Autopilot button's (canvas/actions/AutopilotAction.tsx), so either replaces the other. */
+/** The key and `data-testid` of the toast of a refused start (worfy-polish ticket 50). */
 const START_REFUSED_TOAST = 'autopilot-start-refused'
 
-/** A refused start of the queue: an error toast with main's reason, as the Autopilot button's; returns the reason. */
-function refused(projectId: string, reason: string): string {
-  showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${projectId}`, testId: START_REFUSED_TOAST, projectId, text: reason })
+/**
+ * A refused start is an error toast with main's reason too, not only the button's tooltip, which no one sees without
+ * hovering (worfy-polish ticket 50). One toast per Project: a new refusal replaces it. `project`: the name of a Project
+ * that may not be the active one (an agent's ask); a toast with a projectId shows only while its Project is. Returns the reason.
+ */
+export function startRefused(projectId: string, reason: string, project?: string): string {
+  const said = project === undefined ? { projectId, text: reason } : { text: `Autopilot did not start in ${project}: ${reason}` }
+  showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${projectId}`, testId: START_REFUSED_TOAST, ...said })
   return reason
 }
 
@@ -173,7 +176,7 @@ export async function startQueue(projectId: string, epics: readonly string[], mo
   const [epic] = epics
   if (epic === undefined) return 'No Epic is ticked'
   const result = await invoke('autopilot.start', { projectId, epic, ...(epics.length > 1 ? { epics: [...epics] } : {}), ...(mode === undefined ? {} : { mode }), ...(override ? { override } : {}) })
-  if (!result.ok) return refused(projectId, failureReason('autopilot.start', result.error))
+  if (!result.ok) return startRefused(projectId, failureReason('autopilot.start', result.error))
   if ('runningElsewhere' in result.value) return { elsewhere: result.value.runningElsewhere.message }
   return undefined
 }
@@ -181,7 +184,7 @@ export async function startQueue(projectId: string, epics: readonly string[], mo
 /** "Start anyway" of the window: startQueue with `override`; main never answers it runningElsewhere, a toast would say so. */
 async function startQueueAnyway(projectId: string, epics: readonly string[], mode: RunMode | undefined): Promise<string | undefined> {
   const result = await startQueue(projectId, epics, mode, true)
-  return typeof result === 'object' ? refused(projectId, result.elsewhere) : result
+  return typeof result === 'object' ? startRefused(projectId, result.elsewhere) : result
 }
 
 /** The toast of "Run all accepted" when no Epic is accepted with a ready Ticket. */
