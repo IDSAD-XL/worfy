@@ -67,16 +67,22 @@ Source: [spec.md](../spec.md), «Действия на второй Machine»; �
 - [x] Contract test: каждый из четырёх tools даёт на `home` тот же ответ, что на Machine Project-а, кроме закрытых значений и имени Machine; работает и при
       Read only.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [x] Contract test: Session на Claude Code и Session на Codex.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [x] Contract test: секрет в сообщении Session и имя из Own words приходят placeholder-ами; без настроек Masking — «Not shown here».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [x] Contract test: инструкция внутри сообщения Session приходит только внутри блока чужого текста.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [x] Contract test: нет связи, Off, Project `localOnly`, Session чужого Project-а, имя tool-а вне списка, третья Machine — отказ с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [x] `link-access.test.ts`: `assistantHome.read` — `read`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 5384d47e77116233eba0f94ed73c1f756fa65727
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -148,3 +154,8 @@ Assistant-е. Решения, которое меняло бы Ticket, нет.
 Mutant-ы, каждый красный (`test/contract/assistant-home-read.test.ts`): временный id отбрасывается; берётся таблица одной первой Session; placeholder в тексте не
 переименован; таблицы складываются заново для каждого события; прежний id не находится там; прежний id не находится здесь; доступ после чтения не спрашивается; в приложении
 доступ всегда есть; нет очереди; нет предела; чтение без конца держит очередь.
+
+Проверено: изменённые test-ы с `--repeats 9`, типы всех четырёх проектов, eslint по изменённым файлам — exit 0. Из 303 файлов с test-ами рядом с изменёнными модулями
+300 — exit 0. В `profile-move`, `results-list` и `workflow-reader` красными были test-ы, которые ждут события файловой системы. Одни, без остальных, первые два зелёные, а
+`workflow-reader` дал exit 1, 1, 1, 0, и набор красных test-ов менялся. `fseventsd` на этом Mac занимал тогда 108 % ядра; код слежения за файлами Ticket не менял. На main эти test-ы
+для сравнения не запускались.
