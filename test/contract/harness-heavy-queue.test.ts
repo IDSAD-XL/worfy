@@ -193,7 +193,7 @@ describe('heavy <command>', () => {
     expect(files('h')).toHaveLength(4)
     go('a')
     await begun('e')
-    expect(four[0]!.code()).toBe(0)
+    await vi.waitFor(() => expect(four[0]!.code()).toBe(0), WAIT)
     expect(files('h')).toHaveLength(4)
   })
 

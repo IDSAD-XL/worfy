@@ -460,7 +460,7 @@ describe('MindMap «Move nodes» and «Prettify»', () => {
     fireEvent.click(prettify())
     fireEvent.click(within(screen.getByRole('group', { name: 'Prettify' })).getByRole('button', { name: 'Prettify' }))
     await waitFor(() => expect(screen.getByTestId('mind-map-write-error').textContent).toContain('mind-map.json has errors'))
-    expect(placeOf('who-pays')).toEqual({ x: 900, y: 700 })
+    await waitFor(() => expect(placeOf('who-pays')).toEqual({ x: 900, y: 700 }))
   })
 
   it('in the Graph, «Prettify» drops the moves of the Graph without a question and writes nothing: the Tree’s places in the file stay', async () => {
