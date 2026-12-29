@@ -81,7 +81,7 @@ export function startPairServing(events: PowerEvents): () => void {
     ...partnerCalls,
     agreed: () => appAssistantHome().agreed(),
     settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }),
-    local: appLocalProjects,
+    localProjects: appLocalProjects,
   })
   const lookThere = (): void => serve.look()
   const look = (): void => {

@@ -71,7 +71,7 @@ export interface SetParts {
   checks: Pick<CheckScheduler, 'marksOf' | 'takeMarks'>
   jira: Pick<JiraSites, 'moved' | 'goOn'>
   /** The Projects of this Machine that no Linked machine sees. */
-  local(): ReadonlySet<string>
+  localProjects(): ReadonlySet<string>
   /** The Project of a Schedule of this Machine. */
   projectOfSchedule?(scheduleId: string): string | null
 }
@@ -79,13 +79,13 @@ export interface SetParts {
 const memoryOf = (root: string): AssistantMemory => readAgain(() => readJsonFile(assistantMemoryPath(root), assistantMemorySchema)) ?? { duties: {}, rules: [], items: {} }
 const windowOf = (root: string): WindowState => readAgain(() => windowStateFile(windowStatePath(root)).read())
 const wakeOf = (root: string) => readAgain(() => readJsonFile(join(root, WAKE_FILE), wakeStateSchema))
-const staysOf = ({ local, projectOfSchedule }: SetParts): Portion => ofLocal(local(), projectOfSchedule)
+const staysOf = ({ localProjects, projectOfSchedule }: SetParts): Portion => ofLocal(localProjects(), projectOfSchedule)
 
 /** What moves, as this Machine keeps and names it. Throws while a file of it cannot be read. */
 export function setOf(parts: SetParts): MovedSet {
   const { root, settings, checks, jira } = parts
   const [memory, window, wake, sites, stays] = [memoryOf(root), windowOf(root), wakeOf(root), jira.moved(), staysOf(parts)]
-  const messages = parts.messages.messages(parts.local())
+  const messages = parts.messages.messages(parts.localProjects())
   return {
     memory: memoryRedacted(memoryWithout(memory, stays)),
     window: windowRedacted(windowWithout(window, stays), memory.proposals),

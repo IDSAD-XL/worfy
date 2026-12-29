@@ -62,7 +62,7 @@ export interface PartnerServeDeps extends PartnerCallDeps {
   /** The duties (Duties.shared) and the schedule in force; throws while they cannot be read. */
   settings(): Pick<ServeInput, 'duties' | 'assistantSchedule'>
   /** The Projects of this Machine that no Linked machine sees. */
-  local?(): ReadonlySet<string>
+  localProjects?(): ReadonlySet<string>
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
 }
@@ -109,7 +109,7 @@ export class PartnerServe {
       const { access, epoch } = this.deps.link(record.partner)
       if (access !== 'full' || this.unknown?.epoch === epoch) return
       const { duties, assistantSchedule } = this.deps.settings()
-      const input: ServeInput = { version: record.version, duties: dutiesFor(record.partner, duties, this.deps.local?.()), assistantSchedule }
+      const input: ServeInput = { version: record.version, duties: dutiesFor(record.partner, duties, this.deps.localProjects?.()), assistantSchedule }
       const key = JSON.stringify([record.partner, epoch, input])
       if (key === this.taken || key === refused || key === this.unknown?.key) return
       this.calling = true

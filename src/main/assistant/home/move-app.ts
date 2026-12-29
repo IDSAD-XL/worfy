@@ -42,7 +42,7 @@ const parts = (): SetParts => ({
   messages: core(),
   checks: checkScheduler(),
   jira: appJiraSites(),
-  local: appLocalProjects,
+  localProjects: appLocalProjects,
   projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
 })
 

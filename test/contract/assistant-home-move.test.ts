@@ -113,7 +113,7 @@ interface Machine {
   dir: string
   project: string
   /** Its Projects that no Linked machine sees (the Demo project). */
-  local: string[]
+  localProjects: string[]
   /** Its attention core: the items of its Projects and its Limits; the messages of no Project are in the real one. */
   items: AttentionItem[]
   /** What the other Machine may do here. */
@@ -163,7 +163,7 @@ class World {
   private readonly peers = new Map<string, LinkPeer>()
 
   constructor(root: string) {
-    const machine = (id: string, name: string, project: string): Machine => ({ id, name, dir: join(root, name), project, local: [], items: [], level: 'all', process: null, writesLeft: null })
+    const machine = (id: string, name: string, project: string): Machine => ({ id, name, dir: join(root, name), project, localProjects: [], items: [], level: 'all', process: null, writesLeft: null })
     this.mac = machine(MAC, 'Mac', SHOP)
     this.pc = machine(PC, 'PC', DOCS)
     disk.before = (file) => this.beforeWrite(file)
@@ -317,7 +317,7 @@ class World {
     const paired = (): boolean => machine.process?.agreement.record() != null
     return {
       items: (scope) => {
-        if (scope === null || scope === machine.project || machine.local.includes(scope)) return [...machine.items.filter((each) => each.projectId === scope), ...(scope === null ? messages.items(null) : [])]
+        if (scope === null || scope === machine.project || machine.localProjects.includes(scope)) return [...machine.items.filter((each) => each.projectId === scope), ...(scope === null ? messages.items(null) : [])]
         return paired() && scope === names.project(other.project) ? there() : []
       },
       mark: (scope, id, state) => {
@@ -373,10 +373,10 @@ class World {
     settings.on('changed', () => checks.reschedule())
     checks.start()
     for (const kind of ['slack', 'jira'] as const) checks.register(kind, ({ since }) => Promise.resolve(void this.reads.push({ by: machine.name, kind, since })))
-    const ids = (): string[] => [machine.project, ...machine.local, ...(agreement.record() === null ? [] : [idOn(other.id, other.project)])]
+    const ids = (): string[] => [machine.project, ...machine.localProjects, ...(agreement.record() === null ? [] : [idOn(other.id, other.project)])]
     const projects = (): { id: string; name: string; path: string | null; localOnly?: true }[] =>
-      ids().map((id) => ({ id, name: id.includes(SHOP) ? 'shop' : id.includes(DOCS) ? 'docs' : 'demo', path: null, ...(machine.local.includes(id) ? { localOnly: true } : {}) }))
-    const messages = new AttentionCore({ now, store: attentionFileStore(attentionPaths((id) => at('projects', id), machine.dir)), projects: () => machine.local })
+      ids().map((id) => ({ id, name: id.includes(SHOP) ? 'shop' : id.includes(DOCS) ? 'docs' : 'demo', path: null, ...(machine.localProjects.includes(id) ? { localOnly: true } : {}) }))
+    const messages = new AttentionCore({ now, store: attentionFileStore(attentionPaths((id) => at('projects', id), machine.dir)), projects: () => machine.localProjects })
     const duties = new Duties({ now, store: memoryFileStore(assistantMemoryPath(machine.dir)), projects: ids })
     const proposals = new ProposalBook({ now, store: memoryProposalStore(assistantMemoryPath(machine.dir)) })
     const jira = new JiraSites(jiraSitesFile(jiraSitesPath(machine.dir)), now)
@@ -402,7 +402,7 @@ class World {
       },
       log,
     })
-    const parts: SetParts = { root: machine.dir, settings, duties, proposals, window, checks, jira, messages, local: () => new Set(machine.local) }
+    const parts: SetParts = { root: machine.dir, settings, duties, proposals, window, checks, jira, messages, localProjects: () => new Set(machine.localProjects) }
     const move = new HomeMove({
       self: () => ({ id: machine.id, name: machine.name }),
       kind: machine.name === 'PC' ? 'PC' : 'Mac',
@@ -445,7 +445,7 @@ class World {
       record: () => agreement.record(),
       view,
       settings: () => settings.get(),
-      projects: () => [{ id: machine.project, path: machine.dir }, ...machine.local.map((id) => ({ id, path: machine.dir, localOnly: true as const }))],
+      projects: () => [{ id: machine.project, path: machine.dir }, ...machine.localProjects.map((id) => ({ id, path: machine.dir, localOnly: true as const }))],
       rules: () => duties.rules(),
       sessions: () => ({ masking: null }) as never,
     })
@@ -1064,7 +1064,7 @@ describe('what is of a Project no Linked machine sees', () => {
   }
   const wake: WakeState = { ...macFiles.wake, delivered: { [MAC_RUN]: 1, [RUN]: 1 }, escalated: [MAC_RUN, RUN], pendingSince: { [MAC_RUN]: T0 - HOUR, [RUN]: T0 - HOUR } }
   const has = async (machine: Machine): Promise<void> => {
-    machine.local = [DEMO]
+    machine.localProjects = [DEMO]
     machine.items.push(item(RUN, DEMO, 'snoozed'))
     world.put(machine, memory, 'assistant', 'memory.json')
     world.put(machine, window, 'assistant', 'window.json')
