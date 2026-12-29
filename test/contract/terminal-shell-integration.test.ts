@@ -801,6 +801,82 @@ describe('what runs in the shell, for the question before a Terminal closes (wor
     }
   })
 
+  describe('a helper of .zshrc and what the person starts beside it (worfy-polish ticket 587)', () => {
+    let mark: string
+    // Seconds no other process of this machine sleeps: 1 is the helper, the rest are the person's.
+    beforeEach(() => {
+      mark = `600.${process.pid}${Math.floor(Math.random() * 1e6)}`
+    })
+    const sleeping = async (last: number) => (await listProcesses()).split('\n').filter((line) => line.endsWith(`sleep ${mark}${last}`))
+    afterEach(async () => {
+      for (const line of (await listProcesses()).split('\n').filter((each) => each.includes(`sleep ${mark}`))) process.kill(Number(line.trim().split(/\s+/)[0]))
+    })
+    /** Waits until `count` helpers run, each older than the seconds ps counts in. */
+    const helpers = (count: number) => vi.waitFor(async () => expect((await sleeping(1)).filter((line) => / 00:(?:0[3-9]|[1-5]\d) sleep /.test(line))).toHaveLength(count), WAIT)
+
+    it('after `exec zsh` the helper of the new shell is no command; what the person starts there is, and so is a job from before', async () => {
+      await userFiles({ '.zshrc': `sleep ${mark}1 &` })
+      const { open, registry } = await start()
+      const t = await open()
+      await t.prompt()
+      await t.run('true')
+      t.type('exec zsh\r')
+      await helpers(2)
+      await answers(registry, IDLE)
+      t.type(`sleep ${mark}2 &\r`)
+      await answers(registry, { state: 'background', command: `sleep ${mark}2` })
+
+      const before = await open('terminal-2')
+      await before.prompt()
+      await before.run(`sleep ${mark}3 &`)
+      before.type('exec zsh\r')
+      await helpers(4)
+      await vi.waitFor(async () => expect(await registry.whatRuns('terminal-2')).toEqual({ state: 'background', command: `sleep ${mark}3` }), WAIT)
+    })
+
+    it('a line that starts a command and then another shell cannot be told from the helper: worfy asks', async () => {
+      await userFiles({ '.zshrc': `sleep ${mark}1 &` })
+      const { open, registry } = await start()
+      const t = await open()
+      await t.prompt()
+      t.type(`sleep ${mark}2 & exec zsh\r`)
+      await helpers(2)
+      await vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toMatchObject({ state: 'background' }), WAIT)
+    })
+
+    it('`exec zsh` typed ahead of a slow prompt and a job typed while it was drawn: worfy asks', async () => {
+      const file = (name: string) => join(home, name)
+      await userFiles({ '.zshrc': `sleep ${mark}1 &\nsetopt prompt_subst\nslow() { [[ -e $HOME/slow ]] || return; print drawing >/dev/tty; until [[ -e $HOME/go ]]; do sleep 0.05; done }\nPS1='$(slow)%# '` })
+      const { open, registry } = await start()
+      const t = await open()
+      await t.prompt()
+      t.type('until [[ -e $HOME/next ]]; do sleep 0.05; done\r')
+      await vi.waitFor(() => expect(t.state()?.commandRunning).toBe(true), WAIT)
+      t.type('exec zsh\r')
+      await writeFile(file('slow'), '')
+      await writeFile(file('next'), '')
+      await t.output(/drawing/)
+      t.type(`sleep ${mark}2 &\r`)
+      await writeFile(file('go'), '')
+      await vi.waitFor(async () => expect([(await sleeping(1)).length, (await sleeping(2)).length]).toEqual([2, 1]), WAIT)
+      await vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toMatchObject({ state: 'background' }), WAIT)
+    })
+
+    it('a line typed before .zshrc was read: the helper started after it is no command, a job of the person is', async () => {
+      await userFiles({ '.zshrc': `print reading; until [[ -e $HOME/go ]]; do sleep 0.05; done; sleep ${mark}1 &` })
+      const { open, registry } = await start()
+      const t = await open()
+      await t.output(/reading/)
+      t.type('true\r')
+      await writeFile(join(home, 'go'), '')
+      await t.prompt(2)
+      expect(await sleeping(1)).toHaveLength(1)
+      expect(await registry.whatRuns(KEY)).toEqual(IDLE)
+      await t.run(`sleep ${mark}2 &`)
+      await answers(registry, { state: 'background', command: `sleep ${mark}2` })
+    })
+  })
+
   it('the processes cannot be read: a command the shell told of is named all the same, and at the prompt worfy cannot tell', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const { open, registry } = await start({ processes: () => Promise.reject(new Error('no ps')) })

@@ -541,7 +541,8 @@ export class TerminalRegistry {
       // `exec zsh` never ends for the tracker: the new shell runs without the integration, and only the processes know it.
       const list = await processes().catch(() => null)
       if (list === null || !(/^\s*exec\b/.test(running.command ?? '') || isReplaced(list, pty.pid, line))) return { state: 'running', command: running.command }
-      const now = await commandInShell(list, of)
+      // The new shell started its helpers after the first line of the Terminal, and before the first one typed into it.
+      const now = await commandInShell(list, running.execTypedAt === null ? of : { ...of, typedAt: running.execTypedAt, jobs: tracker?.jobs })
       return running.command === null ? { ...now, command: null } : now
     }
     return tracker?.state.awaitingInput === true ? commandAtPrompt(await processes(), of, tracker.jobs) : commandInShell(await processes(), of)
@@ -988,6 +989,7 @@ export class TerminalRegistry {
     this.touch(key, terminal, client)
     // Enter, or another key that may run a line.
     if (terminal.typedAt === Infinity && [...data].some((char) => char < ' ')) terminal.typedAt = Date.now()
+    terminal.tracker?.typed(data)
     terminal.pty.write(data)
   }
 

@@ -171,6 +171,9 @@ export interface ShellJob {
   hidden: boolean
 }
 
+/** A line that is one `exec` and starts nothing else: no `&`, no second command, no `$(...)`. */
+const LONE_EXEC = /^\s*exec\s[^&;|()`\n]*$/
+
 /** The state of one shell, read out of its output; `nonce` is the one the shell was started with. */
 export class ShellTracker {
   private readonly limit: number
@@ -196,6 +199,14 @@ export class ShellTracker {
   private jobList: readonly ShellJob[] = []
   /** The command that finished last began with a space: its line is not known, and its jobs are hidden. */
   private hidden = false
+  /** The jobs of the first prompt: the startup files started them, since no line is read before it. */
+  private startupJobs: ReadonlySet<number> = new Set()
+  /** A prompt was shown, or a command ran: the startup files are read. */
+  private prompted = false
+  /** How many times Enter was sent since the shell last made its prompt; one the shell did not wait for counts twice. */
+  private enters = 0
+  /** See `running`. */
+  private execTypedAt: number | null = null
 
   constructor(
     private readonly nonce: string,
@@ -216,14 +227,26 @@ export class ShellTracker {
     }
   }
 
-  /** The command that runs now (between C and D), its line null when it started with a space; null when none runs. */
-  get running(): { command: string | null } | null {
-    return this.commandRunning ? { command: this.runningCommand } : null
+  /**
+   * The command that runs now (between C and D), its line null when it started with a space; null when none runs.
+   * `execTypedAt` is a number only while a lone `exec` runs, which may have put another shell in the place of this one:
+   * when the person first ran something after that line, by Date.now(), and Infinity until then. It is null too when another
+   * line was sent on the heels of the `exec`: whose the jobs of the new shell are cannot be told then.
+   */
+  get running(): { command: string | null; execTypedAt: number | null } | null {
+    return this.commandRunning ? { command: this.runningCommand, execTypedAt: this.execTypedAt } : null
   }
 
-  /** The shell's jobs, running or stopped, as of its last prompt: one may have ended since. */
+  /** The person's jobs, running or stopped, as of the last prompt: one may have ended since. Those of the startup files are not here. */
   get jobs(): readonly ShellJob[] {
-    return this.jobList
+    return this.jobList.filter(({ pid }) => !this.startupJobs.has(pid))
+  }
+
+  /** Hears what is sent to the shell as the person's keys. */
+  typed(data: string): void {
+    if (this.execTypedAt === Infinity && [...data].some((char) => char < ' ')) this.execTypedAt = Date.now()
+    // Sent while the prompt is still drawn, it may follow a line sent before: two, so it is not taken for the only one.
+    this.enters += (data.match(/[\r\n]/g)?.length ?? 0) * (this.awaitingInput ? 1 : 2)
   }
 
   /** Reads one chunk of output; answers the events it brought, in order. */
@@ -393,13 +416,21 @@ export class ShellTracker {
         return undefined
       case 'B':
         this.awaitingInput = true
+        this.prompted = true
         return { type: 'prompt' }
       case 'E':
         this.pendingCommand = signal.command
         return undefined
       case 'P':
-        if ('jobs' in signal) this.jobList = signal.jobs.map((pid) => this.jobList.find((job) => job.pid === pid) ?? { pid, hidden: this.hidden })
-        else this.cwd = signal.cwd
+        if ('jobs' in signal) {
+          this.jobList = signal.jobs.map((pid) => this.jobList.find((job) => job.pid === pid) ?? { pid, hidden: this.hidden })
+          // One that ended is forgotten: its pid may come back as a job of the person.
+          this.startupJobs = new Set(this.prompted ? signal.jobs.filter((pid) => this.startupJobs.has(pid)) : signal.jobs)
+        } else {
+          // Sent each time the prompt is made, and not when the line editor draws it again.
+          this.cwd = signal.cwd
+          this.enters = 0
+        }
         return undefined
       case 'C': {
         // A line that starts with a space is not kept, as zsh's HIST_IGNORE_SPACE does not keep it;
@@ -413,7 +444,10 @@ export class ShellTracker {
         }
         this.awaitingInput = false
         this.commandRunning = true
+        this.prompted = true
         this.runningCommand = command
+        // More than the one Enter: a line waits for the new shell already. None: this line was sent before the prompt.
+        this.execTypedAt = command !== null && LONE_EXEC.test(command) && this.enters === 1 ? Infinity : null
         this.output = new TailText(this.limit)
         return { type: 'command-started', command }
       }
@@ -427,6 +461,7 @@ export class ShellTracker {
         // screen (ssh lost its connection) holds the Terminal no more.
         this.altScreen = false
         this.runningCommand = null
+        this.execTypedAt = null
         this.hidden = command === null
         return { type: 'command-finished', command, exitCode: signal.exitCode }
       }

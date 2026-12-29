@@ -106,7 +106,11 @@ const EMPTY_NAMES: ReadonlySet<string> = new Set(['cli', 'index', 'main', 'bin',
 /** The options of a runtime with a value in the next word, which is no script. */
 const VALUE_OPTIONS: ReadonlySet<string> = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file', '--env-file-if-exists', '-C', '--conditions', '--title', '-W', '-X'])
 /** Its options with no value: any other one may have its value in the next word, or is code. */
-const BARE_OPTIONS: ReadonlySet<string> = new Set(['--no-warnings', '--enable-source-maps', '--expose-gc', '--inspect', '--inspect-brk', '--test', '-B', '-E', '-I', '-O', '-s', '-u'])
+const BARE_OPTIONS: ReadonlySet<string> = new Set([
+  ...['--enable-source-maps', '--expose-gc', '--inspect', '--inspect-brk', '--test', '--watch', '--trace-warnings', '--trace-deprecation', '--trace-uncaught', '--throw-deprecation'],
+  ...['--pending-deprecation', '--preserve-symlinks', '--preserve-symlinks-main', '--experimental-vm-modules', '--experimental-strip-types', '--experimental-transform-types', '--bun'],
+  ...['--no-warnings', '--no-deprecation', '-B', '-E', '-I', '-O', '-s', '-u'],
+])
 /** What a name of a program may hold: anything else may be a piece of somebody's text. */
 const PLAIN_NAME = /^[\w.@+-]{1,40}$/u
 /** A file in a folder of programs: the path ends there, whatever follows. */
@@ -114,15 +118,18 @@ const IN_BIN = /[\\/]s?bin[\\/][^\\/]+$/u
 /** A script by its extension: a path cut at a space has none. */
 const SCRIPT = /[\\/][^\\/]+\.(?:[cm]?[jt]sx?|py)$/u
 
+/** A path that ends in an agent. */
+const AGENT = /[\\/](claude|codex)(?:\.exe)?"?$/iu
+
 /** The name of a program or script at `path`, without its folders and its extension; null for what is no plain name. */
 function nameAt(path: string): string | null {
   const name = (path.split(/[\\/]/u).at(-1) ?? '').replace(/\.(?:exe|cmd|[cm]?[jt]sx?|py)$/iu, '')
   return PLAIN_NAME.test(name) ? name : null
 }
 
-/** The program of a package in a `node_modules` folder, wherever the line names it: a path before it may hold a space. */
-function packageIn(command: string): string | null {
-  const tail = /node_modules[\\/]((?!\.pnpm)[^\s"']+)/u.exec(command)?.[1]
+/** The program of a package in a `node_modules` folder of the script at `path`, which may hold a space. */
+function packageIn(path: string): string | null {
+  const tail = /node_modules[\\/]((?!\.pnpm)[^\s"']+)/u.exec(path)?.[1]
   if (tail === undefined) return null
   // `.bin/eslint` and `typescript/bin/tsc` are programs; any other file of a package is a piece of it.
   const program = /(?:^|[\\/])\.?bin[\\/]([^\\/]+)$/u.exec(tail)?.[1]
@@ -132,10 +139,10 @@ function packageIn(command: string): string | null {
   return nameAt(scope.startsWith('@') ? inScope : scope)
 }
 
-/** How many words the path of the program takes: `ps` does not quote one with a space in it. */
-function programWords(command: string, words: readonly string[]): number {
+/** How many words the path at the start of `words` takes: `ps` does not quote one with a space in it. */
+function pathWords(words: readonly string[]): number {
   const first = words[0] ?? ''
-  if (command.startsWith('"') || !/[\\/]/u.test(first) || IN_BIN.test(first)) return 1
+  if (!/[\\/]/u.test(first) || IN_BIN.test(first)) return 1
   let taken = 1
   for (let at = 1; at < Math.min(words.length, 8); at += 1) {
     const word = words[at] ?? ''
@@ -146,11 +153,21 @@ function programWords(command: string, words: readonly string[]): number {
   return taken
 }
 
+/** The script at the start of `words`, by its package or its file. */
+function scriptAt(words: readonly string[]): string | null {
+  const word = words[0] ?? ''
+  if (SCRIPT.test(word)) return packageIn(word) ?? nameAt(word)
+  // An agent's script has no extension. With a word after it that is no option it may be a folder cut at a space.
+  if (IN_BIN.test(word) && AGENT.test(word) && /^(?:-|$)/u.test(words[1] ?? '')) return nameAt(word)
+  // The rest of a path cut at a space, up to the arguments that can be told from it.
+  return packageIn(words.slice(0, pathWords(words)).join(' '))
+}
+
 /** The script a runtime runs by its arguments; null when that is not sure. */
 function scriptOf(args: readonly string[]): string | null {
   for (let at = 0; at < args.length; at += 1) {
     const word = args[at] ?? ''
-    if (!word.startsWith('-')) return SCRIPT.test(word) ? nameAt(word) : null
+    if (!word.startsWith('-')) return scriptAt(args.slice(at))
     if (word === '-m') return nameAt((args[at + 1] ?? '').split('.')[0] ?? '')
     if (VALUE_OPTIONS.has(word)) at += 1
     // `--name=value` holds its value, unless that value is the code; an option not known here may take the next word.
@@ -166,18 +183,25 @@ function scriptOf(args: readonly string[]): string | null {
  */
 export function programOf(command: string): string {
   const words = [...command.matchAll(/"([^"]*)"|(\S+)/gu)].map((match) => match[1] ?? match[2] ?? '')
-  // The agent itself, before its first option.
-  const agent = /[\\/](claude|codex)(?:\.exe)?"?$/iu.exec(command.split(/\s-/u, 1)[0] ?? '')?.[1]
-  if (agent !== undefined) return agent.toLowerCase()
-  const taken = programWords(command, words)
+  const taken = command.startsWith('"') ? 1 : pathWords(words)
   const path = words.slice(0, taken).join(' ')
   const name = nameAt(path)
   const runtime = name !== null && RUNTIMES.has(name.toLowerCase())
-  if (name === null || (taken > 1 && !runtime && !IN_BIN.test(path))) return 'another program'
+  // `/opt/tools/git clone work/bin/claude` reads as a path with spaces too.
+  if (name === null || (taken > 1 && !runtime && (!IN_BIN.test(path) || AGENT.test(path)))) return 'another program'
   if (!runtime) return name
   // A worker of vitest names itself: `node (vitest 3)`.
   const titled = /^\((\w+)/u.exec(words[taken] ?? '')?.[1]
-  return titled ?? packageIn(command) ?? scriptOf(words.slice(taken)) ?? name
+  return titled ?? scriptOf(words.slice(taken)) ?? name
+}
+
+/**
+ * How the line of an agent worfy started begins, its folders with a space too: all before the first option, or before the
+ * subcommand worfy starts Codex with (src/main/vendors/codex/launch.ts). Null for another line.
+ */
+function agentStart(command: string): string | null {
+  const start = command.split(/\s(?:-|app-server(?:\s|$))/u, 1)[0] ?? ''
+  return AGENT.test(start) ? start : null
 }
 
 /** A Session whose agent works: what it is called, and the processes worfy started for it. */
@@ -195,11 +219,14 @@ export function usageUnder(rows: readonly ProcessRow[], pids: readonly number[])
   // A Set grows while it is walked, and holds each process once: a pid given out again can close a circle on Windows.
   const under = new Set(pids.flatMap((pid) => byPid.get(pid) ?? []))
   for (const row of under) for (const child of children.get(row.pid) ?? []) under.add(child)
+  // `pids` are the agents themselves: their path is known whole, also where one of them starts itself again.
+  const agents = pids.flatMap((pid) => agentStart(byPid.get(pid)?.command ?? '') ?? [])
   const programs = new Map<string, { count: number; usedKb: number }>()
   let usedKb = 0
   for (const row of under) {
     usedKb += row.rssKb
-    const name = programOf(row.command)
+    const agent = agents.find((start) => row.command === start || row.command.startsWith(`${start} `))
+    const name = (agent === undefined ? undefined : AGENT.exec(agent)?.[1]?.toLowerCase()) ?? programOf(row.command)
     const known = programs.get(name) ?? { count: 0, usedKb: 0 }
     programs.set(name, { count: known.count + 1, usedKb: known.usedKb + row.rssKb })
   }
