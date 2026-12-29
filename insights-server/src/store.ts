@@ -405,13 +405,16 @@ export async function issueMade(db: Database, fingerprint: string, number: numbe
   ])
 }
 
-/** The issue has what `job` found; what came in while GitHub was asked stays in the queue. */
-export async function issueSynced(db: Database, { fingerprint, issue }: Job, now: { synced: string; commented: string | null }): Promise<void> {
+/**
+ * The issue has what `job` found. The job stays for what came in while GitHub was asked, and when only a comment was due: then the
+ * numbers that came since the issue got its own today are written tomorrow.
+ */
+export async function issueSynced(db: Database, { fingerprint, issue }: Job, now: { today: string; commented: string | null }): Promise<void> {
   await db.batch([
     db
       .prepare('UPDATE issues SET synced = ?2, commented = ?3, back = iif(back IS ?4, NULL, back), told = ?5 WHERE fingerprint = ?1')
-      .bind(fingerprint, now.synced, now.commented, issue?.back ?? null, issue?.problem ?? issue?.told ?? null),
-    db.prepare(`DELETE FROM issue_jobs WHERE fingerprint = ?1 AND NOT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?1 AND ${TO_TELL})`).bind(fingerprint),
+      .bind(fingerprint, now.today, now.commented, issue?.back ?? null, issue?.problem ?? issue?.told ?? null),
+    db.prepare(`DELETE FROM issue_jobs WHERE fingerprint = ?1 AND ?2 < ?3 AND NOT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?1 AND ${TO_TELL})`).bind(fingerprint, issue?.synced ?? '', now.today),
     // One that stays need not wait for the hour of a failure.
     db.prepare("UPDATE issue_jobs SET after = '' WHERE fingerprint = ?1").bind(fingerprint),
   ])

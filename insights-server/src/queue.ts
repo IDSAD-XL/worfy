@@ -104,7 +104,7 @@ async function syncIssue(db: Database, github: GitHub, job: Job, number: number,
     await github.answers()
     return issueGone(db, fingerprint)
   }
-  await issueSynced(db, job, { synced: today, commented })
+  await issueSynced(db, job, { today, commented })
 }
 
 async function readIssues(db: Database, github: GitHub, today: string): Promise<void> {

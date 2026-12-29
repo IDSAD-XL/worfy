@@ -427,7 +427,6 @@ describe('the text of a person', () => {
     await read()
     await runs()
     expect(github.issue(1).comments).toEqual(['Fixed in is not a build number: `next week`', 'Fixed in is not a build number: `soon`'])
-    expect(jobs()).toEqual([])
   })
 })
 
@@ -515,6 +514,11 @@ describe('Fixed in', () => {
     github.instead = () => undefined
     await runs(8)
     expect(github.issue(1).comments).toHaveLength(1)
+    // The numbers of that Report are written on the next day, without another Report.
+    expect(github.issue(1).body).toContain(' 6 times')
+    goTo('2027-02-16', '00:00')
+    await runs(2)
+    expect(github.issue(1).body).toContain(' 9 times')
     expect(jobs()).toEqual([])
   })
 
