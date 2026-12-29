@@ -279,6 +279,32 @@ tk "$T/ru" evidence demo 01 1 screenshot fail --ref '`../evidence/01-canvas.png`
 [ "$rc" -eq 0 ] && grep -qF -- "- evidence: screenshot fail · \`../evidence/01-canvas.png\` · mac dev · $SHA1 · scrub: 2026-11-04" "$RU/01-three-items.md" \
     && ok "screenshot fail with --scrub and its file: the line is written" || bad "screenshot fail: exit $rc $(cat "$T/err")"
 fresh
+# --hash: the line goes to the item with that text, whatever its number is now; without one nothing is written.
+third="$(node -e 'console.log(require(process.argv[1]).itemTextHash("Third item."))' "$LIB/evidence.cjs")"
+tk "$T/ru" evidence demo 01 1 test-run pass --ref 'x exit 0' --platform mac --sha "$SHA1" --hash "$third"
+[ "$rc" -eq 0 ] && [ "$(grep -A1 -F -- '- [ ] Third item.' "$RU/01-three-items.md" | grep -cF 'x exit 0')" = 1 ] \
+    && ok "--hash of item 3 with the number 1: the line goes under item 3" || bad "--hash of another item: exit $rc $(cat "$T/err") $(cat "$RU/01-three-items.md")"
+fresh
+refuse "a --hash no item has" "no item with the text of --hash" 1 test-run pass --ref x --platform mac --sha "$SHA1" --hash 0123456789abcdef
+refuse "a --hash that is none" "--hash is 16 hex digits" 1 test-run pass --ref x --platform mac --sha "$SHA1" --hash xyz
+# --items: how many items there were when the number was read. It decides only where several items have the text.
+refuse "an --items that is no number" "--items is a number" 1 test-run pass --ref x --platform mac --sha "$SHA1" --hash "$third" --items x
+refuse "--items without --hash" "--items goes only with --hash" 1 test-run pass --ref x --platform mac --sha "$SHA1" --items 3
+tk "$T/ru" evidence demo 01 1 test-run pass --ref 'x exit 0' --platform mac --sha "$SHA1" --hash "$third" --items 2 -n
+[ "$rc" -eq 0 ] && ok "--hash of one item and another count: the line is that item's" || bad "--items with one item of the text: exit $rc $(cat "$T/err")"
+awk '{ print; if ($0 == "- [ ] Third item.") print }' "$RU/01-three-items.md" >"$T/twins" && cp "$T/twins" "$RU/01-three-items.md"
+for item in 3 4; do
+    tk "$T/ru" evidence demo 01 $item test-run pass --ref x --platform mac --sha "$SHA1" --hash "$third" --items 4 -n
+    [ "$rc" -eq 0 ] && ok "two items with the text and the count of now: the number $item tells which" || bad "two items, the number $item: exit $rc $(cat "$T/err")"
+done
+untold() { # untold <what> <the item and the options after the hash>
+    local what="$1" item="$2"; shift 2
+    tk "$T/ru" evidence demo 01 "$item" test-run pass --ref x --platform mac --sha "$SHA1" --hash "$third" "$@"
+    [ "$rc" -eq 2 ] && grep -qF 'several items have the text of --hash' "$T/err" && cmp -s "$RU/01-three-items.md" "$T/twins" && ok "refused: $what" || bad "refusal $what: exit $rc $(cat "$T/err")"
+}
+untold "two items with the text and neither under the number" 1
+untold "two items with the text and another count" 4 --items 3
+fresh
 # -n runs the checks too: a refusal is a refusal, and neither the file nor a line for it comes out.
 refuse_dry() { # refuse_dry <what> <exit> <grep text> <args…>
     local what="$1" want="$2" text="$3"; shift 3

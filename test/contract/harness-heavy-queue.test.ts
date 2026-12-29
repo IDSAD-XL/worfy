@@ -150,6 +150,10 @@ describe('who gets a place', () => {
     expect(labelOf(['node', '/home/user/SECRET/scripts/check.mjs', 'SECRET'])).toBe('node check.mjs')
     expect(labelOf(['env', 'GH_TOKEN=SECRET'])).toBe('a check')
     expect(labelOf(['make', 'TOKEN=SECRET', 'test'])).toBe('make test')
+    // `env` takes any name before the `=`, and so does make for `:=` and `+=`.
+    expect(labelOf(['env', 'A-B=SECRET', 'pnpm', 'lint'])).toBe('pnpm lint')
+    expect(labelOf(['env', 'A.B:=SECRET', 'npm', 'run', 'lint'])).toBe('npm run lint')
+    expect(labelOf(['make', 'A:=SECRET', 'B+=SECRET', 'C?=SECRET', 'lint'])).toBe('make lint')
     expect(labelOf(['npm', '-w', 'SECRET', 'test'])).toBe('npm test')
     expect(labelOf(['pnpm', '-w', 'test'])).toBe('pnpm test')
   })
@@ -369,14 +373,13 @@ describe('around the queue', () => {
   const readyLine = (command: string): string | null => {
     const reason = reasonOf(command)
     const ready = /with a timeout of 600000:\n {2}([\s\S]*)\nIt waits for a place/u.exec(reason)?.[1] ?? null
-    if (ready === null) expect(reason, command).toContain('leave the rest of the line as it is')
+    if (ready === null) expect(reason, command).toMatch(/leave the rest of the line as it is|<check> > <file> 2>&1; echo "EXIT=\$\?"/u)
     return ready
   }
 
-  it('the guard sends a heavy check into the queue only while the memory is short', () => {
-    const heavy = `node "${HEAVY}" `
-    // The line to run instead is the line as it was written, bin/heavy before the check.
-    for (const [command, instead] of [
+  const heavy = `node "${HEAVY}" `
+  /** Heavy checks, and the line to run instead: the line as it was written, bin/heavy before the check. */
+  const HEAVY_CHECKS = [
       ['npx tsc --noEmit', `${heavy}npx tsc --noEmit`],
       ['pnpm -C web lint > out 2>&1; echo "EXIT=$?"', `${heavy}pnpm -C web lint > out 2>&1; echo "EXIT=$?"`],
       ['cd web && npm run typecheck', `cd web && ${heavy}npm run typecheck`],
@@ -392,7 +395,16 @@ describe('around the queue', () => {
       ['yarn workspace web build', `${heavy}yarn workspace web build`],
       ['npx vitest run --project node', `${heavy}npx vitest run --project node`],
       ['corepack pnpm lint', `${heavy}corepack pnpm lint`],
-    ] as const) {
+      ['corepack pnpm@9.1.0 lint', `${heavy}corepack pnpm@9.1.0 lint`],
+      ['npx eslint@9 src', `${heavy}npx eslint@9 src`],
+      ['yarn workspaces run lint', `${heavy}yarn workspaces run lint`],
+      ['yarn workspaces foreach -A run build', `${heavy}yarn workspaces foreach -A run build`],
+      ['npx vitest run --pool forks', `${heavy}npx vitest run --pool forks`],
+      ['npx vitest --maxWorkers 4 -t "one name"', `${heavy}npx vitest --maxWorkers 4 -t "one name"`],
+  ] as const
+
+  it('the guard sends a heavy check into the queue only while the memory is short', () => {
+    for (const [command, instead] of HEAVY_CHECKS) {
       expect(readyLine(command), command).toBe(instead)
       expect(bash(command, '48:12'), command).toBe('')
     }
@@ -413,8 +425,41 @@ describe('around the queue', () => {
       'npx vite preview',
       'yarn workspace build add zod',
       'npx vitest run --project node test/a.test.ts',
+      'npx vitest run --pool forks test/a.test.ts',
+      'corepack pnpm@9 install',
+      'yarn workspaces info',
+      'yarn workspaces foreach -A install',
     ])
       expect(bash(command, '48:3'), command).toBe('')
+  })
+
+  // Every rule of the guard reads the line, not the one about the queue alone (worfy-polish ticket 585).
+  it('the guard lets its own ready line through, whatever follows the check', () => {
+    // Each line is two processes of the guard: every check before one pipe, and one check before every other end.
+    const ends = ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' | tee out | tail -1; echo "EXIT=$?"', ' && echo done | cat']
+    for (const line of [...HEAVY_CHECKS.map(([command]) => `${command} 2>&1 | tail -1`), ...ends.map((after) => `pnpm lint${after}`)]) {
+      const ready = readyLine(line)
+      expect(ready, line).not.toBeNull()
+      expect(bash(ready!, '48:3'), ready!).toBe('')
+    }
+    expect(readyLine('cd web && pnpm lint 2>&1 | tail -1')).toBe(`set -o pipefail; cd web && ${heavy}pnpm lint 2>&1 | tail -1`)
+    expect(readyLine('set -o pipefail; pnpm lint | tail -1')).toBe(`set -o pipefail; ${heavy}pnpm lint | tail -1`)
+  })
+
+  it('where the guard gives no line for a check before a pipe, it proposes the check with its output in a file', () => {
+    const file = `${heavy}<check> > <file> 2>&1; echo "EXIT=$?"`
+    // The last one turns pipefail off itself: none before it helps.
+    for (const piped of ['bash -c "pnpm lint | tail -1"', 'bash -c "if pnpm lint | grep -q error; then echo red; fi"', 'pnpm lint | grep -q error || echo clean', 'set +o pipefail; pnpm lint | tail -1']) {
+      expect(readyLine(piped), piped).toBeNull()
+      expect(reasonOf(piped), piped).toContain(file)
+      expect(reasonOf(piped), piped).not.toContain('pipefail')
+    }
+    expect(reasonOf('bash -c "pnpm lint"')).not.toContain(file)
+  })
+
+  it('the options of vitest hold for vitest alone', () => {
+    for (const command of ['pnpm -r --bail lint', 'pnpm -F vitest --bail lint', 'npx -p vitest vitest run --pool forks', 'pnpm exec vitest run --retry 2', 'yarn workspace web vitest --bail 1']) expect(reasonOf(command), command).toContain('takes its turn')
+    for (const command of ['pnpm exec vitest run --retry 2 test/a.test.ts', 'npx vitest --bail 1 test/a.test.ts']) expect(bash(command, '48:3'), command).toBe('')
   })
 
   it.each([
@@ -429,20 +474,26 @@ describe('around the queue', () => {
   })
 
   // The programs are stand-ins, first on the PATH: each writes down its name, folder, words and FLAG, and fails in a
-  // folder that holds `red`. Git Bash starts no such script through cmd.exe.
-  it.skipIf(process.platform === 'win32')('the line of the guard does what the refused one would have done', () => {
+  // folder that holds `red`; with FLAG=long one prints more than a pipe holds. Git Bash starts no such script through cmd.exe.
+  const standIns = () => {
     const bin = join(root, 'bin')
     const log = join(root, 'log')
     for (const folder of [bin, join(root, 'web'), join(root, 'docs')]) mkdirSync(folder)
     writeFileSync(join(root, 'web', 'red'), '')
-    const stand = `#!/bin/sh\nprintf '%s in %s: %s (%s)\\n' "$(basename "$0")" "$(basename "$(pwd)")" "$*" "$FLAG" >> '${log}'\necho "$1 said"\n[ ! -e red ]\n`
+    const stand = `#!/bin/sh\nprintf '%s in %s: %s (%s)\\n' "$(basename "$0")" "$(basename "$(pwd)")" "$*" "$FLAG" >> '${log}'\necho "$1 said"\n[ "$FLAG" != long ] || { yes | head -200000; echo end; }\n[ ! -e red ]\n`
     for (const name of ['pnpm', 'npm', 'npx']) writeFileSync(join(bin, name), stand, { mode: 0o755 })
     writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec '${NODE}' "$@"\n`, { mode: 0o755 })
-    const run = (line: string) => {
+    return (line: string, shell = 'bash') => {
       writeFileSync(log, '')
-      const { status, stdout } = spawnSync('bash', ['-c', line], { cwd: root, env: env('48:40', { PATH: `${bin}:/usr/bin:/bin`, FLAG: '' }), encoding: 'utf8' })
+      const { status, stdout } = spawnSync(shell, [...(shell === 'zsh' ? ['-f'] : []), '-c', line], { cwd: root, env: env('48:40', { PATH: `${bin}:/usr/bin:/bin`, FLAG: '' }), encoding: 'utf8' })
       return { status, stdout, log: readFileSync(log, 'utf8') }
     }
+  }
+  /** The shells of this computer that an agent's call may run in: CI's Linux has no zsh. */
+  const shells = () => ['bash', 'zsh'].filter((shell) => spawnSync(shell, ['-c', ':']).status === 0)
+
+  it.skipIf(process.platform === 'win32')('the line of the guard does what the refused one would have done', () => {
+    const run = standIns()
     // The line, its exit code, how many checks stand in it and how many run.
     for (const [line, status, places, checks] of [
       ['cd web && npm run lint', 1, 1, 1],
@@ -466,6 +517,92 @@ describe('around the queue', () => {
       expect(run(ready!), line).toEqual(refused)
       expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
     }
+  })
+
+  // The lines are in the folder of a red check (web) and of a green one (docs).
+  it.skipIf(process.platform === 'win32')('before a pipe the ready line keeps the code of the check, and prints what the refused one printed', () => {
+    const run = standIns()
+    // The line and its exit code after a red check, after a green one always 0; an `EXIT=` it prints was 0 of any check.
+    for (const [piped, red] of [
+      ['pnpm lint 2>&1 | tail -1', 1],
+      ['pnpm lint 2>&1 | tail -1; echo after', 0],
+      ['pnpm lint | tee out | tail -1; echo "EXIT=$?"', 0],
+      ['cd . || exit 1; echo "it is said && if"; pnpm lint | cat', 1],
+      ['(cd .; pnpm lint) | sort', 1],
+      ['for part in . ../docs; do (cd "$part" && pnpm lint | tail -1); done', 0],
+    ] as const)
+      for (const folder of ['web', 'docs']) {
+        const line = `cd ${folder} && ${piped}`
+        const ready = readyLine(line)
+        expect(ready, line).toContain('set -o pipefail; ')
+        const code = folder === 'web' ? 1 : 0
+        for (const shell of shells()) {
+          const refused = run(line, shell)
+          expect(run(ready!, shell), `${shell}: ${line}`).toEqual({ ...refused, stdout: refused.stdout.replace('EXIT=0', `EXIT=${code}`), status: code && red })
+        }
+      }
+  })
+
+  // With pipefail before them these lines print something else, some of them "clean" for a red check: the code of a pipe
+  // decides what is run or printed next, or it is no word on the check.
+  it.skipIf(process.platform === 'win32')('the guard gives no ready line that would print something else', () => {
+    const run = standIns()
+    writeFileSync(join(root, 'lib.sh'), 'grep b /dev/null | cat && echo shown\n')
+    const without = (line: string) => {
+      for (const shell of shells()) expect(run(`set -o pipefail; ${line}`, shell).stdout, `${shell}: ${line}`).not.toBe(run(line, shell).stdout)
+      expect(readyLine(line), line).toBeNull()
+    }
+    // After a green check.
+    for (const piped of [
+      'pnpm lint | grep nothing | tail -1; echo "EXIT=$?"',
+      // These read a file, not the pipe: the check may end by SIGPIPE.
+      'pnpm lint | tail -1 ../lib.sh; echo "EXIT=$?"',
+      'pnpm lint | cat ../lib.sh; echo "EXIT=$?"',
+      'pnpm lint | grep -v said | cat; echo "EXIT=$?"',
+      'FLAG=long pnpm lint | head -1; echo "EXIT=$?"',
+      "eval 'grep b /dev/null | cat && echo shown'; pnpm lint | tail -1",
+      '. ../lib.sh; pnpm lint | tail -1',
+      'source ../lib.sh; pnpm lint | tail -1',
+      'grep b /dev/null | cat; echo "other=$?"; pnpm lint | tail -1',
+      '{ grep b /dev/null; } | cat; echo "other=$?"; pnpm lint | tail -1',
+      '(pnpm lint; false) | cat; echo "other=$?"',
+    ])
+      without(`cd docs; ${piped}`)
+    for (const piped of [
+      "# don't stop\nif pnpm lint 2>&1 | grep -q said; then echo bad; else echo clean; fi",
+      '# Let\'s see\npnpm lint 2>&1 | grep -q said || echo "no errors"',
+      'cd . # it\'s here\npnpm lint | tail -1 && echo "after"',
+      'echo $\'don\\\'t\'; pnpm lint | grep -q said || echo "no errors"',
+      'echo "$(echo "it\'s")"; pnpm lint | grep -q said || echo "no errors"',
+      'pnpm lint | grep -q said; echo "found=$?"',
+      'pnpm lint | awk \'/said/ { f = 1 } END { exit !f }\'; echo "found=$?"',
+      'for n in 1 2; do [ $? -eq 0 ] && echo ok; pnpm lint | tail -1; done',
+      'pnpm lint | tail -1 && echo "after"',
+      'pnpm lint | tail -1 || echo "red"',
+      '(pnpm lint | tail -1) && echo "after"',
+      'if pnpm lint | tail -1; then echo "clean"; else echo "red"; fi',
+      'while pnpm lint | tail -1; do echo "again"; break; done',
+      'if pnpm lint 2>&1 | grep -q said; then echo "lint has errors"; else echo "lint is clean"; fi',
+      'pnpm lint 2>&1 | grep -q said || echo "no errors"',
+      'pnpm lint 2>&1 | grep -q said && echo "errors found"',
+      '(pnpm lint | grep -q said) && echo "errors found"',
+      '! pnpm lint | grep -q said || echo "errors found"',
+      'while pnpm lint | grep -q said; do echo "errors found"; break; done',
+      'until pnpm lint | grep -q said; do echo "no errors"; break; done',
+      'pnpm lint | grep -q said; case $? in 0) echo "errors found";; esac',
+      'set -e; pnpm lint | grep said; echo after',
+      'set -eu; pnpm lint | grep said; echo after',
+      'set -o errexit; pnpm lint | grep said; echo after',
+      "trap 'echo trapped' ERR; pnpm lint | grep said",
+      'x=$(yes | head -1) && pnpm lint | tail -1',
+      'x="$(yes | head -1)" && pnpm lint | tail -1',
+      'x=`yes | head -1` && pnpm lint | tail -1',
+    ])
+      without(`cd web; ${piped}`)
+    // zsh reads both the pipe and the file, bash the file alone.
+    expect(readyLine('pnpm lint | tail -1 < lib.sh; echo "EXIT=$?"')).toBeNull()
+    // The caller reads the code of these, and that of grep is no word on the check.
+    for (const line of ['pnpm lint | grep -q error', 'pnpm lint | grep error']) expect(readyLine(line), line).toBeNull()
   })
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {
@@ -522,6 +659,23 @@ describe('around the queue', () => {
     const said = stdout + stderr
     expect(said).not.toContain('[gate] red')
     expect(said).toContain(`no place in the queue of heavy checks in ${left} s`)
+  })
+
+  it('a hook keeps its own limit with GATE_LONG_WAIT=1 in its environment too', () => {
+    const { gate, repo } = gateRepo({ first: 'node first.cjs' })
+    mkdirSync(queue)
+    writeFileSync(join(queue, `h-${String(Date.now()).padStart(15, '0')}-x-${process.pid}-1.json`), JSON.stringify({ pid: process.pid, label: 'pnpm lint' }))
+    writeFileSync(join(repo, 'first.cjs'), '')
+    // Limits a test can wait for, one for each who starts a gate.
+    const limits = join(root, 'limits.cjs')
+    writeFileSync(limits, `Object.assign(require(${JSON.stringify(join(HARNESS, 'lib', 'heavy-queue.cjs'))}).GATE_WAIT_MS, { hook: 1000, agent: 2000, long: 3000 })\n`)
+    const NODE_OPTIONS = `--require "${limits.replaceAll('\\', '/')}"`
+    const seconds = (more: NodeJS.ProcessEnv, input = '') => {
+      const { stdout, stderr } = gate({ NODE_OPTIONS, ...more }, input)
+      return /no place in the queue of heavy checks in (\d) s/u.exec(stdout + stderr)?.[1]
+    }
+    const stop = JSON.stringify({ hook_event_name: 'Stop' })
+    expect([seconds({}, stop), seconds({ GATE_LONG_WAIT: '1' }, stop), seconds({ GATE_LONG_WAIT: '1' })]).toEqual(['1', '1', '3'])
   })
 
   it('a script of the gate that finds no place is not verified, never red, and runs in one once it is free', () => {

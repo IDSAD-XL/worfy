@@ -7,7 +7,8 @@
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
 # records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other, also where epic-status
 # answers more than 1 MB; a ticket that cannot be closed gets a note; the line that the owner accepted the epic waits for the
-# epic's other manual items; the tick waits for another writer of the ticket (lib/ticket-lock.cjs) and keeps its line; an item that is not manual, or whose text has another hash than the one given, is
+# epic's other manual items; the tick waits for another writer of the ticket (lib/ticket-lock.cjs) and keeps its line; the line and the tick go to the
+# item with the decided text when that writer moved it, and nowhere when no item has the text; an item that is not manual, or whose text has another hash than the one given, is
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
@@ -345,5 +346,95 @@ for _ in $(seq 1 80); do [ -e "$T/lock.out" ] && break; sleep 0.05; done
 wait "$holder"; wait "$second"
 grep -q "already recorded" "$T/lock.out" && grep -q "EXIT=0" "$T/lock.out" && grep -qx 'PR: #7' "$F" && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
     && ok "the tick waits for another writer of the ticket and keeps its line" || bad "the tick and another writer: [$(cat "$T/lock.out")]"$'\n'"$(cat "$F")"
+
+# --- the list of items changes under the decision: the item is found by its text, not by its number -------------------
+# meanwhile <epic> <the new text, in JS> [an Evidence line of the item, there already]: a Pass on item 2 waits for a holder of the ticket's lock, which makes that change.
+# Before it: VERDICT=fail — a Fail instead; ITEM=3 — another item; TWIN=1 — a second item with the text of item 2 after it, for windows.
+meanwhile() {
+    I="$FR/.scratch/$1/issues"; ticket02 "$I"; F="$I/02-demo.md"
+    [ -z "${TWIN:-}" ] || { awk '{ print; if ($0 == "  - needs: mac stable") print "- [ ] (manual) The panel shows the list\n  - needs: windows stable" }' "$F" >"$T/twin" && cp "$T/twin" "$F"; }
+    [ -z "${3:-}" ] || { awk -v line="$3" -v needs="  - needs: $([ "${ITEM:-2}" = 3 ] && echo windows || echo mac) stable" '{ print; if ($0 == needs) print line }' "$F" >"$T/recorded" && cp "$T/recorded" "$F"; }
+    mkdir -p "$T/$1"
+    sed "s|^fs.writeFileSync(file, .*|fs.writeFileSync(file, $2)|" "$T/holder.cjs" >"$T/$1/holder.cjs"
+    "${FENV[@]}" node "$(native "$T")/$1/holder.cjs" "$(native "$PLUGIN_ROOT")/lib/ticket-lock.cjs" "$(native "$I")/02-demo.md" "$(native "$T")/$1" & holder=$!
+    for _ in $(seq 1 200); do [ -e "$T/$1/held" ] && break; sleep 0.05; done
+    ASKING=("${FENV[@]}" ASKED="$(native "$T")/$1/asked" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$(native "$T")/asked.cjs\"")
+    { run bash "$FR" ASKING "$1" 02 "${ITEM:-2}" "${VERDICT:-pass}" abcdef1; printf '%s\n' "$out" >"$T/$1/out"; } & second=$!
+    # The change comes once the block has read the ticket and asks for the lock.
+    for _ in $(seq 1 600); do [ -e "$T/$1/asked" ] || [ -e "$T/$1/out" ] && break; sleep 0.05; done
+    : >"$T/$1/go"
+    wait "$holder"; wait "$second"
+    out="$(cat "$T/$1/out")"
+}
+printf '%s\n' 'const fs = require("fs"), make = fs.mkdirSync' \
+    'fs.mkdirSync = (p, ...a) => { if (/ticket-locks.*[.]lock$/.test(String(p))) fs.writeFileSync(process.env.ASKED, ""); return make(p, ...a) }' >"$T/asked.cjs"
+SHIFT='text.replace("- [ ] (manual) The panel shows", "- [ ] (manual) The panel opens\\n- [ ] (manual) The panel shows")'
+LINE="  - evidence: owner-check pass · $D: Works. · mac stable · abcdef1"
+under() { grep -n -- '' "$F" | sed -n "$1p" | cut -d: -f2-; }
+words '> Works.'
+meanwhile shift-line "$SHIFT"
+[[ "$out" == *"EXIT=0"* ]] && [ "$(under 8)" = '- [ ] (manual) The panel opens' ] && [ "$(under 9)" = '- [x] (manual) The panel shows the list' ] && [ "$(under 11)" = "$LINE" ] \
+    && ok "an item added above meanwhile: the line and the tick go to the item the owner decided on" || bad "an item added above meanwhile: [$out]"$'\n'"$(cat "$F")"
+meanwhile shift-tick "$SHIFT" "$LINE"
+[[ "$out" == *"already recorded"* && "$out" == *"[x] shift-tick 02 item 3"* && "$out" == *"EXIT=0"* ]] && [ "$(under 8)" = '- [ ] (manual) The panel opens' ] && [ "$(under 9)" = '- [x] (manual) The panel shows the list' ] \
+    && ok "the line is there already: the tick alone finds the item by its text too" || bad "the tick after an item added above: [$out]"$'\n'"$(cat "$F")"
+meanwhile other-line 'text.replace("The panel shows the list", "The panel shows the names")'
+[[ "$out" != *"EXIT=0"* && "$out" == *"no item with the text"* ]] && [ "$(lines_of "$F" owner-check)" = 0 ] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ] \
+    && ok "the item has another text meanwhile: refused, no line and no tick" || bad "another text meanwhile: [$out]"$'\n'"$(cat "$F")"
+meanwhile other-tick 'text.replace("The panel shows the list", "The panel shows the names")' "$LINE"
+[[ "$out" == *"refused: "*"is not ticked"* && "$out" == *"EXIT=1"* ]] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ] \
+    && ok "the same with the line there already: refused, no tick" || bad "another text meanwhile, the tick: [$out]"$'\n'"$(cat "$F")"
+# Two items with one text: once the list changed, nothing tells which of them the owner decided on.
+none_of() { [[ "$out" != *"EXIT=0"* && "$out" == *"several items have"* ]] && [ "$(lines_of "$F" owner-check)" = 0 ] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ]; }
+TWIN=1 meanwhile twin-out "$SHIFT"
+none_of && ok "two items with the text and neither under the number: refused, no line and no tick" || bad "two items, neither under the number: [$out]"$'\n'"$(cat "$F")"
+TWIN=1 ITEM=3 meanwhile twin-in "$SHIFT"
+none_of && ok "two items with the text and the other one under the number by now: refused, no line and no tick" || bad "two items, the other under the number: [$out]"$'\n'"$(cat "$F")"
+for item in 2 3; do
+    TWIN=1 ITEM=$item meanwhile "twin-tick-$item" "$SHIFT" "$LINE"
+    [[ "$out" == *"already recorded: twin-tick-$item 02 item $item"*"refused: "*"is not ticked"* && "$out" == *"EXIT=1"* ]] && [ "$(lines_of "$F" '\[x\] (manual)')" = 0 ] \
+        && ok "the same for item $item with the line there already: refused, no tick" || bad "two items, the tick of item $item: [$out]"$'\n'"$(cat "$F")"
+done
+TWIN=1 ITEM=3 meanwhile twin-same 'text.replace("Status: claimed", "PR: #7\\nStatus: claimed")'
+[[ "$out" == *"[x] twin-same 02 item 3"* && "$out" == *"EXIT=0"* ]] && grep -qx 'PR: #7' "$F" && [ "$(lines_of "$F" '\[x\] (manual)')" = 1 ] \
+    && ok "two items with the text and the same list: the number tells which" || bad "two items, the same list: [$out]"$'\n'"$(cat "$F")"
+# A Fail names the item by the number it has now, and a Pass on the rework finds the item by its text once more.
+VERDICT=fail meanwhile shift-fail "$SHIFT"
+RW="$I/03-rework-02-item-3.md"
+[[ "$out" == *"rework ticket: shift-fail/issues/03-rework-02-item-3.md"* && "$out" == *"EXIT=0"* ]] && grep -q "^Source: owner-check fail $D of shift-fail 02, item 3 " "$RW" && grep -qxF -- '- [ ] (manual) The panel shows the list' "$RW" \
+    && ok "a Fail with an item added above meanwhile: the rework ticket names the number of now" || bad "a Fail with an item added above: [$out]"$'\n'"$(ls "$I")"
+awk '{ if ($0 == "- [ ] (manual) The panel opens") print "- [ ] (manual) The panel closes"; print }' "$F" >"$T/shifted" && cp "$T/shifted" "$F"
+[ -e "$RW" ] || RW="$I/03-rework-02-item-2.md"
+run bash "$FR" FENV shift-fail 03 1 pass abcdef1
+[[ "$out" == *"[x] shift-fail 02 item 4"* && "$out" == *"EXIT=0"* ]] && [ "$(lines_of "$F" '\[x\] (manual)')" = 1 ] && grep -qxF -- '- [x] (manual) The panel shows the list' "$F" \
+    && ok "a Pass on the rework reaches the item, moved once more" || bad "a Pass on the rework of a moved item: [$out]"$'\n'"$(cat "$F")"
+# Of two items with one text the rework is of the one that failed last, whatever number each has by now.
+# twins <epic> <item that failed>…: a ticket with two such items, a Fail on each named one, and then an item put in above them.
+twins() {
+    I="$FR/.scratch/$1/issues"; ticket02 "$I"; F="$I/02-demo.md"
+    awk '{ print; if ($0 == "  - needs: mac stable") print "- [ ] (manual) The panel shows the list\n  - needs: windows stable" }' "$F" >"$T/twin" && cp "$T/twin" "$F"
+    for item in "${@:2}"; do run bash "$FR" FENV "$1" 02 "$item" fail abcdef1; done
+    awk '{ if ($0 == "- [ ] (manual) The panel shows the list" && !put++) print "- [ ] (manual) The panel opens"; print }' "$F" >"$T/shifted" && cp "$T/shifted" "$F"
+}
+ticked() { awk '/^- \[/ { n++ } /^- \[x\] \(manual\)/ { printf "%s ", n }' "$F"; }
+for item in 2 3; do
+    twins "twin-rework-$item" "$item"
+    run bash "$FR" FENV "twin-rework-$item" 03 1 pass abcdef1
+    [[ "$out" == *"[x] twin-rework-$item 02 item $((item + 1))"* && "$out" == *"EXIT=0"* ]] && [ "$(ticked)" = "$((item + 1)) " ] \
+        && ok "two items with the text, item $item failed: a Pass on its rework ticks that one" || bad "two items, the rework of item $item: [$out]"$'\n'"$(cat "$F")"
+    cp "$F" "$T/before"
+    run bash "$FR" FENV "twin-rework-$item" 03 1 pass abcdef1
+    [[ "$out" == *"already recorded: twin-rework-$item 02 item $((item + 1))"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+        && ok "the same Pass again finds the same item and adds nothing" || bad "two items, the Pass on the rework of item $item again: [$out]"$'\n'"$(cat "$F")"
+done
+twins twin-both 2 3
+cp "$F" "$T/before"
+run bash "$FR" FENV twin-both 04 1 pass abcdef1
+[[ "$out" == *"note: the reworked item is not recorded: "* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+    && ok "both items with the text failed: a note, and neither is recorded" || bad "both items failed, a Pass on a rework: [$out]"$'\n'"$(cat "$F")"
+sed '/owner-check fail/d' "$F" >"$T/before" && cp "$T/before" "$F"
+run bash "$FR" FENV twin-both 04 1 pass abcdef1
+[[ "$out" == *"note: the reworked item is not recorded: "* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+    && ok "neither item with the text failed: a note, and neither is recorded" || bad "neither item failed, a Pass on a rework: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

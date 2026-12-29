@@ -130,6 +130,7 @@ describe('the app shows green exactly when bin/verify answers green and current'
         renameSync(stateFile('started'), join(base, 'started'))
       },
     ],
+    ['a red `full` on this commit before the green run', 'red, current', () => writeFileSync(join(home, 'gate', 'state', `red-demo-${/verdict-(.*)\.json$/u.exec(stateFile('verdict'))![1]!}`), `2026-01-01T00:00:00Z full ${git('rev-parse', 'HEAD')}`)],
     ['a verdict without a fingerprint', 'stale', () => rewrite(stateFile('verdict'), (verdict) => (verdict.tree = null))],
   ])('after %s bin/verify answers «%s», and so does the app', { timeout: LIMIT }, async (_what, answer, change) => {
     change()

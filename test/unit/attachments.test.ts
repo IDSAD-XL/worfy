@@ -260,6 +260,14 @@ describe('recheck: what the renderer hands back with a message', () => {
     }
   })
 
+  // Where the file lies says whether it is a copy, whatever the message says (worfy-polish ticket 585).
+  it('takes a file inside the Project said to be a copy as what it is', async () => {
+    const path = join(project, 'a.ts')
+    await writeFile(path, 'abc')
+    await mkdir(target.attachmentsDir, { recursive: true })
+    expect(await recheck({ kind: 'file', name: 'a.ts', path, size: 0, copied: true }, target)).toStrictEqual({ kind: 'file', name: 'a.ts', path, size: 3, copied: false })
+  })
+
   it.each([
     ['a file outside the Project said to be inside it', false],
     ['a file outside the attachments folder said to be a copy', true],

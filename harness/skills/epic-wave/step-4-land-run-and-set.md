@@ -74,7 +74,7 @@ session died — run it again):
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
 L=$(F workflow.e2e_lock); [ "$L" = null ] && L=                # no lock in the profile — none taken
 while ioreg -n Root -d1 2>/dev/null | grep -q '"IOConsoleLocked" = Yes'; do echo "screen locked: waiting"; sleep 30; done
-(cd <PR worktree> && export GATE_SCOPE=all && if [ -n "$L" ]; then
+(cd <PR worktree> && export GATE_SCOPE=all GATE_LONG_WAIT=1 && if [ -n "$L" ]; then
   node "${CLAUDE_PLUGIN_ROOT}/lib/e2e-lock.cjs" run "$L" --pr <N> -- node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" full   # no PR (the fresh base): without --pr <N>
 else node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" full; fi </dev/null); echo "EXIT=$?"
 ```
