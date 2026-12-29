@@ -26,10 +26,13 @@ dropped.
   `$(...)` in bash that takes the keys itself, as `$(vim)` or `$(fzf)`, is not seen. An editor that a key
   opened at the prompt counts too.
 - A command in the background counts: a job started with `&` or stopped with Ctrl+Z. In zsh a job let go with `&!` or
-  `disown` does not. Helpers that the startup files or a prompt theme started do not count either.
+  `disown` does not. Helpers that the startup files or a prompt theme started do not count either, also when a line was
+  typed before zsh had read its startup files.
 - In zsh the window shows the line as it was typed. In other shells it shows the command of the process. A zsh line that
   starts with a space is not shown, also as a job in the background: the window says only that a command is running.
-- After `exec zsh` the new shell runs without worfy's script, and worfy treats it as any other shell.
+- After `exec zsh` the new shell runs without worfy's script, and worfy treats it as any other shell. The helpers of its
+  startup files do not count when `exec zsh` was the whole line. After an alias, a line with a second command or an `exec`
+  in bash, worfy cannot tell a helper of the new zsh from a job of the user, and asks.
 - When worfy cannot tell, or main does not answer within 1 second, the window says "A command may be running."
 - Two Terminals closed one right after the other do not disturb each other: an empty one closes, and the questions of two
   busy ones come one after the other.
@@ -157,7 +160,10 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   other than the shell's in the foreground of the terminal is a running command. A child in the shell's own group is the
   command of `$(...)`, unless the terminal is in the mode of a line editor (`stty` says `-icanon`): then the shell is at its
   prompt, and the child is a helper. A child in a group of its own is a command in the background, unless it is older than
-  the first line typed into the Terminal: then the startup files started it. The window waits 1 second for the answer.
+  the first line typed into the Terminal: then the startup files started it. In a zsh with the integration the jobs of the
+  first prompt are of the startup files too, whenever they started: zsh reads no line before it. After a line that is only
+  `exec …` the first line counts anew, unless another line was sent right after it; the jobs that zsh had before the `exec`
+  still count. The window waits 1 second for the answer.
 
 #### Windows
 

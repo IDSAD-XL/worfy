@@ -34,6 +34,8 @@ export const liveQueuedMessageSchema = z.object({
   images: z.array(z.string()),
   /** The Epic whose Wave of "Run wave" it is (worfy-polish ticket 568); absent for any other message and from an older build. */
   wave: z.string().min(1).optional(),
+  /** It is the text of "Process gate queue" (worfy-polish ticket 581); absent as `wave` is. */
+  gateQueue: z.literal(true).optional(),
 })
 export type LiveQueuedMessage = z.output<typeof liveQueuedMessageSchema>
 

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { agentEvent } from '../../src/shared/agent/events'
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import {
+  doubtsOf,
   emptyLimits,
   limitBars,
   limitsStateSchema,
@@ -14,6 +15,7 @@ import {
   limitWindows,
   mergeLimits,
   vendorLimitBars,
+  withoutAnswer,
   type LimitWindow,
   type LimitWindowState,
 } from '../../src/shared/agent/limits'
@@ -332,7 +334,7 @@ describe('mergeLimits', () => {
       expect(again.windows.five_hour).toMatchObject({ utilization: 0.3, liftedUntil: week * 1000 })
       expect(line(again, 1, week, AT + 3000)).toBe(again)
       // More than an hour after the refusal would have ended: a new window.
-      expect(line(lifted, 0.1, week + 3601, AT + 2000).windows.five_hour).toEqual(at(0.1, week + 3601, AT + 2000, 'statusline')[0]!.state)
+      expect(line(lifted, 0.1, week + 3601, AT + 2000).windows.five_hour).toEqual({ ...at(0.1, week + 3601, AT + 2000, 'statusline')[0]!.state, replacedResets: [week] })
       // The refusal is over: any window after the known one is new.
       expect(line(lifted, 0.1, week + 1800, week * 1000).windows.five_hour).toMatchObject({ utilization: 0.1 })
     })
@@ -363,6 +365,109 @@ describe('mergeLimits', () => {
       const again = mergeLimits(mergeLimits(refused, at(0.05, reset, AT + 1000)), at(1, reset + 1800, AT + 2000, 'sdk', 'rejected'))
       expect(line(again, 0.2, reset, AT + 3000)).toBe(again)
       expect(mergeLimits(again, at(0.05, reset + 1800, AT + 4000)).windows.five_hour?.liftedUntil).toBe((reset + 1800) * 1000)
+    })
+  })
+
+  // worfy-polish ticket 583: another plan or account has a window that resets earlier.
+  describe('a window a live source replaced by one that resets earlier', () => {
+    const reset = AT / 1000 + 5 * 24 * 3600
+    const earlier = reset - 24 * 3600
+    const at = (utilization: number, resetsAt: number | null, receivedAt: number, source = 'statusline', status: string | null = null) => [{ window: 'seven_day', state: { utilization, resetsAt, status, receivedAt, source } }]
+    const old = mergeLimits(emptyLimits(), at(0.9, reset, AT))
+
+    it.each(['usage', 'sdk'])('told by %s: an old terminal does not bring it back, the terminals of the new plan count', (source) => {
+      const moved = mergeLimits(old, at(0.1, earlier, AT + 1000, source))
+      expect(moved.windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: earlier, replacedResets: [reset] })
+      expect(mergeLimits(moved, at(0.9, reset, AT + 2000))).toBe(moved)
+      expect(mergeLimits(moved, at(0.9, reset + 3600, AT + 2000))).toBe(moved)
+      const drawn = mergeLimits(moved, at(0.12, earlier, AT + 3000))
+      expect(drawn.windows.seven_day).toMatchObject({ utilization: 0.12, source: 'statusline', replacedResets: [reset] })
+      expect(mergeLimits(drawn, at(0.9, reset, AT + 4000))).toBe(drawn)
+      // The new window is over before the old one would be: still nothing of the old one, and the next window counts.
+      expect(mergeLimits(drawn, at(0.9, reset, earlier * 1000 + 1000))).toBe(drawn)
+      expect(mergeLimits(drawn, at(0.01, earlier + 7 * 24 * 3600, earlier * 1000 + 1000)).windows.seven_day).toMatchObject({ utilization: 0.01 })
+      // The time of the old one has come: it says nothing more.
+      expect(mergeLimits(drawn, at(0.2, reset + 1800, reset * 1000)).windows.seven_day).toEqual(at(0.2, reset + 1800, reset * 1000)[0]!.state)
+    })
+
+    it('back on the first plan by a live source: its terminals count again', () => {
+      const back = mergeLimits(mergeLimits(old, at(0.1, earlier, AT + 1000, 'usage')), at(0.91, reset, AT + 2000, 'usage'))
+      expect(back.windows.seven_day).toEqual(at(0.91, reset, AT + 2000, 'usage')[0]!.state)
+      expect(mergeLimits(back, at(0.92, reset, AT + 3000)).windows.seven_day).toMatchObject({ utilization: 0.92 })
+    })
+
+    it('an answer of the usage request counts over a status line that came while it was on its way, when it names another window that is still on', () => {
+      const line = mergeLimits(emptyLimits(), at(0.9, reset, AT + 5000))
+      expect(mergeLimits(line, at(0.1, earlier, AT, 'usage')).windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: earlier })
+      expect(mergeLimits(line, at(0.1, reset + 24 * 3600, AT, 'usage')).windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: reset + 24 * 3600 })
+      // The same window: the status line is newer. A window that was over by then: the status line tells of the next one.
+      expect(mergeLimits(line, at(0.1, reset, AT, 'usage'))).toBe(line)
+      expect(mergeLimits(line, at(0.95, (AT + 4000) / 1000, AT, 'usage'))).toBe(line)
+      expect(mergeLimits(line, at(0.1, null, AT, 'usage'))).toBe(line)
+      expect(mergeLimits(line, at(0.1, earlier, AT, 'sdk'))).toBe(line)
+      const event = mergeLimits(emptyLimits(), at(0.9, reset, AT + 5000, 'sdk'))
+      expect(mergeLimits(event, at(0.1, earlier, AT, 'usage'))).toBe(event)
+    })
+
+    it('several changes: each window replaced is remembered while it is ahead, five at most, and the window of now is none of them', () => {
+      const HOUR_S = 3600
+      const third = earlier - 24 * HOUR_S
+      const two = mergeLimits(mergeLimits(old, at(0.5, earlier, AT + 1000, 'usage')), at(0.1, third, AT + 2000, 'usage'))
+      expect(two.windows.seven_day?.replacedResets).toEqual([reset, earlier])
+      for (const line of [at(0.9, reset, AT + 3000), at(0.5, earlier, AT + 3000)]) expect(mergeLimits(two, line)).toBe(two)
+      // Back on the second: the first and no other is replaced still.
+      const back = mergeLimits(two, at(0.55, earlier, AT + 4000, 'sdk'))
+      expect(back.windows.seven_day?.replacedResets).toEqual([reset])
+      expect(mergeLimits(back, at(0.56, earlier, AT + 5000)).windows.seven_day).toMatchObject({ utilization: 0.56 })
+      // Its time has come: forgotten.
+      expect(mergeLimits(two, at(0.2, third, reset * 1000, 'usage')).windows.seven_day).not.toHaveProperty('replacedResets')
+      let many = old
+      for (let n = 1; n <= 7; n++) many = mergeLimits(many, at(0.1, reset - n * 2 * HOUR_S, AT + n * 1000, 'usage'))
+      expect(many.windows.seven_day?.replacedResets).toEqual([2, 3, 4, 5, 6].map((n) => reset - n * 2 * HOUR_S))
+      // Between a replaced window and the known one, within an hour of both: the known one.
+      const near = mergeLimits(old, at(0.1, reset - 1.5 * HOUR_S, AT + 1000, 'usage'))
+      expect(mergeLimits(near, at(0.2, reset - 0.75 * HOUR_S, AT + 2000)).windows.seven_day).toMatchObject({ utilization: 0.2 })
+    })
+
+    it('withoutAnswer: a line of a replaced window counts by the other rules alone, and the others stay replaced', () => {
+      const third = earlier - 24 * 3600
+      const two = mergeLimits(mergeLimits(old, at(0.5, earlier, AT + 1000, 'usage')), at(0.1, third, AT + 2000, 'usage'))
+      const line = at(0.92, reset, AT + 3000)
+      const doubts = doubtsOf(mergeLimits(two, line), line, AT + 3000)
+      expect(doubts).toMatchObject([{ window: 'seven_day', replaced: true }])
+      const after = withoutAnswer(two, doubts)
+      expect(after.windows.seven_day).toMatchObject({ utilization: 0.92, resetsAt: reset, replacedResets: [earlier] })
+      expect(withoutAnswer(moved(), doubts).windows.seven_day).not.toHaveProperty('replacedResets')
+      // Something newer is known: the line changes nothing now, and the next one counts.
+      const newer = mergeLimits(two, at(0.11, third, AT + 4000))
+      expect(withoutAnswer(newer, doubts).windows.seven_day).toMatchObject({ utilization: 0.11, replacedResets: [earlier] })
+      // A doubt of a window never replaced: the known one stays.
+      const other = at(0.1, earlier, AT + 1000)
+      expect(withoutAnswer(old, doubtsOf(old, other, AT + 1000))).toBe(old)
+    })
+    const moved = () => mergeLimits(old, at(0.1, earlier, AT + 1000, 'usage'))
+
+    it('doubtsOf: a status line that was left out with another reset still ahead, and whether its window was replaced', () => {
+      const doubts = (state: typeof old, updates: ReturnType<typeof at>, now = updates[0]!.state.receivedAt) => doubtsOf(mergeLimits(state, updates), updates, now)
+      const doubt = (...given: Parameters<typeof doubts>) => doubts(...given).length > 0
+      expect(doubts(old, at(0.1, earlier, AT + 1000))).toEqual([{ ...at(0.1, earlier, AT + 1000)[0], replaced: false }])
+      const moved = mergeLimits(old, at(0.1, earlier, AT + 1000, 'usage'))
+      expect(doubts(moved, at(0.9, reset, AT + 2000))).toEqual([{ ...at(0.9, reset, AT + 2000)[0], replaced: true }])
+      expect(doubt(mergeLimits(emptyLimits(), at(1, reset, AT, 'sdk', 'rejected')), at(0.1, earlier, AT + 1000))).toBe(true)
+      // Taken, of the same window, without a reset time, of a window that is over, or older than what is known: no doubt.
+      expect(doubt(moved, at(0.2, earlier + 3600, AT + 2000))).toBe(false)
+      expect(doubt(old, at(0.1, reset + 24 * 3600, AT + 1000))).toBe(false)
+      expect(doubt(old, at(0.1, null, AT + 1000))).toBe(false)
+      expect(doubt(old, at(0.1, AT / 1000, AT + 1000))).toBe(false)
+      expect(doubt(old, at(0.1, earlier, AT + 1000), earlier * 1000)).toBe(false)
+      expect(doubt(old, at(0.1, earlier, AT - 1000))).toBe(false)
+      expect(doubtsOf(old, [{ window: 'seven_day', absentAt: AT - 1 }], AT)).toEqual([])
+      expect(doubt(emptyLimits(), at(0.1, earlier, AT, 'usage'))).toBe(false)
+    })
+
+    it('the replaced resets pass the schema of limits.json', () => {
+      const moved = mergeLimits(old, at(0.1, earlier, AT + 1000, 'usage'))
+      expect(limitsStateSchema.parse(moved).windows.seven_day?.replacedResets).toEqual([reset])
     })
   })
 

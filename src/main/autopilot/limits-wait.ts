@@ -31,10 +31,10 @@
 // is false while the continuation is more than MAX_WAIT_MS away, and wait() calls its `awake` then,
 // for run.ts to take keep-awake again. A Mac that sleeps through the reset continues at its first
 // wake after it (the wall-clock timer).
-import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
+import type { LimitsState, LimitWindow, LimitWindowState } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
 import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
-import type { SessionLimitsStatus } from '../agent/limits'
+import type { LimitsSource, SessionLimitsStatus } from '../agent/limits'
 import { limitsCheck } from '../agent/limits-gate'
 import { refusalOf, type TurnEnd } from '../agent/limits-refusal'
 
@@ -86,7 +86,19 @@ export interface VendorUsage {
   refresh(olderThanMs: number, vendor?: string, projectId?: string): Promise<void>
 }
 
+/** The Limits of the account the Session that waits runs under. */
+export interface WaitingLimits extends LimitsSource {
+  /** Reads the windows of `vendor` of that account anew (VendorUsage.refresh). */
+  refresh(olderThanMs: number, vendor: string): Promise<void>
+}
+
 export interface LimitsWaitDeps {
+  /**
+   * What the wait itself reads (worfy-polish ticket 583): a Session goes on under the account it was started under, and
+   * the Project may name another one while it waits, whose Limits say nothing of the refusal. Absent: `state` and
+   * `windows`, of the Project's account.
+   */
+  waiting?(projectId?: string): WaitingLimits
   /**
    * The Limits state of the Claude Code account of `projectId` (LimitsTracker.snapshot of that account,
    * src/main/agent/project-limits.ts); of the first account when none is named.
@@ -124,6 +136,8 @@ export class LimitsWait {
   private rateLimitedValue = false
   /** Whether the last plan is a try again after RECHECK_MS, with no reset time known. */
   private recheck = false
+  /** Whether a refusal by its text alone got a try after RECHECK_MS in the current wait (ResumeInput.retried). */
+  private retried = false
   /** When the refusal of a restored wait came (restore), in ms; null for a wait of this run of the app, or when not known. */
   private restoredRefusal: number | null = null
   /** What refused since `since`: the Limits, a passing 429 of the API, or both; the continuation and the reason of a stop name it. */
@@ -199,14 +213,18 @@ export class LimitsWait {
   plan(hit: LimitsHit, farReset = false): ResumePlan {
     const now = this.now()
     this.rateLimitedValue = hit.rateLimited === true
-    if (this.since === null) this.refusedBy = { limits: false, api: false }
+    if (this.since === null) {
+      this.refusedBy = { limits: false, api: false }
+      this.retried = false
+    }
     this.refusedBy[this.rateLimitedValue ? 'api' : 'limits'] = true
     this.since ??= now
     const mixed = this.refusedBy.limits && this.refusedBy.api
-    const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(mixed ? { mixed } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
+    const plan = resumeAt({ hit, limits: this.waitingState(), now, since: this.since, ...(mixed ? { mixed } : {}), ...(this.retried ? { retried: true as const } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     this.recheck = plan.kind === 'recheck'
+    if (this.recheck && hit.byText === true) this.retried = true
     this.restoredRefusal = null
     return plan
   }
@@ -259,24 +277,26 @@ export class LimitsWait {
    * What tells, at each look at the clock, that the wait until `at` is over before its time (worfy-polish ticket 528):
    * - the window it waits for was refused when it began, by the store or by the record of a wait a restart cut off, and by
    *   newer data no window refuses now, while its reset is still ahead: the Limits were reset early, or the plan was
-   *   raised (mergeLimits lifts a refusal; a plan without the window makes it absent). A window the store never knew as
-   *   refused ends no wait of this run of the app early: nothing there says that the refusal is over;
+   *   raised (mergeLimits lifts a refusal; a plan without the window makes it absent). One known used up, though no
+   *   status came, counts as refused. A window the store never knew as such ends no wait of this run of the app early:
+   *   nothing there says that the refusal is over;
    * - a try again that is more than RECHECK_MS away: the clock was set back meanwhile.
    */
   private sooner(at: number): () => boolean {
     const { windowValue: window, recheck } = this
     if (recheck) return () => at - this.now() > RECHECK_MS
     if (window === null || this.rateLimitedValue) return () => false
-    const known = this.deps.state(this.projectId).windows[window]
-    const refusedAt = known?.status === 'rejected' ? known.receivedAt : this.restoredRefusal
+    const known = this.waitingState().windows[window]
+    const full = (state: LimitWindowState): boolean => state.status === 'rejected' || (state.status === null && (state.utilization ?? 0) >= 1)
+    const refusedAt = known !== undefined && full(known) ? known.receivedAt : this.restoredRefusal
     if (refusedAt === null) return () => false
     return () => {
       const now = this.now()
       if (now >= at - RESUME_MARGIN_MS) return false
-      const state = this.deps.state(this.projectId)
+      const state = this.waitingState()
       const known = state.windows[window]
       // Refused still, though its reset may have passed by newer data, which name it minutes earlier: the margin holds.
-      if (known?.status === 'rejected') return false
+      if (known !== undefined && full(known)) return false
       const told = known?.receivedAt ?? state.absent?.[window]
       // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
       return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
@@ -323,6 +343,11 @@ export class LimitsWait {
     return this.deps.windows?.(vendor, this.projectId) ?? []
   }
 
+  /** The Limits state the wait goes by (LimitsWaitDeps.waiting). */
+  private waitingState(): LimitsState {
+    return this.deps.waiting?.(this.projectId).snapshot() ?? this.deps.state(this.projectId)
+  }
+
   /** The clock of the wait, in milliseconds. */
   clock(): number {
     return this.now()
@@ -338,14 +363,16 @@ export class LimitsWait {
    */
   async stillRefused(vendor: string, usage: VendorUsage | undefined, cutShort?: Promise<unknown>): Promise<LimitsHit | null> {
     if (!listsWindows(vendor) || this.rateLimitedValue) return null
+    const waiting = this.deps.waiting?.(this.projectId)
     if (usage !== undefined) {
+      const read = (): Promise<void> => waiting?.refresh(0, vendor) ?? usage.refresh(0, vendor, this.projectId)
       try {
-        await (cutShort === undefined ? usage.refresh(0, vendor, this.projectId) : Promise.race([usage.refresh(0, vendor, this.projectId), cutShort]))
+        await (cutShort === undefined ? read() : Promise.race([read(), cutShort]))
       } catch (error) {
         console.warn(`[limits] could not read the Limits of ${vendor} after the wait; the windows known decide`, error)
       }
     }
-    return stillUsedUp(this.windowsOf(vendor), this.clock())
+    return stillUsedUp(waiting === undefined ? this.windowsOf(vendor) : (waiting.windowsOf(vendor) ?? []), this.clock())
   }
 
   /** Sends the message to the Session. */

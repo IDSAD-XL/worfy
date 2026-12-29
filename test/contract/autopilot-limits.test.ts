@@ -25,6 +25,7 @@ import { LayoutStore } from '../../src/main/layout/store'
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import type { LimitsState } from '../../src/shared/agent/limits'
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import { budgetDecision, budgetFromSettings, budgetResumeAt, budgetStopText, daysToReset, nextLocalDayStart, type AutopilotBudget } from '../../src/shared/autopilot/budget'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
@@ -1612,10 +1613,82 @@ describe('LimitsWait', () => {
     expect(subject.hitOf(serverError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S })
     subject.turnStarted()
     expect(subject.hitOf(serverError)).toBeNull()
-    expect(subject.hitOf(limitsError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S })
+    expect(subject.hitOf(limitsError)).toEqual({ window: 'seven_day_opus', resetsAt: RESET_S, byText: true })
     listener!({ status: 'allowed', window: 'five_hour', resetsAt: RESET_S })
     expect(subject.hitOf(serverError)).toBeNull()
     expect(subject.hitOf(limitsError)).toEqual({ window: null, resetsAt: null })
+  })
+
+  // worfy-polish ticket 583.
+  it('refused by the text alone with a `rejected` left from before: one try after 30 minutes, then the window that refuses now, until every window has room; a turn that goes through starts over', () => {
+    let listener: ((status: SessionLimitsStatus) => void) | null = null
+    let sooner: () => boolean = () => false
+    let now = START_MS
+    const H = 3_600_000
+    const week = { utilization: 0.1, resetsAt: S(START_MS + 144 * H), status: null, receivedAt: START_MS, source: 'usage' }
+    const refusing = { utilization: 1, resetsAt: S(START_MS + 2 * H), status: 'rejected', receivedAt: START_MS, source: 'sdk' }
+    let windows: LimitsState['windows'] = { seven_day: week, five_hour: refusing }
+    const subject = new LimitsWait({
+      state: () => ({ windows }),
+      observeSession: (_isSession, each) => {
+        listener = each
+        return () => undefined
+      },
+      send: () => undefined,
+      now: () => now,
+      schedule: (_at, _fire, early) => {
+        sooner = early ?? sooner
+        return () => undefined
+      },
+    })
+    subject.watch(() => true)
+    subject.turnStarted()
+    listener!({ status: 'rejected', window: 'seven_day', resetsAt: S(START_MS - 60_000) })
+    const refused = () => {
+      subject.turnStarted()
+      return subject.plan(subject.hitOf({ isError: true, interrupted: false, message: "You've hit your limit · resets 3pm" })!)
+    }
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    now += RECHECK_MS
+    subject.resume()
+    const plan = refused()
+    expect(plan).toEqual({ kind: 'at', at: START_MS + 2 * H + RESUME_MARGIN_MS, resetsAt: START_MS + 2 * H, window: 'five_hour' })
+    subject.wait((plan as { at: number }).at, () => undefined)
+    now += 60_000
+    expect(sooner()).toBe(false)
+    windows = { ...windows, five_hour: { ...refusing, utilization: 0.02, status: null, receivedAt: now, source: 'usage' } }
+    expect(sooner()).toBe(true)
+    // Refused once more with room everywhere: a try every 30 minutes.
+    subject.resume()
+    expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+    subject.passed()
+    windows = { seven_day: week, five_hour: refusing }
+    expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+  })
+
+  // worfy-polish ticket 583.
+  it('a wait for a window known used up without a status ends early once newer data give it room, not when they draw it full again', () => {
+    let sooner: () => boolean = () => false
+    let now = START_MS
+    let known = { utilization: 1, resetsAt: S(START_MS + 3 * 3_600_000), status: null, receivedAt: START_MS - 1000, source: 'statusline' }
+    const subject = new LimitsWait({
+      state: () => ({ windows: { five_hour: known } }),
+      observeSession: () => () => undefined,
+      send: () => undefined,
+      now: () => now,
+      schedule: (_at, _fire, early) => {
+        sooner = early ?? sooner
+        return () => undefined
+      },
+    })
+    const plan = subject.plan({ window: 'five_hour', resetsAt: null })
+    expect(plan).toMatchObject({ kind: 'at', window: 'five_hour' })
+    subject.wait((plan as { at: number }).at, () => undefined)
+    now += 60_000
+    known = { ...known, receivedAt: now }
+    expect(sooner()).toBe(false)
+    known = { ...known, utilization: 0.3, receivedAt: now, source: 'usage' }
+    expect(sooner()).toBe(true)
   })
 
   it('knows only its last wait as current, and none once it is cancelled or resumed', () => {

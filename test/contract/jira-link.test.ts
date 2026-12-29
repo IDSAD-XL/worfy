@@ -390,6 +390,19 @@ describe('the files', () => {
     expect(readdirSync(epics())).toEqual([])
   })
 
+  it('a row made again from the snapshot does not say when the work began: worfy does not know, also after the next read and a restart', async () => {
+    expect((await startWork()).inWork[0]).toHaveProperty('startedAt')
+    writeFileSync(file('10056', 'link.json'), '{"version": 1, "id": "100')
+    expect((await call('jira.list')).inWork[0]).not.toHaveProperty('startedAt')
+    // This read writes the file anew.
+    expect((await call('jira.open', { ref: 'ST-1' })).inWork[0]).not.toHaveProperty('startedAt')
+    expect(read(file('10056', 'link.json'))).toMatchObject({ id: '10056', key: 'ST-1' })
+    call = start()
+    expect((await call('jira.list')).inWork[0]).not.toHaveProperty('startedAt')
+    await call('jira.unlink', { id: '10056' })
+    expect((await startWork()).inWork[0]).toMatchObject({ startedAt: '2026-12-27T10:00:00.000Z' })
+  })
+
   it('a folder in the place of link.json, or a file the system does not let worfy read: that row comes from the snapshot, the others stay, and Unlink deletes it', async () => {
     jira.issues.push({ id: '10070', key: 'ST-20', summary: 'Another epic' }, { id: '10071', key: 'ST-21', summary: 'A third epic' })
     await startWork()

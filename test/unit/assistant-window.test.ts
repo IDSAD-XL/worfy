@@ -655,6 +655,21 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(w.window.start({ projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null })).toMatchObject({ sessionId: 'sess-new' })
   })
 
+  it('a Session on a Machine whose Projects are not read yet is not taken for gone: Start asks that Machine (worfy-polish 584)', async () => {
+    const node = { projectId: '11111111-1111-4111-8111-111111111111/docs-4', nodeId: 'n-1' }
+    const { id } = world().core.ingest(ciRed())!
+    const w = world({}, { nodeThere: () => Promise.reject(new Error('PC does not say')), store: memoryWindowState({ snoozes: [], ratings: [], conversation: [], starts: [{ kind: 'item', id, version: '1', node }] }) })
+    w.core.ingest(ciRed())
+    let away = true
+    Object.assign(w.core, { away: (project: string) => away && project === node.projectId })
+    const request = { projectId: SHOP, text: w.window.view().items[0]!.prepare!.text, itemId: id, proposalId: null }
+    await expect(w.window.start(request)).rejects.toThrow('PC does not say')
+    expect(w.started).toEqual([])
+    // Read, and without that Project.
+    away = false
+    expect(w.window.start(request)).toMatchObject({ sessionId: 'sess-new' })
+  })
+
   it('a proposal that stands though its Session was made says so on its card', () => {
     const book = new ProposalBook({ now: () => T0, id: () => 'p-1' })
     const { window } = world({}, { proposals: { list: () => book.list(), remove: () => { throw new Error('no space left') }, update: book.update.bind(book), subscribe: book.subscribe.bind(book) } as never })
@@ -924,6 +939,18 @@ describe('the summary and the usage', () => {
     expect(summary.first[0]).toBe(w.window.view().items[0]?.id)
     expect(summary.first).toHaveLength(3)
     expect(summary.text).toEqual({ shown: null, writing: false, problem: null, rating: null })
+  })
+
+  it('counts what asks nothing of the person as come, not as waiting, and never names it to take first (worfy-polish 589)', () => {
+    const w = world()
+    w.core.ingest(question())
+    w.core.ingest(event({ source: 'workflow', id: 'pay/05', subject: { kind: 'ticket', id: 'pay/05', label: 'pay 05' }, kind: 'blocked', text: 'Declined by the owner' }))
+    w.core.ingest({ ...runStopped(), stopReason: 'user-stop' })
+    const { summary, items } = w.window.view()
+    // Waits lists them still.
+    expect(items).toHaveLength(3)
+    expect(summary).toMatchObject({ came: 3, waiting: 1, first: [items.find((item) => item.kind === 'question')!.id] })
+    expect(summary.projects.reduce((sum, each) => sum + each.waiting, 0)).toBe(1)
   })
 
   it("shows the Assistant's tokens and its share of the Limits as an estimate", () => {

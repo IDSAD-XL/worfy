@@ -196,7 +196,8 @@ describe('the Limits of a Codex Session', () => {
     const homes: (string | undefined)[] = []
     try {
       const app = await appServerOptions()
-      expect(app.env).toBeUndefined()
+      // worfy's own in a test run; compared so that a failure prints no environment.
+      expect(app.env === process.env).toBe(true)
       const part = codexSessions(() =>
         Promise.resolve({
           ...app,

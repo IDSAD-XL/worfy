@@ -588,8 +588,8 @@ export const appCodexMcp: CodexMcpResolver = (request) =>
       },
       endpoint: appMcpHttpEndpoint,
       userServers: async () => {
-        const [{ readFile }, { join }, { codexHomeOf }] = await Promise.all([import('node:fs/promises'), import('node:path'), import('./account')])
-        return codexConfigServerNames(await readFile(join(codexHomeOf(), 'config.toml'), 'utf8'))
+        const [{ readFile }, { join }, { codexEnv }, { codexHomeOf }] = await Promise.all([import('node:fs/promises'), import('node:path'), import('../../storage/vendor-homes'), import('./account')])
+        return codexConfigServerNames(await readFile(join(codexHomeOf(await codexEnv()), 'config.toml'), 'utf8'))
       },
       integrations: codexIntegrations({
         dataDirOf: (cwd) => {

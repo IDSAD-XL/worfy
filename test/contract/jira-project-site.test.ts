@@ -1,6 +1,7 @@
 // Which Jira a Project works with (worfy-polish ticket 564; src/main/jira/link.ts): with two Integrations «Jira and
 // Confluence» on, or one that reaches several sites, the person says it once. Through the IPC handlers, over the app's own
 // proxy, against two fakes of Jira's MCP server on 127.0.0.1 (test/fixtures/jira/server.ts), one per company.
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,6 +40,7 @@ function start() {
     dataDir,
     project: () => PROJECT,
     integrations: () => store.list(),
+    token: (id) => store.secret(id, 'access'),
     entries: () => [ACME, BIRCH].map((id) => ({ id, enabled: on.includes(id), tools: 'all', autopilot: false })),
     request: (...args) => proxy.request(...args),
     changed: () => void changed++,
@@ -145,6 +147,70 @@ it('words typed for one Jira never go to the other one, though the window has no
   expect(birch.calls).toHaveLength(asked)
   on = [ACME, BIRCH]
   expect((await call('jira.list')).place).toBeDefined()
+})
+
+// worfy-polish ticket 586: the token of another company typed for the same Integration. Its check runs for a while, and with a
+// service that is away it ends in no sign-in, as the one before may have.
+it('a new token is another Jira from the moment it is typed; the same one is not, and nothing of it is in the place', async () => {
+  on = [ACME]
+  const find = (place: JiraScreen['place']): Promise<OpenEpics> => call<OpenEpics>('jira.openEpics', { list: { kind: 'found', words: 'epic', place }, after: null })
+  const at = (await call('jira.list')).place!
+  expect(at.source).not.toContain(JIRA_TOKEN)
+  store.setSecret(ACME, 'access', JIRA_TOKEN)
+  expect((await call('jira.list')).place).toEqual(at)
+  expect((await find(at)).state).toEqual({ kind: 'ready' })
+
+  const asked = acme.calls.length
+  const TOKEN = `other-${randomUUID()}`
+  store.setSecret(ACME, 'access', TOKEN)
+  expect((await find(at)).state).toMatchObject({ kind: 'failed', message: expect.stringContaining('with another sign-in. Search again.') as string })
+  expect(acme.calls).toHaveLength(asked)
+  const now = (await call('jira.list')).place!
+  expect(now.source).not.toBe(at.source)
+  expect(now.source).not.toContain(TOKEN)
+  expect(store.get(ACME)?.signIn).toBeNull()
+})
+
+it('a token OAuth renewed by itself is the same Jira', async () => {
+  const file = join(root, 'integrations', 'integrations.json')
+  writeFileSync(file, readFileSync(file, 'utf8').replaceAll('"bearer"', '"oauth"'))
+  store = new IntegrationStore(join(root, 'integrations'))
+  store.setSecret(ACME, 'access', 'one')
+  on = [ACME]
+  const at = (await call('jira.list')).place
+  expect(at).toBeDefined()
+  store.setSecret(ACME, 'access', 'two')
+  expect((await call('jira.list')).place).toEqual(at)
+})
+
+// The app's own stores: the view gets the token's mark from the one the settings write to.
+it('the Jira view of the app tells a new token too', async () => {
+  const data = join(root, 'worfy-data')
+  vi.stubEnv('WORFY_DATA_DIR', data)
+  try {
+    mkdirSync(join(data, 'integrations'), { recursive: true })
+    mkdirSync(join(data, 'demo-0000000a'))
+    mkdirSync(join(root, 'repo'))
+    writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [{ id: 'demo-0000000a', name: 'demo', path: join(root, 'repo') }], activeId: null }))
+    writeFileSync(join(data, 'integrations', 'integrations.json'), readFileSync(join(root, 'integrations', 'integrations.json')))
+    vi.resetModules()
+    const { default: handlers } = await import('../../src/main/ipc/jira')
+    const { integrationStore } = await import('../../src/main/integrations/store')
+    const { writeProjectIntegrations } = await import('../../src/main/projects/settings')
+    writeProjectIntegrations(join(data, 'demo-0000000a'), [{ id: ACME, enabled: true, tools: 'all', autopilot: false }, { id: BIRCH, enabled: false, tools: 'all', autopilot: false }], 'plugin')
+    const place = async (): Promise<unknown> => {
+      const handler = handlers.find((entry) => entry.channel.name === 'jira.list')!
+      return ((await handler.handle({ projectId: 'demo-0000000a' }, { event: {} as never })) as JiraScreen).place
+    }
+    integrationStore().setSecret(ACME, 'access', 'one')
+    const at = await place()
+    expect(at).toBeDefined()
+    integrationStore().setSecret(ACME, 'access', 'two')
+    expect(await place()).not.toEqual(at)
+  } finally {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  }
 })
 
 it('one Integration with several sites: known when Jira is first asked; an address names its site as before', async () => {

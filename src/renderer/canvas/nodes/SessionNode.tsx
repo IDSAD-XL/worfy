@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
-import { personsQueued, type AgentEvent } from '../../../shared/agent/events'
+import type { AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
-import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
+import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT, QUEUE_MAY_BE_LOST } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
@@ -30,7 +30,7 @@ import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
-import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, returnQueue, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, giveBack, queueClosed, readMayBeSent, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, useQueueLost, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
@@ -119,6 +119,8 @@ const styles = {
   body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', padding: 'var(--space-2) var(--space-3)' },
   // With a message that waits beside the field: what the low Node has no room for is cut, and not seen under the message.
   bodyCut: { padding: 'var(--space-1) var(--space-3) 0', overflow: 'hidden' },
+  // Under a reason alone the line with Archive stays: the text of the field gives way to it.
+  bodyKept: { minHeight: 20 },
   line: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   // From a zero basis: the source takes the room left on its line and gives it all up before the label beside it.
   source: { flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -195,13 +197,21 @@ const styles = {
   waitLine: { flex: 'none', display: 'flex', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   waitText: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   error: { flex: 'none', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
+  // Why a message was not sent, or may have been: over the files and the field, and the last to give way on a low Node, down to one line.
+  reason: { flex: '0 1 auto', minHeight: 16, maxHeight: 64, boxSizing: 'border-box', overflow: 'auto', lineHeight: '14px', padding: '0 var(--space-3) 2px' },
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
   chips: { flex: 'none', maxHeight: 64, overflow: 'auto', paddingBottom: 'var(--space-1)' },
   // With a message that waits beside the field, the files give way to it on a low Node, down to one row of them that begins at the row above.
   chipsCut: { flex: '0 1 auto', minHeight: 32, marginTop: -8 },
+  // Under a reason they give way before it, wholly when a message waits beside the field too.
+  chipsLeast: { flex: '0 20 auto', minHeight: 0 },
+  // The files in a word, beside Send, where not one row of them shows.
+  filesCount: { flex: 'none', alignSelf: 'center', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' },
   // The text gives way too, down to one line.
   form: { flex: '0 1 auto', minHeight: 24, display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
+  // Under a reason the text gives way first.
+  formLeast: { flexShrink: 1000 },
   input: {
     flex: 1,
     minWidth: 0,
@@ -258,6 +268,9 @@ const refuseFiles = {
 /** The last answer of the Session itself (not a Subagent's, not text Claude Code wrote), or null. */
 /** The line of a Session that waits for an answer to a request this window has no event of (worfy-agent-activity 03). */
 const UNSEEN_WAIT = 'Waiting for your permission'
+
+/** The least height of the row of files that shows what they are: the 8 px over a chip and two thirds of the chip. */
+const LEAST_FILES_HEIGHT = 24
 
 function lastAnswer(events: readonly AgentEvent[]): string | null {
   for (let at = events.length - 1; at >= 0; at -= 1) {
@@ -590,6 +603,8 @@ function LiveSessionNode({
   const [draft, setDraft] = useDraft(draftId)
   // Its text may have been sent already: the link lost the answer to its send (worfy-polish ticket 319).
   const doubted = useMayBeSent(draftId)
+  // A close whose answer the link lost, of a Session whose queue this window did not know (worfy-polish ticket 581).
+  const queueLost = useQueueLost(draftId)
   const [problem, setProblem] = useFieldProblem(draftId, draft)
   // The attachments are the draft's too (worfy-polish ticket 368).
   const files = useAttachments(draftId)
@@ -743,7 +758,18 @@ function LiveSessionNode({
 
   const gone = chips.flatMap((each) => (each.problem === undefined ? [] : [each.problem]))
   // The line of the previous message speaks of its files too.
-  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
+  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, queueLost ? QUEUE_MAY_BE_LOST : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
+
+  const told = problems.length > 0
+
+  // On a low Node the reason and a message beside the field leave the files no room: then Send stands beside their count.
+  const [filesCut, setFilesCut] = useState(false)
+  const filesRow = useCallback((element: HTMLDivElement | null) => {
+    if (element === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setFilesCut(element.clientHeight < LEAST_FILES_HEIGHT))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   const act = (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setProblem(null)
@@ -766,18 +792,15 @@ function LiveSessionNode({
   const waits = useApart(draftId).length > 0
   // The messages that wait in the queue come back into this field (worfy-polish ticket 568).
   const close = (endTasks?: number) => {
-    // For an answer that does not bring them: an older worfy on the Linked machine, or a link that lost it.
-    const waiting = personsQueued(queue).map(({ text }) => ({ text, chips: [] }))
+    if (!running) return
+    const closed = { queue }
     setProblem(null)
     setClosing(true)
     void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
       setClosing(false)
       setAsksToEnd(false)
-      if (result.ok) returnQueue(draftId, result.value?.messages.map(({ text, attachments }) => ({ text, chips: attachments.map(({ attachment, ref }) => chipOf({ attachment, ref })) })) ?? waiting)
-      else {
-        if (LINK_LOST_ANSWER.test(result.error)) returnQueue(draftId, waiting, true)
-        setProblem(result.error)
-      }
+      if (result.ok || LINK_LOST_ANSWER.test(result.error)) queueClosed(draftId, closed, result.ok ? result.value?.messages : undefined, !result.ok)
+      if (!result.ok) setProblem(result.error)
     })
   }
   const { ask, question } = useInterruptQuestion(running ? view.sessionId : null, turn)
@@ -865,7 +888,7 @@ function LiveSessionNode({
         />
       ) : (
       <>
-      <div style={waits ? { ...styles.body, ...styles.bodyCut } : styles.body}>
+      <div style={{ ...styles.body, ...(waits || told ? styles.bodyCut : {}), ...(told && !waits && chips.length === 0 ? styles.bodyKept : {}) }}>
         <div style={styles.line}>
           {/* On the line under the header, not in it: the header's chip and buttons leave the title no room for it. */}
           {product ? (
@@ -905,11 +928,6 @@ function LiveSessionNode({
             {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
           </div>
         )}
-        {problems.length > 0 ? (
-          <div style={styles.error} role="alert" data-testid="session-node-error">
-            {problems.join('\n')}
-          </div>
-        ) : null}
         {subject !== null && badges.length ? (
           <div style={styles.badges}>
             {badges.map(({ id: badgeId, Component }) => (
@@ -918,13 +936,19 @@ function LiveSessionNode({
           </div>
         ) : null}
       </div>
+      {/* Before the files and the field, which give way to it: a person reads why before they send the same again (ticket 581). */}
+      {problems.length > 0 ? (
+        <div className="nowheel" style={{ ...styles.error, ...styles.reason }} role="alert" title={problems.join('\n')} data-testid="session-node-error">
+          {problems.join('\n')}
+        </div>
+      ) : null}
       {chips.length > 0 ? (
-        <div className="nodrag nowheel" style={waits ? { ...styles.chips, ...styles.chipsCut } : styles.chips}>
+        <div ref={filesRow} className="nodrag nowheel" style={{ ...styles.chips, ...(waits ? styles.chipsCut : {}), ...(told ? styles.chipsLeast : {}) }}>
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
       <ApartMessages draft={draftId} compact />
-      <form className="nodrag" style={styles.form} onSubmit={(event) => void send(event)}>
+      <form className="nodrag" style={told ? { ...styles.form, ...styles.formLeast } : styles.form} onSubmit={(event) => void send(event)}>
         {/* Several lines when a message of the Session view's field came back from the queue: one line would lose their ends. */}
         <textarea
           rows={1}
@@ -943,6 +967,11 @@ function LiveSessionNode({
             event.currentTarget.form?.requestSubmit()
           }}
         />
+        {filesCut && chips.length > 0 ? (
+          <span style={styles.filesCount} title={chips.map(({ attachment }) => attachment.name).join('\n')} data-testid="session-node-files">
+            {chips.length === 1 ? '1 file' : `${chips.length} files`}
+          </span>
+        ) : null}
         <button
           type="submit"
           style={styles.tool}

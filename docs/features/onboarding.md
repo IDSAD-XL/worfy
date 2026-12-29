@@ -85,7 +85,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | qmd | qmd collections | The collections of each connected Project that has a Profile, and the folders of all collections that have a command to update them | Warning with "Set up…", or with what to install first. Warning for a collection whose folder is gone, which qmd does not update, a removed Project's too: the row names it with the command that clones the copy again or removes the collection |
 
 Codex is an optional [Vendor](vendors.md). The row "Codex sign-in" is there when this build has Codex and Codex was used here: OK with
-the account, Warning with "Sign in to Codex…" when it is not signed in, Unknown when its app-server did not start. It never opens
+the account, Warning with "Sign in to Codex…" when it is not signed in, Warning with the path when `CODEX_HOME` names a folder that is not there, Unknown when its app-server did not start. It never opens
 First run by itself.
 
 The size of the models is 2.4 GiB, or 2.2 GiB when a Profile has its documents in Russian. The qmd rows report what they find
@@ -133,6 +133,10 @@ of worfy and after "Check again" alike. The rows checked over the network follow
 
 **"Start Getting started"** stands beside "Close" for a new user until step 6 of Getting started is marked. It closes First run
 like "Close" and shows the Getting started panel, expanded and with the focus on its heading.
+
+**What worfy sends.** While worfy has an address to send its [daily Report](storage-and-diagnostics.md#the-daily-report) to and the
+switch "Send daily reports" is on, "worfy now reports its own errors" stands between the checks and the buttons, always in sight. It is
+the text of the notice other users get after the start; "Close", or 3 seconds in front, counts as having been told.
 
 #### Windows
 

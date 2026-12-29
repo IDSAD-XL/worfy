@@ -523,7 +523,7 @@ export class Session {
   }
 
   controls(): SessionControls {
-    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue === null ? null : this.quietSinceValue + this.sleptSince(this.quietWatch.now()), backgroundTasks: this.backgroundTasks() }
+    return { settings: this.settings, queue: this.queue.snapshot(), quietSince: this.quietSinceValue === null ? null : this.quietSinceValue + this.sleptSince(this.quietWatch.now()), backgroundTasks: this.backgroundTasks(), turn: this.interruptible, restarts: !this.launch.unattended && !this.halted }
   }
 
   /** The permission and question requests still open, as their events went out (agent.requests, worfy-product-session ticket 30). */
@@ -602,7 +602,7 @@ export class Session {
    * waits for the new process meanwhile. Throws MaskingUnreadable, and nothing goes, when the Masking settings cannot be
    * read; the chat says so too of a message of worfy's own, which nobody sees refused (worfy-polish ticket 427).
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, run, beside, update, wave, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, beside, update, wave, gateQueue, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -623,7 +623,7 @@ export class Session {
     // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
     const masking: CarriedMasking | undefined =
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
-    const marks = { own, run, beside, update, ...(wave === undefined ? {} : { wave }) }
+    const marks = { own, run, beside, update, ...waveMark({ wave, gateQueue }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
       this.queue.add(text, attachments, masking, marks)

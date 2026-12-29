@@ -364,6 +364,7 @@ The choice is kept with the Project. It stands in Project settings → Integrati
 epics first. After a change the lists and the epic of the site before leave the window, a read that was going on ends, and
 the words in the field and the search for them are cleared: they were for the other site. The same when another Integration
 or another sign-in takes the place of the one before, though no site was chosen yet, and when worfy asks whose Jira it is. A
+new token of the Integration is another sign-in as soon as it is saved, before its check is answered. A
 search goes only to the Jira its words were typed for.
 
 The address of an issue names its site, so with one Integration that reaches several sites an issue also opens by its
@@ -408,10 +409,10 @@ them only the last word may be unfinished: "export of rep" finds "Export of repo
 
 What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the
 person types nothing is searched for. A key or an address in the same field opens its issue, and the button then says
-**Open**. An address may stand without `https://`: it has no space, and a dot or a port before its first `/`; "search/browse"
-is words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
+**Open**. An address may stand without `https://`: it has no space, a dot or a port before its first `/`, and it
+names an issue; "search/browse" and "Node.js/React" are words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
 emoji is not looked for. A search takes 40 words and 255 characters at most, so a whole title can be pasted, and no tab or
-line break.
+line break. A longer text is not cut: the field says so, and nothing is searched for.
 
 A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
 by **Refresh**; never by a timer. The first Start work chooses the site of the Project, and a list is read once more after it
@@ -701,8 +702,10 @@ the epic goes when it was the Reader's, and so does one the Reader now asks abou
 epic the result, the answers and the stories that were taken out follow the new keys. A Triage or a Research that runs meanwhile stops and says so.
 
 **Own words that are not saved** stay while the person looks at another epic, another Project or another view: back again, their question is open
-with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back.
+with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back,
+unless another window saved own words to that question meanwhile: then those stand in the field. Words that are being written stay.
 They are in the memory of the window alone, since they may not have passed Masking: a restart of worfy and Unlink forget them, also an Unlink in another window.
+A damaged `link.json` does not: worfy makes the row again from the last read of the epic and keeps the words.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
 not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an
@@ -1160,7 +1163,7 @@ they stay above the window.
 | App | Health | The First run checks with their actions and "Check again". Opening the section checks. A pressed button shows its work with a spinner and its own words ("Checking…", "Installing…", "Downloading…"), and its row says "Running…" (every row says "Checking…" while "Check again" runs); the other buttons are off, and their tooltip says another check is running. A long action (npm, qmd models, qmd collections, the Harness) names its step and the time it has taken under its row |
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |
-| App | Diagnostics | How often, by day over the last 14 days, the main process held its thread over 200 ms and a window took 100 ms or more for one frame, with the newest lines of both logs; Open log folder and Record CPU profile: see [Storage and diagnostics](storage-and-diagnostics.md#settings--diagnostics) |
+| App | Diagnostics | Send daily reports, with the last report that was sent and the installation ID; how often, by day over the last 14 days, the main process held its thread over 200 ms and a window took 100 ms or more for one frame, with the newest lines of both logs; Open log folder and Record CPU profile: see [Storage and diagnostics](storage-and-diagnostics.md#settings--diagnostics) |
 | Agents | Assistant | The Assistant on this Machine: its switch, work hours, checks of sources and notifications, its duties, usage and limits, and the rules it remembers: see [Assistant](assistant.md) |
 | Agents | Claude memory | What Claude Code remembers for each repository of the active Project: see [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | The switches and models of Terminal AI: see [Terminal](terminal.md) |

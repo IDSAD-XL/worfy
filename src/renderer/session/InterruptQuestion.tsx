@@ -2,10 +2,11 @@
 // (worfy-polish ticket 561). When it opens and what its answers do: useInterruptQuestion.tsx.
 import { useId, useRef, type CSSProperties } from 'react'
 import { useVendorSubagentsAtWork } from '../claude-home/subagents'
+import { windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
-import { counted, workOf } from './background-work'
-import { useTasksOf } from './store'
+import { counted, workOf, type BackgroundWork } from './background-work'
+import { useTasksOf, useTurnOf } from './store'
 
 /** How many names the window lists; the others are "and N more". */
 const NAMES_SHOWN = 5
@@ -40,14 +41,33 @@ const styles = {
   footer: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 'var(--space-2)' },
 } satisfies Record<string, CSSProperties>
 
-export function InterruptQuestion({ sessionId, action, onKeep, onConfirm }: { sessionId: string; action: InterruptAction; onKeep: () => void; onConfirm: (endTasks: number) => void }) {
+/** What the action stops: the turn, the background tasks of a Session between two turns, or both. */
+function titleOf(action: InterruptAction, turn: boolean, { items, sure }: BackgroundWork): string {
+  if (action === 'Restart') return 'Restart the agent?'
+  if (!turn && items.length > 0) return 'Interrupt the background tasks?'
+  return items.length > 0 && sure ? 'Interrupt the turn and the background tasks?' : 'Interrupt the turn?'
+}
+
+function textOf(action: InterruptAction, turn: boolean, silent: boolean, { items, sure }: BackgroundWork): string {
+  const what = action === 'Restart' ? 'A Restart' : 'Interrupt'
+  const quiet = `${windowMachine() === null ? 'worfy' : 'The Linked machine'} does not answer`
+  if (items.length === 0) {
+    if (silent) return `${quiet}: what works in the background is not known. ${what} may stop it too.`
+    return turn ? `Nothing works in the background now. ${what} stops only the turn.` : 'Nothing works any more: there is nothing left to interrupt.'
+  }
+  const works = `${counted(items)} ${items.length === 1 ? 'works' : 'work'} in the background.`
+  return `${silent ? `${quiet}. As far as this window knows, ` : ''}${works} ${what} ${sure ? 'stops' : 'may stop'} ${items.length === 1 ? 'it' : 'them'}${turn ? ' too' : ''}:`
+}
+
+/** `silent`: main has not answered what works now, and the window says so. */
+export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm }: { sessionId: string; action: InterruptAction; silent: boolean; onKeep: () => void; onConfirm: (endTasks: number) => void }) {
   const titleId = useId()
   const textId = useId()
   const keep = useRef<HTMLButtonElement>(null)
-  const { items, sure } = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId))
-  const it = items.length === 1 ? 'it' : 'them'
+  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId))
+  const turn = useTurnOf(sessionId)
+  const { items, sure } = work
   const more = items.length - NAMES_SHOWN
-  const what = action === 'Restart' ? 'A Restart' : 'Interrupt'
   return (
     <Dialog
       open
@@ -65,12 +85,10 @@ export function InterruptQuestion({ sessionId, action, onKeep, onConfirm }: { se
       onKeyDown={(event) => event.stopPropagation()}
     >
       <h2 id={titleId} style={styles.title}>
-        {action === 'Restart' ? 'Restart the agent?' : 'Interrupt the turn?'}
+        {titleOf(action, turn, work)}
       </h2>
       <p id={textId} role="status" style={styles.text} data-testid="interrupt-question-text">
-        {items.length === 0
-          ? `The work in the background has ended. ${what} now stops only the turn.`
-          : `${counted(items)} ${items.length === 1 ? 'works' : 'work'} in the background. ${what} ${sure ? 'stops' : 'may stop'} ${it} too:`}
+        {textOf(action, turn, silent, work)}
       </p>
       {items.length === 0 ? null : (
         <ul style={styles.list} data-testid="interrupt-question-list">

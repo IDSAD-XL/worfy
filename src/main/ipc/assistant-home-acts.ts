@@ -9,6 +9,7 @@ import { assistantHomeAct, assistantHomeServe } from '../../shared/ipc/assistant
 import { appClosedList } from '../assistant/actions/app'
 import type { ClosedList } from '../assistant/actions/closed-list'
 import { appAttentionCore } from '../assistant/core/app'
+import { ScopeReads } from '../assistant/core/scope-reads'
 import { appDuties } from '../assistant/duties/app'
 import type { Duties } from '../assistant/duties/duties'
 import { appAssistantHome } from '../assistant/home/app'
@@ -20,6 +21,7 @@ import { ITEM_GONE } from '../assistant/window/view'
 import { localMachineOf } from '../link/ipc-adapter'
 import { projectStore } from '../projects/store'
 import { appSettingsStore } from '../settings/store'
+import { NOT_READ_THERE } from './assistant-home'
 import { defineHandler, type HandlerModule } from './index'
 
 export const OTHER_VERSION = 'The two Machines do not agree yet on where the Assistant works: try again in a moment'
@@ -71,11 +73,14 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
     if (isHomeHere(record!) || !deps.home.servesPair()) throw new Error(NOT_SERVED)
     return machineId
   }
-  /** The items the home knows of: those of the Projects a Linked machine may see. */
-  const items = (): AttentionItem[] => {
+  // One Project that cannot be read costs its own items alone; `assistantHome.items` names it to the home (`notRead`).
+  const reads = new ScopeReads()
+  /** The items the home knows of: those of the Projects a Linked machine may see; `unread`: those of one cannot be read now. */
+  const known = (): { items: AttentionItem[]; unread: boolean } => {
     const core = deps.core()
     if (core === null) throw new Error(NOT_READY)
-    return deps.projects().flatMap((project) => (project.localOnly === true ? [] : core.items(project.id)))
+    const read = deps.projects().flatMap((project) => (project.localOnly === true ? [] : [reads.items(core, project.id)]))
+    return { items: read.flatMap((items) => items ?? []), unread: read.includes(null) }
   }
 
   return [
@@ -83,15 +88,16 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
       const home = servedHome(event, version)
       const self = localMachineOf(event)
       if (self === undefined) throw new Error(NOT_READY)
-      deps.duties.replace(turn({ from: home, to: self.id, items: items() }).memory(duties))
+      deps.duties.replace(turn({ from: home, to: self.id, items: known().items }).memory(duties))
       deps.setSchedule(assistantSchedule)
       deps.taken({ home, version })
       return { version }
     }),
     defineHandler(assistantHomeAct, ({ version, action, itemId }, { event }) => {
       servedHome(event, version)
-      const item = items().find((each) => digestOf(each.id) === itemId)
-      if (item === undefined) throw new Error(ITEM_GONE)
+      const { items, unread } = known()
+      const item = items.find((each) => digestOf(each.id) === itemId)
+      if (item === undefined) throw new Error(unread ? NOT_READ_THERE : ITEM_GONE)
       const list = deps.closedList()
       if (list === null) throw new Error(NOT_READY)
       return answerOf(list.act({ action, itemId: item.id, by: 'assistant' }))

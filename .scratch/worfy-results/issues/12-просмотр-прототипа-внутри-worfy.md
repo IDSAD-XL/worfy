@@ -100,9 +100,10 @@ Amendment 2026-12-06 (решение владельца) — прототип о
   - evidence: review pass · PR #2776 · - - · 71709cdeae3e00ae861770c5000eb32190293a48
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47828562287/job/146672520450 · ci - · 71709cdeae3e00ae861770c5000eb32190293a48
-- [ ] (вручную) Сделай: в Stable worfy открой прототип из Results и из Library, переключи тему, нажми Esc → Должно
+- [x] (вручную) Сделай: в Stable worfy открой прототип из Results и из Library, переключи тему, нажми Esc → Должно
       быть: прототип внутри worfy, тема меняется, Esc закрывает; «Open in the default program» спрашивает, как раньше.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Итог
 

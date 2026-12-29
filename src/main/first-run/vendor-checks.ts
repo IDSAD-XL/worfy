@@ -29,6 +29,8 @@ export interface VendorCheckDeps {
   codexInBuild: () => Promise<boolean>
   /** One read of the Codex sign-in (readCodexSignIn). */
   codexSignIn: () => Promise<CodexSignIn>
+  /** The folder CODEX_HOME names for Codex when it is not there (missingCodexFolder); absent: not looked at. */
+  missingCodexFolder?: () => Promise<string | null>
 }
 
 const messageOf = (error: unknown): string => redactSecrets(error instanceof Error ? error.message : String(error))
@@ -57,6 +59,8 @@ export async function codexSignInRow(deps: VendorCheckDeps): Promise<Check | nul
     return codexRow('unknown', `Couldn't check: ${messageOf(error)}`)
   }
   if (read.kind === 'no-home') return null
+  const missing = (await deps.missingCodexFolder?.().catch(() => null)) ?? null
+  if (missing !== null) return codexRow('warn', `CODEX_HOME names a folder that is not there: ${missing}`, 'Make the folder, or change CODEX_HOME in the file of your shell, then start worfy again')
   if (read.kind === 'not-started') return codexRow('unknown', `Couldn't check: the Codex app-server did not start (${messageOf(read.error)})`)
   const { connection } = read
   if (!connection.signedIn) {
@@ -187,13 +191,14 @@ export async function claudeFirstAccountUse(deps: Pick<AccountCheckDeps, 'accoun
 
 /** The app's account deps: the Machine's store, the Projects in the list, the sign-in read as Settings → Vendors reads it. */
 export async function appAccountDeps(): Promise<AccountCheckDeps> {
-  const [{ vendorAccountStore }, { projectStore }, { readProjectSettings }, { projectVendorAccount }, { readAccountSignIn }, { codexHomeOf }] = await Promise.all([
+  const [{ vendorAccountStore }, { projectStore }, { readProjectSettings }, { projectVendorAccount }, { readAccountSignIn }, { codexHomeOf }, { codexEnv }] = await Promise.all([
     import('../vendors/accounts-store'),
     import('../projects/store'),
     import('../projects/settings'),
     import('../../shared/projects/action-templates'),
     import('../vendors/account-sign-in'),
     import('../vendors/codex/account'),
+    import('../storage/vendor-homes'),
   ])
   return {
     accounts: () => vendorAccountStore().list(),
@@ -208,12 +213,12 @@ export async function appAccountDeps(): Promise<AccountCheckDeps> {
     },
     signIn: (account) => readAccountSignIn(account),
     // The folder a Codex Session of the first account runs in today, and the one the Fix writes (vendors.codexMcpFileStore).
-    firstCodexFolder: () => Promise.resolve(codexHomeOf()),
+    firstCodexFolder: async () => codexHomeOf(await codexEnv()),
   }
 }
 
 /** The app's Vendor rows: the Codex of this build, read as Settings → Vendors reads it, and the rows of the Vendor accounts. */
 export async function appVendorRows(): Promise<Check[]> {
-  const [{ appCodexInBuild, appCodexStarter, readCodexSignIn }, { codexHomes }] = await Promise.all([import('../vendors/codex/account'), import('../storage/vendor-homes')])
-  return vendorRows({ codexInBuild: appCodexInBuild, codexSignIn: async () => readCodexSignIn(appCodexStarter, await codexHomes()) }, await appAccountDeps())
+  const [{ appCodexInBuild, appCodexStarter, readCodexSignIn }, { codexHomes, missingCodexFolder }] = await Promise.all([import('../vendors/codex/account'), import('../storage/vendor-homes')])
+  return vendorRows({ codexInBuild: appCodexInBuild, codexSignIn: async () => readCodexSignIn(appCodexStarter, await codexHomes()), missingCodexFolder: () => missingCodexFolder() }, await appAccountDeps())
 }

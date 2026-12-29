@@ -27,14 +27,19 @@ export const hiddenIn = (text: string): boolean => text.search(PLACEHOLDER) !== 
 
 export const hiddenRefusal = (machine: string): string => `This text has hidden values, which a new Session does not know: take them out of the text, or start the Session on ${machine} by hand`
 
+/** What a Machine answers of a Project that is not in its list (ProjectStore.get, src/main/projects/store.ts). */
+const NO_PROJECT = /\bNo Project with id /
+
 /**
- * Whether the Canvas of the Project `projectId` of that Machine, by its id there, still has the Node, archived or not.
+ * Whether the Canvas of the Project `projectId` of that Machine, by its id there, still has the Node, archived or not; one
+ * of a Project it no longer has is gone.
  * Rejects, with the reason, when the Machine does not say.
  */
 export async function nodeThere({ link, call }: Pick<StartThereDeps, 'link' | 'call'>, projectId: string, nodeId: string): Promise<boolean> {
   const answer = await call(layoutGet.name, { projectId })
   const state = answer.ok ? layoutGet.output.safeParse(answer.value) : null
   if (state?.success === true) return state.data.layout.nodes.some((node) => node.id === nodeId)
+  if (!answer.ok && NO_PROJECT.test(answer.error)) return false
   const { name } = link()
   throw new Error(`A Session of this was made already on ${name}, and ${name} does not say whether it is still there${answer.ok ? '' : `: ${shownReason(layoutGet.name, answer.error)}`}`)
 }

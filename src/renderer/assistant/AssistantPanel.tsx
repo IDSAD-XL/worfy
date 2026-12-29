@@ -315,7 +315,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
           </div>
         </div>
       </div>
-      <SummaryText text={summary.text} />
+      <SummaryText text={summary.text} projects={view.projects} />
       {summary.projects.length > 0 ? (
         <div className="w-asst-card">
           <h4>

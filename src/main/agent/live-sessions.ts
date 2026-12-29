@@ -197,7 +197,7 @@ const reasonOf = (error: unknown): string => (error as NodeJS.ErrnoException | n
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
 /** A message as the record keeps it, from its text as the queue shows it (messageText). */
-function recorded(message: Pick<QueueEntry, 'text' | 'wave'>): LiveQueuedMessage {
+function recorded(message: Pick<QueueEntry, 'text' | 'wave' | 'gateQueue'>): LiveQueuedMessage {
   const lines = attachmentLines(message.text)
   return { text: lines.typed, files: lines.files, images: lines.images, ...waveMark(message) }
 }

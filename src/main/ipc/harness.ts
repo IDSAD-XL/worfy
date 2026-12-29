@@ -45,6 +45,7 @@ import { CodexHarness, codexInstallBinary } from '../harness/codex-install'
 import { DEPENDENCY_RECORD_FILE } from '../harness/dependency-cleanup'
 import { claudeCommandEnv, confirmationText, HarnessInstaller, installOffered, type InstallPlan } from '../harness/install'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
+import { codexEnv } from '../storage/vendor-homes'
 import { bundledClaudeBinary } from '../vendors/claude/options'
 import { codexHomeOf } from '../vendors/codex/account'
 import { vendorAccountStore } from '../vendors/accounts-store'
@@ -164,6 +165,10 @@ export function appInstaller(): HarnessInstaller {
           codex,
           env,
           codexHome: codexHomeOf(env),
+          settled: async () => {
+            const now = await codexEnv(env)
+            return { env: now, codexHome: codexHomeOf(now) }
+          },
           recordFile: join(dataRoot(env), 'harness-codex.json'),
           dependencyRecordFile,
           accountHomes: () => accountFolders('codex'),

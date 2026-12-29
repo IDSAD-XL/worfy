@@ -4,10 +4,13 @@
 // renderer (src/renderer/perf/long-frames.ts) through `diagnostics.blocks` — and the newest lines of both logs with
 // their label and length, so right after a freeze it shows whether main or the window held it. Labels and lengths only:
 // no path, file name or text of a Project. "Open log folder" opens the logs' folder in Finder; "Record CPU profile"
-// records main and this window for 30 s into the same folder, and a second click stops it early. The logs stay on this
-// Machine; nothing is sent anywhere. Read each time the section opens.
+// records main and this window for 30 s into the same folder, and a second click stops it early. The log files stay on this
+// Machine. What leaves it once a day is the daily Report, whose rows stand first (../insights/DailyReports.tsx). Read each
+// time the section opens.
 import { useEffect, useState, type ReactElement } from 'react'
 import { CPU_PROFILE_MS, type BlockDay, type RecentLine } from '../../shared/ipc/diagnostics'
+import { DailyReports } from '../insights/DailyReports'
+import { reportRows } from '../insights/report-rows'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
 import { SettingRow } from './controls'
@@ -22,10 +25,11 @@ export const icon: SettingsIconName = 'activity'
 export const EMPTY_TEXT = 'No blocks over 200 ms and no frames of 100 ms or more in the last 14 days'
 
 export const searchRows = {
+  ...reportRows,
   blocks: {
     label: 'Main thread blocks and long frames',
     description:
-      'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The logs stay on this Machine.',
+      'Each time worfy’s main process was busy for more than 200 ms, or a window took 100 ms or more for one frame, by day for the last 14 days, with the tasks that held it most often. The log files stay on this Machine: a daily report has the task, the number and the longest of main’s blocks, and nothing of the frames.',
     words: 'open log folder freeze slow performance',
   },
   profile: {
@@ -103,6 +107,7 @@ export default function DiagnosticsSection(): ReactElement {
   }
   return (
     <div data-testid="settings-diagnostics">
+      <DailyReports />
       <SettingRow
         row={searchRows.blocks}
         description={

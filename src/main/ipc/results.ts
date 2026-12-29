@@ -3,7 +3,8 @@
 // its Canvas, its workflow hub and git. A window subscribes to a Project's list with `results.get` and stays subscribed
 // until `results.close` or until it is gone; a Linked machine's client the same way, and it gets the same list, its
 // pictures too (ADR-0120, Amendment of 2026-12-06; worfy-results ticket 13): their files, and a prototype's page, it
-// asks for with `results.file`, by the Result's id (src/main/results/result-files.ts). The pictures of the Cards and of
+// asks for with `results.file`, by the Result's id (src/main/results/result-files.ts). One thing differs there: the title of
+// a story made by the button goes through Masking, as the story itself does (stories/linked.ts, worfy-polish ticket 586). The pictures of the Cards and of
 // the prototypes (tickets 07 and 08, src/main/results/card-pictures.ts) are taken for a window of this Machine only,
 // while it is on screen: `results.picture.start` and `results.picture.wait`.
 import { BrowserWindow, nativeTheme, session, type WebContents } from 'electron'
@@ -21,14 +22,18 @@ import {
   resultsPrototypeEscape,
   resultsPrototypeOpen,
 } from '../../shared/ipc/results'
+import type { Result } from '../../shared/results/result'
 import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../browser/attach-policy'
 import { cardDataStore, onCardDataSet } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
 import { appImageStore } from '../images/stores'
 import { layoutStore } from '../layout/store'
+import { isRemoteCall } from '../link/caller'
 import { appLinkFiles } from '../link/file-chunks'
+import { appMaskingStore } from '../masking/store'
 import { prototypeTopicFolder } from '../product/topic'
+import { projectMaskingSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { CardPictures, installCardPictures } from '../results/card-pictures'
 import { ResultsHub } from '../results/hub'
@@ -37,6 +42,7 @@ import { installPrototypeViewers, PrototypeViewers } from '../results/prototype-
 import { readResultFileChunk, type ResultFileRequest } from '../results/result-files'
 import { newestChange, ResultSources } from '../results/sources'
 import { dataRoot } from '../storage/paths'
+import { linkedTitles } from '../stories/linked'
 import { projectLayouts } from '../workflow/folder'
 import { workflowHub } from './workflow'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -47,11 +53,21 @@ function windowShown(sender: WebContents): boolean {
   return window !== null && !window.isDestroyed() && window.isVisible() && !window.isMinimized()
 }
 
+/** `results` of a Project as a Linked machine gets them: the title of each story made by the button as its view there shows it. */
+function appResultsForLinked(projectId: string, results: Result[]): Result[] {
+  const keys = results.flatMap(({ open }) => (open.kind === 'saved-story' ? [open.key] : []))
+  if (keys.length === 0) return results
+  const project = projectStore().get(projectId)
+  const dataDir = projectStore().dataDir(project.id)
+  const titles = linkedTitles(project.path, () => projectMaskingSettings(dataDir, project.id, appMaskingStore()), dataDir, keys)
+  return results.map((result) => (result.open.kind === 'saved-story' ? { ...result, title: titles.get(result.open.key)?.trim() || result.open.key } : result))
+}
+
 /**
  * The handlers over a hub and the Card pictures; tests pass their own. The pictures are asked only by a window of this
  * Machine (the channels are `local`), and only while it is on screen (`shown`). So is the prototype viewer (ticket 12):
  * a window opens and closes the viewers it holds, a Linked machine's prototype too (ticket 13). `files` reads a file
- * of a Result for a Linked machine's window (`results.file`, ticket 13).
+ * of a Result for a Linked machine's window (`results.file`, ticket 13); `forLinked` is the list as that window gets it.
  */
 export function resultsHandlers(
   hub: () => Pick<ResultsHub, 'subscribe' | 'unsubscribe' | 'drop'>,
@@ -59,6 +75,7 @@ export function resultsHandlers(
   shown: (sender: WebContents) => boolean = windowShown,
   viewers: () => Pick<PrototypeViewers, 'show' | 'close'> = appPrototypeViewers,
   files: (request: ResultFileRequest) => ReturnType<typeof readResultFileChunk> = appResultFile,
+  forLinked: (projectId: string, results: Result[]) => Result[] = appResultsForLinked,
 ): HandlerModule {
   /** The client holding each id leaves every list when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => hub().drop(id))
@@ -67,10 +84,11 @@ export function resultsHandlers(
       const client = clientOf(event)
       if (client === undefined) throw new Error('results.get: the call came from no client')
       if (!holders.hold(client)) throw new Error('results.get: the client is gone')
+      const shownTo = (results: Result[]): Result[] => (isRemoteCall(event) ? forLinked(projectId, results) : results)
       const results = await hub().subscribe(projectId, client.id, (next) => {
-        if (!client.isDestroyed()) emit(client, resultsChanged, { projectId, results: next })
+        if (!client.isDestroyed()) emit(client, resultsChanged, { projectId, results: shownTo(next) })
       })
-      return { projectId, results }
+      return { projectId, results: shownTo(results) }
     }),
     defineHandler(resultsFile, (request) => files(request)),
     defineHandler(resultsClose, ({ projectId }, { event }) => {

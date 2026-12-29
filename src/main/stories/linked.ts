@@ -17,7 +17,7 @@ import { MARKDOWN_LINK, notRecorded, type Story, type StoryFile, type StoryFragm
 import { HistoryMasker, settingsForLinked } from '../agent/session/masking'
 import { mapTexts } from '../jira/masking'
 import { NO_VALUE, type HiddenValue } from './hidden'
-import { readHiddenValues, readSavedStories, readSavedStory, readStoryAnswers, readStoryMarks, storyDigest } from './store'
+import { readHiddenValues, readKeptStories, readSavedStories, readSavedStory, readStoryAnswers, readStoryMarks, storyDigest } from './store'
 
 /** The fields that are worfy's own words, or say where a thing belongs. */
 const KEPT: ReadonlySet<string> = new Set(['kind', 'frame', 'epic', 'ticket', 'language', 'commit', 'head', 'from', 'to', 'at', 'source', 'digest'])
@@ -109,6 +109,42 @@ export function linkedStory(root: string, read: () => ReadMaskingSettings, proje
   const story = readSavedStory(projectDataDir, key)?.story ?? null
   const texts = [story, readStoryAnswers(projectDataDir, key), readStoryMarks(projectDataDir, key).checks]
   return new StoryForLinked(root, read, texts, readHiddenValues(projectDataDir, key), story?.header.language, tableOf(`${projectDataDir}\n${key}`))
+}
+
+/** The title of each story as it was last shown there, with what it was worked out from: one that did not change is not masked again. */
+const titles = new Map<string, { from: string; title: string }>()
+
+/**
+ * The titles of the stories kept under `keys` for the list of Results of a Linked machine (worfy-polish ticket 586): of a PR's
+ * story as its view there shows it, so with the same placeholders; of an Epic's its name, which stays. A key with no story
+ * this build can read has none here.
+ */
+export function linkedTitles(root: string, read: () => ReadMaskingSettings, projectDataDir: string, keys: readonly string[]): Map<string, string> {
+  // Read once for all of them; why they cannot be read is said again to each story, which is then shown with no text.
+  let settings: () => ReadMaskingSettings
+  let rules: string
+  try {
+    const now = settingsForLinked(root, read)
+    settings = () => now ?? read()
+    rules = JSON.stringify(now)
+  } catch (error) {
+    settings = () => {
+      throw error
+    }
+    rules = 'unreadable'
+  }
+  return new Map(
+    [...readKeptStories(projectDataDir, keys)].map(([key, { story, answers, checks, hidden }]) => {
+      if (story.kind === 'epic') return [key, story.header.epic]
+      const id = `${projectDataDir}\n${key}`
+      const from = JSON.stringify([rules, story, answers, checks, hidden])
+      const known = titles.get(id)
+      if (known?.from === from) return [key, known.title]
+      const { title } = new StoryForLinked(root, settings, [story, answers, checks], hidden, story.header.language, tableOf(id)).story(story).header
+      titles.set(id, { from, title })
+      return [key, title]
+    }),
+  )
 }
 
 /**

@@ -36,7 +36,7 @@ import { randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
 import type { LimitsShareMethod } from '../../../shared/assistant/budget'
 import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedItem, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
-import { ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
+import { asksNothing, ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
 import type { DutyLook, MemoryRule, ShownItem } from '../../../shared/assistant/duties'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import { NO_OFFER, type OfferView } from '../../../shared/assistant/intro'
@@ -594,7 +594,7 @@ export class AssistantWindow {
     const startable = new Set(projects.filter((project) => project.machine === undefined || project.starts === true).map((project) => project.id))
     const known = new Set(projects.filter((project) => project.machine !== undefined).map((project) => project.id))
     const prepareOf = (prepare: { projectId: string; text: string }, by: PrepareView['by']): PrepareView | null =>
-      known.has(prepare.projectId) && !startable.has(prepare.projectId) ? null : { ...prepare, projectName: names.get(prepare.projectId) ?? null, by }
+      (known.has(prepare.projectId) && !startable.has(prepare.projectId)) || this.leftPair(prepare.projectId) ? null : { ...prepare, projectName: names.get(prepare.projectId) ?? null, by }
     const titles = new Map(look.duties.map((duty) => [duty.id, duty.title]))
     const proposalOf = new Map<string, AssistantProposal>()
     // A proposal that changes a setting has its card among the proposals, never on its item (ticket 15).
@@ -611,7 +611,9 @@ export class AssistantWindow {
     }
 
     const windowItem = (item: AttentionItem, shown?: ShownItem): WindowItem => {
-      const proposal = proposalOf.get(item.id)
+      const about = proposalOf.get(item.id)
+      // One that nothing can start any more says why the item matters, and leaves the rest of it to worfy.
+      const proposal = about?.prepare != null && this.leftPair(about.prepare.projectId) ? undefined : about
       const fix = shown?.proposals.find((each) => each.action === 'fix-session')
       const prepare =
         proposal?.prepare != null
@@ -624,7 +626,7 @@ export class AssistantWindow {
       return {
         id: item.id,
         title: item.text,
-        why: proposal?.why ?? null,
+        why: about?.why ?? null,
         source: item.source,
         sourceLabel: sourceLabelOf(item.source, this.deps.siteOf?.(item) ?? null),
         subject: item.subject,
@@ -651,6 +653,8 @@ export class AssistantWindow {
 
     const shownItems = look.shown.map((shown) => windowItem(shown.item, shown)).sort(byUrgency)
     const shownIds = new Set(shownItems.map((item) => item.id))
+    // Waits lists them; Summary does not count them as waiting, as its text does not (summary/digest.ts).
+    const idle = new Set(items.filter(asksNothing).map((item) => item.id))
     const snoozed = items
       .filter((item) => item.state === 'snoozed' && item.duty !== null)
       .map((item) => windowItem(item))
@@ -716,7 +720,7 @@ export class AssistantWindow {
       proposals: free,
       journal,
       conversation,
-      summary: this.summary(now, items, shownItems, lines, names, shared),
+      summary: this.summary(now, items, shownItems.filter((item) => !idle.has(item.id)), lines, names, shared),
       // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
       usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
       workHours: inWorkHours(now, this.deps.workHours()),
@@ -1119,10 +1123,20 @@ export class AssistantWindow {
     return proposal === undefined || (proposal.prepare === null && itemId !== null) ? item : [suggestedText(proposal.id, proposal.prepare?.text ?? ''), ...item]
   }
 
-  /** The Node of the Session a suggestion started, unless it is known to be gone. One of the other Machine may be gone: only that Machine knows. */
+  /**
+   * The Node of the Session a suggestion started, unless it is known to be gone. One of the other Machine may be gone: only
+   * that Machine knows, while it is in the pair and has the Project.
+   */
   private madeOf({ kind, id, version }: Suggestion): StartedOf['node'] {
     const node = this.load().starts?.find((made) => made.kind === kind && made.id === id && made.version === version)?.node
-    return node === undefined || (!isForeign(node.projectId) && this.deps.hasNode?.(node.projectId, node.nodeId) === false) ? undefined : node
+    if (node === undefined) return undefined
+    const gone = isForeign(node.projectId) ? this.leftPair(node.projectId) : this.deps.hasNode?.(node.projectId, node.nodeId) === false
+    return gone ? undefined : node
+  }
+
+  /** Whether `projectId` is of a Machine this one is in no pair with any more, or a Project the other Machine no longer has. */
+  private leftPair(projectId: string): boolean {
+    return isForeign(projectId) && !this.away(projectId) && !this.deps.projects().some((project) => project.id === projectId)
   }
 
   /** The Session is there: whatever cannot be written after it, the answer says so, and no second one starts. */

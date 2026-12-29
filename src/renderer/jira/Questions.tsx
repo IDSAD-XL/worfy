@@ -202,7 +202,8 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
   const byMouse = useRef(false)
   const fieldId = useId()
   const own = answer?.kind === 'other' ? answer.text : null
-  const words = draft === undefined || (draft.sent && own !== null) ? (own ?? '') : draft.text
+  // A draft that is not being written gives way to saved own words: another window may have saved them since.
+  const words = draft === undefined || (!draft.writing && own !== null) ? (own ?? '') : draft.text
   const { taken } = question
   const choose = (value: string): void => {
     // What was written stays with it, in case the person comes back to it.

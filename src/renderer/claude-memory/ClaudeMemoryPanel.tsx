@@ -47,6 +47,13 @@ function writtenAt(entry: ClaudeMemoryEntryView): string {
 const shortId = (id: string): string => (id.length > 8 ? id.slice(0, 8) : id)
 
 function IndexLine({ repo }: { repo: ClaudeMemoryRepoView }): ReactElement {
+  if (repo.indexUnreadable !== undefined) {
+    return (
+      <p role="alert" className="w-cmem__problem">
+        The index (MEMORY.md) could not be read ({repo.indexUnreadable}).
+      </p>
+    )
+  }
   if (repo.index === null) return <p className="w-cmem__note">No index (MEMORY.md) yet.</p>
   const index = repo.index
   const warning = indexWarning(index)
@@ -91,7 +98,7 @@ function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNo
             {entry.type}
           </span>
         )}
-        {entry.inIndex ? null : <span className="w-cmem__muted">not in the index</span>}
+        {entry.inIndex || repo.indexUnreadable !== undefined ? null : <span className="w-cmem__muted">not in the index</span>}
       </button>
       {entry.description === null ? null : <p className="w-cmem__description">{entry.description}</p>}
       <p className="w-cmem__by" data-testid="claude-memory-by">

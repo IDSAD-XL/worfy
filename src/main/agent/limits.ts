@@ -11,7 +11,8 @@
 //   agrees to that row of the Harness migration form (ADR-0040, ADR-0047).
 //   This module only reads the file.
 // A third, active source asks Claude Code for the usage every 30 minutes while these two bring
-// nothing fresh: src/main/agent/limits-usage.ts, which records through record().
+// nothing fresh: src/main/agent/limits-usage.ts, which records through record(). It asks sooner when a
+// status line was left out that names another window than the known one (observeDoubts, worfy-polish ticket 583).
 //
 // A change is written to limits.json and sent to the subscribers (src/main/ipc/limits.ts sends it
 // to the windows). This module writes nowhere else: not to ~/.claude, not to a Project's repository.
@@ -32,7 +33,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStampedBy, limitsStateSchema, mergeLimits, type AccountLimitsEntry, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
+import { doubtsOf, emptyLimits, limitStatusOf, limitUpdatesFromSdk, limitUpdatesFromStatusline, limitWindowStateSchema, limitsStampedBy, limitsStateSchema, mergeLimits, withoutAnswer, type AccountLimitsEntry, type LimitDoubt, type LimitUpdate, type LimitWindow, type LimitsState, type LimitsView } from '../../shared/agent/limits'
 import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, vendorAccountIdSchema, type VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
@@ -114,6 +115,9 @@ export class LimitsTracker {
   /** The windows of the Vendors other than Claude, by Vendor, as last read. */
   private readonly vendorWindows = new Map<string, readonly LimitWindow[]>()
   private readonly vendorListeners = new Set<VendorWindowsListener>()
+  private readonly doubtListeners = new Set<(doubts: readonly LimitDoubt[]) => void>()
+  /** The doubts the last update left (doubtsOf): those of a line read before anybody listened are told at observeDoubts. */
+  private doubted: readonly LimitDoubt[] = []
   private readonly file: string
   private readonly statuslineFile: string
   private readonly now: () => number
@@ -146,7 +150,35 @@ export class LimitsTracker {
     const now = this.now()
     const earliest = Math.min(now, ...updates.map((update) => ('absentAt' in update ? update.absentAt : update.state.receivedAt)))
     const next = mergeLimits(limitsStampedBy(this.state, now, earliest), updates)
-    if (next === this.state) return
+    if (next !== this.state) this.changeTo(next)
+    this.doubted = doubtsOf(next, updates, now)
+    if (this.doubted.length === 0) return
+    for (const listener of this.doubtListeners) {
+      try {
+        listener(this.doubted)
+      } catch (error) {
+        console.warn('[limits] a listener of the doubts threw', error)
+      }
+    }
+  }
+
+  /**
+   * Calls `listener` whenever a status line was left out that names another window than the known one (doubtsOf), and
+   * at once when the last one was; answers the unsubscribe.
+   */
+  observeDoubts(listener: (doubts: readonly LimitDoubt[]) => void): () => void {
+    this.doubtListeners.add(listener)
+    if (this.doubted.length > 0) listener(this.doubted)
+    return () => this.doubtListeners.delete(listener)
+  }
+
+  /** The usage request gave no answer about `doubts` (withoutAnswer). */
+  unanswered(doubts: readonly LimitDoubt[]): void {
+    const next = withoutAnswer(this.state, doubts)
+    if (next !== this.state) this.changeTo(next)
+  }
+
+  private changeTo(next: LimitsState): void {
     this.state = next
     try {
       writeJsonFile(this.file, limitsFileSchema, next)

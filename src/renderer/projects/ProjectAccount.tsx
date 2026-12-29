@@ -8,13 +8,17 @@
 // Save, as the Integrations tab does: main answers with the Project's running Sessions it would stop, and the field
 // names them and asks (owner's decision 7); while an Autopilot run goes on it offers to stop the run first (advisor's
 // decision 9). A Linked machine with Full access changes it as here; with Read only the field shows and cannot change.
+// The messages a person left in the queues of the stopped Sessions go back into the fields of their Nodes, as Close of a
+// Session Node gives them back (session/drafts.ts, queueClosed; worfy-polish ticket 581).
 // The window holds what is picked (worfy-polish ticket 448): a tab takes the field away, and an account picked and not
 // changed is an edit the window neither drops nor calls saved.
 import { useEffect, useId, useState, type CSSProperties } from 'react'
-import type { AccountChange, RunningSession } from '../../shared/ipc/projects'
+import { LINK_LOST_ANSWER } from '../../shared/ipc/linked'
+import type { AccountChange, ReturnedSession, RunningSession } from '../../shared/ipc/projects'
 import { DEFAULT_FIRST_ACCOUNT_LABEL } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn } from '../ipc'
+import { draftKey, queueClosed, type ClosingSession } from '../session/drafts'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
@@ -171,7 +175,7 @@ export function ProjectAccountField({ project, machine, accounts, onAccounts, re
   const pick = (vendor: VendorId, id: string): void => onAccounts((before) => ({ ...before, picked: { ...before.picked, [vendor]: id } }))
   const nameOf = (choice: AccountChoice, id: string): string => accountName(choice.accounts.find((account) => account.id === id) ?? { label: id })
 
-  const answered = (vendor: VendorId, accountId: string, answer: AccountChange): void => {
+  const answered = (vendor: VendorId, accountId: string, answer: Exclude<AccountChange, { status: 'stopped' }>): void => {
     if (answer.status === 'confirm') return setStep({ kind: 'confirm', vendor, accountId, sessions: answer.sessions })
     if (answer.status === 'autopilot') return setStep({ kind: 'autopilot', vendor })
     // What is picked for another Vendor stays: it is a change of its own.
@@ -179,12 +183,31 @@ export function ProjectAccountField({ project, machine, accounts, onAccounts, re
     setStep({ kind: 'changed', vendor, accountId })
   }
 
-  const change = async (vendor: VendorId, accountId: string, stop?: readonly string[]): Promise<void> => {
+  /** The field of the Node a stopped Session ran on: the Orchestrator's is in its Session view. */
+  const fieldOf = ({ id, kind }: ReturnedSession['node']): string => draftKey(kind === 'orchestrator' ? 'chat' : 'node', project.id, id)
+
+  const change = async (vendor: VendorId, accountId: string, stop?: readonly RunningSession[]): Promise<void> => {
     setBusy(true)
-    const result = await call('projects.accounts.set', { id: project.id, vendor, accountId, ...(stop === undefined ? {} : { stop: [...stop] }) })
+    // What waits in their queues now, for an answer the link loses.
+    const closing = await Promise.all(
+      (stop ?? []).flatMap(({ sessionId, node }) =>
+        node === undefined ? [] : [call('agent.controls', { sessionId }).then((controls): ClosingSession & Pick<ReturnedSession, 'node'> => ({ node, queue: controls.ok ? controls.value.queue : null }))],
+      ),
+    )
+    const result = await call('projects.accounts.set', { id: project.id, vendor, accountId, ...(stop === undefined ? {} : { stop: stop.map((session) => session.sessionId), takeQueue: true }) })
+    if (result.ok) {
+      const answer = result.value
+      if (answer.status === 'stopped') {
+        for (const { node, messages } of answer.returned) queueClosed(fieldOf(node), { queue: null }, messages, false)
+        // The messages are in their fields: now main may wait for the Sessions to end, and change the account.
+        return change(vendor, accountId)
+      }
+      setBusy(false)
+      return answered(vendor, accountId, answer)
+    }
     setBusy(false)
-    if (result.ok) answered(vendor, accountId, result.value)
-    else setStep({ kind: 'failed', vendor, reason: result.error })
+    if (LINK_LOST_ANSWER.test(result.error)) for (const session of closing) queueClosed(fieldOf(session.node), session, undefined, true)
+    setStep({ kind: 'failed', vendor, reason: result.error })
   }
 
   const stopRun = async (vendor: VendorId): Promise<void> => {
@@ -241,12 +264,13 @@ export function ProjectAccountField({ project, machine, accounts, onAccounts, re
                   {shown.sessions.map((session) => (
                     <li key={session.sessionId} data-testid="project-account-session">
                       {session.name}
+                      {session.waiting === undefined || session.node === undefined ? null : `: ${session.waiting === 1 ? '1 queued message goes' : `${session.waiting} queued messages go`} back to its field`}
                     </li>
                   ))}
                 </ul>
                 <span style={styles.muted}>They can be read afterwards; new Sessions start on the new account.</span>
                 <div style={styles.row}>
-                  <Button variant="danger" disabled={busy} onClick={() => void change(vendor, shown.accountId, shown.sessions.map((session) => session.sessionId))}>
+                  <Button variant="danger" disabled={busy} onClick={() => void change(vendor, shown.accountId, shown.sessions)}>
                     Stop Sessions and change
                   </Button>
                   <Button disabled={busy} onClick={() => cancel(vendor)}>

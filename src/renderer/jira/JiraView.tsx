@@ -76,10 +76,14 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
 const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
 
 /**
- * What the field holds: an address without `https://`, as some browsers show it, gets it. Such a one has no space, and a
- * dot or a port before its first `/`: `search/browse/filter` is words.
+ * What the field holds: an address without `https://`, as some browsers show it, gets it. Such a one has no space, a dot
+ * or a port before its first `/`, and names an issue: `search/browse/filter` and `Node.js/React` are words.
  */
-const typedOf = (text: string): string => text.trim().replace(/^(?=[^/]*[.:])(?=[\w.-]+(?::\d+)?\/\S*$)/u, 'https://')
+const typedOf = (text: string): string => {
+  const typed = text.trim()
+  const address = `https://${typed}`
+  return /^(?=[^/]*[.:])[\w.-]+(?::\d+)?\/\S*$/u.test(typed) && parseJiraRef(address) !== null ? address : typed
+}
 
 /** Whether `ref`, as typedOf gives it, is meant as an address: it is never searched for as words. */
 const isAddress = (ref: string): boolean => /^https?:\/\//iu.test(ref)

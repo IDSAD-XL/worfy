@@ -77,6 +77,7 @@ import {
   claudeHomeWatchAgentTurn,
   claudeHomeWatchLive,
   claudeHomeWatchSubagents,
+  CODEX_ELSEWHERE_MAX,
   subagentsPatchOf,
   type AgentTurnAnswer,
   type SubagentsPatch,
@@ -747,9 +748,12 @@ export function claudeHomeHandlers(
       const titled = (history: HistorySession[]): HistorySession[] =>
         history.map((session) => (session.title === undefined ? session : { ...session, title: maskedTitle(maskers, session.vendor, session.sessionId, session.title) }))
       const live = liveFor(maskers, claude.live)
-      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, live, history: titled(claude.history) }
+      const elsewhere = codexAnswer.loading ? null : ((await codex.elsewhere?.(rootPath(root))) ?? null)
+      // It names a folder of this Machine: masked for a Linked machine by the settings of the Project, for it is of no Session.
+      const said = elsewhere === null ? {} : { codexElsewhere: maskers === null ? elsewhere : cutMasked(maskers(sessionOf('codex', '')).text(elsewhere), CODEX_ELSEWHERE_MAX) }
+      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, live, history: titled(claude.history), ...said }
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
-      return { ...claude, live, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
+      return { ...claude, live, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}), ...said }
     }),
     defineHandler(claudeHomeLive, ({ projectRoot }, { event }) => liveOf(projectRoot, event)),
     defineHandler(claudeHomeWatchLive, livePush.watch),

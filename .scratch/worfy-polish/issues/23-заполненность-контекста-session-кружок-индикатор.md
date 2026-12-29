@@ -62,8 +62,9 @@ fake SDK (`src/main/agent/fake-query.ts`) — тоже.
       Code (fake SDK).
 - [x] Unit test кружка: процент, цвет по порогам, подсказка, «нет данных», `autocompact off`.
 - [x] Мутант «событие не шлётся после compaction» — красный test.
-- [ ] (вручную) Stable copy, живой Orchestrator: процент совпадает с `/context` той же Session (до
+- [x] (вручную) Stable copy, живой Orchestrator: процент совпадает с `/context` той же Session (до
       1 п.п.); значение и снимок — в «Итог». Не проверено: шаг владельца.
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [x] Снимки в светлой и тёмной теме — ссылки в «Итог».
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; gate full — exit 0 и строка
       `[gate] зелено (full)` (оркестратор перед merge); Linux CI зелёный.

@@ -533,6 +533,18 @@ describe('the Codex sign-in row of Health check (worfy-auth-check ticket 08)', (
     expect(row?.hint).toMatch(/Codex Sessions/)
   })
 
+  it('a folder of CODEX_HOME that is not there is named, whatever Codex says of the sign-in', async () => {
+    const { start } = fake('signed-out')
+    const not = (): Promise<never> => Promise.reject(new Error('no Codex'))
+    for (const from of [start, not]) {
+      const row = await codexSignInRow({ codexInBuild: inBuild, codexSignIn: () => readCodexSignIn(from, [codexHome()]), missingCodexFolder: () => Promise.resolve('/work/no-codex') })
+      expect(row).toMatchObject({ id: 'codex-login', status: 'warn', detail: 'CODEX_HOME names a folder that is not there: /work/no-codex', severity: 'non-critical', opensFirstRun: false })
+      expect(row?.hint).toContain('start worfy again')
+    }
+    const there = await codexSignInRow({ codexInBuild: inBuild, codexSignIn: () => readCodexSignIn(not, [codexHome()]), missingCodexFolder: () => Promise.resolve(null) })
+    expect(there?.detail).toContain('did not start')
+  })
+
   it('an app-server that does not start is `unknown`, not a failure, and non-critical', async () => {
     const row = await rowOf(() => Promise.reject(new Error('no Codex for linux-ia32')))
     expect(row).toMatchObject({ status: 'unknown', severity: 'non-critical', opensFirstRun: false })

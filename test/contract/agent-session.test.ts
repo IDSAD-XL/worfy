@@ -881,6 +881,8 @@ describe('agent channels on the fake agent', () => {
       const session = h.registry.start(cwd, undefined, everyClientSink((send) => send(h.sender)), undefined, { unattended: true })
       await vi.waitFor(() => expect(session.state).toBe('idle'))
 
+      // The line of a quiet turn offers no Restart then (worfy-polish ticket 582).
+      expect(await h.ok('agent.controls', { sessionId: session.id })).toMatchObject({ restarts: false })
       const result = await h.call('agent.restart', { sessionId: session.id })
       expect(result.ok).toBe(false)
       expect(!result.ok && result.error).toMatch(/unattended/u)

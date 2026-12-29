@@ -8,26 +8,30 @@ import { EventEmitter } from 'node:events'
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { FSWatcher } from 'chokidar'
+import { watch, type FSWatcher } from 'chokidar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { docsTreeOf } from '../../src/main/docs/watch'
-import { fullLayout, layoutFailure, readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
+import { failedLayout, fullLayout, layoutFailure, readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
 import { PLACE_TTL_MS } from '../../src/main/workflow/main-ref'
 import { harnessScriptRunner, readResolvedProfile } from '../../src/main/workflow/profile'
 import { epicStatusRunner, type EpicStatusRunner } from '../../src/main/workflow/reader'
-import { TICKETS_ROOT_RETRY_MS, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
+import { PROJECT_FOLDER_LOOK_MS, TICKETS_ROOT_RETRY_MS, WorkflowHub, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-// The real chokidar; how many watches of git refs (a list of paths) it was asked for.
-const refWatches = vi.hoisted(() => ({ count: 0 }))
+// The real chokidar; how many watches of git refs (a list of paths) it was asked for. `still`: those report nothing and hold
+// nothing, as when the folder went as a whole, and Windows renames the folder then.
+const refWatches = vi.hoisted(() => ({ count: 0, still: false }))
 vi.mock('chokidar', async (original) => {
   const real = await original<typeof import('chokidar')>()
   return {
     ...real,
     watch: (...args: Parameters<typeof real.watch>) => {
-      if (Array.isArray(args[0])) refWatches.count += 1
+      if (Array.isArray(args[0])) {
+        refWatches.count += 1
+        if (refWatches.still) return stillWatch()
+      }
       return real.watch(...args)
     },
   }
@@ -50,7 +54,7 @@ let env: NodeJS.ProcessEnv
 const watchers: WorkflowWatcher[] = []
 
 beforeEach(() => {
-  refWatches.count = 0
+  Object.assign(refWatches, { count: 0, still: false })
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-folder-later-')))
   claudeHome = join(dir, 'claude-home')
   harnessHome = join(claudeHome, 'worfy-harness')
@@ -373,6 +377,170 @@ describe('the Project folder goes away and comes back while worfy runs', () => {
     expect(watcher.current.error).toBeNull()
     land('open', root)
     await shows(watcher, 'open')
+  })
+})
+
+// The folder moved as a whole: the system says nothing of it (worfy-polish ticket 580).
+describe('the Project folder goes, and no event tells', () => {
+  const GONE = (): string => `Project folder not found: ${root}`
+  /** Options of a watcher whose watches made before `speak` report nothing; those made after it are the real ones. */
+  function silent(): { options: Partial<WatchOptions>; speak: () => void } {
+    refWatches.still = true
+    return {
+      options: {
+        folderLookMs: 40,
+        ticketsWatch: 'chokidar',
+        watchTicketsRoot: (path, ignored) => (refWatches.still ? stillWatch() : watch(path, { ignoreInitial: true, ignored })),
+      },
+      speak: () => void (refWatches.still = false),
+    }
+  }
+  const saysGone = (watcher: WorkflowWatcher): Promise<void> => vi.waitFor(() => expect(watcher.current.error?.message).toBe(GONE()), WAIT)
+
+  it('Full mode, read from main: the folder is named as gone; back, main is read and its refs are watched again', async () => {
+    harness('full')
+    const land = repository()
+    renameSync(away, root)
+    const { options, speak } = silent()
+    const changes: (string | null | undefined)[] = []
+    const watcher = await start({ ...options, onChange: () => changes.push(watcher.current.error?.message ?? null) })
+    await shows(watcher, 'done')
+    await watcher.idle()
+    renameSync(root, away)
+    await saysGone(watcher)
+    await vi.waitFor(() => expect(changes).toContain(GONE()), WAIT)
+
+    speak()
+    renameSync(away, root)
+    await shows(watcher, 'done')
+    await watcher.idle()
+    land('open', root)
+    await shows(watcher, 'open')
+    expect(asks).toHaveLength(1)
+  })
+
+  it('Full mode, read from the folder: back, its Ticket files are watched again', async () => {
+    harness('full')
+    write(root, TICKET, ticket('claimed 2026-12-01'))
+    const { options, speak } = silent()
+    const watcher = await start(options)
+    await shows(watcher, 'work')
+    renameSync(root, away)
+    await saysGone(watcher)
+
+    speak()
+    renameSync(away, root)
+    await shows(watcher, 'work')
+    await watcher.idle()
+    write(root, TICKET, ticket('done 2026-12-02'))
+    await shows(watcher, 'done')
+  })
+
+  it('Silent mode: the Workflow folder stays, the Project folder is named as gone, and the Tickets are back with it', async () => {
+    harness('silent')
+    silentWorkflow()
+    silentRepository()
+    renameSync(away, root)
+    const watcher = await start({ folderLookMs: 40 })
+    await shows(watcher, 'work')
+    await watcher.idle()
+    renameSync(root, away)
+    await saysGone(watcher)
+    renameSync(away, root)
+    await shows(watcher, 'work')
+  })
+
+  it('another folder at the same path between two looks: the refs of the new one are watched', async () => {
+    harness('full')
+    const land = repository()
+    cpSync(away, root, { recursive: true, verbatimSymlinks: true })
+    const { options, speak } = silent()
+    const watcher = await start(options)
+    await shows(watcher, 'done')
+    await watcher.idle()
+    speak()
+    renameSync(root, join(dir, 'old'))
+    renameSync(away, root)
+    await vi.waitFor(() => expect(refWatches.count).toBeGreaterThan(1), WAIT)
+    await watcher.idle()
+    land('open', root)
+    await shows(watcher, 'open')
+  })
+
+  it('no disk at the start: the Project is read at the look that finds the folder, not at the next ask of the Profile minutes later', async () => {
+    harness('full')
+    repository()
+    const watcher = await start({ folderLookMs: 40, layoutRetryMs: ms(600_000) })
+    expect(watcher.current.error?.message).toContain(GONE())
+    // No ask while the folder is away.
+    await manyLooks()
+    expect(asks).toHaveLength(1)
+    renameSync(away, root)
+    await shows(watcher, 'done')
+    expect(asks).toHaveLength(2)
+  })
+
+  it('a folder that stays costs a look and no read, and close() leaves no timer', async () => {
+    harness('full')
+    repository()
+    renameSync(away, root)
+    const { run, count } = counted(epicStatusRunner(claudeHome, () => Promise.resolve(env)))
+    // A pace no other timer has.
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const cleared = vi.spyOn(globalThis, 'clearTimeout')
+    const looks = (): unknown[] => timers.mock.results.filter((_, at) => timers.mock.calls[at]![1] === 41).map((result) => result.value as unknown)
+    const watcher = await start({ ...silent().options, folderLookMs: 41, run })
+    await watcher.idle()
+    const [reads, before] = [count(), looks().length]
+    await vi.waitFor(() => expect(looks().length).toBeGreaterThan(before + 5), WAIT)
+    expect(count()).toBe(reads)
+    await watcher.close()
+    const last = looks().length
+    expect(cleared.mock.calls.map(([timer]) => timer as unknown)).toContain(looks().at(-1))
+    await manyLooks()
+    expect(looks()).toHaveLength(last)
+  })
+
+  it('close() while a look is under way: no look comes after it', async () => {
+    write(root, TICKET, ticket('open'))
+    // A pace no other timer has, and too long to come by itself.
+    const pace = ms(600_000) + 1
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const looks = () => timers.mock.calls.filter(([, wait]) => wait === pace)
+    const watcher = await start({ ...silent().options, folderLookMs: pace, run: () => Promise.resolve(EMPTY) })
+    await vi.waitFor(() => expect(looks()).toHaveLength(1), WAIT)
+    // The look asks the system; the close comes before its answer.
+    ;(looks()[0]![0] as () => void)()
+    await watcher.close()
+    await manyLooks()
+    expect(looks()).toHaveLength(1)
+  })
+
+  it('a layout that failed is not asked again when the folder goes, only when it comes', async () => {
+    mkdirSync(root)
+    let asked = 0
+    const layout = (at: string): Promise<ProjectLayout> => ((asked += 1), Promise.resolve(failedLayout(at, 'no answer')))
+    await start({ layout, folderLookMs: 40, layoutRetryMs: ms(600_000) })
+    await manyLooks()
+    expect(asked).toBe(1)
+    renameSync(root, away)
+    await manyLooks()
+    expect(asked).toBe(1)
+    renameSync(away, root)
+    await vi.waitFor(() => expect(asked).toBe(2), WAIT)
+  })
+
+  it('the hub has the folder of each open Project looked at once a minute', async () => {
+    write(root, TICKET, ticket('open'))
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const hub = new WorkflowHub({ claudeHome, env: () => Promise.resolve(env), layout: () => Promise.resolve(fullLayout(root)), run: () => Promise.resolve(EMPTY) })
+    try {
+      await hub.open(root, { id: 1, send: () => undefined })
+      await vi.waitFor(() => expect(timers.mock.calls.filter(([, wait]) => wait === PROJECT_FOLDER_LOOK_MS)).toHaveLength(1), WAIT)
+      expect(PROJECT_FOLDER_LOOK_MS).toBe(60_000)
+    } finally {
+      await hub.closeAll()
+    }
   })
 })
 

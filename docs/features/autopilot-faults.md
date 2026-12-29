@@ -12,11 +12,14 @@ after a stop, and the Fault scenarios that test the recovery. New to the terms: 
 When the Limits refuse a turn of the Wave, the Wave does not end. The run waits until the refused window resets, plus
 2 minutes: the window the refusal names, or else the latest refused window known to worfy. Nothing depends on the 5-hour
 window: on a plan without it the run waits for the 7-day window. If no reset time is known, or the one named has passed and no window is known to be used up, it tries again every 30
-minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
+minutes. It does so too when the reset named has passed and that window is known to have room: it does not wait for another refused
+window then. When only the error text told of such a refusal and the try is refused by its text too, the run waits for the window
+that refuses now. A window with room is never waited for: with no other one the tries go on every 30 minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
 
 When Claude's Limits are reset early or the plan is raised, the wait ends within a minute of the moment worfy learns of it: from an
 answer in any Session, or from its own usage request, which goes every 30 minutes while a window is refused. While another
-window still refuses, the run waits on. A wait on Codex goes to its reset time.
+window still refuses, the run waits on. The wait goes by the account the refused Orchestrator runs under; the Project's account
+cannot be changed while the run goes on, a waiting one too. A wait on Codex goes to its reset time.
 
 With Auto-continue on for the Project, a known reset more than 24 hours away does not stop the run: it waits until that
 reset, for example 3 days for the 7-day window. While the continuation is more than 24 hours away, no turn runs and no

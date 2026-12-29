@@ -38,8 +38,9 @@ const stringMap = z.custom<Record<string, string>>(
  * run takes it out when it stops (worfy-polish ticket 298); absent for every other sender, a person among them.
  * `own`: worfy sent it by itself: it neither goes to another conversation nor back to a person (worfy-polish ticket 568).
  * `wave`: the Epic whose Wave a person sent with "Run wave" it is, for the Binding of the conversation it runs in.
+ * `gateQueue`: it is the text of "Process gate queue", which goes once (worfy-polish ticket 581).
  */
-export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional(), own: z.literal(true).optional(), wave: z.string().min(1).optional() })
+export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional(), own: z.literal(true).optional(), wave: z.string().min(1).optional(), gateQueue: z.literal(true).optional() })
 export type QueuedMessage = z.output<typeof queuedMessageSchema>
 
 /** The messages of a queue a person sent: what a close gives back, and a new Orchestrator Session takes along. */
@@ -221,10 +222,10 @@ export const agentEvent = z.discriminatedUnion('type', [
    * user typed; `attachments`, what went with it, shown without paths or bytes (worfy-ui ticket 28). `own`: worfy goes on
    * with the work the Session has already (its "continue", a message of before a restart given back) or asks for something
    * beside it (to save docs/product), so no person and no Autopilot run sent it now; not for one a person let go with "Send
-   * queued". `update`, beside it: the version of the Update the message is the word of (worfy-polish ticket 462). `wave`: as
-   * in the queue (queuedMessageSchema).
+   * queued". `update`, beside it: the version of the Update the message is the word of (worfy-polish ticket 462). `wave` and
+   * `gateQueue`: as in the queue (queuedMessageSchema).
    */
-  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional(), wave: z.string().optional() }),
+  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional(), wave: z.string().optional(), gateQueue: z.literal(true).optional() }),
   /** The Session's message queue (src/main/agent/queue.ts) changed; the whole queue, oldest first. */
   timed({ type: z.literal('queue'), ...queueSnapshotSchema.shape }),
   /** The model, effort and permission mode the Session now runs with, as worfy set them. */

@@ -151,6 +151,25 @@ describe('the warning', () => {
     expect(told).toHaveLength(5)
   })
 
+  it('an Interrupt takes the warning of its Session back, however full the memory still is; five minutes later it comes anew (worfy-polish ticket 582)', async () => {
+    const { state, told, pass, watch } = watching()
+    state.free = 4
+    await pass(LOW_TICKS)
+    const { sessionId } = told[0]!
+    watch.interrupted('another-session')
+    expect(told).toHaveLength(1)
+    watch.interrupted(sessionId)
+    expect(watch.warning).toBeNull()
+    expect(told).toEqual([expect.anything(), null])
+    // The person wrote «go on» at once: the Session works, and the memory is as full as it was.
+    await pass(AGAIN_MS / WATCH_MS - 1)
+    expect(told).toHaveLength(2)
+    await pass(LIST_MS / WATCH_MS)
+    expect(told).toHaveLength(3)
+    expect(told[2]).toMatchObject({ sessionId })
+    expect(told[2]?.id).not.toBe(told[0]?.id)
+  })
+
   it('that pause is of the Session it named: another one is named at once', async () => {
     const { state, told, pass } = watching()
     state.free = 5
@@ -292,6 +311,18 @@ describe('the numbers of each system', () => {
     expect(processRows('win32', '\r\n')).toEqual([])
   })
 
+  it('the agent of a Session in a folder with a space is named, and so is one it starts again; a program with such a path as an argument is not', () => {
+    const agent = '/Users/user/Library/Application Support/demo/agent-sdk/claude'
+    const rows = [row(10, 1, 3, `${agent} --resume 1`), row(11, 10, 2, `${agent} --version`), row(12, 10, 1, '/opt/tools/git clone work/claude')]
+    expect(usageUnder(rows, [10]).programs).toEqual([{ name: 'claude', count: 2 }, { name: 'another program', count: 1 }])
+  })
+
+  it('the Codex of a Session in a folder with a space is named: its line goes on with a subcommand', () => {
+    const agent = '/Users/user/Library/Application Support/demo/codex'
+    expect(usageUnder([row(10, 1, 3, `${agent} app-server`)], [10]).programs).toEqual([{ name: 'codex', count: 1 }])
+    expect(usageUnder([row(10, 1, 3, `${agent}.exe app-server`)], [10]).programs).toEqual([{ name: 'codex', count: 1 }])
+  })
+
   it('a pid given out again closes no endless circle', () => {
     expect(usageUnder([row(10, 11, 1, 'a'), row(11, 10, 1, 'b')], [10]).usedKb).toBe(2 * GB)
     expect(usageUnder([row(10, 1, 1, 'a')], [99])).toEqual({ usedKb: 0, programs: [] })
@@ -309,7 +340,6 @@ describe('the name of a program', () => {
     ['node -e token=a/SECRET', 'node'],
     ['node server.js', 'node'],
     ['/usr/bin/git -C /repo status', 'git'],
-    ['/Users/user/Library/Application Support/demo/agent-sdk/claude --resume 1', 'claude'],
     ['"C:\\Program Files\\nodejs\\node.exe" "C:\\my repo\\node_modules\\typescript\\bin\\tsc" -p x', 'tsc'],
     ['C:\\Windows\\System32\\cmd.exe /c x', 'cmd'],
     ['(some thing)', 'another program'],
@@ -319,7 +349,28 @@ describe('the name of a program', () => {
     ['/home/user/my own tools/bin/node /repo/node_modules/vitest/vitest.mjs', 'vitest'],
     ['C:\\Program Files\\nodejs\\node.exe C:\\repo\\node_modules\\eslint\\bin\\eslint.js', 'eslint'],
     ['/home/user/my own tools/thing/server --port 1', 'another program'],
-    ['/home/user/my own/claude --resume 1', 'claude'],
+    // An agent by its own path alone, not by an argument; one that may be either is not named.
+    ['/opt/tools/claude --resume 1', 'claude'],
+    ['claude -p x', 'claude'],
+    ['"D:\\my own tools\\bin\\claude.exe" --resume 1', 'claude'],
+    ['node /opt/tools/bin/claude --resume 1', 'claude'],
+    ['node /opt/tools/bin/claude', 'claude'],
+    // A script in `bin` without an extension may be a folder cut at its space.
+    ['node /Users/user/bin/Demo Person/run.js', 'node'],
+    ['node /Users/user/bin/Demo Person.js', 'node'],
+    ['node /Users/user/bin/claude demo/run.js', 'node'],
+    ['git clone https://example.com/demo/claude', 'git'],
+    ['/usr/bin/git clone /srv/demo/claude', 'git'],
+    ['/bin/bash /opt/tools/fetch codex/claude', 'bash'],
+    ['/opt/tools/git clone work/claude', 'another program'],
+    ['/opt/tools/git clone work/bin/claude', 'another program'],
+    // The code of a runtime, and what its script is given, name nothing.
+    ['node -e require("/repo/node_modules/demo/index.js")', 'node'],
+    ['node -p import("/repo/node_modules/demo/index.js")', 'node'],
+    ['node /repo/tools/serve.js --plugin /repo/node_modules/demo/index.js', 'serve'],
+    ['node server.js /repo/node_modules/demo/index.js', 'node'],
+    ['node --require /repo/node_modules/demo/index.js /repo/tools/serve.js', 'serve'],
+    ['node --experimental-vm-modules node_modules/jest/bin/jest.js', 'jest'],
     // Never an argument or the value of an option.
     ['node --eval=fetch("/a/SECRET.js") /b/SECRET.js', 'node'],
     ['python -uc print("/a/SECRET.py")', 'python'],
@@ -341,7 +392,7 @@ describe('the name of a program in a very long line', () => {
   it('is found in a moment: main stands meanwhile', () => {
     const from = performance.now()
     expect(programOf(`node ${'a'.repeat(400_000)}`)).toBe('node')
-    expect(programOf(`node ${'a'.repeat(400_000)} /repo/node_modules/eslint/bin/eslint.js`)).toBe('eslint')
+    expect(programOf(`node /${'a'.repeat(400_000)} b/node_modules/eslint/bin/eslint.js`)).toBe('eslint')
     expect(performance.now() - from).toBeLessThan(ms(2_000))
   })
 })
@@ -389,6 +440,22 @@ describe('the Sessions of the app', () => {
     expect(tasks.stopWork).not.toHaveBeenCalled()
     expect(noteInput).not.toHaveBeenCalled()
     expect(await interruptWork(registry, 'tasks', 3)).toBe(true)
+  })
+
+  it('an Interrupt that ended the work tells the watch, once the work is over; one that ended nothing does not', async () => {
+    const turn = made('turn', { turn: true })
+    let over = () => {}
+    turn.stopWork.mockReturnValue(new Promise((resolve) => (over = resolve)))
+    const watch = { interrupted: vi.fn() }
+    const { registry } = registryOf(turn, made('tasks', { tasks: 2 }), made('idle'))
+    const ending = interruptWork(registry, 'turn', 0, undefined, watch)
+    expect(watch.interrupted).not.toHaveBeenCalled()
+    over()
+    expect(await ending).toBe(true)
+    expect(watch.interrupted).toHaveBeenCalledExactlyOnceWith('turn')
+    await expect(interruptWork(registry, 'tasks', 1, undefined, watch)).rejects.toThrow('2 background tasks')
+    expect(await interruptWork(registry, 'idle', 0, undefined, watch)).toBe(false)
+    expect(watch.interrupted).toHaveBeenCalledTimes(1)
   })
 
   it('Interrupt ends the turn and the background tasks, those of a Session without a turn too', async () => {

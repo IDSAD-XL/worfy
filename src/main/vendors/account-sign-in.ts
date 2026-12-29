@@ -14,6 +14,7 @@ import { app } from 'electron'
 import type { AccountSignInState } from '../../shared/ipc/vendors'
 import type { VendorAccount } from '../../shared/vendors/account'
 import { dataRoot } from '../storage/paths'
+import { codexEnv } from '../storage/vendor-homes'
 import { assistDir } from '../terminal-ai/options'
 import { claudeSignedIn, claudeSignInOf } from './claude/account'
 import { claudeAccountInfo, type ClaudeAccountInfo } from './claude/account-folder'
@@ -31,12 +32,12 @@ export function codexSignInState(answer: GetAccountResponse): AccountSignInState
   return { signedIn: connection.signedIn, signIn: codexSignInOf(answer), plan: connection.plan }
 }
 
-/** `account/read` of Codex in the folder `folder` (CODEX_HOME). */
+/** `account/read` of Codex in the folder `folder` (CODEX_HOME); null: the first account's (codexEnv). */
 async function codexAccountRead(folder: string | null): Promise<GetAccountResponse> {
   const cwd = assistDir(dataRoot())
   mkdirSync(cwd, { recursive: true })
   const runtime = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }
-  const env = folder === null ? process.env : { ...process.env, CODEX_HOME: folder }
+  const env = folder === null ? await codexEnv() : { ...process.env, CODEX_HOME: folder }
   const start = codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd, env })
   return withCodex(start, undefined, (ask) => ask.request<GetAccountResponse>('account/read', { refreshToken: false }, CODEX_ASK_TIMEOUT_MS))
 }

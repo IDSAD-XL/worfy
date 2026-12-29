@@ -87,6 +87,8 @@ interface Options {
   codexScript?: string
   /** What the Codex home knows of the Project's threads. */
   codexThreads?: KnownSessions['history']
+  /** Where a thread it lacks may be. */
+  codexElsewhere?: string
   vendorRefusal?: (vendor: VendorId) => Promise<string | null>
 }
 
@@ -131,7 +133,7 @@ function harness(options: Options = {}) {
     // As the app reads it (app-node-sessions.ts): the Project's settings.json.
     defaultVendor: () => readProjectSettings(dataDir, 'plugin').defaultVendor,
     ...(options.vendorRefusal === undefined ? {} : { vendorRefusal: options.vendorRefusal }),
-    vendorSessions: (vendor) => Promise.resolve(vendor === 'codex' ? { live: [], history: options.codexThreads ?? [] } : { live: [], history: [] }),
+    vendorSessions: (vendor) => Promise.resolve(vendor === 'codex' ? { live: [], history: options.codexThreads ?? [], elsewhere: options.codexElsewhere } : { live: [], history: [] }),
     registry,
     settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
     claude: () => Promise.resolve({ live: [], history: [] }),
@@ -227,8 +229,13 @@ describe('the Vendor of a Session Node', () => {
   it('a Codex thread its Vendor does not know is refused by the rule of Resume, and nothing starts', async () => {
     savedLayout([{ id: 'codex-1', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'codex', sessionId: THREAD } }])
     const h = harness({ codexThreads: [] })
-    await expect(h.sessions.start(PROJECT, 'codex-1')).rejects.toThrow('No transcript of this Session')
+    await expect(h.sessions.start(PROJECT, 'codex-1')).rejects.toThrow(/No transcript of this Session$/)
     expect(h.asked).toEqual([])
+    // It may be in the folder Codex ran in before (worfy-polish ticket 586): the refusal names both.
+    const elsewhere = 'Codex looked in ~/codex-work; older conversations are in ~/.codex'
+    const moved = harness({ codexThreads: [], codexElsewhere: elsewhere })
+    await expect(moved.sessions.start(PROJECT, 'codex-1')).rejects.toThrow(`No transcript of this Session. ${elsewhere}`)
+    expect(moved.asked).toEqual([])
   })
 
   it('a Vendor this build does not run is refused with the reason: on New session before any Node, on a saved Node before any start', async () => {

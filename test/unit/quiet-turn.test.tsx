@@ -170,6 +170,38 @@ describe('the hint line of a quiet turn (worfy-stuck-agents ticket 06)', () => {
     expect(screen.getByTestId('quiet-turn-reason').textContent).toContain('An unattended Session is not restarted from here')
   })
 
+  // worfy-polish ticket 582: Restart is not offered where main would refuse it.
+  describe('Restart by what main says of it', () => {
+    const answers = (more: object) => {
+      main.answers['agent.controls'] = () => ({ ok: true, value: { settings: { model: null, effort: null, permissionMode: 'default' }, queue: { items: [], paused: false }, quietSince: null, ...more } })
+    }
+    const restart = () => screen.queryByRole('button', { name: 'Restart' })
+
+    it('is not there for a Session main does not restart, and comes back within a minute once it does', async () => {
+      answers({ backgroundTasks: [], restarts: false })
+      await mount(busy, quiet(14))
+      expect(restart()).toBeNull()
+      expect(screen.getByRole('button', { name: 'Interrupt' })).toBeTruthy()
+      answers({ backgroundTasks: [], restarts: true })
+      await act(() => vi.advanceTimersByTimeAsync(MIN))
+      expect(restart()).toBeTruthy()
+    })
+
+    it('is there while background agents work, when main restarts with the yes to them', async () => {
+      answers({ backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }], restarts: true })
+      await mount(busy, quiet(14))
+      expect(restart()).toBeTruthy()
+    })
+
+    it('of an older worfy, which knows no such yes, is there only while nothing works in the background', async () => {
+      answers({})
+      await mount(busy, { type: 'background_tasks', tasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }] }, quiet(14))
+      expect(restart()).toBeNull()
+      await accept({ type: 'background_tasks', tasks: [] })
+      expect(restart()).toBeTruthy()
+    })
+  })
+
   // worfy-polish ticket 561: both buttons end the background agents of the Session, so both ask while any works.
   describe.each([
     ['Interrupt', 'agent.interrupt', {}],
@@ -220,7 +252,7 @@ describe('the hint line of a quiet turn (worfy-stuck-agents ticket 06)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
     await settle()
-    expect(main.calls).toEqual([])
+    expect(main.calls.filter(({ channel }) => channel !== 'agent.controls')).toEqual([])
   })
 
   it('stands on the hint line', async () => {

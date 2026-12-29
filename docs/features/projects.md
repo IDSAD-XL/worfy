@@ -344,12 +344,12 @@ answer:
 |---|---|
 | No Profile: exit code 3, no script, a Harness older than Silent mode | Full mode, with the Project root as the Workflow folder and the Tickets in `<root>/.scratch` |
 | The call failed: another exit code, a timeout, output of the wrong shape | The mode is unknown. In place of the Tickets worfy shows "worfy could not ask the Harness where the workflow of this Project lives:" and the first three lines of the reason. It asks again after 10, 30 and 60 seconds, then every 5 minutes, and needs no restart. HANDOFF and the ADRs are read from the Project root meanwhile |
-| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
+| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask, at most a minute later, reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
 
 Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
 
-**A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. The next read
-says `Project folder not found:` and the path, and worfy looks for the folder every 2 seconds. When it is back, the Project
+**A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. Within a minute
+worfy says `Project folder not found:` and the path, also when the folder was moved as a whole, and looks for the folder every 2 seconds. When it is back, the Project
 is read, and in Full mode the branches are followed again. A folder that comes back by copying may be there before its
 repository is whole: worfy then shows the Tickets of the folder and asks git again after 2, 4, 8 seconds and so on, at most
 5 minutes apart. Once git names the repository, the Project is read from it. A folder that was in no repository is not
@@ -646,7 +646,12 @@ holds worfy up. Removing the Project from the list does not end its pause.
   with Save. While an Autopilot run of the Project goes on, the field says so and offers "Stop run"; the account changes
   only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
-  "Stop Sessions and change" stops exactly those, then writes the account; a stopped Orchestrator does not start again by
+  "Stop Sessions and change" stops exactly those, then writes the account. Your messages in their queues go back to the
+  fields of their Nodes, in their order and with their files, as Close of a Session Node does ([Sessions](sessions.md)); the list says so, for example
+  "Orchestrator: 2 queued messages go back to its field". They are in the fields at once; the account changes when the Sessions
+  have ended, which can take several seconds. A window closed or reloaded in those seconds leaves the Sessions stopped and
+  the account as it was: change it again. A change that would lose them is refused and stops nothing: from an
+  older window, from Assistant, or with messages in a Session on no Node. A stopped Orchestrator does not start again by
   itself: a message in its Session view starts it, and its next start uses the new account. The Limits a Claude Code Session reports count for the account
   it was started under, whatever the Project names by then. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. An account
@@ -892,7 +897,9 @@ it is refused.
 - `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
   `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account, which `vendors.addAccount`
   (`src/main/ipc/vendors.ts`) runs after each add; `projectsUsingAccount`, the Projects Remove of an account names.
-  `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
+  `src/main/ipc/project-accounts.ts`: its channels, the names of the running Sessions and their queues, which
+  `src/main/agent/returned-queue.ts` takes out for the window. `projects.accounts.set` answers `stopped` with the messages
+  before the Sessions have ended; the window calls it again, and that call waits for them and writes the account.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;

@@ -154,13 +154,13 @@ function dataFolderUsable(): boolean {
 function start(): void {
   // worfy's own log (worfy-insights ticket 01), before anything else of the start prints: the data folder is usable and
   // this process alone runs over it. The labelled warnings and errors of main, what it did not catch and the errors of
-  // the windows go to <data folder>/diagnostics/app.log; nothing is sent anywhere. The quit only writes the counts: the
+  // the windows go to <data folder>/diagnostics/app.log, which stays on this computer. The quit only writes the counts: the
   // log stays on for what the later steps of the quit print.
   const { log } = openAppLog({ dir: diagnosticsDir() })
   app.on('will-quit', () => log.flush())
 
   // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
-  // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log; nothing is sent anywhere.
+  // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log, which stays on this computer.
   app.on('will-quit', startAppWatchdog(diagnosticsDir()))
 
   // True once the startup below has created the first window.
@@ -278,8 +278,8 @@ function start(): void {
         // the app's link once it has started.
         app.on('will-quit', followAppLinkPauses(onAppLinkStart, appLinkService))
       })
-      // The daily Report of worfy's own errors (worfy-insights ticket 02, ADR-0130): counted on this computer only, and
-      // only with the address of a server in WORFY_INSIGHTS_URL. Not a startup step: worfy runs without it.
+      // The daily Report of worfy's own errors (worfy-insights tickets 02 and 05, ADR-0130): counted and sent only with the
+      // address of a server, and only once the person was told. Not a startup step: worfy runs without it.
       try {
         app.on('will-quit', startInsights())
       } catch (error) {

@@ -2,11 +2,11 @@
 // (src/main/assistant/summary/), the moment it holds for, and what is wrong with it when it could not be written anew. The
 // whole text is marked «Updating…» as soon as something changed (owner, 2026-12-24), never a paragraph of it.
 //
-// The text has a heading per feature, a coloured label at the start of a line and bold words, and nothing more
+// The text has a part per Project (ticket 589), a heading per feature, a coloured label at the start of a line and bold words, and nothing more
 // (summary-marks.ts, ticket 516): no link, picture, HTML, code or command of it works. It was written from texts of
 // Sessions, Tickets and strangers, so the rest of it is only words.
 import { Fragment, useEffect, useRef, type ReactElement } from 'react'
-import { summaryBlocks, type SummaryBlock, type SummaryLabel, type SummaryWords } from '../../shared/assistant/summary-marks'
+import { summaryParts, type SummaryBlock, type SummaryLabel, type SummaryWords } from '../../shared/assistant/summary-marks'
 import type { AssistantView, SummaryProblem } from '../../shared/assistant/window'
 import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Chip, type Status } from '../theme/Chip'
@@ -25,18 +25,44 @@ const LABELS: Readonly<Record<SummaryLabel, { variant: Status; word: string }>> 
 /* The text is replaced whole: no part of it has a name of its own, so each is known by its place. */
 const words = (of: readonly SummaryWords[]): ReactElement[] => of.map(({ text, bold }, index) => (bold ? <strong key={index}>{text}</strong> : <Fragment key={index}>{text}</Fragment>))
 
-function Block({ block }: { block: SummaryBlock }): ReactElement {
-  if (block.kind === 'heading') return <h5>{words(block.words)}</h5>
+/** `under`: it stands under the name of a Project, so its heading is one level lower. */
+function Block({ block, under }: { block: SummaryBlock; under: boolean }): ReactElement {
+  if (block.kind === 'heading') return under ? <h6>{words(block.words)}</h6> : <h5>{words(block.words)}</h5>
   if (block.kind === 'paragraph') return <p>{words(block.words)}</p>
   return (
     <ul>
       {block.lines.map((line, index) => (
         <li key={index}>
-          <Chip variant={LABELS[line.label].variant} label={LABELS[line.label].word} icon={null} /> {words(line.words)}
+          {line.label === null ? null : (
+            <>
+              <Chip variant={LABELS[line.label].variant} label={LABELS[line.label].word} icon={null} />{' '}
+            </>
+          )}
+          {words(line.words)}
         </li>
       ))}
     </ul>
   )
+}
+
+/** Each Project has its name, and a line parts two; `only`: worfy has one Project, whose name says nothing. */
+function Parts({ text, only }: { text: string; only: boolean }): ReactElement[] {
+  const parts = summaryParts(text)
+  // What is of no Project has a name of its own beside the only one.
+  const named = !only || parts.filter((part) => part.name !== null).length > 1
+  return parts.map(({ name, blocks }, index) => {
+    const under = named && name !== null
+    return (
+      <Fragment key={index}>
+        {/* Only seen: the headings tell a screen reader where a Project begins. */}
+        {under && index > 0 && parts[index - 1]!.name !== null ? <hr aria-hidden="true" /> : null}
+        {under ? <h5 className="w-asst-now__project">{name}</h5> : null}
+        {blocks.map((block, at) => (
+          <Block key={at} block={block} under={under} />
+        ))}
+      </Fragment>
+    )
+  })
 }
 
 function reasonText(problem: SummaryProblem): string {
@@ -72,7 +98,8 @@ function useShown(): void {
   }, [inFront])
 }
 
-export function SummaryText({ text }: { text: AssistantView['summary']['text'] }): ReactElement {
+/** `projects`: how many Projects worfy has. */
+export function SummaryText({ text, projects }: { text: AssistantView['summary']['text']; projects: number }): ReactElement {
   useShown()
   const card = useRef<HTMLDivElement>(null)
   const update = useActs('summary')(() => void updateSummary())
@@ -125,9 +152,7 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
       ) : (
         <>
           <div className="w-asst-now__text">
-            {summaryBlocks(shown.text).map((block, index) => (
-              <Block key={index} block={block} />
-            ))}
+            <Parts text={shown.text} only={projects === 1} />
           </div>
           <div className="w-asst-now__foot">
             <span className="w-asst-now__moment">As of {momentText(shown.at)}</span>

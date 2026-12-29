@@ -117,7 +117,7 @@ describe('the lines of a merged pull request', () => {
     expect(await isRebased(runner, shop, rebased, head)).toBe(true)
     const pull = { number: 1, state: 'MERGED', branch: 'sale/01', headSha: head, mergeCommit: rebased, mergedAt: '2026-12-28T11:00:00Z', baseBranch: 'main', url: 'https://github.com/example/shop/pull/1' } as TrackedPull
     const merged = new Merged({ folder: join(root, 'insights'), projects: () => [{ id: 'shop-1a2b3c4d', path: shop }], repositories: () => Promise.resolve([{ folder: shop, pulls: [pull], main: () => Promise.resolve('main') }]), gathering: () => Promise.resolve(new Set<string>()), branches: () => Promise.resolve(new Map([['sale/01', true]])), git: runner, failed: () => undefined })
-    await merged.count(['2026-12-28'])
+    await merged.count(['2026-12-28'], 0)
     expect(readFileSync(join(root, 'insights', 'merged.json'), 'utf8')).toContain('"rebased":true')
     // The head is not here: nothing says so.
     expect(await isRebased(runner, shop, rebased, 'a'.repeat(40))).toBe(false)
@@ -222,11 +222,11 @@ describe('the merged lines of the app', () => {
     const merged = appMergedLines(folder, () => projects.list())
 
     // GitHub was not asked yet, and is not asked for this.
-    expect(await merged.count(['2026-12-28'])).toBe(false)
+    expect(await merged.count(['2026-12-28'], 0)).toBe(false)
     expect(run).not.toHaveBeenCalled()
     const { pulls } = await tracker.read(shop, [])
     expect(pulls.map(({ number }: TrackedPull) => number)).toEqual([2, 1, 3])
-    expect(await merged.count(['2026-12-28'])).toBe(true)
+    expect(await merged.count(['2026-12-28'], 0)).toBe(true)
     expect(run).toHaveBeenCalledOnce()
     expect(merged.of('2026-12-28')).toEqual({ ...WHOLE, branches: 1, tickets: 1 })
     const written = readFileSync(join(folder, 'merged.json'), 'utf8')
@@ -252,7 +252,7 @@ describe('the merged lines of the app', () => {
     heard.tracker = tracker
     await tracker.read(shop, [])
     const counted = appMergedLines(join(root, 'data', 'insights'), () => projects.list())
-    expect(await counted.count(['2026-12-28'])).toBe(true)
+    expect(await counted.count(['2026-12-28'], 0)).toBe(true)
     expect(counted.of('2026-12-28')).toEqual({ added: lines(0, 0, 0), deleted: lines(2, 0, 0), branches: 1, tickets: 0 })
   })
 })

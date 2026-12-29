@@ -34,6 +34,7 @@ const INDEX_HTML = join(tmpdir(), 'worfy', 'index.html')
 const [FIRST, SECOND] = (RECORDED['turns'] as Json[]).slice(0, 2) as [Json, Json]
 const ANSWER = 'Capture project'
 const NEXT_ANSWER = 'Hello!'
+const ELSEWHERE = 'Codex looked in ~/codex-work; older conversations are in ~/.codex'
 
 let root: string
 /** The thread as Codex has it now, and what its list says. */
@@ -42,6 +43,8 @@ let updatedAt: number
 /** The list Codex gives waits here while it is set. */
 let codexStarts: Promise<void> | null
 let readFails: boolean
+/** Codex runs in another folder, where the thread is not. */
+let looksElsewhere: boolean
 let transcriptAsks: number
 let codexReads: number
 let turnAsks: number
@@ -57,6 +60,7 @@ beforeEach(async () => {
   updatedAt = (RECORDED['updatedAt'] as number) * 1000
   codexStarts = null
   readFails = false
+  looksElsewhere = false
   transcriptAsks = 0
   codexReads = 0
   turnAsks = 0
@@ -70,7 +74,7 @@ beforeEach(async () => {
   const history = {
     list: async () => {
       await codexStarts
-      return [{ id: SESSION, cwd: root, title: 'Plan it', updatedAt, origin: 'external' }]
+      return looksElsewhere ? [] : [{ id: SESSION, cwd: root, title: 'Plan it', updatedAt, origin: 'external' }]
     },
     read: async () => {
       codexReads += 1
@@ -78,7 +82,7 @@ beforeEach(async () => {
       return codexHistory['codexTranscript'](thread())
     },
   }
-  const codex = new canvas['CodexSessionsOnCanvas']({ history, roots: async (at: string) => [at] })
+  const codex = new canvas['CodexSessionsOnCanvas']({ history, roots: async (at: string) => [at], elsewhere: async () => (looksElsewhere ? ELSEWHERE : null) })
   const registry = {
     watch: async () => ({ ready: Promise.resolve(), close: async () => undefined }),
     sessions: async () => ({ live: [], history: [] }),
@@ -103,7 +107,7 @@ beforeEach(async () => {
   const rest: Json = {
     'projects.list': { projects: [{ id: PROJECT, name: 'alpha', path: root, branch: 'main' }], activeId: PROJECT, revision: 1 },
     'linked.state': { machines: [] },
-    'layout.get': { projectId: PROJECT, layout: { nodes: [{ id: NODE, kind: 'session', x: 0, y: 0, w: 340, h: 220, hidden: false, locked: false, pinned: false, data: { origin: 'external', vendor: 'codex', sessionId: SESSION } }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
+    'layout.get': { projectId: PROJECT, layout: { nodes: [{ id: NODE, kind: 'session', x: 0, y: 0, w: 340, h: 220, hidden: false, locked: false, pinned: false, data: { get origin() { return looksElsewhere ? 'worfy' : 'external' }, vendor: 'codex', sessionId: SESSION } }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
     'sessions.views': { views: [] },
     'orchestrator.view': { view: null },
   }
@@ -157,6 +161,14 @@ describe('the open chat of a Codex Session', () => {
     expect(screen.queryByTestId('session-transcript-missing')).toBeNull()
     expect(screen.getByText(ANSWER, { exact: false })).toBeTruthy()
     expect(codexReads).toBe(1)
+  })
+
+  it('of a thread Codex does not have where it looks now says where it looked, and where older ones are', async () => {
+    looksElsewhere = true
+    await openChat()
+    await pass(CODEX_LOADING_RETRY_MS)
+    await pass()
+    expect(screen.getByTestId('session-transcript-missing').textContent).toBe(`No transcript of this Session. ${ELSEWHERE}`)
   })
 
   it('shows the turn a terminal added since', async () => {

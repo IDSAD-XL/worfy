@@ -534,7 +534,8 @@ this version, the table counts as an old one.
   Canvas with its notes and the titles of its Nodes and Cards, but not the name of a Session on its Node, and the
   Project's settings: the person put them there, and the Linked machine shows and edits the same Canvas. The draft of a
   Profile, which a one-shot request of worfy's wrote: no Session holds it. The file of a Code story in the Project, as its
-  other files; a story made by the button and the answers about any story show placeholders there. On the Work track the titles of
+  other files; a story made by the button and the answers about any story show placeholders there, and so does the title of a
+  story made by the button in [Results and the Library](results.md), with the same placeholders. On the Work track the titles of
   runs, pull requests, gates and Tickets.
 - **A text cut before it was saved.** The journal of a run keeps the first part of a long text, and an Assistant's item
   saved by an earlier version of worfy keeps one line. Half of a value at the cut is no longer known as that value.

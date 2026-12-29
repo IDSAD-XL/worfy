@@ -1,7 +1,7 @@
 // The main-thread watchdog (worfy-perf ticket 03): every block of the main process's thread longer than 200 ms
 // becomes one line of a local log in worfy's data folder (ADR 0005) — its time, the label of the task that held the
-// thread, and its length in ms. Nothing is ever sent anywhere. Settings → Diagnostics counts the lines by day
-// (src/main/ipc/diagnostics.ts).
+// thread, and its length in ms. The log stays on this computer; the daily Report (src/main/insights/) has only how often a
+// label held the thread and for how long. Settings → Diagnostics counts the lines by day (src/main/ipc/diagnostics.ts).
 //
 // Labels. A task is named by running it in runLabelled() / labelled(): the IPC wrapper of src/main/ipc/index.ts
 // names each call by its channel, and the timers and the file watcher of the spec's load sources name themselves.

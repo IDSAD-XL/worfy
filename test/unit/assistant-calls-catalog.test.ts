@@ -209,6 +209,8 @@ describe('the lists of the chat', () => {
     expect(withoutYes('integrations.remove', { id: 'a', confirmed: true })).toEqual({ id: 'a' })
     expect(withoutYes('vendors.removeAccount', { accountId: 'a', confirmed: true })).toEqual({ accountId: 'a', confirmed: false })
     expect(withoutYes('vendors.removeAccount', { accountId: 'a' })).toEqual({ accountId: 'a', confirmed: false })
+    // Without the field the handler would take the call for one of a window, which has asked already.
+    expect(withoutYes('agent.interrupt', { sessionId: 'a', endTasks: 9 })).toEqual({ sessionId: 'a', endTasks: 0 })
     expect(withoutYes('schedules.pause', { id: 'a', confirmed: true })).toEqual({ id: 'a', confirmed: true })
     const [found] = (await catalog.find('vendors.removeAccount')).results
     expect(found?.input).toMatchObject({ properties: { accountId: {} }, required: ['accountId'] })

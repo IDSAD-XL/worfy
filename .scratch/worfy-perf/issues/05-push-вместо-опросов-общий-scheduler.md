@@ -146,10 +146,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - [ ] Общий сценарий budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; e2e кадров — кадр
       ≤ 16 ms (пороги CI — по «Итог» Ticket-ов 01 и 02); числа до и после — в «Итог».
   - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
-- [ ] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
+- [x] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
       и на бейджи проверок → Должно быть: Subagent-ы и их статусы появляются и меняются как раньше, бейджи проверок
       обновляются, worfy не замирает.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46903823652/job/143551436939 · ci - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 

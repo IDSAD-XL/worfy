@@ -69,8 +69,9 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 - [ ] Feature page en и ru, ADR-0108 Amendment; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный
       на head PR, включая Windows verdict.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46242257527/job/141293245688 · ci - · 3ff6b6d118526884d57d87621f6464251d9673dc
-- [ ] (вручную, после обновления Stable copy) Обновление во время Wave: Wave дошла до конца, worfy перезапустился,
+- [x] (вручную, после обновления Stable copy) Обновление во время Wave: Wave дошла до конца, worfy перезапустился,
       следующая Wave началась без слова владельца — Ticket 11.
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Итог
 

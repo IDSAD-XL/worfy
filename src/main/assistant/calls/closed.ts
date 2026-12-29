@@ -53,6 +53,10 @@ export const CLOSED: readonly ClosedGroup[] = [
     ],
   },
   {
+    reason: 'whether worfy sends its daily reports is decided by the user, with the switch in Settings -> Diagnostics',
+    channels: ['insights.turn'],
+  },
+  {
     reason: 'two Machines of a pair, or a Machine and its link, use it between themselves; name the Machine in `machine` of worfy_call instead',
     channels: ['assistantHome.', 'linked.invoke', 'linked.open', 'link.ping'],
   },
@@ -71,6 +75,8 @@ export const CLOSED: readonly ClosedGroup[] = [
       'diagnostics.windowError',
       'epic.pdf.open',
       'epic.pdf.close',
+      'insights.tell',
+      'insights.told',
       'memory.open',
       'memory.close',
       'menu.ready',

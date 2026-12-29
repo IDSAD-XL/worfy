@@ -40,20 +40,22 @@ export interface ResumeInput {
    * first account's); undefined when there is no transcript.
    */
   recorded: { cwd?: string | undefined; account?: string | undefined } | undefined
+  /** Where the transcript may be when there is none, for the person (olderCodexThreads); absent: nothing to say. */
+  elsewhere?: string | undefined
   /** Whether a folder exists; a failing check counts as no. */
   isDirectory(path: string): Promise<boolean>
   /** The check of the account; absent: not checked. */
   account?: AccountCheck | undefined
 }
 
-const refuse = (reason: ResumeRefusal): ResumeVerdict => ({ resumable: false, reason, label: RESUME_LABELS[reason] })
+const refuse = (reason: ResumeRefusal, more?: string): ResumeVerdict => ({ resumable: false, reason, label: more === undefined ? RESUME_LABELS[reason] : `${RESUME_LABELS[reason]}. ${more}` })
 
 export async function resumeVerdict(input: ResumeInput): Promise<ResumeVerdict> {
   const { sessionId } = input
   if (new Set(input.running).has(sessionId)) return refuse('open')
   const process = input.live.find((live) => live.sessionId === sessionId)
   if (process !== undefined) return refuse(process.entrypoint === 'claude-desktop' ? 'desktop' : 'running')
-  if (input.recorded === undefined) return refuse('unknown')
+  if (input.recorded === undefined) return refuse('unknown', input.elsewhere)
   if (input.account !== undefined && !sameSessionAccount(sessionAccountOfRecord(input.account.session, input.recorded), input.account.project, input.account.vendor)) {
     return refuse('account')
   }

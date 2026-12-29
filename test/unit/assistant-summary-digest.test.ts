@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenRequestEvent } from '../../src/shared/agent/events'
+import type { AttentionEvent } from '../../src/shared/assistant/attention'
+import { autopilotAttention, workflowAttention } from '../../src/main/assistant/core/sources'
 import { DIGEST_MAX, DIGEST_TEXT_MAX, LOOK_BACK_MS, marksChanged } from '../../src/main/assistant/summary/digest'
 import { languageName, reportsLanguage, summaryInstructions } from '../../src/main/assistant/summary/instructions'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS } from '../../src/main/assistant/summary/teller'
@@ -328,6 +330,99 @@ describe('what the records say', () => {
     w.event('s1', ends())
     const { records } = await asked(w)
     expect(records).toContainEqual(expect.objectContaining({ kind: 'session', state: 'waits for the person', questions: ['Which cache?'], then_the_agent_said: 'The reviewers work' }))
+  })
+
+  describe('an item that asks nothing of the person (worfy-polish 589)', () => {
+    /** The items the attention core gets, as the sources make them. */
+    const itemsOf = (feed: (core: Parameters<typeof workflowAttention>[0]) => void): SummaryWorld['items'] => {
+      const events: AttentionEvent[] = []
+      feed({ batch: (work: () => void) => work(), ingest: (event: AttentionEvent) => void events.push(event), resolve: () => undefined } as unknown as Parameters<typeof workflowAttention>[0])
+      return events.map(({ source, id, kind, subject, text, stopReason }) => waits({ source, id, kind, subject, text, ...(stopReason === undefined ? {} : { stopReason }) }))
+    }
+    const blocked = (num: number, blockedReason: string, by: string | null) => ({ epic: 'login', num, title: `Ticket ${num}`, state: 'blocked', statusAt: new Date(NIGHT - HOUR).toISOString(), blockedReason, waits: by })
+    const tickets = (...of: ReturnType<typeof blocked>[]) => itemsOf((core) => workflowAttention(core, SHOP.id, { tickets: of } as unknown as Parameters<typeof workflowAttention>[2]))
+
+    it('a blocked Ticket waits for the person only when its Waits line names one: a declined one, its pull request closed, does not', async () => {
+      const w = await world()
+      w.items.push(...tickets(blocked(1, 'Declined by the owner, the pull request is closed', null), blocked(2, 'Measured again in a week', 'agent'), blocked(3, 'Which store keeps the carts?', 'owner')))
+      const { records } = await asked(w)
+      expect(records.filter((each) => each.kind === 'waits for the person').map((each) => each.text)).toEqual(['Which store keeps the carts?'])
+      expect(records.filter((each) => each.kind === 'blocked ticket that asks nothing of the person')).toEqual([
+        expect.objectContaining({ project: SHOP.name, text: 'Declined by the owner, the pull request is closed' }),
+        expect.objectContaining({ project: SHOP.name, text: 'Measured again in a week' }),
+      ])
+    })
+
+    it('goes after what waits and what is in work', async () => {
+      const w = await world()
+      w.items.push(...tickets(blocked(1, 'Declined by the owner', null)), waits({ id: 'mine', startedAt: NIGHT - 5 * HOUR }))
+      w.session('s1')
+      w.event('s1', turns('busy'))
+      w.event('s1', prompt('Work on the cart'))
+      const { records } = await asked(w)
+      expect(records.map((each) => each.kind)).toEqual(['now', 'waits for the person', 'session', 'blocked ticket that asks nothing of the person'])
+    })
+
+    const stopped = (run: string, reason: string) => ({ kind: 'run-stopped', run, reason, epic: 'cart', project: SHOP.id, at: new Date(NIGHT - HOUR).toISOString() }) as unknown as Parameters<typeof autopilotAttention>[1]
+    const runs = (...of: ReturnType<typeof stopped>[]) => itemsOf((core) => of.forEach((line) => autopilotAttention(core, line)))
+
+    it('a Run that did every Ticket is finished; one that stopped before that waits', async () => {
+      const w = await world()
+      w.items.push(...runs(stopped('run-1', 'tickets-done'), stopped('run-2', 'main-red')))
+      const { records } = await asked(w)
+      expect(records.map((each) => [each.kind, each.text]).slice(1)).toEqual([
+        ['waits for the person', expect.stringContaining('main was red')],
+        ['finished autopilot run that asks nothing of the person', expect.stringContaining('every Ticket of the Run is done')],
+      ])
+    })
+
+    it.each(['user-stop', 'user-force-stop', 'start-cancelled', 'discarded'])('a Run the person ended themselves (%s) does not wait for them', async (reason) => {
+      const w = await world()
+      w.items.push(...runs(stopped('run-1', reason)), waits({ id: 'mine' }))
+      const { records } = await asked(w)
+      expect(records.map((each) => each.kind)).toEqual(['now', 'waits for the person', 'autopilot run the person stopped, that asks nothing of the person'])
+    })
+
+    it('many of them leave every item that waits in the digest, and take the room that is left', async () => {
+      const long = 'Long words of a reason. '.repeat(30)
+      const w = await world()
+      for (let n = 0; n < 25; n++) w.items.push(waits({ id: `m${n}`, source: 'health', kind: 'check-failed', text: `${n} ${long}` }))
+      const kinds = async (): Promise<string[]> => (await asked(w)).records.map((each) => String(each.kind))
+      const alone = (await kinds()).filter((kind) => kind === 'waits for the person').length
+      expect(alone).toBe(25)
+      await w.asked[0]!.answer('Much waits.')
+      w.items.push(...tickets(...Array.from({ length: 40 }, (_, n) => blocked(n + 1, `${n} ${long}`, null))))
+      w.teller.again()
+      await vi.advanceTimersByTimeAsync(0)
+      const { digest, records } = w.asked[1]!
+      const count = (kind: string): number => records.filter((each) => each.kind === kind).length
+      expect(count('waits for the person')).toBe(25)
+      expect(count('blocked ticket that asks nothing of the person')).toBeGreaterThan(0)
+      expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX)
+    })
+
+    it('alone they make no request and no text, and one more of them is no news', async () => {
+      const w = await world()
+      w.items.push(...tickets(blocked(1, 'Declined by the owner', null)), ...runs(stopped('run-1', 'user-stop')))
+      w.teller.open('window')
+      await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+      expect(w.asked).toEqual([])
+      expect(w.teller.view()).toEqual({ shown: null, writing: false, problem: null })
+      w.items.push(waits({ id: 'mine' }))
+      w.changed()
+      await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+      await w.asked[0]!.answer('One thing waits.')
+      w.items.push(...tickets(blocked(2, 'Declined too', null)))
+      w.changed()
+      await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+      expect(w.asked).toHaveLength(1)
+      // What waited is gone: the text goes with it.
+      w.items.splice(w.items.findIndex((each) => each.id === 'mine'), 1)
+      w.changed()
+      await vi.advanceTimersByTimeAsync(SUMMARY_EVERY_MS)
+      expect(w.asked).toHaveLength(1)
+      expect(w.teller.view().shown).toBeNull()
+    })
   })
 
   it('a stopped Run an item tells of is not told twice', async () => {

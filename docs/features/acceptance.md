@@ -60,7 +60,7 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
 **When the Tickets of a Project could not be read** (`epic-status` failed or took too long), its checks of the last good
 read stay, with their decisions, until the next good read, and a line above the groups says so with the reason: "The last
 read of the Tickets of <Project> failed, so its checks may be out of date: …". The line comes too when the folder of the
-Project was moved or its disk went, within a minute: "… Project folder not found: <path>"; it goes once the folder is back.
+Project was moved, within a minute: "… Project folder not found: <path>"; it goes once the folder is back.
 A Project whose Tickets were never read well since worfy started is named there as "The Tickets of <Project> could not be
 read: …". With either line "No check waits for you" is not said. The Acceptance section of the sidebar has a short line for
 the same Projects, with the reason in its tooltip, and then no "Nothing to check".

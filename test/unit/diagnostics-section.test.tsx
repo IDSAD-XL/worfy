@@ -4,9 +4,10 @@
 // "Open log folder", which asks main to open the folder; and "Record CPU profile", which records, can be stopped, and
 // says where the files went without naming them.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { BlockDay, RecentLine } from '../../src/shared/ipc/diagnostics'
+import { ms } from '../time-scale'
 
 let calls: string[]
 
@@ -25,7 +26,7 @@ function preload(blocks: IpcResult<Blocks>, open: IpcResult<void> = { ok: true, 
   const full = blocks.ok ? { ok: true, value: { rendererDays: [], recent: [], ...blocks.value } } : blocks
   const bridge: WorfyBridge = {
     invoke: (channel) => {
-      calls.push(channel)
+      if (channel.startsWith('diagnostics.')) calls.push(channel)
       if (channel === 'diagnostics.blocks') return Promise.resolve(full as never)
       if (channel === 'diagnostics.openFolder') return Promise.resolve(open as never)
       if (channel === 'diagnostics.cpuProfile') return (profileAnswers.shift() ?? (() => Promise.resolve({ ok: true, value: { saved: 2 } })))() as never
@@ -44,6 +45,9 @@ async function mount() {
   render(<DiagnosticsSection />)
   await settle()
 }
+
+// The first import takes seconds on a busy computer: not at the cost of a test.
+beforeAll(() => import('../../src/renderer/settings/DiagnosticsSection'), ms(120_000))
 
 beforeEach(() => {
   vi.resetModules()

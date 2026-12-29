@@ -235,8 +235,10 @@ process takes no message by itself, and what was in the queue stays held; a mess
 new process once it is up, or after the held ones. While background tasks of the Session live, both buttons ask first, as
 every Interrupt does (see **Interrupt** below). When more of them live by then than the question named, Restart does
 nothing, and the line shows the reason instead of its text: `2 background tasks of this Session are still running, and a
-Restart would end them. Try again once they finish.` Restart is refused for an
-unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
+Restart would end them. Try again once they finish.` worfy refuses a Restart of an
+unattended Session (an Autopilot run decides about it) and of one that Autopilot's Stop halted, so the line has no Restart there;
+once you take the Session over, it is back within a minute. An older worfy on a Linked machine refuses it whenever a background
+task lives, whatever you agreed to: from what its answers and events tell, the line has no Restart then either. Nothing restarts or
 interrupts a quiet turn by itself. On a read-only screen both buttons show and do nothing.
 
 **Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages,
@@ -249,6 +251,9 @@ while the first one stands in the field as it came; once it was edited, the seco
 have been sent (the link to the Linked machine lost the answer) does not join another text: that text stays alone, and a
 line speaks of the previous message. Its files come back beside that text, and the field says "May have been sent: check
 the transcript before sending again", also after another view or a restart, until they are sent or removed.
+On a Session Node the reason stands above the field and gets its room first: on a small Node the field shrinks to one line,
+and a longer reason scrolls and is whole in its tooltip. Where the files have no room either, "1 file" or "2 files" stands
+beside Send, with their names in its tooltip; the chips show once the Node is larger.
 
 A command goes alone. When a text that starts with "/" was typed meanwhile, or the refused message starts with it, the
 message does not join the field: it waits under it, or on the Session Node, in a box with its text and the names of its
@@ -313,12 +318,20 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
 - **Close** gives them back to the Node's field, in their order, before what is typed there, each with its files. A command, and a
   message whose text or files the field has no room for (100,000 characters, 20 files), wait beside it: "Put back" takes one
   into the field once there is room. A value Masking hides stays a placeholder there, also one
-  that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent".
+  that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent"; when the window
+  did not know the queue yet, it says "Messages that waited in the queue may be lost: check the transcript" until the next
+  send. The line stays also when the Session answers again or another Close brings its messages: the window cannot tell
+  whether that Session was closed and resumed since. The Orchestrator's field says it the same way. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
+  order of what came back is kept with the draft. A file that comes with it replaces its "Attached files" line in the text.
+- **A change of the Project's Vendor account** stops its Sessions and gives the messages back the same way: those of the
+  Orchestrator to the field of its Session view, those of a Session Node to its field ([Projects](projects.md)).
 - **Autopilot** hands the Orchestrator's queue to the new process when it gives the Orchestrator back.
 - **A restart of worfy** brings a queue back with its Session (see "After a restart" above): its texts and files, but not the
-  images, which a notice line counts. A message that held only images is not sent.
+  images, which a notice line counts. A message that held only images is not sent. "Run wave" and "Process gate queue" that
+  wait there are still known as such, so a second one is refused.
 
-What worfy itself put into the queue goes with the Session in the first two cases: it spoke of the old conversation.
+What worfy itself put into the queue goes with the Session in the first two cases and in a change of the account: it spoke of the
+old conversation.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
 has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
@@ -343,13 +356,26 @@ stop, because it ended at that moment, says `Nothing to interrupt: no turn runs 
 **Interrupt while agents work in the background.** Claude Code ends the Session's background agents and commands with the turn it
 interrupts, so Interrupt asks first while any of them works, and only then: "2 agents and 1 command work in the background.
 Interrupt stops them too:", with up to five names, then "and N more". **Keep working** has the focus; it and Esc
-change nothing, and a click outside the window does nothing. **Interrupt** stops the turn and them. The list is current while the window is open:
-when the last of them ends, it says that Interrupt now stops only the turn, and when the turn ends by itself, the window closes. The
+change nothing, and a click outside the window does nothing. **Interrupt** stops the turn and them. The title names what stops: "Interrupt
+the turn and the background tasks?", "Interrupt the background tasks?" for a Session that uses up the memory between two turns
+([When the computer runs out of memory](storage-and-diagnostics.md#when-the-computer-runs-out-of-memory)), or "Interrupt the
+turn?". The list is current while the window is open: when the last of them ends, it says "Nothing works in the background now.
+Interrupt stops only the turn.", and when the turn ends by itself, the window closes.
+
+worfy asks the Session's Machine at each press what works now. When no answer comes in 2 seconds, a Linked machine that hangs say,
+the window opens all the same, with what it knows from the events before: "The Linked machine does not answer. As far as this window knows,
+2 agents work in the background. Interrupt stops them too:", or, when it knows of none, "what works in the background is not
+known". An answer that comes later brings the numbers of now into the open window and does nothing else; one of an older worfy, which
+does not say what works, changes nothing.
+
+The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
 Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. Codex names no background tasks:
 worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
 with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
-does not answer which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
+does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
+An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
+question, it goes through without it.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
@@ -362,7 +388,10 @@ worfy's own message ("continue", the Wave command of an Autopilot run, its conti
 taken does not go back to the queue: a notice line says that it was not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
 An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
-order, held: they were written for the old conversation, so the person decides whether to send them.
+order, held: they were written for the old conversation, so the person decides whether to send them. When Codex runs in another
+folder than `~/.codex`, a notice in the new Session names the old conversation and where older ones are. When the login shell did
+not answer, the agent may have looked in the wrong folder: then the Orchestrator keeps the conversation, and the message fails
+with that reason until worfy is started again.
 
 **Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
 is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a
@@ -374,7 +403,8 @@ queue the question says what becomes of them too: "2 running background tasks wo
 It fills the Node, its text scrolls and its two buttons stay in view on the smallest Node too; while the Session
 closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
 in the queue: send or remove them before closing the Session". worfy's own closes
-do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
+do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account (it names the Sessions and their queued
+messages itself) and Quit. worfy does not know of the Subagents
 of Codex that work after the turn, so there Close asks nothing.
 
 **An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
@@ -394,7 +424,7 @@ the history makes a new Node. The refusals have these labels:
 | worfy runs it now | Already open in worfy |
 | A live process in a terminal | Still running in terminal |
 | A live process in Claude desktop | Still running in Claude desktop |
-| No transcript found | No transcript of this Session |
+| No transcript found | No transcript of this Session; for Codex, also where it looked and where older conversations are, when it runs in another folder than `~/.codex`, or that the login shell did not answer ([Vendors](vendors.md)) |
 | Started under another Vendor account than the Project's | Started under another account |
 | Its folder is gone | Folder no longer exists |
 
@@ -1297,7 +1327,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   what is saved of it, its keys, and "All Sessions".
 - `test/unit/message-paste.test.tsx`: the line ends of a paste and of a draft, a paste put in as typed, ↑ and the values of Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
-  the draft of a field, its attachments and the copies of its images.
+  the draft of a field, its attachments and the copies of its images; the messages that came back into it and their order.
 - `test/unit/interrupt-question.test.tsx`: the question before an Interrupt while agents or commands work in the background.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
   "New Orchestrator Session" during a turn, with live background tasks and with messages in the queue, and the start that

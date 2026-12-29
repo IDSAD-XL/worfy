@@ -7,6 +7,9 @@
 // module: loading the handlers starts none of them.
 import { projectsAccountsChoices, projectsAccountsSet } from '../../shared/ipc/projects'
 import { vendorLabel } from '../../shared/vendors/vendor'
+import { takeFor, takeQueues, withRefs, type ReturnedQueue } from '../agent/returned-queue'
+import type { Session } from '../agent/session'
+import { isRemoteCall } from '../link/caller'
 import { ProjectAccounts, type LiveProjectSession, type ProjectSessions } from '../projects/accounts'
 import { projectOfFolder } from '../projects/project-of-folder'
 import { projectStore } from '../projects/store'
@@ -28,34 +31,45 @@ async function appSessions(): Promise<ProjectSessions> {
     import('../agent/app-node-sessions'),
   ])
   const registry = sharedRegistry()
-  return {
-    list: () => {
-      const projects = projectStore().list()
-      return registry.list().map(({ sessionId, sdkSessionId, cwd }): LiveProjectSession => {
-        const project = projectOfFolder(projects, cwd)
-        const plain = { sessionId, cwd, name: `Session ${short(sdkSessionId ?? sessionId)}`, vendor: null }
-        if (project === undefined) return plain
-        const orchestrators = sharedOrchestrators()
-        if (orchestrators.liveSession(project.id)?.id === sessionId) return { sessionId, cwd, name: 'Orchestrator', vendor: orchestrators.runsOn(project.id) }
-        const view = sharedNodeSessions()
-          .list(project.id)
-          .find((each) => each.sessionId === sessionId)
-        if (view === undefined) return plain
-        const name = view.kind === 'product' ? 'Product Session' : `${vendorLabel(view.vendor)} Session ${short(view.sdkSessionId ?? sessionId)}`
-        return { sessionId, cwd, name, vendor: view.vendor }
-      })
-    },
-    close: async (sessionId) => {
-      let session: ReturnType<typeof registry.get>
-      try {
-        session = registry.get(sessionId)
-      } catch {
-        // Closed meanwhile.
-        return
+  const list = (): LiveProjectSession[] => {
+    const projects = projectStore().list()
+    return registry.list().map(({ sessionId, sdkSessionId, cwd }): LiveProjectSession => {
+      const project = projectOfFolder(projects, cwd)
+      const waits = registry.find(sessionId)?.personsWaiting ?? 0
+      const plain = { sessionId, cwd, name: `Session ${short(sdkSessionId ?? sessionId)}`, vendor: null, ...(waits === 0 ? {} : { waiting: waits }) }
+      if (project === undefined) return plain
+      const orchestrators = sharedOrchestrators()
+      if (orchestrators.liveSession(project.id)?.id === sessionId) {
+        const id = orchestrators.nodeId(project.id)
+        return { ...plain, name: 'Orchestrator', vendor: orchestrators.runsOn(project.id), ...(id === null ? {} : { node: { id, kind: 'orchestrator' } }) }
       }
-      registry.noteInput(sessionId, 'closed the Session (the Project moved to another Vendor account)')
-      session.close()
-      await session.exited()
+      const view = sharedNodeSessions()
+        .list(project.id)
+        .find((each) => each.sessionId === sessionId)
+      if (view === undefined) return plain
+      const name = view.kind === 'product' ? 'Product Session' : `${vendorLabel(view.vendor)} Session ${short(view.sdkSessionId ?? sessionId)}`
+      return { ...plain, name, vendor: view.vendor, node: { id: view.nodeId, kind: 'session' } }
+    })
+  }
+  return {
+    list,
+    close: (sessionIds, take) => {
+      const nodes = new Map(list().map(({ sessionId, node }) => [sessionId, node]))
+      // One closed meanwhile is not there.
+      const live = sessionIds.map((id) => registry.find(id)).filter((session): session is Session => session !== undefined)
+      const onNode = live.flatMap((session) => {
+        const node = nodes.get(session.id)
+        return node === undefined ? [] : [{ session, node }]
+      })
+      const queues = take === undefined ? [] : takeQueues(onNode.map(({ session }) => session), take)
+      for (const session of live) {
+        registry.noteInput(session.id, 'closed the Session (the Project moved to another Vendor account)')
+        session.close()
+      }
+      return {
+        returned: onNode.flatMap(({ session, node }, index) => (queues[index] === undefined ? [] : [{ sessionId: session.id, node, messages: queues[index] }])),
+        ended: Promise.all(live.map((session) => session.exited())),
+      }
     },
   }
 }
@@ -80,13 +94,21 @@ export function appProjectAccounts(): ProjectAccounts {
 export interface ProjectAccountsHandlersOptions {
   /** The Vendor accounts of the Projects; the app's when absent. */
   accounts?: () => ProjectAccounts
+  /** What gives the messages of a stopped Session's queue back; the app's (src/main/ipc/sessions.ts) when absent. */
+  queue?: ReturnedQueue
 }
 
 export function projectAccountsHandlers(options: ProjectAccountsHandlersOptions = {}): HandlerModule {
   const accounts = options.accounts ?? appProjectAccounts
   return [
     defineHandler(projectsAccountsChoices, () => accounts().choices()),
-    defineHandler(projectsAccountsSet, ({ id, vendor, accountId, stop }) => accounts().change(id, vendor, accountId, stop ?? [])),
+    defineHandler(projectsAccountsSet, async ({ id, vendor, accountId, stop, takeQueue }, { event }) => {
+      if (takeQueue !== true) return accounts().change(id, vendor, accountId, stop ?? [])
+      const queue = options.queue ?? (await import('./sessions')).appReturnedQueue
+      const answer = await accounts().change(id, vendor, accountId, stop ?? [], takeFor(queue, isRemoteCall(event)))
+      if (answer.status !== 'stopped') return answer
+      return { ...answer, returned: await Promise.all(answer.returned.map(async (each) => ({ ...each, messages: await withRefs(each.messages, queue.imagesDir()) }))) }
+    }),
   ]
 }
 

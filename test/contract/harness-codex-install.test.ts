@@ -428,6 +428,19 @@ describe('Install Harness in Codex', () => {
   })
 })
 
+// worfy-polish ticket 586: the app learns CODEX_HOME of the login shell only after it made the installer.
+it('goes into the CODEX_HOME of the first account as it is when asked, not into the one the installer was made with', async () => {
+  const shell = join(sb.root, 'sandbox', 'codex-of-the-shell')
+  mkdirSync(shell)
+  const bundle = makeBundle('bundle', V1, join(FIXTURES, 'agents'))
+  const install = installer(bundle, codexHarness(bundle, { settled: () => Promise.resolve({ env: withCodexHome(sb.env, shell), codexHome: shell }) }))
+  expect((await install.install(() => Promise.resolve(true))).outcome).toBe('done')
+  expect(new Set(readFileSync(sb.env.STUB_CODEX_HOMES as string, 'utf8').trim().split('\n'))).toEqual(new Set([JSON.stringify(shell)]))
+  expect(Object.keys(files(shell)).sort()).toEqual(AGENT_FILES.map((name) => `agents/${name}`))
+  expect(files(sb.codexHome)).toEqual({})
+  expect((await install.status()).codex?.agentsDir).toBe(join(shell, 'agents'))
+})
+
 // worfy-accounts ticket 10: the Harness goes into the CODEX_HOME of each Codex Vendor account as into the first one, with
 // its agents, and Codex keeps its hooks off there too until they are approved in that folder.
 describe('the CODEX_HOME of each Codex account', () => {

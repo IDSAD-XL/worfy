@@ -40,10 +40,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function Field({ text }: { text: string }) {
+function Field({ text, placeholder = '' }: { text: string; placeholder?: string }) {
   const field = useRef<HTMLTextAreaElement>(null)
   useGrowingField(field, text)
-  return <textarea ref={field} value={text} readOnly />
+  return <textarea ref={field} value={text} placeholder={placeholder} readOnly />
 }
 
 const height = () => screen.getByRole<HTMLTextAreaElement>('textbox').style.height
@@ -56,6 +56,21 @@ it('follows its text up to the limit, and down again', () => {
   expect(height()).toBe(`${FIELD_MAX_HEIGHT}px`)
   shown.scrollHeight = 44
   rerender(<Field text="" />)
+  expect(height()).toBe('44px')
+})
+
+it('follows its placeholder too: a longer one in a narrow panel is not cut (worfy-polish 584)', () => {
+  const { rerender } = render(<Field text="" placeholder="Mac: read-only access" />)
+  expect(height()).toBe('44px')
+  shown.scrollHeight = 62
+  rerender(<Field text="" placeholder="Workstation-in-the-office cannot be asked now" />)
+  expect(height()).toBe('62px')
+  shown.scrollHeight = 44
+  rerender(<Field text="" placeholder="Mac: read-only access" />)
+  expect(height()).toBe('44px')
+  // Drawn again with the same words it is not measured again.
+  shown.scrollHeight = 62
+  rerender(<Field text="" placeholder="Mac: read-only access" />)
   expect(height()).toBe('44px')
 })
 

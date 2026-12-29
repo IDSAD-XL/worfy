@@ -73,9 +73,9 @@ export interface OrchestratorContinueDeps {
   paused?(projectId: string): boolean
   /** Calls `listener` when a Project was paused or resumed; answers the unsubscribe. */
   observePause?(listener: () => void): () => void
-  /** The Limits state of the Project's Claude Code account (LimitsTracker.snapshot; worfy-accounts ticket 07). */
+  /** The Limits state of the Claude Code account the Project's Orchestrator runs under, whichever the Project names by now (LimitsTracker.snapshot). */
   limits(projectId?: string): LimitsState
-  /** The windows of a Vendor other than Claude as last read, of the Project's account for it (LimitsTracker.windowsOf); null when unknown. */
+  /** The windows of a Vendor other than Claude as last read, of the account the Orchestrator runs under (LimitsTracker.windowsOf); null when unknown. */
   windows?(vendor: string, projectId?: string): readonly LimitWindow[] | null
   /** Reads the Limits anew before a continuation after the Limits (refreshAppUsage); without it the windows known decide. */
   usage?: VendorUsage

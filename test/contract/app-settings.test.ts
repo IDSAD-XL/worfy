@@ -12,7 +12,7 @@ import { LinkSender } from '../../src/main/link/ipc-adapter'
 import { APP_SETTINGS_FILE, AppSettingsStore, openOnFromEnv } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, openOnOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
+import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, insightsOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, openOnOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
 import { DEFAULT_VIEW_BUTTONS, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
@@ -423,6 +423,22 @@ describe('AppSettingsStore', () => {
     expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ interfaceScale: 1.2, memoryIndicator: false })
     expect(new AppSettingsStore(file).get().memoryIndicator).toBe(false)
     expect(store.set({ memoryIndicator: true }).memoryIndicator).toBe(true)
+  })
+
+  it('"Send daily reports" is on without the field, off once chosen, and off when the value cannot be read (worfy-insights ticket 05)', () => {
+    const file = freshFile()
+    const store = new AppSettingsStore(file)
+    expect(insightsOf(store.get())).toBe(true)
+    // A change of another setting does not write it.
+    expect(store.set({ memoryIndicator: false })).not.toHaveProperty('insights')
+    expect(store.set({ insights: false })).toMatchObject({ insights: false, revision: 2 })
+    expect(store.set({ insights: false }).revision).toBe(2)
+    expect(store.set({ interfaceScale: 1.2 }).insights).toBe(false)
+    expect(insightsOf(new AppSettingsStore(file).get())).toBe(false)
+    expect(insightsOf(store.set({ insights: true }))).toBe(true)
+    // Never sends on a value it cannot read.
+    writeFileSync(file, JSON.stringify({ insights: 'no', revision: 4 }))
+    expect(insightsOf(new AppSettingsStore(file).get())).toBe(false)
   })
 
   it('"Update automatically" is on by default and in a file without the field; off is written and read back (worfy-update ticket 03)', () => {
