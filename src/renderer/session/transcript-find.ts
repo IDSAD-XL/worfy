@@ -126,6 +126,7 @@ export function rowMatches(items: readonly TranscriptRow[], needle: string, part
 
 /** What the Transcript draws of find: the query, the parts with matches, the current match. */
 export interface TranscriptFind {
+  /** Empty while the query is too short: nothing is painted, and the tables stand in the order find counts in. */
   needle: string
   parts: ReadonlySet<string>
   current: RowMatch | null
@@ -274,7 +275,7 @@ export interface TranscriptFindState {
   limit: string | null
   /** True while windows are loaded to reach a match. */
   loading: boolean
-  /** What the Transcript draws; undefined while the bar is closed or the query too short. */
+  /** What the Transcript draws; undefined while the bar is closed. */
   transcript: TranscriptFind | undefined
   /** The Transcript says which real values of Masking its rows show (Transcript.tsx, `onMasking`). */
   setMasking: (view: MaskingView) => void
@@ -460,7 +461,7 @@ export function useTranscriptFind({ events, firstIndex, compact, product = false
 
   const parts = useMemo(() => new Set(found.map((match) => match.part)), [found])
   // One object while nothing changed: the Transcript paints again only when it does.
-  const transcript = useMemo(() => (needle === '' ? undefined : { needle, parts, current: shown, seq }), [needle, parts, shown, seq])
+  const transcript = useMemo(() => (open ? { needle, parts, current: shown, seq } : undefined), [open, needle, parts, shown, seq])
   return { open, query, setQuery, focusSeq, close, step, count, note, limit, loading: target !== null, transcript, setMasking }
 }
 

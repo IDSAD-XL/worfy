@@ -308,7 +308,7 @@ whatever is chosen.
 Under each message is the time it was written, in 24 h (an answer shows the
 time it came); a message of another day has its date before the time, and the tooltip gives the full time. What the Assistant wrote on its own wakes (morning, batch, urgent) joins the
 conversation too. The Assistant's messages here are rendered as Markdown, as a
-Session's answers are: bold, code, lists, headings, tables and links that open in the browser. Raw HTML stays text and
+Session's answers are: bold, code, lists, headings, tables (with their sort and Bars, see [Transcripts and usage](transcripts-and-usage.md)) and links that open in the browser. Raw HTML stays text and
 images are not loaded. An http(s) link of a quoted Slack or Jira message opens in the browser too; when its text is not
 its own address, the host it opens stands beside it, muted ("Approve (evil.example)"). Links of other kinds and file
 links open nothing. The user's own messages stay plain text. The
